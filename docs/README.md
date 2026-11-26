@@ -1,0 +1,20 @@
+# OR Notes Docs
+
+Start with [AGENTS.md](../AGENTS.md), then [product-decisions.md](product-decisions.md) and [GLOSSARY.md](../GLOSSARY.md). Delivery itself runs through Cadre, whose project context, workflow, and tracks live in `.cadre/`.
+
+## Decisions
+
+- [product-decisions.md](product-decisions.md): the owner's decisions about OR Notes, one entry each. Read before you rely on, record, or reverse one.
+- [adr/](adr/README.md): architecture decision records, numbered. Read before you change a choice an ADR records, and add one for an engineering choice that is hard to reverse.
+
+## Development
+
+- [development/writing-tests.md](development/writing-tests.md): what a test checks. Read before you write, change, or delete a test.
+- [development/manage-agent-skills.md](development/manage-agent-skills.md): how to install, update, add, and remove agent skills. Read before you change a skill, or when `skills-lock.json` conflicts.
+
+## Agents
+
+- [agents/review.md](agents/review.md): how a separate agent reviews a pull request, and how it merges. Read before you review or merge one.
+- [agents/issue-tracker.md](agents/issue-tracker.md): where issues live and how agents file and update them. Read before you file, triage, or close an issue.
+- [agents/triage-labels.md](agents/triage-labels.md): the label for each of the five triage roles. Read before you triage.
+- [agents/domain.md](agents/domain.md): where the glossary and ADRs live and how the engineering skills use them. Read before you name a domain concept.

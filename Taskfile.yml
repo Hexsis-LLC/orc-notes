@@ -1,0 +1,7 @@
+version: '3'
+
+tasks:
+  setup:
+    desc: Install the agent skills in skills-lock.json
+    cmds:
+      - ./scripts/install-skills.sh

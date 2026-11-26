@@ -1,0 +1,6 @@
+# Scratch notes, plans, and handoffs (docs-governance)
+.scratch/
+
+# Installed agent skills; skills-lock.json is the record
+.agents/skills/
+.claude/skills/

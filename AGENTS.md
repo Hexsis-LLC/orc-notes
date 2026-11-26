@@ -1,0 +1,50 @@
+# OR Notes
+
+OR Notes is a local, offline desktop app and CLI where orchestrator agents track their work: a Kanban-style board of entries (tasks, watches, scratchpads, subagents, user instructions) whose statuses, transitions, and notes the agents fully control. It is open source.
+
+Read these before changing anything:
+
+- docs/README.md: the docs index
+- docs/product-decisions.md: owner decisions; don't reverse one without asking
+- GLOSSARY.md: the glossary; use its terms in code, issues, and docs
+
+Load the docs-governance skill before you add, move, or remove a doc, write a note, plan, or spec, or record or rely on an owner decision.
+
+## Who decides
+
+- exaby73 owns the product and decides it and the tech stack. Ask before you add a language, framework, hosting provider, or third-party service.
+- Agents own engineering inside that stack: structure, libraries, interfaces, and tests. Record a choice that is hard to reverse as an ADR in `docs/adr/`.
+
+## Deliver through Cadre
+
+Deliver every change through Cadre: read `.cadre/workflow.md`, then run Cadre's track, quick, or Wisp command ([decision](docs/product-decisions.md#deliver-work-through-cadre)). Change files in `.cadre/` only through Cadre's commands.
+
+## Keep skills current
+
+Before you start work, run `task setup`. It installs the latest version of each agent skill in `skills-lock.json` into `.agents/skills/` and `.claude/skills/`, which Git ignores. If `skills-lock.json` changes, commit it in the pull request you're working on. Read `docs/development/manage-agent-skills.md` before you add or remove a skill, or when `skills-lock.json` conflicts.
+
+## Tests
+
+Structure every test as Given/When/Then with the `gwt-tester` skill. Before you write, change, or delete a test, read `docs/development/writing-tests.md`: each test asserts only what its name says.
+
+## Check your work
+
+Before you push, run the lint, typecheck, and tests for what you changed, and report their results when you report work as done.
+
+## Review pull requests
+
+When you review a pull request, or before you merge one, follow `docs/agents/review.md`.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live as local markdown files under `.scratch/<feature-slug>/`, since the repository has no remote yet. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage roles, each label equal to its name: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one root `GLOSSARY.md` and `docs/adr/`. See `docs/agents/domain.md`.
