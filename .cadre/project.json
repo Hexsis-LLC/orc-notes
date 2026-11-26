@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 2,
+  "runtimeVersion": "4.2.0",
+  "templateSetVersion": "v8",
+  "project": {
+    "name": "OR Notes",
+    "context": "greenfield"
+  },
+  "setup": {
+    "status": "completed",
+    "checkpoint": "completed",
+    "commit": "op:create-a4551e8ea80e55b4b5a221e1776b6d3c",
+    "artifactProgress": [
+      "guidelines.md",
+      "product.md",
+      "styleguides/general.md",
+      "styleguides/html-css.md",
+      "styleguides/javascript.md",
+      "styleguides/react.md",
+      "styleguides/typescript.md",
+      "tech-stack.md",
+      "workflow.md"
+    ],
+    "operation": null
+  },
+  "lastRefresh": null,
+  "history": [
+    {
+      "action": "create",
+      "commit": "op:create-a4551e8ea80e55b4b5a221e1776b6d3c"
+    }
+  ]
+}
