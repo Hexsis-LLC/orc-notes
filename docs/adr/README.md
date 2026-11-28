@@ -8,3 +8,5 @@ Each ADR records an engineering choice that is hard to reverse and had real alte
 | [0002](0002-storage-location-and-schema-shape.md) | Store OR Notes in one app-data database with whole entry versions | Accepted |
 | [0003](0003-references-and-ids.md) | Name entries `e<N>` and reference them as `ornotes://` URLs | Accepted |
 | [0004](0004-cli-output-contract.md) | Print text by default and one JSON envelope with `--json` | Accepted |
+| [0005](0005-schema-version-3-reasons-events-and-rules.md) | Store reasons, events, rules, and acknowledgements in schema version 3 | Accepted |
+| [0006](0006-acknowledgement-model.md) | Hold writes until instructions and the skill are acknowledged | Accepted |
