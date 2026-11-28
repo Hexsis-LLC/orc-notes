@@ -9,6 +9,7 @@ pub mod clock;
 pub mod detect;
 pub mod error;
 pub mod schema;
+pub mod session;
 pub mod store;
 pub mod types;
 pub mod workspace;
