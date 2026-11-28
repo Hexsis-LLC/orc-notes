@@ -130,17 +130,34 @@ fn create_private_dir(dir: &Path) -> Result<()> {
 
 /// Writes a copy of the database, at schema `version`, next to it. It runs
 /// inside the migration's write transaction, so it reads through a second
-/// connection, which WAL lets read while the first holds the write lock.
+/// connection, which WAL lets read while the first holds the write lock. The
+/// reader opens before the backup file exists, so failing to open it leaves
+/// no file behind.
 fn backup(path: &Path, dir: &Path, version: i64) -> Result<()> {
+    let reader = Connection::open(path)?;
+    reader.busy_timeout(BUSY_TIMEOUT)?;
     let stamp: String = clock::now()
         .chars()
         .filter(|c| c.is_ascii_digit())
         .collect();
-    let target = new_backup_file(dir, &format!("{DATABASE_FILE}.backup-v{version}-{stamp}"))?;
-    let reader = Connection::open(path)?;
-    reader.busy_timeout(BUSY_TIMEOUT)?;
-    reader.execute("VACUUM INTO ?1", [target.to_string_lossy().into_owned()])?;
+    copy_to_new_file(
+        &reader,
+        dir,
+        &format!("{DATABASE_FILE}.backup-v{version}-{stamp}"),
+    )?;
     Ok(())
+}
+
+/// Copies the database `reader` reads into a new file named after `name` in
+/// `dir`, and removes that file again when the copy fails, so a failed backup
+/// leaves no empty file.
+fn copy_to_new_file(reader: &Connection, dir: &Path, name: &str) -> Result<PathBuf> {
+    let target = new_backup_file(dir, name)?;
+    if let Err(error) = reader.execute("VACUUM INTO ?1", [target.to_string_lossy().into_owned()]) {
+        let _ = std::fs::remove_file(&target);
+        return Err(error.into());
+    }
+    Ok(target)
 }
 
 /// Creates an empty file named `name` in `dir`, or `name-2`, `name-3`, and so
@@ -171,4 +188,46 @@ fn new_backup_file(dir: &Path, name: &str) -> Result<PathBuf> {
             dir.display()
         ),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // `VACUUM INTO` refuses to run inside a transaction, which makes the copy
+    // fail after its file has been created.
+    mod given_a_reader_inside_a_transaction {
+        use super::*;
+
+        fn setup() -> (tempfile::TempDir, Connection) {
+            let dir = tempfile::tempdir().unwrap();
+            let reader = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            reader
+                .execute_batch("CREATE TABLE kept (id INTEGER); BEGIN;")
+                .unwrap();
+            (dir, reader)
+        }
+
+        mod when_a_backup_is_copied {
+            use super::*;
+
+            fn act() -> (tempfile::TempDir, Result<PathBuf>) {
+                let (dir, reader) = setup();
+                let result = copy_to_new_file(&reader, dir.path(), "ornotes.db.backup-test");
+                (dir, result)
+            }
+
+            #[test]
+            fn then_it_fails() {
+                let (_dir, result) = act();
+                assert!(result.is_err());
+            }
+
+            #[test]
+            fn then_no_backup_file_is_left() {
+                let (dir, _) = act();
+                assert!(!dir.path().join("ornotes.db.backup-test").exists());
+            }
+        }
+    }
 }
