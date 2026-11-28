@@ -1,0 +1,163 @@
+mod support;
+
+use support::{Env, instruction_texts};
+
+const START_INSTRUCTION: &str = "Record every commitment as an entry before you act on it: work, a question you owe the user, or something to check, test, research, or prototype.";
+const CLOSE_INSTRUCTION: &str = "Before you close the session, move or abandon every unfinished entry and resolve every fog item.";
+
+mod given_an_initialised_workspace {
+    use super::*;
+
+    mod when_a_session_starts {
+        use super::*;
+
+        fn act() -> serde_json::Value {
+            let env = Env::new();
+            env.ok(&["init"]);
+            env.json(&["session", "start", "s1", "--harness", "claude-code"])
+        }
+
+        #[test]
+        fn then_it_records_its_harness() {
+            assert_eq!(act()["data"]["session"]["harness"], "claude-code");
+        }
+
+        #[test]
+        fn then_the_start_instructions_are_due() {
+            assert!(instruction_texts(&act()).contains(&START_INSTRUCTION.to_owned()));
+        }
+    }
+}
+
+mod given_a_started_session {
+    use super::*;
+
+    mod when_it_is_resumed {
+        use super::*;
+
+        fn act() -> serde_json::Value {
+            Env::with_session().json(&["session", "resume", "s1"])
+        }
+
+        #[test]
+        fn then_the_start_instructions_are_due() {
+            assert!(instruction_texts(&act()).contains(&START_INSTRUCTION.to_owned()));
+        }
+
+        #[test]
+        fn then_it_reports_its_unfinished_entries_fog_and_recent_versions() {
+            let data = act()["data"].clone();
+            assert!(
+                data["unfinished"].is_array()
+                    && data["fog"].is_array()
+                    && data["recent"].is_array()
+            );
+        }
+    }
+
+    #[test]
+    fn when_it_is_resumed_in_another_harness_then_it_records_that_harness() {
+        let env = Env::with_session();
+
+        let envelope = env.json(&["session", "resume", "s1", "--harness", "codex"]);
+
+        assert_eq!(envelope["data"]["session"]["harness"], "codex");
+    }
+
+    #[test]
+    fn when_a_session_with_its_name_starts_then_it_exits_1_as_existing() {
+        let env = Env::with_session();
+
+        let run = env.run(&["--json", "session", "start", "s1", "--harness", "codex"]);
+
+        assert_eq!(
+            (run.code, run.json()["error"]["code"].clone()),
+            (1, "SESSION_EXISTS".into())
+        );
+    }
+
+    mod when_it_is_closed {
+        use super::*;
+
+        fn act() -> (Env, serde_json::Value) {
+            let env = Env::with_session();
+            let envelope = env.json(&["session", "close", "s1"]);
+            (env, envelope)
+        }
+
+        #[test]
+        fn then_it_is_closed() {
+            let (_, envelope) = act();
+            assert_eq!(envelope["data"]["session"]["state"], "closed");
+        }
+
+        #[test]
+        fn then_the_close_instructions_are_due() {
+            let (_, envelope) = act();
+            assert!(instruction_texts(&envelope).contains(&CLOSE_INSTRUCTION.to_owned()));
+        }
+
+        #[test]
+        fn then_it_is_left_out_of_the_open_sessions() {
+            let (env, _) = act();
+            assert!(
+                env.json(&["session", "list"])["data"]["sessions"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[test]
+        fn then_resuming_it_exits_1_as_closed() {
+            let (env, _) = act();
+            assert_eq!(
+                env.json(&["session", "resume", "s1"])["error"]["code"],
+                "SESSION_CLOSED"
+            );
+        }
+
+        #[test]
+        fn then_it_can_be_reopened() {
+            let (env, _) = act();
+            assert_eq!(
+                env.json(&["session", "reopen", "s1"])["data"]["session"]["state"],
+                "open"
+            );
+        }
+    }
+
+    mod when_it_is_closed_deleted_and_restored {
+        use super::*;
+
+        fn act() -> (Env, serde_json::Value) {
+            let env = Env::with_session();
+            env.ok(&["session", "close", "s1"]);
+            env.ok(&["session", "delete", "s1"]);
+            let listed = env.json(&["session", "list", "--all"]);
+            (env, listed)
+        }
+
+        #[test]
+        fn then_deleting_it_hides_it_from_every_list() {
+            let (_, listed) = act();
+            assert!(listed["data"]["sessions"].as_array().unwrap().is_empty());
+        }
+
+        #[test]
+        fn then_restoring_it_brings_it_back() {
+            let (env, _) = act();
+            assert_eq!(
+                env.json(&["session", "restore", "s1"])["data"]["session"]["state"],
+                "closed"
+            );
+        }
+    }
+
+    #[test]
+    fn when_it_is_deleted_while_open_then_it_exits_1() {
+        let env = Env::with_session();
+
+        assert_eq!(env.run(&["session", "delete", "s1"]).code, 1);
+    }
+}
