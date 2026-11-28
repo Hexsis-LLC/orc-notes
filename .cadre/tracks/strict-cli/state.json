@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "strict-cli",
+  "title": "Strict CLI for agents",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-8486d717e0d3ca8fe633eb7295cd6f0e",
+    "plan": "op:track-8486d717e0d3ca8fe633eb7295cd6f0e",
+    "dependencyContext": "op:track-8486d717e0d3ca8fe633eb7295cd6f0e"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-8486d717e0d3ca8fe633eb7295cd6f0e"
+    }
+  ]
+}
