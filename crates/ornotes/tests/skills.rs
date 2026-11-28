@@ -88,6 +88,15 @@ mod given_an_empty_claude_config_folder {
         );
     }
 
+    #[test]
+    fn when_any_command_runs_then_no_skill_folder_is_created() {
+        let env = Env::new();
+
+        env.ok(&["workspace", "list"]);
+
+        assert!(!env.claude.join("skills").exists());
+    }
+
     mod when_its_status_is_read {
         use super::*;
 
@@ -138,6 +147,15 @@ mod given_an_installed_skill {
             assert_eq!(act()["data"]["installed_version"], CLI_VERSION);
         }
     }
+
+    #[test]
+    fn when_any_command_runs_then_no_notice_is_reported() {
+        let env = setup();
+
+        let envelope = env.json(&["workspace", "list"]);
+
+        assert!(notices(&envelope).is_empty());
+    }
 }
 
 mod given_an_older_copy_of_the_skill {
@@ -157,16 +175,128 @@ mod given_an_older_copy_of_the_skill {
 
         assert_eq!(marker_versions(&installed(&env)), vec![CLI_VERSION]);
     }
+
+    mod when_any_command_runs {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = setup();
+            let envelope = env.json(&["workspace", "list"]);
+            (env, envelope)
+        }
+
+        #[test]
+        fn then_the_copy_carries_only_the_cli_version_marker() {
+            let (env, _) = act();
+            assert_eq!(marker_versions(&installed(&env)), vec![CLI_VERSION]);
+        }
+
+        #[test]
+        fn then_the_copy_holds_the_repository_skill() {
+            let (env, _) = act();
+            assert!(installed(&env).starts_with(SKILL.trim_end()));
+        }
+
+        #[test]
+        fn then_a_notice_reports_the_refresh() {
+            let (env, envelope) = act();
+            let notice = format!(
+                "Refreshed the OR Notes skill at {} to {CLI_VERSION}.",
+                installed_path(&env).display()
+            );
+            assert!(notices(&envelope).contains(&notice));
+        }
+    }
+
+    #[test]
+    fn when_a_command_runs_in_text_mode_then_the_notice_goes_to_standard_error() {
+        let env = setup();
+
+        let run = env.ok(&["workspace", "list"]);
+
+        assert!(
+            run.stderr
+                .contains("notice: Refreshed the OR Notes skill at ")
+        );
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_it_reports_the_older_version() {
+        let env = setup();
+
+        let envelope = env.json(&["skills", "status"]);
+
+        assert_eq!(envelope["data"]["installed_version"], "0.0.0-old");
+    }
 }
 
-#[test]
-fn given_a_copy_without_a_marker_when_its_status_is_read_then_no_installed_version_is_reported() {
-    let env = Env::new();
-    place(&env, "---\nname: ornotes\n---\nA copy without a marker.\n");
+mod given_a_copy_without_a_marker {
+    use super::*;
 
-    let envelope = env.json(&["skills", "status"]);
+    fn setup() -> Env {
+        let env = Env::new();
+        place(&env, "---\nname: ornotes\n---\nA copy without a marker.\n");
+        env
+    }
 
-    assert_eq!(envelope["data"]["installed_version"], Value::Null);
+    #[test]
+    fn when_its_status_is_read_then_no_installed_version_is_reported() {
+        let env = setup();
+
+        let envelope = env.json(&["skills", "status"]);
+
+        assert_eq!(envelope["data"]["installed_version"], Value::Null);
+    }
+
+    #[test]
+    fn when_any_command_runs_then_the_copy_carries_the_cli_version_marker() {
+        let env = setup();
+
+        env.ok(&["workspace", "list"]);
+
+        assert_eq!(marker_versions(&installed(&env)), vec![CLI_VERSION]);
+    }
+}
+
+mod given_a_copy_that_cannot_be_read {
+    use super::*;
+
+    /// The installed path is a folder, so reading it as a file fails.
+    fn setup() -> Env {
+        let env = Env::new();
+        std::fs::create_dir_all(installed_path(&env)).unwrap();
+        env
+    }
+
+    mod when_any_command_runs {
+        use super::*;
+
+        fn act() -> (Env, support::Run) {
+            let env = setup();
+            let run = env.run(&["--json", "workspace", "list"]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_the_command_succeeds() {
+            let (_, run) = act();
+            assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_a_notice_reports_the_failed_refresh() {
+            let (env, run) = act();
+            let prefix = format!(
+                "Couldn't refresh the OR Notes skill at {}: ",
+                installed_path(&env).display()
+            );
+            assert!(
+                notices(&run.json())
+                    .iter()
+                    .any(|notice| notice.starts_with(&prefix))
+            );
+        }
+    }
 }
 
 mod given_an_empty_claude_config_dir_variable {
@@ -263,4 +393,14 @@ fn home_skill(home: &Path) -> PathBuf {
         .join("skills")
         .join("ornotes")
         .join("SKILL.md")
+}
+
+/// The notices of an envelope.
+fn notices(envelope: &Value) -> Vec<String> {
+    envelope["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|notice| notice.as_str().unwrap().to_owned())
+        .collect()
 }

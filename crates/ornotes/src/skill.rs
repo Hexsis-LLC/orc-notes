@@ -69,6 +69,35 @@ pub fn write(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Rewrites an installed copy whose marker doesn't name the CLI's version,
+/// and returns the notice to show, if any. It reads the copy once and never
+/// creates a copy that isn't installed; a failure becomes a notice, never an
+/// error, so no command fails because of it.
+pub fn refresh() -> Option<String> {
+    let path = path().ok()?;
+    let failed = |reason: &dyn std::fmt::Display| {
+        Some(format!(
+            "Couldn't refresh the OR Notes skill at {}: {reason}.",
+            path.display()
+        ))
+    };
+    let text = match std::fs::read(&path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => return failed(&error),
+    };
+    if marker_version(&text) == Some(CLI_VERSION) {
+        return None;
+    }
+    match write(&path) {
+        Ok(()) => Some(format!(
+            "Refreshed the OR Notes skill at {} to {CLI_VERSION}.",
+            path.display()
+        )),
+        Err(error) => failed(&error.message),
+    }
+}
+
 /// What `skills status` reports about the installed copy.
 pub struct Status {
     pub path: PathBuf,
@@ -79,9 +108,9 @@ pub struct Status {
 /// Reads the installed copy, if there is one.
 pub fn status() -> Result<Status> {
     let path = path()?;
-    match std::fs::read_to_string(&path) {
-        Ok(text) => Ok(Status {
-            installed_version: marker_version(&text).map(str::to_owned),
+    match std::fs::read(&path) {
+        Ok(bytes) => Ok(Status {
+            installed_version: marker_version(&String::from_utf8_lossy(&bytes)).map(str::to_owned),
             installed: true,
             path,
         }),

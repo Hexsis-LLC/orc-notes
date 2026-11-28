@@ -28,7 +28,11 @@ fn main() -> ExitCode {
         }
     };
     let mut ctx = context::Context::new(&cli);
-    let notices: Vec<String> = Vec::new();
+    let mut notices: Vec<String> = Vec::new();
+    // `skills install` and `skills status` handle the installed copy themselves.
+    if !matches!(cli.command, cli::Command::Skills(_)) {
+        notices.extend(skill::refresh());
+    }
     let result = commands::run(&cli.command, &mut ctx);
     output::emit(result, cli.json, &notices)
 }
