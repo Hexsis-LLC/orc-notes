@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "cli-proof-of-concept",
+  "title": "CLI proof of concept",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-10e804b259b045e08be123bb4ad1e915",
+    "plan": "op:track-10e804b259b045e08be123bb4ad1e915",
+    "dependencyContext": "op:track-10e804b259b045e08be123bb4ad1e915"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-10e804b259b045e08be123bb4ad1e915"
+    }
+  ]
+}
