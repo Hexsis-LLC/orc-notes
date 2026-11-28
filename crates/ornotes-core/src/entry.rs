@@ -764,3 +764,65 @@ pub fn changes_since(
     }
     Ok(changes)
 }
+
+/// Deletes an entry: it leaves every list and unfinished count but keeps its
+/// history, and can be restored.
+pub fn delete(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    conn.execute(
+        "UPDATE entries SET deleted_at = ?2 WHERE id = ?1",
+        params![entry.row, clock::now()],
+    )?;
+    version::write_version(conn, entry.row, acting.id)?;
+    load(conn, entry.row)
+}
+
+/// Restores a deleted entry.
+pub fn restore(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+) -> Result<Entry> {
+    let entry = get(conn, workspace, id)?;
+    if !entry.deleted {
+        return Err(Error::new(
+            ErrorCode::EntryNotDeleted,
+            format!("{id} isn't deleted"),
+        ));
+    }
+    conn.execute(
+        "UPDATE entries SET deleted_at = NULL WHERE id = ?1",
+        [entry.row],
+    )?;
+    version::write_version(conn, entry.row, acting.id)?;
+    load(conn, entry.row)
+}
+
+/// Moves an entry to another open session, with the fog items attached to
+/// it, in the caller's one transaction.
+pub fn move_to_session(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    to_session: &str,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    let target = crate::session::acting(conn, workspace, to_session)?;
+    conn.execute(
+        "UPDATE entries SET session_id = ?2 WHERE id = ?1",
+        params![entry.row, target.id],
+    )?;
+    conn.execute(
+        "UPDATE fog_items SET session_id = ?2, updated_at = ?3 WHERE entry_id = ?1",
+        params![entry.row, target.id, clock::now()],
+    )?;
+    version::write_version(conn, entry.row, acting.id)?;
+    load(conn, entry.row)
+}
