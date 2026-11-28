@@ -28,6 +28,11 @@ fn main() -> ExitCode {
             };
         }
     };
+    // Before anything else, so a build that isn't the installed CLI never
+    // reads or writes real data (FR-005). `--help` and `--version` return above.
+    if let Err(error) = skill::ensure_installed_cli() {
+        return output::emit(Err(error.into()), cli.json, &[]);
+    }
     let mut ctx = context::Context::new(&cli);
     let mut notices: Vec<String> = Vec::new();
     // `skills install` and `skills status` handle the installed copy themselves.

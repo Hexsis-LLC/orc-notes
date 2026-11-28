@@ -422,8 +422,165 @@ mod given_no_claude_config_dir_variable {
     }
 }
 
-// Only the installed CLI refreshes the copy on its own, so a build run from a
-// checkout can't flip the skill back and forth with it (issue #15).
+// Only the installed CLI runs against the real folders, so a build run from a
+// checkout can't touch real data or flip the skill back and forth with the
+// installed CLI (FR-005, issue #15).
+mod given_another_ornotes_on_path {
+    use super::*;
+
+    /// An initialised repository, and a PATH whose `ornotes` isn't the build
+    /// under test.
+    fn setup() -> (Env, PathBuf) {
+        let env = Env::new();
+        env.ok(&["init"]);
+        let path = other_install(&env);
+        (env, path)
+    }
+
+    mod when_entry_list_runs_without_ornotes_data_dir {
+        use super::*;
+
+        fn act() -> (PathBuf, support::Run) {
+            let (env, path) = setup();
+            let run = run_unisolated(
+                &env,
+                &path,
+                &[("ORNOTES_DATA_DIR", None)],
+                &["--json", "entry", "list"],
+            );
+            (path, run)
+        }
+
+        #[test]
+        fn then_it_exits_1() {
+            assert_eq!(act().1.code, 1);
+        }
+
+        #[test]
+        fn then_it_is_refused_with_not_installed_cli() {
+            assert_eq!(act().1.json()["error"]["code"], "NOT_INSTALLED_CLI");
+        }
+
+        #[test]
+        fn then_the_message_names_both_variables_and_task_install() {
+            let message = error_message(&act().1);
+            assert!(
+                message.contains("ORNOTES_DATA_DIR")
+                    && message.contains("CLAUDE_CONFIG_DIR")
+                    && message.contains("`task install`"),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_the_message_names_the_ornotes_on_path() {
+            let (path, run) = act();
+            let named = format!(
+                "the `ornotes` on PATH is {}",
+                path.join(support::binary_name()).display()
+            );
+            assert!(error_message(&run).contains(&named), "{}", run.stdout);
+        }
+    }
+
+    #[test]
+    fn when_entry_list_runs_without_claude_config_dir_then_it_is_refused_with_not_installed_cli() {
+        let (env, path) = setup();
+
+        let run = run_unisolated(
+            &env,
+            &path,
+            &[("CLAUDE_CONFIG_DIR", None)],
+            &["--json", "entry", "list"],
+        );
+
+        assert_eq!(run.json()["error"]["code"], "NOT_INSTALLED_CLI");
+    }
+
+    #[test]
+    fn when_entry_list_runs_with_an_empty_claude_config_dir_then_it_is_refused_with_not_installed_cli()
+     {
+        let (env, path) = setup();
+
+        let run = run_unisolated(
+            &env,
+            &path,
+            &[("CLAUDE_CONFIG_DIR", Some(""))],
+            &["--json", "entry", "list"],
+        );
+
+        assert_eq!(run.json()["error"]["code"], "NOT_INSTALLED_CLI");
+    }
+
+    #[test]
+    fn when_the_skill_is_installed_without_claude_config_dir_then_no_copy_is_written() {
+        let (env, path) = setup();
+        let home = home(&env);
+
+        run_unisolated(
+            &env,
+            &path,
+            &[("CLAUDE_CONFIG_DIR", None)],
+            &["skills", "install"],
+        );
+
+        assert!(!home_skill(&home).exists());
+    }
+
+    #[test]
+    fn when_entry_list_runs_with_both_variables_set_then_it_succeeds() {
+        let (env, path) = setup();
+
+        let run = env.run_with(
+            &env.repo,
+            &["entry", "list"],
+            &[("PATH", path.to_str().unwrap())],
+        );
+
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+
+    #[test]
+    fn when_the_version_is_printed_without_the_variables_then_it_succeeds() {
+        let (env, path) = setup();
+
+        let run = run_unisolated(
+            &env,
+            &path,
+            &[("ORNOTES_DATA_DIR", None), ("CLAUDE_CONFIG_DIR", None)],
+            &["--version"],
+        );
+
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+}
+
+mod given_no_ornotes_on_path {
+    use super::*;
+
+    #[test]
+    fn when_entry_list_runs_without_ornotes_data_dir_then_the_message_says_no_ornotes_is_on_path() {
+        let env = Env::new();
+        let empty = env.root.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+
+        let run = run_unisolated(
+            &env,
+            &empty,
+            &[("ORNOTES_DATA_DIR", None)],
+            &["--json", "entry", "list"],
+        );
+
+        assert!(
+            error_message(&run).contains("no `ornotes` is on PATH"),
+            "{}",
+            run.stdout
+        );
+    }
+}
+
+// With both folders set, a build that isn't the installed CLI refreshes the
+// copy in them like the installed CLI (FR-005).
 mod given_an_older_copy_and_another_ornotes_on_path {
     use super::*;
 
@@ -437,61 +594,33 @@ mod given_an_older_copy_and_another_ornotes_on_path {
     mod when_any_command_runs {
         use super::*;
 
-        fn act() -> (Env, PathBuf, Value) {
+        fn act() -> (Env, Value) {
             let (env, path) = setup();
             let run = env.run_with(
                 &env.repo,
                 &["--json", "workspace", "list"],
                 &[("PATH", path.to_str().unwrap())],
             );
-            (env, path, run.json())
+            (env, run.json())
         }
 
         #[test]
-        fn then_the_copy_is_unchanged() {
-            let (env, _, _) = act();
-            assert_eq!(installed(&env), old_copy("0.0.0-old"));
+        fn then_the_copy_holds_the_repository_skill() {
+            let (env, _) = act();
+            assert!(installed(&env).starts_with(SKILL.trim_end()));
         }
 
         #[test]
-        fn then_a_notice_says_the_skill_was_not_refreshed_because_this_is_not_the_installed_cli() {
-            let (env, _, envelope) = act();
+        fn then_a_notice_reports_the_refresh() {
+            let (env, envelope) = act();
             let prefix = format!(
-                "Didn't refresh the OR Notes skill at {}: this ornotes isn't the installed CLI",
+                "Refreshed the OR Notes skill at {}",
                 installed_path(&env).display()
             );
             assert!(
                 notices(&envelope)
                     .iter()
-                    .any(|notice| notice.starts_with(&prefix))
-            );
-        }
-
-        #[test]
-        fn then_the_notice_names_the_ornotes_on_path() {
-            let (_env, path, envelope) = act();
-            let named = format!(
-                "the `ornotes` on PATH is {}",
-                path.join(support::binary_name()).display()
-            );
-            assert!(
-                notices(&envelope)
-                    .iter()
-                    .any(|notice| notice.contains(&named)),
-                "{envelope}"
-            );
-        }
-
-        // Typed as written, `ornotes skills install` runs the installed CLI,
-        // and this build's own install would flip the global skill back and
-        // forth with it, so the notice must not advise it.
-        #[test]
-        fn then_the_notice_does_not_advise_running_ornotes_skills_install() {
-            let (_env, _, envelope) = act();
-            assert!(
-                !notices(&envelope)
-                    .iter()
-                    .any(|notice| notice.contains("ornotes skills install")),
+                    .any(|notice| notice.starts_with(&prefix)),
                 "{envelope}"
             );
         }
@@ -508,44 +637,6 @@ mod given_an_older_copy_and_another_ornotes_on_path {
         );
 
         assert!(installed(&env).starts_with(SKILL.trim_end()));
-    }
-}
-
-mod given_an_older_copy_and_no_ornotes_on_path {
-    use super::*;
-
-    mod when_any_command_runs {
-        use super::*;
-
-        fn act() -> (Env, Value) {
-            let env = Env::new();
-            place(&env, &old_copy("0.0.0-old"));
-            let empty = env.root.path().join("empty");
-            std::fs::create_dir_all(&empty).unwrap();
-            let run = env.run_with(
-                &env.repo,
-                &["--json", "workspace", "list"],
-                &[("PATH", empty.to_str().unwrap())],
-            );
-            (env, run.json())
-        }
-
-        #[test]
-        fn then_the_copy_is_unchanged() {
-            let (env, _) = act();
-            assert_eq!(installed(&env), old_copy("0.0.0-old"));
-        }
-
-        #[test]
-        fn then_the_notice_says_no_ornotes_is_on_path() {
-            let (_env, envelope) = act();
-            assert!(
-                notices(&envelope)
-                    .iter()
-                    .any(|notice| notice.contains("no `ornotes` is on PATH")),
-                "{envelope}"
-            );
-        }
     }
 }
 
@@ -747,4 +838,42 @@ fn notices(envelope: &Value) -> Vec<String> {
         .iter()
         .map(|notice| notice.as_str().unwrap().to_owned())
         .collect()
+}
+
+/// Runs the CLI in the repository with `path` as the whole PATH, removing
+/// each variable paired with `None` and setting each paired with a value.
+/// HOME points at a temporary folder, so a run that wrongly got past the
+/// installed-CLI check still can't reach real data.
+fn run_unisolated(
+    env: &Env,
+    path: &Path,
+    vars: &[(&str, Option<&str>)],
+    args: &[&str],
+) -> support::Run {
+    let mut command = env.command(&env.repo);
+    command
+        .env("PATH", path)
+        .env("HOME", home(env))
+        .env_remove("XDG_DATA_HOME")
+        .args(args);
+    for (name, value) in vars {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    let output = command.output().unwrap();
+    support::Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+/// The error message of a JSON run.
+fn error_message(run: &support::Run) -> String {
+    run.json()["error"]["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
 }

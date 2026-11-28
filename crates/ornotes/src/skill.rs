@@ -2,8 +2,12 @@
 //! into Claude Code's global skill folder with a marker naming the CLI version
 //! that wrote it and a hash of the skill's content.
 
+use ornotes_core::store::DATA_DIR_ENV;
 use ornotes_core::{Error, ErrorCode, Result};
 use std::path::{Path, PathBuf};
+
+/// The environment variable that replaces Claude Code's folder.
+pub const CONFIG_DIR_ENV: &str = "CLAUDE_CONFIG_DIR";
 
 /// The skill, as the repository holds it at `skills/ornotes/SKILL.md`.
 pub const SKILL: &str = include_str!("../../../skills/ornotes/SKILL.md");
@@ -51,7 +55,7 @@ const fn content_hash() -> &'static str {
 /// where `<claude-config>` is `CLAUDE_CONFIG_DIR` when set and non-empty, and
 /// `$HOME/.claude` otherwise.
 pub fn path() -> Result<PathBuf> {
-    let config = match std::env::var_os("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
+    let config = match std::env::var_os(CONFIG_DIR_ENV).filter(|dir| !dir.is_empty()) {
         Some(dir) => PathBuf::from(dir),
         None => std::env::var_os("HOME")
             .filter(|home| !home.is_empty())
@@ -153,9 +157,9 @@ fn is_symlink(path: &Path) -> bool {
 /// skill content hash, and returns the notice to show, if any. It reads the
 /// copy once and never creates a copy that isn't installed; a failure becomes
 /// a notice, never an error, so no command fails because of it. Only the
-/// installed CLI rewrites the copy: any other build, such as one run from a
-/// checkout, leaves it and says so, so it can't flip the skill back and forth
-/// with the installed CLI (issue #15).
+/// installed CLI, or a build run against temporary folders, gets this far
+/// ([`ensure_installed_cli`]), so a build run from a checkout can't flip the
+/// real skill back and forth with the installed CLI (issue #15).
 pub fn refresh() -> Option<String> {
     let path = path().ok()?;
     let failed = |reason: &dyn std::fmt::Display| {
@@ -172,17 +176,6 @@ pub fn refresh() -> Option<String> {
     if marker(&text).is_some_and(|found| found.is_current()) {
         return None;
     }
-    let on_path = ornotes_on_path();
-    if !is_running(on_path.as_deref()) {
-        let found = match &on_path {
-            Some(found) => format!("the `ornotes` on PATH is {}", found.display()),
-            None => "no `ornotes` is on PATH".to_owned(),
-        };
-        return Some(format!(
-            "Didn't refresh the OR Notes skill at {}: this ornotes isn't the installed CLI ({found}). That's expected for a build that isn't the installed CLI. To try this build's skill, set CLAUDE_CONFIG_DIR to a temporary folder before you run this build's `skills install`.",
-            path.display()
-        ));
-    }
     match write(&path) {
         Ok(()) => Some(format!(
             "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {CONTENT_HASH}).",
@@ -190,6 +183,38 @@ pub fn refresh() -> Option<String> {
         )),
         Err(error) => failed(&error.message),
     }
+}
+
+/// Refuses to run a build that isn't the installed CLI with
+/// `NOT_INSTALLED_CLI`, unless both `ORNOTES_DATA_DIR` and
+/// `CLAUDE_CONFIG_DIR` are set and non-empty, so such a build only ever
+/// touches the folders they name (FR-005).
+pub fn ensure_installed_cli() -> Result<()> {
+    let on_path = ornotes_on_path();
+    if is_running(on_path.as_deref()) || is_isolated() {
+        return Ok(());
+    }
+    let running = std::env::current_exe()
+        .map(|exe| exe.display().to_string())
+        .unwrap_or_else(|_| "this ornotes".to_owned());
+    let found = match &on_path {
+        Some(found) => format!("the `ornotes` on PATH is {}", found.display()),
+        None => "no `ornotes` is on PATH".to_owned(),
+    };
+    Err(Error::new(
+        ErrorCode::NotInstalledCli,
+        format!(
+            "{running} isn't the installed CLI ({found}): run the installed `ornotes`, install this build with `task install`, or set both {DATA_DIR_ENV} and {CONFIG_DIR_ENV} to temporary folders to run it against them"
+        ),
+    ))
+}
+
+/// Whether both folders a build other than the installed CLI needs are set:
+/// `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR`, each non-empty.
+fn is_isolated() -> bool {
+    [DATA_DIR_ENV, CONFIG_DIR_ENV]
+        .into_iter()
+        .all(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
 }
 
 /// Whether the running binary is the installed CLI, `on_path`, compared by
