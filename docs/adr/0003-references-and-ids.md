@@ -4,6 +4,8 @@ status: accepted
 
 # Name entries `e<N>` and reference them as `ornotes://` URLs
 
+> Amended on 2026-11-29: an instruction gets a reference, `ornotes:///instruction/<i>` (an empty host) for a global or harness instruction and `ornotes://<workspace>/instruction/<i>` for a workspace instruction, so a reference's workspace becomes optional; [ADR 0009](0009-desktop-app-deep-links-and-routes.md) records the forms and the routes the desktop app gives every reference ([decision](../product-decisions.md#show-instructions-in-the-desktop-app-read-only)).
+
 Agents type IDs into the CLI and paste **References** between the CLI, the desktop app, and the agent chat, so both formats are public interfaces that follow semantic versioning.
 
 ## IDs

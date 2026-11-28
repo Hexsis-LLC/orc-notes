@@ -1,0 +1,36 @@
+---
+status: accepted
+---
+
+# Enforce the desktop app's read-only boundary in three layers
+
+The desktop app is a read-only view for people: it changes no workspace, session, entry, fog item, workflow, or instruction ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)), and it makes no network connection ([decision](../product-decisions.md#keep-or-notes-offline-only-and-open-source)). A rule that only the views keep would break the first time a view gains a careless control, so the app enforces it in three layers, each of which holds on its own.
+
+## The connection
+
+The app opens the database through `ornotes-core` with `SQLITE_OPEN_READ_ONLY` and sets `PRAGMA query_only = ON`, so SQLite itself refuses any write, whatever command issues it.
+
+- The app never creates, migrates, or backs up the database. A missing database is reported as missing; an older schema asks the person to run any `ornotes` command, which upgrades it; a newer schema asks the person to update the app.
+- The read-only open lives in the core, beside the CLI's read-write open, so the rule holds below every command rather than in the app's command list alone.
+
+## The commands and capabilities
+
+- `tauri_build`'s app manifest (`AppManifest::commands` in `build.rs`) lists every command the app registers, and `capabilities/default.json` grants exactly those commands to the main window.
+- The only plugin permissions are event listening, the deep-link plugin's `get-current`, the clipboard plugin's `write-text`, and the opener plugin's URL opening for `http`, `https`, and `mailto` links.
+- Tests pin both lists exactly. An addition fails them, so a person reviews it against this ADR before it lands.
+
+## The content security policy
+
+`tauri.conf.json`'s CSP allows only the app's own assets and Tauri's IPC: `default-src 'self'`, scripts and fonts from `'self'`, images from `'self'` and `data:`, and `connect-src` limited to `ipc:` and `http://ipc.localhost`. Fonts are bundled with the app, so nothing loads from a font service. A test fails on any remote origin. ESLint bans `fetch`, `XMLHttpRequest`, `WebSocket`, and `EventSource` in the front end, and `{@html}` in every component.
+
+## The writes the app does make
+
+The app writes three things only: the skill copy, when the person installs, updates, or removes it from the About screen; its log file in the app-data folder; and its own view preferences in the webview's storage. The skill commands are the only commands that write, because managing OR Notes itself is part of the read-only decision; they call the same `ornotes_core::skill` rules as the CLI, which refuse to write through a symbolic link, inside a repository, or anywhere except by an install. Instructions stay read-only like all other work: a person asks an agent to change one.
+
+## Considered Options
+
+- **A read-write connection with only reads issued.** Rejected: one stray `UPDATE` in a command would change real data, and nothing would refuse it.
+- **Only the capability allow-list.** Rejected: it stops the front end calling an unknown command, but not a registered command that writes.
+- **No pinned lists.** Rejected: an added command or permission would land without anyone checking it against the read-only and offline decisions.
+
+Accepted on 2026-11-29 ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work), [track](https://github.com/exaby73/or-notes/issues/17)).
