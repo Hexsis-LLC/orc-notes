@@ -1,8 +1,264 @@
 //! `ornotes workflow`.
 
+use crate::cli::{StatusCommand, TransitionCommand, WorkflowCommand};
+use crate::commands::instructions::workflow_text;
 use crate::context::Context;
-use crate::output::CommandResult;
+use crate::output::{CommandResult, Output, to_value};
+use ornotes_core::workflow::{self, NewStatus, StatusChange, Workflow};
+use ornotes_core::workflow_reference::{StatusReference, TransitionReference, WorkflowReference};
+use ornotes_core::{Error, ErrorCode};
+use serde_json::json;
 
-pub fn run(_command: &crate::cli::WorkflowCommand, _ctx: &mut Context) -> CommandResult {
-    super::not_yet("workflow")
+pub fn run(command: &WorkflowCommand, ctx: &mut Context) -> CommandResult {
+    match command {
+        WorkflowCommand::List => {
+            let workflows = ctx.read(|tx, workspace| workflow::list(tx, workspace))?;
+            let text = if workflows.is_empty() {
+                "No workflows; create one with `ornotes workflow create <name>`.".to_owned()
+            } else {
+                workflows.iter().map(text).collect::<Vec<_>>().join("\n")
+            };
+            Ok(Output::new(
+                json!({"workflows": to_value(&workflows)}),
+                text,
+            ))
+        }
+        WorkflowCommand::Show { workflow: name } => {
+            let found = ctx.read(|tx, workspace| workflow::get(tx, workspace, name))?;
+            Ok(shown(&found, text(&found)))
+        }
+        WorkflowCommand::Create { name } => change(
+            ctx,
+            |tx, workspace, session| workflow::create(tx, workspace, session, name),
+            "Created",
+        ),
+        WorkflowCommand::Rename {
+            workflow: name,
+            new_name,
+        } => change(
+            ctx,
+            |tx, workspace, session| workflow::rename(tx, workspace, session, name, new_name),
+            "Renamed",
+        ),
+        WorkflowCommand::Delete {
+            workflow: name,
+            move_to,
+        } => {
+            let target = move_to.as_deref().map(split_target).transpose()?;
+            let (deleted, due) = ctx.session_write(|tx, workspace, session| {
+                workflow::delete(
+                    tx,
+                    workspace,
+                    session,
+                    name,
+                    target.as_ref().map(|(w, s)| (w.as_str(), s.as_str())),
+                )
+            })?;
+            Ok(Output::new(
+                json!({"workflow": to_value(&deleted)}),
+                format!("Deleted the workflow {}.", deleted.name),
+            )
+            .with_instructions(due))
+        }
+        WorkflowCommand::Status(command) => status(command, ctx),
+        WorkflowCommand::Transition(command) => transition(command, ctx),
+        WorkflowCommand::MoveEntries { from, to } => {
+            let from = split_target(from)?;
+            let to = split_target(to)?;
+            let (moved, due) = ctx.session_write(|tx, workspace, session| {
+                workflow::move_entries(tx, workspace, session, (&from.0, &from.1), (&to.0, &to.1))
+            })?;
+            Ok(Output::new(
+                json!({"moved": moved}),
+                format!(
+                    "Moved {moved} entries from {}:{} to {}:{}.",
+                    from.0, from.1, to.0, to.1
+                ),
+            )
+            .with_instructions(due))
+        }
+    }
+}
+
+fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
+    match command {
+        StatusCommand::Add {
+            workflow: name,
+            status,
+            group,
+            needs_human,
+            after,
+        } => change(
+            ctx,
+            |tx, workspace, session| {
+                workflow::add_status(
+                    tx,
+                    workspace,
+                    session,
+                    name,
+                    NewStatus {
+                        name: status,
+                        group: Some(*group),
+                        needs_human: *needs_human,
+                        after: after.as_deref(),
+                    },
+                )
+            },
+            "Added a status to",
+        ),
+        StatusCommand::Rename {
+            workflow: name,
+            status,
+            new_name,
+        } => change(
+            ctx,
+            |tx, workspace, session| {
+                workflow::rename_status(tx, workspace, session, name, status, new_name)
+            },
+            "Renamed a status of",
+        ),
+        StatusCommand::Set {
+            workflow: name,
+            status,
+            group,
+            needs_human,
+            not_needs_human,
+            position,
+        } => {
+            let needs = match (needs_human, not_needs_human) {
+                (true, _) => Some(true),
+                (_, true) => Some(false),
+                _ => None,
+            };
+            change(
+                ctx,
+                |tx, workspace, session| {
+                    workflow::set_status(
+                        tx,
+                        workspace,
+                        session,
+                        name,
+                        status,
+                        StatusChange {
+                            group: *group,
+                            needs_human: needs,
+                            position: *position,
+                        },
+                    )
+                },
+                "Changed a status of",
+            )
+        }
+        StatusCommand::Merge {
+            workflow: name,
+            status,
+            into,
+        } => change(
+            ctx,
+            |tx, workspace, session| {
+                workflow::merge_status(tx, workspace, session, name, status, into)
+            },
+            "Merged a status of",
+        ),
+        StatusCommand::Remove {
+            workflow: name,
+            status,
+            move_to,
+        } => change(
+            ctx,
+            |tx, workspace, session| {
+                workflow::remove_status(tx, workspace, session, name, status, move_to.as_deref())
+            },
+            "Removed a status from",
+        ),
+    }
+}
+
+fn transition(command: &TransitionCommand, ctx: &mut Context) -> CommandResult {
+    match command {
+        TransitionCommand::Add {
+            workflow: name,
+            from,
+            to,
+        } => change(
+            ctx,
+            |tx, workspace, session| {
+                workflow::add_transition(tx, workspace, session, name, any(from), to)
+            },
+            "Added a transition to",
+        ),
+        TransitionCommand::Remove {
+            workflow: name,
+            from,
+            to,
+        } => change(
+            ctx,
+            |tx, workspace, session| {
+                workflow::remove_transition(tx, workspace, session, name, any(from), to)
+            },
+            "Removed a transition from",
+        ),
+    }
+}
+
+/// `any` means a transition from every status.
+fn any(from: &str) -> Option<&str> {
+    (!from.eq_ignore_ascii_case("any")).then_some(from)
+}
+
+/// Splits `<workflow>:<status>`.
+pub fn split_target(text: &str) -> Result<(String, String), Error> {
+    text.rsplit_once(':')
+        .filter(|(workflow, status)| !workflow.is_empty() && !status.is_empty())
+        .map(|(workflow, status)| (workflow.to_owned(), status.to_owned()))
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!("'{text}' isn't <workflow>:<status>"),
+            )
+        })
+}
+
+fn change(
+    ctx: &mut Context,
+    f: impl FnOnce(
+        &rusqlite::Transaction<'_>,
+        &ornotes_core::workspace::Workspace,
+        &ornotes_core::session::Session,
+    ) -> ornotes_core::Result<Workflow>,
+    verb: &str,
+) -> CommandResult {
+    let (changed, due) = ctx.session_write(f)?;
+    Ok(shown(
+        &changed,
+        format!("{verb} the workflow {}:\n{}", changed.name, text(&changed)),
+    )
+    .with_instructions(due))
+}
+
+fn shown(workflow: &Workflow, text: String) -> Output {
+    Output::new(json!({"workflow": to_value(workflow)}), text)
+}
+
+fn text(workflow: &Workflow) -> String {
+    workflow_text(&WorkflowReference {
+        name: workflow.name.clone(),
+        statuses: workflow
+            .statuses
+            .iter()
+            .map(|status| StatusReference {
+                name: status.name.clone(),
+                group: status.group,
+                needs_human: status.needs_human,
+            })
+            .collect(),
+        transitions: workflow
+            .transitions
+            .iter()
+            .map(|transition| TransitionReference {
+                from: transition.from.clone(),
+                to: transition.to.clone(),
+            })
+            .collect(),
+    })
 }
