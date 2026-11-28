@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "desktop-app",
+  "title": "Desktop app (read-only)",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-c9f088d08ab4950f358c3580f3f16079",
+    "plan": "op:track-c9f088d08ab4950f358c3580f3f16079",
+    "dependencyContext": "op:track-c9f088d08ab4950f358c3580f3f16079"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-c9f088d08ab4950f358c3580f3f16079"
+    }
+  ]
+}
