@@ -356,3 +356,37 @@ Review cycle 2 (`bugs/review-2.md`, from the pull-request review of PR #4), Phas
 ## Review cycle 3
 
 Cadre's own pass over `3c93e7d..36e0f25` found every earlier finding resolved. Round 2 of the pull-request review then found one Low finding, recorded in `bugs/review-3.md` with the orchestrator's approval under standing rule 2: `closed-session-deleted-advice`. Phase 14 remediates it.
+
+## Phase 14: Review remediation 3
+
+### Inputs read
+
+Review cycle 3 (`bugs/review-3.md`, from round 2 of the pull-request review of PR #4), Phase 12 learning.
+
+### Task observations
+
+- T14.1 (`2e72859`): the closed-session refusal selects whether each session is deleted, lists `deleted_sessions` in its details, and tells the agent to run `ornotes session restore <session>` first; the refusal itself is unchanged.
+
+### Decisions and corrections
+
+- A refusal's advice must be something the agent can do from where it stands: hidden (deleted) sessions need restoring before reopen or move works.
+
+### Reusable pattern candidates
+
+None new.
+
+### Phase completion
+
+- Commit: `2e7285961fdd399976034b95e1a66d9da8081e6d`
+- Human verification: not claimed; agent verification under persisted Autonomous mode.
+
+## Phase 15: Track-level User Manual Verification
+
+### Task observations
+
+- T15.1: `task check` passed with 396 tests at `2e72859`, and the AC-032 loop rerun from a `cargo install` of this head into temporary folders succeeded.
+
+### Phase completion
+
+- Commit: `2e7285961fdd399976034b95e1a66d9da8081e6d`
+- Human verification: not claimed; agent verification under persisted Autonomous mode.

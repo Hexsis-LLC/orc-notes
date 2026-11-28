@@ -300,12 +300,12 @@ The complete track, including review remediations 1 and 2, is verified against t
 
 The finding of review cycle 3 (`bugs/review-3.md`, from round 2 of the pull-request review of PR #4) is fixed: a refusal caused by a deleted session tells the agent to restore it first. Manual verification: `task check` passes and the reproduction's message names `ornotes session restore`.
 
-- [ ] T14.1 Select whether each stranded entry's session is deleted, mark deleted sessions in the refusal's `details` (`deleted_sessions`), and tell the agent to run `ornotes session restore <session>` first when any are deleted; a core test for the deleted-session case (BUG-009, `closed-session-deleted-advice`).
+- [x] T14.1 Select whether each stranded entry's session is deleted, mark deleted sessions in the refusal's `details` (`deleted_sessions`), and tell the agent to run `ornotes session restore <session>` first when any are deleted; a core test for the deleted-session case (BUG-009, `closed-session-deleted-advice`). <!-- commit: 2e7285961fdd399976034b95e1a66d9da8081e6d -->
   - Task dependencies: none
   - Commit group: closed-session-deleted-advice
-- [ ] T14.2 User Manual Verification
+- [x] T14.2 User Manual Verification <!-- commit: 2e7285961fdd399976034b95e1a66d9da8081e6d -->
 
-- Phase completion commit: pending
+- Phase completion commit: `2e7285961fdd399976034b95e1a66d9da8081e6d`
 
 ## Phase 15: Track-level User Manual Verification
 
@@ -313,9 +313,9 @@ The finding of review cycle 3 (`bugs/review-3.md`, from round 2 of the pull-requ
 
 The complete track, including review remediations 1 to 3, is verified against the approved specification and acceptance criteria: `task check` passes on the final head and the AC-032 dogfood loop still works.
 
-- [ ] T15.1 User Manual Verification
+- [x] T15.1 User Manual Verification <!-- commit: 2e7285961fdd399976034b95e1a66d9da8081e6d -->
 
-- Phase completion commit: pending
+- Phase completion commit: `2e7285961fdd399976034b95e1a66d9da8081e6d`
 
 ## Approval
 
