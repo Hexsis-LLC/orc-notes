@@ -1,7 +1,7 @@
 mod support;
 
 use serde_json::Value;
-use support::Env;
+use support::{Env, internal_fields_in};
 
 fn ids(envelope: &Value) -> Vec<String> {
     envelope["data"]["entries"]
@@ -268,6 +268,74 @@ mod given_entries_in_waiting {
     }
 }
 
+// The history describes each version in the same plain words as `changes`
+// (issue #16), while `--json` keeps the field names.
+mod given_an_entry_moved_through_doing_to_done_and_made_part_of_another {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&["entry", "add", "first", "--workflow", "work"]);
+        env.write(&["entry", "add", "second", "--workflow", "work"]);
+        env.write(&["entry", "status", "e1", "doing"]);
+        env.write(&["entry", "link", "e1", "--part-of", "e2"]);
+        env.write(&["entry", "status", "e1", "done"]);
+        env
+    }
+
+    mod when_its_history_is_read_in_text_mode {
+        use super::*;
+
+        fn act() -> String {
+            setup().ok(&["entry", "history", "e1"]).stdout
+        }
+
+        #[test]
+        fn then_the_first_version_says_created() {
+            let text = act();
+            assert!(version_line(&text, 1).contains("created"), "{text}");
+        }
+
+        #[test]
+        fn then_a_status_change_names_the_status_that_version_set() {
+            let text = act();
+            assert!(
+                version_line(&text, 2).contains("status now doing"),
+                "{text}"
+            );
+        }
+
+        #[test]
+        fn then_a_link_change_says_the_part_of_link_changed() {
+            let text = act();
+            assert!(
+                version_line(&text, 3).contains("part-of link changed"),
+                "{text}"
+            );
+        }
+
+        #[test]
+        fn then_it_names_no_internal_field() {
+            let text = act();
+            assert_eq!(internal_fields_in(&text), Vec::<&str>::new(), "{text}");
+        }
+    }
+
+    #[test]
+    fn when_its_history_is_read_as_json_then_a_version_lists_the_changed_field_names() {
+        let history = setup().json(&["entry", "history", "e1"]);
+
+        let changed = history["data"]["versions"][1]["changed"]
+            .as_array()
+            .unwrap();
+
+        assert!(
+            changed.contains(&Value::from("status_group")),
+            "{changed:?}"
+        );
+    }
+}
+
 mod given_an_entry_edited_twice {
     use super::*;
 
@@ -397,4 +465,13 @@ mod given_done_unfinished_and_deleted_entries {
 
         assert_eq!(sessions["data"]["sessions"][0]["unfinished_count"], 2);
     }
+}
+
+/// The history line of one version.
+fn version_line(history: &str, version: i64) -> &str {
+    let prefix = format!("v{version} ");
+    history
+        .lines()
+        .find(|line| line.starts_with(&prefix))
+        .unwrap_or_else(|| panic!("no line for v{version} in:\n{history}"))
 }

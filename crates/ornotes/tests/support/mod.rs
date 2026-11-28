@@ -1,9 +1,10 @@
 //! Shared helpers for the CLI's integration tests: each test runs the built
-//! binary against its own temporary data folder, Claude Code folder, and
-//! repository.
+//! binary against its own temporary data folder, Claude Code folder, PATH,
+//! and repository.
 #![allow(dead_code)]
 
 use assert_cmd::Command;
+use ornotes_core::version::FIELDS;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
@@ -25,12 +26,15 @@ impl Run {
     }
 }
 
-/// A temporary environment: data folder, Claude Code folder, and a
-/// repository (a folder with a `.git` directory).
+/// A temporary environment: data folder, Claude Code folder, a `bin` folder
+/// that is the whole PATH, and a repository (a folder with a `.git`
+/// directory). The `bin` folder's `ornotes` links to the built binary, so
+/// every run is the installed CLI unless a test sets PATH itself.
 pub struct Env {
     pub root: TempDir,
     pub data: PathBuf,
     pub claude: PathBuf,
+    pub bin: PathBuf,
     pub repo: PathBuf,
 }
 
@@ -39,13 +43,17 @@ impl Env {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().join("data");
         let claude = root.path().join("claude");
+        let bin = root.path().join("bin");
         let repo = root.path().join("repo");
         std::fs::create_dir_all(repo.join(".git")).unwrap();
         std::fs::create_dir_all(&claude).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        link_file(&built_binary(), &bin.join(binary_name()));
         Env {
             root,
             data,
             claude,
+            bin,
             repo,
         }
     }
@@ -65,6 +73,7 @@ impl Env {
             .current_dir(dir)
             .env("ORNOTES_DATA_DIR", &self.data)
             .env("CLAUDE_CONFIG_DIR", &self.claude)
+            .env("PATH", &self.bin)
             .env_remove("ORNOTES_SESSION");
         command
     }
@@ -128,6 +137,24 @@ impl Env {
     }
 }
 
+/// The built `ornotes` binary the tests run.
+pub fn built_binary() -> PathBuf {
+    assert_cmd::cargo::cargo_bin("ornotes")
+}
+
+/// The binary's file name on this platform.
+pub fn binary_name() -> String {
+    format!("ornotes{}", std::env::consts::EXE_SUFFIX)
+}
+
+/// Makes `link` a symbolic link to the file `target`.
+pub fn link_file(target: &Path, link: &Path) {
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
+    #[cfg(windows)]
+    std::os::windows::fs::symlink_file(target, link).unwrap();
+}
+
 /// The texts of an envelope's due instructions.
 pub fn instruction_texts(envelope: &Value) -> Vec<String> {
     envelope["instructions"]
@@ -135,5 +162,14 @@ pub fn instruction_texts(envelope: &Value) -> Vec<String> {
         .unwrap()
         .iter()
         .map(|instruction| instruction["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The snapshot field names with an underscore, which plain wording never
+/// shows, that appear in `text`.
+pub fn internal_fields_in(text: &str) -> Vec<&'static str> {
+    FIELDS
+        .into_iter()
+        .filter(|field| field.contains('_') && text.contains(field))
         .collect()
 }
