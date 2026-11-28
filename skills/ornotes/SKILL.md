@@ -80,6 +80,6 @@ Add `--json` to any command to get exactly one JSON object on standard output: `
 
 ## The skill itself
 
-`ornotes skills install` writes this skill into Claude Code's global skill folder, and `ornotes skills status` compares the installed copy with the CLI. The installed copy ends with a marker naming the CLI version and a hash of the skill's content. The CLI refreshes the copy when either differs, so a rebuilt CLI with changed skill text refreshes it too, and says so in a notice.
+`ornotes skills install` writes this skill into Claude Code's global skill folder, and `ornotes skills status` compares the installed copy with the CLI. The installed copy ends with a marker naming the CLI version and a hash of the skill's content. The installed CLI, the `ornotes` on your PATH, refreshes the copy when either differs, so a rebuilt CLI with changed skill text refreshes it too, and says so in a notice. Any other build, such as one run from a checkout, leaves the copy as it is and says so in a notice, which is expected. To try that build's skill, set `CLAUDE_CONFIG_DIR` to a temporary folder before you run that build's `skills install`; typed as `ornotes skills install`, the command runs the installed CLI instead.
 
 To install the CLI from a checkout, run `cargo install --path crates/ornotes`. With Rust managed by asdf, run `asdf reshim rust` afterwards, or `ornotes` isn't on your PATH.

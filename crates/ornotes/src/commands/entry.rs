@@ -3,7 +3,7 @@
 use crate::cli::{BodyArgs, EntryCommand, LinkArgs, ListArgs};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
-use crate::render::{entry_line, fog_line, section};
+use crate::render::{EntryState, describe_changes, entry_line, fog_line, section};
 use ornotes_core::clock;
 use ornotes_core::entry::{self, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail};
 use ornotes_core::fog;
@@ -136,7 +136,8 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                         version.version,
                         clock::age(&version.written_at),
                         version.session,
-                        version.changed.join(", ")
+                        describe_changes(&version.changed, &EntryState::from(&version.snapshot))
+                            .join("; ")
                     )
                 })
                 .collect::<Vec<_>>()
