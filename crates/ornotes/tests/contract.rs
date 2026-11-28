@@ -263,7 +263,9 @@ mod given_the_error_codes {
     use super::*;
 
     // Agents branch on error codes (ADR 0004). The list is pinned exactly so a
-    // new code is reviewed and recorded in the ADR.
+    // new code is reviewed and recorded in the ADR. The codes from
+    // NOT_INSTALLED_CLI to STALE_SESSIONS are the reviewed set the strict-CLI
+    // track adds for issue #26 (ADR 0004's 2026-11-29 note).
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -300,6 +302,32 @@ mod given_the_error_codes {
                 "LINK_NOT_FOUND",
                 "FOG_NOT_FOUND",
                 "INSTRUCTION_NOT_FOUND",
+                "NOT_INSTALLED_CLI",
+                "SKILL_MISSING",
+                "SKILL_REFRESH_FAILED",
+                "SKILL_NEWER_THAN_CLI",
+                "SKILL_PROJECT_COPY_OUTDATED",
+                "SKILL_ACK_REQUIRED",
+                "HARNESS_UNKNOWN",
+                "NOT_IN_ACTING_SESSION",
+                "WORKSPACE_MISMATCH",
+                "GIT_LAYOUT_INVALID",
+                "WORKSPACE_NAME_TAKEN",
+                "INSTRUCTIONS_PENDING",
+                "INSTRUCTION_NOT_PENDING",
+                "ENTRY_BLOCKED",
+                "ENTRY_HAS_UNFINISHED_CHILDREN",
+                "STATUS_DONE_NOT_ALLOWED",
+                "ENTRY_UNFINISHED",
+                "ENTRY_HAS_CHILDREN",
+                "ENTRY_HAS_DEPENDENTS",
+                "REASON_REQUIRED",
+                "HUMAN_NOTE_REQUIRED",
+                "NO_CHANGE",
+                "REGROUP_CHANGES_DONE",
+                "NO_PATH_TO_DONE",
+                "ENTRIES_OVERDUE",
+                "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",
                 "DATABASE_BUSY",
