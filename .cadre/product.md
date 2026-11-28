@@ -3,7 +3,7 @@
 ## Project context
 
 - Classification: `greenfield`
-- Evidence: The repository holds no source code yet. Its commits are the agent-workflow setup (`0d69015`), the Cadre harness (`3eb43e0`), a skills-lock update (`bfdbb86`), the recorded product definition (`2b796ad`), its review fixes (`1a233dd`), and the 2026-11-29 decisions on the front end, issue tracker, licence, instructions, and the first build (`ce5b6b2`): docs, configuration, and Cadre context only.
+- Evidence: Cadre was set up before any source code existed: the agent-workflow setup (`0d69015`), the Cadre harness (`3eb43e0`), the recorded product definition (`2b796ad`), and the 2026-11-29 decisions on the front end, issue tracker, licence, instructions, and the first build (`ce5b6b2`). The first source code is the CLI proof of concept, merged in PR #4 (`b566bba`): the Cargo workspace with `crates/ornotes-core` and `crates/ornotes`, and the skill in `skills/ornotes/`. The desktop app doesn't exist yet.
 
 ## Name and summary
 
@@ -38,7 +38,7 @@ In scope for v1:
 - The desktop app: workspace cards, a grouped list (default), map and optional Kanban views, activity feed, entry detail with versions and comparisons, a Waiting on you section, filters, live updates, and management of skills, versions, and updates.
 - One bundle (app, CLI, skill) from GitHub Releases, macOS first.
 
-The first build is a proof of concept: the `ornotes` CLI and its skill for Claude Code. The orchestrator then dogfoods it, tracking its own work on OR Notes in OR Notes and filing each finding as a GitHub issue labelled `dogfood`. The desktop app follows in the next track. The proof of concept isn't a release.
+The first build was a proof of concept: the `ornotes` CLI and its skill for Claude Code, completed in the `cli-proof-of-concept` track. The orchestrator now dogfoods it, tracking its own work on OR Notes in OR Notes and filing each finding as a GitHub issue labelled `dogfood`. The desktop app follows in the next track. The proof of concept isn't a release.
 
 Out of scope for v1:
 
@@ -53,7 +53,11 @@ Out of scope for v1:
 
 [GLOSSARY.md](../GLOSSARY.md) is authoritative: Orchestrator, Subagent, Harness, Workspace, Session, Entry, Version, Workflow, Status, Status group, Transition, Baseline, Instructions, Cadence, Link, Map, Fog item, and Reference. Avoid "board", "task", "ticket", and "kind" for these concepts.
 
+## Settled targets
+
+- **CLI response time:** with a release build and a workspace of 1,000 entries, a read (`entry list`, `entry show`) averages under 50 ms and a write (`entry add`, `entry status`) under 100 ms. The `cli-proof-of-concept` track set them, and `task bench` checks them; it measured 5.7 ms per read and 5.3 ms per write on 2026-11-29.
+
 ## Open questions
 
-- **Numeric targets**, such as CLI response time and the largest workspace the app must render smoothly: not yet set; propose them in the first track that builds the CLI.
+- **App rendering size:** the largest workspace the desktop app must render smoothly isn't set yet; propose it in the track that builds the app.
 - **When the repository goes public:** it must be public before the first release, which the updater needs; the timing isn't set. Until then the repository at github.com/exaby73/or-notes is private.

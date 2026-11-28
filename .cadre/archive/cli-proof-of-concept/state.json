@@ -3,8 +3,8 @@
   "trackId": "cli-proof-of-concept",
   "title": "CLI proof of concept",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 1,
   "dependencies": [],
   "commits": {
@@ -145,6 +145,10 @@
     {
       "action": "review",
       "commit": "op:review-2b4b9c5515a197ee413f7c2bcb325f68"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-1b5a4be0de586faf8e50a37943102558"
     }
   ],
   "autonomousReview": {
