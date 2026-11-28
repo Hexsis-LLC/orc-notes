@@ -2,7 +2,7 @@
 
 - Track: `cli-proof-of-concept`
 - Spec revision: 1
-- Plan revision: 2
+- Plan revision: 3
 - Status: proposed
 
 Phases 3 and 4 run in parallel after Phase 2, and Phases 6 and 7 run in parallel after Phase 5. Phase 2 lands the whole schema, so the parallel core phases add no migrations of their own. Every test follows `docs/development/writing-tests.md` and the `gwt-tester` skill, and every phase ends with `task check` passing.
@@ -254,6 +254,43 @@ The complete track, including review remediation 1, is verified against the appr
 - [x] T11.1 User Manual Verification <!-- commit: 73726e64e35bc0121348ee9e32ac604b557d5028 -->
 
 - Phase completion commit: `73726e64e35bc0121348ee9e32ac604b557d5028`
+
+## Phase 12: Review remediation 2
+
+- Phase dependencies: P11
+
+### Outcome
+
+The five findings of review cycle 2 (`bugs/review-2.md`, from the pull-request review of PR #4) are fixed. Manual verification: `task check` passes, and each finding's reproduction now behaves as its acceptance criteria say.
+
+- [ ] T12.1 Refuse a workflow change (regroup, status remove, status merge, move-entries, workflow delete) that leaves an entry of a closed session outside the done group, with `SESSION_CLOSED` listing the entries and rolling back; a core test per path and one for a done-to-done regroup (BUG-004, `closed-session-stays-done`).
+  - Task dependencies: none
+  - Commit group: workflow-closed-session
+- [ ] T12.2 Resolve a gitdir without `commondir` as the common git folder so separate-git-dir and submodule worktrees share their main checkout's workspace; a `detect` test for the separate-git-dir layout with a linked worktree (BUG-005, `worktree-separate-git-dir`).
+  - Task dependencies: none
+  - Commit group: worktree-separate-git-dir
+- [ ] T12.3 Build and subtract `--since` durations with checked arithmetic, returning `INVALID_INPUT` on overflow; tests for both reproductions (BUG-006, `since-duration-overflow`).
+  - Task dependencies: none
+  - Commit group: since-duration-overflow
+- [ ] T12.4 Skip the skill refresh with a notice, and refuse `skills install`, when the skill folder or `SKILL.md` is a symlink; tests for a symlinked folder and file (BUG-007, `skill-refresh-symlink`).
+  - Task dependencies: none
+  - Commit group: skill-refresh-symlink
+- [ ] T12.5 Give the session resume test an unfinished entry and a fog item and assert their IDs in `unfinished`, `fog`, and `recent` (BUG-008, `session-resume-test-name`).
+  - Task dependencies: none
+  - Commit group: session-resume-test-name
+- [ ] T12.6 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 13: Track-level User Manual Verification
+
+### Outcome
+
+The complete track, including review remediations 1 and 2, is verified against the approved specification and acceptance criteria: `task check` passes on the final head and the AC-032 dogfood loop still works.
+
+- [ ] T13.1 User Manual Verification
+
+- Phase completion commit: pending
 
 ## Approval
 

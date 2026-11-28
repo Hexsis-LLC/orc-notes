@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":1,"planRevision":2,"patterns":[]}
+{"schemaVersion":1,"specRevision":1,"planRevision":3,"patterns":[]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
 - Spec revision: 1
-- Plan revision: 2
+- Plan revision: 3
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -309,3 +309,7 @@ Review cycle 1 (`bugs/review-1.md`), Phase 3 and Phase 5 learning.
 
 - Commit: `73726e64e35bc0121348ee9e32ac604b557d5028`
 - Human verification: not claimed; agent verification under persisted Autonomous mode.
+
+## Review cycle 2
+
+Cadre's own pass over `3c93e7d..73726e6` found the cycle-1 findings resolved. The separate pull-request review of PR #4 at `e5a0756` then found one Medium and four Low findings, recorded in `bugs/review-2.md` with the orchestrator's approval under standing rule 2: `closed-session-stays-done` reopened for workflow-level changes, `worktree-separate-git-dir`, `since-duration-overflow`, `skill-refresh-symlink`, and `session-resume-test-name`. Phase 12 remediates them. Correction to Phase 10: workflow-level changes must also keep closed sessions done.

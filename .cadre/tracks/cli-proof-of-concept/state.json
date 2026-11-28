@@ -3,14 +3,14 @@
   "trackId": "cli-proof-of-concept",
   "title": "CLI proof of concept",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "in_progress",
+  "checkpoint": "ready",
   "revision": 1,
   "dependencies": [],
   "commits": {
     "spec": "op:track-10e804b259b045e08be123bb4ad1e915",
-    "plan": "op:review-d3085a72fbb43d2c111d5a011aac4ebe",
-    "dependencyContext": "op:review-d3085a72fbb43d2c111d5a011aac4ebe"
+    "plan": "op:review-badddecc82754500be32500299db0cd5",
+    "dependencyContext": "op:review-badddecc82754500be32500299db0cd5"
   },
   "artifactProgress": [],
   "operation": null,
@@ -46,6 +46,30 @@
         "originExecutionId": "2026-11-28T19-59-26-705Z",
         "operation": "op:review-d3085a72fbb43d2c111d5a011aac4ebe"
       }
+    },
+    {
+      "cycle": 2,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-28T20-53-30-639Z",
+      "planRevision": 2,
+      "graphDigest": "7e7b4dd3456587b04f364bebcda421e811e296399090e92d56e3f2a7a772a464",
+      "reviewedHead": "73726e64e35bc0121348ee9e32ac604b557d5028",
+      "commitRange": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45..73726e64e35bc0121348ee9e32ac604b557d5028",
+      "bugs": [
+        "tracks/cli-proof-of-concept/bugs/review-2.md"
+      ],
+      "attemptedFindingIds": [
+        "closed-session-stays-done",
+        "worktree-separate-git-dir",
+        "since-duration-overflow",
+        "skill-refresh-symlink",
+        "session-resume-test-name"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-28T19-59-26-705Z",
+        "operation": "op:review-badddecc82754500be32500299db0cd5"
+      }
     }
   ],
   "history": [
@@ -64,6 +88,10 @@
     {
       "action": "implement",
       "commit": "op:implement-f27df8b739554a0ffc11aa217335644c"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-badddecc82754500be32500299db0cd5"
     }
   ],
   "autonomousReview": {
@@ -72,25 +100,55 @@
     "authorizedAt": "2026-11-28T19:59:26.705Z",
     "initialBaseCommit": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45",
     "specCommit": "op:track-10e804b259b045e08be123bb4ad1e915",
-    "checkpoint": "reviewing",
-    "reviewedExecutionId": "2026-11-28T19-59-26-705Z",
-    "reviewedHead": "f7d45f7ab961df78c9d1c810c55f3876482c3cdc",
+    "checkpoint": "remediating",
+    "reviewedExecutionId": "2026-11-28T20-53-30-639Z",
+    "reviewedHead": "73726e64e35bc0121348ee9e32ac604b557d5028",
     "findings": [
       {
         "id": "closed-session-stays-done",
-        "summary": "Entry status/workflow changes, restores, and fog added on an entry can leave a closed session holding unfinished entries or fog, against FR-010.",
+        "summary": "Entry-level and workflow-level changes (regroup, status remove, merge, move-entries, workflow delete) and fog can leave a closed session holding unfinished entries or fog, against FR-010.",
         "status": "open",
-        "attemptExecutionIds": []
+        "attemptExecutionIds": [
+          "2026-11-28T20-53-30-639Z"
+        ]
       },
       {
         "id": "instructions-one-transaction",
         "summary": "instructions add/edit/remove/list open several transactions per command, against NFR-002.",
-        "status": "open",
-        "attemptExecutionIds": []
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T20-53-30-639Z"
+        ]
       },
       {
         "id": "session-map-cross-session-children",
         "summary": "A session map omits its entries whose parent belongs to another session, against FR-023.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T20-53-30-639Z"
+        ]
+      },
+      {
+        "id": "worktree-separate-git-dir",
+        "summary": "Separate-git-dir and submodule worktrees resolve to a different workspace than their main checkout, against FR-003.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "since-duration-overflow",
+        "summary": "A huge --since duration panics (exit 101, no envelope), against FR-030 and FR-032.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "skill-refresh-symlink",
+        "summary": "The skill refresh writes through a symlinked skill folder into a repository, against NFR-006.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "session-resume-test-name",
+        "summary": "A session resume test asserts less than its name claims, against docs/development/writing-tests.md.",
         "status": "open",
         "attemptExecutionIds": []
       }
