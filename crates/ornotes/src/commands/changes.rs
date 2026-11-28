@@ -43,10 +43,11 @@ fn line(change: &Change) -> String {
 }
 
 /// Each change in plain words, in the order the fields first changed. A
-/// status change already says where the entry is, so its status group and
-/// needs-the-human flag aren't repeated.
+/// status change already says which status the entry is in, so its status
+/// group and needs-the-human flag aren't repeated. The wording stays true when
+/// a workflow change, such as a status rename, changed the entry.
 fn describe(change: &Change) -> Vec<String> {
-    let moved_status = change.changed.iter().any(|field| field == "status");
+    let status_changed = change.changed.iter().any(|field| field == "status");
     change
         .changed
         .iter()
@@ -54,15 +55,15 @@ fn describe(change: &Change) -> Vec<String> {
             "created" => Some("created".to_owned()),
             "title" => Some("retitled".to_owned()),
             "body" => Some("body edited".to_owned()),
-            "workflow" => Some("workflow changed".to_owned()),
-            "status" => Some(format!("moved to {}", change.status)),
-            "status_group" | "needs_human" if moved_status => None,
+            "workflow" => Some(format!("moved to workflow {}", change.workflow)),
+            "status" => Some(format!("status now {}", change.status)),
+            "status_group" | "needs_human" if status_changed => None,
             "status_group" => Some("status group changed".to_owned()),
             "needs_human" => Some("needs-the-human flag changed".to_owned()),
             "session" => Some(format!("moved to session {}", change.session)),
-            "parent" => Some("parent changed".to_owned()),
-            "blocked_by" => Some("blockers changed".to_owned()),
-            "related_to" => Some("related entries changed".to_owned()),
+            "parent" => Some("part-of link changed".to_owned()),
+            "blocked_by" => Some("blocked-by links changed".to_owned()),
+            "related_to" => Some("related-to links changed".to_owned()),
             "deleted" if change.deleted => Some("deleted".to_owned()),
             "deleted" => Some("restored".to_owned()),
             other => Some(format!("{other} changed")),

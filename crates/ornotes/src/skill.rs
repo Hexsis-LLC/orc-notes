@@ -171,7 +171,7 @@ pub fn refresh() -> Option<String> {
     }
     match write(&path) {
         Ok(()) => Some(format!(
-            "Refreshed the OR Notes skill at {} to {CLI_VERSION}.",
+            "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {CONTENT_HASH}).",
             path.display()
         )),
         Err(error) => failed(&error.message),

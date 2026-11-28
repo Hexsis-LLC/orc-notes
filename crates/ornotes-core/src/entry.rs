@@ -707,6 +707,10 @@ pub struct Change {
     pub id: String,
     pub title: String,
     pub status: String,
+    /// The entry's workflow now, for text output only: `--json` leaves it out
+    /// so the output contract stays as it was.
+    #[serde(skip_serializing)]
+    pub workflow: String,
     pub session: String,
     pub deleted: bool,
     pub version: i64,
@@ -789,6 +793,7 @@ pub fn changes_since(
             id: entry.id,
             title: entry.title,
             status: entry.status,
+            workflow: entry.workflow,
             session: entry.session,
             deleted: entry.deleted,
             version: entry.version,

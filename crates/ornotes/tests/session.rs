@@ -11,13 +11,19 @@ mod given_a_repository_without_a_workspace {
     mod when_sessions_are_listed {
         use super::*;
 
-        fn act() -> support::Run {
-            Env::new().run(&["--json", "session", "list"])
+        fn act() -> (Env, support::Run) {
+            let env = Env::new();
+            let run = env.run(&["--json", "session", "list"]);
+            (env, run)
+        }
+
+        fn message(run: &support::Run) -> String {
+            run.json()["error"]["message"].as_str().unwrap().to_owned()
         }
 
         #[test]
         fn then_it_exits_1_as_workspace_not_initialised() {
-            let run = act();
+            let (_, run) = act();
             assert_eq!(
                 (run.code, run.json()["error"]["code"].clone()),
                 (1, "WORKSPACE_NOT_INITIALISED".into())
@@ -26,19 +32,23 @@ mod given_a_repository_without_a_workspace {
 
         #[test]
         fn then_the_message_says_there_is_no_workspace_yet() {
-            let message = act().json()["error"]["message"]
-                .as_str()
-                .unwrap()
-                .to_owned();
+            let (_, run) = act();
+            let message = message(&run);
             assert!(message.contains("no OR Notes workspace yet"), "{message}");
         }
 
         #[test]
+        fn then_the_message_names_the_repository() {
+            let (env, run) = act();
+            let message = message(&run);
+            let root = env.repo.canonicalize().unwrap().display().to_string();
+            assert!(message.contains(&root), "{message}");
+        }
+
+        #[test]
         fn then_the_message_says_to_run_init() {
-            let message = act().json()["error"]["message"]
-                .as_str()
-                .unwrap()
-                .to_owned();
+            let (_, run) = act();
+            let message = message(&run);
             assert!(message.contains("`ornotes init`"), "{message}");
         }
     }

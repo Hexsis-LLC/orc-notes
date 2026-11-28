@@ -5,6 +5,7 @@ use crate::context::Context;
 use crate::output::{CommandResult, Failure, Output, to_value};
 use crate::render::{entry_line, fog_line, section, session_line};
 use ornotes_core::clock;
+use ornotes_core::detect::Locator;
 use ornotes_core::instruction::{self, Moment};
 use ornotes_core::session::{self, Session};
 use ornotes_core::session_work::{self, SessionSummary};
@@ -37,7 +38,7 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
         SessionCommand::List { all } => {
             let sessions = ctx
                 .read(|tx, workspace| session::list(tx, workspace, *all))
-                .map_err(no_workspace_yet)?;
+                .map_err(|error| no_workspace_yet(error, ctx))?;
             let text = if sessions.is_empty() {
                 "No sessions; start one with `ornotes session start <name> --harness <harness>`."
                     .to_owned()
@@ -80,13 +81,20 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
 
 /// Restates a missing workspace for `session list`, the first command an
 /// agent runs: there's nothing to resume yet, and `ornotes init` creates the
-/// workspace. The error code stays the same.
-fn no_workspace_yet(error: Error) -> Error {
+/// workspace. It names the repository root OR Notes resolved, and the error
+/// code stays the same.
+fn no_workspace_yet(error: Error, ctx: &Context) -> Error {
     if error.code != ErrorCode::WorkspaceNotInitialised {
         return error;
     }
+    let Ok(Locator::Repository(root)) = ctx.locator() else {
+        return error;
+    };
     Error {
-        message: "this repository has no OR Notes workspace yet, so there are no sessions to resume; run `ornotes init` to create it, then `ornotes session start <name> --harness <harness>`".to_owned(),
+        message: format!(
+            "the repository at {} has no OR Notes workspace yet, so there are no sessions to resume; run `ornotes init` to create it, then `ornotes session start <name> --harness <harness>`",
+            root.display()
+        ),
         ..error
     }
 }

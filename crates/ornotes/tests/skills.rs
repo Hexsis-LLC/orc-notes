@@ -218,8 +218,9 @@ mod given_an_older_copy_of_the_skill {
         fn then_a_notice_reports_the_refresh() {
             let (env, envelope) = act();
             let notice = format!(
-                "Refreshed the OR Notes skill at {} to {CLI_VERSION}.",
-                installed_path(&env).display()
+                "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {}).",
+                installed_path(&env).display(),
+                marker_hash(&installed(&env)).unwrap()
             );
             assert!(notices(&envelope).contains(&notice));
         }
@@ -280,8 +281,9 @@ mod given_a_copy_at_the_cli_version_with_other_content {
         fn then_a_notice_reports_the_refresh() {
             let (env, envelope) = act();
             let notice = format!(
-                "Refreshed the OR Notes skill at {} to {CLI_VERSION}.",
-                installed_path(&env).display()
+                "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {}).",
+                installed_path(&env).display(),
+                marker_hash(&installed(&env)).unwrap()
             );
             assert!(notices(&envelope).contains(&notice));
         }
