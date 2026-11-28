@@ -3,7 +3,9 @@
 use crate::cli::SessionCommand;
 use crate::context::Context;
 use crate::output::{CommandResult, Failure, Output, to_value};
-use crate::render::{entry_line, fog_line, section, session_line};
+use crate::render::{
+    EntryState, describe_changes, entry_line, fog_line, log_line, section, session_line,
+};
 use ornotes_core::clock;
 use ornotes_core::detect::Locator;
 use ornotes_core::instruction::{self, Moment};
@@ -130,7 +132,7 @@ fn summary_text(summary: &SessionSummary) -> String {
             version.entry,
             version.version,
             version.title,
-            version.changed.join(", "),
+            describe_changes(&version.changed, &EntryState::from(&version.snapshot)).join("; "),
             clock::age(&version.written_at),
             version.session
         )
@@ -144,7 +146,12 @@ fn summary_text(summary: &SessionSummary) -> String {
             "Unfinished entries",
             summary.unfinished.iter().map(entry_line),
         ),
+        section(
+            "Waiting on the human",
+            summary.waiting_on_human.iter().map(entry_line),
+        ),
         section("Fog", summary.fog.iter().map(fog_line)),
+        section("Recent log", summary.log_lines.iter().map(log_line)),
         section("Recent versions", recent),
     ]
     .join("\n")

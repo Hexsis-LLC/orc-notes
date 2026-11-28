@@ -25,12 +25,16 @@ Everything OR Notes holds for one Git repository, shared by all of its worktrees
 _Avoid_: Board, project
 
 **Session**:
-One **Orchestrator**'s body of work within a **Workspace**, owning its **Entries** and **Fog items** and recording its **Harness**. It is not an agent conversation: one session can span many.
+One **Orchestrator**'s body of work within a **Workspace**, owning its **Entries**, **Fog items**, and **Session log** and recording its **Harness**. It is not an agent conversation: one session can span many.
 _Avoid_: Thread, conversation, run
 
 **Entry**:
 One thing an **Orchestrator** has committed to or is keeping track of, such as work, a question for the user, something to check, test, research, or prototype. It has a title, a Markdown body, a **Workflow** and **Status**, and **Links**.
 _Avoid_: Task, ticket, card, item
+
+**Session log**:
+A **Session**'s chronological, append-only journal: lines that each have their text, time, and session, and can name related **Entries**. It holds decisions, approvals, merges, and other events that aren't one entry's state.
+_Avoid_: Checkpoint, activity feed, changelog
 
 **Version**:
 The state of an **Entry** after one change. Every change makes a new version, and past versions can be read and compared.

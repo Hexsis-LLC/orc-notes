@@ -96,7 +96,7 @@ pub const INSTRUCTIONS: &[BaselineInstruction] = &[
         cadence: "start",
     },
     BaselineInstruction {
-        text: "List the unfinished entries and pick up any that have slipped.",
+        text: "List the unfinished entries and the open fog, and pick up anything that has slipped.",
         cadence: "every:10",
     },
     BaselineInstruction {

@@ -3,7 +3,9 @@
 use ornotes_core::clock;
 use ornotes_core::entry::EntrySummary;
 use ornotes_core::fog::FogItem;
+use ornotes_core::log::LogLine;
 use ornotes_core::session::Session;
+use ornotes_core::version::Snapshot;
 
 /// One entry as a list line.
 pub fn entry_line(entry: &EntrySummary) -> String {
@@ -39,6 +41,21 @@ pub fn fog_line(fog: &FogItem) -> String {
     }
 }
 
+/// One log line: its age, session, text, and the entries it names. Further
+/// lines of a multi-line text are indented under it.
+pub fn log_line(line: &LogLine) -> String {
+    let mut rendered = format!(
+        "{}  {}  {}",
+        clock::age(&line.written_at),
+        line.session,
+        line.text.trim_end().replace('\n', "\n    ")
+    );
+    if !line.entries.is_empty() {
+        rendered.push_str(&format!("  ({})", line.entries.join(", ")));
+    }
+    rendered
+}
+
 /// One session as a list line.
 pub fn session_line(session: &Session) -> String {
     let state = match session.state {
@@ -64,4 +81,52 @@ pub fn section(title: &str, lines: impl IntoIterator<Item = String>) -> String {
     } else {
         format!("{title}:\n{}", lines.join("\n"))
     }
+}
+
+/// The entry's state that [`describe_changes`] names: as it is now for
+/// `changes`, or as one version left it for a history.
+pub struct EntryState<'a> {
+    pub workflow: &'a str,
+    pub status: &'a str,
+    pub session: &'a str,
+    pub deleted: bool,
+}
+
+impl<'a> From<&'a Snapshot> for EntryState<'a> {
+    fn from(snapshot: &'a Snapshot) -> Self {
+        Self {
+            workflow: &snapshot.workflow,
+            status: &snapshot.status,
+            session: &snapshot.session,
+            deleted: snapshot.deleted,
+        }
+    }
+}
+
+/// Each changed field in plain words, in the order given. A status change
+/// already says which status the entry is in, so its status group and
+/// needs-the-human flag aren't repeated. The wording stays true when a
+/// workflow change, such as a status rename, changed the entry.
+pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<String> {
+    let status_changed = changed.iter().any(|field| field == "status");
+    changed
+        .iter()
+        .filter_map(|field| match field.as_str() {
+            "created" => Some("created".to_owned()),
+            "title" => Some("retitled".to_owned()),
+            "body" => Some("body edited".to_owned()),
+            "workflow" => Some(format!("workflow now {}", state.workflow)),
+            "status" => Some(format!("status now {}", state.status)),
+            "status_group" | "needs_human" if status_changed => None,
+            "status_group" => Some("status group changed".to_owned()),
+            "needs_human" => Some("needs-the-human flag changed".to_owned()),
+            "session" => Some(format!("moved to session {}", state.session)),
+            "parent" => Some("part-of link changed".to_owned()),
+            "blocked_by" => Some("blocked-by links changed".to_owned()),
+            "related_to" => Some("related-to links changed".to_owned()),
+            "deleted" if state.deleted => Some("deleted".to_owned()),
+            "deleted" => Some("restored".to_owned()),
+            other => Some(format!("{other} changed")),
+        })
+        .collect()
 }

@@ -91,6 +91,108 @@ mod given_a_database_at_an_older_schema {
     }
 }
 
+mod given_a_database_at_schema_1_holding_a_workspace {
+    use super::*;
+
+    /// A database as schema 1 left it: the newest schema without the session
+    /// log's tables, holding one workspace.
+    fn setup() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        Store::open(dir.path()).unwrap();
+        let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+        conn.execute_batch(
+            "DROP TABLE log_line_entries; DROP TABLE log_lines;
+             INSERT INTO workspaces (name, created_at) VALUES ('kept', 'now');
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        dir
+    }
+
+    mod when_the_store_opens {
+        use super::*;
+
+        fn act() -> tempfile::TempDir {
+            let dir = setup();
+            Store::open(dir.path()).unwrap();
+            dir
+        }
+
+        #[test]
+        fn then_a_backup_named_for_schema_1_is_written() {
+            let dir = act();
+            let names: Vec<String> = backups(dir.path())
+                .iter()
+                .map(|path| path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            assert!(
+                names
+                    .iter()
+                    .any(|name| name.starts_with(&format!("{DATABASE_FILE}.backup-v1-"))),
+                "backups: {names:?}"
+            );
+        }
+
+        #[test]
+        fn then_the_session_log_tables_exist() {
+            let dir = act();
+            let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            let count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master
+                      WHERE type = 'table' AND name IN ('log_lines', 'log_line_entries')",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 2);
+        }
+
+        #[test]
+        fn then_the_workspace_it_held_is_kept() {
+            let dir = act();
+            let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            let name: String = conn
+                .query_row("SELECT name FROM workspaces", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(name, "kept");
+        }
+    }
+
+    mod when_two_stores_open_it_at_once {
+        use super::*;
+
+        fn act() -> (tempfile::TempDir, Vec<ornotes_core::Result<()>>) {
+            let dir = setup();
+            let start = std::sync::Barrier::new(2);
+            let results = std::thread::scope(|scope| {
+                let opens: Vec<_> = (0..2)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            start.wait();
+                            Store::open(dir.path()).map(|_| ())
+                        })
+                    })
+                    .collect();
+                opens.into_iter().map(|open| open.join().unwrap()).collect()
+            });
+            (dir, results)
+        }
+
+        #[test]
+        fn then_both_open() {
+            let (_dir, results) = act();
+            assert!(results.iter().all(Result::is_ok), "{results:?}");
+        }
+
+        #[test]
+        fn then_exactly_one_backup_is_written() {
+            let (dir, _) = act();
+            assert_eq!(backups(dir.path()).len(), 1);
+        }
+    }
+}
+
 mod given_a_database_newer_than_the_cli {
     use super::*;
 

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-ed8c01e7ac7ecd35504e529e4f646021",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "c5cc649fdf8b9fb59538eb15826b39d85bb537918cd37270b1a0f569628aa505",
+  "baseCommit": "771626055309c7e049c4fa5baf69e3815094bec2",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/dogfood-skill-refresh-history.json",
+      "sha256": "e4d7c3132fd1a25879e38097242fe3ff162878e7e0dd42793362fcde5aa88313"
+    }
+  ]
+}

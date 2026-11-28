@@ -1,11 +1,13 @@
 //! The work a session holds: the rule for closing it (spec FR-010) and the
-//! summary an agent reads when it resumes one (spec FR-008).
+//! summary an agent reads when it resumes one (spec FR-008), which is where it
+//! stands after compaction or in a new agent conversation.
 
 use crate::entry::{self, EntrySummary, ListFilter};
 use crate::error::{Error, ErrorCode, Result};
 use crate::fog::{self, FogItem};
+use crate::log::{self, LogLine};
 use crate::session::{self, Session, SessionState};
-use crate::version::entry_id;
+use crate::version::{Snapshot, entry_id};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -75,6 +77,10 @@ pub struct RecentVersion {
     pub written_at: String,
     pub session: String,
     pub changed: Vec<String>,
+    /// The entry as this version left it, for text output only: `--json`
+    /// leaves it out so the output contract stays as it was.
+    #[serde(skip_serializing)]
+    pub snapshot: Snapshot,
 }
 
 /// What an agent reads when it resumes a session.
@@ -82,21 +88,28 @@ pub struct RecentVersion {
 pub struct SessionSummary {
     pub session: Session,
     pub unfinished: Vec<EntrySummary>,
+    pub waiting_on_human: Vec<EntrySummary>,
     pub fog: Vec<FogItem>,
+    pub log_lines: Vec<LogLine>,
     pub recent: Vec<RecentVersion>,
 }
 
 /// How many recent versions a summary shows.
 pub const RECENT_VERSIONS: i64 = 10;
 
-/// A session's unfinished entries, fog items, and most recent versions.
+/// How many recent log lines a summary shows.
+pub const RECENT_LOG_LINES: usize = 10;
+
+/// A session's unfinished entries, the entries among them waiting on the
+/// human, its fog items, its most recent log lines (oldest first), and its
+/// most recent versions.
 pub fn summary(
     conn: &Connection,
     workspace: &Workspace,
     session: &Session,
 ) -> Result<SessionSummary> {
     let mut stmt = conn.prepare(
-        "SELECT e.number, e.title, v.version, v.written_at, s.name, v.changed
+        "SELECT e.number, e.title, v.version, v.written_at, s.name, v.changed, v.snapshot
            FROM entry_versions v
            JOIN entries e ON e.id = v.entry_id
            JOIN sessions s ON s.id = v.session_id
@@ -111,11 +124,12 @@ pub fn summary(
             row.get::<_, String>(3)?,
             row.get::<_, String>(4)?,
             row.get::<_, String>(5)?,
+            row.get::<_, String>(6)?,
         ))
     })?;
     let mut recent = Vec::new();
     for row in rows {
-        let (number, title, version, written_at, acting, changed) = row?;
+        let (number, title, version, written_at, acting, changed, snapshot) = row?;
         recent.push(RecentVersion {
             entry: entry_id(number),
             title,
@@ -123,12 +137,21 @@ pub fn summary(
             written_at,
             session: acting,
             changed: serde_json::from_str(&changed)?,
+            snapshot: serde_json::from_str(&snapshot)?,
         });
     }
+    let unfinished = unfinished(conn, workspace, session)?;
+    let waiting_on_human = unfinished
+        .iter()
+        .filter(|entry| entry.needs_human)
+        .cloned()
+        .collect();
     Ok(SessionSummary {
         session: session.clone(),
-        unfinished: unfinished(conn, workspace, session)?,
+        unfinished,
+        waiting_on_human,
         fog: fog::list(conn, workspace, Some(&session.name), None)?,
+        log_lines: log::recent(conn, session, RECENT_LOG_LINES)?,
         recent,
     })
 }

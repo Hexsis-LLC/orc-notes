@@ -1,0 +1,251 @@
+{
+  "schemaVersion": 1,
+  "quickId": "dogfood-skill-refresh-history",
+  "title": "Refresh the skill only from the installed CLI and reword history",
+  "intent": "Refresh the ornotes skill automatically only from the installed CLI on PATH, and describe entry history and session resume's recent versions in the same plain wording as changes",
+  "outcome": "The automatic skill refresh now writes only when the running binary's canonical path equals the canonical path of the first executable `ornotes` on PATH (so asdf's `asdf exec`, which puts the install's bin folder first on PATH, still counts); any other build leaves an out-of-date copy unchanged and prints one notice that the skill wasn't refreshed because this ornotes isn't the installed CLI, suggesting `ornotes skills install`, which still writes from any build. The symlink guard and the content-hash check are unchanged. `entry history` and `session resume`'s Recent versions now describe each version with the same function `changes` uses (render::describe_changes, moved out of commands/changes.rs), naming the status, workflow and session as that version left them via a snapshot field the core skips in JSON; parts are joined with `; ` as in changes. Every --json field, flag and command is unchanged. Integration tests now run with PATH set to a temporary folder whose `ornotes` links to the built binary.",
+  "acceptance": [
+    "#15: a build that isn't the `ornotes` on PATH (another binary first on PATH, or none) leaves an out-of-date installed skill unchanged and reports one notice saying it wasn't refreshed because this isn't the installed CLI.",
+    "#15: a build that is the `ornotes` on PATH, including through a symbolic link, still refreshes an out-of-date copy; an up-to-date copy gives no notice from any build.",
+    "#15: `ornotes skills install` writes the skill from a build that isn't on PATH; symlinked skill folders and files are still never written.",
+    "#15: tests set PATH and CLAUDE_CONFIG_DIR to temporary folders.",
+    "#16: `entry history` and `session resume` Recent versions print plain wording such as `created`, `status now doing` and `part-of link changed`, name no internal field such as status_group, and come from the one shared function changes uses.",
+    "No command, flag, or --json field changes; the contract tests pass unchanged."
+  ],
+  "affectedPaths": [
+    "crates/ornotes-core/src/entry.rs",
+    "crates/ornotes-core/src/session_work.rs",
+    "crates/ornotes/src/commands/changes.rs",
+    "crates/ornotes/src/commands/entry.rs",
+    "crates/ornotes/src/commands/session.rs",
+    "crates/ornotes/src/render.rs",
+    "crates/ornotes/src/skill.rs",
+    "crates/ornotes/tests/entry.rs",
+    "crates/ornotes/tests/session.rs",
+    "crates/ornotes/tests/skills.rs",
+    "crates/ornotes/tests/support/mod.rs",
+    "docs/development/cli.md",
+    "skills/ornotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "task check (cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace)",
+      "result": "passed",
+      "evidence": "exit 0; 463 tests passed, 0 failed; no clippy warnings; formatting clean"
+    },
+    {
+      "check": "Manual run of the branch build against temporary ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR with an out-of-date skill copy",
+      "result": "passed",
+      "evidence": "entry history e1 printed `v1 ... created`, `v2 ... status now doing`, `v3 ... part-of link changed`; session resume Recent versions printed `e1 v2  first  status now doing  (0s ago by s1)`; the temporary skill copy kept its `<!-- ornotes-skill-version: 0.0.0 -->` marker because the build wasn't the ornotes on PATH"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "d2d66236d6acbd69f06438d0a3654bbbb8e3bbe7436d3bf1f7a46577d37f721e"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "9d0a9b8ae191910a26a2252d7791244bcaeccb35d58720c3714e9dae2b686e8e"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "579ffd54b75a0e6db63f56b739d73003ebf83bc0f494e4f2b984e52ff6903f1b"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "6476f9b771625eae4cc423cbbb2534e3432f91c1d8eb6bc293f5ef485cae9e4a"
+    },
+    {
+      "path": ".cadre/quick/dogfood-polish.json",
+      "sha256": "1af1deed561249b64dabfe2637595958a2501603778ac0ce0010a3ca85674143"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "38b6f661fd7cb6c3b67d49565d8a4abf59dea2f26be987d2ae596d677455e5bb"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "dogfood-polish"
+  ],
+  "operation": "op:quick-ed8c01e7ac7ecd35504e529e4f646021",
+  "product": {
+    "baseCommit": "771626055309c7e049c4fa5baf69e3815094bec2",
+    "verificationDigest": "44c8dbca989454026282d1521a9c061ad71fa16dbb95023d0ef9a034d657d171",
+    "changes": [
+      {
+        "path": "crates/ornotes-core/src/entry.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "1b0ae7297bae23dcd8f02173b3af031e4261a233cd727656eb5bf546df63a3cd"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9156a4475b7ff507741f61ed4a1647061024d04bd14b9cb6c467c96ed707939b"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/session_work.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "5c6b5e1ff8621dc81f7928d650e8aa631350156837bb2d73f8e03810925c9c32"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "3d33aa32b8115c96374bbf4dd7c45e4c249163db86afa294b253e0d67266ccd9"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/changes.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "83660abcfd92f499d3539ea78686bcb3abba68a1cd991e44f43f4c1ead507b37"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8c26c9c076263fb29639411034c15b1caa241d22fa5234add1660b76d03c3852"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/entry.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "a00e8299fb82b209a79175372b727c36e739b3d143a8a4f4454a9c9cabcbd3ac"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "70fc1c6a52cc644822bf9c06300b18b294748fc2f90d3f209c4e4cfcf597cdf5"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/session.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "fbcfc847f637f0cda4a81641fbb263cbf6e73528b2ce5eb52827d9f7b953c63b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2d799e7492d88b03291b785478a765aa78369489970ba14059846bc2297abe05"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/render.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "3b4187f0185171fb68df52e0658117f523ebfb8e1ebcc269c6322631cc192790"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8fe0d9f6a4db46dbfba0775064495f3f9a4208db12dde2d01e527754241a771b"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/skill.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "8c98684269e1dee3e35d6b1d5836bd07ce4d45afd26281b26d13625243dd8adf"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "3522224ecac25e406ebbc229be37c056495e4d67c5e78f63f98a5ee7d856737f"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/entry.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "7f06891900cae1ec527a1be046a77f698a95bc205103f7301d6ff874967a3211"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "5869a0fab16ededc90d5ebec528f63f91e27f4e02faaec5f94f2efec6048cef8"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/session.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "4f679d528425eb7c28611b7c8d625f08490931920bf388e935b8664e91a62a11"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "394566836b15981ea049397bf42b86bc2ccd2539d143a348c2fb427df56ac4a4"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/skills.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "37ff82650a45c3d365edaa39330e79e3b6f26f0c81ecedf38d4ab5c9a16cd306"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "fcb1ec4320c40ca2e00e7ff6b27384173d7cd4ecaf95d0a35b43de05909616d4"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/support/mod.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "8a63b759b112dbadf9e216ea93276826de5f631c0d37df249b71880b51b37156"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "52605dc51994dbfd1181e8634945a896b65e3079f631cd5b60d02338331235d0"
+        }
+      },
+      {
+        "path": "docs/development/cli.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "433846d007a4eb936829567da015099febb4c336a57235cdc5cf1d32d495bb85"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "46351263b1be4014ff86081a8ba720ec35dc598e0dcb859aacef38df55742383"
+        }
+      },
+      {
+        "path": "skills/ornotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "d2e0654c3b670c4b026f6c84662ebc8cb86a8d4154c940c16bdf417b7c96ce2a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "6962a789d0108ef4a9333492f730d74a7e268ecc999ba9e9c11811c30834d333"
+        }
+      }
+    ]
+  }
+}

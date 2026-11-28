@@ -98,7 +98,7 @@ mod given_global_and_harness_instructions {
         #[test]
         fn then_they_include_the_workspace_instructions() {
             assert!(
-                act().contains("List the unfinished entries and pick up any that have slipped.")
+                act().contains("List the unfinished entries and the open fog, and pick up anything that has slipped.")
             );
         }
 

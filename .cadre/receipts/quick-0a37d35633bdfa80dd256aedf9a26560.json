@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-0a37d35633bdfa80dd256aedf9a26560",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "54a03fdfad0bb6b3e34c8c1e22101c9842fdaa704ed01db5e37090de8ca0b389",
+  "baseCommit": "3fc53de718df1cc80bce29d5de331e5e566c8840",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/asdf-install-old-shim.json",
+      "sha256": "70c5b616597b2cd7c747aa01a9bc4e01f7bbc82ae7d06d1ae1adf472cfdc9ebf"
+    }
+  ]
+}

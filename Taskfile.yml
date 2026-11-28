@@ -2,9 +2,15 @@ version: '3'
 
 tasks:
   setup:
-    desc: Install the agent skills in skills-lock.json
+    desc: Install the tools in .tool-versions through asdf, then the agent skills in skills-lock.json
     cmds:
+      - ./scripts/bootstrap.sh
       - ./scripts/install-skills.sh
+
+  install:
+    desc: Install the ornotes CLI from this checkout into ~/.local/bin, which must come before any other ornotes on PATH
+    cmds:
+      - ./scripts/install-cli.sh
 
   fmt:
     desc: Format the Rust code
