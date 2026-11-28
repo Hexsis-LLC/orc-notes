@@ -20,7 +20,7 @@ Agents choose other libraries inside this stack. Only the update check and downl
 
 ## Data and infrastructure
 
-- One SQLite database in the OS app-data folder holds every workspace, one per Git repository, in WAL mode with a busy timeout so several CLI calls can write at once.
+- One SQLite database in the OS app-data folder holds every workspace (one per Git repository, or named for work outside any repository), in WAL mode with a busy timeout so several CLI calls can write at once.
 - Every version of every entry is stored in the same database ([ADR 0001](../docs/adr/0001-sqlite-for-workspace-data-and-history.md)).
 - Schema migrations are versioned and applied by the core library.
 - No servers or cloud services. The only network traffic is the update check (at most once a day) and update downloads, both from GitHub Releases, and one setting turns them off.

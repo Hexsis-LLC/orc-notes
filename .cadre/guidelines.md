@@ -5,9 +5,9 @@ Start from `AGENTS.md` and the docs it routes to (`docs/README.md`), especially 
 ## Architecture
 
 - A Cargo workspace with one **core** crate that owns the domain (workspaces, sessions, entries, versions, workflows, statuses, transitions, links, fog items, instructions) and storage. The **CLI** and the **Tauri app** are thin adapters over it, so every rule lives once, in the core.
-- The core enforces the rules agents define. For example, it refuses a status change that no transition allows, a "blocked by" link that would make a loop, or closing a session with unfinished entries, and the CLI and the app report a refusal the same way.
+- The core enforces the rules agents define. For example, it refuses a status change that no transition allows, a "blocked by" link that would make a loop, or closing a session with unfinished entries (those in a status outside the done group), and the CLI and the app report a refusal the same way.
 - Every change to an entry writes a new version in the same transaction ([ADR 0001](../docs/adr/0001-sqlite-for-workspace-data-and-history.md)). Workflow migrations update every affected entry all at once or not at all.
-- The CLI keeps no state of its own apart from its update-check cache and the skill files it installs. It finds the workspace from the Git repository it runs in (the main worktree's root, so all worktrees share one), and every write names its session.
+- The CLI keeps no state between calls. Its settings, including the update-check switch it shares with the desktop app, and its last update-check time live in the app-data folder, and the skill files it installs live in the agent tools' global skill folders. It finds the workspace from the Git repository it runs in (the main worktree's root, so all worktrees share one), or from the workspace name given for work outside any repository, and every write names its session.
 - Every CLI command prints readable text by default and JSON with `--json`. Treat both, and `ornotes://` references, as public interfaces.
 - The desktop app's Tauri commands for sessions and entries only read. Its only writing commands manage OR Notes itself: the skill, versions, and updates. The front end never opens the database itself.
 - The desktop app picks up changes other processes make, such as an agent's CLI call, without a manual refresh.
