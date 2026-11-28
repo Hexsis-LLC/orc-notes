@@ -32,11 +32,23 @@ mod given_an_initialised_workspace {
 mod given_a_started_session {
     use super::*;
 
-    mod when_it_is_resumed {
+    mod when_it_is_resumed_holding_an_unfinished_entry_and_a_fog_item {
         use super::*;
 
         fn act() -> serde_json::Value {
-            Env::with_session().json(&["session", "resume", "s1"])
+            let env = Env::with_session();
+            env.write(&["entry", "add", "Unfinished", "--workflow", "work"]);
+            env.write(&["fog", "add", "Unknown"]);
+            env.json(&["session", "resume", "s1"])
+        }
+
+        fn ids(envelope: &serde_json::Value, list: &str, key: &str) -> Vec<String> {
+            envelope["data"][list]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item[key].as_str().unwrap().to_owned())
+                .collect()
         }
 
         #[test]
@@ -45,13 +57,18 @@ mod given_a_started_session {
         }
 
         #[test]
-        fn then_it_reports_its_unfinished_entries_fog_and_recent_versions() {
-            let data = act()["data"].clone();
-            assert!(
-                data["unfinished"].is_array()
-                    && data["fog"].is_array()
-                    && data["recent"].is_array()
-            );
+        fn then_its_unfinished_entries_include_the_entry() {
+            assert!(ids(&act(), "unfinished", "id").contains(&"e1".to_owned()));
+        }
+
+        #[test]
+        fn then_its_fog_includes_the_fog_item() {
+            assert!(ids(&act(), "fog", "id").contains(&"f1".to_owned()));
+        }
+
+        #[test]
+        fn then_its_recent_versions_include_the_entrys_version() {
+            assert!(ids(&act(), "recent", "entry").contains(&"e1".to_owned()));
         }
     }
 
