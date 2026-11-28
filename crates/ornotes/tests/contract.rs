@@ -110,9 +110,17 @@ fn shapes() -> Vec<(String, String)> {
         env.write(&["fog", "promote", "f1", "--workflow", "question"]),
     );
     record("fog add top level", env.write(&["fog", "add", "Later"]));
+    record("entry list with fog", env.json(&["entry", "list"]));
     record("map", env.json(&["map"]));
     record("map --entry", env.json(&["map", "--entry", "e1"]));
     record("changes", env.json(&["changes", "--since", "1h"]));
+    // e3, a question, now waits on the human, so the summary lists it.
+    env.write(&["entry", "status", "e3", "asked"]);
+    record(
+        "log add",
+        env.write(&["log", "add", "Approved e1", "--entry", "e1"]),
+    );
+    record("log", env.json(&["log"]));
     record("session resume", env.json(&["session", "resume", "s1"]));
     record("session list", env.json(&["session", "list"]));
     record(
@@ -284,6 +292,7 @@ mod given_the_error_codes {
                 "ENTRY_NOT_FOUND",
                 "ENTRY_DELETED",
                 "ENTRY_NOT_DELETED",
+                "ENTRY_HOLDS_FOG",
                 "VERSION_NOT_FOUND",
                 "LINK_SELF",
                 "LINK_LOOP",
@@ -350,7 +359,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry list",
-        "{entries:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{entries:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],fog:[]}",
     ),
     (
         "entry history",
@@ -389,6 +398,10 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{fog_item:{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}}",
     ),
     (
+        "entry list with fog",
+        "{entries:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}]}",
+    ),
+    (
         "map",
         "{entry:_,scope:_,sessions:[{entries:[{blocked_by:[],children:[{blocked_by:[_],children:[],fog:[],id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[],id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[{id:_,title:_}],session:_}]}",
     ),
@@ -401,8 +414,16 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{changes:[{changed:[_],deleted:_,id:_,session:_,status:_,title:_,version:_,written_at:_}],since:_}",
     ),
     (
+        "log add",
+        "{log_line:{entries:[_],session:_,text:_,written_at:_}}",
+    ),
+    (
+        "log",
+        "{log_lines:[{entries:[_],session:_,text:_,written_at:_}],omitted:_}",
+    ),
+    (
         "session resume",
-        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],session:_,text:_,written_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session list",
@@ -448,7 +469,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "show session",
-        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],session:_,text:_,written_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "show workspace",

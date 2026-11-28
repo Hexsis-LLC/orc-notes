@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-c01e9c74d0c8d1e2d7d41afc50ae0272",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "6baca198a45d7584d6619e86804406ec5a14501d507f79f99bdd9ad1277b1e52",
+  "baseCommit": "0bfcec0e632f4fc9b0ff34338127078adb73c7c9",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/asdf-skill-install-note.json",
+      "sha256": "a3a295bc2367a5b1cfcd82a9a508ed74ad8bf797a90f2ba4860d683d26a2bde0"
+    }
+  ]
+}

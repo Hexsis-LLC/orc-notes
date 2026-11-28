@@ -19,9 +19,9 @@ Load the docs-governance skill before you add, move, or remove a doc, write a no
 
 Deliver every change through Cadre: read `.cadre/workflow.md`, then run Cadre's track, quick, or Wisp command ([decision](docs/product-decisions.md#deliver-work-through-cadre)). Change files in `.cadre/` only through Cadre's commands.
 
-## Keep skills current
+## Set up tools and skills
 
-Before you start work, run `task setup`. It installs the latest version of each agent skill in `skills-lock.json` into `.agents/skills/` and `.claude/skills/`, which Git ignores. If `skills-lock.json` changes, commit it in the pull request you're working on. Read `docs/development/manage-agent-skills.md` before you add or remove a skill, or when `skills-lock.json` conflicts.
+Before you start work, run `task setup`. It installs the tools `.tool-versions` pins through asdf, then the latest version of each agent skill in `skills-lock.json` into `.agents/skills/` and `.claude/skills/`, which Git ignores. Where `task` isn't installed yet, run `scripts/bootstrap.sh` first. Get every tool the project needs through asdf, pinned in `.tool-versions` ([decision](docs/product-decisions.md#manage-all-project-tooling-with-asdf)); read `docs/development/setup.md` before you set up a machine or change a tool. If `skills-lock.json` changes, commit it in the pull request you're working on. Read `docs/development/manage-agent-skills.md` before you add or remove a skill, or when `skills-lock.json` conflicts.
 
 ## Tests
 

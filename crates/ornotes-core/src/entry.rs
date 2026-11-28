@@ -331,6 +331,73 @@ pub(crate) fn ensure_closed_session_stays_done(conn: &Connection, row: i64) -> R
     Ok(())
 }
 
+/// Refuses a change that leaves any of `rows` in the done group while it
+/// holds open fog items: an entry can't be finished while it holds fog.
+/// Called after the change and before its versions, so a refusal rolls the
+/// change back. The details list the blocked entries and the fog items they
+/// hold, each fog item naming its entry.
+pub(crate) fn ensure_finished_entries_hold_no_fog(conn: &Connection, rows: &[i64]) -> Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let held: Vec<(i64, String, i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT e.number, e.title, f.number, f.title FROM entries e
+               JOIN statuses st ON st.id = e.status_id
+               JOIN fog_items f ON f.entry_id = e.id
+              WHERE e.id IN (SELECT value FROM json_each(?1))
+                AND e.deleted_at IS NULL AND st.status_group = 'done'
+              ORDER BY e.number, f.number",
+        )?;
+        stmt.query_map([serde_json::to_string(rows)?], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?
+    };
+    if held.is_empty() {
+        return Ok(());
+    }
+    let mut entries: Vec<Value> = Vec::new();
+    let mut fog: Vec<Value> = Vec::new();
+    // Each blocked entry's ID with the IDs of the fog items it holds.
+    let mut blocked: Vec<(String, Vec<String>)> = Vec::new();
+    for (number, title, fog_number, fog_title) in held {
+        let entry = entry_id(number);
+        let fog_id = format!("f{fog_number}");
+        if blocked.last().is_none_or(|(last, _)| *last != entry) {
+            entries.push(json!({"id": entry, "title": title}));
+            blocked.push((entry.clone(), Vec::new()));
+        }
+        if let Some((_, items)) = blocked.last_mut() {
+            items.push(fog_id.clone());
+        }
+        fog.push(json!({"id": fog_id, "title": fog_title, "entry": entry}));
+    }
+    let resolve = "promote each fog item (`ornotes fog promote <fog> --workflow <workflow>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>]`), or remove it (`ornotes fog remove <fog>`) first";
+    let message = match blocked.as_slice() {
+        [(entry, items)] => format!(
+            "{entry} holds the open fog {} {}, and an entry can't be finished while it holds fog; {resolve}",
+            if items.len() == 1 { "item" } else { "items" },
+            items.join(", ")
+        ),
+        _ => format!(
+            "this change would finish {}, which hold open fog items ({}), and an entry can't be finished while it holds fog; {resolve}",
+            blocked
+                .iter()
+                .map(|(entry, _)| entry.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            blocked
+                .iter()
+                .map(|(entry, items)| format!("{entry}: {}", items.join(", ")))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ),
+    };
+    Err(Error::new(ErrorCode::EntryHoldsFog, message)
+        .with_details(json!({"entries": entries, "fog": fog})))
+}
+
 /// Moves an entry to another status of its workflow, refusing a change that
 /// no transition allows.
 pub fn set_status(
@@ -373,6 +440,7 @@ pub fn set_status(
         params![entry.row, target.id],
     )?;
     ensure_closed_session_stays_done(conn, entry.row)?;
+    ensure_finished_entries_hold_no_fog(conn, &[entry.row])?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }
@@ -394,6 +462,7 @@ pub fn set_workflow(
         params![entry.row, target.id, target_status.id],
     )?;
     ensure_closed_session_stays_done(conn, entry.row)?;
+    ensure_finished_entries_hold_no_fog(conn, &[entry.row])?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }
@@ -405,6 +474,10 @@ pub struct VersionInfo {
     pub written_at: String,
     pub session: String,
     pub changed: Vec<String>,
+    /// The entry as this version left it, for text output only: `--json`
+    /// leaves it out so the output contract stays as it was.
+    #[serde(skip_serializing)]
+    pub snapshot: Snapshot,
 }
 
 /// One version of an entry, with its whole snapshot.
@@ -418,11 +491,7 @@ pub struct VersionDetail {
     pub snapshot: Snapshot,
 }
 
-fn version_rows(
-    conn: &Connection,
-    row: i64,
-    only: Option<i64>,
-) -> Result<Vec<(VersionInfo, Snapshot)>> {
+fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<VersionInfo>> {
     let mut stmt = conn.prepare(
         "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot FROM entry_versions v
            JOIN sessions s ON s.id = v.session_id
@@ -440,15 +509,13 @@ fn version_rows(
     let mut versions = Vec::new();
     for item in rows {
         let (version, written_at, session, changed, snapshot) = item?;
-        versions.push((
-            VersionInfo {
-                version,
-                written_at,
-                session,
-                changed: serde_json::from_str(&changed)?,
-            },
-            serde_json::from_str(&snapshot)?,
-        ));
+        versions.push(VersionInfo {
+            version,
+            written_at,
+            session,
+            changed: serde_json::from_str(&changed)?,
+            snapshot: serde_json::from_str(&snapshot)?,
+        });
     }
     Ok(versions)
 }
@@ -456,10 +523,7 @@ fn version_rows(
 /// Lists every version of an entry, oldest first.
 pub fn history(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Vec<VersionInfo>> {
     let row = find_row(conn, workspace, id)?;
-    Ok(version_rows(conn, row, None)?
-        .into_iter()
-        .map(|(info, _)| info)
-        .collect())
+    version_rows(conn, row, None)
 }
 
 /// Reads one version of an entry.
@@ -470,7 +534,7 @@ pub fn show_version(
     version: i64,
 ) -> Result<VersionDetail> {
     let row = find_row(conn, workspace, id)?;
-    let (info, snapshot) = version_rows(conn, row, Some(version))?
+    let info = version_rows(conn, row, Some(version))?
         .into_iter()
         .next()
         .ok_or_else(|| {
@@ -485,7 +549,7 @@ pub fn show_version(
         written_at: info.written_at,
         session: info.session,
         changed: info.changed,
-        snapshot,
+        snapshot: info.snapshot,
     })
 }
 
@@ -707,6 +771,10 @@ pub struct Change {
     pub id: String,
     pub title: String,
     pub status: String,
+    /// The entry's workflow now, for text output only: `--json` leaves it out
+    /// so the output contract stays as it was.
+    #[serde(skip_serializing)]
+    pub workflow: String,
     pub session: String,
     pub deleted: bool,
     pub version: i64,
@@ -789,6 +857,7 @@ pub fn changes_since(
             id: entry.id,
             title: entry.title,
             status: entry.status,
+            workflow: entry.workflow,
             session: entry.session,
             deleted: entry.deleted,
             version: entry.version,
@@ -849,6 +918,7 @@ pub fn restore(
         [entry.row],
     )?;
     ensure_closed_session_stays_done(conn, entry.row)?;
+    ensure_finished_entries_hold_no_fog(conn, &[entry.row])?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }

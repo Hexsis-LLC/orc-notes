@@ -3,10 +3,15 @@
 use crate::cli::SessionCommand;
 use crate::context::Context;
 use crate::output::{CommandResult, Failure, Output, to_value};
-use crate::render::{entry_line, fog_line, section, session_line};
+use crate::render::{
+    EntryState, describe_changes, entry_line, fog_line, log_line, section, session_line,
+};
+use ornotes_core::clock;
+use ornotes_core::detect::Locator;
 use ornotes_core::instruction::{self, Moment};
 use ornotes_core::session::{self, Session};
 use ornotes_core::session_work::{self, SessionSummary};
+use ornotes_core::{Error, ErrorCode};
 use serde_json::json;
 
 pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
@@ -33,7 +38,9 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(to_value(&summary), summary_text(&summary)).with_instructions(due))
         }
         SessionCommand::List { all } => {
-            let sessions = ctx.read(|tx, workspace| session::list(tx, workspace, *all))?;
+            let sessions = ctx
+                .read(|tx, workspace| session::list(tx, workspace, *all))
+                .map_err(|error| no_workspace_yet(error, ctx))?;
             let text = if sessions.is_empty() {
                 "No sessions; start one with `ornotes session start <name> --harness <harness>`."
                     .to_owned()
@@ -74,6 +81,26 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
     }
 }
 
+/// Restates a missing workspace for `session list`, the first command an
+/// agent runs: there's nothing to resume yet, and `ornotes init` creates the
+/// workspace. It names the repository root OR Notes resolved, and the error
+/// code stays the same.
+fn no_workspace_yet(error: Error, ctx: &Context) -> Error {
+    if error.code != ErrorCode::WorkspaceNotInitialised {
+        return error;
+    }
+    let Ok(Locator::Repository(root)) = ctx.locator() else {
+        return error;
+    };
+    Error {
+        message: format!(
+            "the repository at {} has no OR Notes workspace yet, so there are no sessions to resume; run `ornotes init` to create it, then `ornotes session start <name> --harness <harness>`",
+            root.display()
+        ),
+        ..error
+    }
+}
+
 fn simple(session: &Session, text: String) -> Output {
     Output::new(json!({"session": to_value(session)}), text)
 }
@@ -105,8 +132,8 @@ fn summary_text(summary: &SessionSummary) -> String {
             version.entry,
             version.version,
             version.title,
-            version.changed.join(", "),
-            version.written_at,
+            describe_changes(&version.changed, &EntryState::from(&version.snapshot)).join("; "),
+            clock::age(&version.written_at),
             version.session
         )
     });
@@ -119,7 +146,12 @@ fn summary_text(summary: &SessionSummary) -> String {
             "Unfinished entries",
             summary.unfinished.iter().map(entry_line),
         ),
+        section(
+            "Waiting on the human",
+            summary.waiting_on_human.iter().map(entry_line),
+        ),
         section("Fog", summary.fog.iter().map(fog_line)),
+        section("Recent log", summary.log_lines.iter().map(log_line)),
         section("Recent versions", recent),
     ]
     .join("\n")

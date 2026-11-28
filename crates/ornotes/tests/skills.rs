@@ -35,9 +35,17 @@ mod given_an_empty_claude_config_folder {
         }
 
         #[test]
-        fn then_the_file_ends_with_the_cli_version_marker() {
+        fn then_the_file_ends_with_a_marker_naming_the_cli_version() {
             let (env, _) = act();
-            assert_eq!(installed(&env).lines().last(), Some(marker().as_str()));
+            let text = installed(&env);
+            let last = text.lines().last().unwrap_or_default();
+            assert_eq!(marker_versions(last), vec![CLI_VERSION]);
+        }
+
+        #[test]
+        fn then_the_marker_carries_a_content_hash() {
+            let (env, _) = act();
+            assert!(marker_hash(&installed(&env)).is_some_and(|hash| !hash.is_empty()));
         }
 
         #[test]
@@ -149,6 +157,15 @@ mod given_an_installed_skill {
     }
 
     #[test]
+    fn when_its_status_is_read_in_text_mode_then_it_says_the_copy_is_up_to_date() {
+        let env = setup();
+
+        let run = env.ok(&["skills", "status"]);
+
+        assert!(run.stdout.contains("It is up to date."));
+    }
+
+    #[test]
     fn when_any_command_runs_then_no_notice_is_reported() {
         let env = setup();
 
@@ -158,6 +175,8 @@ mod given_an_installed_skill {
     }
 }
 
+// The environment's PATH links `ornotes` to the build under test, so it runs
+// as the installed CLI and refreshes the copy.
 mod given_an_older_copy_of_the_skill {
     use super::*;
 
@@ -201,8 +220,9 @@ mod given_an_older_copy_of_the_skill {
         fn then_a_notice_reports_the_refresh() {
             let (env, envelope) = act();
             let notice = format!(
-                "Refreshed the OR Notes skill at {} to {CLI_VERSION}.",
-                installed_path(&env).display()
+                "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {}).",
+                installed_path(&env).display(),
+                marker_hash(&installed(&env)).unwrap()
             );
             assert!(notices(&envelope).contains(&notice));
         }
@@ -227,6 +247,72 @@ mod given_an_older_copy_of_the_skill {
         let envelope = env.json(&["skills", "status"]);
 
         assert_eq!(envelope["data"]["installed_version"], "0.0.0-old");
+    }
+}
+
+// A CLI rebuilt with changed skill text keeps its version, so the content hash
+// must tell the copies apart (issue #11).
+mod given_a_copy_at_the_cli_version_with_other_content {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::new();
+        place(
+            &env,
+            &old_copy(&format!("{CLI_VERSION} content: 0000000000000000")),
+        );
+        env
+    }
+
+    mod when_any_command_runs {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = setup();
+            let envelope = env.json(&["workspace", "list"]);
+            (env, envelope)
+        }
+
+        #[test]
+        fn then_the_copy_holds_the_repository_skill() {
+            let (env, _) = act();
+            assert!(installed(&env).starts_with(SKILL.trim_end()));
+        }
+
+        #[test]
+        fn then_a_notice_reports_the_refresh() {
+            let (env, envelope) = act();
+            let notice = format!(
+                "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {}).",
+                installed_path(&env).display(),
+                marker_hash(&installed(&env)).unwrap()
+            );
+            assert!(notices(&envelope).contains(&notice));
+        }
+    }
+
+    #[test]
+    fn when_its_status_is_read_in_text_mode_then_it_says_the_copy_is_out_of_date() {
+        let env = setup();
+
+        let run = env.ok(&["skills", "status"]);
+
+        assert!(run.stdout.contains("It is out of date"));
+    }
+}
+
+// A copy written before the marker carried a content hash.
+mod given_a_copy_at_the_cli_version_without_a_content_hash {
+    use super::*;
+
+    #[test]
+    fn when_any_command_runs_then_the_copy_holds_the_repository_skill() {
+        let env = Env::new();
+        place(&env, &old_copy(CLI_VERSION));
+
+        env.ok(&["workspace", "list"]);
+
+        assert!(installed(&env).starts_with(SKILL.trim_end()));
     }
 }
 
@@ -336,6 +422,152 @@ mod given_no_claude_config_dir_variable {
     }
 }
 
+// Only the installed CLI refreshes the copy on its own, so a build run from a
+// checkout can't flip the skill back and forth with it (issue #15).
+mod given_an_older_copy_and_another_ornotes_on_path {
+    use super::*;
+
+    fn setup() -> (Env, PathBuf) {
+        let env = Env::new();
+        place(&env, &old_copy("0.0.0-old"));
+        let path = other_install(&env);
+        (env, path)
+    }
+
+    mod when_any_command_runs {
+        use super::*;
+
+        fn act() -> (Env, PathBuf, Value) {
+            let (env, path) = setup();
+            let run = env.run_with(
+                &env.repo,
+                &["--json", "workspace", "list"],
+                &[("PATH", path.to_str().unwrap())],
+            );
+            (env, path, run.json())
+        }
+
+        #[test]
+        fn then_the_copy_is_unchanged() {
+            let (env, _, _) = act();
+            assert_eq!(installed(&env), old_copy("0.0.0-old"));
+        }
+
+        #[test]
+        fn then_a_notice_says_the_skill_was_not_refreshed_because_this_is_not_the_installed_cli() {
+            let (env, _, envelope) = act();
+            let prefix = format!(
+                "Didn't refresh the OR Notes skill at {}: this ornotes isn't the installed CLI",
+                installed_path(&env).display()
+            );
+            assert!(
+                notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.starts_with(&prefix))
+            );
+        }
+
+        #[test]
+        fn then_the_notice_names_the_ornotes_on_path() {
+            let (_env, path, envelope) = act();
+            let named = format!(
+                "the `ornotes` on PATH is {}",
+                path.join(support::binary_name()).display()
+            );
+            assert!(
+                notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.contains(&named)),
+                "{envelope}"
+            );
+        }
+
+        // Typed as written, `ornotes skills install` runs the installed CLI,
+        // and this build's own install would flip the global skill back and
+        // forth with it, so the notice must not advise it.
+        #[test]
+        fn then_the_notice_does_not_advise_running_ornotes_skills_install() {
+            let (_env, _, envelope) = act();
+            assert!(
+                !notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.contains("ornotes skills install")),
+                "{envelope}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_the_skill_is_installed_then_the_copy_holds_the_repository_skill() {
+        let (env, path) = setup();
+
+        env.run_with(
+            &env.repo,
+            &["skills", "install"],
+            &[("PATH", path.to_str().unwrap())],
+        );
+
+        assert!(installed(&env).starts_with(SKILL.trim_end()));
+    }
+}
+
+mod given_an_older_copy_and_no_ornotes_on_path {
+    use super::*;
+
+    mod when_any_command_runs {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = Env::new();
+            place(&env, &old_copy("0.0.0-old"));
+            let empty = env.root.path().join("empty");
+            std::fs::create_dir_all(&empty).unwrap();
+            let run = env.run_with(
+                &env.repo,
+                &["--json", "workspace", "list"],
+                &[("PATH", empty.to_str().unwrap())],
+            );
+            (env, run.json())
+        }
+
+        #[test]
+        fn then_the_copy_is_unchanged() {
+            let (env, _) = act();
+            assert_eq!(installed(&env), old_copy("0.0.0-old"));
+        }
+
+        #[test]
+        fn then_the_notice_says_no_ornotes_is_on_path() {
+            let (_env, envelope) = act();
+            assert!(
+                notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.contains("no `ornotes` is on PATH")),
+                "{envelope}"
+            );
+        }
+    }
+}
+
+mod given_an_installed_skill_and_another_ornotes_on_path {
+    use super::*;
+
+    #[test]
+    fn when_any_command_runs_then_no_notice_is_reported() {
+        let env = Env::new();
+        env.ok(&["skills", "install"]);
+        let path = other_install(&env);
+
+        let run = env.run_with(
+            &env.repo,
+            &["--json", "workspace", "list"],
+            &[("PATH", path.to_str().unwrap())],
+        );
+
+        assert!(notices(&run.json()).is_empty());
+    }
+}
+
 const SKILL: &str = include_str!("../../../skills/ornotes/SKILL.md");
 #[cfg(unix)]
 mod given_a_skill_folder_symlinked_into_a_repository {
@@ -429,10 +661,6 @@ mod given_a_skill_file_symlinked_into_a_repository {
 
 const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-fn marker() -> String {
-    format!("<!-- ornotes-skill-version: {CLI_VERSION} -->")
-}
-
 fn installed_path(env: &Env) -> PathBuf {
     env.claude.join("skills").join("ornotes").join("SKILL.md")
 }
@@ -462,14 +690,40 @@ fn frontmatter(text: &str) -> Vec<&str> {
     lines.take_while(|line| *line != "---").collect()
 }
 
-/// The versions named by every version marker in a copy.
-fn marker_versions(text: &str) -> Vec<&str> {
+/// The insides of every version marker in a copy: `<version>` or
+/// `<version> content: <hash>`.
+fn markers(text: &str) -> Vec<&str> {
     text.lines()
         .filter_map(|line| {
             line.strip_prefix("<!-- ornotes-skill-version: ")?
                 .strip_suffix(" -->")
         })
         .collect()
+}
+
+/// The versions named by every version marker in a copy.
+fn marker_versions(text: &str) -> Vec<&str> {
+    markers(text)
+        .into_iter()
+        .map(|inside| inside.split(" content: ").next().unwrap_or(inside))
+        .collect()
+}
+
+/// The content hash in a copy's last marker, if it has one.
+fn marker_hash(text: &str) -> Option<&str> {
+    markers(text)
+        .last()?
+        .split_once(" content: ")
+        .map(|(_, hash)| hash)
+}
+
+/// A PATH folder whose `ornotes` is a copy of the built binary: another
+/// installed CLI, so the build under test isn't the one PATH finds.
+fn other_install(env: &Env) -> PathBuf {
+    let folder = env.root.path().join("other-bin");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::copy(support::built_binary(), folder.join(support::binary_name())).unwrap();
+    folder
 }
 
 fn home(env: &Env) -> PathBuf {

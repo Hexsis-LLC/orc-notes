@@ -3,6 +3,7 @@
 use crate::cli::{InitArgs, WorkspaceCommand};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
+use ornotes_core::clock;
 use ornotes_core::workspace::{self, InitSource, Workspace};
 use serde_json::json;
 
@@ -62,6 +63,9 @@ fn line(workspace: &Workspace) -> String {
         "{}  {}  last activity {}",
         workspace.name,
         workspace.repo_root.as_deref().unwrap_or("(no repository)"),
-        workspace.last_activity_at.as_deref().unwrap_or("never")
+        workspace
+            .last_activity_at
+            .as_deref()
+            .map_or_else(|| "never".to_owned(), clock::age)
     )
 }

@@ -1,0 +1,319 @@
+{
+  "schemaVersion": 1,
+  "quickId": "session-log",
+  "title": "Add a session log and resume summary",
+  "intent": "Add a session log (ornotes log add, ornotes log) and make session resume the where-am-I summary, so OR Notes can be an orchestrator's only log (#19)",
+  "outcome": "Each session now keeps a session log. Schema version 2 adds the tables log_lines (session, text, time; insert only) and log_line_entries (the entries a line names), applied as a forward-only migration with the existing backup before it. `ornotes log add <text> [--entry <entry>]...` writes a line in the acting session in the command's one transaction, refuses a closed session, a missing entry (ENTRY_NOT_FOUND) or blank text (INVALID_INPUT), and counts as a write for every:<N> instructions. `ornotes log [--session <name>] [--since <point>] [--limit <n>]` lists the workspace's or one session's lines newest last (default limit 50, --limit 0 is a usage error), with relative ages in text and ISO written_at in --json, and says how many earlier lines the limit left out (`omitted`). `ornotes session resume` (and `ornotes show` of a session reference) now also returns `waiting_on_human` (the session's unfinished entries whose status needs the human) and `log` (its 10 most recent lines, oldest first); resume's text adds `Waiting on the human` and `Recent log` sections. No existing command, flag, field, or error code changed. Docs record the owner's decision (Keep the orchestrator's log in OR Notes, with a Changed note on the sessions decision), the overview's Sessions and CLI sections, the Session log glossary term, and an amendment note on ADR 0002; the skill has a Session log section and start steps that resume for the summary, log decisions and approvals with `ornotes log add`, and resume again after compaction.",
+  "acceptance": [
+    "docs/product-decisions.md has `Keep the orchestrator's log in OR Notes`, accepted 2026-11-29, linking #19, and the sessions decision has a Changed note linking it.",
+    "docs/product/overview.md describes the session log and the resume summary under Workspaces and Sessions and the log commands under The CLI; GLOSSARY.md defines Session log.",
+    "ADR 0002 carries an amendment note naming the two new tables; no new ADR, since the tables follow the existing schema's shape.",
+    "`ornotes log add <text> [--entry <entry>...]` writes one line in the acting session, in the command's single transaction, and counts as a write for instruction cadence.",
+    "`ornotes log [--session <name>] [--since <point>] [--limit <n>]` lists lines newest last, with relative ages in text and ISO times in --json.",
+    "`ornotes session resume <name>` adds the 10 most recent log lines and the entries waiting on the human, in text and JSON.",
+    "Schema version 2 is a forward-only migration; opening a schema 1 database writes ornotes.db.backup-v1-<time> first and keeps its data.",
+    "The contract is additive only: the pinned command list gains `ornotes log --since --limit` and `ornotes log add <text> --entry`, the pinned shapes gain `log add`, `log`, and the `log` and `waiting_on_human` fields of `session resume` and `show session`; no existing field, flag, or error code changes.",
+    "skills/ornotes/SKILL.md has a Session log section, and its start steps say to resume for the summary, log decisions and approvals with `ornotes log add`, and resume again after compaction; a test checks the skill names the new commands.",
+    "Every new test is Given/When/Then and asserts only what its name says."
+  ],
+  "affectedPaths": [
+    "GLOSSARY.md",
+    "crates/ornotes-core/src/lib.rs",
+    "crates/ornotes-core/src/log.rs",
+    "crates/ornotes-core/src/schema.rs",
+    "crates/ornotes-core/src/session_work.rs",
+    "crates/ornotes-core/tests/log.rs",
+    "crates/ornotes-core/tests/store.rs",
+    "crates/ornotes/src/cli.rs",
+    "crates/ornotes/src/commands/log.rs",
+    "crates/ornotes/src/commands/mod.rs",
+    "crates/ornotes/src/commands/session.rs",
+    "crates/ornotes/src/contract.rs",
+    "crates/ornotes/src/render.rs",
+    "crates/ornotes/tests/contract.rs",
+    "crates/ornotes/tests/session_log.rs",
+    "docs/adr/0002-storage-location-and-schema-shape.md",
+    "docs/product-decisions.md",
+    "docs/product/overview.md",
+    "skills/ornotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "task check (cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace)",
+      "result": "passed",
+      "evidence": "exit 0; 487 tests passed, 0 failed; no clippy warnings; formatting clean"
+    },
+    {
+      "check": "task bench (release build, 1,000 entries)",
+      "result": "passed",
+      "evidence": "reads average 9.8 ms (target under 50 ms); writes average 11.8 ms (target under 100 ms)"
+    },
+    {
+      "check": "Manual run of the built binary against temporary ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR",
+      "result": "passed",
+      "evidence": "`log add ... --entry e1 --entry e1` printed `Logged in s1: Approved PR #12 under rule 4  (e1)`; `log` printed lines newest last as `0s ago  s1  <text>  (e1)` with multi-line text indented; `--json log --limit 1` returned {log_lines:[{entries,session,text,written_at:\"2026-11-28T22:09:05.507Z\"}],omitted:1}; `session resume s1` printed Waiting on the human and Recent log sections"
+    },
+    {
+      "check": "Relative Markdown links and anchors in every tracked .md outside .cadre/, and readlink CLAUDE.md",
+      "result": "passed",
+      "evidence": "0 missing links or anchors; readlink CLAUDE.md prints AGENTS.md"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "d2d66236d6acbd69f06438d0a3654bbbb8e3bbe7436d3bf1f7a46577d37f721e"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "9d0a9b8ae191910a26a2252d7791244bcaeccb35d58720c3714e9dae2b686e8e"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "579ffd54b75a0e6db63f56b739d73003ebf83bc0f494e4f2b984e52ff6903f1b"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "6476f9b771625eae4cc423cbbb2534e3432f91c1d8eb6bc293f5ef485cae9e4a"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "38b6f661fd7cb6c3b67d49565d8a4abf59dea2f26be987d2ae596d677455e5bb"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-9d63861c6ec2363a50d2d9305f7fe042",
+  "product": {
+    "baseCommit": "a1dbc47255a6cc0203967042185d81ef5dca641b",
+    "verificationDigest": "4a2ce8e21867ef1c7befdd89582c85ffad11b4d02abdd36f3756cfab0028705e",
+    "changes": [
+      {
+        "path": "GLOSSARY.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "8957c2133b78dd963914cddfc41b5b92602003063c8fb025ed7719d5b6c90694"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "30f0bff5a62478d196ffd4e5e998d7c698c52ffdf05209a58acd53f8b2a48b9b"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/lib.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "1fbedcf9855a7b56cd5e48ba79d9f4c020279ddf643fe0e1b6b04cedf8619066"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "aeb02a8ff506d1a946ddc2c515605c606f1deb7c1030408c17adfdba53925f25"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/log.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "a60d20f235a143f44a105fbbe4d9392b55a6432e6e828f9cc25cd1def94e533d"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/schema.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "2cd29584a4f6064b6386ba20bac21c6ab27825b89512bd851045c86b7f16d645"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "4eee7c109e8aa1d59407c91989b02865aa369d79b17568e08a3f910342bc115f"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/session_work.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "5c6b5e1ff8621dc81f7928d650e8aa631350156837bb2d73f8e03810925c9c32"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c28c7a5fb3075f170145c40e5e1eba8752879316369a9ee68e606686056a1cd1"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/tests/log.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "e53985e506bc27c2fa4a5fc867f6c02ec92b8e94b0dfb4e1c1f5653d6bead12a"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/tests/store.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "c2c44b3ca44fd4a25d6e4602e2d1a4f24e8a7f6906c34333bd7a02fa69f61655"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "db265fc2b9a8b176ffd92f6ea5b9b71a2ecb244da145ee3dbb1fffa39bed3d9b"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/cli.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "8bc0de553b916387e1c38c2540db3584f18b6442a6a9a228141a7050757d25b9"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d28e9c5c1f0fbbe942f986967bcb1dea0b95f9a9d69a66160e26d7f9612456a3"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/log.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "c6df49eb30a2b4acec44604abefae260e959e2a698102f232c061f67bafcced0"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/mod.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "493893982e7b81ee8a20936d8a4930a5046b0821b960625307f668be3cfea754"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "30bfa94aa4bb272514d3a92db8e0a27546abb78876efc5efc168197e06b9da9f"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/session.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "fbcfc847f637f0cda4a81641fbb263cbf6e73528b2ce5eb52827d9f7b953c63b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "093c9738a756c5d517963175691550722a296fd06257ec0939503e99ea7611df"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/contract.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "b261397f99421d4b6c624a8a4c2be7cbebcb0599388f068b2414275940a2cf15"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "b2cb137b4bec0343e357544e13b663f3e63a4fde6ac4fe3b6a3445af307f3324"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/render.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "3b4187f0185171fb68df52e0658117f523ebfb8e1ebcc269c6322631cc192790"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "08a810204e7b320ddbd33ba4c56f5905020052dc2464734494d73da5a3e235f8"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/contract.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "04b71b08aa9a47974182bc861274438309b95e9a3634e301fc63a52406193444"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "a83a3878a6598afbb04774f6ce07077752edd29e01eb6191605deaa1a2b9f917"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/session_log.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "76a6d10e245dab26ae18ac524af8c9d3910e6664a69d6c2ae38ad1659b530652"
+        }
+      },
+      {
+        "path": "docs/adr/0002-storage-location-and-schema-shape.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "84634830caf2bda7e67a6ccafcba60a3a8af07ca04d9d13ac821f14e59a0d579"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e76351ef50aab8d70040fda0617f46bd7d357f24be220fe0403aa34a2389199d"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "5161ca0547ca1b0dbdf816612bb8d3010d78e7c8a6c2befa9d898324ca028f67"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "bf3a4839b37eb6819bb7ab9286fe2c0f28d5d3fb1f654eae8a3ab3cdf66766f9"
+        }
+      },
+      {
+        "path": "docs/product/overview.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "1d59cf442afb0d3175c0e07e7a64764b163a123cc762e624446d90473cd4858b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2fbe4d994e64cb4a337d15e297d2318f2cf1893f858f7857ab11af714c77dcf7"
+        }
+      },
+      {
+        "path": "skills/ornotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "d2e0654c3b670c4b026f6c84662ebc8cb86a8d4154c940c16bdf417b7c96ce2a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "cb6befcf5b283aff2de6ea0907bb0b9cb80e712f19198a9ef703bab2182434e5"
+        }
+      }
+    ]
+  }
+}

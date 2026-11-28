@@ -3,6 +3,8 @@
 use crate::cli::ChangesArgs;
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
+use crate::render::{EntryState, describe_changes};
+use ornotes_core::clock;
 use ornotes_core::entry::{self, Change};
 use serde_json::json;
 
@@ -23,15 +25,28 @@ pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
 }
 
 fn line(change: &Change) -> String {
+    let described = describe_changes(
+        &change.changed,
+        &EntryState {
+            workflow: &change.workflow,
+            status: &change.status,
+            session: &change.session,
+            deleted: change.deleted,
+        },
+    );
+    let marker = if change.deleted && !change.changed.iter().any(|field| field == "deleted") {
+        "  deleted"
+    } else {
+        ""
+    };
     format!(
-        "{} v{}  [{}]  {}  changed {}  ({}, session {}){}",
+        "{} v{}  [{}]  {}  {}  ({}, session {}){marker}",
         change.id,
         change.version,
         change.status,
         change.title,
-        change.changed.join(", "),
-        change.written_at,
+        described.join("; "),
+        clock::age(&change.written_at),
         change.session,
-        if change.deleted { "  deleted" } else { "" }
     )
 }

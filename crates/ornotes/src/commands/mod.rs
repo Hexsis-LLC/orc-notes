@@ -4,6 +4,7 @@ pub mod changes;
 pub mod entry;
 pub mod fog;
 pub mod instructions;
+pub mod log;
 pub mod map;
 pub mod reference;
 pub mod session;
@@ -27,6 +28,7 @@ pub fn run(command: &Command, ctx: &mut Context) -> CommandResult {
         Command::Fog(command) => fog::run(command, ctx),
         Command::Map(args) => map::run(args, ctx),
         Command::Changes(args) => changes::run(args, ctx),
+        Command::Log(args) => log::run(args, ctx),
         Command::Link(command) => reference::link(command, ctx),
         Command::Show(args) => reference::show(args, ctx),
         Command::Skills(command) => skills::run(command, ctx),

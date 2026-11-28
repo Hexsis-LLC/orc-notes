@@ -51,3 +51,25 @@ pub fn parse_duration(text: &str) -> Option<Duration> {
 pub fn ago(duration: Duration) -> Option<String> {
     OffsetDateTime::now_utc().checked_sub(duration).map(format)
 }
+
+/// How long before `now` the stored time `at` was, as a short relative age:
+/// `45s ago`, `3m ago`, `2h ago`, or `4d ago`. A time after `now` reads as
+/// `0s ago`, and text that isn't a stored time comes back unchanged.
+pub fn age_at(at: &str, now: OffsetDateTime) -> String {
+    let Ok(then) = OffsetDateTime::parse(at, &Rfc3339) else {
+        return at.to_owned();
+    };
+    let seconds = (now - then).whole_seconds().max(0);
+    let (amount, unit) = match seconds {
+        0..60 => (seconds, "s"),
+        60..3_600 => (seconds / 60, "m"),
+        3_600..86_400 => (seconds / 3_600, "h"),
+        _ => (seconds / 86_400, "d"),
+    };
+    format!("{amount}{unit} ago")
+}
+
+/// How long ago the stored time `at` was, as [`age_at`] reads it from now.
+pub fn age(at: &str) -> String {
+    age_at(at, OffsetDateTime::now_utc())
+}

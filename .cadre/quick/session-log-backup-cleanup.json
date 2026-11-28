@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "quickId": "session-log-backup-cleanup",
+  "title": "Leave no empty file after a failed backup",
+  "intent": "Address PR #24 review round 2: open the backup's reader connection before creating the backup file, and remove the file when the copy fails, so a failed backup leaves no zero-byte file",
+  "outcome": "PR #24 review round 2's Low finding is fixed in crates/ornotes-core/src/store.rs. `backup` now opens and configures its reader connection before it creates the backup file, so failing to open the reader leaves no file. The copy moved into `copy_to_new_file`, which creates the file with `new_backup_file` and, when `VACUUM INTO` fails, removes that file and returns the error. A unit test makes the copy fail with a reader inside an open transaction, where `VACUUM INTO` is refused, and checks that the copy fails and no backup file is left; without the removal the second check fails. Nothing else changed. Before the quick, origin/main (376ff00, PR #25) was merged into the branch: the one conflict, in docs/product-decisions.md, where both PRs appended a register entry, was resolved by keeping both entries, #25's `Refuse to finish an entry that holds fog` first and then `Keep the orchestrator's log in OR Notes`.",
+  "acceptance": [
+    "The reader connection opens before the backup file is created.",
+    "When the copy fails, the backup file is removed and the error is returned.",
+    "A Given/When/Then test shows a failed copy returns an error and leaves no backup file.",
+    "No other behaviour changes."
+  ],
+  "affectedPaths": [
+    "crates/ornotes-core/src/store.rs"
+  ],
+  "verification": [
+    {
+      "check": "task check (cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace) on the tree merged with origin/main 376ff00",
+      "result": "passed",
+      "evidence": "exit 0; 549 tests passed, 0 failed; no clippy warnings; formatting clean"
+    },
+    {
+      "check": "The new cleanup test with the remove_file line taken out, then restored",
+      "result": "passed",
+      "evidence": "without the removal: then_no_backup_file_is_left failed (1 passed, 1 failed); restored: both passed"
+    },
+    {
+      "check": "Merge of origin/main 376ff00 (PR #25)",
+      "result": "passed",
+      "evidence": "one conflict in docs/product-decisions.md, both register entries kept; task check on the merge passed with 547 tests, 0 failed; the merge message ends with the Co-Authored-By line"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "d2d66236d6acbd69f06438d0a3654bbbb8e3bbe7436d3bf1f7a46577d37f721e"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "9d0a9b8ae191910a26a2252d7791244bcaeccb35d58720c3714e9dae2b686e8e"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "579ffd54b75a0e6db63f56b739d73003ebf83bc0f494e4f2b984e52ff6903f1b"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "6476f9b771625eae4cc423cbbb2534e3432f91c1d8eb6bc293f5ef485cae9e4a"
+    },
+    {
+      "path": ".cadre/quick/session-log-review.json",
+      "sha256": "bfe89bcbef7b673dbaab9f448fb10deb8fca5eb2fe1b527874be9adf7e7aee86"
+    },
+    {
+      "path": ".cadre/quick/session-log.json",
+      "sha256": "0acfed5b91f366a19c5fe565a8b37baf2c98a5cc81f2050c49e5c5af2eda5d21"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "38b6f661fd7cb6c3b67d49565d8a4abf59dea2f26be987d2ae596d677455e5bb"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "session-log",
+    "session-log-review"
+  ],
+  "operation": "op:quick-e9513489f879d77d66e71c933cc04505",
+  "product": {
+    "baseCommit": "711f3574e8eb8b4ae040e3a30a5c993ebb5f8f7d",
+    "verificationDigest": "b5fd524c4377269a94f61963a5e66c28914496cf9a54f8aad9c928964ef392b6",
+    "changes": [
+      {
+        "path": "crates/ornotes-core/src/store.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "fad4dd2a40209c296cef38bd6ea6706b2bca8f959ce11ed3fee2733c75068569"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c4b3b5b69a60907a08b14d48d926ca76c92a9026ac875de346ddc8fd721eb130"
+        }
+      }
+    ]
+  }
+}

@@ -1,9 +1,58 @@
 mod support;
 
-use support::{Env, instruction_texts};
+use support::{Env, instruction_texts, internal_fields_in};
 
 const START_INSTRUCTION: &str = "Record every commitment as an entry before you act on it: work, a question you owe the user, or something to check, test, research, or prototype.";
 const CLOSE_INSTRUCTION: &str = "Before you close the session, move or abandon every unfinished entry and resolve every fog item.";
+
+mod given_a_repository_without_a_workspace {
+    use super::*;
+
+    mod when_sessions_are_listed {
+        use super::*;
+
+        fn act() -> (Env, support::Run) {
+            let env = Env::new();
+            let run = env.run(&["--json", "session", "list"]);
+            (env, run)
+        }
+
+        fn message(run: &support::Run) -> String {
+            run.json()["error"]["message"].as_str().unwrap().to_owned()
+        }
+
+        #[test]
+        fn then_it_exits_1_as_workspace_not_initialised() {
+            let (_, run) = act();
+            assert_eq!(
+                (run.code, run.json()["error"]["code"].clone()),
+                (1, "WORKSPACE_NOT_INITIALISED".into())
+            );
+        }
+
+        #[test]
+        fn then_the_message_says_there_is_no_workspace_yet() {
+            let (_, run) = act();
+            let message = message(&run);
+            assert!(message.contains("no OR Notes workspace yet"), "{message}");
+        }
+
+        #[test]
+        fn then_the_message_names_the_repository() {
+            let (env, run) = act();
+            let message = message(&run);
+            let root = env.repo.canonicalize().unwrap().display().to_string();
+            assert!(message.contains(&root), "{message}");
+        }
+
+        #[test]
+        fn then_the_message_says_to_run_init() {
+            let (_, run) = act();
+            let message = message(&run);
+            assert!(message.contains("`ornotes init`"), "{message}");
+        }
+    }
+}
 
 mod given_an_initialised_workspace {
     use super::*;
@@ -25,6 +74,42 @@ mod given_an_initialised_workspace {
         #[test]
         fn then_the_start_instructions_are_due() {
             assert!(instruction_texts(&act()).contains(&START_INSTRUCTION.to_owned()));
+        }
+    }
+}
+
+// The resume summary's recent versions use the same plain words as `changes`
+// (issue #16).
+mod given_a_session_with_an_entry_moved_to_doing {
+    use super::*;
+
+    mod when_it_is_resumed_in_text_mode {
+        use super::*;
+
+        fn act() -> String {
+            let env = Env::with_session();
+            env.write(&["entry", "add", "first", "--workflow", "work"]);
+            env.write(&["entry", "status", "e1", "doing"]);
+            env.ok(&["session", "resume", "s1"]).stdout
+        }
+
+        #[test]
+        fn then_the_recent_status_change_names_the_new_status() {
+            let text = act();
+            assert!(
+                recent_versions(&text).contains("e1 v2  first  status now doing"),
+                "{text}"
+            );
+        }
+
+        #[test]
+        fn then_the_recent_versions_name_no_internal_field() {
+            let text = act();
+            assert_eq!(
+                internal_fields_in(recent_versions(&text)),
+                Vec::<&str>::new(),
+                "{text}"
+            );
         }
     }
 }
@@ -177,4 +262,12 @@ mod given_a_started_session {
 
         assert_eq!(env.run(&["session", "delete", "s1"]).code, 1);
     }
+}
+
+/// The "Recent versions" section of a resume summary.
+fn recent_versions(summary: &str) -> &str {
+    let start = summary
+        .find("Recent versions")
+        .unwrap_or_else(|| panic!("no recent versions in:\n{summary}"));
+    &summary[start..]
 }

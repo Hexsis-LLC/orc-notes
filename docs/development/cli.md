@@ -1,6 +1,6 @@
 # Work on the CLI
 
-How to build, check, and try the `ornotes` CLI and its skill. Read this before you change `crates/` or `skills/ornotes/`.
+How to build, check, and try the `ornotes` CLI and its skill. Read this before you change `crates/` or `skills/ornotes/`. To get the tools that build it, follow [setup.md](setup.md).
 
 ## Layout
 
@@ -23,7 +23,9 @@ export CLAUDE_CONFIG_DIR="$(mktemp -d)"  # where `ornotes skills install` writes
 cargo run -p ornotes -- init
 ```
 
-Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `cargo install --path crates/ornotes` installs the binary for real use.
+Only the installed CLI, the `ornotes` on PATH, refreshes an out-of-date skill on its own; a build run from a checkout prints a notice instead, naming the `ornotes` that PATH finds. `skills install` writes the skill from any build, so point `CLAUDE_CONFIG_DIR` at a temporary folder before you run it from a branch build. `task install` puts the binary itself on PATH at `~/.local/bin/ornotes`, so it refreshes the skill whether you run it as `ornotes` or by that path.
+
+Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use into `~/.local/bin`, which must come before any other `ornotes` on your PATH ([setup.md](setup.md#install-the-cli)).
 
 ## Change the contract
 

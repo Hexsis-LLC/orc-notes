@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-b375092c93c3c331a350bafd19257aec",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "3dd138721427387f653bc84d4974de02a8be3642298566cea4c96c48bef6b171",
+  "baseCommit": "67ddc97479bc2f88cc8972753a1951073e79e0f4",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/dogfood-polish-review.json",
+      "sha256": "03cb7d0dc5a10045c4356f69712eb78ed7f099775b7f2606f3de666ab8c0e860"
+    }
+  ]
+}

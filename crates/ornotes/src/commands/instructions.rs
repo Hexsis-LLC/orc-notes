@@ -31,7 +31,7 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             )?;
             Ok(Output::new(
                 json!({"instruction": to_value(&added)}),
-                format!("Added {}.", instruction_line(&added)),
+                format!("Added {}", instruction_summary(&added)),
             )
             .with_instructions(due))
         }
@@ -43,7 +43,7 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             )?;
             Ok(Output::new(
                 json!({"instruction": to_value(&edited)}),
-                format!("Changed {}.", instruction_line(&edited)),
+                format!("Changed {}", instruction_summary(&edited)),
             )
             .with_instructions(due))
         }
@@ -55,7 +55,7 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             )?;
             Ok(Output::new(
                 json!({"instruction": to_value(&removed)}),
-                format!("Removed {}.", instruction_line(&removed)),
+                format!("Removed {}", instruction_summary(&removed)),
             )
             .with_instructions(due))
         }
@@ -128,6 +128,18 @@ fn change<T>(
         let due = instruction::due(tx, &workspace, &acting.harness, Moment::Write { count })?;
         Ok((value, due))
     })
+}
+
+/// One changed instruction as text, as the other commands name what they
+/// changed: `<id> [<layer>, <cadence>] <text>`.
+fn instruction_summary(instruction: &Instruction) -> String {
+    format!(
+        "{} [{}, {}] {}",
+        instruction.id,
+        instruction.layer_label(),
+        instruction.cadence,
+        instruction.text
+    )
 }
 
 fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {

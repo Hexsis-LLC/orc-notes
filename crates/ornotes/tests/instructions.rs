@@ -98,7 +98,7 @@ mod given_global_and_harness_instructions {
         #[test]
         fn then_they_include_the_workspace_instructions() {
             assert!(
-                act().contains("List the unfinished entries and pick up any that have slipped.")
+                act().contains("List the unfinished entries and the open fog, and pick up anything that has slipped.")
             );
         }
 
@@ -175,6 +175,31 @@ mod given_a_malformed_cadence {
                 .as_array()
                 .unwrap()
                 .is_empty()
+        );
+    }
+}
+
+mod given_a_repository_without_instructions {
+    use super::*;
+
+    #[test]
+    fn when_a_global_instruction_is_added_in_text_mode_then_it_prints_the_id_layer_cadence_and_text()
+     {
+        let env = Env::new();
+
+        let run = env.ok(&[
+            "instructions",
+            "add",
+            "Say hi",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+
+        assert_eq!(
+            run.stdout.lines().next(),
+            Some("Added i1 [global, start] Say hi")
         );
     }
 }

@@ -4,9 +4,9 @@ The owner approved this stack with the setup plan, and on 2026-11-29 chose Svelt
 
 ## Runtime and languages
 
-- **Rust** (stable, edition 2024, pinned in `rust-toolchain.toml`) for the core library, the `ornotes` CLI, and the desktop app's backend.
+- **Rust** (stable, edition 2024, pinned in `.tool-versions` and `rust-toolchain.toml`) for the core library, the `ornotes` CLI, and the desktop app's backend.
 - **TypeScript** for the desktop app's front end, rendered by the system webview through Tauri.
-- **Node.js** (current LTS) for front-end tooling only. Nothing ships or runs on Node.
+- **Node.js** (an LTS release) for front-end tooling and agent tooling only: `npx` runs the `skills` CLI and the Svelte MCP server. Nothing ships or runs on Node.
 
 ## Frameworks and libraries
 
@@ -30,7 +30,8 @@ Agents choose other libraries inside this stack. Only the update check and downl
 
 ## Tooling
 
-- **Task** (`Taskfile.yml`): the task runner. `task setup` installs the agent skills, `task fmt` formats the Rust code, `task check` runs the format check, clippy, and every test, and `task bench` checks the CLI's response-time targets. The desktop-app track adds the front end's checks to `task check`.
+- **asdf:** the one way to get every tool the project needs, pinned in `.tool-versions`: Rust, Task, Node.js, pnpm, and the GitHub CLI (`gh`, for issues and pull requests) ([decision](../docs/product-decisions.md#manage-all-project-tooling-with-asdf)). `scripts/bootstrap.sh` needs only asdf and Git: it adds each plugin from the repository and commit it pins, installs each pinned version, adds rustfmt and clippy, and refuses when a pinned tool's command doesn't resolve to asdf's shims. A fresh machine also needs a C compiler and linker (Xcode Command Line Tools on macOS), which Rust and the bundled SQLite use and asdf doesn't provide. [docs/development/setup.md](../docs/development/setup.md) gives the steps.
+- **Task** (`Taskfile.yml`): the task runner. `task setup` installs the pinned tools and the agent skills, `task install` installs the `ornotes` CLI into `~/.local/bin`, `task fmt` formats the Rust code, `task check` runs the format check, clippy, and every test, and `task bench` checks the CLI's response-time targets. The desktop-app track adds the front end's checks to `task check`.
 - **Cargo** workspace, with **rustfmt** and **clippy** (warnings denied).
 - **pnpm** for front-end packages.
 - **svelte-check** for type checks of Svelte and TypeScript files.
@@ -41,7 +42,7 @@ Agents choose other libraries inside this stack. Only the update check and downl
 ## Version constraints
 
 - Tauri 2.x, Svelte 5.x, and SvelteKit 2.x.
-- `rust-toolchain.toml` pins Rust 1.100.1 with rustfmt and clippy, and the workspace's `rust-version` is 1.100: the minimum supported Rust version.
+- `.tool-versions` pins the exact version of every tool and is the source of truth; Node.js stays on an LTS release. `rust-toolchain.toml` pins the same Rust, 1.100.1, with rustfmt and clippy, because rustup reads it; `scripts/bootstrap.sh` refuses to run when the two differ. The workspace's `rust-version` is 1.100: the minimum supported Rust version.
 - Exact dependency versions are pinned through `Cargo.lock` and `pnpm-lock.yaml`, both committed.
 - The CLI's commands, flags, and JSON output are a contract with agents: they follow semantic versioning, and a breaking change needs the owner's approval.
 - The app, the CLI, and the skill always share one version number.
