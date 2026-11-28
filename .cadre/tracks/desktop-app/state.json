@@ -5,12 +5,12 @@
   "type": "feature",
   "status": "planned",
   "checkpoint": "ready",
-  "revision": 1,
+  "revision": 2,
   "dependencies": [],
   "commits": {
-    "spec": "op:track-c9f088d08ab4950f358c3580f3f16079",
-    "plan": "op:track-c9f088d08ab4950f358c3580f3f16079",
-    "dependencyContext": "op:track-c9f088d08ab4950f358c3580f3f16079"
+    "spec": "op:revise-dc5809c5e84162f8d91d970c5189d2b7",
+    "plan": "op:revise-dc5809c5e84162f8d91d970c5189d2b7",
+    "dependencyContext": "op:revise-dc5809c5e84162f8d91d970c5189d2b7"
   },
   "artifactProgress": [],
   "operation": null,
@@ -20,6 +20,10 @@
     {
       "action": "track",
       "commit": "op:track-c9f088d08ab4950f358c3580f3f16079"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-dc5809c5e84162f8d91d970c5189d2b7"
     }
   ]
 }

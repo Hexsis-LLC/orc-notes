@@ -2,26 +2,38 @@
 
 - Track: `desktop-app`
 - Type: `feature`
-- Revision: 1
+- Revision: 2
 - Status: proposed
 
 ## Goal and scope
 
 Deliver the first release of the OR Notes desktop app: a live, read-only view of everything orchestrators track, for the people who run them. It delivers GitHub issue [#17](https://github.com/exaby73/or-notes/issues/17), "Desktop app (read-only)".
 
-This spec builds on decisions it doesn't reopen: `docs/product-decisions.md`, especially "Keep the desktop app read-only for work", "Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite" with its Svelte 5 and SvelteKit change, "Ship one bundle from GitHub Releases, macOS first", "Keep OR Notes offline-only and open source" with its changes, and "Install and update the skill from the CLI". It also follows the owner's decision that all project tooling comes through asdf, which a parallel pull request records with a root `.tool-versions` and `scripts/bootstrap.sh`. It follows `docs/product/overview.md#the-desktop-app`, `GLOSSARY.md`, ADRs 0001 to 0004, and `.cadre/product.md`, `.cadre/tech-stack.md`, and `.cadre/guidelines.md`. Code, screens, and docs use the glossary's terms.
+This spec builds on decisions it doesn't reopen: `docs/product-decisions.md`, especially "Keep the desktop app read-only for work", "Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite" with its Svelte 5 and SvelteKit change, "Ship one bundle from GitHub Releases, macOS first", "Keep OR Notes offline-only and open source" with its changes, "Install and update the skill from the CLI", and "Manage all project tooling with asdf". It follows `docs/product/overview.md#the-desktop-app`, `GLOSSARY.md`, ADRs 0001 to 0004, and `.cadre/product.md`, `.cadre/tech-stack.md`, and `.cadre/guidelines.md`. Code, screens, and docs use the glossary's terms.
+
+Revision 2 folds in the owner's decisions of 2026-11-29 made after the plan was approved:
+
+- **Human notes** are the main content people read (FR-023 to FR-025); the CLI side lands in track `strict-cli` (#26, PR #27).
+- **Dismissed fog** is hidden by default behind a toggle, because the app is for people while the CLI shows agents everything (FR-026).
+- **A manual refresh** backs up the live updates, which stay required (FR-027).
+- **Instructions** get a read-only machine-level screen and a workspace tab, which the original view list left out by oversight (FR-028 to FR-030).
+- **One local run command,** `task app:dev`, opens the owner's real database read-only (NFR-013).
+- **The design brief:** the visual design follows the owner's pick among three prototype treatments, with the `impeccable` skill's rules, pedantic alignment, and bundled fonts (NFR-012).
+- **The session log** stays out of scope until the owner answers whether the app shows it, at the design pause (Out of scope).
 
 In scope:
 
-- **Scaffolding:** a Tauri 2 app with a SvelteKit front end under `apps/desktop`, the front end's checks in `task check`, and Svelte's official agent skills in `skills-lock.json`.
-- **Views:** workspace cards; inside a workspace, a list grouped by status group (the default), the map, and an optional Kanban view, with the last view remembered; an activity feed; entry detail with versions and comparisons; and a Waiting on you section.
-- **Navigation:** filters that live in references, copy-link everywhere, and opening `ornotes://` references.
-- **Behaviour:** live updates when the CLI writes, and closing the window leaves the app running.
+- **Scaffolding:** a Tauri 2 app with a SvelteKit front end under `apps/desktop`, the front end's checks in `task check`, Svelte's official agent skills in `skills-lock.json`, and `task app:dev` to run it locally.
+- **Views:** workspace cards; inside a workspace, a list grouped by status group (the default), the map, and an optional Kanban view, with the last view remembered, and an Instructions tab; an activity feed; entry detail with the human note first, versions, and comparisons; a Waiting on you section; and a machine-level Instructions screen.
+- **Navigation:** filters that live in references, copy-link everywhere, and opening `ornotes://` references, including an entry's human note and an instruction.
+- **Behaviour:** live updates when the CLI writes, a manual refresh as a fallback, and closing the window leaves the app running.
 - **Management:** an About and settings screen showing the app, CLI, and skill versions, where a person installs, updates, or removes the skill.
 
 The release itself (updater, PATH install, signing, and Releases CI) is a later track; see Out of scope.
 
 The acceptance bar has two parts. First, agents can test the app without a person: component tests, plus Tauri-command tests against a temporary `ORNOTES_DATA_DIR`. Second, the orchestrator opens the app on its own real dogfood workspace and uses every view.
+
+The app reads data that track `strict-cli` adds: human notes, fog resolutions, and schema version 3. Phases 2 and 3 start only after `strict-cli` merges into `main` (see Dependencies).
 
 ## Functional Requirements
 
@@ -38,7 +50,7 @@ The acceptance bar has two parts. First, agents can test the app without a perso
 ### Inside a workspace
 
 - FR-005: A workspace's default view is its entries in a list grouped by status group: to do, in progress, waiting, then done, each group with its count. Each row shows the entry's ID, title, workflow and status, session, a needing-the-human mark, and its last change. As in `ornotes entry list`, done entries appear only with the `all` filter, and deleted entries only with the `deleted` filter.
-- FR-006: The map view follows wayfinder-pane's layout. Each entry is a card. Its column is its depth: 0 with no "blocked by" link inside the map, otherwise 1 plus its deepest blocker's depth. Each lane is a row: the workspace map has one lane per session, and a session's or an entry's map has one. Arrows draw each "blocked by" link between two cards on the map. A blocker outside the shown map is named on the card instead.
+- FR-006: The map view follows wayfinder-pane's layout. Fog on the map follows FR-026. Each entry is a card. Its column is its depth: 0 with no "blocked by" link inside the map, otherwise 1 plus its deepest blocker's depth. Each lane is a row: the workspace map has one lane per session, and a session's or an entry's map has one. Arrows draw each "blocked by" link between two cards on the map. A blocker outside the shown map is named on the card instead.
   - A card's state comes from its status, first match wins: in the done group, done; needing the human, waiting on you; in progress; waiting; to do with every blocker done, ready; otherwise blocked. The state shows as text as well as colour.
   - Pointing at or focusing a card highlights its whole chain, upstream and downstream.
   - Fog items show at the end of their session's lane, or beside the card of the entry they attach to.
@@ -47,40 +59,62 @@ The acceptance bar has two parts. First, agents can test the app without a perso
 - FR-007: The Kanban view has one column per status group, across workflows. When the workflow filter names one workflow, the columns are that workflow's statuses, in order. Cards are read-only: nothing can be dragged.
 - FR-008: The app remembers on this machine the last view used in each workspace (list, map, or Kanban) and opens the workspace in it.
 - FR-009: Filters: session, workflow, status group, status, needing the human, and text (title and body). The other filters that [ADR 0003](../../../docs/adr/0003-references-and-ids.md) defines, `parent`, `all`, and `deleted`, also work. Filters narrow the list and the Kanban view. On the map, entries that don't match are dimmed and keep their place. A workspace's filters are one-to-one with the ADR 0003 filtered-view reference, so copying the view's link and opening it later restores exactly those filters.
-- FR-010: The workspace shows its sessions: by default the open ones, and the closed ones too when asked. Each shows its harness, last activity, unfinished-entry count, and fog count. Selecting a session sets the session filter.
+- FR-010: The workspace shows its sessions: by default the open ones, and the closed ones too when asked. Each shows its harness, last activity, unfinished-entry count, and open fog count. Selecting a session sets the session filter.
 - FR-011: The activity feed lists every version written in the workspace, newest first. Each item shows the entry's ID and title, the version number, the acting session, the time, and the fields that changed. The feed filters by session and loads more as the person scrolls, in pages of 100. Activating an item opens that version compared with the one before it.
-- FR-012: Entry detail shows the entry's ID, title, workflow, status (with its group and any needing-the-human mark), session, parent, children, "blocked by" links, the entries it blocks, "related to" links, attached fog items, and when it was created and last changed. It renders the body as Markdown. A deleted entry is marked deleted.
+- FR-012: Entry detail shows the entry's ID, title, workflow, status (with its group and any needing-the-human mark), session, parent, children, "blocked by" links, the entries it blocks, "related to" links, attached fog items (following FR-026), and when it was created and last changed. Its human note and its body follow FR-023, both rendered as Markdown. A deleted entry is marked deleted.
 - FR-013: Markdown is CommonMark plus GitHub-flavoured tables, task lists, strikethrough, and autolinks. Task-list checkboxes can't be ticked.
   - Raw HTML in a body shows as literal text, never interpreted.
   - Images are never loaded: each shows as a link with its alt text.
   - An `ornotes://` link opens in the app. An `http`, `https`, or `mailto` link opens in the person's default browser or mail app. Any other link shows as text.
-- FR-014: Entry detail lists the entry's versions, with each one's number, time, acting session, and changed fields. Any version can be shown as the entry was then. Any two can be compared, the previous one by default, showing the changed fields and a line diff of the body, both computed by the core's `entry::diff`.
-- FR-015: The Waiting on you section lists, across every workspace, the entries whose status needs the human, grouped by workspace and most recently changed first. Its count shows in the navigation.
+- FR-014: Entry detail lists the entry's versions, with each one's number, time, acting session, and changed fields. Any version can be shown as the entry was then, with its human note as of that version. Any two can be compared, the previous one by default, showing the changed fields and a line diff of the body, both computed by the core's `entry::diff`, and a line diff of the human note when it changed, computed by the core.
+- FR-015: The Waiting on you section lists, across every workspace, the entries whose status needs the human, grouped by workspace and most recently changed first. Each item shows its human note as the main content, following FR-023. Its count shows in the navigation.
 
 ### Links and references
 
-- FR-016: Copy link is on every workspace card, session, entry, version, comparison, and filtered view. It copies the ADR 0003 reference, which the core builds. `Cmd+Shift+C` copies the reference of the current view. A visible and announced confirmation follows each copy.
+- FR-016: Copy link is on every workspace card, session, entry, human note, version, comparison, filtered view, and instruction. It copies the ADR 0003 reference, which the core builds. `Cmd+Shift+C` copies the reference of the current view. A visible and announced confirmation follows each copy.
 - FR-017: The app registers the `ornotes` URL scheme. Opening a reference anywhere in macOS, for example with `open ornotes://…` or by clicking it in a terminal, launches the app or brings it forward, and shows what the reference names:
   - a workspace opens it in its remembered view;
   - a session opens its workspace filtered to that session;
   - an entry, a version, or a comparison opens that page;
+  - an entry's human note (`ornotes://<workspace>/entry/<entry>/human-note`) opens the entry's detail showing its human note (FR-025);
+  - an instruction opens it on the Instructions screen or the workspace's Instructions tab (FR-030);
   - a filtered view opens its workspace with those filters.
 - FR-018: An "Open reference" field (`Cmd+L`) accepts a pasted reference and routes it the same way. A malformed reference, or one that names something that doesn't exist, shows a clear message and leaves the current view as it was.
 
 ### Behaviour
 
-- FR-019: When any process commits a change to the database, the view on screen updates without the person doing anything. This covers cards, lists, the map, Kanban, the feed, entry detail, and Waiting on you counts. Scroll position, focus, and filters stay as they were. An entry that's deleted while it's on screen shows as deleted.
+- FR-019: When any process commits a change to the database, the view on screen updates without the person doing anything. This covers cards, lists, the map, Kanban, the feed, entry detail and its human note, Waiting on you and its counts, and the Instructions screen and tab. Every new entry and every change shows with no refresh. Scroll position, focus, and filters stay as they were. An entry that's deleted while it's on screen shows as deleted.
 - FR-020: Closing the window hides it and leaves the app running, and live updates continue. Clicking the Dock icon, or opening a reference, shows the window again. Quitting (`Cmd+Q` or the app menu) exits.
 
 ### Management
 
 - FR-021: The About and settings screen shows the app's version, the `ornotes` CLI's version and path, and the skill's status. When no CLI is found, it says so. The CLI is found with the person's login shell, which GUI apps on macOS otherwise lack, and its version is read with `ornotes --version`, which touches neither the database nor the skill. The skill's status covers Claude Code's global skill folder: its path, whether it's installed, and its installed version. The screen points out when any of the three versions differ.
-- FR-022: The same screen installs the skill when it's absent, updates it when its version differs from the app's, and removes it, after a confirmation. The app and the CLI share one implementation of these rules in `ornotes-core`: a copy is never written through a symbolic link, never inside a repository, and never created except by an install. The CLI gains `ornotes skills remove`, so the two can do the same things.
+- FR-022: The same screen installs the skill when it's absent, updates it when its version differs from the app's, and removes it, after a confirmation. The app and the CLI share one implementation of these rules in `ornotes-core`: a copy is never written through a symbolic link, never inside a repository, and never created except by an install. The CLI gains `ornotes skills remove`, so the two can do the same things. Because the strict CLI refuses agents' writes while the skill is missing, the remove confirmation says so.
+
+### Human notes
+
+- FR-023: An entry's **human note** (track `strict-cli`, FR-045) is the main content people read. In entry detail and in each Waiting on you item, the human note renders first, as Markdown. The entry's body, the agent's notes, sits in a section labelled "Agent notes", collapsed when the entry has a human note. When an entry has no human note, the app says so in place of the note and the "Agent notes" section starts expanded, so nothing is hidden behind an empty note. Expanding or collapsing the section changes nothing in the database.
+- FR-024: The app reads human notes through its own read commands: one returns an entry's human note now or as of a version, and the comparison returns the note's line diff. The app's other commands carry only whether an entry has a human note, as the CLI's do, never its text.
+- FR-025: Opening an entry's human-note reference, `ornotes://<workspace>/entry/<entry>/human-note`, shows that entry's detail with its human note in view and focused. When the entry has no human note, the detail says that a person asked for one and that an agent writes it with `ornotes entry human-note set`. Entry detail has a copy link for this reference, so a person can hand it to an agent to ask for a note.
+
+### Fog
+
+- FR-026: Wherever the app shows fog items (the map and entry detail), it shows open fog. Dismissed fog is hidden by default, behind one "Show dismissed fog" toggle on the map and in entry detail. With the toggle on, each dismissed fog item shows, marked dismissed as text, with its dismissal reason. Promoted fog shows as the entry it became. Fog counts on cards and in the sessions panel count open fog only. The toggle is a view preference remembered on this machine, like the last view (FR-008), and isn't part of any reference. The CLI keeps showing agents every fog item; this hiding is the app's alone.
+
+### Manual refresh
+
+- FR-027: A refresh button in the top toolbar, and `Cmd+R`, re-read everything the current view shows, through the same commands the view already uses. Filters, scroll position, and focus stay as they were. A brief, quiet confirmation shows that it ran and is announced politely. `Cmd+R` never reloads the webview. The refresh is a fallback: live updates (FR-019) keep running before, during, and after it.
+
+### Instructions
+
+- FR-028: The navigation gains an **Instructions** screen for the machine's instructions: the global instructions, then the harness instructions grouped by harness. Each instruction shows its text, its cadence, and its ID, with copy link. Removed instructions don't show.
+- FR-029: Each workspace gains an **Instructions** tab beside its views. It shows the workspace's instructions, with the same fields and copy link as FR-028, and the reference generated from the workspace's live workflows: each workflow's statuses in order with their status groups and needing-the-human marks, and its transitions. The tab isn't one of the remembered views of FR-008.
+- FR-030: An instruction has an ADR 0003 reference, which the core builds and parses and the CLI's `ornotes link` and `ornotes show` support, so a person can hand it to an agent. The form can't be mistaken for a workspace reference; ADR 0009 records it with an Amended note on ADR 0003. Instructions are read-only in the app: no control changes one, and a person asks an agent to change it (FR-003).
 
 ## Non-Functional Requirements
 
 - NFR-001 (offline): the app makes no network connection.
-  - Its content security policy allows only the app's own assets and Tauri's IPC.
+  - Its content security policy allows only the app's own assets and Tauri's IPC. Fonts are bundled with the app (NFR-012); nothing loads from a font service.
   - Its capabilities grant no plugin that reaches the network.
   - The front end's code calls no `fetch`, `XMLHttpRequest`, `WebSocket`, or `EventSource`, which ESLint enforces.
   - A test pins the CSP's origins and fails on any remote origin, per `docs/development/writing-tests.md`.
@@ -88,8 +122,8 @@ The acceptance bar has two parts. First, agents can test the app without a perso
 - NFR-002 (read-only, enforced in three layers):
   1. The app's connection opens SQLite with `SQLITE_OPEN_READ_ONLY` and `PRAGMA query_only`.
   2. `tauri_build`'s app manifest limits the app's commands to an allow-list, and the capability file grants exactly those commands. The only plugin permissions are event listening, deep links' `get-current`, the clipboard's `write-text`, and the opener's URL opening for `http`, `https`, and `mailto`. A test pins both lists exactly, so any addition needs review.
-  3. No view offers a control that changes a session or an entry, which a component test checks.
-- NFR-003 (no raw HTML): Markdown renders from a syntax tree into Svelte components. No component uses `{@html}`, which ESLint's `svelte/no-at-html-tags` rule enforces as an error. Tests cover bodies holding `<script>`, `<img onerror>`, an `<iframe>`, and a `javascript:` link.
+  3. No view offers a control that changes a session, an entry, a fog item, or an instruction, which a component test checks.
+- NFR-003 (no raw HTML): Markdown, in bodies and human notes alike, renders from a syntax tree into Svelte components. No component uses `{@html}`, which ESLint's `svelte/no-at-html-tags` rule enforces as an error. Tests cover bodies and human notes holding `<script>`, `<img onerror>`, an `<iframe>`, and a `javascript:` link.
 - NFR-004 (live-update latency): a change committed by the CLI shows on screen within 1 second. While the app runs, change detection costs at most one `PRAGMA data_version` query every 250 ms, on a background thread.
 - NFR-005 (rendering size): this proposes the target `.cadre/product.md` leaves open. The reference workspace has 1,000 entries, 10,000 versions, and 20 sessions, and one session holds 200 top-level entries.
   - With a release build, each read command averages under 50 ms, which `task bench` measures.
@@ -116,6 +150,13 @@ The acceptance bar has two parts. First, agents can test the app without a perso
   Tauri's WebDriver doesn't support macOS, so the track has no end-to-end browser tests.
 - NFR-010 (platform): the app builds and runs on macOS on Apple silicon. The track adds no Linux or Windows configuration.
 - NFR-011 (tooling through asdf): Node.js and pnpm come from the root `.tool-versions` through asdf. Every other front-end tool, including Tauri's CLI (`@tauri-apps/cli`, run as `pnpm tauri`), comes from the app's pnpm devDependencies or from `.tool-versions`. Nothing is installed globally, and no script or doc tells anyone to. `pnpm-lock.yaml` is committed, and `task check` installs from it with `--frozen-lockfile`.
+- NFR-012 (visual design): the visual design follows the owner's pick among the three prototype treatments the owner reviews at https://glasspage.ai/p/rdvg2g5pc5kd5zexfek4, with the owner's comments; the orchestrator sends the pick, and Phase 4 doesn't start before it arrives.
+  - Every UI task loads the `impeccable` skill and follows its design rules and craft floor, but not its direction interview: the owner's pick is the direction.
+  - Alignment is exact: one spacing scale used everywhere, shared edges and baselines, columns that line up across rows, and tabular numerals for every number shown in a column or beside another number (counts, IDs, versions, and times).
+  - Fonts are bundled with the app as local assets under a licence that allows it, because the app is offline. No font loads from a remote origin.
+
+  `docs/design/desktop-app.md` records the pick, the tokens, and the alignment rules. The owner checks alignment by eye at the design pause (T4.7) and in AC-030.
+- NFR-013 (local run command): `task app:dev` is one documented command that runs the app from the checkout on a machine set up with `scripts/bootstrap.sh` and `task setup`, using only asdf's tools and the app's pnpm devDependencies. It installs the front end from the frozen lockfile and starts `pnpm tauri dev` without setting `ORNOTES_DATA_DIR`, so it opens the person's real database, read-only as NFR-002 enforces. It exists from Phase 1, opens the real database once Phase 3's commands exist, and is available on the real database by the end of Phase 4 at the latest. `docs/development/desktop-app.md` documents it.
 
 ## Acceptance Criteria
 
@@ -126,7 +167,7 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 - AC-003 (FR-002, FR-019): Given the app started with no database, when the core creates one and adds a workspace, then a data-changed event fires and the workspace list command returns that workspace.
 - AC-004 (FR-003, NFR-002): Given a seeded database, when every registered app command runs with valid arguments, except the skill commands, then the database's `data_version`, row counts, and newest version ID are unchanged. And when the app's connection tries to write, then SQLite refuses with a read-only error.
 - AC-005 (NFR-002): Given the app's build manifest and capability files, then the registered commands and the granted permissions each equal a pinned list. The test says that an addition needs review, because the list enforces the read-only decision.
-- AC-006 (NFR-002): Given each view rendered with seeded data, then it holds no control whose action would change a session or an entry. Its only actions are navigating, filtering, switching views, copying links, and opening references.
+- AC-006 (NFR-002, FR-030): Given each view rendered with seeded data, including the Instructions screen and tab, then it holds no control whose action would change a session, an entry, a fog item, or an instruction. Its only actions are navigating, filtering, switching views, expanding or collapsing sections, toggling dismissed fog, refreshing, copying links, and opening references.
 - AC-007 (FR-004): Given three workspaces with different last activity, open sessions, and needing-the-human entries, when the workspace list renders, then the cards appear most recently active first, and each shows its name, repository path, last activity, open-session count, and waiting-on-you count.
 - AC-008 (FR-005): Given entries in each status group, including a done and a deleted one, when a workspace opens in the list view, then the entries are grouped as to do, in progress, then waiting, each with its count. The done and deleted entries are absent. With the `all` filter, the done group appears.
 - AC-009 (FR-006): Given a session where `e2` is blocked by `e1`, `e3` is blocked by `e2`, `e4` has children and a fog item, and a top-level fog item exists, when the map layout is computed, then `e1`, `e2`, and `e3` are in columns 0, 1, and 2. `e4`'s card shows its child and fog counts, and the top-level fog item sits at the end of the lane.
@@ -161,36 +202,55 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
   - the list, map (with a drill-down and a chain highlight), and Kanban views;
   - every filter, and a copied filtered-view link opened again;
   - the activity feed;
-  - an entry's detail, a past version, and a comparison;
-  - Waiting on you.
+  - an entry's detail with its human note first and its collapsed "Agent notes", a past version, and a comparison;
+  - Waiting on you, with human notes as the main content;
+  - the map and entry detail with dismissed fog hidden, then shown with the toggle;
+  - the Instructions screen and a workspace's Instructions tab;
+  - the refresh button and `Cmd+R`.
 
   It also checks that:
-  - `open ornotes://<workspace>/entry/<entry>` lands on the entry;
-  - an `ornotes` write appears within a second;
+  - `open ornotes://<workspace>/entry/<entry>` lands on the entry, and `open ornotes://<workspace>/entry/<entry>/human-note` lands on its human note;
+  - an `ornotes` write appears within a second, with no refresh;
+  - spacing, edges, baselines, and numeric columns line up as NFR-012 says;
+  - `task app:dev` opens the same real database read-only;
   - closing the window keeps the app running and the Dock icon brings it back;
   - the About screen reports the real versions. Install and remove are exercised by launching the app's binary with `CLAUDE_CONFIG_DIR` set to a temporary folder, so the real skill copy isn't touched.
 
   Nothing in the real database changes.
+- AC-031 (FR-023): Given an entry with a human note and a body, when its detail renders, then the human note renders first as Markdown, and the body is inside a collapsed section labelled "Agent notes". When that section is expanded, then the body shows. Given an entry with no human note, when its detail renders, then it says the entry has no human note and the "Agent notes" section is expanded.
+- AC-032 (FR-015, FR-023): Given two entries needing the human, one with a human note and one without, when Waiting on you renders, then the first item shows its human note with its "Agent notes" collapsed, and the second says it has no human note with its "Agent notes" expanded.
+- AC-033 (FR-024): Given an entry whose human note was "first" at version 2 and "second" at version 3, when the app's human-note command runs for now, then it returns "second"; for version 2, then it returns "first". When the entry, entry-list, map, history, and activity commands run, then none of their results contains either text, and the entry's results carry `has_human_note: true`. When versions 2 and 3 are compared, then the comparison holds the human note's line diff.
+- AC-034 (FR-025, FR-017): Given e1 with a human note and e2 without, when `ornotes://<workspace>/entry/e1/human-note` is routed, then e1's detail shows with its human note focused. When e2's is routed, then e2's detail says a person asked for a human note and names `ornotes entry human-note set`. When copy link runs on e2's human-note link, then the clipboard holds the reference `ornotes link entry e2 --human-note` prints.
+- AC-035 (FR-026): Given a session with open fog f1 and dismissed fog f2 with the reason "answered", when its map renders, then f1 shows and f2 doesn't, and the session's fog count is 1. When "Show dismissed fog" is turned on, then f2 shows marked dismissed with "answered". When the app opens the map again, then the toggle is still on. Given an entry holding open f3 and dismissed f4, when its detail renders with the toggle off, then f3 is listed and f4 isn't.
+- AC-036 (FR-027): Given a view showing seeded data with filters set and the page scrolled, when the refresh button is activated or `Cmd+R` is pressed, then every read command the view uses is called again, the filters, scroll position, and focus are unchanged, a confirmation is announced politely, and the webview doesn't reload. When a data-changed event arrives afterwards, then the view still fetches again.
+- AC-037 (FR-028): Given global instructions i1 and i2, a `claude-code` instruction i3, a `codex` instruction i4, and a removed global instruction i5, when the Instructions screen renders, then it lists i1 and i2 under global, i3 under Claude Code, and i4 under Codex, each with its text, cadence, ID, and copy link, and doesn't list i5.
+- AC-038 (FR-029): Given a workspace with instruction i6 and the baseline workflows, when its Instructions tab opens, then it lists i6 with its text, cadence, ID, and copy link, and the generated reference lists each workflow's statuses in order with their groups and needing-the-human marks, and its transitions, as `ornotes-core`'s workflow reference produces them.
+- AC-039 (FR-030): Given instruction i3, when `ornotes link instruction i3` runs, then it prints the ADR 0003 instruction reference; when `ornotes show` opens it, then it prints i3; when the app routes it, then the Instructions screen shows i3 in view; and when copy link runs on i3 in the app, then the clipboard holds the same reference. Given a reference naming a missing instruction, when it's routed, then a clear message shows and the current view stays.
+- AC-040 (NFR-012, NFR-001): Given the front end's stylesheets and assets, then every `@font-face` source is a relative URL to a font file bundled in the app, each such file exists, and no stylesheet names a remote origin.
+- AC-041 (NFR-013, manual): Given a checkout set up with `scripts/bootstrap.sh` and `task setup` and Phase 3's commands in place, when the owner runs `task app:dev`, then the app opens on the owner's real data folder and shows their workspaces, and after browsing every view the database's bytes and `data_version` are unchanged.
 
 ## Dependencies
 
 - **Cadre tracks:** none declared. The `cli-proof-of-concept` track is archived. What this track relies on from it is now in `main` and in lasting docs: ADRs 0002 to 0004, `.cadre/guidelines.md`, and the `core-invariant-guards` pattern.
-- **Code:** `crates/ornotes-core` for every read, through Tauri commands: `store`, `workspace`, `session`, `entry`, `map`, `fog`, `reference`, and `version`. The track adds a read-only open, overview and activity reads, and the skill module to the core. The `ornotes` CLI moves its skill code onto the core and gains `skills remove`.
-- **Docs:** ADR 0002 (identifier, schema), ADR 0003 (references, which deep links and filters use), and ADR 0004 (the CLI contract, which `skills remove` extends compatibly).
-- **Tooling:** the parallel pull request that adds `.tool-versions` (Rust, Task, Node.js LTS, pnpm) and `scripts/bootstrap.sh` must merge before Phase 1 starts. This track's branch rebases onto it.
+- **Track `strict-cli` (#26, PR #27), a code dependency rather than a declared Cadre one:** it adds schema version 3 with human notes and fog resolutions, `ornotes link entry <entry> --human-note`, the human-note reference form, soft-removed instructions, and the skill gate and `skills ack`, and it changes `ornotes-core` and the skill code that Phases 2 and 3 build on. Phases 2 and 3 start only after it merges into `main`, and Phase 2 first merges `main` into this branch. Phases 1 and 4 don't touch `ornotes-core` or the skill code, so they can run before it lands; Phase 1's command contract follows `strict-cli`'s approved specification and is corrected in Phase 2 if the merged code differs. It isn't declared as a Cadre track dependency, because that would hold Phases 1 and 4 too.
+- **Code:** `crates/ornotes-core` for every read, through Tauri commands: `store`, `workspace`, `session`, `entry`, `map`, `fog`, `instruction`, `workflow_reference`, `reference`, and `version`. The track adds a read-only open, overview and activity reads, human-note reads, the instruction reference, and the skill module to the core. The `ornotes` CLI moves its skill code onto the core and gains `skills remove` and `link instruction`.
+- **Docs:** ADR 0002 (identifier, schema), ADR 0003 (references, which deep links and filters use, and which gains the instruction form), and ADR 0004 (the CLI contract, which `skills remove` and `link instruction` extend compatibly). Track `strict-cli` writes ADRs 0005 and 0006, so this track's ADRs are 0007 to 0009.
+- **Tooling:** the asdf tooling (`.tool-versions` and `scripts/bootstrap.sh`) merged in PR #23, and this track's branch has merged `main` since.
 - **Libraries, all inside the approved stack, none opening network connections:**
   - Tauri 2 with its official `deep-link`, `clipboard-manager`, and `opener` plugins, and `@tauri-apps/api` and `@tauri-apps/cli`;
   - Svelte 5, SvelteKit 2, `@sveltejs/adapter-static`, and Vite;
   - `mdast-util-from-markdown` with the micromark and mdast GFM extensions, for Markdown syntax trees;
   - for tests: Vitest, `@testing-library/svelte`, `@testing-library/user-event`, jsdom, and axe-core;
-  - for checks: ESLint with `eslint-plugin-svelte` and `typescript-eslint`, and Prettier with `prettier-plugin-svelte`.
+  - for checks: ESLint with `eslint-plugin-svelte` and `typescript-eslint`, and Prettier with `prettier-plugin-svelte`;
+  - bundled font files under a licence that allows bundling, such as the SIL Open Font License, chosen with the design pick.
 
 ## Additional Information
 
-- **ADRs.** The track records three choices that are hard to reverse:
-  - ADR 0005, the app's read-only boundary: the read-only connection, the command allow-list and capabilities, and the CSP;
-  - ADR 0006, how live updates detect changes: polling `PRAGMA data_version` on a dedicated read-only connection every 250 ms and emitting one event, rather than watching files with FSEvents or polling a version counter;
-  - ADR 0007, deep links and app routes: registering the `ornotes` scheme through `tauri-plugin-deep-link`'s config, which macOS reads from the bundle's `Info.plist`; reading the launch URL with `get_current` and later ones with `on_open_url`; parsing with the core's `reference::parse`; and the route each reference form maps to.
+- **ADRs.** The track records three choices that are hard to reverse, numbered after the two that track `strict-cli` writes:
+  - ADR 0007, the app's read-only boundary: the read-only connection, the command allow-list and capabilities, and the CSP;
+  - ADR 0008, how live updates detect changes: polling `PRAGMA data_version` on a dedicated read-only connection every 250 ms and emitting one event, rather than watching files with FSEvents or polling a version counter; and the manual refresh as a fallback that re-reads without replacing them;
+  - ADR 0009, deep links and app routes: registering the `ornotes` scheme through `tauri-plugin-deep-link`'s config, which macOS reads from the bundle's `Info.plist`; reading the launch URL with `get_current` and later ones with `on_open_url`; parsing with the core's `reference::parse`; the route each reference form maps to, including the human-note form; and the new instruction reference form, with an Amended note on ADR 0003.
+- **Register entries.** Phase 1 records three owner decisions in `docs/product-decisions.md` under the `docs-governance` skill, each accepted on 2026-11-29: "Show instructions in the desktop app, read-only", "Keep the desktop app live, with a manual refresh", and "Design the desktop app functionally, with strict alignment". It updates the desktop section of `docs/product/overview.md`, which never listed instructions, for all three, and for human notes as the main content and hidden dismissed fog.
 - **Interface between the backend and the front end.** Phase 1 writes the command names, arguments, result shapes, and events into `docs/design/desktop-app.md`, so the backend and the front end can be built in parallel. A Rust test and a TypeScript test pin the same command list.
 - **Tests in Svelte.** `docs/development/writing-tests.md` gains a section on Given/When/Then in Vitest (`describe('Given …')`, `describe('When …')`, `it('Then …')`) and on Tauri-command tests.
 - **Cadre context to refresh.** `.cadre/` changes only through Cadre. The track records these in a handoff for the refresh that follows it: `guidelines.md`'s commands for the new `task check` and `task fmt`; `tech-stack.md`'s added libraries; and `product.md`'s rendering target from NFR-005 in place of its open question. `AGENTS.md`'s "Check your work" section changes in the track itself.
@@ -200,13 +260,18 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
   - macOS opens deep links only for an installed bundle, so deep-link launch is checked by hand. Routing has tests through Open reference, which uses the same router.
   - A GUI app doesn't get the shell's `PATH` or `CLAUDE_CONFIG_DIR`, so the app finds the CLI with the login shell and uses `~/.claude` unless launched with the variable set.
   - Until the bundle ships, a CLI and an app at different versions each refresh the skill to their own version. Build both from the same commit.
+  - Track `strict-cli` may change the shapes this track's command contract assumes. Phase 2 reconciles the contract with the merged code before any command depends on it.
+  - In Tauri's webview, `Cmd+R` reloads the page by default; the app intercepts it so it refreshes data instead (FR-027).
+  - `task app:dev` opens the person's real database; NFR-002's read-only connection is what keeps that safe, and AC-041 checks it by hand.
 - **System prerequisite.** Tauri needs Xcode's command line tools, which asdf can't provide. `docs/development/desktop-app.md` names them.
 
 ## Dependent-track impact
 
 - The release-and-updates track adds Tauri's updater, with the release endpoint as the CSP's only remote origin, and changes the offline tests to allow exactly that origin. It also adds the update-check setting, shared with the CLI, to the About screen, puts the CLI on `PATH` from the bundle, and adds signing, notarisation, and GitHub Releases CI.
 - A track that adds Codex to the skill install adds a Codex row to the About screen's skill section, which is built per harness.
-- Any later track that lets the app change work must reverse "Keep the desktop app read-only for work" with the owner first, and then change ADR 0005 and the pinned command list.
+- Any later track that lets the app change work must reverse "Keep the desktop app read-only for work" with the owner first, and then change ADR 0007 and the pinned command list.
+- **A follow-up after track `strict-cli` lands:** the Instructions screen and tab can also show which instructions are pending acknowledgement for a session. It isn't in this track's scope. If `strict-cli` has merged when Phase 8 starts, the orchestrator decides whether to fold it in through a Cadre revise.
+- Track `strict-cli` gives this track the data for human notes and dismissed fog; its spec names this track as the one that shows them to people.
 
 ## Out of scope
 
@@ -225,7 +290,11 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 - **Out for now:**
   - installing the skill for Codex, and warning about older copies inside projects (a later CLI track);
   - an app-wide activity feed across workspaces;
-  - a view type kept in references, since ADR 0003 has no such filter.
+  - a view type kept in references, since ADR 0003 has no such filter, and the dismissed-fog toggle kept in references, for the same reason;
+  - showing each session's **Session log**: whether the app shows it is an open owner question, asked at the design pause (T4.7), and it enters scope only through a Cadre revise;
+  - session events, fog events, and the reasons `strict-cli` records, other than a dismissed fog item's reason (FR-026);
+  - instructions pending acknowledgement (see Dependent-track impact);
+  - changing an instruction from the app, which stays out with every other write (FR-003).
 
 ## Approval
 
