@@ -1,0 +1,184 @@
+{
+  "schemaVersion": 1,
+  "quickId": "record-product-definition",
+  "title": "Record the OR Notes product definition",
+  "intent": "Record the owner's product definition for OR Notes in the repository docs: decision register entries (including amending the offline-only decision to allow update checks), the glossary, docs/product/overview.md, ADR 0001 for SQLite storage and version history, and agreement fixes in AGENTS.md, docs/README.md and docs/development/writing-tests.md.",
+  "outcome": "The product definition agreed with the owner on 2026-11-28 is recorded: 11 new register entries plus Changed notes on the offline-only and stack decisions, a glossary of 16 terms, docs/product/overview.md describing v1, ADR 0001 for SQLite storage and history, and AGENTS.md, docs/README.md, docs/adr/README.md and writing-tests.md amended to agree.",
+  "acceptance": [
+    "docs/product-decisions.md records every decision from the product definition, amends the offline-only decision to allow update checks with a Changed note, and has no remaining open questions",
+    "GLOSSARY.md defines the agreed terms (Workspace, Session, Entry, Workflow, Status group, Map, Fog item, Reference and the rest) with words to avoid",
+    "docs/product/overview.md describes v1 and is listed in docs/README.md",
+    "docs/adr/0001-sqlite-for-workspace-data-and-history.md records the storage choice and is listed in docs/adr/README.md",
+    "No doc outside .cadre/ contradicts the new decisions"
+  ],
+  "affectedPaths": [
+    "AGENTS.md",
+    "GLOSSARY.md",
+    "docs/README.md",
+    "docs/adr/README.md",
+    "docs/adr/0001-sqlite-for-workspace-data-and-history.md",
+    "docs/development/writing-tests.md",
+    "docs/product-decisions.md",
+    "docs/product/overview.md"
+  ],
+  "verification": [
+    {
+      "check": "Every relative Markdown link and anchor in AGENTS.md, GLOSSARY.md and docs/ resolves",
+      "result": "passed",
+      "evidence": "Link-and-anchor checker over all 14 Markdown files reported 0 missing targets and 0 missing anchors."
+    },
+    {
+      "check": "Agreement search for text contradicting the new decisions",
+      "result": "passed",
+      "evidence": "grep for board, kanban, update check, auto-update, network, offline, no remote, licence and old CLI names outside .cadre/ found only the amended register entries and the updated writing-tests line; .cadre/product.md, guidelines.md and tech-stack.md are left to a Cadre refresh."
+    },
+    {
+      "check": "CLAUDE.md still links to AGENTS.md",
+      "result": "passed",
+      "evidence": "readlink CLAUDE.md prints AGENTS.md."
+    },
+    {
+      "check": "Complete diff reviewed",
+      "result": "passed",
+      "evidence": "git diff of all 8 paths reviewed; only the intended documentation changes are present."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "0eb65cfce0fcd9c51a0715369254c611be6d3fe15462849588ad2aa8a91a6482"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "1c84ebad609451054cf83941ca7744652ee849960fbf9245e2e11c4b62c1c740"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "6723e1094803606aef42abce3c2631f77446f5c50a2202353ffd2ef694ece2da"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "61fa5d13b7bd734605f72114c382471d03586c59875093e2c5a67f3bd1ce0d2b"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "e67cf526358a184156553502920835f43cd9dcfbb48dd1bd73e0b76cb35b03f3"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-ccc799e6c4047182f1145247fb5d4ae5",
+  "product": {
+    "baseCommit": "bfdbb8659fd49fd36291f278102cf599cc9eca6c",
+    "verificationDigest": "2ed2ee02c1d42e57a3fe29a504596b5783118aa6e52d241bb009e2dc07e41780",
+    "changes": [
+      {
+        "path": "AGENTS.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "6c77fb342f7b38f0bcd976ecdf32fa78577da5e0057a28474aa945642f4d2f5a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "cb492e0e92dff5c2f09fc93e7fce6cf1b9222ac0e92bf8719e1675f577828482"
+        }
+      },
+      {
+        "path": "GLOSSARY.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "54531f93a58530df6571eb0e1ea1a6f2a06d9c00789ba898213babf44e877ad3"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1572f327061c8c1e5d494cf041d3bad47779e03556952ae6e03d75028a80b941"
+        }
+      },
+      {
+        "path": "docs/README.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "790f9d916a3deb2c5e66f61beeb1978c83403887884d0f46d4586d84dbec9b9a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "22a5d1e72bfd3baea428e36c28e094d0985cde63b005c3f1ba7faed4b625e0e7"
+        }
+      },
+      {
+        "path": "docs/adr/0001-sqlite-for-workspace-data-and-history.md",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "b1eef607f82211fce968b603e910a8e5e388e95bc4d3f874076f44b393695128"
+        }
+      },
+      {
+        "path": "docs/adr/README.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "4b4671f3733a88ea9611ec08b6cada25c7e4e3670b13cda70cafceb6a06bd82b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "bca6a2bcdf60d4f686e4a03ab11293890fdb99a9a237739b044e1d943e3b7450"
+        }
+      },
+      {
+        "path": "docs/development/writing-tests.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "0375d9c2a02047d47d81b7d722618a50792709db7c69d951f669402330f8eb68"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "5c57729f9b9a7a36299083808c43b3025e8d54effe1c8297ec27f28bf9f4e68b"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "5ef3a1fd7a2ff48f053645f7b8321b05b7206c13d27c08e4ac66bdfacc3a0418"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d892a88c65e658ce97757f64bff574c5b92b266d041207c8d57e4a92577e8aad"
+        }
+      },
+      {
+        "path": "docs/product/overview.md",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "17c2360ec165d18bccfb79b126c24c5106f6bdc81da32953624b01fe6462d0c4"
+        }
+      }
+    ]
+  }
+}

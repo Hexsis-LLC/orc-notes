@@ -1,6 +1,6 @@
 # OR Notes
 
-OR Notes is a local, offline desktop app and CLI where orchestrator agents track their work: a Kanban-style board of entries (tasks, watches, scratchpads, subagents, user instructions) whose statuses, transitions, and notes the agents fully control. It is open source.
+OR Notes is a local desktop app and CLI where orchestrator agents keep track of everything they have committed to, so nothing slips: entries in sessions, following workflows whose statuses and transitions the agents define and evolve. The app is a read-only view for people. It is open source.
 
 Read these before changing anything:
 
@@ -39,7 +39,7 @@ When you review a pull request, or before you merge one, follow `docs/agents/rev
 
 ### Issue tracker
 
-Issues live as local markdown files under `.scratch/<feature-slug>/`, since the repository has no remote yet. See `docs/agents/issue-tracker.md`.
+Issues live as local markdown files under `.scratch/<feature-slug>/`, until the tracker moves to GitHub Issues. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

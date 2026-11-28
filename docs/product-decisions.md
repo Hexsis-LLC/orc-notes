@@ -10,9 +10,13 @@ Accepted on 2026-11-26. exaby73 chooses languages, frameworks, hosting, and thir
 
 Accepted on 2026-11-26. OR Notes runs entirely on the user's machine: it makes no network calls at runtime, with no accounts, sync service, telemetry, or auto-update check. Its source is public under an open-source licence, chosen before the first public release (see [Open](#open)).
 
+Changed on 2026-11-28: OR Notes may now check for and download updates to the app, the CLI, and its skill, and nothing else. No workspace data and no telemetry ever leave the machine, and one setting turns update checks off. The licence is now decided: [License OR Notes under MIT](#license-or-notes-under-mit). This narrows "no network calls at runtime"; see [Ship one bundle from GitHub Releases, macOS first](#ship-one-bundle-from-github-releases-macos-first).
+
 ## Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite
 
 Accepted on 2026-11-26. One Rust core library owns the domain and storage, a local SQLite database. A Rust CLI, the interface agents call, and a Tauri 2 desktop app with a React and TypeScript front end, the board people and agents watch, both build on that core. exaby73 asked for the recommended stack and approved this one with the setup plan: it gives agents a single fast-starting CLI binary, keeps the desktop app small, and lets the CLI and the app share one implementation of every rule.
+
+Changed on 2026-11-28: the desktop app is a read-only view for people, not a board agents watch ([decision](#keep-the-desktop-app-read-only-for-work)), and the stack itself is unchanged. The history is stored in the same SQLite database ([ADR 0001](adr/0001-sqlite-for-workspace-data-and-history.md)).
 
 ## Keep agent skills up to date in every pull request
 
@@ -37,7 +41,50 @@ Accepted on 2026-11-26. The orchestrator, the agent that coordinates delivery fo
 
 Everything else still goes to the owner: real trade-offs, new scope, money, privacy and data, notices, first looks at new visible behaviour, reversing a decision in this register, and the stack or services.
 
+## Track an orchestrator's commitments, not documentation
+
+Accepted on 2026-11-28. OR Notes exists so an orchestrator agent never loses track of what it has committed to: the work, the questions it owes the user, and what it must check, test, research, or prototype. An orchestrator running 7 or 8 tasks at once let some slip and forgot them; with every commitment in OR Notes it sees one has slipped and picks it back up. OR Notes is not a place for documentation, which stays with Cadre and docs-governance. Only the orchestrator writes to it, recording what its subagents did. [overview.md](product/overview.md) describes the product.
+
+## Scope workspaces to repositories and keep data out of them
+
+Accepted on 2026-11-28. A **Workspace** belongs to one Git repository and is shared by all of its worktrees, with an override for work outside any repository. Every workspace lives in one SQLite database in the user's app-data folder. OR Notes writes no files into a repository, isn't Git-based, adds no rule to a repository's `AGENTS.md`, and has no team sharing, so nobody working in a repository is pushed into using it. The global skill alone tells agents to use it.
+
+## Let agents define and evolve their own workflows
+
+Accepted on 2026-11-28. Agents define each **Workflow**, its statuses, and the transitions between them, and reshape them as they learn how the user, their subagents, and the project work; the CLI moves existing entries to match. OR Notes enforces the transitions agents define and maps every status to a **Status group**. A new workspace starts from the CLI's baseline, from nothing, or from another workspace's workflows, and CLI updates never change an existing workspace. The agent's own instructions live in the database beside a reference generated from the live workflows, so an agent always reads how the workspace works today, not what the skill's examples said. OR Notes has no built-in threshold for stale work: the skill tells agents to check often and lets each decide what stale means.
+
+## Organise work into resumable orchestration sessions
+
+Accepted on 2026-11-28. Every **Entry** belongs to one **Session**, an orchestration session that any agent can resume, so one orchestrator's work is never confused with another's. A session closes only when an agent deliberately closes it, and not while it holds unfinished entries that weren't moved to another session or explicitly abandoned. Agents judge which sessions are stale; the skill has a new session look for them and ask the user whether to clean them up. Cleaning up closes a session, which stays readable and can be reopened; deleting one is a separate command.
+
+## Version every change to an entry
+
+Accepted on 2026-11-28. An entry's body is Markdown that agents rewrite freely, and every change to an entry is kept as a **Version**, so agents can read any past version, compare two, and ask what changed since a point. A deleted entry is hidden, kept in history, and restorable. The history is stored in SQLite ([ADR 0001](adr/0001-sqlite-for-workspace-data-and-history.md)); agents never handle versions or storage directly.
+
+## Borrow wayfinder's map and fog without its workflow
+
+Accepted on 2026-11-28. Entries link as "part of", "blocked by", and "related to", any entry with children is a **Map**, and a map can hold **Fog items**, known unknowns not yet turned into entries. This borrows the idea of wayfinder's map and fog of war and nothing else: no ticket types, steps, or process, so an agent can work the wayfinder way or any other.
+
+## Give agents a CLI and nothing else
+
+Accepted on 2026-11-28. Agents use OR Notes only through the `ornotes` CLI, which prints readable text by default and JSON on request. v1 has no MCP server. The CLI keeps no state of its own and never needs the desktop app running.
+
+## Keep the desktop app read-only for work
+
+Accepted on 2026-11-28. In v1 the desktop app shows, live, what orchestrators are tracking, and lets people copy links; it changes no session or entry and sends no notifications. It may manage OR Notes itself: its skill, the CLI and app versions, and updates. This may change in a later version.
+
+## Install and update the skill from the CLI
+
+Accepted on 2026-11-28. The CLI writes the OR Notes skill into the global skill folders of Claude Code and Codex, refreshes it after the CLI is upgraded, and warns when a copy installed inside a project is older. The skill is also published from this repository, for anyone who installs it per project.
+
+## Ship one bundle from GitHub Releases, macOS first
+
+Accepted on 2026-11-28. Each release is one bundle at one version: the desktop app, the CLI it puts on the user's PATH, and the skill. It updates from GitHub Releases, through the app's updater or `ornotes update`, after a check at most once a day. The first release is for macOS, and v1 has no install without the app. The repository must be public before the first release, so the updater can reach its releases.
+
+## License OR Notes under MIT
+
+Accepted on 2026-11-28. OR Notes is released under the MIT licence.
+
 ## Open
 
-- **Licence:** which open-source licence OR Notes ships under. Recommended: MIT. Needed before the first public release.
-- **Hosting the repository:** the repository has no remote yet, so issues live in local markdown and pull requests can't open. Creating the public GitHub repository moves the tracker to GitHub Issues on a second project-setup run.
+None yet.

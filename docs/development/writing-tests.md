@@ -8,11 +8,11 @@ Structure every test as Given/When/Then with the `gwt-tester` skill.
 
 Each `Then` checks the claim in its own name, and nothing that another feature owns.
 
-| The test says                                     | Assert                                                     | Not                                          |
-| ------------------------------------------------- | ---------------------------------------------------------- | -------------------------------------------- |
-| A status added after Doing appears right after it | the index of the new status is the index of `Doing` plus 1 | the board's whole status list equals a fixed list |
-| `entry show` prints the entry's status            | the output contains the status                             | the whole output equals a fixed string       |
-| An archived entry is left out of `entry list`     | the listed IDs don't contain the archived entry's ID       | the whole list                               |
+| The test says                                     | Assert                                                     | Not                                                  |
+| ------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------- |
+| A status added after Doing appears right after it | the index of the new status is the index of `Doing` plus 1 | the workflow's whole status list equals a fixed list |
+| `ornotes show` prints the entry's status          | the output contains the status                             | the whole output equals a fixed string               |
+| A deleted entry is left out of the session's list | the listed IDs don't contain the deleted entry's ID        | the whole list                                       |
 
 Use a contains check, an order comparison, or a filter to the items under test before an equality check.
 
@@ -22,7 +22,7 @@ Some lists must fail on any addition, because an addition needs a person to revi
 
 - the commands, flags, and machine-readable output fields the CLI offers agents, which agents depend on;
 - the fields an export returns;
-- anything that would let OR Notes reach the network, which the offline-only decision forbids.
+- the network origins OR Notes may reach, which the offline-only decision limits to update checks and downloads.
 
 ## Delete the tests of a removed feature
 

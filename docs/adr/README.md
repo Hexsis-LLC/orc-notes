@@ -4,3 +4,4 @@ Each ADR records an engineering choice that is hard to reverse and had real alte
 
 | ADR | Title | Status |
 | --- | --- | --- |
+| [0001](0001-sqlite-for-workspace-data-and-history.md) | Store workspace data and its version history in SQLite | Accepted |

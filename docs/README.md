@@ -2,6 +2,10 @@
 
 Start with [AGENTS.md](../AGENTS.md), then [product-decisions.md](product-decisions.md) and [GLOSSARY.md](../GLOSSARY.md). Delivery itself runs through Cadre, whose project context, workflow, and tracks live in `.cadre/`.
 
+## Product
+
+- [product/overview.md](product/overview.md): what OR Notes is and what v1 does: workspaces, sessions, entries, workflows, maps, the CLI, the desktop app, and distribution. Read before you design or build any part of it.
+
 ## Decisions
 
 - [product-decisions.md](product-decisions.md): the owner's decisions about OR Notes, one entry each. Read before you rely on, record, or reverse one.
