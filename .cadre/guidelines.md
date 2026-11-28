@@ -6,7 +6,7 @@ Start from `AGENTS.md` and the docs it routes to (`docs/README.md`), especially 
 
 - A Cargo workspace with one **core** crate that owns the domain (workspaces, sessions and their harnesses, entries, versions, workflows, statuses, transitions, links, fog items, and global, harness, and workspace instructions with their cadences) and storage. The **CLI** and the **Tauri app** are thin adapters over it, so every rule lives once, in the core.
 - The core enforces the rules agents define. For example, it refuses a status change that no transition allows, a "blocked by" link that would make a loop, or closing a session that holds fog items or unfinished entries (those in a status outside the done group), and the CLI and the app report a refusal the same way.
-- Every change to an entry writes a new version in the same transaction ([ADR 0001](../docs/adr/0001-sqlite-for-workspace-data-and-history.md)). Workflow migrations update every affected entry all at once or not at all, and moving an entry to another session moves the fog items attached to it in the same transaction. A fog item moved to another session on its own goes to that session's top level or to an entry there that the agent names.
+- Every change to an entry writes a new version in the same transaction ([ADR 0001](../docs/adr/0001-sqlite-for-workspace-data-and-history.md)). Workflow migrations update every affected entry all at once or not at all, moving an entry to another session moves the fog items attached to it in the same transaction, and deleting an entry moves its fog items to its session's top level in the same transaction, where restoring the entry leaves them. A fog item moved to another session on its own goes to that session's top level or to an entry there that the agent names.
 - The CLI keeps no state between calls. Its settings, including the update-check switch it shares with the desktop app, and its last update-check time live in the app-data folder, and the skill files it installs live in the agent tools' global skill folders. It finds the workspace from the Git repository it runs in (the main worktree's root, so all worktrees share one), or from the workspace name given for work outside any repository, and every write names its session.
 - Every CLI command prints readable text by default and JSON with `--json`. Treat both, and `ornotes://` references, as public interfaces.
 - The desktop app's Tauri commands for sessions and entries only read. Its only writing commands manage OR Notes itself: the skill, versions, and updates. The front end never opens the database itself.
@@ -53,10 +53,13 @@ Start from `AGENTS.md` and the docs it routes to (`docs/README.md`), especially 
 
 ## Repository-specific commands
 
-- `task setup`: install the agent skills in `skills-lock.json`. Run it before you start work.
+- `scripts/bootstrap.sh`: installs every tool `.tool-versions` pins through asdf, needing only asdf and Git. Run it once on a machine before `task` exists; it's safe to run again.
+- `task setup`: runs `scripts/bootstrap.sh`, then installs the agent skills in `skills-lock.json`. Run it before you start work.
 - `task check`: checks formatting (`cargo fmt --all --check`), runs clippy with warnings denied (`cargo clippy --workspace --all-targets -- -D warnings`), and runs every test (`cargo test --workspace`). Run it before you push. The desktop-app track adds svelte-check, ESLint, Prettier, and Vitest to it.
 - `task fmt`: formats the Rust code (`cargo fmt --all`). Run it before you commit, since `task check` stops at the format check.
 - `task bench`: builds a release binary and times reads and writes against a workspace of 1,000 entries, failing when reads average 50 ms or more or writes 100 ms or more. Run it when a change could slow the CLI.
+- `task install`: installs the `ornotes` CLI from the checkout (`cargo install --locked --path crates/ornotes`), then runs `asdf reshim rust`, without which asdf makes no shim for it. Run `asdf reshim rust` after any other `cargo install`.
+- Get every tool through asdf. To add, remove, or upgrade one, change `.tool-versions` and `plugin_url` in `scripts/bootstrap.sh` as `docs/development/setup.md` says, and keep `rust-toolchain.toml`'s channel equal to the Rust version in `.tool-versions`.
 - Read `docs/development/cli.md` before you change `crates/` or `skills/ornotes/`: it covers trying the CLI against temporary folders and changing its pinned contract.
 
 ## Delivering through Cadre

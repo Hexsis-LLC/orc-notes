@@ -33,7 +33,7 @@ In scope for v1:
 - **Entries** with a Markdown body, a workflow and status, "part of", "blocked by", and "related to" links, and a full version history; restorable deletion.
 - Agent-defined **Workflows** with enforced transitions, four status groups, a "needs the human" flag, safe workflow migrations, a CLI-created baseline (or none, or a copy), and instructions stored in the database.
 - **Instructions** in three layers: global, for every session on the machine; harness, for every session in one **Harness**, which each session records; and workspace. Each has a cadence (session start or resume, every N writes, or session close), and the CLI adds the instructions that are due to its normal output.
-- **Maps** (an entry's children, or a session's top-level entries, combined into the workspace map) and **Fog items**, each belonging to one session, borrowed from wayfinder's idea without its process.
+- **Maps** (an entry's children and fog, or a session's top-level entries and fog, combined into the workspace map) and **Fog items**, each belonging to one session and attached to any entry or to the session's top level, borrowed from wayfinder's idea without its process.
 - The `ornotes` CLI: readable text by default, `--json` everywhere, references, skill install and refresh for Claude Code and Codex, daily update check.
 - The desktop app: workspace cards, a grouped list (default), map and optional Kanban views, activity feed, entry detail with versions and comparisons, a Waiting on you section, filters, live updates, and management of skills, versions, and updates.
 - One bundle (app, CLI, skill) from GitHub Releases, macOS first.

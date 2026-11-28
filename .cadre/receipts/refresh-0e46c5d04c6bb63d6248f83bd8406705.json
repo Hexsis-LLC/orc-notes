@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-0e46c5d04c6bb63d6248f83bd8406705",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "6ece026630977370389824a1438183aa643ee6d612fb483bc7db1fe78d6ac367",
+  "baseCommit": "a485bcb6c4f9029a04bb66e12c030ad733cf2d71",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/archive/.quick/asdf-tooling.json",
+      "sha256": "0d19ccd9602df58277895780bc5d8ac07e5acc297a5fb7e95b8a3fe3dd64cbb1"
+    },
+    {
+      "path": ".cadre/archive/.quick/dogfood-polish-review.json",
+      "sha256": "03cb7d0dc5a10045c4356f69712eb78ed7f099775b7f2606f3de666ab8c0e860"
+    },
+    {
+      "path": ".cadre/archive/.quick/dogfood-polish.json",
+      "sha256": "1af1deed561249b64dabfe2637595958a2501603778ac0ce0010a3ca85674143"
+    },
+    {
+      "path": ".cadre/archive/.quick/fog-on-any-entry.json",
+      "sha256": "9a6a14e9a1c840d03bd787e071a618717dd375466e33008e22448b4c90c49c71"
+    },
+    {
+      "path": ".cadre/archive/.quick/fog-on-deleted-entry.json",
+      "sha256": "b30f8a477a08087b83a763c5bc782e235d442d95345a9e4c65c22ccfc10d0bfe"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "9b5f6972a578fc68be174abcc481fd5eaa1fe7e1e9ec29fe3d770ac9912f1801"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "06e746336a672b0d647d1086ba190d91715ef022135a5935764c75bae8e7525f"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "08260bba65b3771d750cda2233879c8bce8fa6c92bdc7daf2b0e7b5f1cef8812"
+    },
+    {
+      "path": ".cadre/quick/asdf-tooling.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/dogfood-polish-review.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/dogfood-polish.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/fog-on-any-entry.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/fog-on-deleted-entry.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261129h.md",
+      "sha256": "d421d9be2c004ab831c25dd347d4bcd5af91ef3a965cf40c1071834d5b14ca21"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "76dca6796af5c3dc97a6e7f00fb0215fe45d2548d9031b5a7582bcb68a939826"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "5f3572803f4d91355312130d9e829d48ff907101d219a2859481cbd6485eb3c6"
+    }
+  ]
+}
