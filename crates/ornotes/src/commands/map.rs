@@ -1,8 +1,73 @@
 //! `ornotes map`.
 
+use crate::cli::MapArgs;
 use crate::context::Context;
-use crate::output::CommandResult;
+use crate::output::{CommandResult, Output, to_value};
+use ornotes_core::map::{self, Map, MapFog, MapNode, MapScope};
 
-pub fn run(_args: &crate::cli::MapArgs, _ctx: &mut Context) -> CommandResult {
-    super::not_yet("map")
+pub fn run(args: &MapArgs, ctx: &mut Context) -> CommandResult {
+    let session = ctx.session_flag.clone();
+    let built = ctx.read(|tx, workspace| {
+        let scope = match (&args.entry, &session) {
+            (Some(entry), _) => MapScope::Entry(entry),
+            (None, Some(session)) => MapScope::Session(session),
+            (None, None) => MapScope::Workspace,
+        };
+        map::map(tx, workspace, scope)
+    })?;
+    Ok(Output::new(to_value(&built), text(&built)))
+}
+
+/// A map as an indented tree.
+pub fn text(built: &Map) -> String {
+    let mut lines = Vec::new();
+    if let Some(entry) = &built.entry {
+        node(entry, 0, &mut lines);
+    }
+    for session in &built.sessions {
+        lines.push(format!("Session {}", session.session));
+        for entry in &session.entries {
+            node(entry, 1, &mut lines);
+        }
+        fog(&session.fog, 1, &mut lines);
+        if session.entries.is_empty() && session.fog.is_empty() {
+            lines.push("  (empty)".to_owned());
+        }
+    }
+    if lines.is_empty() {
+        lines.push("The map is empty.".to_owned());
+    }
+    lines.join("\n")
+}
+
+fn node(entry: &MapNode, depth: usize, lines: &mut Vec<String>) {
+    let mut line = format!(
+        "{}{} [{}] {}",
+        "  ".repeat(depth),
+        entry.id,
+        entry.status,
+        entry.title
+    );
+    if !entry.blocked_by.is_empty() {
+        line.push_str(&format!("  (blocked by {})", entry.blocked_by.join(", ")));
+    }
+    if entry.needs_human {
+        line.push_str("  (needs the human)");
+    }
+    lines.push(line);
+    for child in &entry.children {
+        node(child, depth + 1, lines);
+    }
+    fog(&entry.fog, depth + 1, lines);
+}
+
+fn fog(items: &[MapFog], depth: usize, lines: &mut Vec<String>) {
+    for item in items {
+        lines.push(format!(
+            "{}? {} {}",
+            "  ".repeat(depth),
+            item.id,
+            item.title
+        ));
+    }
 }

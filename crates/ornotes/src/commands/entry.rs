@@ -5,6 +5,7 @@ use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::entry_line;
 use ornotes_core::entry::{self, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail};
+use ornotes_core::link::{self, LinkKind};
 use ornotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -168,9 +169,43 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
     }
 }
 
-/// `entry link` and `entry unlink`; implemented with the link commands.
-fn link(_args: &LinkArgs, _ctx: &mut Context, _unlink: bool) -> CommandResult {
-    super::not_yet("entry link")
+/// `entry link` and `entry unlink`.
+fn link(args: &LinkArgs, ctx: &mut Context, unlink: bool) -> CommandResult {
+    let (kind, target) = match (
+        &args.target.part_of,
+        &args.target.blocked_by,
+        &args.target.related_to,
+    ) {
+        (Some(target), _, _) => (LinkKind::PartOf, target),
+        (_, Some(target), _) => (LinkKind::BlockedBy, target),
+        (_, _, Some(target)) => (LinkKind::RelatedTo, target),
+        _ => {
+            return Err(Error::new(
+                ErrorCode::Usage,
+                "give --part-of, --blocked-by, or --related-to",
+            )
+            .into());
+        }
+    };
+    let (linked, due) = ctx.session_write(|tx, workspace, session| {
+        if unlink {
+            link::unlink(tx, workspace, session, &args.entry, kind, Some(target))
+        } else {
+            link::link(tx, workspace, session, &args.entry, kind, target)
+        }
+    })?;
+    let verb = if unlink { "Unlinked" } else { "Linked" };
+    let mut output = changed(verb, &linked);
+    output.text = format!(
+        "{verb} {} {} {target}.",
+        linked.id,
+        if unlink {
+            format!("from {}", kind.label())
+        } else {
+            kind.label().to_owned()
+        }
+    );
+    Ok(output.with_instructions(due))
 }
 
 /// Reads `--body`, or `--body-file` (`-` for standard input).
