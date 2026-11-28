@@ -313,3 +313,42 @@ Review cycle 1 (`bugs/review-1.md`), Phase 3 and Phase 5 learning.
 ## Review cycle 2
 
 Cadre's own pass over `3c93e7d..73726e6` found the cycle-1 findings resolved. The separate pull-request review of PR #4 at `e5a0756` then found one Medium and four Low findings, recorded in `bugs/review-2.md` with the orchestrator's approval under standing rule 2: `closed-session-stays-done` reopened for workflow-level changes, `worktree-separate-git-dir`, `since-duration-overflow`, `skill-refresh-symlink`, and `session-resume-test-name`. Phase 12 remediates them. Correction to Phase 10: workflow-level changes must also keep closed sessions done.
+
+## Phase 12: Review remediation 2
+
+### Inputs read
+
+Review cycle 2 (`bugs/review-2.md`, from the pull-request review of PR #4), Phase 10 learning.
+
+### Task observations
+
+- T12.1 (`099302e`): `workflow::ensure_closed_sessions_stay_done` after regroup, merge, and remove, and inside `move_rows` before versions; refusal details list the entries and sessions.
+- T12.2 (`2a5ea31`): a gitdir without `commondir` is the common Git folder, so separate-git-dir and submodule worktrees share a key.
+- T12.3 (`e357e32`): `--since` durations use checked arithmetic; also fixed a `split_at` panic on a multibyte final character.
+- T12.4 (`60936cd`): the skill is never written through a symlinked folder or file; refresh reports why in a notice, install exits 1.
+- T12.5 (`36e0f25`): the session resume test now has an entry and fog item and asserts their IDs.
+
+### Decisions and corrections
+
+- Correction to Phase 10: workflow-level changes must also keep closed sessions done. Only changes that can move entries between groups are checked, so an older violation can't block a rename.
+- A separate-git-dir repository's default workspace name comes from its Git folder (for example `store-git`).
+
+### Reusable pattern candidates
+
+- When guarding an invariant, check every code path that can change the guarded fields, not only the entry-level commands.
+
+### Phase completion
+
+- Commit: `36e0f25f5b44727fa0c245837559dbd7ee7a0b8a`
+- Human verification: not claimed; agent verification under persisted Autonomous mode.
+
+## Phase 13: Track-level User Manual Verification
+
+### Task observations
+
+- T13.1: `task check` passed with 394 tests at `36e0f25`, and the AC-032 loop rerun from a `cargo install` of this head into temporary folders succeeded.
+
+### Phase completion
+
+- Commit: `36e0f25f5b44727fa0c245837559dbd7ee7a0b8a`
+- Human verification: not claimed; agent verification under persisted Autonomous mode.
