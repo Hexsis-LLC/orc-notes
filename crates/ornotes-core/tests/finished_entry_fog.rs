@@ -94,9 +94,11 @@ mod given_an_entry_holding_fog {
     }
 
     #[test]
-    fn when_its_fog_item_is_promoted_and_it_moves_to_done_then_it_is_allowed() {
+    fn when_its_fog_item_is_promoted_and_answered_and_it_moves_to_done_then_it_is_allowed() {
         let (mut test, workspace, session) = setup();
         test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "question", None));
+        // The promoted entry e5 is e1's child, which must be finished too.
+        test.write(|tx| entry::set_status(tx, &workspace, &session, "e5", "answered"));
 
         let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
 
