@@ -12,6 +12,7 @@ fail() {
 
 root="$HOME/.local"
 bin="$root/bin"
+shims="${ASDF_DATA_DIR:-$HOME/.asdf}/shims"
 
 # Walk PATH in order: ~/.local/bin must come before any other ornotes.
 on_path=no
@@ -20,6 +21,12 @@ for dir in "${dirs[@]}"; do
   if [ "$dir" = "$bin" ]; then
     on_path=yes
     break
+  fi
+  if [ -x "$dir/ornotes" ] && [ "$dir" = "$shims" ]; then
+    # An ornotes installed under asdf's Rust before task install existed: the
+    # next `asdf reshim rust`, which the bootstrap runs, restores a removed shim
+    # while the binary stays in asdf's install folder, so remove the binary.
+    fail "$dir/ornotes, asdf's shim for an ornotes installed under asdf's Rust, comes before $bin on your PATH. Remove that install, not only the shim, or the next \`task setup\` brings it back: from this checkout, run \`asdf exec cargo uninstall ornotes\`, then \`asdf reshim rust\`, then \`task install\` again"
   fi
   if [ -x "$dir/ornotes" ]; then
     fail "$dir/ornotes comes before $bin on your PATH; remove it, or put $bin ahead of $dir (see docs/development/setup.md)"

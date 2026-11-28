@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "quickId": "asdf-install-old-shim",
+  "title": "Tell asdf-era installs how to remove the old ornotes",
+  "intent": "When the ornotes shadowing ~/.local/bin is asdf's shim, make task install's refusal say to run `asdf exec cargo uninstall ornotes` from the checkout, then `asdf reshim rust`, so the old asdf install doesn't come back on the next bootstrap; say the same in setup.md's Install the CLI, and add a scripted check.",
+  "outcome": "Before `task install` existed, `ornotes` was installed under asdf's Rust with `cargo install` and `asdf reshim rust`. On such a machine, `scripts/install-cli.sh` finds the shim at `${ASDF_DATA_DIR:-$HOME/.asdf}/shims/ornotes` ahead of `~/.local/bin` and refuses, exit 1. The refusal says to remove that install, not only the shim, because the next `task setup` would bring the shim back. It gives the steps: from the checkout, run `asdf exec cargo uninstall ornotes`, then `asdf reshim rust`, then `task install` again. Any other `ornotes` ahead of `~/.local/bin` keeps the old refusal. docs/development/setup.md's \"Install the CLI\" now gives the same steps for asdf-era installs, in place of putting `~/.local/bin` ahead of an asdf shim. A new test file, crates/ornotes/tests/install_cli.rs, runs the script's PATH check against a temporary HOME, asdf data folder and PATH, which refuses before anything is built. It covers the asdf shim (exit 1, the uninstall and reshim advice), another `ornotes` (exit 1, names it, no asdf advice), and `~/.local/bin` off PATH. Before the merge, origin/main (PR #24) was merged in at 3fc53de. Its one conflict, in docs/product-decisions.md, kept both new decisions.",
+  "acceptance": [
+    "When asdf's shims folder holds the ornotes ahead of ~/.local/bin, task install refuses with exit 1 and says to run `asdf exec cargo uninstall ornotes`, then `asdf reshim rust`, from the checkout",
+    "Following those steps, task install succeeds and a later bootstrap leaves ornotes resolving to ~/.local/bin/ornotes with no asdf shim",
+    "Another ornotes ahead of ~/.local/bin keeps its refusal without asdf advice",
+    "setup.md's Install the CLI gives the same steps for asdf-era installs",
+    "A Given/When/Then test covers the refusals and runs in task check"
+  ],
+  "affectedPaths": [
+    "crates/ornotes/tests/install_cli.rs",
+    "docs/development/setup.md",
+    "scripts/install-cli.sh"
+  ],
+  "verification": [
+    {
+      "check": "task check (cargo fmt --check, cargo clippy -D warnings, cargo test --workspace) on the branch merged with origin/main, with ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR at temporary folders",
+      "result": "passed",
+      "evidence": "exit 0; 555 tests passed, 0 failed, including the 6 tests in crates/ornotes/tests/install_cli.rs. Run against the previous install-cli.sh, then_it_says_to_uninstall_the_asdf_install_and_reshim fails, so the test catches the old behaviour"
+    },
+    {
+      "check": "Isolated run: env -i with an empty ASDF_DATA_DIR and HOME, PATH of asdf, the new shims, ~/.local/bin and the system folders, in a clean clone of the branch with the working tree committed. It ran the bootstrap, then an asdf-era install (cargo install, then asdf reshim rust), task install, the documented removal, task install, and the bootstrap again",
+      "result": "passed",
+      "evidence": "With the asdf-era install, task install refused with the new message. `asdf exec cargo uninstall ornotes` removed asdf/installs/rust/1.100.1/bin/ornotes. After `asdf reshim rust`, task install installed into ~/.local/bin. After the bootstrap ran again, ornotes still resolved to ~/.local/bin/ornotes, there was no ornotes shim, and `ornotes --version` printed 0.1.0 from a repository with no .tool-versions"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/archive/.quick/asdf-tooling-review.json",
+      "sha256": "d16c3d545b3679344855940915218891db389605aecbcd854a0c1237583c856a"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "8ff0ec6b7e1021580ed25de4210fef9365123829f6742d8e2891f52b22981253"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "9d0a9b8ae191910a26a2252d7791244bcaeccb35d58720c3714e9dae2b686e8e"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "06e746336a672b0d647d1086ba190d91715ef022135a5935764c75bae8e7525f"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "cb3181a34ba469f6f8e51e2ff9ede7e318a7105d69d3250a433d3bffaa21ea78"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "6d7aaff5430a3d82a958bfa6604c20e2a034947facdaa195faea0e8eedd0eb6a"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "asdf-tooling-review"
+  ],
+  "operation": "op:quick-0a37d35633bdfa80dd256aedf9a26560",
+  "product": {
+    "baseCommit": "3fc53de718df1cc80bce29d5de331e5e566c8840",
+    "verificationDigest": "5e8d349f83bdbf699f7a7a7909c65b6a6b35edc4f0fd1b757196adc27fa79a2b",
+    "changes": [
+      {
+        "path": "crates/ornotes/tests/install_cli.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "2207748d83775829c4e5509236d1b7faf80656b8f9a544354cc12dfd47d3ef8c"
+        }
+      },
+      {
+        "path": "docs/development/setup.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "ea0adfa911a643b79c619893ea45289f757b059874f5161ebc24658b6b2be600"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1330b03e396c656475715955d94b4499de38aaea84657688a1fb6f1e5f849dc0"
+        }
+      },
+      {
+        "path": "scripts/install-cli.sh",
+        "before": {
+          "mode": "100755",
+          "sha256": "26e300e148f079ebe5af846a1c93d11025316ae697dbb4e3b986304246e8a4a3"
+        },
+        "after": {
+          "mode": "100755",
+          "sha256": "41c19a5a71680748dbca947c782314895dcde43dfd599e7e3c3682df79fdfc82"
+        }
+      }
+    ]
+  }
+}

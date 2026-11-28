@@ -25,7 +25,9 @@ task check
 
 ## Install the CLI
 
-`task install` builds the `ornotes` CLI from the checkout with the pinned Rust and installs it into `~/.local/bin`, outside asdf's per-version folders, so `ornotes` runs from any folder whatever Rust asdf selects there. Put `~/.local/bin` on your `PATH` ahead of any other `ornotes`, such as an asdf shim left by an earlier `cargo install` under asdf. `task install` refuses, naming the folder, when `~/.local/bin` isn't on `PATH` or another `ornotes` comes first.
+`task install` builds the `ornotes` CLI from the checkout with the pinned Rust and installs it into `~/.local/bin`, outside asdf's per-version folders, so `ornotes` runs from any folder whatever Rust asdf selects there. Put `~/.local/bin` on your `PATH` ahead of any other `ornotes`. `task install` refuses, naming the folder, when `~/.local/bin` isn't on `PATH` or another `ornotes` comes first.
+
+A machine that installed `ornotes` under asdf's Rust before `task install` existed, with `cargo install` and `asdf reshim rust`, has an `ornotes` shim in asdf's shims folder, which comes first on `PATH`. Removing only the shim doesn't last: the next `task setup` runs `asdf reshim rust`, which makes it again from the binary still in asdf's install folder. Remove that binary instead. From this checkout, run `asdf exec cargo uninstall ornotes`, then `asdf reshim rust`, then `task install`. `task install` says the same when it finds that shim.
 
 ## The pinned tools
 
