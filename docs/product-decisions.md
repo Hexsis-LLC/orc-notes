@@ -87,6 +87,8 @@ Accepted on 2026-11-28. Agents use OR Notes only through the `ornotes` CLI, whic
 
 Accepted on 2026-11-28. In v1 the desktop app shows, live, what orchestrators are tracking, and lets people copy links; it changes no session or entry and sends no notifications. It may manage OR Notes itself: its skill, the CLI and app versions, and updates. This may change in a later version.
 
+Changed on 2026-11-29: the app also shows instructions, read-only, and changes none ([decision](#show-instructions-in-the-desktop-app-read-only)); "live" means every change shows with no refresh, with a manual refresh only as a fallback ([decision](#keep-the-desktop-app-live-with-a-manual-refresh)).
+
 ## Install and update the skill from the CLI
 
 Accepted on 2026-11-28. The CLI writes the OR Notes skill into the global skill folders of Claude Code and Codex, refreshes it after the CLI is upgraded, and warns when a copy installed inside a project is older. The skill is also published from this repository, for anyone who installs it per project.
@@ -128,6 +130,18 @@ Accepted on 2026-11-29. OR Notes is meant to be an orchestrator's only log, so a
 ## Manage all project tooling with asdf
 
 Accepted on 2026-11-29. Every tool needed to work on OR Notes comes through asdf, pinned in `.tool-versions` at the repository root: the Rust toolchain, Task, and everything `Taskfile.yml` and the scripts need, including Node.js, which runs `npx skills`, and pnpm for the desktop app. A fresh machine with only asdf, Git, and basic system tools must be able to set up, build, and test the project: `scripts/bootstrap.sh` installs the pinned tools, then `task setup` and `task check` run. [setup.md](development/setup.md) lists each pinned tool and says how.
+
+## Show instructions in the desktop app, read-only
+
+Accepted on 2026-11-29. The desktop app shows **Instructions**, which its first view list left out by oversight, not by decision. A machine-level Instructions screen in the navigation shows the global instructions and the harness instructions, grouped by **Harness**. Each workspace has an Instructions tab showing its own instructions and the reference generated from its live **Workflows**: each workflow's statuses with their status groups and needing-the-human marks, and its transitions. Each instruction shows its text, its **Cadence**, and its ID, with a copy-link to its `ornotes://` reference ([ADR 0009](adr/0009-desktop-app-deep-links-and-routes.md)). In v1 the app changes no instruction: a person asks an agent to change one, which keeps [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work). Showing which instructions are pending acknowledgement for a session waits for the strict CLI ([issue #26](https://github.com/exaby73/or-notes/issues/26)). The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
+
+## Keep the desktop app live, with a manual refresh
+
+Accepted on 2026-11-29. Every new entry and every change shows in the desktop app with no refresh; this was the owner's own requirement, confirmed on 2026-11-29. As a fallback, a refresh button in the top toolbar and `⌘R` re-read everything the current view shows and give brief, quiet feedback that the refresh ran. The refresh never replaces the live updates, which keep running ([ADR 0008](adr/0008-desktop-app-live-updates.md)). The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
+
+## Design the desktop app functionally, with strict alignment
+
+Accepted on 2026-11-29. The desktop app is functional, clean, and uncluttered: minimal, but not stark. The owner is pedantic about alignment and UI principles, so the design keeps one spacing scale, shared edges and baselines, columns that line up across rows, and tabular numerals. The `impeccable` skill's design rules and craft floor guide the work, without its direction interview. Prototypes come first: the owner reviews prototype treatments, and the one the owner picks, with the owner's comments, becomes the design brief. The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
 
 ## Open
 

@@ -70,10 +70,13 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 
 - It opens on the workspace list: one card per workspace, most recently active first, each showing its name, repository path, last activity, open sessions, and entries waiting on the human.
 - Inside a workspace, the default view is a list grouped by status group. The workspace map (entries placed by the depth of their "blocked by" links, those links drawn as arrows, fog at the edges, highlighting an entry's whole chain on hover, and opening an entry's own map on click) is one click away, and a Kanban view is optional. The app remembers the last view used in each workspace.
-- It also shows an activity feed, entry detail (rendered Markdown, versions, and comparisons), and a Waiting on you section listing entries whose status needs the human.
+- It also shows an activity feed, entry detail (rendered Markdown, versions, and comparisons), and a Waiting on you section listing entries whose status needs the human. Where an agent has written a human note on an entry, a note written for a person, entry detail and Waiting on you show that note first and keep the agent's own notes in a collapsed "Agent notes" section.
+- On the map and in entry detail it shows open fog; fog an agent has dismissed stays hidden unless the person turns on "Show dismissed fog". The CLI always shows agents every fog item.
+- An Instructions screen shows the machine's global and harness instructions, grouped by harness, and each workspace has an Instructions tab with its own instructions and the reference generated from its live workflows. Each instruction shows its text, cadence, and ID, with copy-link.
 - It filters by session, workflow, status group, status, needing the human, and text. Every filter can be part of a reference.
-- It updates live as agents write. Copy-link is everywhere, and opening a reference takes the app straight to it.
-- In v1 it changes no session or entry and sends no notifications. It does manage OR Notes itself: the skill, the CLI and app versions, and updates. It updates itself, and closing its window leaves it running, as macOS apps do.
+- It updates live as agents write: every new entry and every change shows with no refresh. A refresh button in the toolbar and `⌘R` re-read the current view as a fallback. Copy-link is everywhere, and opening a reference takes the app straight to it.
+- Its design is functional, clean, and uncluttered, minimal but not stark, with strict alignment: one spacing scale, shared edges and baselines, columns that line up across rows, and tabular numerals.
+- In v1 it changes no session, entry, or instruction and sends no notifications. It does manage OR Notes itself: the skill, the CLI and app versions, and updates. It updates itself, and closing its window leaves it running, as macOS apps do.
 
 ## Distribution
 
