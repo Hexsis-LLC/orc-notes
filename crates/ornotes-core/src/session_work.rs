@@ -7,7 +7,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::fog::{self, FogItem};
 use crate::log::{self, LogLine};
 use crate::session::{self, Session, SessionState};
-use crate::version::entry_id;
+use crate::version::{Snapshot, entry_id};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -77,6 +77,10 @@ pub struct RecentVersion {
     pub written_at: String,
     pub session: String,
     pub changed: Vec<String>,
+    /// The entry as this version left it, for text output only: `--json`
+    /// leaves it out so the output contract stays as it was.
+    #[serde(skip_serializing)]
+    pub snapshot: Snapshot,
 }
 
 /// What an agent reads when it resumes a session.
@@ -105,7 +109,7 @@ pub fn summary(
     session: &Session,
 ) -> Result<SessionSummary> {
     let mut stmt = conn.prepare(
-        "SELECT e.number, e.title, v.version, v.written_at, s.name, v.changed
+        "SELECT e.number, e.title, v.version, v.written_at, s.name, v.changed, v.snapshot
            FROM entry_versions v
            JOIN entries e ON e.id = v.entry_id
            JOIN sessions s ON s.id = v.session_id
@@ -120,11 +124,12 @@ pub fn summary(
             row.get::<_, String>(3)?,
             row.get::<_, String>(4)?,
             row.get::<_, String>(5)?,
+            row.get::<_, String>(6)?,
         ))
     })?;
     let mut recent = Vec::new();
     for row in rows {
-        let (number, title, version, written_at, acting, changed) = row?;
+        let (number, title, version, written_at, acting, changed, snapshot) = row?;
         recent.push(RecentVersion {
             entry: entry_id(number),
             title,
@@ -132,6 +137,7 @@ pub fn summary(
             written_at,
             session: acting,
             changed: serde_json::from_str(&changed)?,
+            snapshot: serde_json::from_str(&snapshot)?,
         });
     }
     let unfinished = unfinished(conn, workspace, session)?;

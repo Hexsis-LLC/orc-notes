@@ -1,7 +1,7 @@
 mod support;
 
 use serde_json::Value;
-use support::Env;
+use support::{Env, internal_fields_in};
 
 fn ids(envelope: &Value) -> Vec<String> {
     envelope["data"]["changes"]
@@ -87,7 +87,7 @@ mod given_an_entry_created_and_moved_to_doing {
         #[test]
         fn then_it_names_no_internal_field() {
             let line = act();
-            assert!(!line.contains("status_group"), "{line}");
+            assert_eq!(internal_fields_in(&line), Vec::<&str>::new(), "{line}");
         }
     }
 }
@@ -143,7 +143,7 @@ mod given_an_entry_in_doing {
 
         let line = line_about(&env, "e1@2", "e1");
 
-        assert!(line.contains("moved to workflow check"), "{line}");
+        assert!(line.contains("workflow now check"), "{line}");
     }
 
     #[test]

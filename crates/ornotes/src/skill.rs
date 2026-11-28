@@ -152,7 +152,10 @@ fn is_symlink(path: &Path) -> bool {
 /// Rewrites an installed copy whose marker doesn't name the CLI's version and
 /// skill content hash, and returns the notice to show, if any. It reads the
 /// copy once and never creates a copy that isn't installed; a failure becomes
-/// a notice, never an error, so no command fails because of it.
+/// a notice, never an error, so no command fails because of it. Only the
+/// installed CLI rewrites the copy: any other build, such as one run from a
+/// checkout, leaves it and says so, so it can't flip the skill back and forth
+/// with the installed CLI (issue #15).
 pub fn refresh() -> Option<String> {
     let path = path().ok()?;
     let failed = |reason: &dyn std::fmt::Display| {
@@ -169,12 +172,59 @@ pub fn refresh() -> Option<String> {
     if marker(&text).is_some_and(|found| found.is_current()) {
         return None;
     }
+    let on_path = ornotes_on_path();
+    if !is_running(on_path.as_deref()) {
+        let found = match &on_path {
+            Some(found) => format!("the `ornotes` on PATH is {}", found.display()),
+            None => "no `ornotes` is on PATH".to_owned(),
+        };
+        return Some(format!(
+            "Didn't refresh the OR Notes skill at {}: this ornotes isn't the installed CLI ({found}). That's expected for a build that isn't the installed CLI. To try this build's skill, set CLAUDE_CONFIG_DIR to a temporary folder before you run this build's `skills install`.",
+            path.display()
+        ));
+    }
     match write(&path) {
         Ok(()) => Some(format!(
             "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {CONTENT_HASH}).",
             path.display()
         )),
         Err(error) => failed(&error.message),
+    }
+}
+
+/// Whether the running binary is the installed CLI, `on_path`, compared by
+/// canonical path so a symbolic link to it counts. A shim on PATH, such as
+/// asdf's, is a script and not the binary, so the installed binary run by its
+/// own path doesn't count; run through the shim, asdf puts it first on PATH.
+fn is_running(on_path: Option<&Path>) -> bool {
+    let running = std::env::current_exe().and_then(std::fs::canonicalize);
+    match (running, on_path.map(std::fs::canonicalize)) {
+        (Ok(running), Some(Ok(installed))) => running == installed,
+        _ => false,
+    }
+}
+
+/// The first executable `ornotes` on PATH, as PATH names it, if any.
+fn ornotes_on_path() -> Option<PathBuf> {
+    let name = format!("ornotes{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|folder| folder.join(&name))
+        .find(|candidate| is_executable(candidate))
+}
+
+/// Whether a path is a file a shell would run, following symbolic links.
+fn is_executable(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        meta.is_file()
     }
 }
 
