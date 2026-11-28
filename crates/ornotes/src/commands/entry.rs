@@ -1,8 +1,342 @@
 //! `ornotes entry`.
 
+use crate::cli::{BodyArgs, EntryCommand, LinkArgs, ListArgs};
 use crate::context::Context;
-use crate::output::CommandResult;
+use crate::output::{CommandResult, Output, to_value};
+use crate::render::entry_line;
+use ornotes_core::entry::{self, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail};
+use ornotes_core::{Error, ErrorCode};
+use serde_json::{Value, json};
+use std::io::Read;
 
-pub fn run(_command: &crate::cli::EntryCommand, _ctx: &mut Context) -> CommandResult {
-    super::not_yet("entry")
+pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
+    match command {
+        EntryCommand::Add {
+            title,
+            workflow,
+            status,
+            body,
+            part_of,
+            blocked_by,
+            related_to,
+        } => {
+            let new = NewEntry {
+                title: title.clone(),
+                workflow: workflow.clone(),
+                status: status.clone(),
+                body: read_body(body)?,
+                parent: part_of.clone(),
+                blocked_by: blocked_by.clone(),
+                related_to: related_to.clone(),
+            };
+            let (added, due) = ctx
+                .session_write(|tx, workspace, session| entry::add(tx, workspace, session, &new))?;
+            Ok(changed("Added", &added).with_instructions(due))
+        }
+        EntryCommand::Show { entry: id, version } => match version {
+            Some(version) => {
+                let detail =
+                    ctx.read(|tx, workspace| entry::show_version(tx, workspace, id, *version))?;
+                Ok(version_output(&detail))
+            }
+            None => {
+                let (found, deleted_links) = ctx.read(|tx, workspace| {
+                    let found = entry::get(tx, workspace, id)?;
+                    let mut deleted = Vec::new();
+                    for linked in found
+                        .parent
+                        .iter()
+                        .chain(&found.blocked_by)
+                        .chain(&found.related_to)
+                    {
+                        if entry::get(tx, workspace, linked).is_ok_and(|other| other.deleted) {
+                            deleted.push(linked.clone());
+                        }
+                    }
+                    Ok((found, deleted))
+                })?;
+                Ok(entry_output(&found, &deleted_links))
+            }
+        },
+        EntryCommand::List(args) => list(args, ctx),
+        EntryCommand::Edit {
+            entry: id,
+            title,
+            body,
+            append,
+        } => {
+            let edit = EntryEdit {
+                title: title.clone(),
+                body: read_body(body)?,
+                append: append.clone(),
+            };
+            let (edited, due) = ctx.session_write(|tx, workspace, session| {
+                entry::edit(tx, workspace, session, id, &edit)
+            })?;
+            Ok(changed("Changed", &edited).with_instructions(due))
+        }
+        EntryCommand::Status { entry: id, status } => {
+            let (moved, due) = ctx.session_write(|tx, workspace, session| {
+                entry::set_status(tx, workspace, session, id, status)
+            })?;
+            Ok(changed("Moved", &moved).with_instructions(due))
+        }
+        EntryCommand::Transitions { entry: id } => {
+            let (found, allowed) = ctx.read(|tx, workspace| {
+                Ok((
+                    entry::get(tx, workspace, id)?,
+                    entry::transitions(tx, workspace, id)?,
+                ))
+            })?;
+            let text = format!(
+                "{} is in {}/{}; it can move to {}.",
+                found.id,
+                found.workflow,
+                found.status,
+                if allowed.is_empty() {
+                    "no other status".to_owned()
+                } else {
+                    allowed.join(", ")
+                }
+            );
+            Ok(Output::new(
+                json!({"entry": found.id, "status": found.status, "allowed": allowed}),
+                text,
+            ))
+        }
+        EntryCommand::Workflow {
+            entry: id,
+            workflow,
+            status,
+        } => {
+            let (moved, due) = ctx.session_write(|tx, workspace, session| {
+                entry::set_workflow(tx, workspace, session, id, workflow, status)
+            })?;
+            Ok(changed("Moved", &moved).with_instructions(due))
+        }
+        EntryCommand::Move {
+            entry: id,
+            to_session,
+        } => {
+            let (moved, due) = ctx.session_write(|tx, workspace, session| {
+                entry::move_to_session(tx, workspace, session, id, to_session)
+            })?;
+            Ok(changed("Moved", &moved).with_instructions(due))
+        }
+        EntryCommand::History { entry: id } => {
+            let history = ctx.read(|tx, workspace| entry::history(tx, workspace, id))?;
+            let text = history
+                .iter()
+                .map(|version| {
+                    format!(
+                        "v{}  {}  by {}  {}",
+                        version.version,
+                        version.written_at,
+                        version.session,
+                        version.changed.join(", ")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok(Output::new(
+                json!({"entry": id, "versions": to_value(&history)}),
+                text,
+            ))
+        }
+        EntryCommand::Diff {
+            entry: id,
+            from,
+            to,
+        } => {
+            let diff = ctx.read(|tx, workspace| entry::diff(tx, workspace, id, *from, *to))?;
+            Ok(diff_output(&diff))
+        }
+        EntryCommand::Delete { entry: id } => {
+            let (deleted, due) = ctx.session_write(|tx, workspace, session| {
+                entry::delete(tx, workspace, session, id)
+            })?;
+            Ok(changed("Deleted", &deleted).with_instructions(due))
+        }
+        EntryCommand::Restore { entry: id } => {
+            let (restored, due) = ctx.session_write(|tx, workspace, session| {
+                entry::restore(tx, workspace, session, id)
+            })?;
+            Ok(changed("Restored", &restored).with_instructions(due))
+        }
+        EntryCommand::Link(args) => link(args, ctx, false),
+        EntryCommand::Unlink(args) => link(args, ctx, true),
+    }
+}
+
+/// `entry link` and `entry unlink`; implemented with the link commands.
+fn link(_args: &LinkArgs, _ctx: &mut Context, _unlink: bool) -> CommandResult {
+    super::not_yet("entry link")
+}
+
+/// Reads `--body`, or `--body-file` (`-` for standard input).
+pub fn read_body(args: &BodyArgs) -> Result<Option<String>, Error> {
+    if let Some(body) = &args.body {
+        return Ok(Some(body.clone()));
+    }
+    match args.body_file.as_deref() {
+        None => Ok(None),
+        Some("-") => {
+            let mut body = String::new();
+            std::io::stdin().read_to_string(&mut body)?;
+            Ok(Some(body))
+        }
+        Some(path) => std::fs::read_to_string(path)
+            .map(Some)
+            .map_err(|error| Error::new(ErrorCode::Io, format!("couldn't read {path}: {error}"))),
+    }
+}
+
+/// The entry-list filter from `entry list` flags and the `--session` flag.
+pub fn filter(args: &ListArgs, session: Option<String>) -> ListFilter {
+    ListFilter {
+        session,
+        workflow: args.workflow.clone(),
+        status: args.status.clone(),
+        group: args.group,
+        needs_human: args.needs_human,
+        parent: args.parent.clone(),
+        text: args.text.clone(),
+        all: args.all,
+        deleted: args.deleted,
+    }
+}
+
+pub fn list(args: &ListArgs, ctx: &mut Context) -> CommandResult {
+    let filter = filter(args, ctx.session_flag.clone());
+    let entries = ctx.read(|tx, workspace| entry::list(tx, workspace, &filter))?;
+    let text = if entries.is_empty() {
+        "No entries match.".to_owned()
+    } else {
+        entries
+            .iter()
+            .map(entry_line)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    Ok(Output::new(json!({"entries": to_value(&entries)}), text))
+}
+
+fn changed(verb: &str, entry: &Entry) -> Output {
+    let text = format!(
+        "{verb} {}  [{}/{}]  {} (version {}).",
+        entry.id, entry.workflow, entry.status, entry.title, entry.version
+    );
+    Output::new(json!({"entry": to_value(entry)}), text)
+}
+
+pub fn entry_output(entry: &Entry, deleted_links: &[String]) -> Output {
+    let mark = |id: &String| {
+        if deleted_links.contains(id) {
+            format!("{id} (deleted)")
+        } else {
+            id.clone()
+        }
+    };
+    let list = |ids: &[String]| {
+        if ids.is_empty() {
+            "none".to_owned()
+        } else {
+            ids.iter().map(mark).collect::<Vec<_>>().join(", ")
+        }
+    };
+    let mut lines = vec![
+        format!(
+            "{}  {}{}",
+            entry.id,
+            entry.title,
+            if entry.deleted { "  (deleted)" } else { "" }
+        ),
+        format!(
+            "  workflow {}, status {} ({}{}), session {}",
+            entry.workflow,
+            entry.status,
+            entry.status_group.label(),
+            if entry.needs_human {
+                ", needs the human"
+            } else {
+                ""
+            },
+            entry.session
+        ),
+        format!(
+            "  part of {}; blocked by {}; related to {}",
+            entry
+                .parent
+                .as_ref()
+                .map(mark)
+                .unwrap_or_else(|| "none".to_owned()),
+            list(&entry.blocked_by),
+            list(&entry.related_to)
+        ),
+        format!(
+            "  version {}, changed {}, created {}",
+            entry.version, entry.updated_at, entry.created_at
+        ),
+    ];
+    if !entry.body.is_empty() {
+        lines.push(String::new());
+        lines.push(entry.body.trim_end().to_owned());
+    }
+    Output::new(
+        json!({"entry": to_value(entry), "deleted_links": deleted_links}),
+        lines.join("\n"),
+    )
+}
+
+pub fn version_output(detail: &VersionDetail) -> Output {
+    let snapshot = &detail.snapshot;
+    let mut lines = vec![
+        format!(
+            "{} version {}  {}",
+            detail.entry, detail.version, snapshot.title
+        ),
+        format!(
+            "  written {} by {}; changed {}",
+            detail.written_at,
+            detail.session,
+            detail.changed.join(", ")
+        ),
+        format!(
+            "  workflow {}, status {}, session {}",
+            snapshot.workflow, snapshot.status, snapshot.session
+        ),
+    ];
+    if !snapshot.body.is_empty() {
+        lines.push(String::new());
+        lines.push(snapshot.body.trim_end().to_owned());
+    }
+    Output::new(json!({"version": to_value(detail)}), lines.join("\n"))
+}
+
+pub fn diff_output(diff: &Diff) -> Output {
+    let show = |value: &Value| match value {
+        Value::String(text) => format!("\"{text}\""),
+        other => other.to_string(),
+    };
+    let mut lines = vec![format!(
+        "{} version {} -> {}",
+        diff.entry, diff.from, diff.to
+    )];
+    for change in &diff.fields {
+        lines.push(format!(
+            "  {}: {} -> {}",
+            change.field,
+            show(&change.before),
+            show(&change.after)
+        ));
+    }
+    match &diff.body_diff {
+        Some(body) => {
+            lines.push(String::new());
+            lines.push(body.trim_end().to_owned());
+        }
+        None if diff.fields.is_empty() => lines.push("  no changes".to_owned()),
+        None => {}
+    }
+    Output::new(json!({"diff": to_value(diff)}), lines.join("\n"))
 }

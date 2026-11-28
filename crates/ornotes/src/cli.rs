@@ -8,7 +8,7 @@ use ornotes_core::types::StatusGroup;
 /// OR Notes: where orchestrator agents track everything they have committed
 /// to, so nothing slips.
 #[derive(Debug, Parser)]
-#[command(name = "ornotes", version, about, propagate_version = true)]
+#[command(name = "ornotes", version, about)]
 pub struct Cli {
     /// Print one JSON object instead of text.
     #[arg(long, global = true)]
