@@ -112,3 +112,21 @@ pub fn entry_state(conn: &rusqlite::Connection, row: i64) -> (String, i64) {
     )
     .unwrap()
 }
+
+/// Adds an entry through the entry API in the acting session.
+pub fn add_entry(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    title: &str,
+    workflow: &str,
+    status: Option<&str>,
+) -> ornotes_core::entry::Entry {
+    let workspace = test.workspace.clone();
+    let new = ornotes_core::entry::NewEntry {
+        title: title.to_owned(),
+        workflow: workflow.to_owned(),
+        status: status.map(str::to_owned),
+        body: None,
+    };
+    test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))
+}

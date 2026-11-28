@@ -7,6 +7,7 @@
 pub mod baseline;
 pub mod clock;
 pub mod detect;
+pub mod entry;
 pub mod error;
 pub mod schema;
 pub mod session;
