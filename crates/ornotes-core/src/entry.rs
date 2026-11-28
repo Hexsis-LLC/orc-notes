@@ -405,6 +405,10 @@ pub struct VersionInfo {
     pub written_at: String,
     pub session: String,
     pub changed: Vec<String>,
+    /// The entry as this version left it, for text output only: `--json`
+    /// leaves it out so the output contract stays as it was.
+    #[serde(skip_serializing)]
+    pub snapshot: Snapshot,
 }
 
 /// One version of an entry, with its whole snapshot.
@@ -418,11 +422,7 @@ pub struct VersionDetail {
     pub snapshot: Snapshot,
 }
 
-fn version_rows(
-    conn: &Connection,
-    row: i64,
-    only: Option<i64>,
-) -> Result<Vec<(VersionInfo, Snapshot)>> {
+fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<VersionInfo>> {
     let mut stmt = conn.prepare(
         "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot FROM entry_versions v
            JOIN sessions s ON s.id = v.session_id
@@ -440,15 +440,13 @@ fn version_rows(
     let mut versions = Vec::new();
     for item in rows {
         let (version, written_at, session, changed, snapshot) = item?;
-        versions.push((
-            VersionInfo {
-                version,
-                written_at,
-                session,
-                changed: serde_json::from_str(&changed)?,
-            },
-            serde_json::from_str(&snapshot)?,
-        ));
+        versions.push(VersionInfo {
+            version,
+            written_at,
+            session,
+            changed: serde_json::from_str(&changed)?,
+            snapshot: serde_json::from_str(&snapshot)?,
+        });
     }
     Ok(versions)
 }
@@ -456,10 +454,7 @@ fn version_rows(
 /// Lists every version of an entry, oldest first.
 pub fn history(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Vec<VersionInfo>> {
     let row = find_row(conn, workspace, id)?;
-    Ok(version_rows(conn, row, None)?
-        .into_iter()
-        .map(|(info, _)| info)
-        .collect())
+    version_rows(conn, row, None)
 }
 
 /// Reads one version of an entry.
@@ -470,7 +465,7 @@ pub fn show_version(
     version: i64,
 ) -> Result<VersionDetail> {
     let row = find_row(conn, workspace, id)?;
-    let (info, snapshot) = version_rows(conn, row, Some(version))?
+    let info = version_rows(conn, row, Some(version))?
         .into_iter()
         .next()
         .ok_or_else(|| {
@@ -485,7 +480,7 @@ pub fn show_version(
         written_at: info.written_at,
         session: info.session,
         changed: info.changed,
-        snapshot,
+        snapshot: info.snapshot,
     })
 }
 
