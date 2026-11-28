@@ -4,26 +4,27 @@ The owner approved this stack with the setup plan ([decision](../docs/product-de
 
 ## Runtime and languages
 
-- **Rust** (stable) for the core library, the CLI, and the desktop app's backend.
+- **Rust** (stable) for the core library, the `ornotes` CLI, and the desktop app's backend.
 - **TypeScript** for the desktop app's front end, rendered by the system webview through Tauri.
 - **Node.js** (current LTS) for front-end tooling only. Nothing ships or runs on Node.
 
 ## Frameworks and libraries
 
-- **Tauri 2:** the desktop app shell. The front end calls Rust only through Tauri commands.
+- **Tauri 2:** the desktop app shell. The front end calls Rust only through Tauri commands. Tauri's official updater plugin delivers updates from GitHub Releases, and its deep-link support opens `ornotes://` references.
 - **React** with **Vite:** the desktop app's front end.
 - **SQLite** through **rusqlite** with SQLite bundled, so no system SQLite is needed.
 - **clap:** the CLI's argument parsing.
-- **serde / serde_json:** the CLI's machine-readable output and Tauri command payloads.
+- **serde / serde_json:** the CLI's `--json` output and Tauri command payloads.
 
-Agents choose other libraries inside this stack. Any library that opens network connections at runtime is off-limits ([decision](../docs/product-decisions.md#keep-or-notes-offline-only-and-open-source)).
+Agents choose other libraries inside this stack. Only the update check and download may use the network ([decision](../docs/product-decisions.md#keep-or-notes-offline-only-and-open-source)); any other library that opens network connections at runtime is off-limits.
 
 ## Data and infrastructure
 
-- One local SQLite database, in WAL mode, with a busy timeout, so several agents can write at once. Where it lives, and whether it holds one board per repository, are open questions in `product.md`; the recommendation is one database in the OS app-data folder holding a board per repository.
+- One SQLite database in the OS app-data folder holds every workspace, one per Git repository, in WAL mode with a busy timeout so several CLI calls can write at once.
+- Every version of every entry is stored in the same database ([ADR 0001](../docs/adr/0001-sqlite-for-workspace-data-and-history.md)).
 - Schema migrations are versioned and applied by the core library.
-- No servers, no cloud services, no network calls at runtime.
-- Distribution: release binaries for the CLI and installers for the desktop app, built locally or in CI once the repository has a remote. Tauri's updater plugin stays off.
+- No servers or cloud services. The only network traffic is the update check (at most once a day) and update downloads, both from GitHub Releases, and one setting turns them off.
+- Distribution: one bundle per release, at one version: the desktop app, the `ornotes` CLI it puts on the user's PATH, and the skill. Releases are built and published to GitHub Releases, macOS first.
 
 ## Tooling
 
@@ -39,3 +40,4 @@ Agents choose other libraries inside this stack. Any library that opens network 
 - The Rust toolchain is pinned in `rust-toolchain.toml` when the workspace is scaffolded, and that toolchain is the minimum supported Rust version. The machine today has rustc 1.86.
 - Exact dependency versions are pinned through `Cargo.lock` and `pnpm-lock.yaml`, both committed.
 - The CLI's commands, flags, and JSON output are a contract with agents: they follow semantic versioning, and a breaking change needs the owner's approval.
+- The app, the CLI, and the skill always share one version number.

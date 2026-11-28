@@ -23,11 +23,20 @@
     ],
     "operation": null
   },
-  "lastRefresh": null,
+  "lastRefresh": {
+    "refreshPath": "refreshes/refresh-20261128.md",
+    "commit": "op:refresh-7d3d9b9f8c1ea2f3f504c2b8c4c9e112"
+  },
   "history": [
     {
       "action": "create",
       "commit": "op:create-a4551e8ea80e55b4b5a221e1776b6d3c"
+    },
+    {
+      "action": "refresh",
+      "commit": "op:refresh-7d3d9b9f8c1ea2f3f504c2b8c4c9e112",
+      "refreshPath": "refreshes/refresh-20261128.md",
+      "selectedTracks": []
     }
   ]
 }

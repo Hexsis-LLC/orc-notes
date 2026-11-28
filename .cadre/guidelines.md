@@ -1,31 +1,34 @@
 # Engineering Guidelines
 
-Start from `AGENTS.md` and the docs it routes to (`docs/README.md`). This file adds the engineering rules specific to OR Notes; it doesn't restate those docs.
+Start from `AGENTS.md` and the docs it routes to (`docs/README.md`), especially [docs/product/overview.md](../docs/product/overview.md) and [GLOSSARY.md](../GLOSSARY.md). This file adds the engineering rules specific to OR Notes; it doesn't restate those docs. Name code after the glossary's terms.
 
 ## Architecture
 
-- A Cargo workspace with one **core** crate that owns the domain (entries, statuses, transitions, notes) and storage. The **CLI** and the **Tauri app** are thin adapters over it, so every rule lives once, in the core.
-- The core enforces the rules agents define. For example, it refuses a move between two statuses that no transition allows, and the CLI and the app both report that refusal the same way.
-- The front end reaches data only through Tauri commands backed by the core. It never opens the database itself.
-- Every CLI command has a machine-readable output mode (JSON) for agents, alongside readable text for people. Treat that output as a public interface.
-- Writes run in SQLite transactions. The desktop app picks up changes other processes make, such as an agent's CLI call, without a manual refresh.
-- No code path makes a network request. Tauri's content security policy and capabilities allow only the app's own assets, and the updater plugin isn't installed.
+- A Cargo workspace with one **core** crate that owns the domain (workspaces, sessions, entries, versions, workflows, statuses, transitions, links, fog items, instructions) and storage. The **CLI** and the **Tauri app** are thin adapters over it, so every rule lives once, in the core.
+- The core enforces the rules agents define. For example, it refuses a status change that no transition allows, a "blocked by" link that would make a loop, or closing a session with unfinished entries, and the CLI and the app report a refusal the same way.
+- Every change to an entry writes a new version in the same transaction ([ADR 0001](../docs/adr/0001-sqlite-for-workspace-data-and-history.md)). Workflow migrations update every affected entry all at once or not at all.
+- The CLI keeps no state of its own apart from its update-check cache and the skill files it installs. It finds the workspace from the Git repository it runs in (the main worktree's root, so all worktrees share one), and every write names its session.
+- Every CLI command prints readable text by default and JSON with `--json`. Treat both, and `ornotes://` references, as public interfaces.
+- The desktop app's Tauri commands for sessions and entries only read. Its only writing commands manage OR Notes itself: the skill, versions, and updates. The front end never opens the database itself.
+- The desktop app picks up changes other processes make, such as an agent's CLI call, without a manual refresh.
+- The only network traffic is the update check and download from GitHub Releases. Tauri's content security policy and capabilities allow only the app's own assets plus the release endpoint, and the setting that turns updates off stops all of it.
 - Rust follows rustfmt's defaults, clippy with warnings denied, and the Rust API Guidelines; Cadre has no Rust styleguide, so these stand in for one.
-- Record an engineering choice that is hard to reverse, such as the database schema's shape or the board-scoping model, as an ADR in `docs/adr/`.
+- Record an engineering choice that is hard to reverse, such as the database schema's shape or the reference format, as an ADR in `docs/adr/`.
 
 ## Testing strategy
 
 - Every test is Given/When/Then, written with the `gwt-tester` skill, and asserts only what its name says: follow `docs/development/writing-tests.md`.
-- **Core:** unit and integration tests against a temporary SQLite database, covering every status, transition, and note rule.
-- **CLI:** integration tests that run the built binary and check its exit codes and JSON output. Pin the CLI's commands, flags, and JSON fields exactly, since agents depend on them.
-- **Front end:** component tests with Vitest and Testing Library.
-- **Offline:** a test that fails if the Tauri capabilities or CSP allow a remote origin.
+- **Core:** unit and integration tests against a temporary SQLite database, covering every workflow, transition, link, session, and versioning rule.
+- **CLI:** integration tests that run the built binary and check its exit codes, text, and JSON output. Pin the CLI's commands, flags, and JSON fields exactly, since agents depend on them.
+- **Front end:** component tests with Vitest and Testing Library, including that no view offers an action on a session or entry.
+- **Network:** a test that fails if the Tauri capabilities or CSP allow any remote origin other than the release endpoint.
 
 ## Security and privacy
 
-- Everything stays on the user's machine. No telemetry, analytics, crash reporting, or update checks.
+- Workspace data stays on the user's machine. No telemetry, analytics, or crash reporting; update checks send nothing about the user's workspaces.
 - The database lives where only the user's account can read it.
-- Entry text and notes come from agents and can hold anything: render them as text in the webview, never as HTML.
+- Entry bodies come from agents and can hold anything: render Markdown in the webview without raw HTML, never injected as HTML.
+- OR Notes writes no files into repositories. The skill files it installs live in the agent tools' global skill folders.
 - OR Notes stores no secrets and asks for none.
 
 ## Reliability and observability
@@ -33,12 +36,14 @@ Start from `AGENTS.md` and the docs it routes to (`docs/README.md`). This file a
 - A failed write leaves the database as it was: one transaction per command.
 - Migrations only move forward, and the core backs the database up before it applies one.
 - Concurrent writers wait on SQLite's busy timeout rather than failing at once, and a command that still can't write exits with a clear error and a non-zero code.
+- An unavailable network never fails a command: the update check is skipped silently.
 - Logging is local only: a `--verbose` flag on the CLI and a log file in the app-data folder for the desktop app.
 
 ## Documentation and compatibility
 
 - Docs follow docs-governance: lasting docs in `docs/`, listed in `docs/README.md`; owner decisions in `docs/product-decisions.md`; terms in `GLOSSARY.md`.
-- The CLI's commands, flags, and JSON output follow semantic versioning. A breaking change needs the owner's approval and a major version.
+- The CLI's commands, flags, JSON output, and references follow semantic versioning. A breaking change needs the owner's approval and a major version.
+- The skill describes the baseline and how to use the CLI. When the CLI changes, update the skill in the same change.
 - Pull requests are reviewed by a separate agent: follow `docs/agents/review.md`.
 - The issue tracker is described in `docs/agents/issue-tracker.md`.
 
