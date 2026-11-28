@@ -3,8 +3,8 @@
   "trackId": "cli-proof-of-concept",
   "title": "CLI proof of concept",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 1,
   "dependencies": [],
   "commits": {
@@ -90,6 +90,23 @@
         "originExecutionId": "2026-11-28T19-59-26-705Z",
         "operation": "op:review-183129a5e0b8f99fa45214d39186d324"
       }
+    },
+    {
+      "cycle": 4,
+      "reviewedAt": "2026-11-28T21:24:19.994Z",
+      "outcome": "clean",
+      "executionId": "2026-11-28T21-21-39-683Z",
+      "planRevision": 4,
+      "graphDigest": "34b898d4b4159b96e61bc06a501051af96d151e811f43d94b20bb0a5d41106cf",
+      "reviewedHead": "2e7285961fdd399976034b95e1a66d9da8081e6d",
+      "commitRange": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45..2e7285961fdd399976034b95e1a66d9da8081e6d",
+      "reviewEvidence": "Review cycle 4 (clean) of the cumulative range 3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45..2e7285961fdd399976034b95e1a66d9da8081e6d, covering executions 2026-11-28T19-59-26-705Z, 2026-11-28T20-53-30-639Z, 2026-11-28T21-09-42-707Z, and 2026-11-28T21-21-39-683Z. Every finding from cycles 1 to 3 (Cadre review plus rounds 1 and 2 of the PR #4 review, orchestrator-approved under standing rule 2) is resolved with evidence; the latest, closed-session-deleted-advice (2e72859), keeps the refusal, adds deleted_sessions to its details, and tells the agent to run `ornotes session restore <session>` first, with 2 core tests and the reproduction rechecked. All acceptance criteria AC-001 to AC-032 re-checked: task check passes with 396 tests; benchmark reads 5.7 ms and writes 5.3 ms against 50/100 ms targets; the orchestrator's real-install dogfood check passed at f7d45f7 and the AC-032 loop was rerun from a cargo install of 2e72859 into temporary folders. No new findings. Follow-ups outside this track: #5 to #10 and the Cadre refresh changes in the T8.5 handoff.",
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "69f1c7ae7fadf9b61839e228342a93a73f5e730d00c03e68929f453e854a138a",
+        "confirmedAt": "2026-11-28T21:27:37.300Z",
+        "method": "explicit-apply"
+      }
     }
   ],
   "history": [
@@ -124,6 +141,10 @@
     {
       "action": "implement",
       "commit": "op:implement-aa3c1166f217da41b2c47a71a7ba69e9"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-2b4b9c5515a197ee413f7c2bcb325f68"
     }
   ],
   "autonomousReview": {
@@ -132,9 +153,9 @@
     "authorizedAt": "2026-11-28T19:59:26.705Z",
     "initialBaseCommit": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45",
     "specCommit": "op:track-10e804b259b045e08be123bb4ad1e915",
-    "checkpoint": "reviewing",
-    "reviewedExecutionId": "2026-11-28T21-09-42-707Z",
-    "reviewedHead": "36e0f25f5b44727fa0c245837559dbd7ee7a0b8a",
+    "checkpoint": "completed",
+    "reviewedExecutionId": "2026-11-28T21-21-39-683Z",
+    "reviewedHead": "2e7285961fdd399976034b95e1a66d9da8081e6d",
     "findings": [
       {
         "id": "closed-session-stays-done",
@@ -196,8 +217,10 @@
       {
         "id": "closed-session-deleted-advice",
         "summary": "A workflow change refused because of entries in a deleted session advises reopening or moving, which can't work; it should say to restore the session first.",
-        "status": "open",
-        "attemptExecutionIds": []
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T21-21-39-683Z"
+        ]
       }
     ]
   }
