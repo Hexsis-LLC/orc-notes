@@ -35,9 +35,17 @@ mod given_an_empty_claude_config_folder {
         }
 
         #[test]
-        fn then_the_file_ends_with_the_cli_version_marker() {
+        fn then_the_file_ends_with_a_marker_naming_the_cli_version() {
             let (env, _) = act();
-            assert_eq!(installed(&env).lines().last(), Some(marker().as_str()));
+            let text = installed(&env);
+            let last = text.lines().last().unwrap_or_default();
+            assert_eq!(marker_versions(last), vec![CLI_VERSION]);
+        }
+
+        #[test]
+        fn then_the_marker_carries_a_content_hash() {
+            let (env, _) = act();
+            assert!(marker_hash(&installed(&env)).is_some_and(|hash| !hash.is_empty()));
         }
 
         #[test]
@@ -149,6 +157,15 @@ mod given_an_installed_skill {
     }
 
     #[test]
+    fn when_its_status_is_read_in_text_mode_then_it_says_the_copy_is_up_to_date() {
+        let env = setup();
+
+        let run = env.ok(&["skills", "status"]);
+
+        assert!(run.stdout.contains("It is up to date."));
+    }
+
+    #[test]
     fn when_any_command_runs_then_no_notice_is_reported() {
         let env = setup();
 
@@ -227,6 +244,71 @@ mod given_an_older_copy_of_the_skill {
         let envelope = env.json(&["skills", "status"]);
 
         assert_eq!(envelope["data"]["installed_version"], "0.0.0-old");
+    }
+}
+
+// A CLI rebuilt with changed skill text keeps its version, so the content hash
+// must tell the copies apart (issue #11).
+mod given_a_copy_at_the_cli_version_with_other_content {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::new();
+        place(
+            &env,
+            &old_copy(&format!("{CLI_VERSION} content: 0000000000000000")),
+        );
+        env
+    }
+
+    mod when_any_command_runs {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = setup();
+            let envelope = env.json(&["workspace", "list"]);
+            (env, envelope)
+        }
+
+        #[test]
+        fn then_the_copy_holds_the_repository_skill() {
+            let (env, _) = act();
+            assert!(installed(&env).starts_with(SKILL.trim_end()));
+        }
+
+        #[test]
+        fn then_a_notice_reports_the_refresh() {
+            let (env, envelope) = act();
+            let notice = format!(
+                "Refreshed the OR Notes skill at {} to {CLI_VERSION}.",
+                installed_path(&env).display()
+            );
+            assert!(notices(&envelope).contains(&notice));
+        }
+    }
+
+    #[test]
+    fn when_its_status_is_read_in_text_mode_then_it_says_the_copy_is_out_of_date() {
+        let env = setup();
+
+        let run = env.ok(&["skills", "status"]);
+
+        assert!(run.stdout.contains("It is out of date"));
+    }
+}
+
+// A copy written before the marker carried a content hash.
+mod given_a_copy_at_the_cli_version_without_a_content_hash {
+    use super::*;
+
+    #[test]
+    fn when_any_command_runs_then_the_copy_holds_the_repository_skill() {
+        let env = Env::new();
+        place(&env, &old_copy(CLI_VERSION));
+
+        env.ok(&["workspace", "list"]);
+
+        assert!(installed(&env).starts_with(SKILL.trim_end()));
     }
 }
 
@@ -429,10 +511,6 @@ mod given_a_skill_file_symlinked_into_a_repository {
 
 const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-fn marker() -> String {
-    format!("<!-- ornotes-skill-version: {CLI_VERSION} -->")
-}
-
 fn installed_path(env: &Env) -> PathBuf {
     env.claude.join("skills").join("ornotes").join("SKILL.md")
 }
@@ -462,14 +540,31 @@ fn frontmatter(text: &str) -> Vec<&str> {
     lines.take_while(|line| *line != "---").collect()
 }
 
-/// The versions named by every version marker in a copy.
-fn marker_versions(text: &str) -> Vec<&str> {
+/// The insides of every version marker in a copy: `<version>` or
+/// `<version> content: <hash>`.
+fn markers(text: &str) -> Vec<&str> {
     text.lines()
         .filter_map(|line| {
             line.strip_prefix("<!-- ornotes-skill-version: ")?
                 .strip_suffix(" -->")
         })
         .collect()
+}
+
+/// The versions named by every version marker in a copy.
+fn marker_versions(text: &str) -> Vec<&str> {
+    markers(text)
+        .into_iter()
+        .map(|inside| inside.split(" content: ").next().unwrap_or(inside))
+        .collect()
+}
+
+/// The content hash in a copy's last marker, if it has one.
+fn marker_hash(text: &str) -> Option<&str> {
+    markers(text)
+        .last()?
+        .split_once(" content: ")
+        .map(|(_, hash)| hash)
 }
 
 fn home(env: &Env) -> PathBuf {

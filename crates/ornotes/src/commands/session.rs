@@ -4,9 +4,11 @@ use crate::cli::SessionCommand;
 use crate::context::Context;
 use crate::output::{CommandResult, Failure, Output, to_value};
 use crate::render::{entry_line, fog_line, section, session_line};
+use ornotes_core::clock;
 use ornotes_core::instruction::{self, Moment};
 use ornotes_core::session::{self, Session};
 use ornotes_core::session_work::{self, SessionSummary};
+use ornotes_core::{Error, ErrorCode};
 use serde_json::json;
 
 pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
@@ -33,7 +35,9 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(to_value(&summary), summary_text(&summary)).with_instructions(due))
         }
         SessionCommand::List { all } => {
-            let sessions = ctx.read(|tx, workspace| session::list(tx, workspace, *all))?;
+            let sessions = ctx
+                .read(|tx, workspace| session::list(tx, workspace, *all))
+                .map_err(no_workspace_yet)?;
             let text = if sessions.is_empty() {
                 "No sessions; start one with `ornotes session start <name> --harness <harness>`."
                     .to_owned()
@@ -74,6 +78,19 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
     }
 }
 
+/// Restates a missing workspace for `session list`, the first command an
+/// agent runs: there's nothing to resume yet, and `ornotes init` creates the
+/// workspace. The error code stays the same.
+fn no_workspace_yet(error: Error) -> Error {
+    if error.code != ErrorCode::WorkspaceNotInitialised {
+        return error;
+    }
+    Error {
+        message: "this repository has no OR Notes workspace yet, so there are no sessions to resume; run `ornotes init` to create it, then `ornotes session start <name> --harness <harness>`".to_owned(),
+        ..error
+    }
+}
+
 fn simple(session: &Session, text: String) -> Output {
     Output::new(json!({"session": to_value(session)}), text)
 }
@@ -106,7 +123,7 @@ fn summary_text(summary: &SessionSummary) -> String {
             version.version,
             version.title,
             version.changed.join(", "),
-            version.written_at,
+            clock::age(&version.written_at),
             version.session
         )
     });

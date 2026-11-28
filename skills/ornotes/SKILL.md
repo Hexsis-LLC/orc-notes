@@ -17,12 +17,13 @@ OR Notes tracks commitments, not documentation. Only the orchestrator writes to 
 
 ## Start of every agent conversation
 
-1. Run `ornotes session list` to see the open sessions, their last activity, and their unfinished entries and fog. Look for stale sessions and ask the user whether to clean them up (close them, which keeps them readable).
-2. Resume your session with `ornotes session resume <name>`, or start one with `ornotes session start <name> --harness <harness>`. Use the harness you run in: `claude-code`, `codex`, or `t3-code`.
-3. Read `ornotes instructions --session <name>` and follow them.
-4. Name the acting session on every write: `--session <name>`, or set `ORNOTES_SESSION=<name>` once.
+1. In a repository with no workspace yet, run `ornotes init` first. `ornotes session list` says so when there is none (`WORKSPACE_NOT_INITIALISED`), and then there's no session to resume.
+2. Run `ornotes session list` to see the open sessions, their last activity (as an age such as `2h ago`), and their unfinished entries and fog. Look for stale sessions and ask the user whether to clean them up (close them, which keeps them readable).
+3. Resume your session with `ornotes session resume <name>`, or start one with `ornotes session start <name> --harness <harness>`. Use the harness you run in: `claude-code`, `codex`, or `t3-code`.
+4. Read `ornotes instructions --session <name>` and follow them.
+5. Name the acting session on every write: `--session <name>`, or set `ORNOTES_SESSION=<name>` once.
 
-In a repository with no workspace yet, run `ornotes init` first. Every worktree of a repository shares its workspace; `ornotes workspace show` shows it and `ornotes workspace list` lists them all. Outside a repository, name a workspace with `--workspace <name>` on every command (`ornotes init --workspace <name>` creates it).
+Every worktree of a repository shares its workspace; `ornotes workspace show` shows it and `ornotes workspace list` lists them all. Outside a repository, name a workspace with `--workspace <name>` on every command (`ornotes init --workspace <name>` creates it).
 
 ## The baseline
 
@@ -78,4 +79,6 @@ Add `--json` to any command to get exactly one JSON object on standard output: `
 
 ## The skill itself
 
-`ornotes skills install` writes this skill into Claude Code's global skill folder, and `ornotes skills status` compares the installed copy with the CLI. The CLI refreshes the installed copy when its version changes, and says so in a notice.
+`ornotes skills install` writes this skill into Claude Code's global skill folder, and `ornotes skills status` compares the installed copy with the CLI. The installed copy ends with a marker naming the CLI version and a hash of the skill's content. The CLI refreshes the copy when either differs, so a rebuilt CLI with changed skill text refreshes it too, and says so in a notice.
+
+To install the CLI from a checkout, run `cargo install --path crates/ornotes`. With Rust managed by asdf, run `asdf reshim rust` afterwards, or `ornotes` isn't on your PATH.

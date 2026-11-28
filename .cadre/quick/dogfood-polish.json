@@ -1,0 +1,288 @@
+{
+  "schemaVersion": 1,
+  "quickId": "dogfood-polish",
+  "title": "Polish CLI output and skill from dogfooding",
+  "intent": "Polish the ornotes CLI's text output and skill from dogfooding (issues #5, #6, #7, #8, #9, #11): asdf reshim install note, instruction add wording, relative times in text output, plain-word change descriptions, workspace-first skill start step with a plain no-workspace session list message, and a content hash in the installed skill's version marker so content changes refresh it. JSON output and flags unchanged.",
+  "outcome": "Text output now shows relative ages (3m ago) in entry list, session list, changes, history, show, session resume and workspace show; changes describes each change in plain words (created; moved to doing) instead of field names; instructions add/edit/remove print `Added i4 [global, start] <text>`; session list in a repository with no workspace says plainly there is nothing to resume and to run `ornotes init`, keeping WORKSPACE_NOT_INITIALISED; the installed skill's marker carries a 64-bit FNV-1a hash of the embedded skill, and the automatic refresh and skills status treat a missing or different hash as out of date, keeping the symlink guard; the skill puts the `ornotes init` step first and, like docs/development/cli.md, notes `asdf reshim rust` after `cargo install`. Every --json field, flag and command is unchanged.",
+  "acceptance": [
+    "#5: the skill and docs/development/cli.md say to run `asdf reshim rust` after `cargo install --path crates/ornotes` under asdf-managed Rust.",
+    "#6: `ornotes instructions add` prints `Added <id> [<layer>, <cadence>] <text>`.",
+    "#7: entry list, session list, changes, history and show print times as relative ages; --json keeps ISO timestamps.",
+    "#8: changes text describes each change in plain words and names no internal field such as status_group.",
+    "#9: the skill's start steps run `ornotes init` before `ornotes session list`, and session list without a workspace says so plainly with error code WORKSPACE_NOT_INITIALISED.",
+    "#11: the installed skill's marker carries a content hash; a copy at the CLI version with a different or missing hash is refreshed and reported out of date by skills status; symlinked copies are still never written.",
+    "No command, flag, or --json field changes; the contract tests pass unchanged."
+  ],
+  "affectedPaths": [
+    "crates/ornotes-core/src/clock.rs",
+    "crates/ornotes-core/tests/clock.rs",
+    "crates/ornotes/src/commands/changes.rs",
+    "crates/ornotes/src/commands/entry.rs",
+    "crates/ornotes/src/commands/instructions.rs",
+    "crates/ornotes/src/commands/session.rs",
+    "crates/ornotes/src/commands/skills.rs",
+    "crates/ornotes/src/commands/workspace.rs",
+    "crates/ornotes/src/render.rs",
+    "crates/ornotes/src/skill.rs",
+    "crates/ornotes/tests/changes.rs",
+    "crates/ornotes/tests/instructions.rs",
+    "crates/ornotes/tests/relative_times.rs",
+    "crates/ornotes/tests/session.rs",
+    "crates/ornotes/tests/skills.rs",
+    "docs/development/cli.md",
+    "skills/ornotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "task check (cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace)",
+      "result": "passed",
+      "evidence": "exit 0; 426 tests passed, 0 failed; no clippy warnings; formatting clean"
+    },
+    {
+      "check": "Manual smoke run of the built binary against temporary ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR",
+      "result": "passed",
+      "evidence": "session list before init printed the plain no-workspace message with WORKSPACE_NOT_INITIALISED; changes printed `e1 v2  [doing]  Ship it  created; moved to doing  (0s ago, session s1)`; instructions add printed `Added i4 [global, start] Say hi.`; installed marker `<!-- ornotes-skill-version: 0.1.0 content: 8ea3f6805bf312bc -->`; skills status --json kept fields path, installed, installed_version, cli_version; changes --json kept ISO written_at"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "105713b377c3832998f561c9c88e84f21b61f67474e872d60af708a3c31388af"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "1c84ebad609451054cf83941ca7744652ee849960fbf9245e2e11c4b62c1c740"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "0c6f691b5a5e08f51b34ddd49f2c7f54c86180b8d1af83d51ac2f5e9bd9851ed"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "d4b9ac7f4f79dc8dff64e646506d4236e844620d28857dc3910710c892a6c56a"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "8445f3a57d863b8fd12212932d074830c53a8271a6eb149ea2a189e78c1cdda1"
+    },
+    {
+      "path": ".cadre/tracks/cli-proof-of-concept/state.json",
+      "sha256": "be84491782ceb500b9051a93a1b1e6f97505ab400bbfb4810a1d2eb87654d99c"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-d8d2245b660a2114099eb51339780a40",
+  "product": {
+    "baseCommit": "b566bba781117427a652755d9199aad8476e490b",
+    "verificationDigest": "22ca7b7841f8accca7658b3518917bab888df0dd5752d7a189254d2eacefab4e",
+    "changes": [
+      {
+        "path": "crates/ornotes-core/src/clock.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "0aab873911091c60f4d5d329d6e4a9e05a6928fa50eb5cd1fd5ba585803c2713"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1b9f4a355580feac0415d8f6eb6a2df0dce073596a0bb566f0bd8a0760428c64"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/tests/clock.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "142360d58330c50f54829e937b455c08ca98138a6cef9cb9d58cdf23f4720f98"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/changes.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "65c2a5c9cb8cc1e64d4ddfa3cdda925f23a85c3cf6969bcc1f370f545f8e4a7b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c4c38a23edbef646a1a8a300447cc14cd0a0989aa63c446bc3c5e22b6a989ad0"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/entry.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "02424b4005bedae9f426e5d8bd2035256f081027b3299c9c03ee92629c23b9ce"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "75fb28b29be7dfa56041da11825e9e7961ac5845ebd26d273ddb0105eba422c0"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/instructions.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "54aa1f7a5a4a5861069e3bbbe0d2098283d1fb5c2325d0d18177909a4134e8da"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "55948af27d6b7f492ab72da502636f19b3503849c888fd8393bd6290e4543b35"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/session.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "df8c951bfaaf63faf7ba1dbb8721f66f8df5cf8418fa8ff1aa1156515d499099"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "859885a1d2f7b6e5a31ced85516740b8a81db9261fa6d0a49a3d0345d187fe3d"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/skills.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "a0fcdf4807a539390a819e380b308fd9b40b3cc6fe6f24c6d61b76475ef70938"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "3f3184263e9612a09ed76ca66f26b72e2b52dcc3e72051efd007e6acde7aec43"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/workspace.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "e08b05643f4e81de5e995b8c904dfc8191cba8e88fbdcb2e795781173c3621f7"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1be8a486f7c5554830da0f4e8aae930e1ad2947dba76e690fcc883b7c6eb819a"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/render.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "7184bf52429212c972f571139e6e098ef4820da8ed48f7b3794e85f5d3736d93"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "3b4187f0185171fb68df52e0658117f523ebfb8e1ebcc269c6322631cc192790"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/skill.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "d9f3b838080729059a3ea2da425291f01e2e0d99f51fd18ab8a9b5ce85ecdaef"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c5cf16afaeb96dbea642e2a303232e8693724cbfdb7f9d50834941c14eb51079"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/changes.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "c2e8314c9346dd2e1251efab2cd26a7967d60b63ec8cb9dc0be3a63e294a023a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "ad4f1903fd5ea1ce623df1abd6ab0720898f136cfd92412c50da6505776ec68e"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/instructions.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "ffb92548d528b84decc8f161e6149cb93fc50f165f6b8f7d78c70cecbd4a502e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "0bf54aa666aa39e6443b8e11b8988e3f65368ec1bb6e73572450059bac08cdc3"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/relative_times.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "b0ca03d3f473b829a91df2565d15e412c8efbf2b702814d0f18fb93ae38a8f02"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/session.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "104ed2f2a6ea362b2c7115f1a563ffd26851b5fa3ed839cec4dec2f407906e00"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "bfb678225a68bc0a68a5271a4facee482f8c13785519d54a06280eb1e9c1da16"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/skills.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "1e72dd67ffbace15b60f6014f5f7dd0212ecde5b57e2a6d1a0ba36f5355d329c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d4763d7b1c65bc94162b3f6d5bb7a8577f9eb243c47f3639c59dced0fe84b7b1"
+        }
+      },
+      {
+        "path": "docs/development/cli.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "5120e250102b633ab57a3d607ac4db15667da0b88e0e867a172c216f9a52435f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "433846d007a4eb936829567da015099febb4c336a57235cdc5cf1d32d495bb85"
+        }
+      },
+      {
+        "path": "skills/ornotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "099c1fc50f1548f973a9d7a5534672f89c8143d1a0615f6cb263ff65c4f2640c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "fc970eebee0361568c25d244186983936460950103a097fcebcc36f90f488db1"
+        }
+      }
+    ]
+  }
+}

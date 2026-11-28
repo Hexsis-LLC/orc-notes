@@ -62,6 +62,36 @@ mod given_entries_changed_before_and_after_a_version {
     }
 }
 
+mod given_an_entry_created_and_moved_to_doing {
+    use super::*;
+
+    mod when_changes_are_listed_in_text_mode {
+        use super::*;
+
+        /// The text line about e1.
+        fn act() -> String {
+            let run = setup().ok(&["changes", "--since", "1h"]);
+            run.stdout
+                .lines()
+                .find(|line| line.starts_with("e1 "))
+                .expect("a line about e1")
+                .to_owned()
+        }
+
+        #[test]
+        fn then_it_describes_the_changes_in_plain_words() {
+            let line = act();
+            assert!(line.contains("created; moved to doing"), "{line}");
+        }
+
+        #[test]
+        fn then_it_names_no_internal_field() {
+            let line = act();
+            assert!(!line.contains("status_group"), "{line}");
+        }
+    }
+}
+
 mod given_a_since_duration_too_large_to_represent {
     use super::*;
 

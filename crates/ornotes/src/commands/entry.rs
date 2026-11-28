@@ -4,6 +4,7 @@ use crate::cli::{BodyArgs, EntryCommand, LinkArgs, ListArgs};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::entry_line;
+use ornotes_core::clock;
 use ornotes_core::entry::{self, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail};
 use ornotes_core::link::{self, LinkKind};
 use ornotes_core::{Error, ErrorCode};
@@ -132,7 +133,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                     format!(
                         "v{}  {}  by {}  {}",
                         version.version,
-                        version.written_at,
+                        clock::age(&version.written_at),
                         version.session,
                         version.changed.join(", ")
                     )
@@ -310,7 +311,9 @@ pub fn entry_output(entry: &Entry, deleted_links: &[String]) -> Output {
         ),
         format!(
             "  version {}, changed {}, created {}",
-            entry.version, entry.updated_at, entry.created_at
+            entry.version,
+            clock::age(&entry.updated_at),
+            clock::age(&entry.created_at)
         ),
     ];
     if !entry.body.is_empty() {
@@ -332,7 +335,7 @@ pub fn version_output(detail: &VersionDetail) -> Output {
         ),
         format!(
             "  written {} by {}; changed {}",
-            detail.written_at,
+            clock::age(&detail.written_at),
             detail.session,
             detail.changed.join(", ")
         ),

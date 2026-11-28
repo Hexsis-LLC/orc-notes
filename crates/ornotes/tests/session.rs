@@ -5,6 +5,45 @@ use support::{Env, instruction_texts};
 const START_INSTRUCTION: &str = "Record every commitment as an entry before you act on it: work, a question you owe the user, or something to check, test, research, or prototype.";
 const CLOSE_INSTRUCTION: &str = "Before you close the session, move or abandon every unfinished entry and resolve every fog item.";
 
+mod given_a_repository_without_a_workspace {
+    use super::*;
+
+    mod when_sessions_are_listed {
+        use super::*;
+
+        fn act() -> support::Run {
+            Env::new().run(&["--json", "session", "list"])
+        }
+
+        #[test]
+        fn then_it_exits_1_as_workspace_not_initialised() {
+            let run = act();
+            assert_eq!(
+                (run.code, run.json()["error"]["code"].clone()),
+                (1, "WORKSPACE_NOT_INITIALISED".into())
+            );
+        }
+
+        #[test]
+        fn then_the_message_says_there_is_no_workspace_yet() {
+            let message = act().json()["error"]["message"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            assert!(message.contains("no OR Notes workspace yet"), "{message}");
+        }
+
+        #[test]
+        fn then_the_message_says_to_run_init() {
+            let message = act().json()["error"]["message"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            assert!(message.contains("`ornotes init`"), "{message}");
+        }
+    }
+}
+
 mod given_an_initialised_workspace {
     use super::*;
 

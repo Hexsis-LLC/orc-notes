@@ -1,6 +1,6 @@
 //! The OR Notes skill for Claude Code: embedded in the binary and installed
 //! into Claude Code's global skill folder with a marker naming the CLI version
-//! that wrote it.
+//! that wrote it and a hash of the skill's content.
 
 use ornotes_core::{Error, ErrorCode, Result};
 use std::path::{Path, PathBuf};
@@ -11,8 +11,41 @@ pub const SKILL: &str = include_str!("../../../skills/ornotes/SKILL.md");
 /// The CLI's version, which the installed copy's marker records.
 pub const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// A hash of the embedded skill, which the installed copy's marker records so
+/// a CLI whose skill text differs refreshes the copy even at the same version.
+pub const CONTENT_HASH: &str = content_hash();
+
 const MARKER_PREFIX: &str = "<!-- ornotes-skill-version: ";
 const MARKER_SUFFIX: &str = " -->";
+const CONTENT_LABEL: &str = " content: ";
+
+/// The 64-bit FNV-1a hash of [`SKILL`] as 16 lowercase hex digits. It is
+/// stable across builds and Rust versions, unlike the standard hasher, and
+/// only has to tell two skill texts apart.
+const fn content_hash() -> &'static str {
+    const HASH: [u8; 16] = {
+        let bytes = SKILL.as_bytes();
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut i = 0;
+        while i < bytes.len() {
+            hash ^= bytes[i] as u64;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+            i += 1;
+        }
+        let digits = b"0123456789abcdef";
+        let mut hex = [0u8; 16];
+        let mut j = 0;
+        while j < 16 {
+            hex[j] = digits[((hash >> (60 - 4 * j)) & 0xf) as usize];
+            j += 1;
+        }
+        hex
+    };
+    match std::str::from_utf8(&HASH) {
+        Ok(text) => text,
+        Err(_) => panic!("hex digits are always UTF-8"),
+    }
+}
 
 /// Where the skill is installed: `<claude-config>/skills/ornotes/SKILL.md`,
 /// where `<claude-config>` is `CLAUDE_CONFIG_DIR` when set and non-empty, and
@@ -33,21 +66,49 @@ pub fn path() -> Result<PathBuf> {
     Ok(config.join("skills").join("ornotes").join("SKILL.md"))
 }
 
-/// The installed copy's text: the skill followed by the version marker line.
+/// The installed copy's text: the skill followed by the marker line, which
+/// names the CLI version and the skill's content hash.
 pub fn contents() -> String {
     format!(
-        "{}\n{MARKER_PREFIX}{CLI_VERSION}{MARKER_SUFFIX}\n",
+        "{}\n{MARKER_PREFIX}{CLI_VERSION}{CONTENT_LABEL}{CONTENT_HASH}{MARKER_SUFFIX}\n",
         SKILL.trim_end()
     )
 }
 
-/// The version in a copy's marker, or `None` when it has no marker.
-pub fn marker_version(text: &str) -> Option<&str> {
+/// What a copy's marker records.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Marker<'a> {
+    pub version: &'a str,
+    /// The content hash, or `None` in a marker written before the CLI
+    /// recorded one.
+    pub content: Option<&'a str>,
+}
+
+impl Marker<'_> {
+    /// Whether the copy is the one this CLI would write: the same version and
+    /// the same skill content.
+    pub fn is_current(&self) -> bool {
+        self.version == CLI_VERSION && self.content == Some(CONTENT_HASH)
+    }
+}
+
+/// A copy's marker, or `None` when it has no marker.
+pub fn marker(text: &str) -> Option<Marker<'_>> {
     text.lines().rev().find_map(|line| {
-        line.trim()
+        let inner = line
+            .trim()
             .strip_prefix(MARKER_PREFIX)?
-            .strip_suffix(MARKER_SUFFIX)
-            .map(str::trim)
+            .strip_suffix(MARKER_SUFFIX)?;
+        Some(match inner.split_once(CONTENT_LABEL) {
+            Some((version, content)) => Marker {
+                version: version.trim(),
+                content: Some(content.trim()),
+            },
+            None => Marker {
+                version: inner.trim(),
+                content: None,
+            },
+        })
     })
 }
 
@@ -88,10 +149,10 @@ fn is_symlink(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
-/// Rewrites an installed copy whose marker doesn't name the CLI's version,
-/// and returns the notice to show, if any. It reads the copy once and never
-/// creates a copy that isn't installed; a failure becomes a notice, never an
-/// error, so no command fails because of it.
+/// Rewrites an installed copy whose marker doesn't name the CLI's version and
+/// skill content hash, and returns the notice to show, if any. It reads the
+/// copy once and never creates a copy that isn't installed; a failure becomes
+/// a notice, never an error, so no command fails because of it.
 pub fn refresh() -> Option<String> {
     let path = path().ok()?;
     let failed = |reason: &dyn std::fmt::Display| {
@@ -105,7 +166,7 @@ pub fn refresh() -> Option<String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
         Err(error) => return failed(&error),
     };
-    if marker_version(&text) == Some(CLI_VERSION) {
+    if marker(&text).is_some_and(|found| found.is_current()) {
         return None;
     }
     match write(&path) {
@@ -122,21 +183,32 @@ pub struct Status {
     pub path: PathBuf,
     pub installed: bool,
     pub installed_version: Option<String>,
+    pub installed_content: Option<String>,
+    /// Whether the installed copy matches this CLI's version and content.
+    pub current: bool,
 }
 
 /// Reads the installed copy, if there is one.
 pub fn status() -> Result<Status> {
     let path = path()?;
     match std::fs::read(&path) {
-        Ok(bytes) => Ok(Status {
-            installed_version: marker_version(&String::from_utf8_lossy(&bytes)).map(str::to_owned),
-            installed: true,
-            path,
-        }),
+        Ok(bytes) => {
+            let text = String::from_utf8_lossy(&bytes);
+            let found = marker(&text);
+            Ok(Status {
+                installed_version: found.as_ref().map(|m| m.version.to_owned()),
+                installed_content: found.as_ref().and_then(|m| m.content.map(str::to_owned)),
+                current: found.is_some_and(|m| m.is_current()),
+                installed: true,
+                path,
+            })
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Status {
             path,
             installed: false,
             installed_version: None,
+            installed_content: None,
+            current: false,
         }),
         Err(error) => Err(error.into()),
     }
@@ -184,5 +256,67 @@ mod tests {
                 .collect();
             assert!(missing.is_empty(), "missing commands: {missing:?}");
         }
+
+        #[test]
+        fn then_its_start_steps_run_init_before_session_list() {
+            let steps = section(SKILL, "## Start of every agent conversation");
+            let init = steps
+                .find("ornotes init")
+                .expect("the steps name `ornotes init`");
+            let list = steps
+                .find("ornotes session list")
+                .expect("the steps name `ornotes session list`");
+            assert!(
+                init < list,
+                "`ornotes init` comes after `ornotes session list`"
+            );
+        }
+
+        #[test]
+        fn then_its_install_steps_name_the_asdf_reshim() {
+            assert!(section(SKILL, "## The skill itself").contains("asdf reshim rust"));
+        }
+    }
+
+    mod given_a_marker_with_a_content_hash {
+        use super::super::{Marker, marker};
+
+        #[test]
+        fn when_it_is_read_then_it_gives_the_version_and_the_hash() {
+            let text = "body\n<!-- ornotes-skill-version: 1.2.3 content: abc123 -->\n";
+
+            assert_eq!(
+                marker(text),
+                Some(Marker {
+                    version: "1.2.3",
+                    content: Some("abc123"),
+                })
+            );
+        }
+    }
+
+    mod given_a_marker_without_a_content_hash {
+        use super::super::{CLI_VERSION, marker};
+
+        fn text() -> String {
+            format!("body\n<!-- ornotes-skill-version: {CLI_VERSION} -->\n")
+        }
+
+        #[test]
+        fn when_it_is_read_then_it_gives_no_hash() {
+            assert_eq!(marker(&text()).and_then(|found| found.content), None);
+        }
+
+        #[test]
+        fn when_it_is_checked_then_it_is_not_current_even_at_the_cli_version() {
+            assert!(!marker(&text()).unwrap().is_current());
+        }
+    }
+
+    /// The text of a `## ` section of the skill, up to the next one.
+    fn section<'a>(skill: &'a str, heading: &str) -> &'a str {
+        let start = skill.find(heading).expect("the skill has the section");
+        let rest = &skill[start + heading.len()..];
+        &rest[..rest.find("\n## ").unwrap_or(rest.len())]
     }
 }
