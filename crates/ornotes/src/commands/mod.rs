@@ -32,12 +32,3 @@ pub fn run(command: &Command, ctx: &mut Context) -> CommandResult {
         Command::Skills(command) => skills::run(command, ctx),
     }
 }
-
-/// The refusal for a command a later phase of this track implements.
-pub(crate) fn not_yet(name: &str) -> CommandResult {
-    Err(ornotes_core::Error::new(
-        ornotes_core::ErrorCode::InvalidInput,
-        format!("`ornotes {name}` isn't implemented yet"),
-    )
-    .into())
-}
