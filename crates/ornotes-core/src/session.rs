@@ -4,7 +4,7 @@
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
-use crate::types::{validate_name, validate_slug};
+use crate::types::{HARNESSES, validate_harness, validate_name};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -107,7 +107,7 @@ pub fn acting(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Se
     Ok(session)
 }
 
-/// Starts a new session with its harness.
+/// Starts a new session with its harness, one of [`HARNESSES`].
 pub fn start(
     conn: &Connection,
     workspace: &Workspace,
@@ -115,7 +115,7 @@ pub fn start(
     harness: &str,
 ) -> Result<Session> {
     validate_name(name, "session name")?;
-    validate_slug(harness, "harness")?;
+    validate_harness(harness)?;
     if find(conn, workspace, name).is_ok() {
         return Err(Error::new(
             ErrorCode::SessionExists,
@@ -133,7 +133,9 @@ pub fn start(
     get(conn, conn.last_insert_rowid())
 }
 
-/// Resumes an open session, recording a new harness when given.
+/// Resumes an open session, recording a new harness when given. A session
+/// whose stored harness isn't one of [`HARNESSES`], from before the set was
+/// closed, resumes only with a harness from the set.
 pub fn resume(
     conn: &Connection,
     workspace: &Workspace,
@@ -147,8 +149,24 @@ pub fn resume(
             format!("the session '{name}' is closed; run `ornotes session reopen {name}` first"),
         ));
     }
-    if let Some(harness) = harness {
-        validate_slug(harness, "harness")?;
+    match harness {
+        Some(harness) => validate_harness(harness)?,
+        None if !HARNESSES.contains(&session.harness.as_str()) => {
+            return Err(Error::new(
+                ErrorCode::HarnessUnknown,
+                format!(
+                    "the session '{}' records the harness '{}', which OR Notes no longer knows; resume it with --harness <harness>, one of {}",
+                    session.name,
+                    session.harness,
+                    HARNESSES.join(", ")
+                ),
+            )
+            .with_details(serde_json::json!({
+                "harness": session.harness,
+                "harnesses": HARNESSES,
+            })));
+        }
+        None => {}
     }
     conn.execute(
         "UPDATE sessions SET harness = COALESCE(?2, harness), last_activity_at = ?3 WHERE id = ?1",

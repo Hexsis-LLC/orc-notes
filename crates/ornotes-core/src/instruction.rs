@@ -4,7 +4,7 @@
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
-use crate::types::validate_slug;
+use crate::types::{validate_harness, validate_slug};
 use crate::workflow_reference::{WorkflowReference, workflow_reference};
 use crate::workspace::Workspace;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
@@ -277,7 +277,7 @@ pub fn add(
                     "a harness instruction needs a harness; give --harness <harness>",
                 )
             })?;
-            validate_slug(harness, "harness")?;
+            validate_harness(harness)?;
             (Some(harness), None)
         }
         Layer::Global | Layer::Workspace if harness.is_some() => {
@@ -369,7 +369,7 @@ pub fn list(
     harness: Option<&str>,
 ) -> Result<Vec<Instruction>> {
     if let Some(harness) = harness {
-        validate_slug(harness, "harness")?;
+        validate_harness(harness)?;
     }
     query(
         conn,
