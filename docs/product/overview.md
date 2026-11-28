@@ -16,7 +16,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - All workspaces share one SQLite database in the user's app-data folder.
 - A **Session** is one orchestrator's body of work in a workspace, and can span many agent conversations. An agent starts it by name, and any agent can resume it by name, getting its unfinished entries and recent activity. Every write names its session.
 - An entry is unfinished while its status is outside the done group. Abandoning an entry means moving it to a done-group status such as "dropped".
-- A session closes only when an agent closes it. The CLI refuses while unfinished entries remain, until each is moved to another session or abandoned.
+- A session closes only when an agent closes it. The CLI refuses while unfinished entries or fog items remain: each unfinished entry must first be moved to another session or abandoned, and each fog item turned into an entry, moved to another session, or removed.
 - The CLI lists sessions with their last activity and unfinished-entry counts; agents judge which are stale. The skill tells an agent to look for stale sessions when a new agent conversation starts, and to ask the user whether to clean them up.
 - Cleaning up closes a session. A closed session stays readable and can be reopened. Deleting a session is a separate command.
 
@@ -26,7 +26,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - Entries link as "part of" (a parent, nested to any depth), "blocked by", and "related to". The CLI refuses a "blocked by" link that would make a loop.
 - Every change to an entry is kept as a **Version**. Agents can read any version, compare two, and ask what changed in a workspace or session since a time or version.
 - Deleting an entry hides it; it stays in history and can be restored. Work that's no longer needed moves to a done-group status such as "dropped", which the baseline includes.
-- Entries move between sessions.
+- Entries move between sessions, and the fog items attached to an entry move with it.
 - v1 has no priority, labels, or due dates; agents express those through workflows or the body.
 
 ## Workflows
@@ -41,7 +41,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 ## Maps and fog
 
 - Any entry with children is a **Map**: the graph of those children and their links. A session's top-level entries and fog form that session's map, and the workspace map combines every session's map.
-- A map can hold **Fog items**: known unknowns, just a title, until an agent turns one into an entry with a workflow and status. Like every entry, every fog item belongs to one session, and it attaches either to an entry with children or to its session's top level.
+- A map can hold **Fog items**: known unknowns, just a title, until an agent turns one into an entry with a workflow and status. Like every entry, every fog item belongs to one session, and it attaches either to an entry with children or to its session's top level. A fog item moves with the entry it's attached to, and a session can't close while it holds any fog item.
 - This borrows the idea of wayfinder's map and fog of war, and nothing else: no ticket types, steps, or process.
 
 ## The CLI

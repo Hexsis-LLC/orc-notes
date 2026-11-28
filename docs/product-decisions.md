@@ -12,6 +12,8 @@ Accepted on 2026-11-26. OR Notes runs entirely on the user's machine: it makes n
 
 Changed on 2026-11-28: OR Notes may now check for and download updates to the app, the CLI, and its skill, and nothing else. No workspace data and no telemetry ever leave the machine, and one setting turns update checks off. The licence is now decided: [License OR Notes under MIT](#license-or-notes-under-mit). This narrows "no network calls at runtime"; see [Ship one bundle from GitHub Releases, macOS first](#ship-one-bundle-from-github-releases-macos-first).
 
+Changed on 2026-11-29: the source isn't public yet. The repository stays private until it goes public before the first release ([decision](#host-or-notes-on-github)).
+
 ## Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite
 
 Accepted on 2026-11-26. One Rust core library owns the domain and storage, a local SQLite database. A Rust CLI, the interface agents call, and a Tauri 2 desktop app with a React and TypeScript front end, the board people and agents watch, both build on that core. exaby73 asked for the recommended stack and approved this one with the setup plan: it gives agents a single fast-starting CLI binary, keeps the desktop app small, and lets the CLI and the app share one implementation of every rule.
@@ -55,7 +57,7 @@ Accepted on 2026-11-28. Agents define each **Workflow**, its statuses, and the t
 
 ## Organise work into resumable orchestration sessions
 
-Accepted on 2026-11-28. Every **Entry** belongs to one **Session**, an orchestration session that any agent can resume, so one orchestrator's work is never confused with another's. A session closes only when an agent deliberately closes it, and not while it holds unfinished entries, those in a status outside the done group. Before closing, an agent moves each unfinished entry to another session or abandons it by moving it to a done-group status such as "dropped". Agents judge which sessions are stale; the skill tells an agent to look for them when a new agent conversation starts and to ask the user whether to clean them up. Cleaning up closes a session, which stays readable and can be reopened; deleting one is a separate command.
+Accepted on 2026-11-28. Every **Entry** belongs to one **Session**, an orchestration session that any agent can resume, so one orchestrator's work is never confused with another's. A session closes only when an agent deliberately closes it, and not while it holds any **Fog items** or unfinished entries, those in a status outside the done group. Before closing, an agent moves each unfinished entry to another session or abandons it by moving it to a done-group status such as "dropped", and turns each fog item into an entry, moves it to another session, or removes it. A fog item moves with the entry it's attached to. Agents judge which sessions are stale; the skill tells an agent to look for them when a new agent conversation starts and to ask the user whether to clean them up. Cleaning up closes a session, which stays readable and can be reopened; deleting one is a separate command.
 
 ## Version every change to an entry
 
@@ -87,7 +89,7 @@ Accepted on 2026-11-28. OR Notes is released under the MIT licence.
 
 ## Host OR Notes on GitHub
 
-Accepted on 2026-11-27. The owner hosts OR Notes at [github.com/exaby73/or-notes](https://github.com/exaby73/or-notes), private until the first release. The repository must be public before that release ([decision](#ship-one-bundle-from-github-releases-macos-first)). When it goes public, and whether the issue tracker moves to GitHub Issues, are still [open](#open).
+Accepted on 2026-11-27. The owner hosts OR Notes at [github.com/exaby73/or-notes](https://github.com/exaby73/or-notes), private until the first release. The repository must be public before that release ([decision](#ship-one-bundle-from-github-releases-macos-first)). This narrows "Its source is public" in [Keep OR Notes offline-only and open source](#keep-or-notes-offline-only-and-open-source): the source becomes public by the first release. When it goes public, and whether the issue tracker moves to GitHub Issues, are still [open](#open).
 
 ## Open
 
