@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-8dabc56b99baa327cf5cbbf208ad0996",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "1bc0f2e4eae821942f533732ea6bff5b2f1cc94b762497fc7efa1dddc2506b8b",
+  "baseCommit": "747adca6cab9e2107abe03041c2d596557cad17d",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/archive/.quick/asdf-skill-install-note.json",
+      "sha256": "a3a295bc2367a5b1cfcd82a9a508ed74ad8bf797a90f2ba4860d683d26a2bde0"
+    },
+    {
+      "path": ".cadre/archive/.quick/asdf-tooling-review.json",
+      "sha256": "d16c3d545b3679344855940915218891db389605aecbcd854a0c1237583c856a"
+    },
+    {
+      "path": ".cadre/archive/.quick/dogfood-skill-refresh-history-review.json",
+      "sha256": "605ba5d534c2da56438cd4a59050d69bbc8aae248e1c57a4a04590a83765ebc6"
+    },
+    {
+      "path": ".cadre/archive/.quick/dogfood-skill-refresh-history.json",
+      "sha256": "e4d7c3132fd1a25879e38097242fe3ff162878e7e0dd42793362fcde5aa88313"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "8ff0ec6b7e1021580ed25de4210fef9365123829f6742d8e2891f52b22981253"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "cb3181a34ba469f6f8e51e2ff9ede7e318a7105d69d3250a433d3bffaa21ea78"
+    },
+    {
+      "path": ".cadre/quick/asdf-skill-install-note.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/asdf-tooling-review.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/dogfood-skill-refresh-history-review.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/dogfood-skill-refresh-history.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261129i.md",
+      "sha256": "89a1449bad48ba14915a391e8e08af81038cb3ba576d5b7e381e74ba4c896e5e"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "6d7aaff5430a3d82a958bfa6604c20e2a034947facdaa195faea0e8eedd0eb6a"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "5f3572803f4d91355312130d9e829d48ff907101d219a2859481cbd6485eb3c6"
+    }
+  ]
+}
