@@ -1,9 +1,11 @@
 //! Instructions: global, harness, and workspace layers, each with a cadence
-//! that says when it is due (spec FR-024 to FR-026).
+//! that says when it is due, and the instructions view (spec FR-024 to
+//! FR-027).
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::types::validate_slug;
+use crate::workflow_reference::{WorkflowReference, workflow_reference};
 use crate::workspace::Workspace;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
@@ -413,4 +415,37 @@ pub fn due(
     let mut instructions = applicable(conn, Some(workspace), Some(harness))?;
     instructions.retain(|instruction| instruction.cadence.is_due(moment));
     Ok(instructions)
+}
+
+/// What `ornotes instructions` prints: the instructions that apply, grouped
+/// by layer, and the workspace's live workflow reference (FR-027).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct InstructionsView {
+    pub global: Vec<Instruction>,
+    pub harness: Vec<Instruction>,
+    pub workspace: Vec<Instruction>,
+    pub workflows: Vec<WorkflowReference>,
+}
+
+/// The instructions view for a session, or for a harness when `harness` is
+/// given without a session. With no harness, the harness list is empty.
+pub fn view(
+    conn: &Connection,
+    workspace: &Workspace,
+    harness: Option<&str>,
+) -> Result<InstructionsView> {
+    let mut view = InstructionsView {
+        global: Vec::new(),
+        harness: Vec::new(),
+        workspace: Vec::new(),
+        workflows: workflow_reference(conn, workspace)?,
+    };
+    for instruction in applicable(conn, Some(workspace), harness)? {
+        match instruction.layer {
+            Layer::Global => view.global.push(instruction),
+            Layer::Harness => view.harness.push(instruction),
+            Layer::Workspace => view.workspace.push(instruction),
+        }
+    }
+    Ok(view)
 }

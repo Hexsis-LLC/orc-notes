@@ -15,6 +15,7 @@ pub mod types;
 pub mod workspace;
 
 pub mod instruction;
+pub mod workflow_reference;
 
 pub use error::{Error, ErrorCode, Result};
 pub use store::Store;
