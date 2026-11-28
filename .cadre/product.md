@@ -51,7 +51,7 @@ Out of scope for v1:
 
 ## Domain language
 
-[GLOSSARY.md](../GLOSSARY.md) is authoritative: Orchestrator, Subagent, Harness, Workspace, Session, Entry, Version, Workflow, Status, Status group, Transition, Baseline, Instructions, Link, Map, Fog item, and Reference. Avoid "board", "task", "ticket", and "kind" for these concepts.
+[GLOSSARY.md](../GLOSSARY.md) is authoritative: Orchestrator, Subagent, Harness, Workspace, Session, Entry, Version, Workflow, Status, Status group, Transition, Baseline, Instructions, Cadence, Link, Map, Fog item, and Reference. Avoid "board", "task", "ticket", and "kind" for these concepts.
 
 ## Open questions
 
