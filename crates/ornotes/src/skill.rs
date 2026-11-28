@@ -152,7 +152,10 @@ fn is_symlink(path: &Path) -> bool {
 /// Rewrites an installed copy whose marker doesn't name the CLI's version and
 /// skill content hash, and returns the notice to show, if any. It reads the
 /// copy once and never creates a copy that isn't installed; a failure becomes
-/// a notice, never an error, so no command fails because of it.
+/// a notice, never an error, so no command fails because of it. Only the
+/// installed CLI rewrites the copy: any other build, such as one run from a
+/// checkout, leaves it and says so, so it can't flip the skill back and forth
+/// with the installed CLI (issue #15).
 pub fn refresh() -> Option<String> {
     let path = path().ok()?;
     let failed = |reason: &dyn std::fmt::Display| {
@@ -169,12 +172,53 @@ pub fn refresh() -> Option<String> {
     if marker(&text).is_some_and(|found| found.is_current()) {
         return None;
     }
+    if !is_installed_cli() {
+        return Some(format!(
+            "Didn't refresh the OR Notes skill at {}: this ornotes isn't the installed CLI, the `ornotes` on PATH. Run `ornotes skills install` to install this build's skill.",
+            path.display()
+        ));
+    }
     match write(&path) {
         Ok(()) => Some(format!(
             "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {CONTENT_HASH}).",
             path.display()
         )),
         Err(error) => failed(&error.message),
+    }
+}
+
+/// Whether the running binary is the installed CLI: the first `ornotes` on
+/// PATH, compared by canonical path so a symbolic link to it counts.
+fn is_installed_cli() -> bool {
+    let running = std::env::current_exe().and_then(std::fs::canonicalize);
+    match (running, installed_cli()) {
+        (Ok(running), Some(installed)) => running == installed,
+        _ => false,
+    }
+}
+
+/// The canonical path of the first executable `ornotes` on PATH, if any.
+fn installed_cli() -> Option<PathBuf> {
+    let name = format!("ornotes{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|folder| folder.join(&name))
+        .find(|candidate| is_executable(candidate))
+        .and_then(|found| std::fs::canonicalize(found).ok())
+}
+
+/// Whether a path is a file a shell would run, following symbolic links.
+fn is_executable(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        meta.is_file()
     }
 }
 

@@ -78,6 +78,38 @@ mod given_an_initialised_workspace {
     }
 }
 
+// The resume summary's recent versions use the same plain words as `changes`
+// (issue #16).
+mod given_a_session_with_an_entry_moved_to_doing {
+    use super::*;
+
+    mod when_it_is_resumed_in_text_mode {
+        use super::*;
+
+        fn act() -> String {
+            let env = Env::with_session();
+            env.write(&["entry", "add", "first", "--workflow", "work"]);
+            env.write(&["entry", "status", "e1", "doing"]);
+            env.ok(&["session", "resume", "s1"]).stdout
+        }
+
+        #[test]
+        fn then_the_recent_status_change_names_the_new_status() {
+            let text = act();
+            assert!(
+                recent_versions(&text).contains("e1 v2  first  status now doing"),
+                "{text}"
+            );
+        }
+
+        #[test]
+        fn then_the_recent_versions_name_no_internal_field() {
+            let text = act();
+            assert!(!recent_versions(&text).contains("status_group"), "{text}");
+        }
+    }
+}
+
 mod given_a_started_session {
     use super::*;
 
@@ -226,4 +258,12 @@ mod given_a_started_session {
 
         assert_eq!(env.run(&["session", "delete", "s1"]).code, 1);
     }
+}
+
+/// The "Recent versions" section of a resume summary.
+fn recent_versions(summary: &str) -> &str {
+    let start = summary
+        .find("Recent versions")
+        .unwrap_or_else(|| panic!("no recent versions in:\n{summary}"));
+    &summary[start..]
 }

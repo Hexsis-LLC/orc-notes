@@ -23,6 +23,8 @@ export CLAUDE_CONFIG_DIR="$(mktemp -d)"  # where `ornotes skills install` writes
 cargo run -p ornotes -- init
 ```
 
+Only the installed CLI, the `ornotes` on PATH, refreshes an out-of-date skill on its own; a build run from a checkout prints a notice instead. `ornotes skills install` writes the skill from any build, so point `CLAUDE_CONFIG_DIR` at a temporary folder before you run it from a branch build.
+
 Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `cargo install --path crates/ornotes` installs the binary for real use. With Rust managed by asdf, run `asdf reshim rust` after it, or `ornotes` isn't on your PATH.
 
 ## Change the contract
