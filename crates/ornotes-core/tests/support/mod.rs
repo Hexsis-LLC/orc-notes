@@ -17,3 +17,5 @@ impl TestStore {
         TestStore { dir, store }
     }
 }
+
+pub mod git;

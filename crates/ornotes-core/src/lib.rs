@@ -5,6 +5,7 @@
 //! lives here once.
 
 pub mod clock;
+pub mod detect;
 pub mod error;
 pub mod schema;
 pub mod store;
