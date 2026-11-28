@@ -1,0 +1,341 @@
+mod support;
+
+use ornotes_core::ErrorCode;
+use ornotes_core::baseline;
+use ornotes_core::detect::Locator;
+use ornotes_core::workspace::{self, InitSource};
+use rusqlite::Connection;
+use support::TestStore;
+
+mod given_a_new_repository {
+    use super::*;
+
+    mod when_initialised_from_the_baseline {
+        use super::*;
+
+        fn act() -> (TestStore, i64) {
+            let mut test = TestStore::new();
+            let id = test
+                .store
+                .write(|tx| workspace::init(tx, &repo("or_notes"), None, &InitSource::Baseline))
+                .unwrap()
+                .id;
+            (test, id)
+        }
+
+        #[test]
+        fn then_it_is_named_after_its_folder() {
+            let (mut test, _) = act();
+            let found = test
+                .store
+                .read(|tx| workspace::find(tx, &repo("or_notes")))
+                .unwrap();
+            assert_eq!(found.name, "or-notes");
+        }
+
+        // The Baseline is a contract with the skill, so it is pinned exactly.
+        #[test]
+        fn then_it_holds_exactly_the_baseline_statuses() {
+            let (test, id) = act();
+            assert_eq!(statuses(test.store.connection(), id), expected_statuses());
+        }
+
+        // The Baseline is a contract with the skill, so it is pinned exactly.
+        #[test]
+        fn then_it_holds_exactly_the_baseline_transitions() {
+            let (test, id) = act();
+            assert_eq!(
+                transitions(test.store.connection(), id),
+                expected_transitions()
+            );
+        }
+
+        // The Baseline is a contract with the skill, so it is pinned exactly.
+        #[test]
+        fn then_it_holds_exactly_the_baseline_instructions() {
+            let (test, id) = act();
+            assert_eq!(
+                instructions(test.store.connection(), id),
+                expected_instructions()
+            );
+        }
+    }
+
+    mod when_initialised_twice {
+        use super::*;
+
+        fn act() -> (TestStore, ornotes_core::Error) {
+            let mut test = TestStore::new();
+            test.store
+                .write(|tx| workspace::init(tx, &repo("app"), None, &InitSource::Baseline))
+                .unwrap();
+            let error = test
+                .store
+                .write(|tx| workspace::init(tx, &repo("app"), None, &InitSource::Baseline))
+                .unwrap_err();
+            (test, error)
+        }
+
+        #[test]
+        fn then_the_second_init_is_refused() {
+            let (_, error) = act();
+            assert_eq!(error.code, ErrorCode::WorkspaceExists);
+        }
+
+        #[test]
+        fn then_only_one_workspace_exists() {
+            let (mut test, _) = act();
+            assert_eq!(test.store.read(|tx| workspace::list(tx)).unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn when_initialised_empty_then_it_has_no_workflows() {
+        let mut test = TestStore::new();
+
+        let id = test
+            .store
+            .write(|tx| workspace::init(tx, &repo("app"), None, &InitSource::Empty))
+            .unwrap()
+            .id;
+
+        assert!(statuses(test.store.connection(), id).is_empty());
+    }
+}
+
+mod given_two_repositories_with_the_same_folder_name {
+    use super::*;
+
+    #[test]
+    fn when_both_are_initialised_then_the_second_name_gets_a_suffix() {
+        let mut test = TestStore::new();
+        test.store
+            .write(|tx| {
+                workspace::init(
+                    tx,
+                    &Locator::Repository("/a/app".into()),
+                    None,
+                    &InitSource::Empty,
+                )
+            })
+            .unwrap();
+
+        let second = test
+            .store
+            .write(|tx| {
+                workspace::init(
+                    tx,
+                    &Locator::Repository("/b/app".into()),
+                    None,
+                    &InitSource::Empty,
+                )
+            })
+            .unwrap();
+
+        assert_eq!(second.name, "app-2");
+    }
+}
+
+mod given_a_workspace_with_a_custom_workflow_and_instruction {
+    use super::*;
+
+    fn setup() -> TestStore {
+        let mut test = TestStore::new();
+        test.store
+            .write(|tx| {
+                let source = workspace::init(tx, &repo("source"), None, &InitSource::Empty)?;
+                tx.execute(
+                    "INSERT INTO workflows (workspace_id, name, created_at) VALUES (?1, 'review', 'now')",
+                    [source.id],
+                )?;
+                let workflow = tx.last_insert_rowid();
+                tx.execute(
+                    "INSERT INTO statuses (workflow_id, name, status_group, position) VALUES (?1, 'open', 'todo', 0)",
+                    [workflow],
+                )?;
+                tx.execute(
+                    "INSERT INTO instructions (layer, workspace_id, cadence, text, created_at, updated_at)
+                     VALUES ('workspace', ?1, 'start', 'Review often.', 'now', 'now')",
+                    [source.id],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+        test
+    }
+
+    mod when_another_workspace_is_initialised_from_it {
+        use super::*;
+
+        fn act() -> (TestStore, i64) {
+            let mut test = setup();
+            let id = test
+                .store
+                .write(|tx| {
+                    workspace::init(
+                        tx,
+                        &repo("copy"),
+                        None,
+                        &InitSource::CopyFrom("source".into()),
+                    )
+                })
+                .unwrap()
+                .id;
+            (test, id)
+        }
+
+        #[test]
+        fn then_it_has_the_copied_workflow() {
+            let (test, id) = act();
+            assert!(statuses(test.store.connection(), id).contains(&(
+                "review".into(),
+                "open".into(),
+                "todo".into(),
+                false
+            )));
+        }
+
+        #[test]
+        fn then_it_has_the_copied_instruction() {
+            let (test, id) = act();
+            assert!(
+                instructions(test.store.connection(), id)
+                    .contains(&("Review often.".into(), "start".into()))
+            );
+        }
+    }
+}
+
+mod given_no_workspace_with_a_name {
+    use super::*;
+
+    #[test]
+    fn when_found_by_that_name_then_it_is_not_found() {
+        let mut test = TestStore::new();
+
+        let error = test
+            .store
+            .read(|tx| workspace::find(tx, &Locator::Named("missing".into())))
+            .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::WorkspaceNotFound);
+    }
+
+    #[test]
+    fn when_its_repository_is_found_then_it_is_not_initialised() {
+        let mut test = TestStore::new();
+
+        let error = test
+            .store
+            .read(|tx| workspace::find(tx, &repo("app")))
+            .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::WorkspaceNotInitialised);
+    }
+
+    #[test]
+    fn when_initialised_with_an_invalid_name_then_it_is_refused() {
+        let mut test = TestStore::new();
+
+        let error = test
+            .store
+            .write(|tx| {
+                workspace::init(
+                    tx,
+                    &Locator::Named("Not A Slug".into()),
+                    None,
+                    &InitSource::Empty,
+                )
+            })
+            .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::InvalidName);
+    }
+}
+
+fn repo(name: &str) -> Locator {
+    Locator::Repository(format!("/repos/{name}").into())
+}
+
+type StatusRow = (String, String, String, bool);
+
+fn statuses(conn: &Connection, workspace: i64) -> Vec<StatusRow> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT w.name, s.name, s.status_group, s.needs_human FROM statuses s
+             JOIN workflows w ON w.id = s.workflow_id WHERE w.workspace_id = ?1 ORDER BY w.id, s.position",
+        )
+        .unwrap();
+    stmt.query_map([workspace], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })
+    .unwrap()
+    .map(Result::unwrap)
+    .collect()
+}
+
+fn transitions(conn: &Connection, workspace: i64) -> Vec<(String, Option<String>, String)> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT w.name, f.name, t2.name FROM transitions t
+             JOIN workflows w ON w.id = t.workflow_id
+             LEFT JOIN statuses f ON f.id = t.from_status_id
+             JOIN statuses t2 ON t2.id = t.to_status_id
+             WHERE w.workspace_id = ?1 ORDER BY w.id, t.id",
+        )
+        .unwrap();
+    stmt.query_map([workspace], |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+    })
+    .unwrap()
+    .map(Result::unwrap)
+    .collect()
+}
+
+fn instructions(conn: &Connection, workspace: i64) -> Vec<(String, String)> {
+    let mut stmt = conn
+        .prepare("SELECT text, cadence FROM instructions WHERE workspace_id = ?1 ORDER BY id")
+        .unwrap();
+    stmt.query_map([workspace], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn expected_statuses() -> Vec<StatusRow> {
+    baseline::WORKFLOWS
+        .iter()
+        .flat_map(|workflow| {
+            workflow.statuses.iter().map(|status| {
+                (
+                    workflow.name.to_owned(),
+                    status.name.to_owned(),
+                    status.group.as_str().to_owned(),
+                    status.needs_human,
+                )
+            })
+        })
+        .collect()
+}
+
+fn expected_transitions() -> Vec<(String, Option<String>, String)> {
+    baseline::WORKFLOWS
+        .iter()
+        .flat_map(|workflow| {
+            workflow.transitions.iter().map(|(from, to)| {
+                (
+                    workflow.name.to_owned(),
+                    from.map(str::to_owned),
+                    (*to).to_owned(),
+                )
+            })
+        })
+        .collect()
+}
+
+fn expected_instructions() -> Vec<(String, String)> {
+    baseline::INSTRUCTIONS
+        .iter()
+        .map(|instruction| (instruction.text.to_owned(), instruction.cadence.to_owned()))
+        .collect()
+}

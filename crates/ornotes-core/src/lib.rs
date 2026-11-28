@@ -4,11 +4,14 @@
 //! The CLI and the desktop app are thin adapters over this crate, so every rule
 //! lives here once.
 
+pub mod baseline;
 pub mod clock;
 pub mod detect;
 pub mod error;
 pub mod schema;
 pub mod store;
+pub mod types;
+pub mod workspace;
 
 pub use error::{Error, ErrorCode, Result};
 pub use store::Store;
