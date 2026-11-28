@@ -110,6 +110,7 @@ fn shapes() -> Vec<(String, String)> {
         env.write(&["fog", "promote", "f1", "--workflow", "question"]),
     );
     record("fog add top level", env.write(&["fog", "add", "Later"]));
+    record("entry list with fog", env.json(&["entry", "list"]));
     record("map", env.json(&["map"]));
     record("map --entry", env.json(&["map", "--entry", "e1"]));
     record("changes", env.json(&["changes", "--since", "1h"]));
@@ -284,6 +285,7 @@ mod given_the_error_codes {
                 "ENTRY_NOT_FOUND",
                 "ENTRY_DELETED",
                 "ENTRY_NOT_DELETED",
+                "ENTRY_HOLDS_FOG",
                 "VERSION_NOT_FOUND",
                 "LINK_SELF",
                 "LINK_LOOP",
@@ -350,7 +352,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry list",
-        "{entries:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{entries:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],fog:[]}",
     ),
     (
         "entry history",
@@ -387,6 +389,10 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     (
         "fog add top level",
         "{fog_item:{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}}",
+    ),
+    (
+        "entry list with fog",
+        "{entries:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}]}",
     ),
     (
         "map",

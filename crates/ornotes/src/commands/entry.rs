@@ -3,9 +3,10 @@
 use crate::cli::{BodyArgs, EntryCommand, LinkArgs, ListArgs};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
-use crate::render::{EntryState, describe_changes, entry_line};
+use crate::render::{EntryState, describe_changes, entry_line, fog_line, section};
 use ornotes_core::clock;
 use ornotes_core::entry::{self, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail};
+use ornotes_core::fog;
 use ornotes_core::link::{self, LinkKind};
 use ornotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
@@ -255,10 +256,17 @@ pub fn filter(args: &ListArgs, session: Option<String>) -> ListFilter {
     }
 }
 
+/// `entry list`: the entries that match, then the open fog items of the
+/// workspace or the `--session` session, so the routine check sees fog too.
 pub fn list(args: &ListArgs, ctx: &mut Context) -> CommandResult {
     let filter = filter(args, ctx.session_flag.clone());
-    let entries = ctx.read(|tx, workspace| entry::list(tx, workspace, &filter))?;
-    let text = if entries.is_empty() {
+    let (entries, open_fog) = ctx.read(|tx, workspace| {
+        Ok((
+            entry::list(tx, workspace, &filter)?,
+            fog::list(tx, workspace, filter.session.as_deref(), None)?,
+        ))
+    })?;
+    let mut text = if entries.is_empty() {
         "No entries match.".to_owned()
     } else {
         entries
@@ -267,7 +275,14 @@ pub fn list(args: &ListArgs, ctx: &mut Context) -> CommandResult {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    Ok(Output::new(json!({"entries": to_value(&entries)}), text))
+    if !open_fog.is_empty() {
+        text.push_str("\n\n");
+        text.push_str(&section("Open fog", open_fog.iter().map(fog_line)));
+    }
+    Ok(Output::new(
+        json!({"entries": to_value(&entries), "fog": to_value(&open_fog)}),
+        text,
+    ))
 }
 
 fn changed(verb: &str, entry: &Entry) -> Output {

@@ -28,6 +28,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - Every change to an entry is kept as a **Version**. Agents can read any version, compare two, and ask what changed in a workspace or session since a time or version.
 - Deleting an entry hides it; it stays in history and can be restored. Work that's no longer needed moves to a done-group status such as "dropped", which the baseline includes.
 - Entries move between sessions, and the fog items attached to an entry move with it.
+- An entry can't be finished while it holds fog items. The CLI refuses any change that would put such an entry in a done-group status, including a workflow change that regroups, merges, or removes its status or moves it, and names each fog item to promote, move, or remove first.
 - v1 has no priority, labels, or due dates; agents express those through workflows or the body.
 
 ## Workflows
@@ -36,7 +37,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - The CLI refuses a status change that isn't a transition, and lists the transitions that are.
 - Agents reshape workflows as they work. The CLI renames, merges, and removes statuses, changes transitions, and moves entries between workflows, mapping every affected entry to a status the agent names. Each change happens all at once or not at all, and is versioned.
 - A new workspace starts from the **Baseline** the CLI creates (`ornotes init`), from nothing, or from another workspace's workflows and workspace instructions. CLI updates never change an existing workspace.
-- There's no built-in threshold for stale work. The CLI lists unfinished entries with when each last changed; the skill tells agents to check often and lets each decide what stale means.
+- There's no built-in threshold for stale work. The CLI lists unfinished entries with when each last changed, and the open fog; the skill tells agents to check often and lets each decide what stale means.
 
 ## Instructions
 
@@ -48,7 +49,8 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 ## Maps and fog
 
 - Any entry with children or fog is a **Map**: the graph of those children, their links, and the fog. A session's top-level entries and fog form that session's map, and the workspace map combines every session's map.
-- A map can hold **Fog items**: known unknowns, just a title, until an agent turns one into an entry with a workflow and status. Like every entry, every fog item belongs to one session, and it attaches either to any entry or to its session's top level. An entry with fog shows as a small map of its own, with the fog beside it until an agent promotes the fog into a child entry of that entry. A fog item moves with the entry it's attached to; moved to another session on its own, it goes to that session's top level or to an entry there that the agent names. A session can't close while it holds any fog item.
+- A map can hold **Fog items**: known unknowns, just a title, until an agent turns one into an entry with a workflow and status. Like every entry, every fog item belongs to one session, and it attaches either to any entry or to its session's top level. An entry with fog shows as a small map of its own, with the fog beside it until an agent promotes the fog into a child entry of that entry. A fog item moves with the entry it's attached to; moved to another session on its own, it goes to that session's top level or to an entry there that the agent names. A session can't close while it holds any fog item, and an entry can't be finished while it holds one or have one attached once it is finished.
+- The routine check that lists unfinished entries also lists the open fog, so a fog item can't slip unseen.
 - This borrows the idea of wayfinder's map and fog of war, and nothing else: no ticket types, steps, or process.
 
 ## The CLI

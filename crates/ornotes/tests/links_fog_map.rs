@@ -378,3 +378,162 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
         }
     }
 }
+
+mod given_an_entry_holding_a_fog_item {
+    use super::*;
+
+    fn setup_held() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        env.write(&["fog", "add", "who reviews?", "--entry", "e1"]);
+        env
+    }
+
+    mod when_it_moves_to_done {
+        use super::*;
+
+        fn act() -> support::Run {
+            setup_held().run(&["--session", "s1", "entry", "status", "e1", "done"])
+        }
+
+        #[test]
+        fn then_it_exits_1() {
+            assert_eq!(act().code, 1);
+        }
+
+        #[test]
+        fn then_the_error_names_the_fog_item() {
+            assert!(act().stderr.contains("holds the open fog item f1"));
+        }
+
+        #[test]
+        fn then_the_error_says_to_promote_move_or_remove_it() {
+            let stderr = act().stderr;
+            assert!(
+                stderr.contains("ornotes fog promote")
+                    && stderr.contains("ornotes fog move")
+                    && stderr.contains("ornotes fog remove")
+            );
+        }
+    }
+
+    mod when_it_moves_to_done_with_json {
+        use super::*;
+
+        fn act() -> serde_json::Value {
+            setup_held()
+                .run(&["--json", "--session", "s1", "entry", "status", "e1", "done"])
+                .json()
+        }
+
+        #[test]
+        fn then_the_error_code_is_entry_holds_fog() {
+            assert_eq!(act()["error"]["code"], "ENTRY_HOLDS_FOG");
+        }
+
+        #[test]
+        fn then_the_details_list_the_fog_item_on_its_entry() {
+            let fog = act()["error"]["details"]["fog"][0].clone();
+            assert_eq!(
+                (fog["id"].clone(), fog["entry"].clone()),
+                ("f1".into(), "e1".into())
+            );
+        }
+    }
+
+    mod when_entries_are_listed {
+        use super::*;
+
+        #[test]
+        fn then_the_text_lists_the_fog_item_under_open_fog() {
+            let stdout = setup_held().ok(&["entry", "list"]).stdout;
+            assert!(stdout.contains("Open fog:\n  f1  who reviews?  (session s1, on e1)"));
+        }
+
+        #[test]
+        fn then_the_json_lists_the_fog_item() {
+            let envelope = setup_held().json(&["entry", "list"]);
+            assert_eq!(envelope["data"]["fog"][0]["id"], "f1");
+        }
+    }
+
+    #[test]
+    fn when_another_sessions_entries_are_listed_then_its_fog_is_left_out() {
+        let env = setup_held();
+        env.ok(&["session", "start", "s2", "--harness", "codex"]);
+
+        let envelope = env.json(&["--session", "s2", "entry", "list"]);
+
+        assert!(envelope["data"]["fog"].as_array().unwrap().is_empty());
+    }
+}
+
+mod given_a_finished_entry_and_an_open_fog_item {
+    use super::*;
+
+    #[test]
+    fn when_entries_are_listed_then_the_text_still_shows_the_fog() {
+        let env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "shipped",
+            "--workflow",
+            "work",
+            "--status",
+            "done",
+        ]);
+        env.write(&["fog", "add", "who reviews?"]);
+
+        let stdout = env.ok(&["entry", "list"]).stdout;
+
+        assert!(stdout.contains("No entries match.") && stdout.contains("Open fog:\n  f1"));
+    }
+
+    #[test]
+    fn when_fog_is_added_to_the_finished_entry_then_it_exits_1_as_holding_fog() {
+        let env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "shipped",
+            "--workflow",
+            "work",
+            "--status",
+            "done",
+        ]);
+
+        let run = env.run(&[
+            "--json",
+            "--session",
+            "s1",
+            "fog",
+            "add",
+            "late?",
+            "--entry",
+            "e1",
+        ]);
+
+        assert_eq!(
+            (run.code, run.json()["error"]["code"].clone()),
+            (1, "ENTRY_HOLDS_FOG".into())
+        );
+    }
+}
+
+#[test]
+fn given_no_fog_when_entries_are_listed_then_the_text_has_no_fog_section() {
+    let env = setup();
+
+    let stdout = env.ok(&["entry", "list"]).stdout;
+
+    assert!(!stdout.contains("Open fog"));
+}
