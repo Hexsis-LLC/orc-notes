@@ -113,20 +113,33 @@ pub fn entry_state(conn: &rusqlite::Connection, row: i64) -> (String, i64) {
     .unwrap()
 }
 
-/// Adds an entry through the entry API in the acting session.
+/// Adds an entry through the entry API in the acting session, in `status`.
 pub fn add_entry(
     test: &mut TestWorkspace,
     session: &ornotes_core::session::Session,
     title: &str,
     workflow: &str,
-    status: Option<&str>,
+    status: &str,
 ) -> ornotes_core::entry::Entry {
     let workspace = test.workspace.clone();
     let new = ornotes_core::entry::NewEntry {
         title: title.to_owned(),
         workflow: workflow.to_owned(),
-        status: status.map(str::to_owned),
+        status: status.to_owned(),
         ..Default::default()
     };
     test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))
+}
+
+/// Adds an entry in `doing` of `workflow` (`work` or `check`) and finishes
+/// it along the transition to `done`, since no entry starts finished.
+pub fn add_done_entry(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    title: &str,
+    workflow: &str,
+) -> ornotes_core::entry::Entry {
+    let added = add_entry(test, session, title, workflow, "doing");
+    let workspace = test.workspace.clone();
+    test.write(|tx| ornotes_core::entry::set_status(tx, &workspace, session, &added.id, "done"))
 }

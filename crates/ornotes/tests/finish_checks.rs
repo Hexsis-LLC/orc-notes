@@ -1,5 +1,6 @@
-//! The CLI refuses each finish check with exit 1 and its error code
-//! (spec FR-020).
+//! The CLI refuses each finish check, and every way into a done-group status
+//! but `entry status`, with exit 1 and its error code (spec FR-020 to
+//! FR-022).
 
 mod support;
 
@@ -68,5 +69,93 @@ mod given_an_entry_with_an_unfinished_child {
             refusal(&run),
             (1, "ENTRY_HAS_UNFINISHED_CHILDREN".to_owned())
         );
+    }
+}
+
+mod given_a_baseline_workspace {
+    use super::*;
+
+    #[test]
+    fn when_an_entry_is_added_without_a_status_then_it_exits_2_as_a_usage_error() {
+        let env = Env::with_session();
+
+        let run = attempt(&env, &["entry", "add", "x", "--workflow", "work"]);
+
+        assert_eq!(refusal(&run), (2, "USAGE".to_owned()));
+    }
+
+    #[test]
+    fn when_an_entry_is_added_in_done_then_it_exits_1_as_a_done_status() {
+        let env = Env::with_session();
+
+        let run = attempt(
+            &env,
+            &[
+                "entry",
+                "add",
+                "x",
+                "--workflow",
+                "work",
+                "--status",
+                "done",
+            ],
+        );
+
+        assert_eq!(refusal(&run), (1, "STATUS_DONE_NOT_ALLOWED".to_owned()));
+    }
+}
+
+mod given_a_fog_item {
+    use super::*;
+
+    fn setup_fog() -> Env {
+        let env = Env::with_session();
+        env.write(&["fog", "add", "which API?"]);
+        env
+    }
+
+    #[test]
+    fn when_it_is_promoted_without_a_status_then_it_exits_2_as_a_usage_error() {
+        let env = setup_fog();
+
+        let run = attempt(&env, &["fog", "promote", "f1", "--workflow", "work"]);
+
+        assert_eq!(refusal(&run), (2, "USAGE".to_owned()));
+    }
+
+    #[test]
+    fn when_it_is_promoted_into_dropped_then_it_exits_1_as_a_done_status() {
+        let env = setup_fog();
+
+        let run = attempt(
+            &env,
+            &[
+                "fog",
+                "promote",
+                "f1",
+                "--workflow",
+                "work",
+                "--status",
+                "dropped",
+            ],
+        );
+
+        assert_eq!(refusal(&run), (1, "STATUS_DONE_NOT_ALLOWED".to_owned()));
+    }
+}
+
+mod given_an_entry_in_work {
+    use super::*;
+
+    #[test]
+    fn when_it_moves_to_checks_done_status_then_it_exits_1_as_a_done_status() {
+        let env = setup();
+
+        let run = attempt(
+            &env,
+            &["entry", "workflow", "e1", "check", "--status", "done"],
+        );
+
+        assert_eq!(refusal(&run), (1, "STATUS_DONE_NOT_ALLOWED".to_owned()));
     }
 }

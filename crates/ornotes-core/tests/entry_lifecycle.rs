@@ -10,8 +10,8 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let session = start_session(&mut test, "s1");
     let workspace = test.workspace.clone();
-    add_entry(&mut test, &session, "keep", "work", None);
-    add_entry(&mut test, &session, "remove", "work", None);
+    add_entry(&mut test, &session, "keep", "work", "todo");
+    add_entry(&mut test, &session, "remove", "work", "todo");
     (test, workspace, session)
 }
 
@@ -106,6 +106,7 @@ mod given_an_entry_with_children_and_attached_fog {
         let child = NewEntry {
             title: "child".into(),
             workflow: "work".into(),
+            status: "todo".into(),
             parent: Some("e1".into()),
             ..Default::default()
         };

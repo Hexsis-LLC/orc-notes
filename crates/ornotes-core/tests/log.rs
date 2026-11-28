@@ -14,7 +14,7 @@ fn one_entry() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let session = start_session(&mut test, "s1");
     let workspace = test.workspace.clone();
-    add_entry(&mut test, &session, "Ship it", "work", None);
+    add_entry(&mut test, &session, "Ship it", "work", "todo");
     (test, workspace, session)
 }
 
@@ -293,7 +293,7 @@ mod given_log_lines_before_and_after_a_version {
 /// a summary shows, numbered `line 1` onwards.
 fn session_to_resume() -> (TestWorkspace, Workspace, Session) {
     let (mut test, workspace, session) = one_entry();
-    add_entry(&mut test, &session, "Which colour?", "question", None);
+    add_entry(&mut test, &session, "Which colour?", "question", "open");
     test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "asked"));
     for number in 1..=RECENT_LOG_LINES + 2 {
         let text = format!("line {number}");

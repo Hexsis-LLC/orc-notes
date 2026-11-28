@@ -17,8 +17,8 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let session = start_session(&mut test, "s1");
     let workspace = test.workspace.clone();
-    add_entry(&mut test, &session, "ship", "work", Some("doing"));
-    add_entry(&mut test, &session, "review", "work", Some("doing"));
+    add_entry(&mut test, &session, "ship", "work", "doing");
+    add_entry(&mut test, &session, "review", "work", "doing");
     (test, workspace, session)
 }
 

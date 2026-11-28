@@ -6,7 +6,15 @@ use support::{Env, instruction_texts};
 fn setup() -> Env {
     let env = Env::with_session();
     for title in ["one", "two", "three"] {
-        env.write(&["entry", "add", title, "--workflow", "work"]);
+        env.write(&[
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
     }
     env
 }
@@ -123,7 +131,15 @@ mod given_a_fog_item_attached_to_an_entry_with_children {
 
         fn act() -> (Env, serde_json::Value) {
             let env = setup_fog();
-            let envelope = env.write(&["fog", "promote", "f1", "--workflow", "check"]);
+            let envelope = env.write(&[
+                "fog",
+                "promote",
+                "f1",
+                "--workflow",
+                "check",
+                "--status",
+                "todo",
+            ]);
             (env, envelope)
         }
 
@@ -134,7 +150,7 @@ mod given_a_fog_item_attached_to_an_entry_with_children {
         }
 
         #[test]
-        fn then_the_new_entry_is_in_checks_first_status_in_the_same_session() {
+        fn then_the_new_entry_is_in_the_status_given_in_the_same_session() {
             let (_, envelope) = act();
             let entry = &envelope["data"]["entry"];
             assert_eq!(
@@ -230,7 +246,15 @@ mod given_a_fog_item_attached_to_an_entry_without_children {
     fn when_it_is_promoted_then_the_new_entry_is_part_of_the_entry() {
         let env = setup_fog();
 
-        let envelope = env.write(&["fog", "promote", "f1", "--workflow", "check"]);
+        let envelope = env.write(&[
+            "fog",
+            "promote",
+            "f1",
+            "--workflow",
+            "check",
+            "--status",
+            "todo",
+        ]);
 
         assert_eq!(envelope["data"]["entry"]["parent"], "e3");
     }
@@ -296,7 +320,15 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
 
     fn setup_session() -> Env {
         let env = Env::with_session();
-        env.write(&["entry", "add", "unfinished", "--workflow", "work"]);
+        env.write(&[
+            "entry",
+            "add",
+            "unfinished",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
         env.write(&["fog", "add", "unknown"]);
         env
     }
@@ -489,8 +521,9 @@ mod given_a_finished_entry_and_an_open_fog_item {
             "--workflow",
             "work",
             "--status",
-            "done",
+            "doing",
         ]);
+        env.write(&["entry", "status", "e1", "done"]);
         env.write(&["fog", "add", "who reviews?"]);
 
         let stdout = env.ok(&["entry", "list"]).stdout;
@@ -508,8 +541,9 @@ mod given_a_finished_entry_and_an_open_fog_item {
             "--workflow",
             "work",
             "--status",
-            "done",
+            "doing",
         ]);
+        env.write(&["entry", "status", "e1", "done"]);
 
         let run = env.run(&[
             "--json",

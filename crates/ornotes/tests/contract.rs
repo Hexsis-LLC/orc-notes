@@ -46,6 +46,8 @@ fn shapes() -> Vec<(String, String)> {
             "Parent",
             "--workflow",
             "work",
+            "--status",
+            "todo",
             "--body",
             "one\n",
         ]),
@@ -58,6 +60,8 @@ fn shapes() -> Vec<(String, String)> {
             "Child",
             "--workflow",
             "work",
+            "--status",
+            "todo",
             "--part-of",
             "e1",
             "--blocked-by",
@@ -107,7 +111,15 @@ fn shapes() -> Vec<(String, String)> {
     );
     record(
         "fog promote",
-        env.write(&["fog", "promote", "f1", "--workflow", "question"]),
+        env.write(&[
+            "fog",
+            "promote",
+            "f1",
+            "--workflow",
+            "question",
+            "--status",
+            "open",
+        ]),
     );
     record("fog add top level", env.write(&["fog", "add", "Later"]));
     record("entry list with fog", env.json(&["entry", "list"]));

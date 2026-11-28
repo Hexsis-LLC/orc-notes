@@ -62,7 +62,7 @@ impl Workflow {
             })
     }
 
-    /// The workflow's first status, where new entries start by default.
+    /// The workflow's first status.
     pub fn first_status(&self) -> Result<&Status> {
         self.statuses.first().ok_or_else(|| {
             Error::new(

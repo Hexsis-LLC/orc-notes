@@ -14,7 +14,7 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let session = start_session(&mut test, "s1");
     let workspace = test.workspace.clone();
-    add_entry(&mut test, &session, "unfinished", "work", None);
+    add_entry(&mut test, &session, "unfinished", "work", "todo");
     test.write(|tx| fog::add(tx, &workspace, &session, "unknown", None));
     (test, workspace, session)
 }
@@ -113,11 +113,12 @@ mod given_a_session_with_nested_entries_a_blocker_and_fog {
         let mut test = TestWorkspace::new();
         let session = start_session(&mut test, "s1");
         let workspace = test.workspace.clone();
-        add_entry(&mut test, &session, "parent", "work", None);
+        add_entry(&mut test, &session, "parent", "work", "todo");
         for title in ["child a", "child b"] {
             let child = NewEntry {
                 title: title.into(),
                 workflow: "work".into(),
+                status: "todo".into(),
                 parent: Some("e1".into()),
                 ..Default::default()
             };
@@ -180,10 +181,11 @@ mod given_an_entry_whose_parent_is_in_another_session {
         let session = start_session(&mut test, "s1");
         start_session(&mut test, "s2");
         let workspace = test.workspace.clone();
-        add_entry(&mut test, &session, "parent", "work", None);
+        add_entry(&mut test, &session, "parent", "work", "todo");
         let child = NewEntry {
             title: "child".into(),
             workflow: "work".into(),
+            status: "todo".into(),
             parent: Some("e1".into()),
             ..Default::default()
         };

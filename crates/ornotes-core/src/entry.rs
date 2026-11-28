@@ -146,8 +146,9 @@ pub(crate) fn validate_title(title: &str) -> Result<()> {
 pub struct NewEntry {
     pub title: String,
     pub workflow: String,
-    /// Its status; the workflow's first status when `None`.
-    pub status: Option<String>,
+    /// Its status, which must not be in the done group: an entry finishes
+    /// only along a transition (spec FR-022).
+    pub status: String,
     pub body: Option<String>,
     /// The entry it is part of.
     pub parent: Option<String>,
@@ -157,8 +158,43 @@ pub struct NewEntry {
     pub related_to: Vec<String>,
 }
 
+/// Refuses a done-group `status` of `workflow` as where an entry starts or
+/// lands without a transition: an entry finishes only along a transition
+/// with `ornotes entry status` (spec FR-021, FR-022). `advice` says what to
+/// do with the unfinished statuses, which it names.
+fn refuse_done_target(
+    workflow: &workflow::Workflow,
+    status: &workflow::Status,
+    advice: impl FnOnce(&str) -> String,
+) -> Result<()> {
+    if status.group != StatusGroup::Done {
+        return Ok(());
+    }
+    let unfinished: Vec<&str> = workflow
+        .statuses
+        .iter()
+        .filter(|other| other.group != StatusGroup::Done)
+        .map(|other| other.name.as_str())
+        .collect();
+    Err(Error::new(
+        ErrorCode::StatusDoneNotAllowed,
+        format!(
+            "'{}' is a done-group status of '{}', and an entry finishes only along a transition with `ornotes entry status`; {}",
+            status.name,
+            workflow.name,
+            advice(&unfinished.join(", "))
+        ),
+    )
+    .with_details(json!({
+        "workflow": workflow.name,
+        "status": status.name,
+        "unfinished": unfinished,
+    })))
+}
+
 /// Creates an entry in `owner` (its session), written by `acting`, without
-/// writing its first version, and returns its row ID.
+/// writing its first version, and returns its row ID. A done-group status is
+/// refused before anything is written.
 pub(crate) fn insert(
     conn: &Connection,
     workspace: &Workspace,
@@ -167,10 +203,13 @@ pub(crate) fn insert(
 ) -> Result<i64> {
     validate_title(&new.title)?;
     let workflow = workflow::get(conn, workspace, &new.workflow)?;
-    let status = match &new.status {
-        Some(status) => workflow.status(status)?,
-        None => workflow.first_status()?,
-    };
+    let status = workflow.status(&new.status)?;
+    refuse_done_target(&workflow, status, |unfinished| {
+        format!(
+            "start the entry in one of its unfinished statuses ({unfinished}), then finish it with `ornotes entry status <entry> {}`",
+            status.name
+        )
+    })?;
     let number: i64 = conn.query_row(
         "UPDATE workspaces SET next_entry_number = next_entry_number + 1 WHERE id = ?1
          RETURNING next_entry_number - 1",
@@ -540,7 +579,8 @@ pub fn set_status(
     load(conn, entry.row)
 }
 
-/// Moves an entry to another workflow, in the status named.
+/// Moves an entry to another workflow, in the status named, which must not
+/// be in the done group (spec FR-021).
 pub fn set_workflow(
     conn: &Connection,
     workspace: &Workspace,
@@ -552,6 +592,12 @@ pub fn set_workflow(
     let entry = get_live(conn, workspace, id)?;
     let target = workflow::get(conn, workspace, workflow)?;
     let target_status = target.status(status)?;
+    refuse_done_target(&target, target_status, |unfinished| {
+        format!(
+            "move {} into one of its unfinished statuses ({unfinished}), then run `ornotes entry status {} {}`",
+            entry.id, entry.id, target_status.name
+        )
+    })?;
     conn.execute(
         "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
         params![entry.row, target.id, target_status.id],

@@ -11,7 +11,7 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let session = start_session(&mut test, "s1");
     for title in ["one", "two", "three"] {
-        add_entry(&mut test, &session, title, "work", None);
+        add_entry(&mut test, &session, title, "work", "todo");
     }
     let workspace = test.workspace.clone();
     (test, workspace, session)
@@ -187,6 +187,7 @@ mod given_three_entries {
             let new = NewEntry {
                 title: "four".into(),
                 workflow: "work".into(),
+                status: "todo".into(),
                 parent: Some("e1".into()),
                 blocked_by: vec!["e2".into()],
                 related_to: vec!["e3".into()],

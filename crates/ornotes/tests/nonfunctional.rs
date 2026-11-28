@@ -27,6 +27,8 @@ mod given_eight_processes_adding_entries_at_once {
                                     &title,
                                     "--workflow",
                                     "work",
+                                    "--status",
+                                    "todo",
                                 ])
                                 .code
                             })
@@ -70,6 +72,8 @@ mod given_a_write_that_fails_partway {
             "Broken",
             "--workflow",
             "work",
+            "--status",
+            "todo",
             "--blocked-by",
             "e99",
         ]);
@@ -92,7 +96,15 @@ mod given_a_write_that_fails_partway {
         let env = act();
 
         assert_eq!(
-            env.write(&["entry", "add", "Fine", "--workflow", "work"])["data"]["entry"]["id"],
+            env.write(&[
+                "entry",
+                "add",
+                "Fine",
+                "--workflow",
+                "work",
+                "--status",
+                "todo"
+            ])["data"]["entry"]["id"],
             "e1"
         );
     }
