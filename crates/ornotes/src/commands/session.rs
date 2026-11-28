@@ -22,14 +22,15 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                 let due = instruction::due(tx, workspace, &started.harness, Moment::Start)?;
                 Ok((started, due))
             })?;
+            ctx.act_in(&started.name);
             let text = format!(
-                "Started the session {} in {}.\nPass --session {} (or set ORNOTES_SESSION) on every write.",
+                "Started the session {} in {}.\nPass --session {} on every write.",
                 started.name, started.harness, started.name
             );
             Ok(Output::new(json!({"session": to_value(&started)}), text).with_instructions(due))
         }
         SessionCommand::Resume { name, harness } => {
-            let (summary, due) = ctx.write(|tx, workspace| {
+            let (summary, due) = ctx.session_command(name, |tx, workspace| {
                 let resumed = session::resume(tx, workspace, name, harness.as_deref())?;
                 let summary = session_work::summary(tx, workspace, &resumed)?;
                 let due = instruction::due(tx, workspace, &resumed.harness, Moment::Start)?;
@@ -55,14 +56,16 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
         }
         SessionCommand::Close { name } => close(name, ctx),
         SessionCommand::Reopen { name } => {
-            let reopened = ctx.write(|tx, workspace| session::reopen(tx, workspace, name))?;
+            let reopened =
+                ctx.session_command(name, |tx, workspace| session::reopen(tx, workspace, name))?;
             Ok(simple(
                 &reopened,
                 format!("Reopened the session {}.", reopened.name),
             ))
         }
         SessionCommand::Delete { name } => {
-            let deleted = ctx.write(|tx, workspace| session::delete(tx, workspace, name))?;
+            let deleted =
+                ctx.session_command(name, |tx, workspace| session::delete(tx, workspace, name))?;
             Ok(simple(
                 &deleted,
                 format!(
@@ -73,6 +76,7 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
         }
         SessionCommand::Restore { name } => {
             let restored = ctx.write(|tx, workspace| session::restore(tx, workspace, name))?;
+            ctx.act_in(&restored.name);
             Ok(simple(
                 &restored,
                 format!("Restored the session {} (closed).", restored.name),
@@ -108,7 +112,7 @@ fn simple(session: &Session, text: String) -> Output {
 /// Closes a session; the close instructions are due on every attempt,
 /// including one the rule refuses.
 fn close(name: &str, ctx: &mut Context) -> CommandResult {
-    let (result, due) = ctx.write(|tx, workspace| {
+    let (result, due) = ctx.session_command(name, |tx, workspace| {
         let found = session::find(tx, workspace, name)?;
         let due = instruction::due(tx, workspace, &found.harness, Moment::Close)?;
         Ok((session_work::close(tx, workspace, name), due))
@@ -120,6 +124,7 @@ fn close(name: &str, ctx: &mut Context) -> CommandResult {
         Err(error) => Err(Failure {
             error,
             instructions: due,
+            session: None,
         }),
     }
 }

@@ -18,8 +18,8 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "NAME")]
     pub workspace: Option<String>,
 
-    /// The session: the acting session for a write (or the ORNOTES_SESSION
-    /// environment variable), or a filter for a read.
+    /// The session: the acting session, which every session write requires,
+    /// or a filter for a read.
     #[arg(long, global = true, value_name = "NAME")]
     pub session: Option<String>,
 

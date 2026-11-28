@@ -1,5 +1,6 @@
 //! The output contract (ADR 0004): readable text by default, one JSON
-//! envelope with `--json`, due instructions and notices beside the result.
+//! envelope with `--json`, due instructions and notices beside the result,
+//! and the session the command acted in.
 
 use ornotes_core::instruction::Instruction;
 use ornotes_core::{Error, ErrorCode};
@@ -13,6 +14,9 @@ pub struct Output {
     pub data: Value,
     pub text: String,
     pub instructions: Vec<Instruction>,
+    /// The session the command acted in: the envelope's `session` field, and
+    /// the text's last line, `Session: <name>.`.
+    pub session: Option<String>,
 }
 
 impl Output {
@@ -21,6 +25,7 @@ impl Output {
             data,
             text: text.into(),
             instructions: Vec::new(),
+            session: None,
         }
     }
 
@@ -36,6 +41,8 @@ impl Output {
 pub struct Failure {
     pub error: Error,
     pub instructions: Vec<Instruction>,
+    /// The session the refused command acted in, once it was known.
+    pub session: Option<String>,
 }
 
 impl From<Error> for Failure {
@@ -43,6 +50,7 @@ impl From<Error> for Failure {
         Failure {
             error,
             instructions: Vec::new(),
+            session: None,
         }
     }
 }
@@ -61,6 +69,7 @@ pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
                     "data": output.data,
                     "instructions": output.instructions,
                     "notices": notices,
+                    "session": output.session,
                 });
                 let _ = writeln!(out, "{envelope}");
             } else {
@@ -69,6 +78,12 @@ pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
                     let _ = writeln!(out, "{}", output.text.trim_end());
                 }
                 print_instructions(&mut out, &output.instructions);
+                if let Some(session) = &output.session {
+                    if !output.instructions.is_empty() {
+                        let _ = writeln!(out);
+                    }
+                    let _ = writeln!(out, "{}", session_line(session));
+                }
             }
             ExitCode::SUCCESS
         }
@@ -77,7 +92,12 @@ pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
                 let _ = writeln!(
                     out,
                     "{}",
-                    error_envelope(&failure.error, &failure.instructions, notices)
+                    error_envelope(
+                        &failure.error,
+                        &failure.instructions,
+                        notices,
+                        failure.session.as_deref()
+                    )
                 );
             } else {
                 print_notices(notices);
@@ -94,8 +114,14 @@ pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
     }
 }
 
-/// The JSON error envelope.
-pub fn error_envelope(error: &Error, instructions: &[Instruction], notices: &[String]) -> Value {
+/// The JSON error envelope; `session` is the session the refused command
+/// acted in, or `None` when it was refused before one was known.
+pub fn error_envelope(
+    error: &Error,
+    instructions: &[Instruction],
+    notices: &[String],
+    session: Option<&str>,
+) -> Value {
     json!({
         "ok": false,
         "error": {
@@ -105,14 +131,20 @@ pub fn error_envelope(error: &Error, instructions: &[Instruction], notices: &[St
         },
         "instructions": instructions,
         "notices": notices,
+        "session": session,
     })
+}
+
+/// The line that ends the text of a command that acted in a session.
+pub fn session_line(session: &str) -> String {
+    format!("Session: {session}.")
 }
 
 /// Prints a usage error and returns exit code 2.
 pub fn usage_error(message: &str, json: bool) -> ExitCode {
     if json {
         let error = Error::new(ErrorCode::Usage, message.trim().to_owned());
-        println!("{}", error_envelope(&error, &[], &[]));
+        println!("{}", error_envelope(&error, &[], &[], None));
     } else {
         eprint!("{message}");
     }

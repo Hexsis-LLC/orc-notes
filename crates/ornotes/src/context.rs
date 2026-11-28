@@ -1,5 +1,5 @@
 //! What every command shares: the global flags, the store, the workspace, and
-//! the acting session for writes.
+//! the acting session for writes, which the output names.
 
 use crate::cli::Cli;
 use ornotes_core::detect::{self, Locator};
@@ -10,14 +10,18 @@ use ornotes_core::{Error, ErrorCode, Result, Store};
 use rusqlite::Transaction;
 use std::path::PathBuf;
 
-/// The environment variable that names the acting session.
-pub const SESSION_ENV: &str = "ORNOTES_SESSION";
+/// The environment variable that once named the acting session. It is never
+/// read; a refusal for a missing `--session` only says it was removed.
+const REMOVED_SESSION_ENV: &str = "ORNOTES_SESSION";
 
 pub struct Context {
     pub verbose: bool,
     pub workspace_flag: Option<String>,
     pub session_flag: Option<String>,
     store: Option<Store>,
+    /// The session the command acts in, once it is known: the envelope's
+    /// `session` field and the text's `Session: <name>.` line.
+    acting: Option<String>,
 }
 
 impl Context {
@@ -27,6 +31,7 @@ impl Context {
             workspace_flag: cli.workspace.clone(),
             session_flag: cli.session.clone(),
             store: None,
+            acting: None,
         }
     }
 
@@ -55,24 +60,32 @@ impl Context {
         Ok(locator)
     }
 
-    /// The acting session's name for a write: `--session`, else
-    /// `ORNOTES_SESSION`.
+    /// The acting session's name for a write: `--session`, which every session
+    /// write requires.
     pub fn acting_name(&self) -> Result<String> {
-        self.session_flag
-            .clone()
-            .or_else(|| {
-                std::env::var(SESSION_ENV)
-                    .ok()
-                    .filter(|name| !name.is_empty())
-            })
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::SessionRequired,
-                    format!(
-                        "this write needs a session: pass --session <name> or set {SESSION_ENV}"
-                    ),
-                )
-            })
+        self.session_flag.clone().ok_or_else(|| {
+            let removed = std::env::var(REMOVED_SESSION_ENV)
+                .ok()
+                .filter(|name| !name.is_empty())
+                .map(|_| {
+                    format!("; {REMOVED_SESSION_ENV} was removed and is never read, so name the session with --session")
+                })
+                .unwrap_or_default();
+            Error::new(
+                ErrorCode::SessionRequired,
+                format!("this write needs a session: pass --session <name>{removed}"),
+            )
+        })
+    }
+
+    /// Records the session the command acts in, so the output names it.
+    pub fn act_in(&mut self, name: impl Into<String>) {
+        self.acting = Some(name.into());
+    }
+
+    /// The session the command acted in, if any.
+    pub fn acting_session(&self) -> Option<String> {
+        self.acting.clone()
     }
 
     /// Runs a read against the current workspace.
@@ -100,20 +113,50 @@ impl Context {
     }
 
     /// Runs a write in the acting session, in one transaction: counts the
-    /// write and returns the `every:<N>` instructions it makes due.
+    /// write and returns the `every:<N>` instructions it makes due. Once the
+    /// session is found, the output names it, even when the write is refused.
     pub fn session_write<T>(
         &mut self,
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         let name = self.acting_name()?;
         let locator = self.locator()?;
-        self.store()?.write(|tx| {
+        let mut known = None;
+        let result = self.store()?.write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
             let acting = session::acting(tx, &workspace, &name)?;
+            known = Some(acting.name.clone());
             let value = f(tx, &workspace, &acting)?;
             let count = session::record_write(tx, acting.id)?;
             let due = instruction::due(tx, &workspace, &acting.harness, Moment::Write { count })?;
             Ok((value, due))
-        })
+        });
+        if let Some(name) = known {
+            self.act_in(name);
+        }
+        result
+    }
+
+    /// Runs a `session` subcommand's write against the session it names,
+    /// which is the session it acts in: once that session is found, the
+    /// output names it, even when the command is refused.
+    pub fn session_command<T>(
+        &mut self,
+        name: &str,
+        f: impl FnOnce(&Transaction<'_>, &Workspace) -> Result<T>,
+    ) -> Result<T> {
+        let locator = self.locator()?;
+        let mut known = None;
+        let result = self.store()?.write(|tx| {
+            let workspace = workspace::find(tx, &locator)?;
+            known = session::find(tx, &workspace, name)
+                .ok()
+                .map(|found| found.name);
+            f(tx, &workspace)
+        });
+        if let Some(name) = known {
+            self.act_in(name);
+        }
+        result
     }
 }

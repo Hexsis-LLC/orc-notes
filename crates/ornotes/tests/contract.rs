@@ -222,14 +222,14 @@ mod given_the_envelopes {
 
     // The envelope keys are the contract every agent parses first.
     #[test]
-    fn then_a_success_envelope_has_exactly_ok_data_instructions_and_notices() {
+    fn then_a_success_envelope_has_exactly_ok_data_instructions_notices_and_session() {
         let env = Env::with_session();
 
         let envelope = env.json(&["session", "resume", "s1"]);
 
         let mut keys: Vec<&String> = envelope.as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["data", "instructions", "notices", "ok"]);
+        assert_eq!(keys, ["data", "instructions", "notices", "ok", "session"]);
     }
 
     // The error envelope's shape is the contract agents branch on.
@@ -241,7 +241,7 @@ mod given_the_envelopes {
 
         assert_eq!(
             shape(&envelope),
-            "{error:{code:_,details:_,message:_},instructions:[],notices:[],ok:_}"
+            "{error:{code:_,details:_,message:_},instructions:[],notices:[],ok:_,session:_}"
         );
     }
 

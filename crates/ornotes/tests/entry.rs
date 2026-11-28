@@ -38,19 +38,6 @@ mod given_an_open_session {
     }
 
     #[test]
-    fn when_an_entry_is_added_with_ornotes_session_set_then_it_belongs_to_that_session() {
-        let env = Env::with_session();
-
-        let run = env.run_with(
-            &env.repo,
-            &["--json", "entry", "add", "Ship", "--workflow", "work"],
-            &[("ORNOTES_SESSION", "s1")],
-        );
-
-        assert_eq!(run.json()["data"]["entry"]["session"], "s1");
-    }
-
-    #[test]
     fn when_an_entry_is_added_with_its_body_on_standard_input_then_it_has_that_body() {
         let env = Env::with_session();
         let mut command = env.command(&env.repo);
