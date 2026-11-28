@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-42b895b73dda60eee8e1fa402a05e267",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "06ef76933a9e7ae31ba33cafdafc1cd4fe0107302e513b0bc1189612ab50459e",
+  "baseCommit": "93ea4c2e266b9b5b7f71c663c5b83f7b4ebb33b3",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/archive/.quick/fix-adopt-sveltekit-review.json",
+      "sha256": "e4bdfec36cf00d53ec51796c7b95597439c73e21113dbd0626707ad0d2153011"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "0c6f691b5a5e08f51b34ddd49f2c7f54c86180b8d1af83d51ac2f5e9bd9851ed"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "d4b9ac7f4f79dc8dff64e646506d4236e844620d28857dc3910710c892a6c56a"
+    },
+    {
+      "path": ".cadre/quick/fix-adopt-sveltekit-review.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261129e.md",
+      "sha256": "99f4746e51e3f6ba9630f42430f47dcc1c6bad244fcdba3abf9a5210bf1ae37b"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "b7d6730e473223c86622e7ecc3a21d5f7c76e3c1a623e0aa58d6087d1f44cc00"
+    }
+  ]
+}

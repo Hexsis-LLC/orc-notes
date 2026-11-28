@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "quickId": "fix-adopt-sveltekit-review",
+  "title": "Fix SvelteKit adoption review findings",
+  "intent": "Fix the 4 findings from review round 1 of PR #2: create the wayfinder labels and list them in the tracker doc, make Baseline and copying say workspace Instructions and add a Cadence glossary entry with a shorter Instructions definition, say agent conversation where the tracker doc means the agent's side, and say a track's spec lives in .cadre/tracks/ with the issue linking to it.",
+  "outcome": "All 4 round-1 findings on PR #2 are fixed. The five wayfinder labels exist on exaby73/or-notes and docs/agents/issue-tracker.md lists them; Baseline in GLOSSARY.md and copying from another workspace in docs/product/overview.md say workspace instructions; the Instructions entry is two short sentences and a new Cadence entry says when an instruction applies; the tracker doc says agent conversation where it meant the agent's side; and its first paragraph says a track's spec lives in .cadre/tracks/ with the issue it delivers linking to it, while a spec that only drives one task stays in .scratch/.",
+  "acceptance": [
+    "GitHub labels wayfinder:map, wayfinder:research, wayfinder:prototype, wayfinder:grilling and wayfinder:task exist on exaby73/or-notes, each with a description, and the wayfinding section of docs/agents/issue-tracker.md lists them",
+    "GLOSSARY.md's Baseline says workspace Instructions, its Instructions entry names the three layers in two sentences, and a Cadence entry says when an instruction applies",
+    "docs/product/overview.md says a new workspace can copy another workspace's workflows and workspace instructions, and marks Cadence as a glossary term",
+    "docs/agents/issue-tracker.md says agent conversation, not session, for the first gh issue create check and the wayfinding claim",
+    "docs/agents/issue-tracker.md's first paragraph says a track's spec lives in .cadre/tracks/ and the issue it delivers links to it, with single-task specs in .scratch/ as docs-governance says"
+  ],
+  "affectedPaths": [
+    "GLOSSARY.md",
+    "docs/agents/issue-tracker.md",
+    "docs/product/overview.md"
+  ],
+  "verification": [
+    {
+      "check": "GitHub labels",
+      "result": "passed",
+      "evidence": "gh label list --repo exaby73/or-notes shows wayfinder:map, wayfinder:research, wayfinder:prototype, wayfinder:grilling and wayfinder:task, created with gh label create and descriptions."
+    },
+    {
+      "check": "Relative Markdown links and anchors",
+      "result": "passed",
+      "evidence": "Link-and-anchor checker over all 30 non-ignored Markdown files outside .cadre/stage/ found 76 relative links with 0 missing targets and 0 missing anchors."
+    },
+    {
+      "check": "Agreement search",
+      "result": "passed",
+      "evidence": "grep across AGENTS.md, GLOSSARY.md, docs/ and .cadre/ for session in the tracker doc, cadence, baseline, workflows and instructions, and wayfinder: labels: no remaining contradiction. The 2026-11-28 Accepted text of the workflows decision keeps its wording under its dated Changed note; .cadre/ text agrees, though product.md's domain-language list doesn't yet name Cadence."
+    },
+    {
+      "check": "CLAUDE.md symlink",
+      "result": "passed",
+      "evidence": "readlink CLAUDE.md printed AGENTS.md."
+    },
+    {
+      "check": "Full diff review",
+      "result": "passed",
+      "evidence": "Reviewed git diff of GLOSSARY.md, docs/agents/issue-tracker.md and docs/product/overview.md; only the review fixes changed. No lint, typecheck or test suite exists yet."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/archive/.quick/adopt-sveltekit-github-issues-license.json",
+      "sha256": "53ae727dc0f318ac4a93bd00fcf553b95661a566ae2d8f45e1c00335d3f214a4"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "105713b377c3832998f561c9c88e84f21b61f67474e872d60af708a3c31388af"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "1c84ebad609451054cf83941ca7744652ee849960fbf9245e2e11c4b62c1c740"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "5c44b80e8c02aa49b6f41e2de4c9613969034a3f2abc53d56626db196f0e4180"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69e360d4b3149429cea07f1fc2890a7f7ecfe4d8bb829e9bf164b0efabf061d5"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "8445f3a57d863b8fd12212932d074830c53a8271a6eb149ea2a189e78c1cdda1"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "adopt-sveltekit-github-issues-license"
+  ],
+  "operation": "op:quick-62887ed8f7480747f321a1a676058ebc",
+  "product": {
+    "baseCommit": "f49833eca81c1c02998512c458290ba03b51cdaa",
+    "verificationDigest": "2db5a7b2e9288442420023a9711ac03fe85320ea76ba5e460010c91e02827708",
+    "changes": [
+      {
+        "path": "GLOSSARY.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "431c4c72a5231e36cfdd7f421c2679f0a2094547514bff78a44e0044ee3966a1"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "cb35fb07720be915d616fd41e2d8e69deb50ff40d554f4440ac8e6b6be9232be"
+        }
+      },
+      {
+        "path": "docs/agents/issue-tracker.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "555eb88c9dfa586f57b4bc3c8b2ff24a297f6db5833527ff698ea3ba5966f1ce"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "15955d8265d763f5d8c0dc44007c7fa4b8850a3aa7b2cb050f18d99d2af151d7"
+        }
+      },
+      {
+        "path": "docs/product/overview.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "f78187f1e2dc5eb0c7c4a7a1a23765bf1a94f6e98065ff5dd2f6fe74f60e4a61"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "635b660f1e0c86a44336286286033683d513262c5179086c6706058ee9ee3698"
+        }
+      }
+    ]
+  }
+}

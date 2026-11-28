@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-0895590ad3146c521bd735aa96840150",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "7b36302b63f2a767a915252fb25265ce39f2644ba4304891484dddaba0a246f9",
+  "baseCommit": "ce5b6b2f148b1714371ffa30f16ae663a1f40436",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/archive/.quick/adopt-sveltekit-github-issues-license.json",
+      "sha256": "53ae727dc0f318ac4a93bd00fcf553b95661a566ae2d8f45e1c00335d3f214a4"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "105713b377c3832998f561c9c88e84f21b61f67474e872d60af708a3c31388af"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "5c44b80e8c02aa49b6f41e2de4c9613969034a3f2abc53d56626db196f0e4180"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69e360d4b3149429cea07f1fc2890a7f7ecfe4d8bb829e9bf164b0efabf061d5"
+    },
+    {
+      "path": ".cadre/quick/adopt-sveltekit-github-issues-license.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261129d.md",
+      "sha256": "1d430050177bef805a68d89556671e47a8993700cbbe103bed6a043262af1414"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "8445f3a57d863b8fd12212932d074830c53a8271a6eb149ea2a189e78c1cdda1"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "b7d6730e473223c86622e7ecc3a21d5f7c76e3c1a623e0aa58d6087d1f44cc00"
+    }
+  ]
+}

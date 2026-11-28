@@ -15,6 +15,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - A **Workspace** belongs to one Git repository and is shared by all of its worktrees. Work outside any repository names a workspace explicitly.
 - All workspaces share one SQLite database in the user's app-data folder.
 - A **Session** is one orchestrator's body of work in a workspace, and can span many agent conversations. An agent starts it by name, and any agent can resume it by name, getting its unfinished entries and recent activity. Every write names its session.
+- A session records the **Harness** its orchestrator runs in, such as T3 Code, Claude Code, or Codex.
 - An entry is unfinished while its status is outside the done group. Abandoning an entry means moving it to a done-group status such as "dropped".
 - A session closes only when an agent closes it. The CLI refuses while unfinished entries or fog items remain: each unfinished entry must first be moved to another session or abandoned, and each fog item turned into an entry, moved to another session, or removed.
 - The CLI lists sessions with their last activity and unfinished-entry counts; agents judge which are stale. The skill tells an agent to look for stale sessions when a new agent conversation starts, and to ask the user whether to clean them up.
@@ -34,9 +35,15 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - Agents define each **Workflow**: its **Statuses**, each mapped to a **Status group** (to do, in progress, waiting, done), and the **Transitions** between them. A status can be marked as needing the human.
 - The CLI refuses a status change that isn't a transition, and lists the transitions that are.
 - Agents reshape workflows as they work. The CLI renames, merges, and removes statuses, changes transitions, and moves entries between workflows, mapping every affected entry to a status the agent names. Each change happens all at once or not at all, and is versioned.
-- A new workspace starts from the **Baseline** the CLI creates (`ornotes init`), from nothing, or from another workspace's workflows and instructions. CLI updates never change an existing workspace.
-- A workspace's **Instructions** are the agent's own notes, which it writes and keeps current, plus a reference generated from the live workflows. One command prints both. The skill tells agents to read them at the start of each agent conversation and after compaction, because the skill's examples and a workspace's real workflows drift apart by design.
+- A new workspace starts from the **Baseline** the CLI creates (`ornotes init`), from nothing, or from another workspace's workflows and workspace instructions. CLI updates never change an existing workspace.
 - There's no built-in threshold for stale work. The CLI lists unfinished entries with when each last changed; the skill tells agents to check often and lets each decide what stale means.
+
+## Instructions
+
+- **Instructions** come in three layers, all in the same SQLite database: **global instructions**, for every session on the user's machine; **harness instructions**, for every session in one **Harness**; and a workspace's instructions.
+- A workspace's instructions are the agent's own notes, which it writes and keeps current, plus a reference generated from the live workflows. One command prints them with the global and harness instructions that apply. The skill tells agents to read them at the start of each agent conversation and after compaction, because the skill's examples and a workspace's real workflows drift apart by design.
+- Global and harness instructions hold chores that don't belong in a repository rule, such as unlinking merged pull requests from the thread in T3 Code.
+- Each instruction has a **Cadence**: on session start or resume, every N writes, or on session close.
 
 ## Maps and fog
 
@@ -48,6 +55,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 
 - `ornotes` is the only way agents use OR Notes. v1 has no MCP server.
 - It prints short, readable text by default and JSON with `--json` on every command.
+- It adds the instructions that are due, by their cadence, to its normal output, so the agent can't miss them.
 - It keeps no state between calls and never needs the desktop app running. Its settings, including the update-check switch it shares with the desktop app, and the time of its last update check live in the app-data folder.
 - `ornotes link` builds **References** (`ornotes://` links) to a workspace, session, entry, version, comparison, or filtered view, and `ornotes show` opens them.
 - It writes the OR Notes skill into the global skill folders of Claude Code and Codex, refreshes it on the first run after the CLI is upgraded, and warns when a copy installed inside a project is older.

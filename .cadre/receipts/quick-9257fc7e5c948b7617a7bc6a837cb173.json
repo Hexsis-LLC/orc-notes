@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-9257fc7e5c948b7617a7bc6a837cb173",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "6dacfae17f246987c5dc66bfee9a327ea764a13f0ff61a8b6269a4f67855e71b",
+  "baseCommit": "27d5811911e0b5d0da323faf61c33595ceb4ddd9",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/adopt-sveltekit-github-issues-license.json",
+      "sha256": "53ae727dc0f318ac4a93bd00fcf553b95661a566ae2d8f45e1c00335d3f214a4"
+    }
+  ]
+}

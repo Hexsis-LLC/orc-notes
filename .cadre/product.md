@@ -3,7 +3,7 @@
 ## Project context
 
 - Classification: `greenfield`
-- Evidence: The repository holds no source code yet. Its commits are the agent-workflow setup (`0d69015`), the Cadre harness (`3eb43e0`), a skills-lock update (`bfdbb86`), the recorded product definition (`2b796ad`), and its review fixes (`1a233dd`): docs, configuration, and Cadre context only.
+- Evidence: The repository holds no source code yet. Its commits are the agent-workflow setup (`0d69015`), the Cadre harness (`3eb43e0`), a skills-lock update (`bfdbb86`), the recorded product definition (`2b796ad`), its review fixes (`1a233dd`), and the 2026-11-29 decisions on the front end, issue tracker, licence, instructions, and the first build (`ce5b6b2`): docs, configuration, and Cadre context only.
 
 ## Name and summary
 
@@ -19,7 +19,7 @@ The full v1 definition is in [docs/product/overview.md](../docs/product/overview
 ## Outcomes and success measures
 
 - An orchestrator can list everything it has left unfinished at any time, and notices slipped work by checking often.
-- An orchestrator that loses its context, or a new agent resuming a session, rebuilds its working picture from OR Notes alone, including the current instructions for the workspace's workflows.
+- An orchestrator that loses its context, or a new agent resuming a session, rebuilds its working picture from OR Notes alone, including the current instructions that apply to it.
 - Agents shape workflows to how they and the user work, without the tool imposing a process.
 - People see agents' changes in the desktop app as they happen, and any entry, version, session, or filtered view can be shared as an `ornotes://` link both ways.
 - OR Notes works with no network connection; its only network traffic is checking for and downloading updates.
@@ -32,10 +32,13 @@ In scope for v1:
 - **Sessions** that any agent can resume, closed only deliberately; stale-session cleanup the agent proposes to the user.
 - **Entries** with a Markdown body, a workflow and status, "part of", "blocked by", and "related to" links, and a full version history; restorable deletion.
 - Agent-defined **Workflows** with enforced transitions, four status groups, a "needs the human" flag, safe workflow migrations, a CLI-created baseline (or none, or a copy), and instructions stored in the database.
+- **Instructions** in three layers: global, for every session on the machine; harness, for every session in one **Harness**, which each session records; and workspace. Each has a cadence (session start or resume, every N writes, or session close), and the CLI adds the instructions that are due to its normal output.
 - **Maps** (an entry's children, or a session's top-level entries, combined into the workspace map) and **Fog items**, each belonging to one session, borrowed from wayfinder's idea without its process.
 - The `ornotes` CLI: readable text by default, `--json` everywhere, references, skill install and refresh for Claude Code and Codex, daily update check.
 - The desktop app: workspace cards, a grouped list (default), map and optional Kanban views, activity feed, entry detail with versions and comparisons, a Waiting on you section, filters, live updates, and management of skills, versions, and updates.
 - One bundle (app, CLI, skill) from GitHub Releases, macOS first.
+
+The first build is a proof of concept: the `ornotes` CLI and its skill for Claude Code. The orchestrator then dogfoods it, tracking its own work on OR Notes in OR Notes and filing each finding as a GitHub issue labelled `dogfood`. The desktop app follows in the next track. The proof of concept isn't a release.
 
 Out of scope for v1:
 
@@ -48,10 +51,9 @@ Out of scope for v1:
 
 ## Domain language
 
-[GLOSSARY.md](../GLOSSARY.md) is authoritative: Orchestrator, Subagent, Workspace, Session, Entry, Version, Workflow, Status, Status group, Transition, Baseline, Instructions, Link, Map, Fog item, and Reference. Avoid "board", "task", "ticket", and "kind" for these concepts.
+[GLOSSARY.md](../GLOSSARY.md) is authoritative: Orchestrator, Subagent, Harness, Workspace, Session, Entry, Version, Workflow, Status, Status group, Transition, Baseline, Instructions, Cadence, Link, Map, Fog item, and Reference. Avoid "board", "task", "ticket", and "kind" for these concepts.
 
 ## Open questions
 
 - **Numeric targets**, such as CLI response time and the largest workspace the app must render smoothly: not yet set; propose them in the first track that builds the CLI.
-- **Moving the issue tracker to GitHub Issues:** not decided; issues stay in local markdown under `.scratch/` until the owner decides.
 - **When the repository goes public:** it must be public before the first release, which the updater needs; the timing isn't set. Until then the repository at github.com/exaby73/or-notes is private.

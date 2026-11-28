@@ -1,0 +1,212 @@
+{
+  "schemaVersion": 1,
+  "quickId": "adopt-sveltekit-github-issues-license",
+  "title": "Adopt SvelteKit, GitHub Issues, and the MIT licence",
+  "intent": "Record the owner's 2026-11-29 decisions in the docs and repository: Svelte 5 with SvelteKit replaces React as the desktop app's front end, with Svelte's official MCP server configured for agents; the issue tracker moves to GitHub Issues in exaby73/or-notes; and the MIT licence is added as LICENSE.",
+  "outcome": "The register records the owner's 2026-11-29 decisions: a Changed note makes the desktop front end Svelte 5 with SvelteKit (not React) with Svelte's MCP server as developer tooling; a new entry moves issues to GitHub Issues at exaby73/or-notes and the open tracker question is gone; the MIT decision links the new LICENSE. Added in scope by the orchestrator: new entries for harness-aware instructions and for a CLI proof of concept dogfooded through `dogfood` issues, a Changed note adding orchestrator approval rule 5, the matching overview, glossary (Harness, three-layer Instructions) and docs index updates. docs/agents/issue-tracker.md is rewritten from the GitHub seed, AGENTS.md points at GitHub Issues and tells agents to use the svelte MCP server, and .mcp.json plus .codex/config.toml configure the local stdio server `npx -y @sveltejs/mcp` for Claude Code and Codex. Labels needs-triage, needs-info, ready-for-agent, ready-for-human and dogfood were created on GitHub; wontfix already existed.",
+  "acceptance": [
+    "docs/product-decisions.md has a Changed on 2026-11-29 note on the Tauri stack decision naming Svelte 5 with SvelteKit instead of React and Svelte's MCP server as developer tooling only",
+    "docs/product-decisions.md has a Track issues in GitHub Issues entry accepted 2026-11-29, the Host entry has a Changed note linking it, and Open no longer lists the tracker question",
+    "docs/product-decisions.md has Give each session harness-aware instructions and Build a CLI proof of concept and dogfood it entries accepted 2026-11-29, a Changed note adding approval rule 5 for dogfood CLI and skill improvements, and a Changed note on the workflows decision linking the instruction layers",
+    "docs/product/overview.md records the session's harness, an Instructions section with three layers and cadences, and that the CLI adds due instructions to its output; GLOSSARY.md defines Harness and three-layer Instructions",
+    "docs/agents/issue-tracker.md follows the GitHub seed for exaby73/or-notes, keeps PRs as a request surface: no, and keeps the Cadre track paragraph second",
+    "AGENTS.md says issues live in GitHub Issues and routes agents writing Svelte to the svelte MCP server and its svelte-autofixer; CLAUDE.md still links to AGENTS.md",
+    "LICENSE holds the standard MIT text with Copyright (c) 2026 exaby73",
+    ".mcp.json and .codex/config.toml configure the svelte MCP server as the local stdio command npx -y @sveltejs/mcp",
+    "GitHub labels needs-triage, needs-info, ready-for-agent, ready-for-human and dogfood exist on exaby73/or-notes beside the existing wontfix"
+  ],
+  "affectedPaths": [
+    ".codex/config.toml",
+    ".mcp.json",
+    "AGENTS.md",
+    "GLOSSARY.md",
+    "LICENSE",
+    "docs/README.md",
+    "docs/agents/issue-tracker.md",
+    "docs/product-decisions.md",
+    "docs/product/overview.md"
+  ],
+  "verification": [
+    {
+      "check": "Relative Markdown links and anchors",
+      "result": "passed",
+      "evidence": "Link-and-anchor checker over all 29 tracked and untracked non-ignored Markdown files (outside .cadre/stage/) found 75 relative links with 0 missing targets and 0 missing anchors, including #track-issues-in-github-issues, #give-each-session-harness-aware-instructions, #build-a-cli-proof-of-concept-and-dogfood-it, overview.md#instructions and ../LICENSE."
+    },
+    {
+      "check": "Agreement search",
+      "result": "passed",
+      "evidence": "grep across AGENTS.md, GLOSSARY.md, docs/ (including overview.md, ADR 0001 and writing-tests.md) and .cadre/ for React, Biome, Vite, local markdown, .scratch, tracker, GitHub Issues, licence, MCP, Svelte, instructions, harness, dogfood, proof of concept, no install without the app, and no state between calls: outside .cadre/ every hit agrees or was amended; the 'v1 has no MCP server' lines concern the product and agree with developer-only Svelte tooling; the original React text keeps its Accepted wording with the dated note. Remaining .cadre/ mentions (tech-stack.md, guidelines.md, product.md, styleguides/react.md) go to the follow-up Cadre refresh."
+    },
+    {
+      "check": "CLAUDE.md symlink",
+      "result": "passed",
+      "evidence": "readlink CLAUDE.md printed AGENTS.md."
+    },
+    {
+      "check": "MCP configuration syntax",
+      "result": "passed",
+      "evidence": "python3 json.load parsed .mcp.json and tomllib.load parsed .codex/config.toml, giving mcp_servers.svelte with command npx and args [-y, @sveltejs/mcp]."
+    },
+    {
+      "check": "LICENSE text",
+      "result": "passed",
+      "evidence": "Word-for-word comparison against SPDX's MIT.txt, with the copyright line filled in, found no differences apart from line wrapping."
+    },
+    {
+      "check": "GitHub labels",
+      "result": "passed",
+      "evidence": "gh label list --repo exaby73/or-notes shows needs-triage, needs-info, ready-for-agent, ready-for-human, dogfood and the pre-existing wontfix."
+    },
+    {
+      "check": "Full diff review",
+      "result": "passed",
+      "evidence": "Reviewed git diff of all 6 modified files and the 3 new files; no unrelated changes, and no lint, typecheck or test suite exists yet because the repository has no code."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "cf2d7c523833f4a0a705d8e3d4b1a3979e00981c688ba8f282df09d72eb7ea90"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "1c84ebad609451054cf83941ca7744652ee849960fbf9245e2e11c4b62c1c740"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "184cf00cbbfeb22a0e913ded2b57fce1003ec1a83108c469915e9fec89601cac"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "19bc78ff0da640616dee7e15ee2560362c26a5ce4c9ffb2d6bf57ccb8e44e332"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "941d6f17d6915f7c834f9968ca2aa3620def11aa7c36802baa583f3952b35597"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-9257fc7e5c948b7617a7bc6a837cb173",
+  "product": {
+    "baseCommit": "27d5811911e0b5d0da323faf61c33595ceb4ddd9",
+    "verificationDigest": "1dde58ae77d9ba8f9f36839cecd4bb4b4fbc0ed07522dddaf538da45fb15f7f9",
+    "changes": [
+      {
+        "path": ".codex/config.toml",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "1de3d39e40428d350a7a2c323f6b5728a26f0d0f9ef6eceb9e94db21a3c03803"
+        }
+      },
+      {
+        "path": ".mcp.json",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "47401437d43da8c3d1af43f91cd2e3968479118c19538d1b73ce3603a3adc2b4"
+        }
+      },
+      {
+        "path": "AGENTS.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "1cdaa76270726700ee512ef688f05f46ba882eccbdba97be7b58ffe2df255590"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "7143382f636c4f3dfbce92f72ef7d9750a14fdd5908761387269688eb5404d93"
+        }
+      },
+      {
+        "path": "GLOSSARY.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "2a641ea768a0522ce87d922ee7d1b5319cb7ebc131685ed47f1c7ad6914d26d7"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "431c4c72a5231e36cfdd7f421c2679f0a2094547514bff78a44e0044ee3966a1"
+        }
+      },
+      {
+        "path": "LICENSE",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "6b835b9a9a7e11c09a4ee47a2be2cde45c325e07ff65f9480ad2a7651cf1e2b8"
+        }
+      },
+      {
+        "path": "docs/README.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "22a5d1e72bfd3baea428e36c28e094d0985cde63b005c3f1ba7faed4b625e0e7"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2c33773f0bc17b5491812bd414757a6252b237357a739a261467e078c4d6a645"
+        }
+      },
+      {
+        "path": "docs/agents/issue-tracker.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "fa41342db2c4327fd2e97d6d18cabcc04144007af27c1ea153f4f4703abd8158"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "555eb88c9dfa586f57b4bc3c8b2ff24a297f6db5833527ff698ea3ba5966f1ce"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "045c88b5427c8391fd0366cebb49c7586e65973f3279827e13d94d610a7287bc"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "a25f0c6bb01f9fa7c181acb0139946706a00eb14c4e6e6f67303f1525e8975d7"
+        }
+      },
+      {
+        "path": "docs/product/overview.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "2322a84c90ab61e8b591c9b7bee215f3b59dc715b531e48a864b8728d0e625f2"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "f78187f1e2dc5eb0c7c4a7a1a23765bf1a94f6e98065ff5dd2f6fe74f60e4a61"
+        }
+      }
+    ]
+  }
+}
