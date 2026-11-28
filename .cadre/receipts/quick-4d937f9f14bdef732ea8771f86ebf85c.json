@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-4d937f9f14bdef732ea8771f86ebf85c",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "f9f8069397cb52fd07f00426becd35beb860b4ef7b0e7a3f1c4907910535e540",
+  "baseCommit": "a1dbc47255a6cc0203967042185d81ef5dca641b",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/asdf-tooling.json",
+      "sha256": "0d19ccd9602df58277895780bc5d8ac07e5acc297a5fb7e95b8a3fe3dd64cbb1"
+    }
+  ]
+}

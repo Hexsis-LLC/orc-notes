@@ -113,6 +113,10 @@ Accepted on 2026-11-29. Each **Session** records the **Harness** its agent runs 
 
 Accepted on 2026-11-29. The first build is a proof of concept: the `ornotes` CLI and its skill for Claude Code. The desktop app follows in the next track. From then on, the orchestrator tracks its own work on OR Notes in OR Notes. It records the friction, bugs, missing features, and instructions the owner keeps repeating, and turns them into improvements. Each finding becomes a GitHub issue labelled `dogfood` ([decision](#track-issues-in-github-issues)), and the orchestrator may approve the ones that serve existing decisions ([decision](#let-the-orchestrator-approve-routine-changes)). The proof of concept isn't a release: v1 still ships as one bundle with the desktop app ([decision](#ship-one-bundle-from-github-releases-macos-first)), and its skill still installs for Claude Code and Codex ([decision](#install-and-update-the-skill-from-the-cli)).
 
+## Manage all project tooling with asdf
+
+Accepted on 2026-11-29. Every tool needed to work on OR Notes comes through asdf, pinned in `.tool-versions` at the repository root: the Rust toolchain, Task, and everything `Taskfile.yml` and the scripts need, including Node.js, which runs `npx skills`, and pnpm for the desktop app. A fresh machine with only asdf, Git, and basic system tools must be able to set up, build, and test the project: `scripts/bootstrap.sh` installs the pinned tools, then `task setup` and `task check` run. [setup.md](development/setup.md) lists each pinned tool and says how.
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.

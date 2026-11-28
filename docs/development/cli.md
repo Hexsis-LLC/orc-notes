@@ -1,6 +1,6 @@
 # Work on the CLI
 
-How to build, check, and try the `ornotes` CLI and its skill. Read this before you change `crates/` or `skills/ornotes/`.
+How to build, check, and try the `ornotes` CLI and its skill. Read this before you change `crates/` or `skills/ornotes/`. To get the tools that build it, follow [setup.md](setup.md).
 
 ## Layout
 
@@ -23,7 +23,7 @@ export CLAUDE_CONFIG_DIR="$(mktemp -d)"  # where `ornotes skills install` writes
 cargo run -p ornotes -- init
 ```
 
-Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `cargo install --path crates/ornotes` installs the binary for real use. With Rust managed by asdf, run `asdf reshim rust` after it, or `ornotes` isn't on your PATH.
+Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use: it runs `cargo install --locked --path crates/ornotes`, then `asdf reshim rust`, without which `ornotes` isn't on your PATH. Run `asdf reshim rust` yourself after any other `cargo install`.
 
 ## Change the contract
 
