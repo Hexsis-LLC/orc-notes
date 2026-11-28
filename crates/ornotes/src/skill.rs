@@ -323,8 +323,9 @@ mod tests {
         }
 
         #[test]
-        fn then_its_install_steps_name_the_asdf_reshim() {
-            assert!(section(SKILL, "## The skill itself").contains("asdf reshim rust"));
+        fn then_its_install_steps_name_task_install_into_local_bin() {
+            let steps = section(SKILL, "## The skill itself");
+            assert!(steps.contains("`task install`") && steps.contains("`~/.local/bin`"));
         }
     }
 
