@@ -16,3 +16,6 @@ ornotes-core.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+assert_cmd = "2"
