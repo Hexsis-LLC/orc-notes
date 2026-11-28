@@ -12,7 +12,21 @@ fail() {
 
 root="$HOME/.local"
 bin="$root/bin"
-shims="${ASDF_DATA_DIR:-$HOME/.asdf}/shims"
+asdf_data="${ASDF_DATA_DIR:-$HOME/.asdf}"
+shims="$asdf_data/shims"
+
+# Prints the steps that remove every ornotes installed under an asdf Rust, one
+# `cargo uninstall --root` per version that holds one, or nothing when none
+# does. The install may sit under a Rust other than the one this checkout pins,
+# and the pinned Rust's cargo looks only in its own install folder.
+uninstall_steps() {
+  local found rust_root
+  for found in "$asdf_data"/installs/rust/*/bin/ornotes; do
+    [ -e "$found" ] || continue
+    rust_root=${found%/bin/ornotes}
+    printf '`asdf exec cargo uninstall --root %q ornotes`, ' "$rust_root"
+  done
+}
 
 # Walk PATH in order: ~/.local/bin must come before any other ornotes.
 on_path=no
@@ -26,7 +40,11 @@ for dir in "${dirs[@]}"; do
     # An ornotes installed under asdf's Rust before task install existed: the
     # next `asdf reshim rust`, which the bootstrap runs, restores a removed shim
     # while the binary stays in asdf's install folder, so remove the binary.
-    fail "$dir/ornotes, asdf's shim for an ornotes installed under asdf's Rust, comes before $bin on your PATH. Remove that install, not only the shim, or the next \`task setup\` brings it back: from this checkout, run \`asdf exec cargo uninstall ornotes\`, then \`asdf reshim rust\`, then \`task install\` again"
+    steps=$(uninstall_steps)
+    if [ -z "$steps" ]; then
+      fail "$dir/ornotes, an asdf shim, comes before $bin on your PATH, and no asdf Rust install holds an ornotes ($asdf_data/installs/rust/*/bin/ornotes). Run \`asdf reshim rust\`, which removes a stale shim; if the shim stays, it runs another asdf plugin's ornotes, so remove that one. Then run \`task install\` again"
+    fi
+    fail "$dir/ornotes, asdf's shim for an ornotes installed under asdf's Rust, comes before $bin on your PATH. Remove that install, not only the shim, or the next \`task setup\` brings it back: run ${steps}then \`asdf reshim rust\`, then \`task install\` again"
   fi
   if [ -x "$dir/ornotes" ]; then
     fail "$dir/ornotes comes before $bin on your PATH; remove it, or put $bin ahead of $dir (see docs/development/setup.md)"
