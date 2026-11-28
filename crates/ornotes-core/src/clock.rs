@@ -32,20 +32,22 @@ pub fn parse_rfc3339(text: &str) -> Result<String> {
         })
 }
 
-/// Parses a duration such as `90s`, `30m`, `2h`, or `3d`.
+/// Parses a duration such as `90s`, `30m`, `2h`, or `3d`, or `None` when the
+/// text isn't one or the duration overflows.
 pub fn parse_duration(text: &str) -> Option<Duration> {
-    let (number, unit) = text.split_at(text.len().checked_sub(1)?);
-    let amount: i64 = number.parse().ok().filter(|n| *n >= 0)?;
-    match unit {
-        "s" => Some(Duration::seconds(amount)),
-        "m" => Some(Duration::minutes(amount)),
-        "h" => Some(Duration::hours(amount)),
-        "d" => Some(Duration::days(amount)),
-        _ => None,
+    let units: [(&str, i64); 4] = [("s", 1), ("m", 60), ("h", 3_600), ("d", 86_400)];
+    let (number, seconds_per_unit) = units
+        .iter()
+        .find_map(|(unit, seconds)| text.strip_suffix(unit).map(|number| (number, *seconds)))?;
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
     }
+    let amount: i64 = number.parse().ok()?;
+    amount.checked_mul(seconds_per_unit).map(Duration::seconds)
 }
 
-/// The stored text of the time `duration` before now.
-pub fn ago(duration: Duration) -> String {
-    format(OffsetDateTime::now_utc() - duration)
+/// The stored text of the time `duration` before now, or `None` when that
+/// time is out of range.
+pub fn ago(duration: Duration) -> Option<String> {
+    OffsetDateTime::now_utc().checked_sub(duration).map(format)
 }

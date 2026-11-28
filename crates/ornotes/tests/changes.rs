@@ -61,3 +61,17 @@ mod given_entries_changed_before_and_after_a_version {
         );
     }
 }
+
+mod given_a_since_duration_too_large_to_represent {
+    use super::*;
+
+    #[test]
+    fn when_changes_are_listed_then_it_exits_1_with_an_invalid_input_envelope() {
+        let run = setup().run(&["--json", "changes", "--since", "99999999d"]);
+
+        assert_eq!(
+            (run.code, run.json()["error"]["code"].clone()),
+            (1, "INVALID_INPUT".into())
+        );
+    }
+}

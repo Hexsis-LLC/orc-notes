@@ -318,6 +318,27 @@ mod given_a_malformed_since_point {
             ErrorCode::InvalidInput
         );
     }
+
+    #[test]
+    fn when_a_duration_reaching_before_the_earliest_time_is_parsed_then_it_is_refused() {
+        assert_eq!(
+            parse_since("99999999d").unwrap_err().code,
+            ErrorCode::InvalidInput
+        );
+    }
+
+    #[test]
+    fn when_a_duration_overflowing_seconds_is_parsed_then_it_is_refused() {
+        assert_eq!(
+            parse_since("9999999999999999d").unwrap_err().code,
+            ErrorCode::InvalidInput
+        );
+    }
+
+    #[test]
+    fn when_a_duration_ending_in_a_multibyte_character_is_parsed_then_it_is_refused() {
+        assert_eq!(parse_since("2é").unwrap_err().code, ErrorCode::InvalidInput);
+    }
 }
 
 mod given_done_and_unfinished_entries {

@@ -683,15 +683,22 @@ pub fn parse_since(text: &str) -> Result<Since> {
             version,
         });
     }
-    if let Some(duration) = clock::parse_duration(text) {
-        return Ok(Since::Time(clock::ago(duration)));
-    }
-    clock::parse_rfc3339(text).map(Since::Time).map_err(|_| {
+    let not_a_point = || {
         Error::new(
             ErrorCode::InvalidInput,
-            format!("'{text}' isn't a point in time: use an RFC 3339 time, a duration such as 30m, 2h, or 3d, or a version such as e12@3"),
+            format!(
+                "'{text}' isn't a point in time: use an RFC 3339 time, a duration such as 30m, 2h, or 3d, or a version such as e12@3"
+            ),
         )
-    })
+    };
+    if let Some(duration) = clock::parse_duration(text) {
+        return clock::ago(duration)
+            .map(Since::Time)
+            .ok_or_else(not_a_point);
+    }
+    clock::parse_rfc3339(text)
+        .map(Since::Time)
+        .map_err(|_| not_a_point())
 }
 
 /// One entry that changed since a point.
