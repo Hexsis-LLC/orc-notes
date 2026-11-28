@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-cc4bdd0c9640d05c37aae295f86ca440",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "a1743f5afdb5ad19a795518af7b510f1437255a0689ea017ba9c9e040933db61",
+  "baseCommit": "f1fec5a0f0f4b6349a0d4b74025cde6d5e65c98a",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/fog-on-deleted-entry.json",
+      "sha256": "b30f8a477a08087b83a763c5bc782e235d442d95345a9e4c65c22ccfc10d0bfe"
+    }
+  ]
+}

@@ -54,7 +54,7 @@ Reshape workflows with `ornotes workflow`: `list`, `show`, `create`, `rename`, `
 
 - Link entries with `ornotes entry link <entry> --part-of <entry>` (one parent), `--blocked-by <entry>`, or `--related-to <entry>`, and remove a link with `ornotes entry unlink` and the same flag. Self-links and "part of" or "blocked by" loops are refused.
 - Any entry with children or fog items is a map. `ornotes map` prints the workspace map, `ornotes map --session <name>` one session's map, and `ornotes map --entry <entry>` one entry's map.
-- A fog item is a known unknown on a map. `ornotes fog add <title>` adds one at the acting session's top level, and `--entry <entry>` attaches it to any entry, whose map then shows it under that entry. Resolve each one: `ornotes fog promote <fog> --workflow <workflow>` turns it into an entry, a child of the entry it was attached to, `ornotes fog move <fog> --to-session <session> [--entry <entry>]` moves it, and `ornotes fog remove <fog>` removes it. `ornotes fog list` and `ornotes fog edit <fog> --title <title>` list and retitle them.
+- A fog item is a known unknown on a map. `ornotes fog add <title>` adds one at the acting session's top level, and `--entry <entry>` attaches it to any entry, whose map then shows it under that entry. Resolve each one: `ornotes fog promote <fog> --workflow <workflow>` turns it into an entry, a child of the entry it was attached to, `ornotes fog move <fog> --to-session <session> [--entry <entry>]` moves it, and `ornotes fog remove <fog>` removes it. `ornotes fog list` and `ornotes fog edit <fog> --title <title>` list and retitle them. Deleting an entry moves its fog items to its session's top level, and restoring the entry doesn't move them back.
 
 ## Closing a session
 

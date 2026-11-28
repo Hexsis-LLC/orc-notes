@@ -244,6 +244,43 @@ mod given_a_fog_item_attached_to_an_entry_without_children {
         assert!(text.contains("e3 [todo] three\n  ? f1 unknown"));
     }
 
+    mod when_the_entry_is_deleted {
+        use super::*;
+
+        fn act() -> (Env, support::Run) {
+            let env = setup_fog();
+            let run = env.ok(&["--session", "s1", "entry", "delete", "e3"]);
+            (env, run)
+        }
+
+        #[test]
+        fn then_the_output_says_the_fog_moved_to_the_top_level() {
+            let (_, run) = act();
+            assert!(
+                run.stdout
+                    .contains("Moved its fog item f1 to the session's top level.")
+            );
+        }
+
+        #[test]
+        fn then_the_session_map_shows_the_fog_at_the_top_level() {
+            let (env, _) = act();
+            let text = env.ok(&["--session", "s1", "map"]).stdout;
+            assert!(text.contains("\n  ? f1 unknown"));
+        }
+    }
+
+    #[test]
+    fn when_the_entry_is_deleted_and_restored_then_the_fog_stays_at_the_top_level() {
+        let env = setup_fog();
+        env.write(&["entry", "delete", "e3"]);
+        env.write(&["entry", "restore", "e3"]);
+
+        let envelope = env.json(&["fog", "list"]);
+
+        assert!(envelope["data"]["fog"][0]["entry"].is_null());
+    }
+
     #[test]
     fn when_the_workspace_map_is_printed_then_it_shows_the_fog_under_the_entry() {
         let env = setup_fog();

@@ -156,6 +156,60 @@ mod given_an_entry_without_children {
     }
 }
 
+mod given_a_fog_item_attached_to_an_entry_without_children {
+    use super::*;
+
+    fn setup_fog() -> (TestWorkspace, Workspace, Session) {
+        let (mut test, workspace, session) = setup();
+        test.write(|tx| fog::add(tx, &workspace, &session, "unknown", Some("e3")));
+        (test, workspace, session)
+    }
+
+    mod when_the_entry_is_deleted {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, entry::Deletion) {
+            let (mut test, workspace, session) = setup_fog();
+            let deletion = test.write(|tx| entry::delete(tx, &workspace, &session, "e3"));
+            (test, workspace, deletion)
+        }
+
+        #[test]
+        fn then_the_deletion_names_the_moved_fog_item() {
+            let (_, _, deletion) = act();
+            assert_eq!(deletion.moved_fog, vec!["f1"]);
+        }
+
+        #[test]
+        fn then_the_fog_item_is_at_its_sessions_top_level() {
+            let (mut test, workspace, _) = act();
+            let moved = test.read(|tx| fog::get(tx, &workspace, "f1"));
+            assert_eq!(
+                (moved.session.as_str(), moved.entry.as_deref()),
+                ("s1", None)
+            );
+        }
+
+        #[test]
+        fn then_the_session_map_shows_it_at_the_top_level() {
+            let (mut test, workspace, _) = act();
+            let map = test.read(|tx| map::map(tx, &workspace, MapScope::Session("s1")));
+            assert!(map.sessions[0].fog.iter().any(|f| f.id == "f1"));
+        }
+    }
+
+    #[test]
+    fn when_the_entry_is_deleted_and_restored_then_the_fog_item_stays_at_the_top_level() {
+        let (mut test, workspace, session) = setup_fog();
+        test.write(|tx| entry::delete(tx, &workspace, &session, "e3"));
+        test.write(|tx| entry::restore(tx, &workspace, &session, "e3"));
+
+        let fog_item = test.read(|tx| fog::get(tx, &workspace, "f1"));
+
+        assert_eq!(fog_item.entry, None);
+    }
+}
+
 mod given_a_top_level_fog_item {
     use super::*;
 
