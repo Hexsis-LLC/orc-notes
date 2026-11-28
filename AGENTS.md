@@ -39,7 +39,7 @@ When you review a pull request, or before you merge one, follow `docs/agents/rev
 
 ### Issue tracker
 
-Issues live as local markdown files under `.scratch/<feature-slug>/`, until the tracker moves to GitHub Issues. See `docs/agents/issue-tracker.md`.
+Issues live as local markdown files under `.scratch/<feature-slug>/`. Whether they move to GitHub Issues is an [open question](docs/product-decisions.md#open). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

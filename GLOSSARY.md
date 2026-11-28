@@ -17,11 +17,11 @@ _Avoid_: Worker, child agent
 ### Where work lives
 
 **Workspace**:
-Everything OR Notes holds for one Git repository, shared by all of its worktrees: its **Workflows**, its **Instructions**, and its **Sessions**.
+Everything OR Notes holds for one Git repository, shared by all of its worktrees, or for work outside any repository under a name the agent gives it: its **Workflows**, its **Instructions**, and its **Sessions**.
 _Avoid_: Board, project
 
 **Session**:
-One orchestration session within a **Workspace**, owning its **Entries**. Any agent can resume it, and it closes only when an agent closes it.
+One **Orchestrator**'s body of work within a **Workspace**, owning its **Entries** and **Fog items**. It is not an agent conversation: one session can span many.
 _Avoid_: Thread, conversation, run
 
 **Entry**:
@@ -35,7 +35,7 @@ _Avoid_: Revision, snapshot
 ### How work moves
 
 **Workflow**:
-An **Entry**'s type: its own **Statuses** and the **Transitions** between them, defined and reshaped by agents.
+The **Statuses** an **Entry** can be in and the **Transitions** between them, defined and reshaped by agents. Every entry follows one workflow.
 _Avoid_: Kind, entry type, category
 
 **Status**:
@@ -47,7 +47,7 @@ One of four groups every **Status** maps to: to do, in progress, waiting, or don
 _Avoid_: Category, lane
 
 **Transition**:
-A move from one **Status** to another that its **Workflow** allows. OR Notes refuses moves that aren't transitions.
+A move from one **Status** to another that its **Workflow** allows.
 _Avoid_: Edge, move rule
 
 **Baseline**:
@@ -65,15 +65,15 @@ A connection between two **Entries**: "part of" (a child of a parent), "blocked 
 _Avoid_: Relation, dependency
 
 **Map**:
-An **Entry** with children, seen as a graph of its children and their **Links**. A **Workspace**'s top-level entries form its project map.
+A graph of **Entries**, their **Links**, and **Fog items**: either an entry's children, or a **Session**'s top-level entries. A **Workspace**'s workspace map combines the maps of all its sessions.
 _Avoid_: Plan, roadmap, tree
 
 **Fog item**:
-A known unknown on a **Map**: just a title, until an agent turns it into an **Entry**.
+A known unknown on a **Map**, belonging to one **Session**: just a title, until an agent turns it into an **Entry**.
 _Avoid_: Placeholder, stub, todo
 
 ### Referencing
 
 **Reference**:
-An `ornotes://` link to a **Workspace**, **Session**, **Entry**, **Version**, comparison, or filtered view. The desktop app copies and opens references, and the CLI builds and opens them.
+An `ornotes://` link to a **Workspace**, **Session**, **Entry**, **Version**, comparison, or filtered view.
 _Avoid_: Permalink, URL, ID

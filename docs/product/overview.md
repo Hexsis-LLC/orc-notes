@@ -4,7 +4,7 @@ What OR Notes is and what v1 does. Read this before you design or build any part
 
 ## Purpose
 
-An **Orchestrator** coordinating several pieces of work at once loses track of some of them: a task slips, a question for the user is never asked, a check is never run. OR Notes is where the orchestrator records everything it has committed to, so that it notices when something has slipped and picks it back up, including after compaction or in a new session.
+An **Orchestrator** coordinating several pieces of work at once loses track of some of them: a piece of work slips, a question for the user is never asked, a check is never run. OR Notes is where the orchestrator records everything it has committed to, so that it notices when something has slipped and picks it back up, including after compaction or in a new agent conversation.
 
 OR Notes tracks commitments. It is not documentation, which stays with Cadre and docs-governance. Only the orchestrator writes to it; it records what its **Subagents** did.
 
@@ -13,10 +13,11 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 ## Workspaces and Sessions
 
 - A **Workspace** belongs to one Git repository and is shared by all of its worktrees. Work outside any repository names a workspace explicitly.
-- Every workspace lives in one SQLite database in the user's app-data folder.
-- A **Session** is one orchestration session in a workspace. An agent starts it by name, and any agent can resume it by name, getting its unfinished entries and recent activity. Every write names its session.
-- A session closes only when an agent closes it. The CLI refuses while unfinished entries remain, until they're moved to another session or explicitly abandoned.
-- The CLI lists sessions with their last activity and unfinished-entry counts; agents judge which are stale. The skill has a new session look for stale sessions and ask the user whether to clean them up.
+- All workspaces share one SQLite database in the user's app-data folder.
+- A **Session** is one orchestrator's body of work in a workspace, and can span many agent conversations. An agent starts it by name, and any agent can resume it by name, getting its unfinished entries and recent activity. Every write names its session.
+- An entry is unfinished while its status is outside the done group. Abandoning an entry means moving it to a done-group status such as "dropped".
+- A session closes only when an agent closes it. The CLI refuses while unfinished entries remain, until each is moved to another session or abandoned.
+- The CLI lists sessions with their last activity and unfinished-entry counts; agents judge which are stale. The skill tells an agent to look for stale sessions when a new agent conversation starts, and to ask the user whether to clean them up.
 - Cleaning up closes a session. A closed session stays readable and can be reopened. Deleting a session is a separate command.
 
 ## Entries
@@ -34,20 +35,20 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - The CLI refuses a status change that isn't a transition, and lists the transitions that are.
 - Agents reshape workflows as they work. The CLI renames, merges, and removes statuses, changes transitions, and moves entries between workflows, mapping every affected entry to a status the agent names. Each change happens all at once or not at all, and is versioned.
 - A new workspace starts from the **Baseline** the CLI creates (`ornotes init`), from nothing, or from another workspace's workflows and instructions. CLI updates never change an existing workspace.
-- A workspace's **Instructions** are the agent's own notes, which it writes and keeps current, plus a reference generated from the live workflows. One command prints both. The skill tells agents to read them at the start of a session and after compaction, because the skill's examples and a workspace's real workflows drift apart by design.
+- A workspace's **Instructions** are the agent's own notes, which it writes and keeps current, plus a reference generated from the live workflows. One command prints both. The skill tells agents to read them at the start of each agent conversation and after compaction, because the skill's examples and a workspace's real workflows drift apart by design.
 - There's no built-in threshold for stale work. The CLI lists unfinished entries with when each last changed; the skill tells agents to check often and lets each decide what stale means.
 
 ## Maps and fog
 
-- Any entry with children is a **Map**. A workspace's top-level entries form its project map.
-- A map can hold **Fog items**: known unknowns, just a title, until an agent turns one into an entry with a workflow and status.
+- Any entry with children is a **Map**: the graph of those children and their links. A session's top-level entries and fog form that session's map, and the workspace map combines every session's map.
+- A map can hold **Fog items**: known unknowns, just a title, until an agent turns one into an entry with a workflow and status. Like every entry, every fog item belongs to one session, and it attaches either to an entry with children or to its session's top level.
 - This borrows the idea of wayfinder's map and fog of war, and nothing else: no ticket types, steps, or process.
 
 ## The CLI
 
 - `ornotes` is the only way agents use OR Notes. v1 has no MCP server.
 - It prints short, readable text by default and JSON with `--json` on every command.
-- It keeps no state of its own and never needs the desktop app running.
+- It keeps no state between calls and never needs the desktop app running. Its settings, including the update-check switch it shares with the desktop app, and the time of its last update check live in the app-data folder.
 - `ornotes link` builds **References** (`ornotes://` links) to a workspace, session, entry, version, comparison, or filtered view, and `ornotes show` opens them.
 - It writes the OR Notes skill into the global skill folders of Claude Code and Codex, refreshes it on the first run after the CLI is upgraded, and warns when a copy installed inside a project is older.
 - At most once a day it checks for a newer release, and prints a one-line notice for the agent to pass on when there is one. `ornotes update` installs it.
@@ -55,7 +56,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 ## The desktop app
 
 - It opens on the workspace list: one card per workspace, most recently active first, each showing its name, repository path, last activity, open sessions, and entries waiting on the human.
-- Inside a workspace, the default view is a list grouped by status group. The map (cards placed by dependency depth, "blocked by" arrows, fog at the edges, highlighting an entry's whole chain on hover, and opening an entry's own map on click) is one click away, and a Kanban view is optional. The app remembers the last view used in each workspace.
+- Inside a workspace, the default view is a list grouped by status group. The workspace map (entries placed by the depth of their "blocked by" links, those links drawn as arrows, fog at the edges, highlighting an entry's whole chain on hover, and opening an entry's own map on click) is one click away, and a Kanban view is optional. The app remembers the last view used in each workspace.
 - It also shows an activity feed, entry detail (rendered Markdown, versions, and comparisons), and a Waiting on you section listing entries whose status needs the human.
 - It filters by session, workflow, status group, status, needing the human, and text. Every filter can be part of a reference.
 - It updates live as agents write. Copy-link is everywhere, and opening a reference takes the app straight to it.

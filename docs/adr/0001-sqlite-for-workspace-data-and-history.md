@@ -4,7 +4,7 @@ status: accepted
 
 # Store workspace data and its version history in SQLite
 
-OR Notes keeps every Version of every Entry, and agents ask for past versions, comparisons, and what changed since a point. We store all of it, current state and history alike, in the same local SQLite database (WAL mode, one transaction per command), not in a hidden Git repository per workspace. SQLite keeps many short CLI calls fast and safe when they write at once, adds no dependency on Git, and keeps a workspace in one file. Entries are small, so storing whole versions costs little space. Agents never see either choice: the CLI computes comparisons and serves history.
+OR Notes keeps every Version of every Entry, and agents ask for past versions, comparisons, and what changed since a point. We store all of it, current state and history alike, in the same local SQLite database (WAL mode, one transaction per command), not in a hidden Git repository per workspace. SQLite keeps many short CLI calls fast and safe when they write at once, adds no dependency on Git, and keeps every workspace in one file. Entries are small, so storing whole versions costs little space. Agents never see either choice: the CLI computes comparisons and serves history.
 
 ## Considered Options
 

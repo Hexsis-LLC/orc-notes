@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-80bad14b547fa435c63caabfe5b3fd75",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "7be05d9a542fe300512e5f3f9da92ebabe4dae1f72f5e566cd4c357ed6188b9e",
+  "baseCommit": "bad1d8002699f8a9e77e0a76b854e3518b00832c",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/fix-product-definition-review.json",
+      "sha256": "588755b2a94fa4ef386ade88c38b3807f8be4d96e495ac8c04799ccca92845e9"
+    }
+  ]
+}

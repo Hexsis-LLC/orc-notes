@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 1,
+  "quickId": "fix-product-definition-review",
+  "title": "Fix product definition review findings",
+  "intent": "Fix the 11 findings from review round 1 of PR #1 in the product-definition docs: record hosting and the open tracker and visibility questions, define the workspace map and fog ownership, clarify CLI state, and fix the glossary and wording findings.",
+  "outcome": "All 11 round-1 findings on PR #1 are fixed in the docs: the register records hosting at github.com/exaby73/or-notes (private until the first release) and lists the tracker move and the public-repository timing as open; maps cover an entry's children and a session's top level, fog items belong to a session, and the project map is now the workspace map; the CLI keeps no state between calls and keeps its settings and last update-check time in the app-data folder; and the glossary and overview fix the wording findings (shared database, workflows and instructions, out-of-repository workspaces, avoided terms, agent conversation, unfinished and abandoning, behaviour moved out of definitions).",
+  "acceptance": [
+    "docs/product-decisions.md has an entry, accepted 2026-11-27, hosting OR Notes at github.com/exaby73/or-notes, private until the first release, and its Open section lists moving the tracker to GitHub Issues and when the repository goes public",
+    "AGENTS.md says issues stay in local markdown and links the open tracker question instead of presuming the move",
+    "GLOSSARY.md defines Map as the graph of an entry's children or a session's top-level entries, with the workspace map combining every session's map, and Fog item as belonging to one session; no doc says project map",
+    "The register and overview say the CLI keeps no state between calls and keeps its settings, including the update-check switch shared with the app, and its last update-check time in the app-data folder",
+    "The register says the skill, not a repository rule, tells agents to use OR Notes, and per-project skill installs stay supported",
+    "The ADR says every workspace is in one file and the overview and register say all workspaces share one database",
+    "Copying from another workspace copies workflows and instructions in both the register and the overview",
+    "Workspace's definition covers a named workspace for work outside any repository",
+    "The docs use no avoided term for a glossary concept in the flagged places, and Workflow is defined without the word type",
+    "Agent-side uses of session say agent conversation",
+    "The overview defines unfinished as a status outside the done group and abandoning as moving to a done-group status such as dropped, and the register agrees",
+    "The Transition, Reference and Session definitions describe what each is, and their behaviour stays in the overview"
+  ],
+  "affectedPaths": [
+    "AGENTS.md",
+    "GLOSSARY.md",
+    "docs/adr/0001-sqlite-for-workspace-data-and-history.md",
+    "docs/product-decisions.md",
+    "docs/product/overview.md"
+  ],
+  "verification": [
+    {
+      "check": "Every relative Markdown link and anchor in the repository resolves",
+      "result": "passed",
+      "evidence": "Link-and-anchor checker over all 26 tracked Markdown files outside .scratch/ and .cadre/stage/ reported 0 missing targets and 0 missing anchors, including the new #open, #install-and-update-the-skill-from-the-cli and #ship-one-bundle-from-github-releases-macos-first links."
+    },
+    {
+      "check": "Agreement search for text contradicting the changed decisions",
+      "result": "passed",
+      "evidence": "grep across AGENTS.md, GLOSSARY.md, docs/ and .cadre/ for project map, task, dependency depth, entry type, None yet, the tracker move, skill alone, CLI state, one database and one file, new session, abandoned, private, public, GitHub Issues, workspace map and fog found no remaining contradiction outside .cadre/. The 2026-11-26 open-source entry agrees (its source goes public with the first public release). .cadre/product.md (open questions, task and session wording, workspaces, maps), .cadre/guidelines.md (CLI state) and .cadre/tech-stack.md (workspace line) are left to a Cadre refresh; the dated refresh record and archived quick record keep their text."
+    },
+    {
+      "check": "CLAUDE.md still links to AGENTS.md",
+      "result": "passed",
+      "evidence": "readlink CLAUDE.md prints AGENTS.md."
+    },
+    {
+      "check": "Complete diff reviewed",
+      "result": "passed",
+      "evidence": "git diff of all 5 paths reviewed against each of the 11 review comments; only the intended documentation changes are present, and git status shows no scratch files."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/archive/.quick/record-product-definition.json",
+      "sha256": "e1ef8f4533e9b348e08ed2e797e2ef3f36715ae921ec59a73e83c0a20fbc69f9"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "51bfbe9af2f856284780219e61ba2e7c558dbd8ab95ca1dd9746ea94348c7c5b"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "1c84ebad609451054cf83941ca7744652ee849960fbf9245e2e11c4b62c1c740"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "9a6c6b39b2468a3372df4d8c0313e02e440a0c8e119b8b18575b3949ca685d03"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "2113a3870a753c47221c066f293cdb46b5d3de6d19a49c26b1344dfb88048c68"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "971c900b01ce02925576ecd4bed9191ffa5a35750a1c4ea8dd02b233977ee889"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "record-product-definition"
+  ],
+  "operation": "op:quick-80bad14b547fa435c63caabfe5b3fd75",
+  "product": {
+    "baseCommit": "bad1d8002699f8a9e77e0a76b854e3518b00832c",
+    "verificationDigest": "f4d9969cf3c9e7e6e8d28810dcdee9b145c8593356cc91086a6188416be231cd",
+    "changes": [
+      {
+        "path": "AGENTS.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "cb492e0e92dff5c2f09fc93e7fce6cf1b9222ac0e92bf8719e1675f577828482"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1cdaa76270726700ee512ef688f05f46ba882eccbdba97be7b58ffe2df255590"
+        }
+      },
+      {
+        "path": "GLOSSARY.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "1572f327061c8c1e5d494cf041d3bad47779e03556952ae6e03d75028a80b941"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2a641ea768a0522ce87d922ee7d1b5319cb7ebc131685ed47f1c7ad6914d26d7"
+        }
+      },
+      {
+        "path": "docs/adr/0001-sqlite-for-workspace-data-and-history.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "b1eef607f82211fce968b603e910a8e5e388e95bc4d3f874076f44b393695128"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "5e30dcb7c46db59682c5338101c4b8c84e3636b44bca64275b388880d8a5131c"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "d892a88c65e658ce97757f64bff574c5b92b266d041207c8d57e4a92577e8aad"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "941a74031e48676f8a6110094100f33bc5072599d74b3bac1c57f957b9147224"
+        }
+      },
+      {
+        "path": "docs/product/overview.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "17c2360ec165d18bccfb79b126c24c5106f6bdc81da32953624b01fe6462d0c4"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1457abce4d53802178cbf993a9ce00f83640282776f3cf86b80e93333dd84039"
+        }
+      }
+    ]
+  }
+}
