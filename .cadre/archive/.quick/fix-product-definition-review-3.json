@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "quickId": "fix-product-definition-review-3",
+  "title": "Fix product definition review round 3 finding",
+  "intent": "Fix the 1 finding from review round 3 of PR #1: say that a fog item moved to another session on its own goes to that session's top level or to an entry there that the agent names.",
+  "outcome": "The round-3 finding on PR #1 is fixed: the register's sessions entry and the overview's maps section say that a fog item moved to another session on its own goes to that session's top level or to an entry there that the agent names.",
+  "acceptance": [
+    "The register's sessions entry says where a fog item moved to another session on its own goes: that session's top level or an entry there that the agent names",
+    "docs/product/overview.md's maps section says the same"
+  ],
+  "affectedPaths": [
+    "docs/product-decisions.md",
+    "docs/product/overview.md"
+  ],
+  "verification": [
+    {
+      "check": "Every relative Markdown link and anchor in the repository resolves",
+      "result": "passed",
+      "evidence": "Link-and-anchor checker over all 28 tracked Markdown files outside .scratch/ and .cadre/stage/ reported 0 missing targets and 0 missing anchors."
+    },
+    {
+      "check": "Agreement search for text contradicting the changed decision",
+      "result": "passed",
+      "evidence": "grep across AGENTS.md, GLOSSARY.md, docs/ and .cadre/ for fog items with move or session found no contradiction outside .cadre/. .cadre/guidelines.md (the fog move rule) is left to a Cadre refresh."
+    },
+    {
+      "check": "CLAUDE.md still links to AGENTS.md",
+      "result": "passed",
+      "evidence": "readlink CLAUDE.md prints AGENTS.md."
+    },
+    {
+      "check": "Complete diff reviewed",
+      "result": "passed",
+      "evidence": "git diff of both paths reviewed against the review comment; only the intended clause was added, and git status shows no scratch files."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/archive/.quick/fix-product-definition-review-2.json",
+      "sha256": "1ac039464f97fe09c87fe0e84ee6ffdfd750656a2788955f47f33eacfeece55d"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "5baf68c6463cde6645beda18c256d6596c206fa4c0998fae2defa495888a0af9"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "1c84ebad609451054cf83941ca7744652ee849960fbf9245e2e11c4b62c1c740"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "184cf00cbbfeb22a0e913ded2b57fce1003ec1a83108c469915e9fec89601cac"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "fa96857706be19889ad427207a62469ddd9f8e08626b3add0b61a096309d7427"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "941d6f17d6915f7c834f9968ca2aa3620def11aa7c36802baa583f3952b35597"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "fix-product-definition-review-2"
+  ],
+  "operation": "op:quick-c25b2e463265ab2dab0fb69a26bff897",
+  "product": {
+    "baseCommit": "807feaba0498e5da68d73bd5e53a680ec5e8a611",
+    "verificationDigest": "98cc97d6c55f426afb06da062f9dd4e938c7d92c50019e3d587fd7627048c99e",
+    "changes": [
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "c229a33872f32389e449d0c3749af35b35adbeb3aecb9c3bbca15bf16e33e436"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "045c88b5427c8391fd0366cebb49c7586e65973f3279827e13d94d610a7287bc"
+        }
+      },
+      {
+        "path": "docs/product/overview.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "926eb73f836b3f693747b89c6c3135cd9f72cdf7ac323600f0748bded69a057f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2322a84c90ab61e8b591c9b7bee215f3b59dc715b531e48a864b8728d0e625f2"
+        }
+      }
+    ]
+  }
+}

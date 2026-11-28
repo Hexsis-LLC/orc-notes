@@ -23,11 +23,38 @@
     ],
     "operation": null
   },
-  "lastRefresh": null,
+  "lastRefresh": {
+    "refreshPath": "refreshes/refresh-20261129c.md",
+    "commit": "op:refresh-cad26d3d429cbbedfb7dc24e465d1196"
+  },
   "history": [
     {
       "action": "create",
       "commit": "op:create-a4551e8ea80e55b4b5a221e1776b6d3c"
+    },
+    {
+      "action": "refresh",
+      "commit": "op:refresh-7d3d9b9f8c1ea2f3f504c2b8c4c9e112",
+      "refreshPath": "refreshes/refresh-20261128.md",
+      "selectedTracks": []
+    },
+    {
+      "action": "refresh",
+      "commit": "op:refresh-983b876ea2a274d27a30a0dbb4395e5e",
+      "refreshPath": "refreshes/refresh-20261129.md",
+      "selectedTracks": []
+    },
+    {
+      "action": "refresh",
+      "commit": "op:refresh-d137940962b078fa0e5e9c864216ccc8",
+      "refreshPath": "refreshes/refresh-20261129b.md",
+      "selectedTracks": []
+    },
+    {
+      "action": "refresh",
+      "commit": "op:refresh-cad26d3d429cbbedfb7dc24e465d1196",
+      "refreshPath": "refreshes/refresh-20261129c.md",
+      "selectedTracks": []
     }
   ]
 }

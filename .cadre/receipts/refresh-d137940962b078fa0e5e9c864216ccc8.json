@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-d137940962b078fa0e5e9c864216ccc8",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "f162f55cc12140c88a02052b0166a207fd69e68f0596f50ac08790a94ce71f01",
+  "baseCommit": "18230c35322e42f9f36f51895fe5042df05c06fb",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/archive/.quick/fix-product-definition-review-2.json",
+      "sha256": "1ac039464f97fe09c87fe0e84ee6ffdfd750656a2788955f47f33eacfeece55d"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "5baf68c6463cde6645beda18c256d6596c206fa4c0998fae2defa495888a0af9"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "fa96857706be19889ad427207a62469ddd9f8e08626b3add0b61a096309d7427"
+    },
+    {
+      "path": ".cadre/quick/fix-product-definition-review-2.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261129b.md",
+      "sha256": "0dc9af41bb92ee738417e35e863266d9ad4c1061df323343ff8ea3d17eea7abe"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "b7d6730e473223c86622e7ecc3a21d5f7c76e3c1a623e0aa58d6087d1f44cc00"
+    }
+  ]
+}

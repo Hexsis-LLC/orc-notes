@@ -3,64 +3,55 @@
 ## Project context
 
 - Classification: `greenfield`
-- Evidence: The repository was an empty folder with no Git history until the setup commit `0d69015` (`chore: Set up the agent workflow`). That commit added only agent-workflow docs and configuration: `AGENTS.md`, `docs/`, `GLOSSARY.md`, `Taskfile.yml`, `scripts/install-skills.sh`, and `skills-lock.json`. There is no source code, build manifest, data contract, or delivery history. `detect.sh` reports `kind=greenfield`, `source_files=0`, `stacks=none`.
+- Evidence: The repository holds no source code yet. Its commits are the agent-workflow setup (`0d69015`), the Cadre harness (`3eb43e0`), a skills-lock update (`bfdbb86`), the recorded product definition (`2b796ad`), and its review fixes (`1a233dd`): docs, configuration, and Cadre context only.
 
 ## Name and summary
 
-**OR Notes** is a local, offline desktop app and CLI where orchestrator agents keep track of their work. It works like a Kanban board, except that agents, not people, have full control: they define each entry's status, the transitions between statuses, and the notes on each entry. OR Notes is open source.
+**OR Notes** ("OR" stands for orchestrator) is a local desktop app and CLI where orchestrator agents keep track of everything they have committed to, so nothing slips. Agents record entries in sessions and move them through workflows whose statuses and transitions they define and evolve themselves. The desktop app is a live, read-only view for people. OR Notes is open source under MIT.
+
+The full v1 definition is in [docs/product/overview.md](../docs/product/overview.md), its terms in [GLOSSARY.md](../GLOSSARY.md), and the decisions behind it in [docs/product-decisions.md](../docs/product-decisions.md). This file summarises them for Cadre; where they differ, those docs win.
 
 ## Users and problems
 
-- **Orchestrator agents (primary users).** A long-running agent that coordinates subagents and follows a person's instructions loses track of work: instructions get forgotten across turns and context compaction, subagents finish or stall unnoticed, and things it meant to watch slip. OR Notes gives it one durable place to record every piece of work and every user instruction, and to read them back, so it doesn't miss anything.
-- **The people who run those agents (secondary users).** They need to see, at a glance, what the orchestrator is tracking: which instructions it has recorded, which subagents are in flight, and what state each entry is in. The desktop app shows them the board.
-- **Repository owners.** A repository adopts OR Notes by adding a strict rule to its agent instructions: the orchestrator always keeps OR Notes in sync with its work.
+- **Orchestrator agents (primary users).** An orchestrator running 7 or 8 pieces of work at once lets some slip and forgets them: the work itself, a question it owes the user, a check, a test, research, or a prototype. With every commitment recorded in OR Notes it sees that something has slipped and picks it back up, including after compaction or in a new agent conversation. Only the orchestrator writes; it records what its subagents did.
+- **The people who run orchestrators (secondary users).** They want to see what their orchestrators are tracking, what changed recently, and what is waiting on them, without asking the orchestrator, and to copy a link to any of it into the agent chat.
 
 ## Outcomes and success measures
 
-- Every user instruction an orchestrator receives is recorded as an entry, and none is dropped: an orchestrator can list what's still open at any time.
-- An orchestrator that loses its context (compaction, a restart, a new session) can rebuild its working picture from OR Notes alone.
-- Agents drive OR Notes entirely through the CLI, with machine-readable output, and never need the desktop app.
-- People can watch the board in the desktop app and see changes agents make without a manual refresh.
-- OR Notes works with no network connection at all.
-
-Numeric targets, such as CLI response time, are open questions below until the owner sets them.
+- An orchestrator can list everything it has left unfinished at any time, and notices slipped work by checking often.
+- An orchestrator that loses its context, or a new agent resuming a session, rebuilds its working picture from OR Notes alone, including the current instructions for the workspace's workflows.
+- Agents shape workflows to how they and the user work, without the tool imposing a process.
+- People see agents' changes in the desktop app as they happen, and any entry, version, session, or filtered view can be shared as an `ornotes://` link both ways.
+- OR Notes works with no network connection; its only network traffic is checking for and downloading updates.
 
 ## Scope boundaries
 
-In scope:
+In scope for v1:
 
-- A CLI that agents call to create, read, update, and move entries, define statuses and transitions, and add notes.
-- A desktop app that shows the board and its entries.
-- Local storage on the user's machine.
+- **Workspaces** (one per Git repository, shared by its worktrees, or named for work outside any repository), all in one SQLite database in the user's app-data folder.
+- **Sessions** that any agent can resume, closed only deliberately; stale-session cleanup the agent proposes to the user.
+- **Entries** with a Markdown body, a workflow and status, "part of", "blocked by", and "related to" links, and a full version history; restorable deletion.
+- Agent-defined **Workflows** with enforced transitions, four status groups, a "needs the human" flag, safe workflow migrations, a CLI-created baseline (or none, or a copy), and instructions stored in the database.
+- **Maps** (an entry's children, or a session's top-level entries, combined into the workspace map) and **Fog items**, each belonging to one session, borrowed from wayfinder's idea without its process.
+- The `ornotes` CLI: readable text by default, `--json` everywhere, references, skill install and refresh for Claude Code and Codex, daily update check.
+- The desktop app: workspace cards, a grouped list (default), map and optional Kanban views, activity feed, entry detail with versions and comparisons, a Waiting on you section, filters, live updates, and management of skills, versions, and updates.
+- One bundle (app, CLI, skill) from GitHub Releases, macOS first.
 
-Out of scope:
+Out of scope for v1:
 
-- Any network feature: accounts, cloud sync, sharing, telemetry, crash reporting, or update checks ([decision](../docs/product-decisions.md#keep-or-notes-offline-only-and-open-source)).
-- Running or orchestrating agents itself. OR Notes records work; the orchestrator does it.
-- A general-purpose project-management tool for people. The board is shaped around what agents need.
+- Network features beyond updates: accounts, sync, team sharing, telemetry.
+- Editing work, or notifications, in the desktop app.
+- An MCP server.
+- Files written into repositories, or a per-repository rule.
+- Wayfinder ticket types or processes.
+- Running agents: OR Notes records work; the orchestrator does it.
 
 ## Domain language
 
-Working terms, to settle into `GLOSSARY.md` through `grill-with-docs` or `domain-modeling`:
-
-- **Orchestrator:** the long-running agent that coordinates work and keeps OR Notes in sync.
-- **Subagent:** an agent the orchestrator starts to do part of the work, tracked as an entry.
-- **Entry:** one thing on the board. It can be a task, something being watched, a scratchpad, a subagent, or a user instruction. "Entry" is used rather than "task" because not every entry is a task.
-- **Board:** the set of entries an orchestrator tracks, arranged by status.
-- **Status:** the state an entry is in. Agents define the statuses.
-- **Transition:** an allowed move from one status to another. Agents define the transitions.
-- **Note:** text an agent attaches to an entry.
-- **User instruction:** something the person asked the orchestrator to do or keep to, recorded as an entry so it isn't missed.
+[GLOSSARY.md](../GLOSSARY.md) is authoritative: Orchestrator, Subagent, Workspace, Session, Entry, Version, Workflow, Status, Status group, Transition, Baseline, Instructions, Link, Map, Fog item, and Reference. Avoid "board", "task", "ticket", and "kind" for these concepts.
 
 ## Open questions
 
-1. **What "OR" stands for:** assumed to be "orchestrator"; confirm.
-2. **Board scope and storage location:** one board per repository (found from the CLI's working directory) in a single database in the OS app-data folder is the recommendation. Alternatives: a database file inside each repository, or one global board.
-3. **Entry kinds:** a fixed set (task, watch, scratchpad, subagent, user instruction) or kinds agents define, like statuses.
-4. **What people can do in the desktop app:** view only, or also edit entries, statuses, and notes.
-5. **Several agents on one board:** whether several orchestrators or subagents write to the same board at once, and how conflicting edits resolve.
-6. **The repository rule:** whether OR Notes ships the rule text, or a command that adds it to a repository's `AGENTS.md`.
-7. **An MCP server** alongside the CLI, for agents that prefer tools to shell commands.
-8. **Platforms:** which of macOS, Windows, and Linux the first release supports.
-9. **Licence:** recommended MIT, before the first public release.
-10. **Numeric targets:** such as CLI response time and the largest board the app must handle smoothly.
+- **Numeric targets**, such as CLI response time and the largest workspace the app must render smoothly: not yet set; propose them in the first track that builds the CLI.
+- **Moving the issue tracker to GitHub Issues:** not decided; issues stay in local markdown under `.scratch/` until the owner decides.
+- **When the repository goes public:** it must be public before the first release, which the updater needs; the timing isn't set. Until then the repository at github.com/exaby73/or-notes is private.
