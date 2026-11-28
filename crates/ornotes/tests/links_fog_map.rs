@@ -198,24 +198,59 @@ mod given_an_entry_without_children {
     use super::*;
 
     #[test]
-    fn when_a_fog_item_is_attached_to_it_then_it_exits_1() {
+    fn when_a_fog_item_is_attached_to_it_then_it_is_attached_to_the_entry() {
         let env = setup();
 
-        let run = env.run(&[
-            "--json",
-            "--session",
-            "s1",
-            "fog",
-            "add",
-            "unknown",
-            "--entry",
-            "e3",
-        ]);
+        let envelope = env.write(&["fog", "add", "unknown", "--entry", "e3"]);
 
-        assert_eq!(
-            (run.code, run.json()["error"]["code"].clone()),
-            (1, "FOG_PARENT_HAS_NO_CHILDREN".into())
-        );
+        assert_eq!(envelope["data"]["fog_item"]["entry"], "e3");
+    }
+
+    #[test]
+    fn when_a_fog_item_moves_onto_it_then_it_is_attached_to_the_entry() {
+        let env = setup();
+        env.write(&["fog", "add", "unknown"]);
+
+        let envelope = env.write(&["fog", "move", "f1", "--to-session", "s1", "--entry", "e3"]);
+
+        assert_eq!(envelope["data"]["fog_item"]["entry"], "e3");
+    }
+}
+
+mod given_a_fog_item_attached_to_an_entry_without_children {
+    use super::*;
+
+    fn setup_fog() -> Env {
+        let env = setup();
+        env.write(&["fog", "add", "unknown", "--entry", "e3"]);
+        env
+    }
+
+    #[test]
+    fn when_it_is_promoted_then_the_new_entry_is_part_of_the_entry() {
+        let env = setup_fog();
+
+        let envelope = env.write(&["fog", "promote", "f1", "--workflow", "check"]);
+
+        assert_eq!(envelope["data"]["entry"]["parent"], "e3");
+    }
+
+    #[test]
+    fn when_the_entry_map_is_printed_then_it_shows_the_fog_under_the_entry() {
+        let env = setup_fog();
+
+        let text = env.ok(&["map", "--entry", "e3"]).stdout;
+
+        assert!(text.contains("e3 [todo] three\n  ? f1 unknown"));
+    }
+
+    #[test]
+    fn when_the_workspace_map_is_printed_then_it_shows_the_fog_under_the_entry() {
+        let env = setup_fog();
+
+        let text = env.ok(&["map"]).stdout;
+
+        assert!(text.contains("  e3 [todo] three\n    ? f1 unknown"));
     }
 }
 
