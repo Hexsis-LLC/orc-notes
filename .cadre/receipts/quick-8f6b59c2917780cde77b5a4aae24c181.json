@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-8f6b59c2917780cde77b5a4aae24c181",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "344897a6d37064192b142fea9c81bdc7899227876e6f6f03918accc1decbd23c",
+  "baseCommit": "a1dbc47255a6cc0203967042185d81ef5dca641b",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/fog-cannot-slip.json",
+      "sha256": "105f4f2d17f43728240bdcbefb670d3b66b3e4298e9cb34af761000b095d43ab"
+    }
+  ]
+}

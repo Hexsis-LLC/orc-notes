@@ -75,6 +75,8 @@ Accepted on 2026-11-28. Entries link as "part of", "blocked by", and "related to
 
 Changed on 2026-11-29: any entry can hold fog items, not only an entry with children. An entry with fog shows as a small map of its own, and the fog sits beside it until an agent promotes it into a child entry of that entry. Everything else about fog stays: it belongs to a session, moves with its entry, blocks closing its session, and, moved to another session on its own, goes to that session's top level or to an entry there that the agent names. The owner decided this from dogfooding ([issue #10](https://github.com/exaby73/or-notes/issues/10)).
 
+Changed on 2026-11-29: an entry can't be finished while it holds fog items ([decision](#refuse-to-finish-an-entry-that-holds-fog)).
+
 ## Give agents a CLI and nothing else
 
 Accepted on 2026-11-28. Agents use OR Notes only through the `ornotes` CLI, which prints readable text by default and JSON on request. v1 has no MCP server. The CLI keeps no state between calls and never needs the desktop app running. Its settings, including the update-check switch it shares with the desktop app, and the time of its last update check live in the app-data folder.
@@ -112,6 +114,10 @@ Accepted on 2026-11-29. Each **Session** records the **Harness** its agent runs 
 ## Build a CLI proof of concept and dogfood it
 
 Accepted on 2026-11-29. The first build is a proof of concept: the `ornotes` CLI and its skill for Claude Code. The desktop app follows in the next track. From then on, the orchestrator tracks its own work on OR Notes in OR Notes. It records the friction, bugs, missing features, and instructions the owner keeps repeating, and turns them into improvements. Each finding becomes a GitHub issue labelled `dogfood` ([decision](#track-issues-in-github-issues)), and the orchestrator may approve the ones that serve existing decisions ([decision](#let-the-orchestrator-approve-routine-changes)). The proof of concept isn't a release: v1 still ships as one bundle with the desktop app ([decision](#ship-one-bundle-from-github-releases-macos-first)), and its skill still installs for Claude Code and Codex ([decision](#install-and-update-the-skill-from-the-cli)).
+
+## Refuse to finish an entry that holds fog
+
+Accepted on 2026-11-29. An entry can't be finished while it holds open **Fog items**: OR Notes refuses any change that would put an entry holding fog into a done-group status, whether it moves the entry or reshapes its workflow, the same way it refuses to close a session that holds fog. The refusal names each fog item and says to promote, move, or remove it. Because a finished entry can't hold fog, fog can't be attached to one either. This adds to [Borrow wayfinder's map and fog without its workflow](#borrow-wayfinders-map-and-fog-without-its-workflow). The owner decided this after fog sat unresolved for hours on an entry marked done while dogfooding ([issue #20](https://github.com/exaby73/or-notes/issues/20)).
 
 ## Open
 
