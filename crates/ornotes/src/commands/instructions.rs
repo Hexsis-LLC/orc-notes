@@ -4,11 +4,13 @@ use crate::cli::{InstructionsArgs, InstructionsCommand};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, instruction_line, to_value};
 use crate::render::section;
-use ornotes_core::instruction::{self, Instruction, InstructionsView, Layer};
+use ornotes_core::detect::Locator;
+use ornotes_core::instruction::{self, Instruction, InstructionsView, Layer, Moment};
 use ornotes_core::session;
 use ornotes_core::workflow_reference::WorkflowReference;
-use ornotes_core::workspace;
+use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{Error, ErrorCode};
+use rusqlite::Transaction;
 use serde_json::json;
 
 pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
@@ -20,9 +22,13 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             harness,
             cadence,
         }) => {
-            let (added, due) = write(ctx, Some(*layer), |tx, workspace| {
-                instruction::add(tx, *layer, harness.as_deref(), workspace, *cadence, text)
-            })?;
+            let (added, due) = change(
+                ctx,
+                |_, _| Ok(*layer),
+                |tx, workspace| {
+                    instruction::add(tx, *layer, harness.as_deref(), workspace, *cadence, text)
+                },
+            )?;
             Ok(Output::new(
                 json!({"instruction": to_value(&added)}),
                 format!("Added {}.", instruction_line(&added)),
@@ -30,10 +36,11 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             .with_instructions(due))
         }
         Some(InstructionsCommand::Edit { id, text, cadence }) => {
-            let layer = layer_of(ctx, id)?;
-            let (edited, due) = write(ctx, Some(layer), |tx, workspace| {
-                instruction::edit(tx, id, workspace, text.as_deref(), *cadence)
-            })?;
+            let (edited, due) = change(
+                ctx,
+                |tx, workspace| Ok(instruction::get(tx, id, workspace)?.layer),
+                |tx, workspace| instruction::edit(tx, id, workspace, text.as_deref(), *cadence),
+            )?;
             Ok(Output::new(
                 json!({"instruction": to_value(&edited)}),
                 format!("Changed {}.", instruction_line(&edited)),
@@ -41,10 +48,11 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             .with_instructions(due))
         }
         Some(InstructionsCommand::Remove { id }) => {
-            let layer = layer_of(ctx, id)?;
-            let (removed, due) = write(ctx, Some(layer), |tx, workspace| {
-                instruction::remove(tx, id, workspace)
-            })?;
+            let (removed, due) = change(
+                ctx,
+                |tx, workspace| Ok(instruction::get(tx, id, workspace)?.layer),
+                |tx, workspace| instruction::remove(tx, id, workspace),
+            )?;
             Ok(Output::new(
                 json!({"instruction": to_value(&removed)}),
                 format!("Removed {}.", instruction_line(&removed)),
@@ -52,10 +60,11 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             .with_instructions(due))
         }
         Some(InstructionsCommand::List { layer, harness }) => {
-            let workspace = current_workspace(ctx)?;
-            let listed = ctx
-                .store()?
-                .read(|tx| instruction::list(tx, workspace.as_ref(), *layer, harness.as_deref()))?;
+            let locator = ctx.locator();
+            let listed = ctx.store()?.read(|tx| {
+                let workspace = optional_workspace(tx, &locator)?.ok();
+                instruction::list(tx, workspace.as_ref(), *layer, harness.as_deref())
+            })?;
             let text = if listed.is_empty() {
                 "No instructions.".to_owned()
             } else {
@@ -73,42 +82,52 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
     }
 }
 
-/// The current workspace when there is one; global and harness instructions
-/// work outside any workspace.
-fn current_workspace(ctx: &mut Context) -> Result<Option<workspace::Workspace>, Error> {
-    let locator = match ctx.locator() {
+/// The current workspace inside a transaction. The outer error is a storage
+/// failure; the inner one says why there is no workspace (outside any
+/// repository, or not initialised), which only workspace-layer changes need.
+/// Global and harness instructions work without a workspace.
+fn optional_workspace(
+    tx: &Transaction<'_>,
+    locator: &Result<Locator, Error>,
+) -> Result<Result<Workspace, Error>, Error> {
+    let locator = match locator {
         Ok(locator) => locator,
-        Err(error) if error.code == ErrorCode::NotInWorkspace => return Ok(None),
-        Err(error) => return Err(error),
+        Err(error) if error.code == ErrorCode::NotInWorkspace => return Ok(Err(error.clone())),
+        Err(error) => return Err(error.clone()),
     };
-    match ctx.store()?.read(|tx| workspace::find(tx, &locator)) {
-        Ok(found) => Ok(Some(found)),
-        Err(error) if error.code == ErrorCode::WorkspaceNotInitialised => Ok(None),
+    match workspace::find(tx, locator) {
+        Ok(found) => Ok(Ok(found)),
+        Err(error) if error.code == ErrorCode::WorkspaceNotInitialised => Ok(Err(error)),
         Err(error) => Err(error),
     }
 }
 
-fn layer_of(ctx: &mut Context, id: &str) -> Result<Layer, Error> {
-    let workspace = current_workspace(ctx)?;
-    Ok(ctx
-        .store()?
-        .read(|tx| instruction::get(tx, id, workspace.as_ref()))?
-        .layer)
-}
-
-/// Runs an instruction change. A workspace-layer change is a write in the
-/// acting session; a global or harness change names no session.
-fn write<T>(
+/// Runs an instruction change in one transaction. `layer_of` names the layer
+/// the change touches; a workspace-layer change is a write in the acting
+/// session, counted and checked for due instructions, while a global or harness
+/// change names no session.
+fn change<T>(
     ctx: &mut Context,
-    layer: Option<Layer>,
-    f: impl FnOnce(&rusqlite::Transaction<'_>, Option<&workspace::Workspace>) -> ornotes_core::Result<T>,
+    layer_of: impl FnOnce(&Transaction<'_>, Option<&Workspace>) -> ornotes_core::Result<Layer>,
+    f: impl FnOnce(&Transaction<'_>, Option<&Workspace>) -> ornotes_core::Result<T>,
 ) -> Result<(T, Vec<Instruction>), Error> {
-    if layer == Some(Layer::Workspace) {
-        return ctx.session_write(|tx, workspace, _| f(tx, Some(workspace)));
-    }
-    let workspace = current_workspace(ctx)?;
-    let value = ctx.store()?.write(|tx| f(tx, workspace.as_ref()))?;
-    Ok((value, Vec::new()))
+    let locator = ctx.locator();
+    let acting = ctx.acting_name();
+    ctx.store()?.write(|tx| {
+        let workspace = optional_workspace(tx, &locator)?;
+        let layer = layer_of(tx, workspace.as_ref().ok())?;
+        if layer != Layer::Workspace {
+            let value = f(tx, workspace.as_ref().ok())?;
+            return Ok((value, Vec::new()));
+        }
+        let workspace = workspace?;
+        let name = acting?;
+        let acting = session::acting(tx, &workspace, &name)?;
+        let value = f(tx, Some(&workspace))?;
+        let count = session::record_write(tx, acting.id)?;
+        let due = instruction::due(tx, &workspace, &acting.harness, Moment::Write { count })?;
+        Ok((value, due))
+    })
 }
 
 fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {
