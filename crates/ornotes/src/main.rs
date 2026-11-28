@@ -4,6 +4,7 @@
 mod cli;
 mod commands;
 mod context;
+mod contract;
 mod output;
 mod render;
 mod skill;
