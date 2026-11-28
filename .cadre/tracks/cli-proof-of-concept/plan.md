@@ -2,7 +2,7 @@
 
 - Track: `cli-proof-of-concept`
 - Spec revision: 1
-- Plan revision: 3
+- Plan revision: 4
 - Status: proposed
 
 Phases 3 and 4 run in parallel after Phase 2, and Phases 6 and 7 run in parallel after Phase 5. Phase 2 lands the whole schema, so the parallel core phases add no migrations of their own. Every test follows `docs/development/writing-tests.md` and the `gwt-tester` skill, and every phase ends with `task check` passing.
@@ -291,6 +291,31 @@ The complete track, including review remediations 1 and 2, is verified against t
 - [x] T13.1 User Manual Verification <!-- commit: 36e0f25f5b44727fa0c245837559dbd7ee7a0b8a -->
 
 - Phase completion commit: `36e0f25f5b44727fa0c245837559dbd7ee7a0b8a`
+
+## Phase 14: Review remediation 3
+
+- Phase dependencies: P13
+
+### Outcome
+
+The finding of review cycle 3 (`bugs/review-3.md`, from round 2 of the pull-request review of PR #4) is fixed: a refusal caused by a deleted session tells the agent to restore it first. Manual verification: `task check` passes and the reproduction's message names `ornotes session restore`.
+
+- [ ] T14.1 Select whether each stranded entry's session is deleted, mark deleted sessions in the refusal's `details` (`deleted_sessions`), and tell the agent to run `ornotes session restore <session>` first when any are deleted; a core test for the deleted-session case (BUG-009, `closed-session-deleted-advice`).
+  - Task dependencies: none
+  - Commit group: closed-session-deleted-advice
+- [ ] T14.2 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 15: Track-level User Manual Verification
+
+### Outcome
+
+The complete track, including review remediations 1 to 3, is verified against the approved specification and acceptance criteria: `task check` passes on the final head and the AC-032 dogfood loop still works.
+
+- [ ] T15.1 User Manual Verification
+
+- Phase completion commit: pending
 
 ## Approval
 

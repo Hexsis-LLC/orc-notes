@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":1,"planRevision":3,"patterns":[]}
+{"schemaVersion":1,"specRevision":1,"planRevision":4,"patterns":[]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
 - Spec revision: 1
-- Plan revision: 3
+- Plan revision: 4
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -352,3 +352,7 @@ Review cycle 2 (`bugs/review-2.md`, from the pull-request review of PR #4), Phas
 
 - Commit: `36e0f25f5b44727fa0c245837559dbd7ee7a0b8a`
 - Human verification: not claimed; agent verification under persisted Autonomous mode.
+
+## Review cycle 3
+
+Cadre's own pass over `3c93e7d..36e0f25` found every earlier finding resolved. Round 2 of the pull-request review then found one Low finding, recorded in `bugs/review-3.md` with the orchestrator's approval under standing rule 2: `closed-session-deleted-advice`. Phase 14 remediates it.

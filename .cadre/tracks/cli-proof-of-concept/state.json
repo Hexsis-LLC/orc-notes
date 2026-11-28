@@ -3,14 +3,14 @@
   "trackId": "cli-proof-of-concept",
   "title": "CLI proof of concept",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "in_progress",
+  "checkpoint": "ready",
   "revision": 1,
   "dependencies": [],
   "commits": {
     "spec": "op:track-10e804b259b045e08be123bb4ad1e915",
-    "plan": "op:review-badddecc82754500be32500299db0cd5",
-    "dependencyContext": "op:review-badddecc82754500be32500299db0cd5"
+    "plan": "op:review-183129a5e0b8f99fa45214d39186d324",
+    "dependencyContext": "op:review-183129a5e0b8f99fa45214d39186d324"
   },
   "artifactProgress": [],
   "operation": null,
@@ -70,6 +70,26 @@
         "originExecutionId": "2026-11-28T19-59-26-705Z",
         "operation": "op:review-badddecc82754500be32500299db0cd5"
       }
+    },
+    {
+      "cycle": 3,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-28T21-09-42-707Z",
+      "planRevision": 3,
+      "graphDigest": "2b3dea0644e5d77549f60a5667e270663339f4c6d5852331d887f4d53dba2f07",
+      "reviewedHead": "36e0f25f5b44727fa0c245837559dbd7ee7a0b8a",
+      "commitRange": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45..36e0f25f5b44727fa0c245837559dbd7ee7a0b8a",
+      "bugs": [
+        "tracks/cli-proof-of-concept/bugs/review-3.md"
+      ],
+      "attemptedFindingIds": [
+        "closed-session-deleted-advice"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-28T19-59-26-705Z",
+        "operation": "op:review-183129a5e0b8f99fa45214d39186d324"
+      }
     }
   ],
   "history": [
@@ -96,6 +116,10 @@
     {
       "action": "implement",
       "commit": "op:implement-78c2b105132f313de7cf6a7fc5dadc91"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-183129a5e0b8f99fa45214d39186d324"
     }
   ],
   "autonomousReview": {
@@ -104,16 +128,17 @@
     "authorizedAt": "2026-11-28T19:59:26.705Z",
     "initialBaseCommit": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45",
     "specCommit": "op:track-10e804b259b045e08be123bb4ad1e915",
-    "checkpoint": "reviewing",
-    "reviewedExecutionId": "2026-11-28T20-53-30-639Z",
-    "reviewedHead": "73726e64e35bc0121348ee9e32ac604b557d5028",
+    "checkpoint": "remediating",
+    "reviewedExecutionId": "2026-11-28T21-09-42-707Z",
+    "reviewedHead": "36e0f25f5b44727fa0c245837559dbd7ee7a0b8a",
     "findings": [
       {
         "id": "closed-session-stays-done",
         "summary": "Entry-level and workflow-level changes (regroup, status remove, merge, move-entries, workflow delete) and fog can leave a closed session holding unfinished entries or fog, against FR-010.",
-        "status": "open",
+        "status": "resolved",
         "attemptExecutionIds": [
-          "2026-11-28T20-53-30-639Z"
+          "2026-11-28T20-53-30-639Z",
+          "2026-11-28T21-09-42-707Z"
         ]
       },
       {
@@ -135,24 +160,38 @@
       {
         "id": "worktree-separate-git-dir",
         "summary": "Separate-git-dir and submodule worktrees resolve to a different workspace than their main checkout, against FR-003.",
-        "status": "open",
-        "attemptExecutionIds": []
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T21-09-42-707Z"
+        ]
       },
       {
         "id": "since-duration-overflow",
         "summary": "A huge --since duration panics (exit 101, no envelope), against FR-030 and FR-032.",
-        "status": "open",
-        "attemptExecutionIds": []
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T21-09-42-707Z"
+        ]
       },
       {
         "id": "skill-refresh-symlink",
         "summary": "The skill refresh writes through a symlinked skill folder into a repository, against NFR-006.",
-        "status": "open",
-        "attemptExecutionIds": []
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T21-09-42-707Z"
+        ]
       },
       {
         "id": "session-resume-test-name",
         "summary": "A session resume test asserts less than its name claims, against docs/development/writing-tests.md.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T21-09-42-707Z"
+        ]
+      },
+      {
+        "id": "closed-session-deleted-advice",
+        "summary": "A workflow change refused because of entries in a deleted session advises reopening or moving, which can't work; it should say to restore the session first.",
         "status": "open",
         "attemptExecutionIds": []
       }
