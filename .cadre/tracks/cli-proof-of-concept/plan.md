@@ -2,7 +2,7 @@
 
 - Track: `cli-proof-of-concept`
 - Spec revision: 1
-- Plan revision: 1
+- Plan revision: 2
 - Status: proposed
 
 Phases 3 and 4 run in parallel after Phase 2, and Phases 6 and 7 run in parallel after Phase 5. Phase 2 lands the whole schema, so the parallel core phases add no migrations of their own. Every test follows `docs/development/writing-tests.md` and the `gwt-tester` skill, and every phase ends with `task check` passing.
@@ -223,6 +223,37 @@ The human verifies the complete track against the approved specification and acc
 - [x] T9.1 User Manual Verification <!-- commit: f7d45f7ab961df78c9d1c810c55f3876482c3cdc -->
 
 - Phase completion commit: `f7d45f7ab961df78c9d1c810c55f3876482c3cdc`
+
+## Phase 10: Review remediation 1
+
+- Phase dependencies: P9
+
+### Outcome
+
+The three findings of review cycle 1 (`bugs/review-1.md`) are fixed: closed sessions stay free of unfinished entries and fog, instruction commands run in one transaction, and a session's map includes its entries whose parent is in another session. Manual verification: `task check` passes, and the reproduction in BUG-001 is refused with `SESSION_CLOSED`.
+
+- [ ] T10.1 Refuse entry status changes, workflow changes, and restores that would leave an entry of a closed session outside the done group, and fog added to an entry whose session is closed, with `SESSION_CLOSED`; core tests for each refusal and for a done-to-done move in a closed session (BUG-001, `closed-session-stays-done`).
+  - Task dependencies: none
+  - Commit group: closed-session-stays-done
+- [ ] T10.2 Run `instructions add`, `edit`, `remove`, and `list` in exactly one transaction each, resolving the optional workspace, the instruction's layer, and the acting session inside it (BUG-002, `instructions-one-transaction`).
+  - Task dependencies: none
+  - Commit group: instructions-one-transaction
+- [ ] T10.3 Make an entry whose parent belongs to another session a top-level entry of its own session's map, with a core test (BUG-003, `session-map-cross-session-children`).
+  - Task dependencies: none
+  - Commit group: session-map-cross-session-children
+- [ ] T10.4 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 11: Track-level User Manual Verification
+
+### Outcome
+
+The complete track, including review remediation 1, is verified against the approved specification and acceptance criteria: `task check` passes on the final head and the AC-032 dogfood loop still works.
+
+- [ ] T11.1 User Manual Verification
+
+- Phase completion commit: pending
 
 ## Approval
 

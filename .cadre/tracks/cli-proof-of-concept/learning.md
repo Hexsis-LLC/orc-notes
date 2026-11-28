@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[]}
+{"schemaVersion":1,"specRevision":1,"planRevision":2,"patterns":[]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
 - Spec revision: 1
-- Plan revision: 1
+- Plan revision: 2
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -269,3 +269,7 @@ None new.
 
 - Commit: `f7d45f7ab961df78c9d1c810c55f3876482c3cdc`
 - Human verification: not claimed; orchestrator-agent verification under persisted Autonomous mode.
+
+## Review cycle 1
+
+Reviewed `3c93e7d..f7d45f7` against every acceptance criterion. Findings, in `bugs/review-1.md`: `closed-session-stays-done` (Medium), `instructions-one-transaction` (Low), `session-map-cross-session-children` (Low). Phase 10 remediates them; the pattern seed still has no applicable patterns.
