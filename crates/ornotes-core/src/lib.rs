@@ -12,6 +12,8 @@ pub mod schema;
 pub mod session;
 pub mod store;
 pub mod types;
+pub mod version;
+pub mod workflow;
 pub mod workspace;
 
 pub use error::{Error, ErrorCode, Result};

@@ -68,3 +68,47 @@ impl TestWorkspace {
         self.test.store.read(f).unwrap()
     }
 }
+
+/// Starts a session `name` in the workspace with the `claude-code` harness.
+pub fn start_session(test: &mut TestWorkspace, name: &str) -> ornotes_core::session::Session {
+    let workspace = test.workspace.clone();
+    test.write(|tx| ornotes_core::session::start(tx, &workspace, name, "claude-code"))
+}
+
+/// Inserts an entry directly into the tables, with its first version, and
+/// returns its row ID. For tests that predate the entry API.
+pub fn insert_entry(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    workflow: &str,
+    status: &str,
+    title: &str,
+) -> Result<i64> {
+    let workflow = ornotes_core::workflow::get(tx, workspace, workflow)?;
+    let status = workflow.status(status)?.id;
+    let number: i64 = tx.query_row(
+        "UPDATE workspaces SET next_entry_number = next_entry_number + 1 WHERE id = ?1
+         RETURNING next_entry_number - 1",
+        [workspace.id],
+        |row| row.get(0),
+    )?;
+    tx.execute(
+        "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, version, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 'now', 'now')",
+        rusqlite::params![workspace.id, number, session.id, workflow.id, status, title],
+    )?;
+    let row = tx.last_insert_rowid();
+    ornotes_core::version::write_version(tx, row, session.id)?;
+    Ok(row)
+}
+
+/// The status name and latest version of an entry row.
+pub fn entry_state(conn: &rusqlite::Connection, row: i64) -> (String, i64) {
+    conn.query_row(
+        "SELECT s.name, e.version FROM entries e JOIN statuses s ON s.id = e.status_id WHERE e.id = ?1",
+        [row],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .unwrap()
+}
