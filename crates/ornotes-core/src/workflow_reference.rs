@@ -1,0 +1,89 @@
+//! The workflow reference `ornotes instructions` prints, generated from the
+//! workspace's live workflow tables (spec FR-027).
+
+use crate::error::Result;
+use crate::types::StatusGroup;
+use crate::workspace::Workspace;
+use rusqlite::Connection;
+use serde::Serialize;
+
+/// One workflow: its statuses in order and its transitions.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WorkflowReference {
+    pub name: String,
+    pub statuses: Vec<StatusReference>,
+    pub transitions: Vec<TransitionReference>,
+}
+
+/// One status: its name, group, and whether it needs the human.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct StatusReference {
+    pub name: String,
+    pub group: StatusGroup,
+    pub needs_human: bool,
+}
+
+/// One allowed transition. A `from` of `None` means from any status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TransitionReference {
+    pub from: Option<String>,
+    pub to: String,
+}
+
+/// The workspace's workflows as they are now, in creation order, each with
+/// its statuses by position and its transitions in creation order.
+pub fn workflow_reference(
+    conn: &Connection,
+    workspace: &Workspace,
+) -> Result<Vec<WorkflowReference>> {
+    let workflows: Vec<(i64, String)> = {
+        let mut stmt =
+            conn.prepare("SELECT id, name FROM workflows WHERE workspace_id = ?1 ORDER BY id")?;
+        stmt.query_map([workspace.id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut statuses = conn.prepare(
+        "SELECT name, status_group, needs_human FROM statuses
+          WHERE workflow_id = ?1 ORDER BY position, id",
+    )?;
+    let mut transitions = conn.prepare(
+        "SELECT f.name, t.name FROM transitions tr
+           LEFT JOIN statuses f ON f.id = tr.from_status_id
+           JOIN statuses t ON t.id = tr.to_status_id
+          WHERE tr.workflow_id = ?1 ORDER BY tr.id",
+    )?;
+    let mut references = Vec::with_capacity(workflows.len());
+    for (id, name) in workflows {
+        let statuses = statuses
+            .query_map([id], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get(2)?,
+                ))
+            })?
+            .map(|row| {
+                let (name, group, needs_human) = row?;
+                Ok(StatusReference {
+                    name,
+                    group: group.parse()?,
+                    needs_human,
+                })
+            })
+            .collect::<Result<_>>()?;
+        let transitions = transitions
+            .query_map([id], |row| {
+                Ok(TransitionReference {
+                    from: row.get(0)?,
+                    to: row.get(1)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        references.push(WorkflowReference {
+            name,
+            statuses,
+            transitions,
+        });
+    }
+    Ok(references)
+}
