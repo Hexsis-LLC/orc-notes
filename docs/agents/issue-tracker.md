@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Issues and specs for this repo live as GitHub issues in [exaby73/or-notes](https://github.com/exaby73/or-notes/issues) ([decision](../product-decisions.md#track-issues-in-github-issues)). Use the `gh` CLI for all operations.
+Issues for this repo live as GitHub issues in [exaby73/or-notes](https://github.com/exaby73/or-notes/issues) ([decision](../product-decisions.md#track-issues-in-github-issues)). Use the `gh` CLI for all operations. A track's spec lives in `.cadre/tracks/`, and the issue it delivers links to it; a spec that only drives one task stays in `.scratch/`, as docs-governance says.
 
 A Cadre track keeps its spec and plan in `.cadre/tracks/` and names the issue it delivers ([decision](../product-decisions.md#deliver-work-through-cadre)).
 
@@ -18,7 +18,7 @@ A Cadre track keeps its spec and plan in `.cadre/tracks/` and names the issue it
 
 `gh` infers the repo from `git remote -v` when run inside a clone; its `origin` is `exaby73/or-notes`.
 
-File issues only into exaby73/or-notes. Never file into `mattpocock/skills` (the repo these skills come from). Before the first `gh issue create` of a session, check the target with `gh repo view --json nameWithOwner`; in a fork, `gh` can default to the upstream parent.
+File issues only into exaby73/or-notes. Never file into `mattpocock/skills` (the repo these skills come from). Before the first `gh issue create` of an agent conversation, check the target with `gh repo view --json nameWithOwner`; in a fork, `gh` can default to the upstream parent.
 
 ## Pull requests as a triage surface
 
@@ -44,9 +44,10 @@ Read it as in **Read an issue** above.
 
 Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
 
+- **Labels**: `wayfinder:map` marks the map, and `wayfinder:research`, `wayfinder:prototype`, `wayfinder:grilling`, and `wayfinder:task` mark each child ticket's type. All five exist in exaby73/or-notes.
 - **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. `gh issue create --label wayfinder:map`.
 - **Child ticket**: an issue linked to the map as a GitHub sub-issue (see **Make an issue a sub-issue of a parent**). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
 - **Blocking**: see **Blocking** under Conventions.
 - **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (see **Count open blockers**, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
-- **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
+- **Claim**: `gh issue edit <n> --add-assignee @me`, the agent conversation's first write.
 - **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.

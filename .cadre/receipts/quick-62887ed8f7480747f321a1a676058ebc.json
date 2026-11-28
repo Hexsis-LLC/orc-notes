@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-62887ed8f7480747f321a1a676058ebc",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "fbdb31be4503f309aa029a55831f14faa3bf063225912d0e4607c256e257e41b",
+  "baseCommit": "f49833eca81c1c02998512c458290ba03b51cdaa",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/fix-adopt-sveltekit-review.json",
+      "sha256": "e4bdfec36cf00d53ec51796c7b95597439c73e21113dbd0626707ad0d2153011"
+    }
+  ]
+}

@@ -55,12 +55,16 @@ A move from one **Status** to another that its **Workflow** allows.
 _Avoid_: Edge, move rule
 
 **Baseline**:
-The starting **Workflows** and **Instructions** the CLI can create in a new **Workspace**, described in the skill.
+The starting **Workflows** and workspace **Instructions** the CLI can create in a new **Workspace**, described in the skill.
 _Avoid_: Template, default workflows
 
 **Instructions**:
-What agents should know and do as they work, in three layers: global instructions for every **Session** on the user's machine, harness instructions for every session in one **Harness**, and a **Workspace**'s instructions on how its workflows are meant to be used, which are notes the agent keeps current plus a reference generated from the live **Workflows**. Each instruction has a cadence that decides when the CLI shows it.
+What agents should know and do as they work, in three layers: global, per **Harness**, and per **Workspace**. A workspace's instructions also include a reference generated from its live **Workflows**.
 _Avoid_: Guide, playbook, rules
+
+**Cadence**:
+When one of the **Instructions** applies: when a **Session** starts or resumes, every N writes, or when it closes.
+_Avoid_: Schedule, frequency, trigger
 
 ### Maps
 

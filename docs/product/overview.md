@@ -35,7 +35,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - Agents define each **Workflow**: its **Statuses**, each mapped to a **Status group** (to do, in progress, waiting, done), and the **Transitions** between them. A status can be marked as needing the human.
 - The CLI refuses a status change that isn't a transition, and lists the transitions that are.
 - Agents reshape workflows as they work. The CLI renames, merges, and removes statuses, changes transitions, and moves entries between workflows, mapping every affected entry to a status the agent names. Each change happens all at once or not at all, and is versioned.
-- A new workspace starts from the **Baseline** the CLI creates (`ornotes init`), from nothing, or from another workspace's workflows and instructions. CLI updates never change an existing workspace.
+- A new workspace starts from the **Baseline** the CLI creates (`ornotes init`), from nothing, or from another workspace's workflows and workspace instructions. CLI updates never change an existing workspace.
 - There's no built-in threshold for stale work. The CLI lists unfinished entries with when each last changed; the skill tells agents to check often and lets each decide what stale means.
 
 ## Instructions
@@ -43,7 +43,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - **Instructions** come in three layers, all in the same SQLite database: **global instructions**, for every session on the user's machine; **harness instructions**, for every session in one **Harness**; and a workspace's instructions.
 - A workspace's instructions are the agent's own notes, which it writes and keeps current, plus a reference generated from the live workflows. One command prints them with the global and harness instructions that apply. The skill tells agents to read them at the start of each agent conversation and after compaction, because the skill's examples and a workspace's real workflows drift apart by design.
 - Global and harness instructions hold chores that don't belong in a repository rule, such as unlinking merged pull requests from the thread in T3 Code.
-- Each instruction has a cadence: on session start or resume, every N writes, or on session close.
+- Each instruction has a **Cadence**: on session start or resume, every N writes, or on session close.
 
 ## Maps and fog
 
