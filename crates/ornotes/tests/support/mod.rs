@@ -129,6 +129,13 @@ impl Env {
         run.json()
     }
 
+    /// Runs SQL directly on the environment's database, such as to age rows
+    /// for a staleness rule. Opens the database the CLI already created.
+    pub fn sql(&self, sql: &str) {
+        let conn = rusqlite::Connection::open(self.data.join("ornotes.db")).unwrap();
+        conn.execute_batch(sql).unwrap();
+    }
+
     /// A folder outside any repository.
     pub fn outside(&self) -> PathBuf {
         let dir = self.root.path().join("outside");
