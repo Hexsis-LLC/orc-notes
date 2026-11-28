@@ -1,5 +1,5 @@
 //! Fog items: known unknowns on a map, each belonging to one session and
-//! attached to its top level or to an entry with children (spec FR-022).
+//! attached to its top level or to any entry, which makes that entry a map.
 
 use crate::clock;
 use crate::entry::{self, Entry, NewEntry};
@@ -75,38 +75,12 @@ pub fn get(conn: &Connection, workspace: &Workspace, id: &str) -> Result<FogItem
     })
 }
 
-fn has_children(conn: &Connection, entry_row: i64) -> Result<bool> {
-    Ok(conn
-        .query_row(
-            "SELECT 1 FROM entries WHERE parent_id = ?1 AND deleted_at IS NULL LIMIT 1",
-            [entry_row],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some())
-}
-
-/// The entry a fog item attaches to: it must exist, not be deleted, and have
-/// children.
-fn attachable(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Entry> {
-    let entry = entry::get_live(conn, workspace, id)?;
-    if !has_children(conn, entry.row)? {
-        return Err(Error::new(
-            ErrorCode::FogParentHasNoChildren,
-            format!(
-                "{id} has no children, so it isn't a map; attach the fog item to the session's top level or to an entry with children"
-            ),
-        ));
-    }
-    Ok(entry)
-}
-
 fn validate_title(title: &str) -> Result<()> {
     entry::validate_title(title)
 }
 
-/// Adds a fog item: on an entry with children, in that entry's session, or
-/// else at the acting session's top level.
+/// Adds a fog item: on an entry, in that entry's session, or else at the
+/// acting session's top level.
 pub fn add(
     conn: &Connection,
     workspace: &Workspace,
@@ -117,7 +91,7 @@ pub fn add(
     validate_title(title)?;
     let (session_row, entry_row) = match entry {
         Some(id) => {
-            let entry = attachable(conn, workspace, id)?;
+            let entry = entry::get_live(conn, workspace, id)?;
             let owner = session::find(conn, workspace, &entry.session)?;
             if owner.state != session::SessionState::Open {
                 return Err(Error::new(
@@ -204,8 +178,8 @@ pub fn promote(
     entry::add_in(conn, workspace, acting, owner, &new)
 }
 
-/// Moves a fog item to another open session's top level, or to an entry
-/// with children in that session.
+/// Moves a fog item to another open session's top level, or to an entry in
+/// that session.
 pub fn move_to(
     conn: &Connection,
     workspace: &Workspace,
@@ -217,7 +191,7 @@ pub fn move_to(
     let target = session::acting(conn, workspace, to_session)?;
     let entry_row = match entry {
         Some(entry_id) => {
-            let entry = attachable(conn, workspace, entry_id)?;
+            let entry = entry::get_live(conn, workspace, entry_id)?;
             if entry.session != target.name {
                 return Err(Error::new(
                     ErrorCode::InvalidInput,
@@ -236,6 +210,19 @@ pub fn move_to(
         params![fog.row, target.id, entry_row, clock::now()],
     )?;
     load(conn, fog.row)
+}
+
+/// Moves every fog item attached to an entry to its session's top level, as
+/// deleting the entry does, and returns their IDs in order.
+pub(crate) fn move_to_top_level(conn: &Connection, entry_row: i64) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare(
+        "UPDATE fog_items SET entry_id = NULL, updated_at = ?2 WHERE entry_id = ?1 RETURNING number",
+    )?;
+    let mut numbers = stmt
+        .query_map(params![entry_row, clock::now()], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    numbers.sort_unstable();
+    Ok(numbers.into_iter().map(|n| format!("f{n}")).collect())
 }
 
 /// Removes a fog item.

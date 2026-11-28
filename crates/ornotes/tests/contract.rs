@@ -290,7 +290,6 @@ mod given_the_error_codes {
                 "LINK_EXISTS",
                 "LINK_NOT_FOUND",
                 "FOG_NOT_FOUND",
-                "FOG_PARENT_HAS_NO_CHILDREN",
                 "INSTRUCTION_NOT_FOUND",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",

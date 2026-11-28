@@ -73,6 +73,8 @@ Accepted on 2026-11-28. An entry's body is Markdown that agents rewrite freely, 
 
 Accepted on 2026-11-28. Entries link as "part of", "blocked by", and "related to". Any entry with children is a **Map**, a session's top-level entries and fog form that session's map, and the **workspace map** combines every session's map. A map can hold **Fog items**, known unknowns not yet turned into entries. Like every entry, every fog item belongs to one session, and it attaches either to an entry with children or to its session's top level. This borrows the idea of wayfinder's map and fog of war and nothing else: no ticket types, steps, or process, so an agent can work the wayfinder way or any other.
 
+Changed on 2026-11-29: any entry can hold fog items, not only an entry with children. An entry with fog shows as a small map of its own, and the fog sits beside it until an agent promotes it into a child entry of that entry. Everything else about fog stays: it belongs to a session, moves with its entry, blocks closing its session, and, moved to another session on its own, goes to that session's top level or to an entry there that the agent names. The owner decided this from dogfooding ([issue #10](https://github.com/exaby73/or-notes/issues/10)).
+
 ## Give agents a CLI and nothing else
 
 Accepted on 2026-11-28. Agents use OR Notes only through the `ornotes` CLI, which prints readable text by default and JSON on request. v1 has no MCP server. The CLI keeps no state between calls and never needs the desktop app running. Its settings, including the update-check switch it shares with the desktop app, and the time of its last update check live in the app-data folder.

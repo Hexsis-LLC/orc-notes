@@ -398,7 +398,7 @@ pub struct LinkArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum FogCommand {
-    /// Add a fog item at the acting session's top level or on an entry with children.
+    /// Add a fog item at the acting session's top level or on an entry.
     Add {
         title: String,
         #[arg(long)]
