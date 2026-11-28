@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-e9513489f879d77d66e71c933cc04505",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "aed15e00b43995426f22a3c1fa0f59bdefade0bc1f55d3110ad5b37f30b4197c",
+  "baseCommit": "711f3574e8eb8b4ae040e3a30a5c993ebb5f8f7d",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/session-log-backup-cleanup.json",
+      "sha256": "cc3ae73fc7e04bfeafb0debe84434b6b4d09c4b554be32bd141f46dbc67c08c3"
+    }
+  ]
+}

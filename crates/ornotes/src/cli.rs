@@ -56,6 +56,8 @@ pub enum Command {
     Map(MapArgs),
     /// List the entries changed since a time, duration, or version.
     Changes(ChangesArgs),
+    /// List the session log, or write a line in it.
+    Log(LogArgs),
     /// Build an ornotes:// reference.
     #[command(subcommand)]
     Link(LinkCommand),
@@ -96,7 +98,8 @@ pub enum SessionCommand {
         #[arg(long)]
         harness: String,
     },
-    /// Resume a session: its unfinished entries, fog, and recent versions.
+    /// Resume a session: its unfinished entries, those waiting on the human,
+    /// fog, recent log lines, and recent versions.
     Resume {
         name: String,
         /// Record that the session now runs in this harness.
@@ -447,6 +450,31 @@ pub struct ChangesArgs {
     /// An RFC 3339 time, a duration such as 2h, or a version such as e12@3.
     #[arg(long)]
     pub since: String,
+}
+
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct LogArgs {
+    /// Only lines written after an RFC 3339 time, a duration such as 2h, or
+    /// a version such as e12@3.
+    #[arg(long)]
+    pub since: Option<String>,
+    /// Only the most recent lines, this many (default 50).
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..))]
+    pub limit: Option<u32>,
+    #[command(subcommand)]
+    pub command: Option<LogCommand>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum LogCommand {
+    /// Write a line in the acting session's log.
+    Add {
+        text: String,
+        /// An entry the line is about; repeat for several.
+        #[arg(long, value_name = "ENTRY")]
+        entry: Vec<String>,
+    },
 }
 
 #[derive(Debug, Subcommand)]

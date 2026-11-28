@@ -113,6 +113,8 @@ mod tests {
         "ornotes fog remove <fog>",
         "ornotes map --entry",
         "ornotes changes --since",
+        "ornotes log --since --limit",
+        "ornotes log add <text> --entry",
         "ornotes link",
         "ornotes link workspace",
         "ornotes link session <name>",
