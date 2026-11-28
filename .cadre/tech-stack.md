@@ -4,7 +4,7 @@ The owner approved this stack with the setup plan, and on 2026-11-29 chose Svelt
 
 ## Runtime and languages
 
-- **Rust** (stable) for the core library, the `ornotes` CLI, and the desktop app's backend.
+- **Rust** (stable, edition 2024, pinned in `rust-toolchain.toml`) for the core library, the `ornotes` CLI, and the desktop app's backend.
 - **TypeScript** for the desktop app's front end, rendered by the system webview through Tauri.
 - **Node.js** (current LTS) for front-end tooling only. Nothing ships or runs on Node.
 
@@ -15,6 +15,8 @@ The owner approved this stack with the setup plan, and on 2026-11-29 chose Svelt
 - **SQLite** through **rusqlite** with SQLite bundled, so no system SQLite is needed.
 - **clap:** the CLI's argument parsing.
 - **serde / serde_json:** the CLI's `--json` output and Tauri command payloads.
+- **similar** (version comparisons), **dirs** (the app-data folder), **percent-encoding** (`ornotes://` references), and **time** (timestamps and `--since` durations): the core's other libraries.
+- **assert_cmd** and **tempfile:** test-only, for running the built CLI and isolating each test's data folder.
 
 Agents choose other libraries inside this stack. Only the update check and download may use the network ([decision](../docs/product-decisions.md#keep-or-notes-offline-only-and-open-source)); any other library that opens network connections at runtime is off-limits.
 
@@ -28,7 +30,7 @@ Agents choose other libraries inside this stack. Only the update check and downl
 
 ## Tooling
 
-- **Task** (`Taskfile.yml`): the task runner. `task setup` installs the agent skills today; the first scaffold adds `check` and the tasks it runs.
+- **Task** (`Taskfile.yml`): the task runner. `task setup` installs the agent skills, `task fmt` formats the Rust code, `task check` runs the format check, clippy, and every test, and `task bench` checks the CLI's response-time targets. The desktop-app track adds the front end's checks to `task check`.
 - **Cargo** workspace, with **rustfmt** and **clippy** (warnings denied).
 - **pnpm** for front-end packages.
 - **svelte-check** for type checks of Svelte and TypeScript files.
@@ -39,7 +41,7 @@ Agents choose other libraries inside this stack. Only the update check and downl
 ## Version constraints
 
 - Tauri 2.x, Svelte 5.x, and SvelteKit 2.x.
-- The Rust toolchain is pinned in `rust-toolchain.toml` when the workspace is scaffolded, and that toolchain is the minimum supported Rust version. The machine today has rustc 1.86.
+- `rust-toolchain.toml` pins Rust 1.100.1 with rustfmt and clippy, and the workspace's `rust-version` is 1.100: the minimum supported Rust version.
 - Exact dependency versions are pinned through `Cargo.lock` and `pnpm-lock.yaml`, both committed.
 - The CLI's commands, flags, and JSON output are a contract with agents: they follow semantic versioning, and a breaking change needs the owner's approval.
 - The app, the CLI, and the skill always share one version number.
