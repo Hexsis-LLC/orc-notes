@@ -1,0 +1,180 @@
+{
+  "schemaVersion": 1,
+  "quickId": "dogfood-polish-review",
+  "title": "Address dogfood polish review findings",
+  "intent": "Address the six Low findings from the PR #13 review of dogfood-polish: neutral wording for status changes in `changes` text, link changes named part-of/blocked-by/related-to, workflow moves naming the new workflow via a JSON-skipped workflow field on Change, the content-only skill refresh notice naming the content hash, the session list no-workspace message keeping the repository path, and tests for restored, deleted, moved to session, and hidden status-group and needs-the-human wording. JSON output and flags unchanged.",
+  "outcome": "`changes` text now says `status now <status>` (true for a status rename as well as a move), `moved to workflow <workflow>` from a new Change.workflow field that serde skips so --json is unchanged, and `part-of link changed`, `blocked-by links changed`, `related-to links changed`. The skill refresh notice names the content hash (`to 0.1.0 (content <hash>)`). The session list no-workspace message names the repository root again and keeps WORKSPACE_NOT_INITIALISED. New tests cover deleted, restored, moved to session, moved to workflow, a status rename, a part-of link, the repository path, and a move to needs-human that names the status without status-group or needs-the-human wording.",
+  "acceptance": [
+    "A status rename reads `status now <new status>` in changes text, not a move.",
+    "Link changes read `part-of link changed`, `blocked-by links changed` and `related-to links changed`.",
+    "A workflow move reads `moved to workflow <workflow>`; the changes --json shape stays pinned by the contract test.",
+    "A content-only skill refresh notice names the content hash.",
+    "session list with no workspace names the repository root and keeps WORKSPACE_NOT_INITIALISED.",
+    "Tests cover restored, deleted, moved to session, and hiding status-group and needs-the-human wording.",
+    "No command, flag or --json field changes."
+  ],
+  "affectedPaths": [
+    "crates/ornotes-core/src/entry.rs",
+    "crates/ornotes/src/commands/changes.rs",
+    "crates/ornotes/src/commands/session.rs",
+    "crates/ornotes/src/skill.rs",
+    "crates/ornotes/tests/changes.rs",
+    "crates/ornotes/tests/session.rs",
+    "crates/ornotes/tests/skills.rs"
+  ],
+  "verification": [
+    {
+      "check": "task check (cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace)",
+      "result": "passed",
+      "evidence": "exit 0; 436 tests passed, 0 failed; no clippy warnings; formatting clean; the contract test pinning the changes JSON shape passes"
+    },
+    {
+      "check": "Manual smoke run of the built binary against temporary ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR",
+      "result": "passed",
+      "evidence": "session list before init named the repository root; after `workflow move-entries --from work:todo --to check:todo`, changes printed `created; moved to workflow check` and changes --json had no workflow field; a 0.1.0 copy with another hash printed `Refreshed the OR Notes skill at ... to 0.1.0 (content 18648161bde433a1).`"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "105713b377c3832998f561c9c88e84f21b61f67474e872d60af708a3c31388af"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "1c84ebad609451054cf83941ca7744652ee849960fbf9245e2e11c4b62c1c740"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "0c6f691b5a5e08f51b34ddd49f2c7f54c86180b8d1af83d51ac2f5e9bd9851ed"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "d4b9ac7f4f79dc8dff64e646506d4236e844620d28857dc3910710c892a6c56a"
+    },
+    {
+      "path": ".cadre/quick/dogfood-polish.json",
+      "sha256": "1af1deed561249b64dabfe2637595958a2501603778ac0ce0010a3ca85674143"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "8445f3a57d863b8fd12212932d074830c53a8271a6eb149ea2a189e78c1cdda1"
+    },
+    {
+      "path": ".cadre/tracks/cli-proof-of-concept/state.json",
+      "sha256": "be84491782ceb500b9051a93a1b1e6f97505ab400bbfb4810a1d2eb87654d99c"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "dogfood-polish"
+  ],
+  "operation": "op:quick-b375092c93c3c331a350bafd19257aec",
+  "product": {
+    "baseCommit": "67ddc97479bc2f88cc8972753a1951073e79e0f4",
+    "verificationDigest": "b68eb0a769be555aef005b10a02cc8600600c0c4d0df02bbb6177c738fd35cc3",
+    "changes": [
+      {
+        "path": "crates/ornotes-core/src/entry.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "d42ff02760ea37c427ec067db66f08d5e2a9cd1333a2f142a030f72ba52a57c4"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "58c1ab42cecbadcee192b30f2f8853464198445de937c13a4cb516f54d91d939"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/changes.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "c4c38a23edbef646a1a8a300447cc14cd0a0989aa63c446bc3c5e22b6a989ad0"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "83660abcfd92f499d3539ea78686bcb3abba68a1cd991e44f43f4c1ead507b37"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/session.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "859885a1d2f7b6e5a31ced85516740b8a81db9261fa6d0a49a3d0345d187fe3d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "fbcfc847f637f0cda4a81641fbb263cbf6e73528b2ce5eb52827d9f7b953c63b"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/skill.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "c5cf16afaeb96dbea642e2a303232e8693724cbfdb7f9d50834941c14eb51079"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8c98684269e1dee3e35d6b1d5836bd07ce4d45afd26281b26d13625243dd8adf"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/changes.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "ad4f1903fd5ea1ce623df1abd6ab0720898f136cfd92412c50da6505776ec68e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "85d9c6512f96b6ddcb9cecef6b0115da7ed29cbd1a2eab9dd96c532d490acea1"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/session.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "bfb678225a68bc0a68a5271a4facee482f8c13785519d54a06280eb1e9c1da16"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "4f679d528425eb7c28611b7c8d625f08490931920bf388e935b8664e91a62a11"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/skills.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "d4763d7b1c65bc94162b3f6d5bb7a8577f9eb243c47f3639c59dced0fe84b7b1"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "37ff82650a45c3d365edaa39330e79e3b6f26f0c81ecedf38d4ab5c9a16cd306"
+        }
+      }
+    ]
+  }
+}

@@ -23,7 +23,7 @@ export CLAUDE_CONFIG_DIR="$(mktemp -d)"  # where `ornotes skills install` writes
 cargo run -p ornotes -- init
 ```
 
-Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `cargo install --path crates/ornotes` installs the binary for real use.
+Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `cargo install --path crates/ornotes` installs the binary for real use. With Rust managed by asdf, run `asdf reshim rust` after it, or `ornotes` isn't on your PATH.
 
 ## Change the contract
 

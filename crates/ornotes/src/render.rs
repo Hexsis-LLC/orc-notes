@@ -1,5 +1,6 @@
 //! Text renderings shared by several commands.
 
+use ornotes_core::clock;
 use ornotes_core::entry::EntrySummary;
 use ornotes_core::fog::FogItem;
 use ornotes_core::session::Session;
@@ -8,7 +9,12 @@ use ornotes_core::session::Session;
 pub fn entry_line(entry: &EntrySummary) -> String {
     let mut line = format!(
         "{}  [{}/{}]  {}  (session {}, changed {})",
-        entry.id, entry.workflow, entry.status, entry.title, entry.session, entry.updated_at
+        entry.id,
+        entry.workflow,
+        entry.status,
+        entry.title,
+        entry.session,
+        clock::age(&entry.updated_at)
     );
     if entry.needs_human {
         line.push_str("  needs the human");
@@ -46,7 +52,7 @@ pub fn session_line(session: &Session) -> String {
         session.harness,
         session.unfinished_count,
         session.fog_count,
-        session.last_activity_at
+        clock::age(&session.last_activity_at)
     )
 }
 

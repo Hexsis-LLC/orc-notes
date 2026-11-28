@@ -1,10 +1,11 @@
 //! `ornotes skills`: install the OR Notes skill for Claude Code and compare
-//! the installed copy's version with the CLI's. Neither needs a workspace.
+//! the installed copy's version and content with the CLI's. Neither needs a
+//! workspace.
 
 use crate::cli::SkillsCommand;
 use crate::context::Context;
 use crate::output::{CommandResult, Output};
-use crate::skill::{self, CLI_VERSION};
+use crate::skill::{self, CLI_VERSION, CONTENT_HASH};
 use serde_json::json;
 
 pub fn run(command: &SkillsCommand, _ctx: &mut Context) -> CommandResult {
@@ -22,9 +23,15 @@ pub fn run(command: &SkillsCommand, _ctx: &mut Context) -> CommandResult {
             let status = skill::status()?;
             let shown = status.path.display().to_string();
             let text = if status.installed {
+                let verdict = if status.current {
+                    "It is up to date."
+                } else {
+                    "It is out of date; run `ornotes skills install` to refresh it."
+                };
                 format!(
-                    "The OR Notes skill is installed at {shown}: version {}; the CLI is version {CLI_VERSION}.",
-                    status.installed_version.as_deref().unwrap_or("unknown")
+                    "The OR Notes skill is installed at {shown}: version {} (content {}); the CLI is version {CLI_VERSION} (content {CONTENT_HASH}).\n{verdict}",
+                    status.installed_version.as_deref().unwrap_or("unknown"),
+                    status.installed_content.as_deref().unwrap_or("unknown")
                 )
             } else {
                 format!(

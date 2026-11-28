@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-d8d2245b660a2114099eb51339780a40",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "9cc2c7cb7945067fc254dfa4cc8655f1ca470ffdbed57e00d79a5aee979d0f73",
+  "baseCommit": "b566bba781117427a652755d9199aad8476e490b",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/dogfood-polish.json",
+      "sha256": "1af1deed561249b64dabfe2637595958a2501603778ac0ce0010a3ca85674143"
+    }
+  ]
+}

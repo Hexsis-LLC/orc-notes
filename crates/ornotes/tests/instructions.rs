@@ -179,6 +179,31 @@ mod given_a_malformed_cadence {
     }
 }
 
+mod given_a_repository_without_instructions {
+    use super::*;
+
+    #[test]
+    fn when_a_global_instruction_is_added_in_text_mode_then_it_prints_the_id_layer_cadence_and_text()
+     {
+        let env = Env::new();
+
+        let run = env.ok(&[
+            "instructions",
+            "add",
+            "Say hi",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+
+        assert_eq!(
+            run.stdout.lines().next(),
+            Some("Added i1 [global, start] Say hi")
+        );
+    }
+}
+
 mod given_a_global_instruction {
     use super::*;
 
