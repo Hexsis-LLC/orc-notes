@@ -209,3 +209,34 @@ mod given_a_closed_session_and_a_workflow_change {
         assert_eq!((e1.status.as_str(), e1.version), ("done", 1));
     }
 }
+
+mod given_a_deleted_session_holding_a_done_entry {
+    use super::*;
+
+    mod when_its_done_status_is_regrouped_as_to_do {
+        use super::*;
+
+        fn act() -> ornotes_core::Error {
+            let (mut test, workspace, s2) = setup();
+            test.write(|tx| ornotes_core::session::delete(tx, &workspace, "s1"));
+            let change = StatusChange {
+                group: Some(StatusGroup::Todo),
+                ..Default::default()
+            };
+            test.write_err(|tx| workflow::set_status(tx, &workspace, &s2, "work", "done", change))
+        }
+
+        #[test]
+        fn then_the_details_mark_the_session_as_deleted() {
+            assert_eq!(
+                act().details.unwrap()["deleted_sessions"],
+                serde_json::json!(["s1"])
+            );
+        }
+
+        #[test]
+        fn then_the_message_says_to_restore_the_session_first() {
+            assert!(act().message.contains("ornotes session restore s1"));
+        }
+    }
+}

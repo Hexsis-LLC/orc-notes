@@ -207,40 +207,67 @@ fn record(
 /// Called after the change and before any version is written, so a refusal
 /// rolls the whole change back.
 fn ensure_closed_sessions_stay_done(conn: &Connection, workflow_id: i64) -> Result<()> {
-    let stranded: Vec<(i64, String)> = {
+    let stranded: Vec<(i64, String, bool)> = {
         let mut stmt = conn.prepare(
-            "SELECT e.number, s.name FROM entries e
+            "SELECT e.number, s.name, s.deleted_at IS NOT NULL FROM entries e
                JOIN sessions s ON s.id = e.session_id
                JOIN statuses st ON st.id = e.status_id
               WHERE e.workflow_id = ?1 AND e.deleted_at IS NULL
                 AND s.closed_at IS NOT NULL AND st.status_group != 'done'
               ORDER BY e.number",
         )?;
-        stmt.query_map([workflow_id], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<rusqlite::Result<_>>()?
+        stmt.query_map([workflow_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?
     };
     if stranded.is_empty() {
         return Ok(());
     }
     let ids: Vec<String> = stranded
         .iter()
-        .map(|(number, _)| version::entry_id(*number))
+        .map(|(number, _, _)| version::entry_id(*number))
         .collect();
-    let mut sessions: Vec<&str> = stranded
-        .iter()
-        .map(|(_, session)| session.as_str())
-        .collect();
-    sessions.sort_unstable();
-    sessions.dedup();
+    let names = |deleted_only: bool| {
+        let mut names: Vec<&str> = stranded
+            .iter()
+            .filter(|(_, _, deleted)| !deleted_only || *deleted)
+            .map(|(_, session, _)| session.as_str())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
+        names
+    };
+    let sessions = names(false);
+    let deleted_sessions = names(true);
+    // A deleted session is hidden, so reopening it or moving its entries
+    // fails until it is restored.
+    let advice = if deleted_sessions.is_empty() {
+        "reopen the session or move those entries first".to_owned()
+    } else {
+        let restores: Vec<String> = deleted_sessions
+            .iter()
+            .map(|session| format!("`ornotes session restore {session}`"))
+            .collect();
+        format!(
+            "{} is deleted, so run {} first, then reopen the session or move those entries",
+            deleted_sessions.join(", "),
+            restores.join(" and ")
+        )
+    };
     Err(Error::new(
         ErrorCode::SessionClosed,
         format!(
-            "this change would leave {} unfinished in the closed session {}, which can hold only done entries; reopen the session or move those entries first",
+            "this change would leave {} unfinished in the closed session {}, which can hold only done entries; {advice}",
             ids.join(", "),
             sessions.join(", ")
         ),
     )
-    .with_details(json!({"entries": ids, "sessions": sessions})))
+    .with_details(json!({
+        "entries": ids,
+        "sessions": sessions,
+        "deleted_sessions": deleted_sessions,
+    })))
 }
 
 fn finish(
