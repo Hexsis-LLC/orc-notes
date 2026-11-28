@@ -3,8 +3,8 @@
   "trackId": "cli-proof-of-concept",
   "title": "CLI proof of concept",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "ready",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 1,
   "dependencies": [],
   "commits": {
@@ -15,14 +15,14 @@
   "artifactProgress": [],
   "operation": null,
   "lastExecution": {
-    "executionId": "2026-11-28T19-59-26-705Z",
-    "journal": "executions/execution-2026-11-28T19-59-26-705Z.json",
+    "executionId": "2026-11-28T20-53-30-639Z",
+    "journal": "executions/execution-2026-11-28T20-53-30-639Z.json",
     "approvalMode": "autonomous",
     "approvalPolicyVersion": 2,
-    "planRevision": 1,
-    "graphDigest": "a777d582f5a62319f264b38d853470afc2669671435144c4811d342a949a805e",
-    "headCommit": "f7d45f7ab961df78c9d1c810c55f3876482c3cdc",
-    "completedAt": "2026-11-28T20:48:11.285Z"
+    "planRevision": 2,
+    "graphDigest": "7e7b4dd3456587b04f364bebcda421e811e296399090e92d56e3f2a7a772a464",
+    "headCommit": "73726e64e35bc0121348ee9e32ac604b557d5028",
+    "completedAt": "2026-11-28T20:57:41.986Z"
   },
   "reviewCycles": [
     {
@@ -60,6 +60,10 @@
     {
       "action": "review",
       "commit": "op:review-d3085a72fbb43d2c111d5a011aac4ebe"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-f27df8b739554a0ffc11aa217335644c"
     }
   ],
   "autonomousReview": {
@@ -68,7 +72,7 @@
     "authorizedAt": "2026-11-28T19:59:26.705Z",
     "initialBaseCommit": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45",
     "specCommit": "op:track-10e804b259b045e08be123bb4ad1e915",
-    "checkpoint": "remediating",
+    "checkpoint": "reviewing",
     "reviewedExecutionId": "2026-11-28T19-59-26-705Z",
     "reviewedHead": "f7d45f7ab961df78c9d1c810c55f3876482c3cdc",
     "findings": [

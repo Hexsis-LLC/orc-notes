@@ -273,3 +273,39 @@ None new.
 ## Review cycle 1
 
 Reviewed `3c93e7d..f7d45f7` against every acceptance criterion. Findings, in `bugs/review-1.md`: `closed-session-stays-done` (Medium), `instructions-one-transaction` (Low), `session-map-cross-session-children` (Low). Phase 10 remediates them; the pattern seed still has no applicable patterns.
+
+## Phase 10: Review remediation 1
+
+### Inputs read
+
+Review cycle 1 (`bugs/review-1.md`), Phase 3 and Phase 5 learning.
+
+### Task observations
+
+- T10.1 (`b515187`): `entry::ensure_closed_session_stays_done` runs after a status change, workflow change, or restore and before its version; `fog::add` refuses an entry whose session is closed.
+- T10.2 (`12fa6fd`): instruction commands resolve the workspace, layer, and acting session inside one transaction.
+- T10.3 (`73726e6`): a single-session map treats an entry whose parent belongs to another session as top level.
+
+### Decisions and corrections
+
+- Workflow-level changes (regroup, merge) still apply to every entry, including those of closed sessions, because the agent names each target status; only entry-level writes are refused.
+
+### Reusable pattern candidates
+
+- Enforce a session-level invariant with a check after the change and before the version, inside the command's transaction, so a refusal rolls everything back.
+
+### Phase completion
+
+- Commit: `73726e64e35bc0121348ee9e32ac604b557d5028`
+- Human verification: not claimed; agent verification under persisted Autonomous mode.
+
+## Phase 11: Track-level User Manual Verification
+
+### Task observations
+
+- T11.1: `task check` passed with 374 tests at `73726e6`, and the AC-032 loop rerun from a `cargo install` of this head into temporary folders succeeded.
+
+### Phase completion
+
+- Commit: `73726e64e35bc0121348ee9e32ac604b557d5028`
+- Human verification: not claimed; agent verification under persisted Autonomous mode.

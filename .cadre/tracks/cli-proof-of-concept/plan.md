@@ -232,18 +232,18 @@ The human verifies the complete track against the approved specification and acc
 
 The three findings of review cycle 1 (`bugs/review-1.md`) are fixed: closed sessions stay free of unfinished entries and fog, instruction commands run in one transaction, and a session's map includes its entries whose parent is in another session. Manual verification: `task check` passes, and the reproduction in BUG-001 is refused with `SESSION_CLOSED`.
 
-- [ ] T10.1 Refuse entry status changes, workflow changes, and restores that would leave an entry of a closed session outside the done group, and fog added to an entry whose session is closed, with `SESSION_CLOSED`; core tests for each refusal and for a done-to-done move in a closed session (BUG-001, `closed-session-stays-done`).
+- [x] T10.1 Refuse entry status changes, workflow changes, and restores that would leave an entry of a closed session outside the done group, and fog added to an entry whose session is closed, with `SESSION_CLOSED`; core tests for each refusal and for a done-to-done move in a closed session (BUG-001, `closed-session-stays-done`). <!-- commit: b5151871f5538a0c2e6ef88039c1fa10b3051587 -->
   - Task dependencies: none
   - Commit group: closed-session-stays-done
-- [ ] T10.2 Run `instructions add`, `edit`, `remove`, and `list` in exactly one transaction each, resolving the optional workspace, the instruction's layer, and the acting session inside it (BUG-002, `instructions-one-transaction`).
+- [x] T10.2 Run `instructions add`, `edit`, `remove`, and `list` in exactly one transaction each, resolving the optional workspace, the instruction's layer, and the acting session inside it (BUG-002, `instructions-one-transaction`). <!-- commit: 12fa6fdc2e22b4b7eee3ac1d09413ceeb0cf5d3c -->
   - Task dependencies: none
   - Commit group: instructions-one-transaction
-- [ ] T10.3 Make an entry whose parent belongs to another session a top-level entry of its own session's map, with a core test (BUG-003, `session-map-cross-session-children`).
+- [x] T10.3 Make an entry whose parent belongs to another session a top-level entry of its own session's map, with a core test (BUG-003, `session-map-cross-session-children`). <!-- commit: 73726e64e35bc0121348ee9e32ac604b557d5028 -->
   - Task dependencies: none
   - Commit group: session-map-cross-session-children
-- [ ] T10.4 User Manual Verification
+- [x] T10.4 User Manual Verification <!-- commit: 73726e64e35bc0121348ee9e32ac604b557d5028 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `73726e64e35bc0121348ee9e32ac604b557d5028`
 
 ## Phase 11: Track-level User Manual Verification
 
@@ -251,9 +251,9 @@ The three findings of review cycle 1 (`bugs/review-1.md`) are fixed: closed sess
 
 The complete track, including review remediation 1, is verified against the approved specification and acceptance criteria: `task check` passes on the final head and the AC-032 dogfood loop still works.
 
-- [ ] T11.1 User Manual Verification
+- [x] T11.1 User Manual Verification <!-- commit: 73726e64e35bc0121348ee9e32ac604b557d5028 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `73726e64e35bc0121348ee9e32ac604b557d5028`
 
 ## Approval
 
