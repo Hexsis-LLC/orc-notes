@@ -151,7 +151,7 @@ fn summary_text(summary: &SessionSummary) -> String {
             summary.waiting_on_human.iter().map(entry_line),
         ),
         section("Fog", summary.fog.iter().map(fog_line)),
-        section("Recent log", summary.log.iter().map(log_line)),
+        section("Recent log", summary.log_lines.iter().map(log_line)),
         section("Recent versions", recent),
     ]
     .join("\n")

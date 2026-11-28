@@ -21,17 +21,17 @@ fn one_entry() -> (TestWorkspace, Workspace, Session) {
 mod given_a_session_with_an_entry {
     use super::*;
 
-    mod when_a_line_naming_the_entry_twice_is_added {
+    mod when_a_line_naming_the_entry_is_added {
         use super::*;
 
         fn act() -> LogLine {
             let (mut test, workspace, session) = one_entry();
-            let entries = ["e1".to_owned(), "e1".to_owned()];
+            let entries = ["e1".to_owned()];
             test.write(|tx| log::add(tx, &workspace, &session, "Approved e1", &entries))
         }
 
         #[test]
-        fn then_it_names_the_entry_once() {
+        fn then_it_names_the_entry() {
             assert_eq!(act().entries, ["e1"]);
         }
 
@@ -43,6 +43,29 @@ mod given_a_session_with_an_entry {
         #[test]
         fn then_it_keeps_its_text() {
             assert_eq!(act().text, "Approved e1");
+        }
+    }
+
+    mod when_a_line_naming_the_entry_twice_is_added {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, Error) {
+            let (mut test, workspace, session) = one_entry();
+            let entries = ["e1".to_owned(), "e1".to_owned()];
+            let error = test.write_err(|tx| log::add(tx, &workspace, &session, "Note", &entries));
+            (test, workspace, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_invalid_input() {
+            let (_, _, error) = act();
+            assert_eq!(error.code, ErrorCode::InvalidInput);
+        }
+
+        #[test]
+        fn then_no_line_is_written() {
+            let (mut test, workspace, _) = act();
+            assert!(no_lines(&mut test, &workspace));
         }
     }
 
@@ -65,8 +88,7 @@ mod given_a_session_with_an_entry {
         #[test]
         fn then_no_line_is_written() {
             let (mut test, workspace, _) = act();
-            let page = test.read(|tx| log::list(tx, &workspace, &LogFilter::default()));
-            assert!(page.log_lines.is_empty());
+            assert!(no_lines(&mut test, &workspace));
         }
     }
 
@@ -78,16 +100,40 @@ mod given_a_session_with_an_entry {
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
     }
+}
 
-    #[test]
-    fn when_a_line_naming_a_deleted_entry_is_added_then_it_names_the_entry() {
-        let (mut test, workspace, session) = one_entry();
-        test.write(|tx| entry::delete(tx, &workspace, &session, "e1"));
-        let entries = ["e1".to_owned()];
+/// Session s1 whose entry e1 is deleted.
+fn deleted_entry() -> (TestWorkspace, Workspace, Session) {
+    let (mut test, workspace, session) = one_entry();
+    test.write(|tx| entry::delete(tx, &workspace, &session, "e1"));
+    (test, workspace, session)
+}
 
-        let line = test.write(|tx| log::add(tx, &workspace, &session, "Deleted e1", &entries));
+mod given_a_session_with_a_deleted_entry {
+    use super::*;
 
-        assert_eq!(line.entries, ["e1"]);
+    mod when_a_line_naming_the_entry_is_added {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, Error) {
+            let (mut test, workspace, session) = deleted_entry();
+            let entries = ["e1".to_owned()];
+            let error =
+                test.write_err(|tx| log::add(tx, &workspace, &session, "Deleted e1", &entries));
+            (test, workspace, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_entry_deleted() {
+            let (_, _, error) = act();
+            assert_eq!(error.code, ErrorCode::EntryDeleted);
+        }
+
+        #[test]
+        fn then_no_line_is_written() {
+            let (mut test, workspace, _) = act();
+            assert!(no_lines(&mut test, &workspace));
+        }
     }
 }
 
@@ -281,13 +327,16 @@ mod given_a_session_with_an_entry_waiting_on_the_human_and_a_long_log {
 
         #[test]
         fn then_it_shows_only_the_most_recent_log_lines() {
-            assert_eq!(act().log.len(), RECENT_LOG_LINES);
+            assert_eq!(act().log_lines.len(), RECENT_LOG_LINES);
         }
 
         #[test]
         fn then_its_newest_log_line_comes_last() {
             let newest = format!("line {}", RECENT_LOG_LINES + 2);
-            assert_eq!(act().log.last().map(|line| line.text.clone()), Some(newest));
+            assert_eq!(
+                act().log_lines.last().map(|line| line.text.clone()),
+                Some(newest)
+            );
         }
     }
 }
@@ -297,4 +346,10 @@ fn texts(page: &LogPage) -> Vec<String> {
         .iter()
         .map(|line| line.text.clone())
         .collect()
+}
+
+/// Whether the workspace's log holds no lines.
+fn no_lines(test: &mut TestWorkspace, workspace: &Workspace) -> bool {
+    let page = test.read(|tx| log::list(tx, workspace, &LogFilter::default()));
+    page.log_lines.is_empty()
 }

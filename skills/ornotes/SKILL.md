@@ -54,7 +54,7 @@ This is only where a workspace starts. Agents reshape workflows as they learn ho
 
 Each session keeps a log: a chronological, append-only journal whose lines each have their text, time, and session. Log what isn't one entry's state: decisions, approvals, merges, the user's answers, and handoffs. An entry's own progress belongs in the entry, its status and body.
 
-- `ornotes log add <text> [--entry <entry>]...` writes a line in the acting session; repeat `--entry` for each entry the line is about. It counts as a write for instruction cadences. Lines can't be edited or removed: to correct one, log another.
+- `ornotes log add <text> [--entry <entry>]...` writes a line in the acting session; repeat `--entry` for each entry the line is about, naming each once. A deleted entry is refused with `ENTRY_DELETED`, so log a deletion before you run `ornotes entry delete`. It counts as a write for instruction cadences. Lines can't be edited or removed: to correct one, log another.
 - `ornotes log` lists the log of the workspace, or of one session with `--session <name>`, newest last, with ages such as `3m ago` (`--json` gives each line's `written_at` time). `--since <point>` lists only lines after a time, duration, or version, as `ornotes changes` takes, and `--limit <n>` only the most recent n lines (50 by default). When the limit leaves lines out, it says how many (`omitted` in JSON).
 - `ornotes session resume <name>` shows the session's 10 most recent lines.
 

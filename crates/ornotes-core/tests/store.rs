@@ -158,6 +158,39 @@ mod given_a_database_at_schema_1_holding_a_workspace {
             assert_eq!(name, "kept");
         }
     }
+
+    mod when_two_stores_open_it_at_once {
+        use super::*;
+
+        fn act() -> (tempfile::TempDir, Vec<ornotes_core::Result<()>>) {
+            let dir = setup();
+            let start = std::sync::Barrier::new(2);
+            let results = std::thread::scope(|scope| {
+                let opens: Vec<_> = (0..2)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            start.wait();
+                            Store::open(dir.path()).map(|_| ())
+                        })
+                    })
+                    .collect();
+                opens.into_iter().map(|open| open.join().unwrap()).collect()
+            });
+            (dir, results)
+        }
+
+        #[test]
+        fn then_both_open() {
+            let (_dir, results) = act();
+            assert!(results.iter().all(Result::is_ok), "{results:?}");
+        }
+
+        #[test]
+        fn then_exactly_one_backup_is_written() {
+            let (dir, _) = act();
+            assert_eq!(backups(dir.path()).len(), 1);
+        }
+    }
 }
 
 mod given_a_database_newer_than_the_cli {

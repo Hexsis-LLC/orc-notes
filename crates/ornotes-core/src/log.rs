@@ -57,8 +57,9 @@ fn validate_text(text: &str) -> Result<()> {
     Ok(())
 }
 
-/// Writes a line in the acting session's log, naming the related entries,
-/// which may be deleted but must be in the workspace.
+/// Writes a line in the acting session's log, naming the related entries.
+/// Each must be a live entry of the workspace, named once: a deleted entry is
+/// refused, so log a deletion before you delete the entry.
 pub fn add(
     conn: &Connection,
     workspace: &Workspace,
@@ -69,10 +70,14 @@ pub fn add(
     validate_text(text)?;
     let mut rows: Vec<i64> = Vec::new();
     for id in entries {
-        let row = entry::find_row(conn, workspace, id)?;
-        if !rows.contains(&row) {
-            rows.push(row);
+        let row = entry::get_live(conn, workspace, id)?.row;
+        if rows.contains(&row) {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!("{id} is named twice; name each entry once"),
+            ));
         }
+        rows.push(row);
     }
     conn.execute(
         "INSERT INTO log_lines (session_id, text, written_at) VALUES (?1, ?2, ?3)",

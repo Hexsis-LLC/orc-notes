@@ -1,6 +1,6 @@
 //! The schema and its forward-only migrations (ADR 0002).
 
-use crate::error::Result;
+use crate::error::{Error, ErrorCode, Result};
 use rusqlite::{Connection, TransactionBehavior};
 
 const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2];
@@ -8,21 +8,37 @@ const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2];
 /// The newest schema version this build knows.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
-/// Applies every migration newer than the database's `user_version`, each in
-/// its own immediate transaction that re-checks the version, so two processes
-/// opening a new database at once migrate it once.
-pub fn migrate(conn: &mut Connection) -> Result<()> {
-    for (index, sql) in MIGRATIONS.iter().enumerate() {
-        let target = index as i64 + 1;
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if current < target {
-            tx.execute_batch(sql)?;
-            tx.pragma_update(None, "user_version", target)?;
-        }
-        tx.commit()?;
+/// Applies every migration newer than the database's `user_version` in one
+/// immediate transaction that re-reads the version once it holds the write
+/// lock, so two processes opening an older database at once migrate it once.
+/// `before` runs inside that transaction, only when a migration is due, with
+/// the version found; the store uses it to back the database up.
+pub fn migrate(conn: &mut Connection, before: impl FnOnce(i64) -> Result<()>) -> Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let current: i64 = tx.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if current > SCHEMA_VERSION {
+        return Err(too_new(current));
     }
+    if current < SCHEMA_VERSION {
+        before(current)?;
+        for sql in &MIGRATIONS[current as usize..] {
+            tx.execute_batch(sql)?;
+        }
+        tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    }
+    tx.commit()?;
     Ok(())
+}
+
+/// The refusal for a database another process moved to a newer schema while
+/// this one waited for the write lock.
+fn too_new(version: i64) -> Error {
+    Error::new(
+        ErrorCode::DatabaseTooNew,
+        format!(
+            "the database uses schema {version}, newer than this CLI's {SCHEMA_VERSION}; upgrade ornotes"
+        ),
+    )
 }
 
 const MIGRATION_1: &str = r#"

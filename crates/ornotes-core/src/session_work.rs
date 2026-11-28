@@ -90,7 +90,7 @@ pub struct SessionSummary {
     pub unfinished: Vec<EntrySummary>,
     pub waiting_on_human: Vec<EntrySummary>,
     pub fog: Vec<FogItem>,
-    pub log: Vec<LogLine>,
+    pub log_lines: Vec<LogLine>,
     pub recent: Vec<RecentVersion>,
 }
 
@@ -151,7 +151,7 @@ pub fn summary(
         unfinished,
         waiting_on_human,
         fog: fog::list(conn, workspace, Some(&session.name), None)?,
-        log: log::recent(conn, session, RECENT_LOG_LINES)?,
+        log_lines: log::recent(conn, session, RECENT_LOG_LINES)?,
         recent,
     })
 }

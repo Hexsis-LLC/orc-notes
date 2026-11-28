@@ -76,10 +76,12 @@ impl Store {
                 ));
             }
             conn.pragma_update(None, "journal_mode", "WAL")?;
-            if existed {
-                backup(&conn, dir, version)?;
-            }
-            schema::migrate(&mut conn)?;
+            schema::migrate(&mut conn, |found| {
+                if existed {
+                    backup(&path, dir, found)?;
+                }
+                Ok(())
+            })?;
         }
         Ok(Store { conn, path })
     }
@@ -126,12 +128,47 @@ fn create_private_dir(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn backup(conn: &Connection, dir: &Path, version: i64) -> Result<()> {
+/// Writes a copy of the database, at schema `version`, next to it. It runs
+/// inside the migration's write transaction, so it reads through a second
+/// connection, which WAL lets read while the first holds the write lock.
+fn backup(path: &Path, dir: &Path, version: i64) -> Result<()> {
     let stamp: String = clock::now()
         .chars()
         .filter(|c| c.is_ascii_digit())
         .collect();
-    let target = dir.join(format!("{DATABASE_FILE}.backup-v{version}-{stamp}"));
-    conn.execute("VACUUM INTO ?1", [target.to_string_lossy().into_owned()])?;
+    let target = new_backup_file(dir, &format!("{DATABASE_FILE}.backup-v{version}-{stamp}"))?;
+    let reader = Connection::open(path)?;
+    reader.busy_timeout(BUSY_TIMEOUT)?;
+    reader.execute("VACUUM INTO ?1", [target.to_string_lossy().into_owned()])?;
     Ok(())
+}
+
+/// Creates an empty file named `name` in `dir`, or `name-2`, `name-3`, and so
+/// on when that name is taken, so two backups never share a file. `VACUUM
+/// INTO` writes into an empty file.
+fn new_backup_file(dir: &Path, name: &str) -> Result<PathBuf> {
+    const ATTEMPTS: u32 = 1_000;
+    for attempt in 1..=ATTEMPTS {
+        let target = if attempt == 1 {
+            dir.join(name)
+        } else {
+            dir.join(format!("{name}-{attempt}"))
+        };
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+        {
+            Ok(_) => return Ok(target),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(Error::new(
+        ErrorCode::Io,
+        format!(
+            "couldn't name a backup of the database in {}",
+            dir.display()
+        ),
+    ))
 }
