@@ -65,6 +65,8 @@ Changed on 2026-11-29: a workspace's instructions are now one of three layers, b
 
 Accepted on 2026-11-28. Every **Entry** belongs to one **Session**, an orchestration session that any agent can resume, so one orchestrator's work is never confused with another's. A session closes only when an agent deliberately closes it, and not while it holds any **Fog items** or unfinished entries, those in a status outside the done group. Before closing, an agent moves each unfinished entry to another session or abandons it by moving it to a done-group status such as "dropped", and turns each fog item into an entry, moves it to another session, or removes it. A fog item moves with the entry it's attached to; moved to another session on its own, it goes to that session's top level or to an entry there that the agent names. Agents judge which sessions are stale; the skill tells an agent to look for them when a new agent conversation starts and to ask the user whether to clean them up. Cleaning up closes a session, which stays readable and can be reopened; deleting one is a separate command.
 
+Changed on 2026-11-29: each session also keeps a **Session log**, and resuming a session shows where it stands, including its most recent log lines and the entries waiting on the human ([decision](#keep-the-orchestrators-log-in-or-notes)).
+
 ## Version every change to an entry
 
 Accepted on 2026-11-28. An entry's body is Markdown that agents rewrite freely, and every change to an entry is kept as a **Version**, so agents can read any past version, compare two, and ask what changed since a point. A deleted entry is hidden, kept in history, and restorable. The history is stored in SQLite ([ADR 0001](adr/0001-sqlite-for-workspace-data-and-history.md)); agents never handle versions or storage directly.
@@ -118,6 +120,10 @@ Accepted on 2026-11-29. The first build is a proof of concept: the `ornotes` CLI
 ## Refuse to finish an entry that holds fog
 
 Accepted on 2026-11-29. An entry can't be finished while it holds open **Fog items**: OR Notes refuses any change that would put an entry holding fog into a done-group status, whether it moves the entry or reshapes its workflow, the same way it refuses to close a session that holds fog. The refusal names each fog item and says to promote, move, or remove it. Because a finished entry can't hold fog, fog can't be attached to one either. This adds to [Borrow wayfinder's map and fog without its workflow](#borrow-wayfinders-map-and-fog-without-its-workflow). The owner decided this after fog sat unresolved for hours on an entry marked done while dogfooding ([issue #20](https://github.com/exaby73/or-notes/issues/20)).
+
+## Keep the orchestrator's log in OR Notes
+
+Accepted on 2026-11-29. OR Notes is meant to be an orchestrator's only log, so an orchestrator keeps no checkpoint file beside it, such as notes in `.scratch/` kept to survive compaction. Each **Session** keeps a **Session log**: a chronological, append-only journal whose lines each have their text, time, and session, and can name related entries. It holds decisions, approvals, merges, and other events that aren't one entry's state; an entry's own progress stays in the entry, whose body remains an editable note. The log records what happened in the orchestration, not documentation: owner decisions still go in a repository's decision register ([decision](#track-an-orchestrators-commitments-not-documentation)). Resuming a session is the "where am I" summary: besides its unfinished entries, fog, and recent versions, it shows the session's most recent log lines and its entries waiting on the human, with no separate command. The CLI's contract only grows for this: new commands and JSON fields, and no existing field or flag changes. The owner decided this from dogfooding ([issue #19](https://github.com/exaby73/or-notes/issues/19)). [overview.md](product/overview.md#workspaces-and-sessions) describes it.
 
 ## Open
 

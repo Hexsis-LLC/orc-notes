@@ -1,0 +1,226 @@
+{
+  "schemaVersion": 1,
+  "quickId": "session-log-review",
+  "title": "Address session log review findings",
+  "intent": "Address PR #24 review round 1: back up the database only after BEGIN IMMEDIATE and re-checking user_version, with a create_new backup file retried on collision; refuse log add --entry on a deleted entry (ENTRY_DELETED) and on a repeated entry (INVALID_INPUT); rename the summary field log to log_lines",
+  "outcome": "PR #24 review round 1 is addressed. `Store::open` no longer backs the database up before it holds the write lock: `schema::migrate` now runs every due migration in one `BEGIN IMMEDIATE` transaction, re-reads `user_version` there, and calls the store's backup only when a migration is still due. The backup reads through a second connection, which WAL allows while the write lock is held, into a file created with `create_new`, and a name already taken gets `-2`, `-3`, and so on. Several processes opening a schema 1 database at once now all succeed and write exactly one backup. `log add --entry` looks each entry up with `entry::get_live`, so a deleted entry is refused with ENTRY_DELETED, and an entry named twice is refused with INVALID_INPUT; neither writes a line. The resume summary's field `log` is now `log_lines`, matching `ornotes log`, in `session resume` and `show` of a session. The skill says to name each entry once and to log a deletion before `ornotes entry delete`, and ADR 0002's amendment note describes the locked backup. Before the fixes, origin/main (#21) was merged into the branch; the only conflict was the `crate::render` import in `crates/ornotes/src/commands/session.rs`, resolved by keeping both sides' names.",
+  "acceptance": [
+    "The backup is written only after `BEGIN IMMEDIATE` and a re-read of `user_version` shows a migration is still due.",
+    "The backup file is created with `create_new`, and a name collision retries with a numbered suffix.",
+    "Two `Store::open`s on threads against one schema 1 database both succeed, and exactly one backup exists.",
+    "`log add --entry` naming a deleted entry is refused with ENTRY_DELETED and writes no line.",
+    "`log add` naming the same entry twice is refused with INVALID_INPUT and writes no line.",
+    "The summary field is `log_lines` in the pinned shapes of `session resume` and `show session`.",
+    "Every new or changed test is Given/When/Then and asserts only what its name says."
+  ],
+  "affectedPaths": [
+    "crates/ornotes-core/src/log.rs",
+    "crates/ornotes-core/src/schema.rs",
+    "crates/ornotes-core/src/session_work.rs",
+    "crates/ornotes-core/src/store.rs",
+    "crates/ornotes-core/tests/log.rs",
+    "crates/ornotes-core/tests/store.rs",
+    "crates/ornotes/src/commands/session.rs",
+    "crates/ornotes/tests/contract.rs",
+    "docs/adr/0002-storage-location-and-schema-shape.md",
+    "skills/ornotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "task check (cargo fmt --all --check; cargo clippy --workspace --all-targets -- -D warnings; cargo test --workspace) on the merged tree with the fixes",
+      "result": "passed",
+      "evidence": "exit 0; 507 tests passed, 0 failed; no clippy warnings; formatting clean"
+    },
+    {
+      "check": "The new two-thread Store::open test against the pre-fix store.rs and schema.rs, then against the fix",
+      "result": "passed",
+      "evidence": "pre-fix: failed in 5 of 6 runs; with the fix: 14 of 14 store tests passed in each of 5 runs"
+    },
+    {
+      "check": "Reviewer's reproduction: schema 1 database in WAL mode, six parallel `ornotes --session s1 log add` with the built binary, 15 rounds, temporary ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR",
+      "result": "passed",
+      "evidence": "0 of 90 commands failed; every round left exactly one backup"
+    },
+    {
+      "check": "Merge of origin/main (#21) before the fixes",
+      "result": "passed",
+      "evidence": "one conflict, the crate::render import in crates/ornotes/src/commands/session.rs, resolved by keeping both sides' names; task check on the merge passed with 502 tests, 0 failed"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "d2d66236d6acbd69f06438d0a3654bbbb8e3bbe7436d3bf1f7a46577d37f721e"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "9d0a9b8ae191910a26a2252d7791244bcaeccb35d58720c3714e9dae2b686e8e"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "579ffd54b75a0e6db63f56b739d73003ebf83bc0f494e4f2b984e52ff6903f1b"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "6476f9b771625eae4cc423cbbb2534e3432f91c1d8eb6bc293f5ef485cae9e4a"
+    },
+    {
+      "path": ".cadre/quick/session-log.json",
+      "sha256": "0acfed5b91f366a19c5fe565a8b37baf2c98a5cc81f2050c49e5c5af2eda5d21"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "38b6f661fd7cb6c3b67d49565d8a4abf59dea2f26be987d2ae596d677455e5bb"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "session-log"
+  ],
+  "operation": "op:quick-b9525ac89129dbeb0b2945ee1a462b59",
+  "product": {
+    "baseCommit": "c357c4d1953fc4261793ec0896d3de4c87bd9c01",
+    "verificationDigest": "4c5ae2934f438a01ea86dd30fe6a511fae2185ea8e35bc054f5b22bbfe758d6a",
+    "changes": [
+      {
+        "path": "crates/ornotes-core/src/log.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "a60d20f235a143f44a105fbbe4d9392b55a6432e6e828f9cc25cd1def94e533d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "cd234da92433a3af4018eb428ebcc7eed822ce87107221d24c1de1cd7adeb6f3"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/schema.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "4eee7c109e8aa1d59407c91989b02865aa369d79b17568e08a3f910342bc115f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8f038ef875864cbd808ad389dd7124d0cd872027e124289a2af0520962bd76ca"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/session_work.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "b15073cf17de8a4c47b0e403defacccb0c12510d9b7b14f85030059db8e5d3af"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "7d5cadf61ed5295351fa9d3a8898ee1f3ec71d0916f53d0adc068346059eb4ea"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/store.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "48a4b17b1f05f84b38073786e13036d3329ead6c244a81a6a819fc2ca29e4972"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "fad4dd2a40209c296cef38bd6ea6706b2bca8f959ce11ed3fee2733c75068569"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/tests/log.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "e53985e506bc27c2fa4a5fc867f6c02ec92b8e94b0dfb4e1c1f5653d6bead12a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c52319fd52f4c913cb71139f4c25bdfa34bbcfc2d38fe818a65020d43d95935d"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/tests/store.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "db265fc2b9a8b176ffd92f6ea5b9b71a2ecb244da145ee3dbb1fffa39bed3d9b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "0d846af60516c5479203539e8430204c3d0489f010e9bc1674d1e92f0da6b475"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/session.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "aad361d434da649547c50dfdfed04f27396e4f61069cb62f5653233859a9ef94"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1ca88d0efe65e257fb354c5da6b916e1867ca070a44596eb48a09cbef304dd33"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/contract.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "a83a3878a6598afbb04774f6ce07077752edd29e01eb6191605deaa1a2b9f917"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "167d6690df94c301b023f0fc30508a9b4051e137b585eae17110f53b3b52d2a8"
+        }
+      },
+      {
+        "path": "docs/adr/0002-storage-location-and-schema-shape.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "e76351ef50aab8d70040fda0617f46bd7d357f24be220fe0403aa34a2389199d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e9e3267d64e3e89ca9255ea16b4e41bbd45f5aeda304a58d3c5b9025362c9409"
+        }
+      },
+      {
+        "path": "skills/ornotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "7dd66c2e2e4b35529b23b8ba552364a8571f327c4136c60f17a778ec0429df2a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9285b65383aa69ef75c5bbaf75ced1907b524d6b84607d36fde96da71a4fed8d"
+        }
+      }
+    ]
+  }
+}
