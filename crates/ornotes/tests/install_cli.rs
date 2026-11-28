@@ -44,6 +44,16 @@ mod given_an_asdf_shim_for_an_ornotes_under_a_rust_that_isnt_pinned {
         }
 
         #[test]
+        fn then_it_says_to_run_the_uninstall_from_this_checkout() {
+            let (home, output) = act();
+            let steps = format!(
+                "from this checkout, run {}",
+                home.uninstall_step(UNPINNED_RUST)
+            );
+            assert!(output.stderr.contains(&steps), "{}", output.stderr);
+        }
+
+        #[test]
         fn then_it_says_to_reshim_rust_after_the_uninstall() {
             let (home, output) = act();
             let steps = format!(
@@ -99,7 +109,58 @@ mod given_an_asdf_shim_for_ornotes_in_the_default_asdf_data_folder {
     }
 }
 
-mod given_an_asdf_shim_for_ornotes_with_no_asdf_rust_holding_one {
+mod given_an_asdf_shim_for_an_ornotes_another_plugin_installed {
+    use super::*;
+
+    const PLUGIN: &str = "nodejs";
+    const VERSION: &str = "26.13.1";
+
+    fn setup() -> Home {
+        let home = Home::new();
+        home.put_ornotes(&home.plugin_install(PLUGIN, VERSION).join("bin"));
+        home.put_ornotes(&home.shims());
+        home
+    }
+
+    mod when_the_cli_is_installed {
+        use super::*;
+
+        fn act() -> (Home, Output) {
+            let home = setup();
+            let output = home.install(&[home.shims(), home.local_bin()]);
+            (home, output)
+        }
+
+        #[test]
+        fn then_it_exits_1() {
+            assert_eq!(act().1.code, 1);
+        }
+
+        #[test]
+        fn then_it_names_that_ornotes() {
+            let (home, output) = act();
+            let ornotes = home.plugin_install(PLUGIN, VERSION).join("bin/ornotes");
+            assert!(
+                output
+                    .stderr
+                    .contains(&format!("remove {}", ornotes.display())),
+                "{}",
+                output.stderr
+            );
+        }
+
+        #[test]
+        fn then_it_says_to_reshim_that_plugin() {
+            let stderr = act().1.stderr;
+            assert!(
+                stderr.contains(&format!("`asdf reshim {PLUGIN}`")),
+                "{stderr}"
+            );
+        }
+    }
+}
+
+mod given_an_asdf_shim_for_ornotes_with_no_asdf_install_holding_one {
     use super::*;
 
     fn setup() -> Home {
@@ -125,6 +186,15 @@ mod given_an_asdf_shim_for_ornotes_with_no_asdf_rust_holding_one {
         fn then_it_says_to_reshim_rust() {
             let stderr = act().stderr;
             assert!(stderr.contains("`asdf reshim rust`"), "{stderr}");
+        }
+
+        #[test]
+        fn then_it_says_to_find_the_ornotes_with_asdf_which_if_the_shim_stays() {
+            let stderr = act().stderr;
+            assert!(
+                stderr.contains("`asdf which ornotes` from this checkout"),
+                "{stderr}"
+            );
         }
 
         #[test]
@@ -239,9 +309,14 @@ impl Home {
         self.asdf_data().join("shims")
     }
 
+    /// The install folder of asdf's `plugin` at `version`.
+    fn plugin_install(&self, plugin: &str, version: &str) -> PathBuf {
+        self.asdf_data().join("installs").join(plugin).join(version)
+    }
+
     /// The install folder of asdf's Rust `version`, where its cargo installs.
     fn rust_install(&self, version: &str) -> PathBuf {
-        self.asdf_data().join("installs/rust").join(version)
+        self.plugin_install("rust", version)
     }
 
     fn local_bin(&self) -> PathBuf {
