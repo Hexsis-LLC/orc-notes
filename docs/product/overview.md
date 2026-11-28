@@ -14,13 +14,14 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 
 - A **Workspace** belongs to one Git repository and is shared by all of its worktrees. Work outside any repository names a workspace explicitly.
 - All workspaces share one SQLite database in the user's app-data folder.
-- A **Session** is one orchestrator's body of work in a workspace, and can span many agent conversations. An agent starts it by name, and any agent can resume it by name. Every write names its session.
+- A **Session** is one orchestrator's body of work in a workspace, and can span many agent conversations. An agent starts it by name, and any agent can resume it by name. Every write in a session names it with `--session`; nothing falls back to an environment variable, and the output of every write names the session it acted in.
 - Each session keeps a **Session log**: a chronological, append-only journal of decisions, approvals, merges, and other events that aren't one entry's state. Each line has its text, time, and session, and can name related entries; lines are never edited or removed. With the log, OR Notes is the orchestrator's only log, and it keeps no checkpoint file beside it.
 - Resuming a session prints where it stands, after compaction or in a new agent conversation: its unfinished entries, those waiting on the human, its fog items, its most recent log lines, and its most recent versions.
-- A session records the **Harness** its orchestrator runs in, such as T3 Code, Claude Code, or Codex.
+- A session records the **Harness** its orchestrator runs in, from a closed set the CLI grows on purpose: `claude-code`, `codex`, and `t3-code`. A change of harness on resume is recorded and printed.
+- Every session change is kept as an event: start, resume, harness change, close, reopen, delete, restore, and keep. Reopening, deleting, and restoring a session each need a reason, and resuming a session shows its recent events.
 - An entry is unfinished while its status is outside the done group. Abandoning an entry means moving it to a done-group status such as "dropped".
-- A session closes only when an agent closes it. The CLI refuses while unfinished entries or fog items remain: each unfinished entry must first be moved to another session or abandoned, and each fog item turned into an entry, moved to another session, or removed.
-- The CLI lists sessions with their last activity and unfinished-entry counts; agents judge which are stale. The skill tells an agent to look for stale sessions when a new agent conversation starts, and to ask the user whether to clean them up.
+- A session closes only when an agent closes it. The CLI refuses while unfinished entries or fog items remain: each unfinished entry must first be moved to another session or abandoned, and each fog item turned into an entry, moved to another session, or dismissed with a reason.
+- The CLI lists sessions with their last activity and unfinished-entry counts. An agent declares when a session goes stale with an idle-after **Staleness rule** for the workspace; there's no built-in threshold. While another session is stale, starting or resuming a session is refused until each stale one is closed, or kept with a reason. The skill tells an agent to ask the user whether to clean stale sessions up.
 - Cleaning up closes a session. A closed session stays readable and can be reopened. Deleting a session is a separate command.
 
 ## Entries
@@ -28,30 +29,36 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - An **Entry** has a short ID unique to its workspace, a title, a **Workflow** and **Status**, a Markdown body, its session, and timestamps.
 - Entries link as "part of" (a parent, nested to any depth), "blocked by", and "related to". The CLI refuses a "blocked by" link that would make a loop.
 - Every change to an entry is kept as a **Version**. Agents can read any version, compare two, and ask what changed in a workspace or session since a time or version.
-- Deleting an entry hides it; it stays in history and can be restored. Work that's no longer needed moves to a done-group status such as "dropped", which the baseline includes.
-- Entries move between sessions, and the fog items attached to an entry move with it.
-- An entry can't be finished while it holds fog items. The CLI refuses any change that would put such an entry in a done-group status, including a workflow change that regroups, merges, or removes its status or moves it, and names each fog item to promote, move, or remove first.
+- `entry add` requires the starting status, which can't be in the done group: an entry finishes only by moving along a transition.
+- Deleting an entry needs a reason and hides it; it stays in history and can be restored. Only a finished entry with no live children, no unfinished entry blocked by it, and no open fog can be deleted. Work that's no longer needed moves to a done-group status such as "dropped", which the baseline includes.
+- Entries move between sessions with a reason, and the fog items attached to an entry move with it. An agent writes only to its own session's entries and fog; it takes another session's entry over by moving it to its own session.
+- A status or a transition can require a reason, and every reason is kept on the version it writes. The baseline requires one for every move to "dropped" and for reopening "done".
+- An entry can carry a **Human note**: a versioned field beside the body, written for a person who may know little about the project, in ASD-STE100 Simplified Technical English with enough context: what the entry is, why it needs the human, the options, and the agent's recommendation. Moving an entry into a status that needs the human requires a new human note in the same command, and so does editing the body of an entry in such a status. Agents see human notes only when they ask for them; the desktop app shows them to people.
+- An entry can't be finished while it holds open fog items, while an entry it's blocked by is unfinished, or while it has unfinished children. The CLI refuses any change that would put such an entry in a done-group status, including a workflow change that regroups, merges, or removes its status or moves it, and names what blocks it.
+- A command that would change nothing is refused, and so is a filter or an input that names something that doesn't exist.
 - v1 has no priority, labels, or due dates; agents express those through workflows or the body.
 
 ## Workflows
 
 - Agents define each **Workflow**: its **Statuses**, each mapped to a **Status group** (to do, in progress, waiting, done), and the **Transitions** between them. A status can be marked as needing the human.
 - The CLI refuses a status change that isn't a transition, and lists the transitions that are.
-- Agents reshape workflows as they work. The CLI renames, merges, and removes statuses, changes transitions, and moves entries between workflows, mapping every affected entry to a status the agent names. Each change happens all at once or not at all, and is versioned.
+- Agents reshape workflows as they work. The CLI renames, merges, and removes statuses, changes transitions, and moves entries between workflows, mapping every affected entry to a status the agent names. Each change happens all at once or not at all, is versioned, lists every entry it affects, and needs a reason when it moves entries. A change that would leave an unfinished status with no path to a done-group status is refused.
 - A new workspace starts from the **Baseline** the CLI creates (`ornotes init`), from nothing, or from another workspace's workflows and workspace instructions. CLI updates never change an existing workspace.
-- There's no built-in threshold for stale work. The CLI lists unfinished entries with when each last changed, and the open fog; the skill tells agents to check often and lets each decide what stale means.
+- There's no built-in threshold for stale work. An agent declares a check-within **Staleness rule** on a status, and an entry in that status that hasn't changed within it is overdue: `entry list --overdue` lists it, and the session's writes are refused until each overdue entry is moved or touched with a note. The CLI lists unfinished entries with when each last changed, and the open fog.
 
 ## Instructions
 
 - **Instructions** come in three layers, all in the same SQLite database: **global instructions**, for every session on the user's machine; **harness instructions**, for every session in one **Harness**; and a workspace's instructions.
 - A workspace's instructions are the agent's own notes, which it writes and keeps current, plus a reference generated from the live workflows. One command prints them with the global and harness instructions that apply. The skill tells agents to read them at the start of each agent conversation and after compaction, because the skill's examples and a workspace's real workflows drift apart by design.
 - Global and harness instructions hold chores that don't belong in a repository rule, such as unlinking merged pull requests from the thread in T3 Code.
-- Each instruction has a **Cadence**: on session start or resume, every N writes, or on session close.
+- Each instruction has a **Cadence**: on session start, resume, or reopen, every N writes, or on session close.
+- An instruction that comes due is pending until the agent gives an **Acknowledgement** with `ornotes instructions ack`. While one is pending, the session's writes are refused; reads still work. A session closes only after every close instruction is acknowledged.
+- Removing an instruction needs a reason, and the instruction stays in history.
 
 ## Maps and fog
 
 - Any entry with children or fog is a **Map**: the graph of those children, their links, and the fog. A session's top-level entries and fog form that session's map, and the workspace map combines every session's map.
-- A map can hold **Fog items**: known unknowns, just a title, until an agent turns one into an entry with a workflow and status. Like every entry, every fog item belongs to one session, and it attaches either to any entry or to its session's top level. An entry with fog shows as a small map of its own, with the fog beside it until an agent promotes the fog into a child entry of that entry. A fog item moves with the entry it's attached to; moved to another session on its own, it goes to that session's top level or to an entry there that the agent names. A session can't close while it holds any fog item, and an entry can't be finished while it holds one or have one attached once it is finished.
+- A map can hold **Fog items**: known unknowns, just a title, until an agent promotes it into an entry with a workflow and status, or dismisses it with a reason. A dismissed fog item stays in history and the CLI always shows it, but it no longer blocks finishing an entry or closing a session. Like every entry, every fog item belongs to one session, and it attaches either to any entry or to its session's top level. An entry with fog shows as a small map of its own, with the fog beside it until an agent promotes the fog into a child entry of that entry. A fog item moves with the entry it's attached to; moved to another session on its own, it goes to that session's top level or to an entry there that the agent names. A session can't close while it holds any open fog item, and an entry can't be finished while it holds one or have one attached once it is finished. Every fog change is kept as an event, and moving a fog item needs a reason.
 - The routine check that lists unfinished entries also lists the open fog, so a fog item can't slip unseen.
 - This borrows the idea of wayfinder's map and fog of war, and nothing else: no ticket types, steps, or process.
 
@@ -59,12 +66,13 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 
 - `ornotes` is the only way agents use OR Notes. v1 has no MCP server.
 - It prints short, readable text by default and JSON with `--json` on every command.
-- It adds the instructions that are due, by their cadence, to its normal output, so the agent can't miss them.
+- It is as strict as possible: wherever it could refuse, require, or record explicitly, it doesn't warn, fall back to a default, or silently forgive.
+- It adds the instructions that are due, by their cadence, to its normal output, so the agent can't miss them, and holds the session's writes until each is acknowledged.
 - `ornotes log add` writes a line in the acting session's log, naming any related entries, and `ornotes log` lists the log, of the workspace or one session, since a point in time, newest last.
 - It keeps no state between calls and never needs the desktop app running. Its settings, including the update-check switch it shares with the desktop app, and the time of its last update check live in the app-data folder.
 - `ornotes link` builds **References** (`ornotes://` links) to a workspace, session, entry, version, comparison, or filtered view, and `ornotes show` opens them.
-- It writes the OR Notes skill into the global skill folders of Claude Code and Codex, refreshes it on the first run after the CLI is upgraded, and warns when a copy installed inside a project is older.
-- At most once a day it checks for a newer release, and prints a one-line notice for the agent to pass on when there is one. `ornotes update` installs it.
+- It writes the OR Notes skill into the global skill folders of Claude Code and Codex and refreshes it on the first run after the CLI is upgraded. It refuses writes while the skill is missing, failed to refresh, would be downgraded, or is older in a copy installed inside the project, and after a refresh until the agent rereads the skill and runs `ornotes skills ack`. A build that isn't the installed CLI runs only against other folders.
+- At most once a day it checks for a newer release, and the agent acknowledges each newer version once and passes it on. `ornotes update` installs it. No refusal ever depends on the network.
 
 ## The desktop app
 
