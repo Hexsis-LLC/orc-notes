@@ -4,6 +4,8 @@ status: accepted
 
 # Print text by default and one JSON envelope with `--json`
 
+> Amended on 2026-11-29: `FOG_PARENT_HAS_NO_CHILDREN` is no longer a code, because any entry can now hold fog items ([decision](../product-decisions.md#borrow-wayfinders-map-and-fog-without-its-workflow)).
+
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 
 ## Text

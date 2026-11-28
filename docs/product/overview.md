@@ -47,8 +47,8 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 
 ## Maps and fog
 
-- Any entry with children is a **Map**: the graph of those children and their links. A session's top-level entries and fog form that session's map, and the workspace map combines every session's map.
-- A map can hold **Fog items**: known unknowns, just a title, until an agent turns one into an entry with a workflow and status. Like every entry, every fog item belongs to one session, and it attaches either to an entry with children or to its session's top level. A fog item moves with the entry it's attached to; moved to another session on its own, it goes to that session's top level or to an entry there that the agent names. A session can't close while it holds any fog item.
+- Any entry with children or fog is a **Map**: the graph of those children, their links, and the fog. A session's top-level entries and fog form that session's map, and the workspace map combines every session's map.
+- A map can hold **Fog items**: known unknowns, just a title, until an agent turns one into an entry with a workflow and status. Like every entry, every fog item belongs to one session, and it attaches either to any entry or to its session's top level. An entry with fog shows as a small map of its own, with the fog beside it until an agent promotes the fog into a child entry of that entry. A fog item moves with the entry it's attached to; moved to another session on its own, it goes to that session's top level or to an entry there that the agent names. A session can't close while it holds any fog item.
 - This borrows the idea of wayfinder's map and fog of war, and nothing else: no ticket types, steps, or process.
 
 ## The CLI
