@@ -19,9 +19,12 @@ OR Notes tracks commitments, not documentation. Only the orchestrator writes to 
 
 1. In a repository with no workspace yet, run `ornotes init` first. `ornotes session list` says so when there is none (`WORKSPACE_NOT_INITIALISED`), and then there's no session to resume.
 2. Run `ornotes session list` to see the open sessions, their last activity (as an age such as `2h ago`), and their unfinished entries and fog. Look for stale sessions and ask the user whether to clean them up (close them, which keeps them readable).
-3. Resume your session with `ornotes session resume <name>`, or start one with `ornotes session start <name> --harness <harness>`. Use the harness you run in: `claude-code`, `codex`, or `t3-code`.
+3. Resume your session with `ornotes session resume <name>`, or start one with `ornotes session start <name> --harness <harness>`. Use the harness you run in: `claude-code`, `codex`, or `t3-code`. Resuming prints where you stand: unfinished entries, those waiting on the human, fog, the most recent session log lines, and recent versions.
 4. Read `ornotes instructions --session <name>` and follow them.
 5. Name the acting session on every write: `--session <name>`, or set `ORNOTES_SESSION=<name>` once.
+6. As you work, log each decision, approval, and merge with `ornotes log add <text>` (see [Session log](#session-log)). OR Notes is your only log: keep no checkpoint file beside it.
+
+After compaction, run `ornotes session resume <name>` again and read its summary before you act, then reread `ornotes instructions`.
 
 Every worktree of a repository shares its workspace; `ornotes workspace show` shows it and `ornotes workspace list` lists them all. Outside a repository, name a workspace with `--workspace <name>` on every command (`ornotes init --workspace <name>` creates it).
 
@@ -46,6 +49,14 @@ This is only where a workspace starts. Agents reshape workflows as they learn ho
 - `ornotes entry show <entry>` shows one; `ornotes entry list` lists unfinished entries, most recently changed first, with filters `--session`, `--workflow`, `--status`, `--group`, `--needs-human`, `--parent`, `--text`, `--all` (include done), and `--deleted`.
 - Every change writes a version. `ornotes entry history <entry>` lists them, `ornotes entry show <entry> --version <n>` reads one, and `ornotes entry diff <entry> <from> [<to>]` compares two. `ornotes changes --since <point>` lists what changed since a time (`2026-11-29T10:00:00Z`), a duration (`30m`, `2h`, `3d`), or a version (`e12@3`).
 - `ornotes entry delete <entry>` hides an entry and keeps its history; `ornotes entry restore <entry>` brings it back. To abandon work, move it to `dropped` instead.
+
+## Session log
+
+Each session keeps a log: a chronological, append-only journal whose lines each have their text, time, and session. Log what isn't one entry's state: decisions, approvals, merges, the user's answers, and handoffs. An entry's own progress belongs in the entry, its status and body.
+
+- `ornotes log add <text> [--entry <entry>]...` writes a line in the acting session; repeat `--entry` for each entry the line is about. It counts as a write for instruction cadences. Lines can't be edited or removed: to correct one, log another.
+- `ornotes log` lists the log of the workspace, or of one session with `--session <name>`, newest last, with ages such as `3m ago` (`--json` gives each line's `written_at` time). `--since <point>` lists only lines after a time, duration, or version, as `ornotes changes` takes, and `--limit <n>` only the most recent n lines (50 by default). When the limit leaves lines out, it says how many (`omitted` in JSON).
+- `ornotes session resume <name>` shows the session's 10 most recent lines.
 
 ## Workflows
 

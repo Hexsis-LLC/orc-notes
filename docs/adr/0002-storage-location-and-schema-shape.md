@@ -4,6 +4,8 @@ status: accepted
 
 # Store OR Notes in one app-data database with whole entry versions
 
+> Amended on 2026-11-29: schema version 2 adds the **Session log** in two tables: `log_lines`, one row per line with its session, text, and time, and `log_line_entries`, the entries each line names as `(log_line_id, entry_id)`. Lines are only ever inserted ([decision](../product-decisions.md#keep-the-orchestrators-log-in-or-notes)).
+
 OR Notes keeps every workspace in one SQLite database ([ADR 0001](0001-sqlite-for-workspace-data-and-history.md)). This records where that database lives and the shape of its schema, which the CLI, the core, and the future desktop app all depend on.
 
 ## Location

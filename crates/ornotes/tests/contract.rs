@@ -113,6 +113,13 @@ fn shapes() -> Vec<(String, String)> {
     record("map", env.json(&["map"]));
     record("map --entry", env.json(&["map", "--entry", "e1"]));
     record("changes", env.json(&["changes", "--since", "1h"]));
+    // e3, a question, now waits on the human, so the summary lists it.
+    env.write(&["entry", "status", "e3", "asked"]);
+    record(
+        "log add",
+        env.write(&["log", "add", "Approved e1", "--entry", "e1"]),
+    );
+    record("log", env.json(&["log"]));
     record("session resume", env.json(&["session", "resume", "s1"]));
     record("session list", env.json(&["session", "list"]));
     record(
@@ -401,8 +408,16 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{changes:[{changed:[_],deleted:_,id:_,session:_,status:_,title:_,version:_,written_at:_}],since:_}",
     ),
     (
+        "log add",
+        "{log_line:{entries:[_],session:_,text:_,written_at:_}}",
+    ),
+    (
+        "log",
+        "{log_lines:[{entries:[_],session:_,text:_,written_at:_}],omitted:_}",
+    ),
+    (
         "session resume",
-        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],log:[{entries:[_],session:_,text:_,written_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session list",
@@ -448,7 +463,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "show session",
-        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],log:[{entries:[_],session:_,text:_,written_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "show workspace",

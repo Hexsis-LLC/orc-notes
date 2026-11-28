@@ -3,7 +3,7 @@
 use crate::error::Result;
 use rusqlite::{Connection, TransactionBehavior};
 
-const MIGRATIONS: &[&str] = &[MIGRATION_1];
+const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2];
 
 /// The newest schema version this build knows.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -150,5 +150,23 @@ CREATE TABLE instructions (
     updated_at TEXT NOT NULL,
     CHECK ((layer = 'harness') = (harness IS NOT NULL)),
     CHECK ((layer = 'workspace') = (workspace_id IS NOT NULL))
+);
+"#;
+
+/// The session log: append-only lines in a session, each naming any related
+/// entries.
+const MIGRATION_2: &str = r#"
+CREATE TABLE log_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    text TEXT NOT NULL,
+    written_at TEXT NOT NULL
+);
+CREATE INDEX log_lines_session ON log_lines(session_id, id);
+
+CREATE TABLE log_line_entries (
+    log_line_id INTEGER NOT NULL REFERENCES log_lines(id),
+    entry_id INTEGER NOT NULL REFERENCES entries(id),
+    PRIMARY KEY (log_line_id, entry_id)
 );
 "#;

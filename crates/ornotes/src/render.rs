@@ -3,6 +3,7 @@
 use ornotes_core::clock;
 use ornotes_core::entry::EntrySummary;
 use ornotes_core::fog::FogItem;
+use ornotes_core::log::LogLine;
 use ornotes_core::session::Session;
 
 /// One entry as a list line.
@@ -37,6 +38,21 @@ pub fn fog_line(fog: &FogItem) -> String {
             fog.id, fog.title, fog.session
         ),
     }
+}
+
+/// One log line: its age, session, text, and the entries it names. Further
+/// lines of a multi-line text are indented under it.
+pub fn log_line(line: &LogLine) -> String {
+    let mut rendered = format!(
+        "{}  {}  {}",
+        clock::age(&line.written_at),
+        line.session,
+        line.text.trim_end().replace('\n', "\n    ")
+    );
+    if !line.entries.is_empty() {
+        rendered.push_str(&format!("  ({})", line.entries.join(", ")));
+    }
+    rendered
 }
 
 /// One session as a list line.
