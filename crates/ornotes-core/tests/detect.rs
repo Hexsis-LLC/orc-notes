@@ -69,3 +69,32 @@ mod given_a_folder_outside_any_repository {
         assert_eq!(locator, Locator::Named("notes".to_owned()));
     }
 }
+
+mod given_a_separate_git_dir_repository_with_a_linked_worktree {
+    use super::*;
+
+    fn setup() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        git(
+            dir.path(),
+            &["init", "-q", "--separate-git-dir", "store.git", "main"],
+        );
+        let main = dir.path().join("main");
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "start"]);
+        git(
+            &main,
+            &["worktree", "add", "-q", "../linked", "-b", "linked"],
+        );
+        dir
+    }
+
+    #[test]
+    fn when_detected_from_each_worktree_then_both_resolve_to_one_key() {
+        let dir = setup();
+
+        let from_main = main_worktree_root(&dir.path().join("main")).unwrap();
+        let from_linked = main_worktree_root(&dir.path().join("linked")).unwrap();
+
+        assert_eq!(from_main, from_linked);
+    }
+}

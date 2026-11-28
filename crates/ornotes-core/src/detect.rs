@@ -53,23 +53,30 @@ pub fn main_worktree_root(start: &Path) -> Result<Option<PathBuf>> {
 
 /// Resolves a `.git` file (`gitdir: <path>`): a linked worktree points at
 /// `<common>/worktrees/<name>`, whose `commondir` names the shared Git folder;
-/// a submodule has no `commondir` and is its own root.
+/// a separate-git-dir checkout or a submodule points at the shared Git folder
+/// itself.
 fn resolve_git_file(dir: &Path, dot_git: &Path) -> Result<PathBuf> {
     let contents = std::fs::read_to_string(dot_git)?;
     let Some(target) = contents.trim().strip_prefix("gitdir:") else {
         return Ok(dir.to_path_buf());
     };
     let git_dir = dir.join(target.trim());
-    let Ok(common) = std::fs::read_to_string(git_dir.join("commondir")) else {
-        return Ok(dir.to_path_buf());
+    // A gitdir with a `commondir` is a linked worktree's; one without is the
+    // common Git folder itself (a `--separate-git-dir` checkout, or a
+    // submodule), so both forms resolve to the same key.
+    let common_dir = match std::fs::read_to_string(git_dir.join("commondir")) {
+        Ok(common) => git_dir.join(common.trim()).canonicalize()?,
+        Err(_) => match git_dir.canonicalize() {
+            Ok(common) => common,
+            Err(_) => return Ok(dir.to_path_buf()),
+        },
     };
-    let common_dir = git_dir.join(common.trim()).canonicalize()?;
     if common_dir.file_name().is_some_and(|name| name == ".git")
         && let Some(root) = common_dir.parent()
     {
         return Ok(root.to_path_buf());
     }
-    // A worktree of a bare repository has no main worktree; the shared Git
-    // folder itself identifies the repository.
+    // A bare repository, a separate Git folder, or a submodule's folder has
+    // no `.git`-named parent; the shared Git folder identifies the repository.
     Ok(common_dir)
 }
