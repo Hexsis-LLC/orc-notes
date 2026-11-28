@@ -73,11 +73,11 @@ A connection between two **Entries**: "part of" (a child of a parent), "blocked 
 _Avoid_: Relation, dependency
 
 **Map**:
-A graph of **Entries**, their **Links**, and **Fog items**: either an entry's children, or a **Session**'s top-level entries. A **Workspace**'s workspace map combines the maps of all its sessions.
+A graph of **Entries**, their **Links**, and **Fog items**: either an entry with its children or fog, or a **Session**'s top-level entries and fog. A **Workspace**'s workspace map combines the maps of all its sessions.
 _Avoid_: Plan, roadmap, tree
 
 **Fog item**:
-A known unknown on a **Map**, belonging to one **Session**: just a title, until an agent turns it into an **Entry**.
+A known unknown on a **Map**, belonging to one **Session** and attached to any **Entry** or to its session's top level: just a title, until an agent turns it into an **Entry**, a child of the entry it was attached to.
 _Avoid_: Placeholder, stub, todo
 
 ### Referencing

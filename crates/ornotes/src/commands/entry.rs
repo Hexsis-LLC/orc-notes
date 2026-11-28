@@ -157,7 +157,19 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             let (deleted, due) = ctx.session_write(|tx, workspace, session| {
                 entry::delete(tx, workspace, session, id)
             })?;
-            Ok(changed("Deleted", &deleted).with_instructions(due))
+            let mut output = changed("Deleted", &deleted.entry);
+            if !deleted.moved_fog.is_empty() {
+                let noun = if deleted.moved_fog.len() == 1 {
+                    "fog item"
+                } else {
+                    "fog items"
+                };
+                output.text.push_str(&format!(
+                    "\nMoved its {noun} {} to the session's top level.",
+                    deleted.moved_fog.join(", ")
+                ));
+            }
+            Ok(output.with_instructions(due))
         }
         EntryCommand::Restore { entry: id } => {
             let (restored, due) = ctx.session_write(|tx, workspace, session| {

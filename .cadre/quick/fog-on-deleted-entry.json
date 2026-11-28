@@ -1,0 +1,161 @@
+{
+  "schemaVersion": 1,
+  "quickId": "fog-on-deleted-entry",
+  "title": "Move fog to the top level when its entry is deleted",
+  "intent": "When an entry holding fog items is deleted, move its fog items to its session's top level in the same transaction and say so in the delete output; restore doesn't move them back. Fixes the Low in PR #12's review, with core and CLI tests and one sentence in the skill's fog section.",
+  "outcome": "`entry::delete` now moves the deleted entry's fog items to its session's top level in the same transaction and returns them in a new `Deletion {entry, moved_fog}`. `entry restore` leaves them at the top level. `ornotes entry delete` adds the line \"Moved its fog item f1 to the session's top level.\" (or \"fog items\" for several) to its text output. Its --json data keeps its pinned shape, so a JSON caller sees the move through `fog list` or the map. The skill's fog section says so in one sentence. Fog left on entries deleted before this fix isn't migrated.",
+  "acceptance": [
+    "Deleting an entry that holds fog moves each fog item to the entry's session's top level in the same transaction",
+    "The session map shows that fog at the top level, so the session no longer looks empty while its close is refused over fog",
+    "`ornotes entry delete` text output names the moved fog items; its --json shape is unchanged",
+    "Restoring the entry doesn't move the fog back",
+    "Core and CLI Given/When/Then tests cover the move, the output, the map and the restore; the skill's fog section mentions it in one sentence"
+  ],
+  "affectedPaths": [
+    "crates/ornotes-core/src/entry.rs",
+    "crates/ornotes-core/src/fog.rs",
+    "crates/ornotes-core/tests/fog.rs",
+    "crates/ornotes/src/commands/entry.rs",
+    "crates/ornotes/tests/links_fog_map.rs",
+    "skills/ornotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "task check (cargo fmt --check, cargo clippy -D warnings, cargo test --workspace)",
+      "result": "passed",
+      "evidence": "exit 0; 411 tests passed, 0 failed, including 18 core fog tests and 27 CLI links_fog_map tests; the contract test confirms entry delete's pinned JSON shape is unchanged"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "105713b377c3832998f561c9c88e84f21b61f67474e872d60af708a3c31388af"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "1c84ebad609451054cf83941ca7744652ee849960fbf9245e2e11c4b62c1c740"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "0c6f691b5a5e08f51b34ddd49f2c7f54c86180b8d1af83d51ac2f5e9bd9851ed"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "d4b9ac7f4f79dc8dff64e646506d4236e844620d28857dc3910710c892a6c56a"
+    },
+    {
+      "path": ".cadre/quick/fog-on-any-entry.json",
+      "sha256": "9a6a14e9a1c840d03bd787e071a618717dd375466e33008e22448b4c90c49c71"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "8445f3a57d863b8fd12212932d074830c53a8271a6eb149ea2a189e78c1cdda1"
+    },
+    {
+      "path": ".cadre/tracks/cli-proof-of-concept/state.json",
+      "sha256": "be84491782ceb500b9051a93a1b1e6f97505ab400bbfb4810a1d2eb87654d99c"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "fog-on-any-entry"
+  ],
+  "operation": "op:quick-cc4bdd0c9640d05c37aae295f86ca440",
+  "product": {
+    "baseCommit": "f1fec5a0f0f4b6349a0d4b74025cde6d5e65c98a",
+    "verificationDigest": "5bf1295ffc7163e3bcdfb74816dbb2326b34cc3bb87cb99b9b6a6baf15c70bd6",
+    "changes": [
+      {
+        "path": "crates/ornotes-core/src/entry.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "d42ff02760ea37c427ec067db66f08d5e2a9cd1333a2f142a030f72ba52a57c4"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9229faa27d53c0370c5b4f94348492231410d152d9a7c5e0b009c5d26e324a5a"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/fog.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "e39ea7f3facde5472cba7f961012cb006f9ab9a3e1fce4e705fbe26d182eaddc"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "00ee42ca6bebd25829c68b7f278016e005b6e3419a5a8e8f0c23e28df5a0fcf9"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/tests/fog.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "9516650e62d724810852ffab0c4a4e3e7bafe6f7b9d31946e58d5fd5f320522c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1ca497657cc8989bcc4f3ee534c716626256439f042493bce7814b4077efc314"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/entry.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "02424b4005bedae9f426e5d8bd2035256f081027b3299c9c03ee92629c23b9ce"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "233e3d7cd1ce49f177f628cae85fc2cbabc6a5d9db8fb5c59cd66deb045357eb"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/links_fog_map.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "d6cfd06f980063c6d5ae3845e1d4e1fcb8318e1b3e327a9a557ab852bb59c2c3"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "babebe6495e6f985b65abb22d8c199d3cd8f7ba625ae147e3c6eacf11641ef03"
+        }
+      },
+      {
+        "path": "skills/ornotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "d4ee60cd5cce061a45972ad2ed1c2b6ad201b7bf4607f14eb6ec17504339b381"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "b5f3683e11e31e6e4b04d99ceb4ebd9e9ceb337e7d9f669df621d56de4006565"
+        }
+      }
+    ]
+  }
+}

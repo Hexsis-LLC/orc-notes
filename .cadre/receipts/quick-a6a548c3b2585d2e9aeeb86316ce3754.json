@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-a6a548c3b2585d2e9aeeb86316ce3754",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "dc386bb7851a96b43c09fe8835142700862465d824ba58020b98abd945d71169",
+  "baseCommit": "b566bba781117427a652755d9199aad8476e490b",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/fog-on-any-entry.json",
+      "sha256": "9a6a14e9a1c840d03bd787e071a618717dd375466e33008e22448b4c90c49c71"
+    }
+  ]
+}

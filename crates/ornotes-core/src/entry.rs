@@ -804,21 +804,35 @@ pub fn changes_since(
     Ok(changes)
 }
 
+/// A deleted entry, with the fog items that moved off it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Deletion {
+    pub entry: Entry,
+    /// The IDs of the fog items that were attached to the entry and now sit
+    /// at its session's top level.
+    pub moved_fog: Vec<String>,
+}
+
 /// Deletes an entry: it leaves every list and unfinished count but keeps its
-/// history, and can be restored.
+/// history, and can be restored. Its fog items move to its session's top
+/// level, so they stay on a map; restoring the entry doesn't move them back.
 pub fn delete(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
-) -> Result<Entry> {
+) -> Result<Deletion> {
     let entry = get_live(conn, workspace, id)?;
     conn.execute(
         "UPDATE entries SET deleted_at = ?2 WHERE id = ?1",
         params![entry.row, clock::now()],
     )?;
+    let moved_fog = crate::fog::move_to_top_level(conn, entry.row)?;
     version::write_version(conn, entry.row, acting.id)?;
-    load(conn, entry.row)
+    Ok(Deletion {
+        entry: load(conn, entry.row)?,
+        moved_fog,
+    })
 }
 
 /// Restores a deleted entry.

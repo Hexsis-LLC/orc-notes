@@ -3,6 +3,7 @@ mod support;
 use ornotes_core::ErrorCode;
 use ornotes_core::entry::{self, NewEntry};
 use ornotes_core::fog;
+use ornotes_core::map::{self, MapScope};
 use ornotes_core::session::Session;
 use ornotes_core::workspace::Workspace;
 use support::{TestWorkspace, add_entry, start_session};
@@ -94,13 +95,118 @@ mod given_an_entry_with_children {
 mod given_an_entry_without_children {
     use super::*;
 
+    mod when_a_fog_item_is_attached_to_it {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, fog::FogItem) {
+            let (mut test, workspace, session) = setup();
+            let added = test.write(|tx| fog::add(tx, &workspace, &session, "unknown", Some("e3")));
+            (test, workspace, added)
+        }
+
+        #[test]
+        fn then_it_is_attached_to_the_entry() {
+            let (_, _, added) = act();
+            assert_eq!(added.entry.as_deref(), Some("e3"));
+        }
+
+        #[test]
+        fn then_the_entry_map_shows_it_under_the_entry() {
+            let (mut test, workspace, _) = act();
+            let map = test.read(|tx| map::map(tx, &workspace, MapScope::Entry("e3")));
+            let fog: Vec<String> = map.entry.unwrap().fog.into_iter().map(|f| f.id).collect();
+            assert_eq!(fog, vec!["f1"]);
+        }
+
+        #[test]
+        fn then_the_session_map_shows_it_under_the_entry() {
+            let (mut test, workspace, _) = act();
+            let map = test.read(|tx| map::map(tx, &workspace, MapScope::Session("s1")));
+            let leaf = map.sessions[0]
+                .entries
+                .iter()
+                .find(|node| node.id == "e3")
+                .unwrap();
+            assert_eq!(leaf.fog[0].id, "f1");
+        }
+    }
+
     #[test]
-    fn when_a_fog_item_is_attached_to_it_then_it_is_refused() {
+    fn when_its_fog_item_is_promoted_then_the_new_entry_is_its_child() {
         let (mut test, workspace, session) = setup();
+        test.write(|tx| fog::add(tx, &workspace, &session, "unknown", Some("e3")));
 
-        let error = test.write_err(|tx| fog::add(tx, &workspace, &session, "unknown", Some("e3")));
+        let promoted = test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "check", None));
 
-        assert_eq!(error.code, ErrorCode::FogParentHasNoChildren);
+        assert_eq!(promoted.parent.as_deref(), Some("e3"));
+    }
+
+    #[test]
+    fn when_a_fog_item_moves_onto_it_then_it_is_attached_to_the_entry() {
+        let (mut test, workspace, _) = setup();
+        let other = start_session(&mut test, "s2");
+        test.write(|tx| fog::add(tx, &workspace, &other, "unknown", None));
+
+        let moved = test.write(|tx| fog::move_to(tx, &workspace, "f1", "s1", Some("e3")));
+
+        assert_eq!(
+            (moved.session.as_str(), moved.entry.as_deref()),
+            ("s1", Some("e3"))
+        );
+    }
+}
+
+mod given_a_fog_item_attached_to_an_entry_without_children {
+    use super::*;
+
+    fn setup_fog() -> (TestWorkspace, Workspace, Session) {
+        let (mut test, workspace, session) = setup();
+        test.write(|tx| fog::add(tx, &workspace, &session, "unknown", Some("e3")));
+        (test, workspace, session)
+    }
+
+    mod when_the_entry_is_deleted {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, entry::Deletion) {
+            let (mut test, workspace, session) = setup_fog();
+            let deletion = test.write(|tx| entry::delete(tx, &workspace, &session, "e3"));
+            (test, workspace, deletion)
+        }
+
+        #[test]
+        fn then_the_deletion_names_the_moved_fog_item() {
+            let (_, _, deletion) = act();
+            assert_eq!(deletion.moved_fog, vec!["f1"]);
+        }
+
+        #[test]
+        fn then_the_fog_item_is_at_its_sessions_top_level() {
+            let (mut test, workspace, _) = act();
+            let moved = test.read(|tx| fog::get(tx, &workspace, "f1"));
+            assert_eq!(
+                (moved.session.as_str(), moved.entry.as_deref()),
+                ("s1", None)
+            );
+        }
+
+        #[test]
+        fn then_the_session_map_shows_it_at_the_top_level() {
+            let (mut test, workspace, _) = act();
+            let map = test.read(|tx| map::map(tx, &workspace, MapScope::Session("s1")));
+            assert!(map.sessions[0].fog.iter().any(|f| f.id == "f1"));
+        }
+    }
+
+    #[test]
+    fn when_the_entry_is_deleted_and_restored_then_the_fog_item_stays_at_the_top_level() {
+        let (mut test, workspace, session) = setup_fog();
+        test.write(|tx| entry::delete(tx, &workspace, &session, "e3"));
+        test.write(|tx| entry::restore(tx, &workspace, &session, "e3"));
+
+        let fog_item = test.read(|tx| fog::get(tx, &workspace, "f1"));
+
+        assert_eq!(fog_item.entry, None);
     }
 }
 

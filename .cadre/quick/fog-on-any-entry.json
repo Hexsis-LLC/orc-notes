@@ -1,0 +1,231 @@
+{
+  "schemaVersion": 1,
+  "quickId": "fog-on-any-entry",
+  "title": "Allow fog items on any entry",
+  "intent": "Allow fog items on any entry, not only an entry with children (issue #10): record the owner's 2026-11-29 decision in the docs and glossary, drop the CLI's FOG_PARENT_HAS_NO_CHILDREN refusal on fog add --entry and fog move --entry, and update the skill and tests.",
+  "outcome": "Any entry can now hold fog items. The core no longer refuses `fog add --entry` or `fog move --entry` on an entry without children, and the FOG_PARENT_HAS_NO_CHILDREN code is gone from the core and the CLI's pinned code list. `fog promote` on fog attached to an entry makes the new entry its child, and `ornotes map` and `map --entry` show a leaf entry's fog under it; both already worked and are now tested. docs/product-decisions.md has a Changed on 2026-11-29 note on the maps entry, docs/product/overview.md and GLOSSARY.md (Map, Fog item) state the new rule, ADR 0004 has an Amended note for the removed code, and the skill's Links, maps, and fog section says fog attaches to any entry and promotes to a child. The sessions decision didn't repeat the old rule, so it has no note. .cadre/product.md line 36 still describes maps as an entry's children; a later refresh should update it.",
+  "acceptance": [
+    "`ornotes fog add <title> --entry <leaf>` succeeds and attaches the fog item to the leaf entry",
+    "`ornotes fog move <fog> --to-session <s> --entry <leaf>` succeeds and attaches the fog item to the leaf entry",
+    "`ornotes fog promote` on fog attached to a leaf entry creates a child of that entry",
+    "`ornotes map` and `ornotes map --entry <leaf>` print the leaf entry's fog under it",
+    "FOG_PARENT_HAS_NO_CHILDREN no longer exists; --json output shapes and flags are unchanged",
+    "The register, overview, glossary, ADR 0004 and skill agree with the owner's 2026-11-29 decision; the refusal's tests are deleted and the new behaviour is tested with Given/When/Then"
+  ],
+  "affectedPaths": [
+    "GLOSSARY.md",
+    "crates/ornotes-core/src/error.rs",
+    "crates/ornotes-core/src/fog.rs",
+    "crates/ornotes-core/tests/fog.rs",
+    "crates/ornotes/src/cli.rs",
+    "crates/ornotes/tests/contract.rs",
+    "crates/ornotes/tests/links_fog_map.rs",
+    "docs/adr/0004-cli-output-contract.md",
+    "docs/product-decisions.md",
+    "docs/product/overview.md",
+    "skills/ornotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "task check (cargo fmt --check, cargo clippy -D warnings, cargo test --workspace)",
+      "result": "passed",
+      "evidence": "fmt and clippy clean; 404 tests passed, 0 failed, including 14 core fog tests and 24 CLI links_fog_map tests"
+    },
+    {
+      "check": "Relative links and anchors in every tracked Markdown file outside .cadre/",
+      "result": "passed",
+      "evidence": "script found 0 missing targets or anchors"
+    },
+    {
+      "check": "readlink CLAUDE.md",
+      "result": "passed",
+      "evidence": "prints AGENTS.md"
+    },
+    {
+      "check": "Agreement search for the old rule across all docs including .cadre/",
+      "result": "passed",
+      "evidence": "current docs amended; remaining mentions are in .cadre/product.md line 36 and historical .cadre track, refresh and archived quick records, left for a refresh"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "105713b377c3832998f561c9c88e84f21b61f67474e872d60af708a3c31388af"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "1c84ebad609451054cf83941ca7744652ee849960fbf9245e2e11c4b62c1c740"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "0c6f691b5a5e08f51b34ddd49f2c7f54c86180b8d1af83d51ac2f5e9bd9851ed"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "d4b9ac7f4f79dc8dff64e646506d4236e844620d28857dc3910710c892a6c56a"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "8445f3a57d863b8fd12212932d074830c53a8271a6eb149ea2a189e78c1cdda1"
+    },
+    {
+      "path": ".cadre/tracks/cli-proof-of-concept/state.json",
+      "sha256": "be84491782ceb500b9051a93a1b1e6f97505ab400bbfb4810a1d2eb87654d99c"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-a6a548c3b2585d2e9aeeb86316ce3754",
+  "product": {
+    "baseCommit": "b566bba781117427a652755d9199aad8476e490b",
+    "verificationDigest": "3abd92184e144f1c0e0c8acc59c5c0d51e3bb7f3f7b2c4fab5ee66ca5639a9e5",
+    "changes": [
+      {
+        "path": "GLOSSARY.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "cb35fb07720be915d616fd41e2d8e69deb50ff40d554f4440ac8e6b6be9232be"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8957c2133b78dd963914cddfc41b5b92602003063c8fb025ed7719d5b6c90694"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/error.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "e9f6ef3d7ae5f6575d25b88dc069843d1fc004d3eb664414f78ede8171390970"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "43822ced226e43d5733fb8f1b0dc89990856d955effb761d968332cc22aaf530"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/fog.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "db7b6345f468131d88807939ea67009531c1625b253f3cf33ee05b82a6db709c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e39ea7f3facde5472cba7f961012cb006f9ab9a3e1fce4e705fbe26d182eaddc"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/tests/fog.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "5d398348eac96865c68fd99a138ca9f260b10b60b783202c72ff3668017cf6bc"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9516650e62d724810852ffab0c4a4e3e7bafe6f7b9d31946e58d5fd5f320522c"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/cli.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "cab9df3dca32b4571b2d54452f6d065c159a3d2f2d4e2a285d34089bf11826c6"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8bc0de553b916387e1c38c2540db3584f18b6442a6a9a228141a7050757d25b9"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/contract.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "5e13f8a4deaf79b86123b6dec516107b64c4c60e7c21f58dbb24916a15aa91a8"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "04b71b08aa9a47974182bc861274438309b95e9a3634e301fc63a52406193444"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/links_fog_map.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "b1527786774f8910956df871c2ec41de70a7616b3366ead6ed49a643a51a4442"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d6cfd06f980063c6d5ae3845e1d4e1fcb8318e1b3e327a9a557ab852bb59c2c3"
+        }
+      },
+      {
+        "path": "docs/adr/0004-cli-output-contract.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "5e772ca0c9811442d38650a4dc290f7e71e35b06f6722a369353d5fd6c78df9b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "874b21d233c78d2a31706fc162b2d31cb2d89042f883a3971ffd363e1ccaa448"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "a25f0c6bb01f9fa7c181acb0139946706a00eb14c4e6e6f67303f1525e8975d7"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "5161ca0547ca1b0dbdf816612bb8d3010d78e7c8a6c2befa9d898324ca028f67"
+        }
+      },
+      {
+        "path": "docs/product/overview.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "635b660f1e0c86a44336286286033683d513262c5179086c6706058ee9ee3698"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1d59cf442afb0d3175c0e07e7a64764b163a123cc762e624446d90473cd4858b"
+        }
+      },
+      {
+        "path": "skills/ornotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "099c1fc50f1548f973a9d7a5534672f89c8143d1a0615f6cb263ff65c4f2640c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d4ee60cd5cce061a45972ad2ed1c2b6ad201b7bf4607f14eb6ec17504339b381"
+        }
+      }
+    ]
+  }
+}
