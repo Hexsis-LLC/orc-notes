@@ -5,3 +5,6 @@ Each ADR records an engineering choice that is hard to reverse and had real alte
 | ADR | Title | Status |
 | --- | --- | --- |
 | [0001](0001-sqlite-for-workspace-data-and-history.md) | Store workspace data and its version history in SQLite | Accepted |
+| [0002](0002-storage-location-and-schema-shape.md) | Store OR Notes in one app-data database with whole entry versions | Accepted |
+| [0003](0003-references-and-ids.md) | Name entries `e<N>` and reference them as `ornotes://` URLs | Accepted |
+| [0004](0004-cli-output-contract.md) | Print text by default and one JSON envelope with `--json` | Accepted |
