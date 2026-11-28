@@ -126,7 +126,7 @@ pub fn add_entry(
         title: title.to_owned(),
         workflow: workflow.to_owned(),
         status: status.map(str::to_owned),
-        body: None,
+        ..Default::default()
     };
     test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))
 }

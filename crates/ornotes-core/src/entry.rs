@@ -4,6 +4,7 @@
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
+use crate::link::{self, LinkKind};
 use crate::session::Session;
 use crate::types::StatusGroup;
 use crate::version::{self, Snapshot, entry_id};
@@ -148,6 +149,12 @@ pub struct NewEntry {
     /// Its status; the workflow's first status when `None`.
     pub status: Option<String>,
     pub body: Option<String>,
+    /// The entry it is part of.
+    pub parent: Option<String>,
+    /// The entries it is blocked by.
+    pub blocked_by: Vec<String>,
+    /// The entries it is related to.
+    pub related_to: Vec<String>,
 }
 
 /// Creates an entry in `owner` (its session), written by `acting`, without
@@ -196,8 +203,51 @@ pub fn add(
     acting: &Session,
     new: &NewEntry,
 ) -> Result<Entry> {
-    let row = insert(conn, workspace, acting.id, new)?;
+    add_in(conn, workspace, acting, acting.id, new)
+}
+
+/// Creates an entry in the session `owner`, written by `acting`, with its
+/// links, and writes its first version.
+pub(crate) fn add_in(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    owner: i64,
+    new: &NewEntry,
+) -> Result<Entry> {
+    let row = insert(conn, workspace, owner, new)?;
+    let id = entry_id(
+        conn.query_row("SELECT number FROM entries WHERE id = ?1", [row], |r| {
+            r.get(0)
+        })?,
+    );
+    let links = new
+        .parent
+        .iter()
+        .map(|target| (LinkKind::PartOf, target))
+        .chain(
+            new.blocked_by
+                .iter()
+                .map(|target| (LinkKind::BlockedBy, target)),
+        )
+        .chain(
+            new.related_to
+                .iter()
+                .map(|target| (LinkKind::RelatedTo, target)),
+        );
+    let mut others = Vec::new();
+    for (kind, target) in links {
+        let other = get_live(conn, workspace, target)?;
+        for changed in link::apply(conn, row, kind, other.row, (&id, &other.id))? {
+            if changed != row {
+                others.push(changed);
+            }
+        }
+    }
     version::write_version(conn, row, acting.id)?;
+    for other in others {
+        version::write_version(conn, other, acting.id)?;
+    }
     load(conn, row)
 }
 
