@@ -4,7 +4,7 @@ How to go from a fresh machine to a passing `task check`, and how to change the 
 
 ## What you need first
 
-- **asdf,** with its shims folder on your `PATH`, as [asdf's getting-started guide](https://asdf-vm.com/guide/getting-started.html) describes. The shims folder is `$ASDF_DATA_DIR/shims`, or `~/.asdf/shims` by default.
+- **asdf** 0.16 or later (tested with 0.20.2), with its shims folder **first** on your `PATH`, ahead of Homebrew, `~/.cargo/bin`, and any other folder that holds a pinned tool. [asdf's getting-started guide](https://asdf-vm.com/guide/getting-started.html) shows how to add it. The shims folder is `$ASDF_DATA_DIR/shims`, or `~/.asdf/shims` by default.
 - **Git.**
 - **Basic Unix tools:** bash, curl, tar, unzip, awk, and sed. asdf's plugins download each tool with curl.
 - **A C compiler and linker.** Rust links through the system's `cc`, and rusqlite compiles SQLite from source. On macOS, install the Xcode Command Line Tools (`xcode-select --install`); on Linux, your distribution's build tools, such as `build-essential`. asdf doesn't provide them.
@@ -19,11 +19,13 @@ task setup
 task check
 ```
 
-1. `scripts/bootstrap.sh` needs only asdf and Git. It adds each asdf plugin `.tool-versions` names, installs each pinned version, and adds Rust's rustfmt and clippy components. It's the only step before `task` exists, and it's safe to run again.
+1. `scripts/bootstrap.sh` needs only asdf and Git. It adds each asdf plugin `.tool-versions` names from its pinned repository and commit, installs each pinned version, and adds Rust's rustfmt and clippy components. Then it checks that each tool's commands, such as `cargo`, `task`, `node`, and `gh`, resolve to asdf's shims. It refuses, naming the problem, when a plugin comes from another repository, a version is missing, or another folder on `PATH` shadows a pinned tool. It's the only step before `task` exists, and it's safe to run again.
 2. `task setup` runs `scripts/bootstrap.sh` again, which finds everything installed, then installs the agent skills ([manage-agent-skills.md](manage-agent-skills.md)). Run it before you start work in any checkout.
 3. `task check` checks formatting, runs clippy with warnings denied, and runs every test.
 
-To put the `ornotes` CLI on your `PATH`, run `task install`. It runs `cargo install` and then `asdf reshim rust`, without which asdf makes no shim for the new binary.
+## Install the CLI
+
+`task install` builds the `ornotes` CLI from the checkout with the pinned Rust and installs it into `~/.local/bin`, outside asdf's per-version folders, so `ornotes` runs from any folder whatever Rust asdf selects there. Put `~/.local/bin` on your `PATH` ahead of any other `ornotes`, such as an asdf shim left by an earlier `cargo install` under asdf. `task install` refuses, naming the folder, when `~/.local/bin` isn't on `PATH` or another `ornotes` comes first.
 
 ## The pinned tools
 
@@ -42,7 +44,8 @@ To put the `ornotes` CLI on your `PATH`, run `task install`. It runs `cargo inst
 ## Change a tool
 
 - **Upgrade one:** change its version in `.tool-versions`; for Rust, change `channel` in `rust-toolchain.toml` to match. Run `scripts/bootstrap.sh` and `task check`.
-- **Add one:** add it to `.tool-versions`, and its plugin repository to `plugin_url` in `scripts/bootstrap.sh`, which refuses a plugin it has no repository for. Ask the owner first when the tool is a new language, framework, or service.
-- **Remove one:** remove its line from `.tool-versions` and its entry from `plugin_url`.
+- **Add one:** add it to `.tool-versions`, and to `scripts/bootstrap.sh`: its plugin repository to `plugin_url`, the plugin commit to `plugin_ref`, and the commands it puts on `PATH` to `tool_commands`. The script refuses a tool missing from any of them. Ask the owner first when the tool is a new language, framework, or service.
+- **Upgrade a plugin:** change its commit in `plugin_ref`, after you read what changed in the plugin. The next run checks that commit out.
+- **Remove one:** remove its line from `.tool-versions` and its entries from `plugin_url`, `plugin_ref`, and `tool_commands`.
 
 In every case, update the table above.

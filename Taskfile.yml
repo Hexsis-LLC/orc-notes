@@ -8,10 +8,9 @@ tasks:
       - ./scripts/install-skills.sh
 
   install:
-    desc: Install the ornotes CLI from this checkout and put it on your PATH
+    desc: Install the ornotes CLI from this checkout into ~/.local/bin, which must come before any other ornotes on PATH
     cmds:
-      - cargo install --locked --path crates/ornotes
-      - asdf reshim rust
+      - ./scripts/install-cli.sh
 
   fmt:
     desc: Format the Rust code

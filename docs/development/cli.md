@@ -23,7 +23,7 @@ export CLAUDE_CONFIG_DIR="$(mktemp -d)"  # where `ornotes skills install` writes
 cargo run -p ornotes -- init
 ```
 
-Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use: it runs `cargo install --locked --path crates/ornotes`, then `asdf reshim rust`, without which `ornotes` isn't on your PATH. Run `asdf reshim rust` yourself after any other `cargo install`.
+Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use into `~/.local/bin`, which must come before any other `ornotes` on your PATH ([setup.md](setup.md#install-the-cli)).
 
 ## Change the contract
 

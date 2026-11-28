@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # Install every tool .tool-versions pins, through asdf, so a machine with only
 # asdf, Git, and basic Unix tools can set up, build, and test OR Notes. Adds
-# each missing asdf plugin, installs each pinned version, and adds the Rust
-# components. Safe to run again: it skips what is already installed. Run it
-# once before `task` exists; `task setup` runs it again after that.
+# each missing asdf plugin at its pinned commit, installs each pinned version,
+# adds the Rust components, and checks that every pinned tool's commands
+# resolve to asdf's shims. It refuses, and exits 1, whenever something doesn't
+# match; it never falls back. Safe to run again. Run it once before `task`
+# exists; `task setup` runs it again after that.
 set -euo pipefail
 
+fail() {
+  echo "$*" >&2
+  exit 1
+}
+
 for tool in asdf git; do
-  if ! command -v "$tool" >/dev/null; then
-    echo "$tool is required; see docs/development/setup.md" >&2
-    exit 1
-  fi
+  command -v "$tool" >/dev/null || fail "$tool is required; see docs/development/setup.md"
 done
 
 cd "$(git rev-parse --show-toplevel)"
@@ -23,30 +27,80 @@ plugin_url() {
     nodejs) echo https://github.com/asdf-vm/asdf-nodejs.git ;;
     pnpm) echo https://github.com/jonathanmorley/asdf-pnpm.git ;;
     github-cli) echo https://github.com/bartlomiejdanek/asdf-github-cli.git ;;
-    *)
-      echo "No plugin repository for $1; add it to plugin_url in scripts/bootstrap.sh" >&2
-      return 1
-      ;;
+    *) fail "No plugin repository for $1; add it to plugin_url in scripts/bootstrap.sh" ;;
   esac
 }
 
+# The commit of each plugin, so every machine runs the same plugin code.
+plugin_ref() {
+  case "$1" in
+    rust) echo 6b521d15017696e8faf1c6bc4be789656e538ea3 ;;
+    task) echo 0831b3c2a6383b46a99c225aa8ae76db03cbbd1a ;;
+    nodejs) echo 779c8dc84b3bdab38c2c80622d315c2c3267f74b ;;
+    pnpm) echo 34bb74c0b9bb66f5d14f8ae7ad38777c81bb3da5 ;;
+    github-cli) echo e0605b704ef3829e10a9353b91b4c0bafa5e5582 ;;
+    *) fail "No plugin commit for $1; add it to plugin_ref in scripts/bootstrap.sh" ;;
+  esac
+}
+
+# The commands each tool puts on PATH, each of which must resolve to a shim.
+tool_commands() {
+  case "$1" in
+    rust) echo cargo rustc rustup rustfmt cargo-clippy ;;
+    task) echo task ;;
+    nodejs) echo node npm npx ;;
+    pnpm) echo pnpm ;;
+    github-cli) echo gh ;;
+    *) fail "No commands listed for $1; add them to tool_commands in scripts/bootstrap.sh" ;;
+  esac
+}
+
+data="${ASDF_DATA_DIR:-$HOME/.asdf}"
+shims="$data/shims"
+case ":$PATH:" in
+  *":$shims:"*) ;;
+  *) fail "$shims isn't on your PATH; put it first on PATH (see docs/development/setup.md)" ;;
+esac
+
 # .tool-versions is the source of truth for the Rust version; rustup reads
 # rust-toolchain.toml for the components, so the two must name the same one.
+version_pattern='^[0-9]+\.[0-9]+\.[0-9]+$'
 rust_version=$(awk '$1 == "rust" { print $2 }' .tool-versions)
-channel=$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)
-if [ "$rust_version" != "$channel" ]; then
-  echo "rust-toolchain.toml pins $channel but .tool-versions pins rust $rust_version; make them match" >&2
-  exit 1
-fi
+channel=$(sed -nE "s/^[[:space:]]*channel[[:space:]]*=[[:space:]]*[\"']([^\"']*)[\"'].*$/\1/p" rust-toolchain.toml)
+[ -n "$rust_version" ] || fail ".tool-versions has no rust line with a version"
+[ -n "$channel" ] || fail "rust-toolchain.toml has no channel = \"<version>\" line"
+[[ $rust_version =~ $version_pattern ]] || fail ".tool-versions pins rust '$rust_version', not a version such as 1.100.1"
+[[ $channel =~ $version_pattern ]] || fail "rust-toolchain.toml pins channel '$channel', not a version such as 1.100.1"
+[ "$rust_version" = "$channel" ] ||
+  fail "rust-toolchain.toml pins $channel but .tool-versions pins rust $rust_version; make them match"
 
-# Read .tool-versions on its own descriptor, so installers can't consume it.
-while read -r name version _ <&3; do
+# Each line: plugin name, repository URL, and checked-out commit last.
+plugins=$(asdf plugin list --urls --refs)
+installed_url() { awk -v n="$1" '$1 == n && NF >= 3 { print $2 }' <<<"$plugins"; }
+installed_ref() { awk -v n="$1" '$1 == n && NF >= 3 { print $NF }' <<<"$plugins"; }
+
+tools=()
+versions=()
+# Read .tool-versions on its own descriptor, so installers can't consume it,
+# and read a last line that has no newline.
+while read -r name version _ <&3 || [ -n "${name:-}" ]; do
   case "$name" in '' | '#'*) continue ;; esac
-  if ! asdf plugin list 2>/dev/null | grep -qx "$name"; then
-    url=$(plugin_url "$name")
+  [ -n "${version:-}" ] || fail ".tool-versions names $name with no version"
+  url=$(plugin_url "$name")
+  ref=$(plugin_ref "$name")
+  current_url=$(installed_url "$name")
+  if [ -z "$current_url" ]; then
     asdf plugin add "$name" "$url"
+  elif [ "$current_url" != "$url" ]; then
+    fail "asdf's $name plugin comes from $current_url, not $url; run \`asdf plugin remove $name\` and run this again"
+  fi
+  if [ "$(installed_ref "$name")" != "$ref" ]; then
+    asdf plugin update "$name" "$ref"
   fi
   asdf install "$name" "$version"
+  tools+=("$name")
+  versions+=("$version")
+  name=''
 done 3<.tool-versions
 
 # rustup reads rust-toolchain.toml here, so the components go to the pinned
@@ -54,12 +108,19 @@ done 3<.tool-versions
 asdf exec rustup component add rustfmt clippy
 asdf reshim rust
 
-shims="${ASDF_DATA_DIR:-$HOME/.asdf}/shims"
-case ":$PATH:" in
-  *":$shims:"*) ;;
-  *)
-    echo "Installed, but $shims isn't on your PATH, so the pinned tools aren't either; see docs/development/setup.md" >&2
-    exit 1
-    ;;
-esac
-echo "Every tool in .tool-versions is installed."
+# Each command must resolve to its asdf shim. Under a tool asdf runs, such as
+# `task setup`, asdf puts that tool's own install folder first on PATH, so the
+# pinned version's install folder counts as asdf too.
+for i in "${!tools[@]}"; do
+  tool=${tools[$i]}
+  installs="$data/installs/$tool/${versions[$i]}/"
+  commands=$(tool_commands "$tool")
+  for cmd in $commands; do
+    resolved=$(command -v "$cmd" || true)
+    case "$resolved" in
+      "$shims/$cmd" | "$installs"*) ;;
+      *) fail "$cmd resolves to ${resolved:-nothing}, not $shims/$cmd; put $shims first on your PATH (see docs/development/setup.md)" ;;
+    esac
+  done
+done
+echo "Every tool in .tool-versions is installed, and asdf's shims come first on PATH."
