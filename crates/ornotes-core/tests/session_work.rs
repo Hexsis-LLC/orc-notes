@@ -171,3 +171,47 @@ mod given_a_session_with_nested_entries_a_blocker_and_fog {
         assert_eq!(map.entry.unwrap().id, "e1");
     }
 }
+
+mod given_an_entry_whose_parent_is_in_another_session {
+    use super::*;
+
+    fn setup_cross() -> (TestWorkspace, Workspace) {
+        let mut test = TestWorkspace::new();
+        let session = start_session(&mut test, "s1");
+        start_session(&mut test, "s2");
+        let workspace = test.workspace.clone();
+        add_entry(&mut test, &session, "parent", "work", None);
+        let child = NewEntry {
+            title: "child".into(),
+            workflow: "work".into(),
+            parent: Some("e1".into()),
+            ..Default::default()
+        };
+        test.write(|tx| entry::add(tx, &workspace, &session, &child));
+        test.write(|tx| entry::move_to_session(tx, &workspace, &session, "e2", "s2"));
+        (test, workspace)
+    }
+
+    #[test]
+    fn when_its_sessions_map_is_built_then_it_is_a_top_level_entry() {
+        let (mut test, workspace) = setup_cross();
+
+        let map = test.read(|tx| map::map(tx, &workspace, MapScope::Session("s2")));
+
+        assert_eq!(map.sessions[0].entries[0].id, "e2");
+    }
+
+    #[test]
+    fn when_the_workspace_map_is_built_then_it_is_under_its_parent() {
+        let (mut test, workspace) = setup_cross();
+
+        let map = test.read(|tx| map::map(tx, &workspace, MapScope::Workspace));
+
+        let s1 = map
+            .sessions
+            .iter()
+            .find(|session| session.session == "s1")
+            .unwrap();
+        assert_eq!(s1.entries[0].children[0].id, "e2");
+    }
+}

@@ -174,12 +174,20 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
                     .map(|s| s.name)
                     .collect(),
             };
+            let single = only.is_some();
             let mut maps = Vec::new();
             for session in sessions {
                 let mut roots: Vec<i64> = rows
                     .iter()
                     .filter(|(_, row)| {
-                        row.session == session && row.parent.is_none_or(|p| !rows.contains_key(&p))
+                        // In one session's map, an entry whose parent belongs to
+                        // another session is top level; the workspace map shows it
+                        // under its parent instead.
+                        row.session == session
+                            && row.parent.is_none_or(|p| {
+                                rows.get(&p)
+                                    .is_none_or(|parent| single && parent.session != session)
+                            })
                     })
                     .map(|(id, _)| *id)
                     .collect();
