@@ -1,6 +1,6 @@
 mod support;
 
-use support::{Env, instruction_texts};
+use support::{Env, instruction_texts, internal_fields_in};
 
 const START_INSTRUCTION: &str = "Record every commitment as an entry before you act on it: work, a question you owe the user, or something to check, test, research, or prototype.";
 const CLOSE_INSTRUCTION: &str = "Before you close the session, move or abandon every unfinished entry and resolve every fog item.";
@@ -105,7 +105,11 @@ mod given_a_session_with_an_entry_moved_to_doing {
         #[test]
         fn then_the_recent_versions_name_no_internal_field() {
             let text = act();
-            assert!(!recent_versions(&text).contains("status_group"), "{text}");
+            assert_eq!(
+                internal_fields_in(recent_versions(&text)),
+                Vec::<&str>::new(),
+                "{text}"
+            );
         }
     }
 }

@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 use assert_cmd::Command;
+use ornotes_core::version::FIELDS;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
@@ -161,5 +162,14 @@ pub fn instruction_texts(envelope: &Value) -> Vec<String> {
         .unwrap()
         .iter()
         .map(|instruction| instruction["text"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The snapshot field names with an underscore, which plain wording never
+/// shows, that appear in `text`.
+pub fn internal_fields_in(text: &str) -> Vec<&'static str> {
+    FIELDS
+        .into_iter()
+        .filter(|field| field.contains('_') && text.contains(field))
         .collect()
 }

@@ -172,9 +172,14 @@ pub fn refresh() -> Option<String> {
     if marker(&text).is_some_and(|found| found.is_current()) {
         return None;
     }
-    if !is_installed_cli() {
+    let on_path = ornotes_on_path();
+    if !is_running(on_path.as_deref()) {
+        let found = match &on_path {
+            Some(found) => format!("the `ornotes` on PATH is {}", found.display()),
+            None => "no `ornotes` is on PATH".to_owned(),
+        };
         return Some(format!(
-            "Didn't refresh the OR Notes skill at {}: this ornotes isn't the installed CLI, the `ornotes` on PATH. Run `ornotes skills install` to install this build's skill.",
+            "Didn't refresh the OR Notes skill at {}: this ornotes isn't the installed CLI ({found}). That's expected for a build that isn't the installed CLI. To try this build's skill, set CLAUDE_CONFIG_DIR to a temporary folder before you run this build's `skills install`.",
             path.display()
         ));
     }
@@ -187,23 +192,24 @@ pub fn refresh() -> Option<String> {
     }
 }
 
-/// Whether the running binary is the installed CLI: the first `ornotes` on
-/// PATH, compared by canonical path so a symbolic link to it counts.
-fn is_installed_cli() -> bool {
+/// Whether the running binary is the installed CLI, `on_path`, compared by
+/// canonical path so a symbolic link to it counts. A shim on PATH, such as
+/// asdf's, is a script and not the binary, so the installed binary run by its
+/// own path doesn't count; run through the shim, asdf puts it first on PATH.
+fn is_running(on_path: Option<&Path>) -> bool {
     let running = std::env::current_exe().and_then(std::fs::canonicalize);
-    match (running, installed_cli()) {
-        (Ok(running), Some(installed)) => running == installed,
+    match (running, on_path.map(std::fs::canonicalize)) {
+        (Ok(running), Some(Ok(installed))) => running == installed,
         _ => false,
     }
 }
 
-/// The canonical path of the first executable `ornotes` on PATH, if any.
-fn installed_cli() -> Option<PathBuf> {
+/// The first executable `ornotes` on PATH, as PATH names it, if any.
+fn ornotes_on_path() -> Option<PathBuf> {
     let name = format!("ornotes{}", std::env::consts::EXE_SUFFIX);
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|folder| folder.join(&name))
         .find(|candidate| is_executable(candidate))
-        .and_then(|found| std::fs::canonicalize(found).ok())
 }
 
 /// Whether a path is a file a shell would run, following symbolic links.

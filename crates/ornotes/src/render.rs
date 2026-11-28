@@ -99,7 +99,7 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "created" => Some("created".to_owned()),
             "title" => Some("retitled".to_owned()),
             "body" => Some("body edited".to_owned()),
-            "workflow" => Some(format!("moved to workflow {}", state.workflow)),
+            "workflow" => Some(format!("workflow now {}", state.workflow)),
             "status" => Some(format!("status now {}", state.status)),
             "status_group" | "needs_human" if status_changed => None,
             "status_group" => Some("status group changed".to_owned()),

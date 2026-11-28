@@ -437,25 +437,25 @@ mod given_an_older_copy_and_another_ornotes_on_path {
     mod when_any_command_runs {
         use super::*;
 
-        fn act() -> (Env, Value) {
+        fn act() -> (Env, PathBuf, Value) {
             let (env, path) = setup();
             let run = env.run_with(
                 &env.repo,
                 &["--json", "workspace", "list"],
                 &[("PATH", path.to_str().unwrap())],
             );
-            (env, run.json())
+            (env, path, run.json())
         }
 
         #[test]
         fn then_the_copy_is_unchanged() {
-            let (env, _) = act();
+            let (env, _, _) = act();
             assert_eq!(installed(&env), old_copy("0.0.0-old"));
         }
 
         #[test]
         fn then_a_notice_says_the_skill_was_not_refreshed_because_this_is_not_the_installed_cli() {
-            let (env, envelope) = act();
+            let (env, _, envelope) = act();
             let prefix = format!(
                 "Didn't refresh the OR Notes skill at {}: this ornotes isn't the installed CLI",
                 installed_path(&env).display()
@@ -464,6 +464,35 @@ mod given_an_older_copy_and_another_ornotes_on_path {
                 notices(&envelope)
                     .iter()
                     .any(|notice| notice.starts_with(&prefix))
+            );
+        }
+
+        #[test]
+        fn then_the_notice_names_the_ornotes_on_path() {
+            let (_env, path, envelope) = act();
+            let named = format!(
+                "the `ornotes` on PATH is {}",
+                path.join(support::binary_name()).display()
+            );
+            assert!(
+                notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.contains(&named)),
+                "{envelope}"
+            );
+        }
+
+        // Typed as written, `ornotes skills install` runs the installed CLI,
+        // and this build's own install would flip the global skill back and
+        // forth with it, so the notice must not advise it.
+        #[test]
+        fn then_the_notice_does_not_advise_running_ornotes_skills_install() {
+            let (_env, _, envelope) = act();
+            assert!(
+                !notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.contains("ornotes skills install")),
+                "{envelope}"
             );
         }
     }
@@ -485,20 +514,38 @@ mod given_an_older_copy_and_another_ornotes_on_path {
 mod given_an_older_copy_and_no_ornotes_on_path {
     use super::*;
 
-    #[test]
-    fn when_any_command_runs_then_the_copy_is_unchanged() {
-        let env = Env::new();
-        place(&env, &old_copy("0.0.0-old"));
-        let empty = env.root.path().join("empty");
-        std::fs::create_dir_all(&empty).unwrap();
+    mod when_any_command_runs {
+        use super::*;
 
-        env.run_with(
-            &env.repo,
-            &["workspace", "list"],
-            &[("PATH", empty.to_str().unwrap())],
-        );
+        fn act() -> (Env, Value) {
+            let env = Env::new();
+            place(&env, &old_copy("0.0.0-old"));
+            let empty = env.root.path().join("empty");
+            std::fs::create_dir_all(&empty).unwrap();
+            let run = env.run_with(
+                &env.repo,
+                &["--json", "workspace", "list"],
+                &[("PATH", empty.to_str().unwrap())],
+            );
+            (env, run.json())
+        }
 
-        assert_eq!(installed(&env), old_copy("0.0.0-old"));
+        #[test]
+        fn then_the_copy_is_unchanged() {
+            let (env, _) = act();
+            assert_eq!(installed(&env), old_copy("0.0.0-old"));
+        }
+
+        #[test]
+        fn then_the_notice_says_no_ornotes_is_on_path() {
+            let (_env, envelope) = act();
+            assert!(
+                notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.contains("no `ornotes` is on PATH")),
+                "{envelope}"
+            );
+        }
     }
 }
 
