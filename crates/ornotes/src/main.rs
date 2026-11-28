@@ -6,6 +6,7 @@ mod commands;
 mod context;
 mod output;
 mod render;
+mod skill;
 
 use clap::Parser;
 use clap::error::ErrorKind;
