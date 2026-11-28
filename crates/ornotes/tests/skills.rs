@@ -337,6 +337,96 @@ mod given_no_claude_config_dir_variable {
 }
 
 const SKILL: &str = include_str!("../../../skills/ornotes/SKILL.md");
+#[cfg(unix)]
+mod given_a_skill_folder_symlinked_into_a_repository {
+    use super::*;
+
+    /// `<claude>/skills/ornotes` links to a repository's `skills/ornotes`,
+    /// which holds an older copy.
+    fn setup() -> (Env, PathBuf) {
+        let env = Env::new();
+        let target = env
+            .root
+            .path()
+            .join("checkout")
+            .join("skills")
+            .join("ornotes");
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("SKILL.md"), old_copy("0.0.1")).unwrap();
+        std::fs::create_dir_all(env.claude.join("skills")).unwrap();
+        std::os::unix::fs::symlink(&target, env.claude.join("skills").join("ornotes")).unwrap();
+        (env, target.join("SKILL.md"))
+    }
+
+    mod when_any_command_runs {
+        use super::*;
+
+        fn act() -> (Env, PathBuf, Value) {
+            let (env, target) = setup();
+            let envelope = env.json(&["workspace", "list"]);
+            (env, target, envelope)
+        }
+
+        #[test]
+        fn then_the_file_in_the_repository_is_unchanged() {
+            let (_env, target, _) = act();
+            assert_eq!(std::fs::read_to_string(target).unwrap(), old_copy("0.0.1"));
+        }
+
+        #[test]
+        fn then_a_notice_says_the_skill_is_behind_a_symbolic_link() {
+            let (_env, _, envelope) = act();
+            assert!(
+                notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.contains("symbolic link"))
+            );
+        }
+    }
+
+    mod when_the_skill_is_installed {
+        use super::*;
+
+        fn act() -> (Env, PathBuf, support::Run) {
+            let (env, target) = setup();
+            let run = env.run(&["--json", "skills", "install"]);
+            (env, target, run)
+        }
+
+        #[test]
+        fn then_it_exits_1() {
+            let (_env, _, run) = act();
+            assert_eq!(run.code, 1);
+        }
+
+        #[test]
+        fn then_the_file_in_the_repository_is_unchanged() {
+            let (_env, target, _) = act();
+            assert_eq!(std::fs::read_to_string(target).unwrap(), old_copy("0.0.1"));
+        }
+    }
+}
+
+#[cfg(unix)]
+mod given_a_skill_file_symlinked_into_a_repository {
+    use super::*;
+
+    #[test]
+    fn when_any_command_runs_then_the_file_in_the_repository_is_unchanged() {
+        let env = Env::new();
+        let target = env.root.path().join("checkout").join("SKILL.md");
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, old_copy("0.0.1")).unwrap();
+        let link = installed_path(&env);
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        env.run(&["workspace", "list"]);
+
+        assert_eq!(std::fs::read_to_string(target).unwrap(), old_copy("0.0.1"));
+    }
+}
+
 const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 fn marker() -> String {

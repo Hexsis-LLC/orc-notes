@@ -53,11 +53,25 @@ pub fn marker_version(text: &str) -> Option<&str> {
 
 /// Writes the skill at `path`, creating its folders and replacing any copy.
 /// It writes a temporary file beside it and renames it into place, so a
-/// reader never sees a half-written copy.
+/// reader never sees a half-written copy. It refuses to write when the skill
+/// folder or the file is a symbolic link, which may point into a repository
+/// (NFR-006).
 pub fn write(path: &Path) -> Result<()> {
     let folder = path
         .parent()
         .expect("the skill path always has a parent folder");
+    if let Some(link) = [folder, path]
+        .into_iter()
+        .find(|candidate| is_symlink(candidate))
+    {
+        return Err(Error::new(
+            ErrorCode::Io,
+            format!(
+                "{} is a symbolic link, which may point into a repository, so OR Notes won't write through it; replace it with a real folder to let `ornotes skills install` manage the skill",
+                link.display()
+            ),
+        ));
+    }
     std::fs::create_dir_all(folder)?;
     let temporary = folder.join(format!(".SKILL.md.{}.tmp", std::process::id()));
     if let Err(error) =
@@ -67,6 +81,11 @@ pub fn write(path: &Path) -> Result<()> {
         return Err(error.into());
     }
     Ok(())
+}
+
+/// Whether a path is itself a symbolic link (not followed).
+fn is_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
 /// Rewrites an installed copy whose marker doesn't name the CLI's version,
