@@ -125,6 +125,10 @@ Accepted on 2026-11-29. An entry can't be finished while it holds open **Fog ite
 
 Accepted on 2026-11-29. OR Notes is meant to be an orchestrator's only log, so an orchestrator keeps no checkpoint file beside it, such as notes in `.scratch/` kept to survive compaction. Each **Session** keeps a **Session log**: a chronological, append-only journal whose lines each have their text, time, and session, and can name related entries. It holds decisions, approvals, merges, and other events that aren't one entry's state; an entry's own progress stays in the entry, whose body remains an editable note. The log records what happened in the orchestration, not documentation: owner decisions still go in a repository's decision register ([decision](#track-an-orchestrators-commitments-not-documentation)). Resuming a session is the "where am I" summary: besides its unfinished entries, fog, and recent versions, it shows the session's most recent log lines and its entries waiting on the human, with no separate command. The CLI's contract only grows for this: new commands and JSON fields, and no existing field or flag changes. The owner decided this from dogfooding ([issue #19](https://github.com/exaby73/or-notes/issues/19)). [overview.md](product/overview.md#workspaces-and-sessions) describes it.
 
+## Manage all project tooling with asdf
+
+Accepted on 2026-11-29. Every tool needed to work on OR Notes comes through asdf, pinned in `.tool-versions` at the repository root: the Rust toolchain, Task, and everything `Taskfile.yml` and the scripts need, including Node.js, which runs `npx skills`, and pnpm for the desktop app. A fresh machine with only asdf, Git, and basic system tools must be able to set up, build, and test the project: `scripts/bootstrap.sh` installs the pinned tools, then `task setup` and `task check` run. [setup.md](development/setup.md) lists each pinned tool and says how.
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.

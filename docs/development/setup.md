@@ -1,0 +1,53 @@
+# Set Up a Machine
+
+How to go from a fresh machine to a passing `task check`, and how to change the tools OR Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)). Read this before you set up a machine, or add, remove, or upgrade a tool.
+
+## What you need first
+
+- **asdf** 0.16 or later (tested with 0.20.2), with its shims folder **first** on your `PATH`, ahead of Homebrew, `~/.cargo/bin`, and any other folder that holds a pinned tool. [asdf's getting-started guide](https://asdf-vm.com/guide/getting-started.html) shows how to add it. The shims folder is `$ASDF_DATA_DIR/shims`, or `~/.asdf/shims` by default.
+- **Git.**
+- **Basic Unix tools:** bash, curl, tar, unzip, awk, and sed. asdf's plugins download each tool with curl.
+- **A C compiler and linker.** Rust links through the system's `cc`, and rusqlite compiles SQLite from source. On macOS, install the Xcode Command Line Tools (`xcode-select --install`); on Linux, your distribution's build tools, such as `build-essential`. asdf doesn't provide them.
+
+## Set up
+
+```sh
+git clone https://github.com/exaby73/or-notes.git
+cd or-notes
+scripts/bootstrap.sh
+task setup
+task check
+```
+
+1. `scripts/bootstrap.sh` needs only asdf and Git. It adds each asdf plugin `.tool-versions` names from its pinned repository and commit, installs each pinned version, and adds Rust's rustfmt and clippy components. Then it checks that each tool's commands, such as `cargo`, `task`, `node`, and `gh`, resolve to asdf's shims. It refuses, naming the problem, when a plugin comes from another repository, a version is missing, or another folder on `PATH` shadows a pinned tool. It's the only step before `task` exists, and it's safe to run again.
+2. `task setup` runs `scripts/bootstrap.sh` again, which finds everything installed, then installs the agent skills ([manage-agent-skills.md](manage-agent-skills.md)). Run it before you start work in any checkout.
+3. `task check` checks formatting, runs clippy with warnings denied, and runs every test.
+
+## Install the CLI
+
+`task install` builds the `ornotes` CLI from the checkout with the pinned Rust and installs it into `~/.local/bin`, outside asdf's per-version folders, so `ornotes` runs from any folder whatever Rust asdf selects there. Put `~/.local/bin` on your `PATH` ahead of any other `ornotes`. `task install` refuses, naming the folder, when `~/.local/bin` isn't on `PATH` or another `ornotes` comes first.
+
+A machine that installed `ornotes` under asdf's Rust before `task install` existed, with `cargo install` and `asdf reshim rust`, has an `ornotes` shim in asdf's shims folder, which comes first on `PATH`. Removing only the shim doesn't last: the next `task setup` runs `asdf reshim rust`, which makes it again from the binary still in asdf's install folder. Remove that binary instead. From this checkout, run `asdf exec cargo uninstall ornotes`, then `asdf reshim rust`, then `task install`. `task install` says the same when it finds that shim.
+
+## The pinned tools
+
+`.tool-versions` at the repository root pins each tool:
+
+| Tool | Why the project needs it |
+| --- | --- |
+| `rust` | Builds and tests the Cargo workspace. |
+| `task` | Runs the tasks in `Taskfile.yml`. |
+| `nodejs` | Runs `npx` for the `skills` CLI in `scripts/install-skills.sh` and for the Svelte MCP server, and the desktop app's front-end tooling. Pin an LTS release. |
+| `pnpm` | Installs the desktop app's front-end packages. |
+| `github-cli` | Gives agents `gh`, for issues and pull requests ([issue-tracker.md](../agents/issue-tracker.md)). |
+
+`.tool-versions` is the source of truth for the Rust version. `rust-toolchain.toml` names the same version, because rustup reads it to pick the toolchain and its rustfmt and clippy components. `scripts/bootstrap.sh` stops when the two differ.
+
+## Change a tool
+
+- **Upgrade one:** change its version in `.tool-versions`; for Rust, change `channel` in `rust-toolchain.toml` to match. Run `scripts/bootstrap.sh` and `task check`.
+- **Add one:** add it to `.tool-versions`, and to `scripts/bootstrap.sh`: its plugin repository to `plugin_url`, the plugin commit to `plugin_ref`, and the commands it puts on `PATH` to `tool_commands`. The script refuses a tool missing from any of them. Ask the owner first when the tool is a new language, framework, or service.
+- **Upgrade a plugin:** change its commit in `plugin_ref`, after you read what changed in the plugin. The next run checks that commit out.
+- **Remove one:** remove its line from `.tool-versions` and its entries from `plugin_url`, `plugin_ref`, and `tool_commands`.
+
+In every case, update the table above.

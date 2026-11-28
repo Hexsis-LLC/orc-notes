@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "quickId": "asdf-tooling-review",
+  "title": "Make asdf bootstrap refuse shadowed tools",
+  "intent": "Address PR #23 review round 1: task install puts ornotes in ~/.local/bin and refuses when that isn't first for ornotes on PATH; the bootstrap refuses any pinned tool that doesn't resolve to asdf's shims, reads a last line without a newline, lists plugins once, verifies and pins each plugin's URL and commit, and refuses empty or unparseable Rust versions; docs updated.",
+  "outcome": "`task install` now runs `scripts/install-cli.sh`. The script walks PATH and refuses, exit 1, when `~/.local/bin` isn't on it or another `ornotes` comes first. Otherwise it runs `cargo install --locked --root \"$HOME/.local\" --path crates/ornotes` and checks that `ornotes` resolves there, so the CLI runs from any folder whatever Rust asdf selects. The asdf reshim is gone from the task.\n\n`scripts/bootstrap.sh` now:\n- refuses unless every command of every pinned tool (`cargo rustc rustup rustfmt cargo-clippy`, `task`, `node npm npx`, `pnpm`, `gh`) resolves to `$shims/<cmd>`, naming what shadows it. Under a tool asdf runs, such as `task setup`, asdf puts that tool's own install folder first on PATH, so the pinned version's `installs/<tool>/<version>/` folder also counts;\n- reads a last `.tool-versions` line with no newline;\n- lists plugins once with `asdf plugin list --urls --refs`, without hiding stderr;\n- refuses a plugin installed from another URL, and checks each plugin out at the commit in `plugin_ref`;\n- refuses a missing or non-`x.y.z` Rust version or channel, accepting either quote style;\n- refuses a tool line with no version.\n\nIt also requires each tool to appear in `plugin_url`, `plugin_ref` and `tool_commands`. `setup.md` says the shims folder must come first on PATH and names asdf 0.16 or later (tested with 0.20.2). It adds an \"Install the CLI\" section and how to change a plugin commit. `cli.md` points at that section.",
+  "acceptance": [
+    "`task install` installs ornotes into ~/.local/bin and refuses, exit non-zero with a clear message, when ~/.local/bin isn't on PATH or another ornotes comes before it; the installed ornotes runs from a repository with no .tool-versions",
+    "The bootstrap refuses, naming the command and where it resolves, when any pinned tool's command doesn't resolve to asdf's shims, as with Homebrew or ~/.cargo/bin ahead of the shims; it still passes under `task setup`",
+    "The last line of .tool-versions is read without a trailing newline",
+    "Plugins are listed once; a plugin from another URL is refused; each plugin is checked out at its pinned commit, and drift is put back",
+    "A missing, empty or unparseable Rust version in .tool-versions or rust-toolchain.toml is refused with its own message",
+    "setup.md says the shims folder must come first on PATH and documents task install and plugin commits; cli.md agrees"
+  ],
+  "affectedPaths": [
+    "Taskfile.yml",
+    "docs/development/cli.md",
+    "docs/development/setup.md",
+    "scripts/bootstrap.sh",
+    "scripts/install-cli.sh"
+  ],
+  "verification": [
+    {
+      "check": "task check (cargo fmt --check, cargo clippy -D warnings, cargo test --workspace) in the worktree, with ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR at temporary folders",
+      "result": "passed",
+      "evidence": "exit 0; 451 tests passed, 0 failed"
+    },
+    {
+      "check": "Isolated fresh-machine run: env -i with an empty ASDF_DATA_DIR and HOME, PATH of only the asdf binary, the new shims folder and /usr/bin:/bin:/usr/sbin:/sbin, in a clean clone of the branch with the working tree committed. It ran the fresh-machine steps, each refusal case, task setup, task check and task install",
+      "result": "passed",
+      "evidence": "bootstrap installed all five tools, each plugin at its pinned commit, in 36 s; a rerun took 0.7 s. Refused with exit 1: /opt/homebrew/bin ahead of the shims (`task resolves to /opt/homebrew/bin/task`), a ~/.cargo/bin cargo ahead of the shims, the shims off PATH, a missing rust line, rust with no version, channel = \"stable\", no channel line, and channel 1.99.0. A plugin from https://github.com/particledecay/asdf-task without .git was refused. Passed: a .tool-versions with no final newline (github-cli still installed) and channel='1.100.1'. A task plugin moved to an older commit was put back to the pinned commit. task setup passed. task check passed with 451 tests, 0 failed. task install refused with ~/.local/bin off PATH and with another ornotes ahead of it, then installed ornotes 0.1.0 into ~/.local/bin, which ran from a fresh git repository with no .tool-versions"
+    },
+    {
+      "check": "Relative links and anchors in setup.md and cli.md; readlink CLAUDE.md; bash -n on both scripts",
+      "result": "passed",
+      "evidence": "0 broken links or anchors; CLAUDE.md -> AGENTS.md; syntax ok"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/archive/.quick/asdf-tooling.json",
+      "sha256": "0d19ccd9602df58277895780bc5d8ac07e5acc297a5fb7e95b8a3fe3dd64cbb1"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "9b5f6972a578fc68be174abcc481fd5eaa1fe7e1e9ec29fe3d770ac9912f1801"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "9d0a9b8ae191910a26a2252d7791244bcaeccb35d58720c3714e9dae2b686e8e"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "06e746336a672b0d647d1086ba190d91715ef022135a5935764c75bae8e7525f"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "08260bba65b3771d750cda2233879c8bce8fa6c92bdc7daf2b0e7b5f1cef8812"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "76dca6796af5c3dc97a6e7f00fb0215fe45d2548d9031b5a7582bcb68a939826"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [
+    "asdf puts a tool's own install folder first on PATH for the processes that tool starts, so inside `task …` the `task` command resolves to asdf's installs/task/<version>/bin, not the shim. A check that a tool comes from asdf must accept the pinned version's install folder as well as the shim."
+  ],
+  "relatedQuickIds": [
+    "asdf-tooling"
+  ],
+  "operation": "op:quick-6451e7b11e56363976d644a64f4905c4",
+  "product": {
+    "baseCommit": "b1a8b81d56c18c13f4859e68c972d480ec06f560",
+    "verificationDigest": "dc8979dfe04236937f4da228e8a78c731acf28cab17a1812ba587fd77a8521a7",
+    "changes": [
+      {
+        "path": "Taskfile.yml",
+        "before": {
+          "mode": "100644",
+          "sha256": "7ef95c08b58946f31116583ee133efceb5b6fb34b910bc59f9753a07de1cfd89"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "5e109ad75401174f9fbd9964746116e96104bfaa5e379bcaf500c68469cc8743"
+        }
+      },
+      {
+        "path": "docs/development/cli.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "20ba1d8db2da1e08abc156b558c42fca5f0b0a6f55f66bcbacaf558dfd101482"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "12de276625cbb4e81a8f057375f8ef6e824ad4e05b2e67584e538fe2df5e77f8"
+        }
+      },
+      {
+        "path": "docs/development/setup.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "a67bd9433457ec7d6ecd2668c97d1c581b4e34055f4aeca9c7eab6ad2819b80e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "ea0adfa911a643b79c619893ea45289f757b059874f5161ebc24658b6b2be600"
+        }
+      },
+      {
+        "path": "scripts/bootstrap.sh",
+        "before": {
+          "mode": "100755",
+          "sha256": "9de654be3a013ca5cb20e95d1900e89c0b371f862a1d0ab522be6a43c47bb7fd"
+        },
+        "after": {
+          "mode": "100755",
+          "sha256": "180187cf662cdf29a00beae036f32537c0be6206e5ab09e43c3baf06bfb88cec"
+        }
+      },
+      {
+        "path": "scripts/install-cli.sh",
+        "before": null,
+        "after": {
+          "mode": "100755",
+          "sha256": "26e300e148f079ebe5af846a1c93d11025316ae697dbb4e3b986304246e8a4a3"
+        }
+      }
+    ]
+  }
+}
