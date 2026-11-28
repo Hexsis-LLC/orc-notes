@@ -118,11 +118,17 @@ pub fn add(
     let (session_row, entry_row) = match entry {
         Some(id) => {
             let entry = attachable(conn, workspace, id)?;
-            let session_row: i64 = conn.query_row(
-                "SELECT session_id FROM entries WHERE id = ?1",
-                [entry.row],
-                |r| r.get(0),
-            )?;
+            let owner = session::find(conn, workspace, &entry.session)?;
+            if owner.state != session::SessionState::Open {
+                return Err(Error::new(
+                    ErrorCode::SessionClosed,
+                    format!(
+                        "{id} belongs to the closed session '{}', which can't hold fog; run `ornotes session reopen {}` first",
+                        owner.name, owner.name
+                    ),
+                ));
+            }
+            let session_row = owner.id;
             (session_row, Some(entry.row))
         }
         None => (acting.id, None),

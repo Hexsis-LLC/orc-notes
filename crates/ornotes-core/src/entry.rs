@@ -306,6 +306,31 @@ pub fn transitions(conn: &Connection, workspace: &Workspace, id: &str) -> Result
     Ok(workflow.allowed_from(&entry.status))
 }
 
+/// Refuses a change that leaves an entry of a closed session unfinished: a
+/// closed session holds only done entries (spec FR-010). Called after the
+/// change and before its version, so a refusal rolls the change back.
+pub(crate) fn ensure_closed_session_stays_done(conn: &Connection, row: i64) -> Result<()> {
+    let (session, closed, unfinished): (String, bool, bool) = conn.query_row(
+        "SELECT s.name, s.closed_at IS NOT NULL,
+                e.deleted_at IS NULL AND st.status_group != 'done'
+           FROM entries e
+           JOIN sessions s ON s.id = e.session_id
+           JOIN statuses st ON st.id = e.status_id
+          WHERE e.id = ?1",
+        [row],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    if closed && unfinished {
+        return Err(Error::new(
+            ErrorCode::SessionClosed,
+            format!(
+                "this entry belongs to the closed session '{session}', which can hold only done entries; run `ornotes session reopen {session}` first, or move the entry to an open session"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Moves an entry to another status of its workflow, refusing a change that
 /// no transition allows.
 pub fn set_status(
@@ -347,6 +372,7 @@ pub fn set_status(
         "UPDATE entries SET status_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
     )?;
+    ensure_closed_session_stays_done(conn, entry.row)?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }
@@ -367,6 +393,7 @@ pub fn set_workflow(
         "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
         params![entry.row, target.id, target_status.id],
     )?;
+    ensure_closed_session_stays_done(conn, entry.row)?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }
@@ -800,6 +827,7 @@ pub fn restore(
         "UPDATE entries SET deleted_at = NULL WHERE id = ?1",
         [entry.row],
     )?;
+    ensure_closed_session_stays_done(conn, entry.row)?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }
