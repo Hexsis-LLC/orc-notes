@@ -5,6 +5,7 @@
 //! workflow's history, and writes a new version for every entry it affects.
 
 use crate::clock;
+use crate::entry::ensure_finished_entries_hold_no_fog;
 use crate::error::{Error, ErrorCode, Result};
 use crate::session::Session;
 use crate::types::{StatusGroup, validate_name};
@@ -283,6 +284,16 @@ fn finish(
     Ok(workflow)
 }
 
+/// The rows of every entry whose `column` equals `value`, in row order.
+fn entry_rows(conn: &Connection, column: &str, value: i64) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT id FROM entries WHERE {column} = ?1 ORDER BY id"
+    ))?;
+    Ok(stmt
+        .query_map([value], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
 fn entry_count(conn: &Connection, sql: &str, id: i64) -> Result<i64> {
     Ok(conn.query_row(sql, [id], |row| row.get(0))?)
 }
@@ -409,13 +420,7 @@ fn move_rows(
     status_id: i64,
     session: &Session,
 ) -> Result<usize> {
-    let rows: Vec<i64> = {
-        let mut stmt = conn.prepare(&format!(
-            "SELECT id FROM entries WHERE {column} = ?1 ORDER BY id"
-        ))?;
-        stmt.query_map([value], |row| row.get(0))?
-            .collect::<rusqlite::Result<_>>()?
-    };
+    let rows = entry_rows(conn, column, value)?;
     for row in &rows {
         conn.execute(
             "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
@@ -423,6 +428,7 @@ fn move_rows(
         )?;
     }
     ensure_closed_sessions_stay_done(conn, target.id)?;
+    ensure_finished_entries_hold_no_fog(conn, &rows)?;
     for row in &rows {
         version::write_version(conn, *row, session.id)?;
     }
@@ -569,6 +575,12 @@ pub fn set_status(
             "give at least one of --group, --needs-human, --not-needs-human, or --position",
         ));
     }
+    // Regrouping a status into the done group finishes its entries.
+    let finished = if change.group == Some(StatusGroup::Done) && status.group != StatusGroup::Done {
+        entry_rows(conn, "status_id", status.id)?
+    } else {
+        Vec::new()
+    };
     if let Some(group) = change.group {
         conn.execute(
             "UPDATE statuses SET status_group = ?2 WHERE id = ?1",
@@ -601,6 +613,7 @@ pub fn set_status(
         renumber(conn, order.into_iter())?;
     }
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
+    ensure_finished_entries_hold_no_fog(conn, &finished)?;
     finish(
         conn,
         workspace,
@@ -629,6 +642,7 @@ pub fn merge_status(
             "a status can't merge into itself",
         ));
     }
+    let merged = entry_rows(conn, "status_id", source.id)?;
     conn.execute(
         "UPDATE entries SET status_id = ?2 WHERE status_id = ?1",
         params![source.id, target.id],
@@ -667,6 +681,7 @@ pub fn merge_status(
         .collect();
     renumber(conn, order.into_iter())?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
+    ensure_finished_entries_hold_no_fog(conn, &merged)?;
     finish(
         conn,
         workspace,
@@ -688,12 +703,9 @@ pub fn remove_status(
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
     let status = workflow.status(name)?.clone();
-    let entries = entry_count(
-        conn,
-        "SELECT COUNT(*) FROM entries WHERE status_id = ?1",
-        status.id,
-    )?;
-    if entries > 0 {
+    let moved = entry_rows(conn, "status_id", status.id)?;
+    if !moved.is_empty() {
+        let entries = moved.len();
         let Some(move_to) = move_to else {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
@@ -728,6 +740,7 @@ pub fn remove_status(
         .collect();
     renumber(conn, order.into_iter())?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
+    ensure_finished_entries_hold_no_fog(conn, &moved)?;
     finish(
         conn,
         workspace,

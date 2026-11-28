@@ -13,7 +13,7 @@ OR Notes tracks commitments, not documentation. Only the orchestrator writes to 
 
 - Record every commitment as an entry before you act on it: a piece of work, a question you owe the user, or something to check, test, research, or prototype.
 - Move each entry's status as the work moves, so the workspace always shows what is unfinished.
-- Check often. List unfinished entries (`ornotes entry list`) and pick up any that have slipped. Nothing marks work as stale for you: decide what stale means for this work.
+- Check often. List unfinished entries and open fog (`ornotes entry list` shows both) and pick up anything that has slipped. Nothing marks work as stale for you: decide what stale means for this work.
 
 ## Start of every agent conversation
 
@@ -33,7 +33,7 @@ Every worktree of a repository shares its workspace; `ornotes workspace show` sh
 - `question`, for a question you owe the user: `open` (to do), `asked` (waiting, needs the human), `answered` (done), `dropped` (done). Transitions: `open` to `asked`, `asked` to `answered`, `open` to `answered`, `asked` to `open`, and any status to `dropped`.
 - `check`, for something to check, test, research, or prototype: `todo` (to do), `doing` (in progress), `done` (done), `dropped` (done). Transitions: `todo` to `doing`, `doing` to `todo`, `doing` to `done`, and any status to `dropped`.
 
-The baseline also adds three workspace instructions: record every commitment first (at session start), list unfinished entries (every 10 writes), and empty the session before closing it (at close).
+The baseline also adds three workspace instructions: record every commitment first (at session start), list unfinished entries and open fog (every 10 writes), and empty the session before closing it (at close).
 
 This is only where a workspace starts. Agents reshape workflows as they learn how the user and the project work, so the live workflows can differ from this list: `ornotes instructions` always prints the real ones.
 
@@ -43,7 +43,7 @@ This is only where a workspace starts. Agents reshape workflows as they learn ho
 - `ornotes entry status <entry> <status>` moves an entry along a transition. A move no transition allows is refused with `TRANSITION_NOT_ALLOWED`, and the refusal lists the allowed statuses; `ornotes entry transitions <entry>` lists them too.
 - `ornotes entry edit <entry> [--title <title>] [--body <text> | --body-file <path>] [--append <text>]` rewrites the title or the Markdown body, or appends to it.
 - `ornotes entry workflow <entry> <workflow> --status <status>` moves an entry to another workflow, and `ornotes entry move <entry> --to-session <session>` moves it, with its fog items, to another session.
-- `ornotes entry show <entry>` shows one; `ornotes entry list` lists unfinished entries, most recently changed first, with filters `--session`, `--workflow`, `--status`, `--group`, `--needs-human`, `--parent`, `--text`, `--all` (include done), and `--deleted`.
+- `ornotes entry show <entry>` shows one; `ornotes entry list` lists unfinished entries, most recently changed first, with filters `--session`, `--workflow`, `--status`, `--group`, `--needs-human`, `--parent`, `--text`, `--all` (include done), and `--deleted`. After the entries it lists the open fog items of the workspace, or of the `--session` session, under `Open fog:` (the `fog` array in JSON); the entry filters don't narrow it.
 - Every change writes a version. `ornotes entry history <entry>` lists them, `ornotes entry show <entry> --version <n>` reads one, and `ornotes entry diff <entry> <from> [<to>]` compares two. `ornotes changes --since <point>` lists what changed since a time (`2026-11-29T10:00:00Z`), a duration (`30m`, `2h`, `3d`), or a version (`e12@3`).
 - `ornotes entry delete <entry>` hides an entry and keeps its history; `ornotes entry restore <entry>` brings it back. To abandon work, move it to `dropped` instead.
 
@@ -56,6 +56,7 @@ Reshape workflows with `ornotes workflow`: `list`, `show`, `create`, `rename`, `
 - Link entries with `ornotes entry link <entry> --part-of <entry>` (one parent), `--blocked-by <entry>`, or `--related-to <entry>`, and remove a link with `ornotes entry unlink` and the same flag. Self-links and "part of" or "blocked by" loops are refused.
 - Any entry with children or fog items is a map. `ornotes map` prints the workspace map, `ornotes map --session <name>` one session's map, and `ornotes map --entry <entry>` one entry's map.
 - A fog item is a known unknown on a map. `ornotes fog add <title>` adds one at the acting session's top level, and `--entry <entry>` attaches it to any entry, whose map then shows it under that entry. Resolve each one: `ornotes fog promote <fog> --workflow <workflow>` turns it into an entry, a child of the entry it was attached to, `ornotes fog move <fog> --to-session <session> [--entry <entry>]` moves it, and `ornotes fog remove <fog>` removes it. `ornotes fog list` and `ornotes fog edit <fog> --title <title>` list and retitle them. Deleting an entry moves its fog items to its session's top level, and restoring the entry doesn't move them back.
+- An entry can't be finished while it holds fog. Moving it to a done-group status such as `done` or `dropped`, directly or through a workflow change, is refused with `ENTRY_HOLDS_FOG`, and the refusal names each fog item: promote, move, or remove them first. Fog can't be attached to a finished entry either: move the entry out of the done group first, or add the fog at the top level.
 
 ## Closing a session
 

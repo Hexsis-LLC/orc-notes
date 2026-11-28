@@ -6,6 +6,8 @@ status: accepted
 
 > Amended on 2026-11-29: `FOG_PARENT_HAS_NO_CHILDREN` is no longer a code, because any entry can now hold fog items ([decision](../product-decisions.md#borrow-wayfinders-map-and-fog-without-its-workflow)).
 
+> Amended on 2026-11-29: `ENTRY_HOLDS_FOG` is a new code, for a change that would finish an entry holding fog items or attach fog to a finished entry ([decision](../product-decisions.md#refuse-to-finish-an-entry-that-holds-fog)).
+
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 
 ## Text

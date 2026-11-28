@@ -1,0 +1,280 @@
+{
+  "schemaVersion": 1,
+  "quickId": "fog-cannot-slip",
+  "title": "Refuse finishing an entry that holds fog",
+  "intent": "Refuse finishing an entry that holds open fog items on every path that can put it in a done-group status, and show open fog in the routine entry list check, its JSON, the baseline every:10 instruction, and the skill (#20).",
+  "outcome": "A new core guard, `entry::ensure_finished_entries_hold_no_fog`, runs inside each command's transaction after the change and before any version, and refuses with the new code ENTRY_HOLDS_FOG (exit 1) when a touched entry would sit in the done group while it holds fog. It covers `entry status`, `entry workflow`, `entry restore`, and the workflow-level `status set --group done` (only when the status moves into the done group), `status merge`, `status remove --move-to`, `move-entries` and `workflow delete --move-to`. `fog add --entry` and `fog move --entry` refuse a finished entry before the change, with the same code. The refusal names each fog item and says to promote, move, or remove it; its details are `{entries: [{id, title}], fog: [{id, title, entry}]}`. `ornotes entry list` now prints an `Open fog:` section after the entries when fog exists, and its --json data gains an additive `fog` array of fog items (the `fog list` item shape), scoped to the workspace or the --session session; no existing field changed. The baseline every:10 instruction now reads 'List the unfinished entries and the open fog, and pick up anything that has slipped.'; existing workspaces keep theirs. The skill's Check often, baseline summary, entry list and fog section, docs/product-decisions.md (new entry plus a Changed note on the maps entry), docs/product/overview.md and ADR 0004's amendment record the rule. .cadre/guidelines.md line 8 and .cadre/patterns/core-invariant-guards.md (Use when and the list of guards) don't mention the new rule yet, and .cadre/archive/cli-proof-of-concept/spec.md line 35 keeps the old instruction text as history; a later refresh should update the first two.",
+  "acceptance": [
+    "`ornotes entry status <e> <done-group status>` on an entry holding fog exits 1 with ENTRY_HOLDS_FOG, names each fog item, says to promote, move, or remove it, and writes no version",
+    "`entry workflow`, `entry restore`, `workflow status set --group done`, `status merge`, `status remove --move-to`, `move-entries` and `workflow delete --move-to` refuse the same way and roll back, listing every blocked entry and fog item in the details",
+    "`fog add --entry` and `fog move --entry` onto a finished entry are refused with ENTRY_HOLDS_FOG",
+    "Unrelated changes (a needs-human flag on a status, a move to an unfinished status, fog at the top level) are still allowed",
+    "`ornotes entry list` shows open fog in an `Open fog:` text section and an additive `fog` JSON field, scoped by --session; no existing field changed",
+    "The baseline every:10 instruction and the skill's Check often name fog; the register, overview and ADR 0004 agree with the owner's 2026-11-29 decision"
+  ],
+  "affectedPaths": [
+    "crates/ornotes-core/src/baseline.rs",
+    "crates/ornotes-core/src/entry.rs",
+    "crates/ornotes-core/src/error.rs",
+    "crates/ornotes-core/src/fog.rs",
+    "crates/ornotes-core/src/workflow.rs",
+    "crates/ornotes-core/tests/finished_entry_fog.rs",
+    "crates/ornotes/src/commands/entry.rs",
+    "crates/ornotes/tests/contract.rs",
+    "crates/ornotes/tests/instructions.rs",
+    "crates/ornotes/tests/links_fog_map.rs",
+    "docs/adr/0004-cli-output-contract.md",
+    "docs/product-decisions.md",
+    "docs/product/overview.md",
+    "skills/ornotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "task check (cargo fmt --all --check, cargo clippy --workspace --all-targets -D warnings, cargo test --workspace)",
+      "result": "passed",
+      "evidence": "exit 0; 491 tests passed, 0 failed, including 29 core tests in finished_entry_fog.rs, 38 CLI tests in links_fog_map.rs, and the contract tests pinning ENTRY_HOLDS_FOG and entry list's fog field"
+    },
+    {
+      "check": "Relative links and anchors in every tracked Markdown file outside .cadre/",
+      "result": "passed",
+      "evidence": "script found 0 missing targets or anchors"
+    },
+    {
+      "check": "readlink CLAUDE.md",
+      "result": "passed",
+      "evidence": "prints AGENTS.md"
+    },
+    {
+      "check": "Agreement search for the rule, entry list's output, the every:10 instruction and the error code list across all tracked docs including .cadre/",
+      "result": "passed",
+      "evidence": "current docs amended or agree; .cadre/guidelines.md line 8, .cadre/patterns/core-invariant-guards.md and the archived proof-of-concept spec line 35 are left for a refresh"
+    },
+    {
+      "check": "Manual run of the built ornotes against temporary ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR",
+      "result": "passed",
+      "evidence": "entry status e1 done refused with ENTRY_HOLDS_FOG naming f1; entry list printed the Open fog section and the fog JSON array; fog add --entry on a done entry and status set --group done over two entries with fog were refused"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "d2d66236d6acbd69f06438d0a3654bbbb8e3bbe7436d3bf1f7a46577d37f721e"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "9d0a9b8ae191910a26a2252d7791244bcaeccb35d58720c3714e9dae2b686e8e"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "579ffd54b75a0e6db63f56b739d73003ebf83bc0f494e4f2b984e52ff6903f1b"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "6476f9b771625eae4cc423cbbb2534e3432f91c1d8eb6bc293f5ef485cae9e4a"
+    },
+    {
+      "path": ".cadre/quick/fog-on-any-entry.json",
+      "sha256": "9a6a14e9a1c840d03bd787e071a618717dd375466e33008e22448b4c90c49c71"
+    },
+    {
+      "path": ".cadre/quick/fog-on-deleted-entry.json",
+      "sha256": "b30f8a477a08087b83a763c5bc782e235d442d95345a9e4c65c22ccfc10d0bfe"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "38b6f661fd7cb6c3b67d49565d8a4abf59dea2f26be987d2ae596d677455e5bb"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "fog-on-any-entry",
+    "fog-on-deleted-entry"
+  ],
+  "operation": "op:quick-8f6b59c2917780cde77b5a4aae24c181",
+  "product": {
+    "baseCommit": "a1dbc47255a6cc0203967042185d81ef5dca641b",
+    "verificationDigest": "2ca1f29b5113b6d60ad3cea746d85eee6b2c0e9beafddd2ca730bc4137352c81",
+    "changes": [
+      {
+        "path": "crates/ornotes-core/src/baseline.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "1d6a73731602e91d4753b8772460fb8847ed50cfe3edf67663a81d6c2fb4531e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "04a69e5c48ccd8ea5ba1d115cb94ef7c5d8564e1bd106f572094dbd870688c50"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/entry.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "1b0ae7297bae23dcd8f02173b3af031e4261a233cd727656eb5bf546df63a3cd"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "ebfafd617c0e42539d426f4dbcc42ca75bf65d190d2f3ac9afaf63277e4981cb"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/error.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "43822ced226e43d5733fb8f1b0dc89990856d955effb761d968332cc22aaf530"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9d582a20591d7b38de2f6d699527a0b6814fd93de898e4bec24441bc8e781303"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/fog.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "00ee42ca6bebd25829c68b7f278016e005b6e3419a5a8e8f0c23e28df5a0fcf9"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "105f06c4098fee750d682d4483343987eaea2051f07070b5b0bac4d44a6045e2"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/src/workflow.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "032c4300fb01a49ccc8becfd7d1b76ebfa4cf7375e74e766dd986b29c09de88a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "69b76f314c825bdaaef8bc46f4773775739f1cecd82a9c977c2fed15ab78bf31"
+        }
+      },
+      {
+        "path": "crates/ornotes-core/tests/finished_entry_fog.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "2b5ce2164f63a31327921c6a3ba4a88e00d2f25fe94ec99c61a67af3f9c77ff3"
+        }
+      },
+      {
+        "path": "crates/ornotes/src/commands/entry.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "a00e8299fb82b209a79175372b727c36e739b3d143a8a4f4454a9c9cabcbd3ac"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "157e2dee57a2af8717381a4c9e3a24a817dc0fb628bf2648c0da2eb8be27d492"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/contract.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "04b71b08aa9a47974182bc861274438309b95e9a3634e301fc63a52406193444"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e7fe6824da25850b3d3bb16936f6e5c3cd316be510d2a679194961d9f05ea747"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/instructions.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "0bf54aa666aa39e6443b8e11b8988e3f65368ec1bb6e73572450059bac08cdc3"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "cfcaa51428db49c570a4ffd3adefa3634f24fbbeaca521bf9cf4acd63742074b"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/links_fog_map.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "babebe6495e6f985b65abb22d8c199d3cd8f7ba625ae147e3c6eacf11641ef03"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8b97c7ed66e52397fb8f77b2ecf2788235ce238e9ec68268ef39260eeb0a7060"
+        }
+      },
+      {
+        "path": "docs/adr/0004-cli-output-contract.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "874b21d233c78d2a31706fc162b2d31cb2d89042f883a3971ffd363e1ccaa448"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "ce68bc7a36376cbfb03a50a7e0340e96656fdc668a74efc248f01e4d89c72f00"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "5161ca0547ca1b0dbdf816612bb8d3010d78e7c8a6c2befa9d898324ca028f67"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "fc4b437b1360f7cc116fd9ddf93630e2feb3d4f60a9f7081c55933cccd99c0ce"
+        }
+      },
+      {
+        "path": "docs/product/overview.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "1d59cf442afb0d3175c0e07e7a64764b163a123cc762e624446d90473cd4858b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "0924c79790a8ab56dce7926baf6b2ed761e765976fcd3160f1ad9257cda4c0b8"
+        }
+      },
+      {
+        "path": "skills/ornotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "d2e0654c3b670c4b026f6c84662ebc8cb86a8d4154c940c16bdf417b7c96ce2a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "a5066ecec460541eee46aa6d12bf80cec59911c2d2e736a78429815304a28f0c"
+        }
+      }
+    ]
+  }
+}

@@ -5,6 +5,7 @@ use crate::clock;
 use crate::entry::{self, Entry, NewEntry};
 use crate::error::{Error, ErrorCode, Result};
 use crate::session::{self, Session};
+use crate::types::StatusGroup;
 use crate::version::entry_id;
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -79,6 +80,22 @@ fn validate_title(title: &str) -> Result<()> {
     entry::validate_title(title)
 }
 
+/// Refuses to attach fog to an entry in the done group: an entry can't be
+/// finished while it holds fog. Checked before the change, which doesn't
+/// touch the entry's status.
+fn refuse_finished(entry: &Entry) -> Result<()> {
+    if entry.status_group == StatusGroup::Done {
+        return Err(Error::new(
+            ErrorCode::EntryHoldsFog,
+            format!(
+                "{} is in the done status '{}', and an entry can't be finished while it holds fog; move it out of the done group first, or leave out --entry to put the fog item at the session's top level",
+                entry.id, entry.status
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// Adds a fog item: on an entry, in that entry's session, or else at the
 /// acting session's top level.
 pub fn add(
@@ -102,6 +119,7 @@ pub fn add(
                     ),
                 ));
             }
+            refuse_finished(&entry)?;
             let session_row = owner.id;
             (session_row, Some(entry.row))
         }
@@ -201,6 +219,7 @@ pub fn move_to(
                     ),
                 ));
             }
+            refuse_finished(&entry)?;
             Some(entry.row)
         }
         None => None,

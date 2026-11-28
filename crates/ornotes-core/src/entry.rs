@@ -331,6 +331,73 @@ pub(crate) fn ensure_closed_session_stays_done(conn: &Connection, row: i64) -> R
     Ok(())
 }
 
+/// Refuses a change that leaves any of `rows` in the done group while it
+/// holds open fog items: an entry can't be finished while it holds fog.
+/// Called after the change and before its versions, so a refusal rolls the
+/// change back. The details list the blocked entries and the fog items they
+/// hold, each fog item naming its entry.
+pub(crate) fn ensure_finished_entries_hold_no_fog(conn: &Connection, rows: &[i64]) -> Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let held: Vec<(i64, String, i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT e.number, e.title, f.number, f.title FROM entries e
+               JOIN statuses st ON st.id = e.status_id
+               JOIN fog_items f ON f.entry_id = e.id
+              WHERE e.id IN (SELECT value FROM json_each(?1))
+                AND e.deleted_at IS NULL AND st.status_group = 'done'
+              ORDER BY e.number, f.number",
+        )?;
+        stmt.query_map([serde_json::to_string(rows)?], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?
+    };
+    if held.is_empty() {
+        return Ok(());
+    }
+    let mut entries: Vec<Value> = Vec::new();
+    let mut fog: Vec<Value> = Vec::new();
+    // Each blocked entry's ID with the IDs of the fog items it holds.
+    let mut blocked: Vec<(String, Vec<String>)> = Vec::new();
+    for (number, title, fog_number, fog_title) in held {
+        let entry = entry_id(number);
+        let fog_id = format!("f{fog_number}");
+        if blocked.last().is_none_or(|(last, _)| *last != entry) {
+            entries.push(json!({"id": entry, "title": title}));
+            blocked.push((entry.clone(), Vec::new()));
+        }
+        if let Some((_, items)) = blocked.last_mut() {
+            items.push(fog_id.clone());
+        }
+        fog.push(json!({"id": fog_id, "title": fog_title, "entry": entry}));
+    }
+    let resolve = "promote each fog item (`ornotes fog promote <fog> --workflow <workflow>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>]`), or remove it (`ornotes fog remove <fog>`) first";
+    let message = match blocked.as_slice() {
+        [(entry, items)] => format!(
+            "{entry} holds the open fog {} {}, and an entry can't be finished while it holds fog; {resolve}",
+            if items.len() == 1 { "item" } else { "items" },
+            items.join(", ")
+        ),
+        _ => format!(
+            "this change would finish {}, which hold open fog items ({}), and an entry can't be finished while it holds fog; {resolve}",
+            blocked
+                .iter()
+                .map(|(entry, _)| entry.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            blocked
+                .iter()
+                .map(|(entry, items)| format!("{entry}: {}", items.join(", ")))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ),
+    };
+    Err(Error::new(ErrorCode::EntryHoldsFog, message)
+        .with_details(json!({"entries": entries, "fog": fog})))
+}
+
 /// Moves an entry to another status of its workflow, refusing a change that
 /// no transition allows.
 pub fn set_status(
@@ -373,6 +440,7 @@ pub fn set_status(
         params![entry.row, target.id],
     )?;
     ensure_closed_session_stays_done(conn, entry.row)?;
+    ensure_finished_entries_hold_no_fog(conn, &[entry.row])?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }
@@ -394,6 +462,7 @@ pub fn set_workflow(
         params![entry.row, target.id, target_status.id],
     )?;
     ensure_closed_session_stays_done(conn, entry.row)?;
+    ensure_finished_entries_hold_no_fog(conn, &[entry.row])?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }
@@ -854,6 +923,7 @@ pub fn restore(
         [entry.row],
     )?;
     ensure_closed_session_stays_done(conn, entry.row)?;
+    ensure_finished_entries_hold_no_fog(conn, &[entry.row])?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }
