@@ -9,6 +9,7 @@ pub mod clock;
 pub mod detect;
 pub mod entry;
 pub mod error;
+pub mod fog;
 pub mod link;
 pub mod schema;
 pub mod session;
