@@ -1,0 +1,147 @@
+mod support;
+
+use ornotes_core::ErrorCode;
+use ornotes_core::entry::{self, NewEntry};
+use ornotes_core::fog;
+use ornotes_core::session::Session;
+use ornotes_core::workspace::Workspace;
+use support::{TestWorkspace, add_entry, start_session};
+
+/// A workspace with session s1 holding e1, which has child e2, and a leaf e3.
+fn setup() -> (TestWorkspace, Workspace, Session) {
+    let mut test = TestWorkspace::new();
+    let session = start_session(&mut test, "s1");
+    let workspace = test.workspace.clone();
+    add_entry(&mut test, &session, "map", "work", None);
+    let child = NewEntry {
+        title: "child".into(),
+        workflow: "work".into(),
+        parent: Some("e1".into()),
+        ..Default::default()
+    };
+    test.write(|tx| entry::add(tx, &workspace, &session, &child));
+    add_entry(&mut test, &session, "leaf", "work", None);
+    (test, workspace, session)
+}
+
+mod given_an_entry_with_children {
+    use super::*;
+
+    mod when_a_fog_item_is_attached_to_it {
+        use super::*;
+
+        fn act() -> fog::FogItem {
+            let (mut test, workspace, session) = setup();
+            test.write(|tx| fog::add(tx, &workspace, &session, "who reviews?", Some("e1")))
+        }
+
+        #[test]
+        fn then_it_gets_the_first_fog_id() {
+            assert_eq!(act().id, "f1");
+        }
+
+        #[test]
+        fn then_it_is_attached_to_the_entry() {
+            assert_eq!(act().entry.as_deref(), Some("e1"));
+        }
+    }
+
+    mod when_its_fog_item_is_promoted_to_a_check {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, entry::Entry) {
+            let (mut test, workspace, session) = setup();
+            test.write(|tx| fog::add(tx, &workspace, &session, "who reviews?", Some("e1")));
+            let promoted =
+                test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "check", None));
+            (test, workspace, promoted)
+        }
+
+        #[test]
+        fn then_the_new_entry_is_part_of_the_entry() {
+            let (_, _, promoted) = act();
+            assert_eq!(promoted.parent.as_deref(), Some("e1"));
+        }
+
+        #[test]
+        fn then_the_new_entry_is_in_checks_first_status() {
+            let (_, _, promoted) = act();
+            assert_eq!(
+                (promoted.workflow.as_str(), promoted.status.as_str()),
+                ("check", "todo")
+            );
+        }
+
+        #[test]
+        fn then_the_new_entry_is_in_the_same_session() {
+            let (_, _, promoted) = act();
+            assert_eq!(promoted.session, "s1");
+        }
+
+        #[test]
+        fn then_the_fog_item_is_gone() {
+            let (mut test, workspace, _) = act();
+            let error = test
+                .test
+                .store
+                .read(|tx| fog::get(tx, &workspace, "f1"))
+                .unwrap_err();
+            assert_eq!(error.code, ErrorCode::FogNotFound);
+        }
+    }
+}
+
+mod given_an_entry_without_children {
+    use super::*;
+
+    #[test]
+    fn when_a_fog_item_is_attached_to_it_then_it_is_refused() {
+        let (mut test, workspace, session) = setup();
+
+        let error = test.write_err(|tx| fog::add(tx, &workspace, &session, "unknown", Some("e3")));
+
+        assert_eq!(error.code, ErrorCode::FogParentHasNoChildren);
+    }
+}
+
+mod given_a_top_level_fog_item {
+    use super::*;
+
+    fn setup_fog() -> (TestWorkspace, Workspace, Session) {
+        let (mut test, workspace, session) = setup();
+        test.write(|tx| fog::add(tx, &workspace, &session, "unknown", None));
+        start_session(&mut test, "s2");
+        (test, workspace, session)
+    }
+
+    #[test]
+    fn when_it_moves_to_another_session_then_it_belongs_there() {
+        let (mut test, workspace, _) = setup_fog();
+
+        let moved = test.write(|tx| fog::move_to(tx, &workspace, "f1", "s2", None));
+
+        assert_eq!(
+            (moved.session.as_str(), moved.entry.as_deref()),
+            ("s2", None)
+        );
+    }
+
+    #[test]
+    fn when_it_is_retitled_then_it_has_the_new_title() {
+        let (mut test, workspace, _) = setup_fog();
+
+        let edited = test.write(|tx| fog::edit(tx, &workspace, "known now", "f1"));
+
+        assert_eq!(edited.title, "known now");
+    }
+
+    #[test]
+    fn when_it_is_removed_then_the_session_lists_no_fog() {
+        let (mut test, workspace, _) = setup_fog();
+        test.write(|tx| fog::remove(tx, &workspace, "f1"));
+
+        let listed = test.read(|tx| fog::list(tx, &workspace, Some("s1"), None));
+
+        assert!(listed.is_empty());
+    }
+}

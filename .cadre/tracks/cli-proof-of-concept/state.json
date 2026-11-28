@@ -1,0 +1,227 @@
+{
+  "schemaVersion": 2,
+  "trackId": "cli-proof-of-concept",
+  "title": "CLI proof of concept",
+  "type": "feature",
+  "status": "completed",
+  "checkpoint": "completed",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-10e804b259b045e08be123bb4ad1e915",
+    "plan": "op:review-183129a5e0b8f99fa45214d39186d324",
+    "dependencyContext": "op:review-183129a5e0b8f99fa45214d39186d324"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-11-28T21-21-39-683Z",
+    "journal": "executions/execution-2026-11-28T21-21-39-683Z.json",
+    "approvalMode": "autonomous",
+    "approvalPolicyVersion": 2,
+    "planRevision": 4,
+    "graphDigest": "34b898d4b4159b96e61bc06a501051af96d151e811f43d94b20bb0a5d41106cf",
+    "headCommit": "2e7285961fdd399976034b95e1a66d9da8081e6d",
+    "completedAt": "2026-11-28T21:23:36.144Z"
+  },
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-28T19-59-26-705Z",
+      "planRevision": 1,
+      "graphDigest": "a777d582f5a62319f264b38d853470afc2669671435144c4811d342a949a805e",
+      "reviewedHead": "f7d45f7ab961df78c9d1c810c55f3876482c3cdc",
+      "commitRange": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45..f7d45f7ab961df78c9d1c810c55f3876482c3cdc",
+      "bugs": [
+        "tracks/cli-proof-of-concept/bugs/review-1.md"
+      ],
+      "attemptedFindingIds": [
+        "closed-session-stays-done",
+        "instructions-one-transaction",
+        "session-map-cross-session-children"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-28T19-59-26-705Z",
+        "operation": "op:review-d3085a72fbb43d2c111d5a011aac4ebe"
+      }
+    },
+    {
+      "cycle": 2,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-28T20-53-30-639Z",
+      "planRevision": 2,
+      "graphDigest": "7e7b4dd3456587b04f364bebcda421e811e296399090e92d56e3f2a7a772a464",
+      "reviewedHead": "73726e64e35bc0121348ee9e32ac604b557d5028",
+      "commitRange": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45..73726e64e35bc0121348ee9e32ac604b557d5028",
+      "bugs": [
+        "tracks/cli-proof-of-concept/bugs/review-2.md"
+      ],
+      "attemptedFindingIds": [
+        "closed-session-stays-done",
+        "worktree-separate-git-dir",
+        "since-duration-overflow",
+        "skill-refresh-symlink",
+        "session-resume-test-name"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-28T19-59-26-705Z",
+        "operation": "op:review-badddecc82754500be32500299db0cd5"
+      }
+    },
+    {
+      "cycle": 3,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-28T21-09-42-707Z",
+      "planRevision": 3,
+      "graphDigest": "2b3dea0644e5d77549f60a5667e270663339f4c6d5852331d887f4d53dba2f07",
+      "reviewedHead": "36e0f25f5b44727fa0c245837559dbd7ee7a0b8a",
+      "commitRange": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45..36e0f25f5b44727fa0c245837559dbd7ee7a0b8a",
+      "bugs": [
+        "tracks/cli-proof-of-concept/bugs/review-3.md"
+      ],
+      "attemptedFindingIds": [
+        "closed-session-deleted-advice"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-28T19-59-26-705Z",
+        "operation": "op:review-183129a5e0b8f99fa45214d39186d324"
+      }
+    },
+    {
+      "cycle": 4,
+      "reviewedAt": "2026-11-28T21:24:19.994Z",
+      "outcome": "clean",
+      "executionId": "2026-11-28T21-21-39-683Z",
+      "planRevision": 4,
+      "graphDigest": "34b898d4b4159b96e61bc06a501051af96d151e811f43d94b20bb0a5d41106cf",
+      "reviewedHead": "2e7285961fdd399976034b95e1a66d9da8081e6d",
+      "commitRange": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45..2e7285961fdd399976034b95e1a66d9da8081e6d",
+      "reviewEvidence": "Review cycle 4 (clean) of the cumulative range 3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45..2e7285961fdd399976034b95e1a66d9da8081e6d, covering executions 2026-11-28T19-59-26-705Z, 2026-11-28T20-53-30-639Z, 2026-11-28T21-09-42-707Z, and 2026-11-28T21-21-39-683Z. Every finding from cycles 1 to 3 (Cadre review plus rounds 1 and 2 of the PR #4 review, orchestrator-approved under standing rule 2) is resolved with evidence; the latest, closed-session-deleted-advice (2e72859), keeps the refusal, adds deleted_sessions to its details, and tells the agent to run `ornotes session restore <session>` first, with 2 core tests and the reproduction rechecked. All acceptance criteria AC-001 to AC-032 re-checked: task check passes with 396 tests; benchmark reads 5.7 ms and writes 5.3 ms against 50/100 ms targets; the orchestrator's real-install dogfood check passed at f7d45f7 and the AC-032 loop was rerun from a cargo install of 2e72859 into temporary folders. No new findings. Follow-ups outside this track: #5 to #10 and the Cadre refresh changes in the T8.5 handoff.",
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "69f1c7ae7fadf9b61839e228342a93a73f5e730d00c03e68929f453e854a138a",
+        "confirmedAt": "2026-11-28T21:27:37.300Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-10e804b259b045e08be123bb4ad1e915"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-5c92dc191df9a32d62b5c407217bd4b2"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-d3085a72fbb43d2c111d5a011aac4ebe"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-f27df8b739554a0ffc11aa217335644c"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-badddecc82754500be32500299db0cd5"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-78c2b105132f313de7cf6a7fc5dadc91"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-183129a5e0b8f99fa45214d39186d324"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-aa3c1166f217da41b2c47a71a7ba69e9"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-2b4b9c5515a197ee413f7c2bcb325f68"
+    }
+  ],
+  "autonomousReview": {
+    "policyVersion": 2,
+    "originExecutionId": "2026-11-28T19-59-26-705Z",
+    "authorizedAt": "2026-11-28T19:59:26.705Z",
+    "initialBaseCommit": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45",
+    "specCommit": "op:track-10e804b259b045e08be123bb4ad1e915",
+    "checkpoint": "completed",
+    "reviewedExecutionId": "2026-11-28T21-21-39-683Z",
+    "reviewedHead": "2e7285961fdd399976034b95e1a66d9da8081e6d",
+    "findings": [
+      {
+        "id": "closed-session-stays-done",
+        "summary": "Entry-level and workflow-level changes (regroup, status remove, merge, move-entries, workflow delete) and fog can leave a closed session holding unfinished entries or fog, against FR-010.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T20-53-30-639Z",
+          "2026-11-28T21-09-42-707Z"
+        ]
+      },
+      {
+        "id": "instructions-one-transaction",
+        "summary": "instructions add/edit/remove/list open several transactions per command, against NFR-002.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T20-53-30-639Z"
+        ]
+      },
+      {
+        "id": "session-map-cross-session-children",
+        "summary": "A session map omits its entries whose parent belongs to another session, against FR-023.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T20-53-30-639Z"
+        ]
+      },
+      {
+        "id": "worktree-separate-git-dir",
+        "summary": "Separate-git-dir and submodule worktrees resolve to a different workspace than their main checkout, against FR-003.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T21-09-42-707Z"
+        ]
+      },
+      {
+        "id": "since-duration-overflow",
+        "summary": "A huge --since duration panics (exit 101, no envelope), against FR-030 and FR-032.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T21-09-42-707Z"
+        ]
+      },
+      {
+        "id": "skill-refresh-symlink",
+        "summary": "The skill refresh writes through a symlinked skill folder into a repository, against NFR-006.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T21-09-42-707Z"
+        ]
+      },
+      {
+        "id": "session-resume-test-name",
+        "summary": "A session resume test asserts less than its name claims, against docs/development/writing-tests.md.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T21-09-42-707Z"
+        ]
+      },
+      {
+        "id": "closed-session-deleted-advice",
+        "summary": "A workflow change refused because of entries in a deleted session advises reopening or moving, which can't work; it should say to restore the session first.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-28T21-21-39-683Z"
+        ]
+      }
+    ]
+  }
+}

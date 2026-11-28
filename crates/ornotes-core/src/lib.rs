@@ -1,0 +1,32 @@
+//! The domain and storage of OR Notes: workspaces, sessions, entries, versions,
+//! workflows, links, fog items, and instructions, kept in one SQLite database.
+//!
+//! The CLI and the desktop app are thin adapters over this crate, so every rule
+//! lives here once.
+
+pub mod baseline;
+pub mod clock;
+pub mod detect;
+pub mod entry;
+pub mod error;
+pub mod fog;
+pub mod link;
+pub mod map;
+pub mod schema;
+pub mod session;
+pub mod session_work;
+pub mod store;
+pub mod types;
+pub mod version;
+pub mod workflow;
+pub mod workspace;
+
+pub mod instruction;
+pub mod reference;
+pub mod workflow_reference;
+
+pub use error::{Error, ErrorCode, Result};
+pub use store::Store;
+
+/// The version of OR Notes this core belongs to.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -1,0 +1,156 @@
+//! `ornotes link` and `ornotes show`: building and opening references
+//! (ADR 0003).
+
+use crate::cli::{LinkCommand, ShowArgs};
+use crate::commands::entry::{diff_output, entry_output, filter, version_output};
+use crate::context::Context;
+use crate::output::{CommandResult, Output, to_value};
+use crate::render::{entry_line, fog_line, section, session_line};
+use ornotes_core::entry::{self, ListFilter};
+use ornotes_core::reference::{self, Reference, Target, ViewFilter};
+use ornotes_core::session;
+use ornotes_core::session_work;
+use ornotes_core::workspace;
+use serde_json::json;
+
+pub fn link(command: &LinkCommand, ctx: &mut Context) -> CommandResult {
+    let session_flag = ctx.session_flag.clone();
+    let built = ctx.read(|tx, workspace| {
+        let target = match command {
+            LinkCommand::Workspace => Target::Workspace,
+            LinkCommand::Session { name } => {
+                Target::Session(session::find(tx, workspace, name)?.name)
+            }
+            LinkCommand::Entry { entry: id, version } => {
+                let found = entry::get(tx, workspace, id)?;
+                match version {
+                    Some(version) => {
+                        entry::show_version(tx, workspace, id, *version)?;
+                        Target::Version {
+                            entry: found.id,
+                            version: *version,
+                        }
+                    }
+                    None => Target::Entry(found.id),
+                }
+            }
+            LinkCommand::Compare {
+                entry: id,
+                from,
+                to,
+            } => {
+                let found = entry::get(tx, workspace, id)?;
+                entry::show_version(tx, workspace, id, *from)?;
+                entry::show_version(tx, workspace, id, *to)?;
+                Target::Compare {
+                    entry: found.id,
+                    from: *from,
+                    to: *to,
+                }
+            }
+            LinkCommand::View(args) => {
+                let list = filter(args, session_flag.clone());
+                Target::View(ViewFilter {
+                    session: list.session,
+                    workflow: list.workflow,
+                    status: list.status,
+                    group: list.group,
+                    needs_human: list.needs_human,
+                    parent: list.parent,
+                    text: list.text,
+                    all: list.all,
+                    deleted: list.deleted,
+                })
+            }
+        };
+        Ok(Reference::new(workspace.name.clone(), target))
+    })?;
+    let text = built.to_string();
+    Ok(Output::new(json!({"reference": text}), text))
+}
+
+pub fn show(args: &ShowArgs, ctx: &mut Context) -> CommandResult {
+    let parsed = reference::parse(&args.reference)?;
+    let store = ctx.store()?;
+    store
+        .read(|tx| {
+            let found = workspace::find_by_name(tx, &parsed.workspace)?;
+            Ok(match &parsed.target {
+                Target::Workspace => {
+                    let sessions = session::list(tx, &found, false)?;
+                    let text = format!(
+                        "{}  {}\n{}",
+                        found.name,
+                        found.repo_root.as_deref().unwrap_or("(no repository)"),
+                        section("Open sessions", sessions.iter().map(session_line))
+                    );
+                    Output::new(
+                        json!({"workspace": to_value(&found), "sessions": to_value(&sessions)}),
+                        text,
+                    )
+                }
+                Target::Session(name) => {
+                    let found_session = session::find(tx, &found, name)?;
+                    let summary = session_work::summary(tx, &found, &found_session)?;
+                    let text = [
+                        session_line(&summary.session),
+                        section(
+                            "Unfinished entries",
+                            summary.unfinished.iter().map(entry_line),
+                        ),
+                        section("Fog", summary.fog.iter().map(fog_line)),
+                    ]
+                    .join("\n");
+                    Output::new(to_value(&summary), text)
+                }
+                Target::Entry(id) => {
+                    let shown = entry::get(tx, &found, id)?;
+                    let mut deleted = Vec::new();
+                    for linked in shown
+                        .parent
+                        .iter()
+                        .chain(&shown.blocked_by)
+                        .chain(&shown.related_to)
+                    {
+                        if entry::get(tx, &found, linked).is_ok_and(|other| other.deleted) {
+                            deleted.push(linked.clone());
+                        }
+                    }
+                    entry_output(&shown, &deleted)
+                }
+                Target::Version { entry: id, version } => {
+                    version_output(&entry::show_version(tx, &found, id, *version)?)
+                }
+                Target::Compare {
+                    entry: id,
+                    from,
+                    to,
+                } => diff_output(&entry::diff(tx, &found, id, *from, Some(*to))?),
+                Target::View(view) => {
+                    let list = ListFilter {
+                        session: view.session.clone(),
+                        workflow: view.workflow.clone(),
+                        status: view.status.clone(),
+                        group: view.group,
+                        needs_human: view.needs_human,
+                        parent: view.parent.clone(),
+                        text: view.text.clone(),
+                        all: view.all,
+                        deleted: view.deleted,
+                    };
+                    let entries = entry::list(tx, &found, &list)?;
+                    let text = if entries.is_empty() {
+                        "No entries match.".to_owned()
+                    } else {
+                        entries
+                            .iter()
+                            .map(entry_line)
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    };
+                    Output::new(json!({"entries": to_value(&entries)}), text)
+                }
+            })
+        })
+        .map_err(Into::into)
+}

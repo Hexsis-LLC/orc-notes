@@ -1,0 +1,126 @@
+//! `ornotes session`.
+
+use crate::cli::SessionCommand;
+use crate::context::Context;
+use crate::output::{CommandResult, Failure, Output, to_value};
+use crate::render::{entry_line, fog_line, section, session_line};
+use ornotes_core::instruction::{self, Moment};
+use ornotes_core::session::{self, Session};
+use ornotes_core::session_work::{self, SessionSummary};
+use serde_json::json;
+
+pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
+    match command {
+        SessionCommand::Start { name, harness } => {
+            let (started, due) = ctx.write(|tx, workspace| {
+                let started = session::start(tx, workspace, name, harness)?;
+                let due = instruction::due(tx, workspace, &started.harness, Moment::Start)?;
+                Ok((started, due))
+            })?;
+            let text = format!(
+                "Started the session {} in {}.\nPass --session {} (or set ORNOTES_SESSION) on every write.",
+                started.name, started.harness, started.name
+            );
+            Ok(Output::new(json!({"session": to_value(&started)}), text).with_instructions(due))
+        }
+        SessionCommand::Resume { name, harness } => {
+            let (summary, due) = ctx.write(|tx, workspace| {
+                let resumed = session::resume(tx, workspace, name, harness.as_deref())?;
+                let summary = session_work::summary(tx, workspace, &resumed)?;
+                let due = instruction::due(tx, workspace, &resumed.harness, Moment::Start)?;
+                Ok((summary, due))
+            })?;
+            Ok(Output::new(to_value(&summary), summary_text(&summary)).with_instructions(due))
+        }
+        SessionCommand::List { all } => {
+            let sessions = ctx.read(|tx, workspace| session::list(tx, workspace, *all))?;
+            let text = if sessions.is_empty() {
+                "No sessions; start one with `ornotes session start <name> --harness <harness>`."
+                    .to_owned()
+            } else {
+                sessions
+                    .iter()
+                    .map(session_line)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            };
+            Ok(Output::new(json!({"sessions": to_value(&sessions)}), text))
+        }
+        SessionCommand::Close { name } => close(name, ctx),
+        SessionCommand::Reopen { name } => {
+            let reopened = ctx.write(|tx, workspace| session::reopen(tx, workspace, name))?;
+            Ok(simple(
+                &reopened,
+                format!("Reopened the session {}.", reopened.name),
+            ))
+        }
+        SessionCommand::Delete { name } => {
+            let deleted = ctx.write(|tx, workspace| session::delete(tx, workspace, name))?;
+            Ok(simple(
+                &deleted,
+                format!(
+                    "Deleted the session {}; `ornotes session restore {}` brings it back.",
+                    deleted.name, deleted.name
+                ),
+            ))
+        }
+        SessionCommand::Restore { name } => {
+            let restored = ctx.write(|tx, workspace| session::restore(tx, workspace, name))?;
+            Ok(simple(
+                &restored,
+                format!("Restored the session {} (closed).", restored.name),
+            ))
+        }
+    }
+}
+
+fn simple(session: &Session, text: String) -> Output {
+    Output::new(json!({"session": to_value(session)}), text)
+}
+
+/// Closes a session; the close instructions are due on every attempt,
+/// including one the rule refuses.
+fn close(name: &str, ctx: &mut Context) -> CommandResult {
+    let (result, due) = ctx.write(|tx, workspace| {
+        let found = session::find(tx, workspace, name)?;
+        let due = instruction::due(tx, workspace, &found.harness, Moment::Close)?;
+        Ok((session_work::close(tx, workspace, name), due))
+    })?;
+    match result {
+        Ok(closed) => Ok(
+            simple(&closed, format!("Closed the session {}.", closed.name)).with_instructions(due),
+        ),
+        Err(error) => Err(Failure {
+            error,
+            instructions: due,
+        }),
+    }
+}
+
+fn summary_text(summary: &SessionSummary) -> String {
+    let session = &summary.session;
+    let recent = summary.recent.iter().map(|version| {
+        format!(
+            "{} v{}  {}  {}  ({} by {})",
+            version.entry,
+            version.version,
+            version.title,
+            version.changed.join(", "),
+            version.written_at,
+            version.session
+        )
+    });
+    [
+        format!(
+            "Resumed the session {} in {}.",
+            session.name, session.harness
+        ),
+        section(
+            "Unfinished entries",
+            summary.unfinished.iter().map(entry_line),
+        ),
+        section("Fog", summary.fog.iter().map(fog_line)),
+        section("Recent versions", recent),
+    ]
+    .join("\n")
+}

@@ -1,0 +1,193 @@
+//! Versions: every change to an entry writes a whole snapshot in the same
+//! transaction (ADR 0001, ADR 0002).
+//!
+//! Commands change the tables first, then call [`write_version`] for each
+//! entry they touched. It compares the entry's current snapshot with its
+//! latest version and writes a new version only when something changed, so
+//! one rule covers entry edits, links, session moves, and workflow changes.
+
+use crate::clock;
+use crate::error::Result;
+use crate::types::StatusGroup;
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+
+/// An entry as it was after one change.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub title: String,
+    pub body: String,
+    pub workflow: String,
+    pub status: String,
+    pub status_group: StatusGroup,
+    pub needs_human: bool,
+    pub session: String,
+    pub parent: Option<String>,
+    pub blocked_by: Vec<String>,
+    pub related_to: Vec<String>,
+    pub deleted: bool,
+}
+
+/// The field names a snapshot comparison reports, in order.
+pub const FIELDS: [&str; 11] = [
+    "title",
+    "body",
+    "workflow",
+    "status",
+    "status_group",
+    "needs_human",
+    "session",
+    "parent",
+    "blocked_by",
+    "related_to",
+    "deleted",
+];
+
+impl Snapshot {
+    /// The value of one field as JSON, by its name in [`FIELDS`].
+    pub fn field(&self, name: &str) -> serde_json::Value {
+        let value = serde_json::to_value(self).expect("a snapshot always serializes");
+        value.get(name).cloned().unwrap_or(serde_json::Value::Null)
+    }
+
+    /// The names of the fields that differ between two snapshots.
+    pub fn changed_from(&self, before: &Snapshot) -> Vec<String> {
+        FIELDS
+            .iter()
+            .filter(|name| self.field(name) != before.field(name))
+            .map(|name| (*name).to_owned())
+            .collect()
+    }
+}
+
+/// Formats an entry number as its ID, such as `e12`.
+pub fn entry_id(number: i64) -> String {
+    format!("e{number}")
+}
+
+/// The current snapshot of an entry, read from the tables.
+pub fn snapshot(conn: &Connection, entry_row: i64) -> Result<Snapshot> {
+    let mut snapshot = conn.query_row(
+        "SELECT e.title, e.body, w.name, st.name, st.status_group, st.needs_human, s.name,
+                p.number, e.deleted_at IS NOT NULL
+           FROM entries e
+           JOIN workflows w ON w.id = e.workflow_id
+           JOIN statuses st ON st.id = e.status_id
+           JOIN sessions s ON s.id = e.session_id
+           LEFT JOIN entries p ON p.id = e.parent_id
+          WHERE e.id = ?1",
+        [entry_row],
+        |row| {
+            let group: String = row.get(4)?;
+            Ok(Snapshot {
+                title: row.get(0)?,
+                body: row.get(1)?,
+                workflow: row.get(2)?,
+                status: row.get(3)?,
+                status_group: group.parse().unwrap_or(StatusGroup::Todo),
+                needs_human: row.get(5)?,
+                session: row.get(6)?,
+                parent: row.get::<_, Option<i64>>(7)?.map(entry_id),
+                blocked_by: Vec::new(),
+                related_to: Vec::new(),
+                deleted: row.get(8)?,
+            })
+        },
+    )?;
+    snapshot.blocked_by = numbers(
+        conn,
+        "SELECT t.number FROM links l JOIN entries t ON t.id = l.target_id
+          WHERE l.entry_id = ?1 AND l.kind = 'blocked_by' ORDER BY t.number",
+        entry_row,
+    )?;
+    snapshot.related_to = numbers(
+        conn,
+        "SELECT number FROM (
+            SELECT t.number FROM links l JOIN entries t ON t.id = l.target_id
+             WHERE l.entry_id = ?1 AND l.kind = 'related_to'
+            UNION
+            SELECT t.number FROM links l JOIN entries t ON t.id = l.entry_id
+             WHERE l.target_id = ?1 AND l.kind = 'related_to')
+          ORDER BY number",
+        entry_row,
+    )?;
+    Ok(snapshot)
+}
+
+fn numbers(conn: &Connection, sql: &str, entry_row: i64) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare_cached(sql)?;
+    let rows = stmt.query_map([entry_row], |row| row.get::<_, i64>(0))?;
+    Ok(rows
+        .map(|number| number.map(entry_id))
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// The snapshot of an entry's latest version, if it has one.
+pub fn latest(conn: &Connection, entry_row: i64) -> Result<Option<Snapshot>> {
+    let text: Option<String> = conn
+        .query_row(
+            "SELECT snapshot FROM entry_versions WHERE entry_id = ?1 ORDER BY version DESC LIMIT 1",
+            [entry_row],
+            |row| row.get(0),
+        )
+        .optional()?;
+    text.map(|text| serde_json::from_str(&text).map_err(Into::into))
+        .transpose()
+}
+
+/// Writes a new version of an entry when its current state differs from its
+/// latest version (or it has none), recording the acting session. Returns the
+/// new version number, or `None` when nothing changed.
+pub fn write_version(conn: &Connection, entry_row: i64, session_id: i64) -> Result<Option<i64>> {
+    let current = snapshot(conn, entry_row)?;
+    let changed = match latest(conn, entry_row)? {
+        None => vec!["created".to_owned()],
+        Some(before) => {
+            let changed = current.changed_from(&before);
+            if changed.is_empty() {
+                return Ok(None);
+            }
+            changed
+        }
+    };
+    let version: i64 = conn.query_row(
+        "SELECT COALESCE(MAX(version), 0) + 1 FROM entry_versions WHERE entry_id = ?1",
+        [entry_row],
+        |row| row.get(0),
+    )?;
+    let now = clock::now();
+    conn.execute(
+        "INSERT INTO entry_versions (entry_id, version, session_id, written_at, changed, snapshot)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            entry_row,
+            version,
+            session_id,
+            now,
+            serde_json::to_string(&changed)?,
+            serde_json::to_string(&current)?
+        ],
+    )?;
+    conn.execute(
+        "UPDATE entries SET version = ?2, updated_at = ?3 WHERE id = ?1",
+        params![entry_row, version, now],
+    )?;
+    Ok(Some(version))
+}
+
+/// Writes a version for every entry in a workflow whose snapshot changed, as
+/// after a workflow change.
+pub fn sweep_workflow(conn: &Connection, workflow_id: i64, session_id: i64) -> Result<usize> {
+    let rows: Vec<i64> = {
+        let mut stmt = conn.prepare("SELECT id FROM entries WHERE workflow_id = ?1 ORDER BY id")?;
+        stmt.query_map([workflow_id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut written = 0;
+    for row in rows {
+        if write_version(conn, row, session_id)?.is_some() {
+            written += 1;
+        }
+    }
+    Ok(written)
+}

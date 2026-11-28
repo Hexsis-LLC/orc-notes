@@ -1,0 +1,487 @@
+mod support;
+
+use ornotes_core::ErrorCode;
+use serde_json::Value;
+use support::Env;
+
+/// Describes a JSON value's structure: object keys (sorted) with the shape of
+/// each value, the shape of an array's first item, and `_` for a scalar.
+fn shape(value: &Value) -> String {
+    match value {
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort();
+            let parts: Vec<String> = keys
+                .iter()
+                .map(|key| format!("{key}:{}", shape(&map[*key])))
+                .collect();
+            format!("{{{}}}", parts.join(","))
+        }
+        Value::Array(items) => format!("[{}]", items.first().map(shape).unwrap_or_default()),
+        _ => "_".to_owned(),
+    }
+}
+
+/// Runs every command once in a scenario and records the shape of each
+/// envelope's `data` (or the whole envelope for the envelope rows).
+fn shapes() -> Vec<(String, String)> {
+    let env = Env::new();
+    let mut rows = Vec::new();
+    let mut record = |name: &str, envelope: Value| {
+        assert_eq!(envelope["ok"], true, "{name} failed: {envelope}");
+        rows.push((name.to_owned(), shape(&envelope["data"])));
+    };
+    record("init", env.json(&["init"]));
+    record(
+        "session start",
+        env.json(&["session", "start", "s1", "--harness", "claude-code"]),
+    );
+    record("workspace list", env.json(&["workspace", "list"]));
+    record("workspace show", env.json(&["workspace", "show"]));
+    record(
+        "entry add",
+        env.write(&[
+            "entry",
+            "add",
+            "Parent",
+            "--workflow",
+            "work",
+            "--body",
+            "one\n",
+        ]),
+    );
+    record(
+        "entry add child",
+        env.write(&[
+            "entry",
+            "add",
+            "Child",
+            "--workflow",
+            "work",
+            "--part-of",
+            "e1",
+            "--blocked-by",
+            "e1",
+        ]),
+    );
+    record(
+        "entry edit",
+        env.write(&["entry", "edit", "e1", "--body", "two\n"]),
+    );
+    record(
+        "entry status",
+        env.write(&["entry", "status", "e1", "doing"]),
+    );
+    record(
+        "entry transitions",
+        env.json(&["entry", "transitions", "e1"]),
+    );
+    record(
+        "entry workflow",
+        env.write(&["entry", "workflow", "e2", "check", "--status", "todo"]),
+    );
+    record("entry show", env.json(&["entry", "show", "e1"]));
+    record(
+        "entry show --version",
+        env.json(&["entry", "show", "e1", "--version", "1"]),
+    );
+    record("entry list", env.json(&["entry", "list"]));
+    record("entry history", env.json(&["entry", "history", "e1"]));
+    record("entry diff", env.json(&["entry", "diff", "e1", "1", "3"]));
+    record(
+        "entry link",
+        env.write(&["entry", "link", "e2", "--related-to", "e1"]),
+    );
+    record(
+        "entry unlink",
+        env.write(&["entry", "unlink", "e2", "--related-to", "e1"]),
+    );
+    record(
+        "fog add",
+        env.write(&["fog", "add", "Unknown", "--entry", "e1"]),
+    );
+    record("fog list", env.json(&["fog", "list"]));
+    record(
+        "fog edit",
+        env.write(&["fog", "edit", "f1", "--title", "Known unknown"]),
+    );
+    record(
+        "fog promote",
+        env.write(&["fog", "promote", "f1", "--workflow", "question"]),
+    );
+    record("fog add top level", env.write(&["fog", "add", "Later"]));
+    record("map", env.json(&["map"]));
+    record("map --entry", env.json(&["map", "--entry", "e1"]));
+    record("changes", env.json(&["changes", "--since", "1h"]));
+    record("session resume", env.json(&["session", "resume", "s1"]));
+    record("session list", env.json(&["session", "list"]));
+    record(
+        "instructions",
+        env.json(&["--session", "s1", "instructions"]),
+    );
+    record(
+        "instructions add",
+        env.json(&[
+            "instructions",
+            "add",
+            "Chore.",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]),
+    );
+    record(
+        "instructions edit",
+        env.json(&["instructions", "edit", "i4", "--cadence", "close"]),
+    );
+    record("instructions list", env.json(&["instructions", "list"]));
+    record(
+        "instructions remove",
+        env.json(&["instructions", "remove", "i4"]),
+    );
+    record("workflow list", env.json(&["workflow", "list"]));
+    record("workflow show", env.json(&["workflow", "show", "work"]));
+    record(
+        "workflow status add",
+        env.write(&[
+            "workflow",
+            "status",
+            "add",
+            "work",
+            "review",
+            "--group",
+            "in_progress",
+        ]),
+    );
+    record(
+        "workflow move-entries",
+        env.write(&[
+            "workflow",
+            "move-entries",
+            "--from",
+            "work:doing",
+            "--to",
+            "work:review",
+        ]),
+    );
+    record("link", env.json(&["link", "entry", "e1"]));
+    record("show entry", env.json(&["show", "ornotes://repo/entry/e1"]));
+    record(
+        "show session",
+        env.json(&["show", "ornotes://repo/session/s1"]),
+    );
+    record("show workspace", env.json(&["show", "ornotes://repo"]));
+    record(
+        "show view",
+        env.json(&["show", "ornotes://repo/entries?all=true"]),
+    );
+    record("entry move", {
+        env.ok(&["session", "start", "s2", "--harness", "codex"]);
+        env.write(&["entry", "move", "e3", "--to-session", "s2"])
+    });
+    record(
+        "fog move",
+        env.write(&["fog", "move", "f2", "--to-session", "s2"]),
+    );
+    record("fog remove", env.write(&["fog", "remove", "f2"]));
+    record("entry delete", env.write(&["entry", "delete", "e3"]));
+    record("entry restore", env.write(&["entry", "restore", "e3"]));
+    record("skills install", env.json(&["skills", "install"]));
+    record("skills status", env.json(&["skills", "status"]));
+    rows
+}
+
+// Agents parse these JSON fields (ADR 0004, NFR-005). Each command's `data`
+// shape is pinned exactly so an added, renamed, or removed field is reviewed
+// as a contract change, not just updated here.
+mod given_every_command {
+    use super::*;
+
+    #[test]
+    fn then_each_commands_json_data_has_exactly_the_contract_fields() {
+        let actual = shapes();
+        let expected: Vec<(String, String)> = PINNED_SHAPES
+            .iter()
+            .map(|(name, shape)| ((*name).to_owned(), (*shape).to_owned()))
+            .collect();
+        assert_eq!(actual, expected);
+    }
+}
+
+mod given_the_envelopes {
+    use super::*;
+
+    // The envelope keys are the contract every agent parses first.
+    #[test]
+    fn then_a_success_envelope_has_exactly_ok_data_instructions_and_notices() {
+        let env = Env::with_session();
+
+        let envelope = env.json(&["session", "resume", "s1"]);
+
+        let mut keys: Vec<&String> = envelope.as_object().unwrap().keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["data", "instructions", "notices", "ok"]);
+    }
+
+    // The error envelope's shape is the contract agents branch on.
+    #[test]
+    fn then_an_error_envelope_has_exactly_the_contract_fields() {
+        let env = Env::with_session();
+
+        let envelope = env.json(&["session", "resume", "missing"]);
+
+        assert_eq!(
+            shape(&envelope),
+            "{error:{code:_,details:_,message:_},instructions:[],notices:[],ok:_}"
+        );
+    }
+
+    // A due instruction's fields are part of the envelope contract.
+    #[test]
+    fn then_a_due_instruction_has_exactly_id_layer_harness_cadence_and_text() {
+        let env = Env::with_session();
+
+        let envelope = env.json(&["session", "resume", "s1"]);
+
+        assert_eq!(
+            shape(&envelope["instructions"][0]),
+            "{cadence:_,harness:_,id:_,layer:_,text:_}"
+        );
+    }
+}
+
+mod given_the_error_codes {
+    use super::*;
+
+    // Agents branch on error codes (ADR 0004). The list is pinned exactly so a
+    // new code is reviewed and recorded in the ADR.
+    #[test]
+    fn then_they_are_exactly_the_contract_codes() {
+        let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
+        assert_eq!(
+            codes,
+            [
+                "USAGE",
+                "NOT_IN_WORKSPACE",
+                "WORKSPACE_NOT_FOUND",
+                "WORKSPACE_NOT_INITIALISED",
+                "WORKSPACE_EXISTS",
+                "INVALID_NAME",
+                "SESSION_REQUIRED",
+                "SESSION_NOT_FOUND",
+                "SESSION_EXISTS",
+                "SESSION_CLOSED",
+                "SESSION_OPEN",
+                "SESSION_NOT_EMPTY",
+                "WORKFLOW_NOT_FOUND",
+                "WORKFLOW_EXISTS",
+                "STATUS_NOT_FOUND",
+                "STATUS_EXISTS",
+                "TRANSITION_NOT_ALLOWED",
+                "TRANSITION_EXISTS",
+                "TRANSITION_NOT_FOUND",
+                "ENTRY_NOT_FOUND",
+                "ENTRY_DELETED",
+                "ENTRY_NOT_DELETED",
+                "VERSION_NOT_FOUND",
+                "LINK_SELF",
+                "LINK_LOOP",
+                "LINK_EXISTS",
+                "LINK_NOT_FOUND",
+                "FOG_NOT_FOUND",
+                "FOG_PARENT_HAS_NO_CHILDREN",
+                "INSTRUCTION_NOT_FOUND",
+                "INVALID_INPUT",
+                "INVALID_REFERENCE",
+                "DATABASE_BUSY",
+                "DATABASE_TOO_NEW",
+                "STORAGE",
+                "IO",
+            ]
+        );
+    }
+}
+
+const PINNED_SHAPES: &[(&str, &str)] = &[
+    (
+        "init",
+        "{workspace:{created_at:_,last_activity_at:_,name:_,repo_root:_}}",
+    ),
+    (
+        "session start",
+        "{session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_}}",
+    ),
+    (
+        "workspace list",
+        "{workspaces:[{created_at:_,last_activity_at:_,name:_,repo_root:_}]}",
+    ),
+    (
+        "workspace show",
+        "{workspace:{created_at:_,last_activity_at:_,name:_,repo_root:_}}",
+    ),
+    (
+        "entry add",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "entry add child",
+        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "entry edit",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "entry status",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    ("entry transitions", "{allowed:[_],entry:_,status:_}"),
+    (
+        "entry workflow",
+        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "entry show",
+        "{deleted_links:[],entry:{blocked_by:[],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "entry show --version",
+        "{version:{changed:[_],entry:_,session:_,snapshot:{blocked_by:[],body:_,deleted:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_}}",
+    ),
+    (
+        "entry list",
+        "{entries:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+    ),
+    (
+        "entry history",
+        "{entry:_,versions:[{changed:[_],session:_,version:_,written_at:_}]}",
+    ),
+    (
+        "entry diff",
+        "{diff:{body_diff:_,entry:_,fields:[{after:_,before:_,field:_}],from:_,to:_}}",
+    ),
+    (
+        "entry link",
+        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[_],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "entry unlink",
+        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "fog add",
+        "{fog_item:{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}}",
+    ),
+    (
+        "fog list",
+        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}]}",
+    ),
+    (
+        "fog edit",
+        "{fog_item:{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}}",
+    ),
+    (
+        "fog promote",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "fog add top level",
+        "{fog_item:{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}}",
+    ),
+    (
+        "map",
+        "{entry:_,scope:_,sessions:[{entries:[{blocked_by:[],children:[{blocked_by:[_],children:[],fog:[],id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[],id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[{id:_,title:_}],session:_}]}",
+    ),
+    (
+        "map --entry",
+        "{entry:{blocked_by:[],children:[{blocked_by:[_],children:[],fog:[],id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[],id:_,needs_human:_,session:_,status:_,status_group:_,title:_},scope:_,sessions:[]}",
+    ),
+    (
+        "changes",
+        "{changes:[{changed:[_],deleted:_,id:_,session:_,status:_,title:_,version:_,written_at:_}],since:_}",
+    ),
+    (
+        "session resume",
+        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+    ),
+    (
+        "session list",
+        "{sessions:[{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_}]}",
+    ),
+    (
+        "instructions",
+        "{global:[],harness:[],workflows:[{name:_,statuses:[{group:_,name:_,needs_human:_}],transitions:[{from:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,text:_}]}",
+    ),
+    (
+        "instructions add",
+        "{instruction:{cadence:_,harness:_,id:_,layer:_,text:_}}",
+    ),
+    (
+        "instructions edit",
+        "{instruction:{cadence:_,harness:_,id:_,layer:_,text:_}}",
+    ),
+    (
+        "instructions list",
+        "{instructions:[{cadence:_,harness:_,id:_,layer:_,text:_}]}",
+    ),
+    (
+        "instructions remove",
+        "{instruction:{cadence:_,harness:_,id:_,layer:_,text:_}}",
+    ),
+    (
+        "workflow list",
+        "{workflows:[{name:_,statuses:[{group:_,name:_,needs_human:_}],transitions:[{from:_,to:_}]}]}",
+    ),
+    (
+        "workflow show",
+        "{workflow:{name:_,statuses:[{group:_,name:_,needs_human:_}],transitions:[{from:_,to:_}]}}",
+    ),
+    (
+        "workflow status add",
+        "{workflow:{name:_,statuses:[{group:_,name:_,needs_human:_}],transitions:[{from:_,to:_}]}}",
+    ),
+    ("workflow move-entries", "{moved:_}"),
+    ("link", "{reference:_}"),
+    (
+        "show entry",
+        "{deleted_links:[],entry:{blocked_by:[],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "show session",
+        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+    ),
+    (
+        "show workspace",
+        "{sessions:[{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_}],workspace:{created_at:_,last_activity_at:_,name:_,repo_root:_}}",
+    ),
+    (
+        "show view",
+        "{entries:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+    ),
+    (
+        "entry move",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "fog move",
+        "{fog_item:{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}}",
+    ),
+    (
+        "fog remove",
+        "{fog_item:{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}}",
+    ),
+    (
+        "entry delete",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "entry restore",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    ("skills install", "{path:_,version:_}"),
+    (
+        "skills status",
+        "{cli_version:_,installed:_,installed_version:_,path:_}",
+    ),
+];

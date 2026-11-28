@@ -5,3 +5,20 @@ tasks:
     desc: Install the agent skills in skills-lock.json
     cmds:
       - ./scripts/install-skills.sh
+
+  fmt:
+    desc: Format the Rust code
+    cmds:
+      - cargo fmt --all
+
+  check:
+    desc: Check formatting, run clippy with warnings denied, and run every test
+    cmds:
+      - cargo fmt --all --check
+      - cargo clippy --workspace --all-targets -- -D warnings
+      - cargo test --workspace
+
+  bench:
+    desc: Measure CLI response times against the NFR-004 targets
+    cmds:
+      - ./scripts/bench-cli.sh

@@ -1,0 +1,132 @@
+//! Shared helpers for the core's integration tests.
+#![allow(dead_code)]
+
+pub mod git;
+
+use ornotes_core::detect::Locator;
+use ornotes_core::workspace::{self, InitSource, Workspace};
+use ornotes_core::{Error, Result, Store};
+use rusqlite::Transaction;
+use tempfile::TempDir;
+
+/// A store in its own temporary data folder, removed when dropped.
+pub struct TestStore {
+    pub dir: TempDir,
+    pub store: Store,
+}
+
+impl TestStore {
+    pub fn new() -> TestStore {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        TestStore { dir, store }
+    }
+}
+
+/// A store holding one workspace created from the Baseline.
+pub struct TestWorkspace {
+    pub test: TestStore,
+    pub workspace: Workspace,
+}
+
+impl TestWorkspace {
+    pub fn new() -> TestWorkspace {
+        TestWorkspace::with_source(InitSource::Baseline)
+    }
+
+    pub fn with_source(source: InitSource) -> TestWorkspace {
+        let mut test = TestStore::new();
+        let workspace = test
+            .store
+            .write(|tx| {
+                workspace::init(
+                    tx,
+                    &Locator::Repository("/repos/test".into()),
+                    None,
+                    &source,
+                )
+            })
+            .unwrap();
+        TestWorkspace { test, workspace }
+    }
+
+    /// Runs a write that must succeed.
+    pub fn write<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> T {
+        self.test.store.write(f).unwrap()
+    }
+
+    /// Runs a write that must fail, returning its error.
+    pub fn write_err<T: std::fmt::Debug>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+    ) -> Error {
+        self.test.store.write(f).unwrap_err()
+    }
+
+    /// Runs a read that must succeed.
+    pub fn read<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> T {
+        self.test.store.read(f).unwrap()
+    }
+}
+
+/// Starts a session `name` in the workspace with the `claude-code` harness.
+pub fn start_session(test: &mut TestWorkspace, name: &str) -> ornotes_core::session::Session {
+    let workspace = test.workspace.clone();
+    test.write(|tx| ornotes_core::session::start(tx, &workspace, name, "claude-code"))
+}
+
+/// Inserts an entry directly into the tables, with its first version, and
+/// returns its row ID. For tests that predate the entry API.
+pub fn insert_entry(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    workflow: &str,
+    status: &str,
+    title: &str,
+) -> Result<i64> {
+    let workflow = ornotes_core::workflow::get(tx, workspace, workflow)?;
+    let status = workflow.status(status)?.id;
+    let number: i64 = tx.query_row(
+        "UPDATE workspaces SET next_entry_number = next_entry_number + 1 WHERE id = ?1
+         RETURNING next_entry_number - 1",
+        [workspace.id],
+        |row| row.get(0),
+    )?;
+    tx.execute(
+        "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, version, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 'now', 'now')",
+        rusqlite::params![workspace.id, number, session.id, workflow.id, status, title],
+    )?;
+    let row = tx.last_insert_rowid();
+    ornotes_core::version::write_version(tx, row, session.id)?;
+    Ok(row)
+}
+
+/// The status name and latest version of an entry row.
+pub fn entry_state(conn: &rusqlite::Connection, row: i64) -> (String, i64) {
+    conn.query_row(
+        "SELECT s.name, e.version FROM entries e JOIN statuses s ON s.id = e.status_id WHERE e.id = ?1",
+        [row],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .unwrap()
+}
+
+/// Adds an entry through the entry API in the acting session.
+pub fn add_entry(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    title: &str,
+    workflow: &str,
+    status: Option<&str>,
+) -> ornotes_core::entry::Entry {
+    let workspace = test.workspace.clone();
+    let new = ornotes_core::entry::NewEntry {
+        title: title.to_owned(),
+        workflow: workflow.to_owned(),
+        status: status.map(str::to_owned),
+        ..Default::default()
+    };
+    test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))
+}

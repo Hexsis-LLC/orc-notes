@@ -1,0 +1,75 @@
+{
+  "policyVersion": 2,
+  "originExecutionId": "2026-11-28T19-59-26-705Z",
+  "authorizedAt": "2026-11-28T19:59:26.705Z",
+  "initialBaseCommit": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45",
+  "specCommit": "op:track-10e804b259b045e08be123bb4ad1e915",
+  "checkpoint": "remediating",
+  "reviewedExecutionId": "2026-11-28T21-09-42-707Z",
+  "reviewedHead": "36e0f25f5b44727fa0c245837559dbd7ee7a0b8a",
+  "findings": [
+    {
+      "id": "closed-session-stays-done",
+      "summary": "Entry-level and workflow-level changes (regroup, status remove, merge, move-entries, workflow delete) and fog can leave a closed session holding unfinished entries or fog, against FR-010.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-28T20-53-30-639Z",
+        "2026-11-28T21-09-42-707Z"
+      ]
+    },
+    {
+      "id": "instructions-one-transaction",
+      "summary": "instructions add/edit/remove/list open several transactions per command, against NFR-002.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-28T20-53-30-639Z"
+      ]
+    },
+    {
+      "id": "session-map-cross-session-children",
+      "summary": "A session map omits its entries whose parent belongs to another session, against FR-023.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-28T20-53-30-639Z"
+      ]
+    },
+    {
+      "id": "worktree-separate-git-dir",
+      "summary": "Separate-git-dir and submodule worktrees resolve to a different workspace than their main checkout, against FR-003.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-28T21-09-42-707Z"
+      ]
+    },
+    {
+      "id": "since-duration-overflow",
+      "summary": "A huge --since duration panics (exit 101, no envelope), against FR-030 and FR-032.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-28T21-09-42-707Z"
+      ]
+    },
+    {
+      "id": "skill-refresh-symlink",
+      "summary": "The skill refresh writes through a symlinked skill folder into a repository, against NFR-006.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-28T21-09-42-707Z"
+      ]
+    },
+    {
+      "id": "session-resume-test-name",
+      "summary": "A session resume test asserts less than its name claims, against docs/development/writing-tests.md.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-28T21-09-42-707Z"
+      ]
+    },
+    {
+      "id": "closed-session-deleted-advice",
+      "summary": "A workflow change refused because of entries in a deleted session advises reopening or moving, which can't work; it should say to restore the session first.",
+      "status": "open",
+      "attemptExecutionIds": []
+    }
+  ]
+}

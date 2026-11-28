@@ -1,0 +1,40 @@
+---
+status: accepted
+---
+
+# Name entries `e<N>` and reference them as `ornotes://` URLs
+
+Agents type IDs into the CLI and paste **References** between the CLI, the desktop app, and the agent chat, so both formats are public interfaces that follow semantic versioning.
+
+## IDs
+
+- An **Entry** is `e<N>` and a **Fog item** is `f<N>`, numbered from 1 within each workspace and never reused, even after a delete.
+- An instruction is `i<N>`, numbered across the machine, because global and harness instructions belong to no workspace. Its number is never reused.
+- A **Version** of an entry is a number from 1, counted per entry. A point in history is written `<entry>@<n>`, such as `e12@3`, and means the moment that version was written.
+- A **Workspace** is named by a slug: lowercase letters and digits in groups joined by single hyphens, at most 63 characters, unique on the machine. A repository's workspace defaults to the slug of its main worktree's folder name, with `-2`, `-3`, and so on added when that name is taken.
+- A **Session** is named by its name, unique among its workspace's sessions that aren't deleted.
+
+## References
+
+A reference is a URL with the scheme `ornotes` and the workspace slug as its host:
+
+| Names | Reference |
+| --- | --- |
+| A workspace | `ornotes://<workspace>` |
+| A session | `ornotes://<workspace>/session/<session>` |
+| An entry | `ornotes://<workspace>/entry/<entry>` |
+| A version | `ornotes://<workspace>/entry/<entry>/version/<n>` |
+| A comparison | `ornotes://<workspace>/entry/<entry>/compare/<from>..<to>` |
+| A filtered view | `ornotes://<workspace>/entries?<filters>` |
+
+- Filters are the `entry list` flags without their dashes: `session`, `workflow`, `status`, `group` (`todo`, `in_progress`, `waiting`, or `done`), `needs-human`, `parent`, `text`, `all`, and `deleted`, where the flags without values take `true`. They appear in that order.
+- Session names and filter values are percent-encoded: every byte outside `A-Z a-z 0-9 - . _ ~` becomes `%XX`.
+- A parser accepts one trailing `/` and rejects anything else that doesn't match a form above, including unknown filters.
+
+## Considered Options
+
+- **Plain numbers for entries.** Rejected: entries, fog items, and instructions would share one number space in agents' reading, and `#12` is a shell comment.
+- **IDs unique across the machine.** Rejected: short per-workspace numbers are easier to read and type; the workspace in a reference makes them unique.
+- **A path-only reference, `ornotes:///workspace/...`.** Rejected: the host form is shorter and lets a deep link handler read the workspace directly.
+
+Accepted on 2026-11-29 ([decision](../product-decisions.md#give-agents-a-cli-and-nothing-else), [track](https://github.com/exaby73/or-notes/issues/3)).

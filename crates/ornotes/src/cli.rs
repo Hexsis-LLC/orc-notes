@@ -1,0 +1,496 @@
+//! The `ornotes` command tree. Its commands, flags, and JSON output are a
+//! contract with agents (ADR 0004), pinned by the contract tests.
+
+use clap::{Args, Parser, Subcommand};
+use ornotes_core::instruction::{Cadence, Layer};
+use ornotes_core::types::StatusGroup;
+
+/// OR Notes: where orchestrator agents track everything they have committed
+/// to, so nothing slips.
+#[derive(Debug, Parser)]
+#[command(name = "ornotes", version, about)]
+pub struct Cli {
+    /// Print one JSON object instead of text.
+    #[arg(long, global = true)]
+    pub json: bool,
+
+    /// Use the named workspace instead of the current repository's.
+    #[arg(long, global = true, value_name = "NAME")]
+    pub workspace: Option<String>,
+
+    /// The session: the acting session for a write (or the ORNOTES_SESSION
+    /// environment variable), or a filter for a read.
+    #[arg(long, global = true, value_name = "NAME")]
+    pub session: Option<String>,
+
+    /// Write diagnostic logging to standard error.
+    #[arg(long, global = true)]
+    pub verbose: bool,
+
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Create the workspace from the baseline, from nothing, or from another workspace.
+    Init(InitArgs),
+    /// List and show workspaces.
+    #[command(subcommand)]
+    Workspace(WorkspaceCommand),
+    /// Start, resume, list, and close sessions.
+    #[command(subcommand)]
+    Session(SessionCommand),
+    /// Print the instructions that apply, or manage them.
+    Instructions(InstructionsArgs),
+    /// Define and reshape workflows.
+    #[command(subcommand)]
+    Workflow(WorkflowCommand),
+    /// Add, change, and read entries.
+    #[command(subcommand)]
+    Entry(EntryCommand),
+    /// Add and resolve fog items.
+    #[command(subcommand)]
+    Fog(FogCommand),
+    /// Print the map of the workspace, a session, or an entry.
+    Map(MapArgs),
+    /// List the entries changed since a time, duration, or version.
+    Changes(ChangesArgs),
+    /// Build an ornotes:// reference.
+    #[command(subcommand)]
+    Link(LinkCommand),
+    /// Show what an ornotes:// reference names.
+    Show(ShowArgs),
+    /// Install the OR Notes skill for Claude Code.
+    #[command(subcommand)]
+    Skills(SkillsCommand),
+}
+
+#[derive(Debug, Args)]
+pub struct InitArgs {
+    /// Start with no workflows or instructions.
+    #[arg(long, conflicts_with = "from")]
+    pub empty: bool,
+    /// Copy the workflows and workspace instructions of this workspace.
+    #[arg(long, value_name = "WORKSPACE")]
+    pub from: Option<String>,
+    /// The new workspace's name.
+    #[arg(long, value_name = "NAME")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum WorkspaceCommand {
+    /// List every workspace.
+    List,
+    /// Show the current workspace.
+    Show,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SessionCommand {
+    /// Start a session in the harness its orchestrator runs in.
+    Start {
+        name: String,
+        /// The harness, such as claude-code, codex, or t3-code.
+        #[arg(long)]
+        harness: String,
+    },
+    /// Resume a session: its unfinished entries, fog, and recent versions.
+    Resume {
+        name: String,
+        /// Record that the session now runs in this harness.
+        #[arg(long)]
+        harness: Option<String>,
+    },
+    /// List open sessions.
+    List {
+        /// Include closed sessions.
+        #[arg(long)]
+        all: bool,
+    },
+    /// Close a session that holds no unfinished entries or fog items.
+    Close { name: String },
+    /// Reopen a closed session.
+    Reopen { name: String },
+    /// Delete a closed session, hiding it and its entries.
+    Delete { name: String },
+    /// Restore a deleted session.
+    Restore { name: String },
+}
+
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct InstructionsArgs {
+    /// Print the instructions for this harness when no session is named.
+    #[arg(long)]
+    pub harness: Option<String>,
+    #[command(subcommand)]
+    pub command: Option<InstructionsCommand>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum InstructionsCommand {
+    /// Add an instruction.
+    Add {
+        text: String,
+        /// global, harness, or workspace.
+        #[arg(long, value_parser = parse_layer)]
+        layer: Layer,
+        /// The harness, for the harness layer.
+        #[arg(long)]
+        harness: Option<String>,
+        /// start, close, or every:<N>.
+        #[arg(long, value_parser = parse_cadence)]
+        cadence: Cadence,
+    },
+    /// Change an instruction's text or cadence.
+    Edit {
+        id: String,
+        #[arg(long)]
+        text: Option<String>,
+        #[arg(long, value_parser = parse_cadence)]
+        cadence: Option<Cadence>,
+    },
+    /// Remove an instruction.
+    Remove { id: String },
+    /// List instructions.
+    List {
+        #[arg(long, value_parser = parse_layer)]
+        layer: Option<Layer>,
+        #[arg(long)]
+        harness: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum WorkflowCommand {
+    /// List workflows.
+    List,
+    /// Show a workflow's statuses and transitions.
+    Show { workflow: String },
+    /// Create an empty workflow.
+    Create { name: String },
+    /// Rename a workflow.
+    Rename { workflow: String, new_name: String },
+    /// Delete a workflow, moving its entries.
+    Delete {
+        workflow: String,
+        /// Where its entries move, as <workflow>:<status>.
+        #[arg(long, value_name = "WORKFLOW:STATUS")]
+        move_to: Option<String>,
+    },
+    /// Change a workflow's statuses.
+    #[command(subcommand)]
+    Status(StatusCommand),
+    /// Change a workflow's transitions.
+    #[command(subcommand)]
+    Transition(TransitionCommand),
+    /// Move every entry in one status to a status of another workflow.
+    MoveEntries {
+        /// <workflow>:<status>
+        #[arg(long, value_name = "WORKFLOW:STATUS")]
+        from: String,
+        /// <workflow>:<status>
+        #[arg(long, value_name = "WORKFLOW:STATUS")]
+        to: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum StatusCommand {
+    /// Add a status.
+    Add {
+        workflow: String,
+        status: String,
+        /// todo, in_progress, waiting, or done.
+        #[arg(long, value_parser = parse_group)]
+        group: StatusGroup,
+        /// Mark it as needing the human.
+        #[arg(long)]
+        needs_human: bool,
+        /// Place it right after this status.
+        #[arg(long)]
+        after: Option<String>,
+    },
+    /// Rename a status.
+    Rename {
+        workflow: String,
+        status: String,
+        new_name: String,
+    },
+    /// Regroup, mark, or reorder a status.
+    Set {
+        workflow: String,
+        status: String,
+        #[arg(long, value_parser = parse_group)]
+        group: Option<StatusGroup>,
+        #[arg(long, conflicts_with = "not_needs_human")]
+        needs_human: bool,
+        #[arg(long)]
+        not_needs_human: bool,
+        /// Its new 1-based position.
+        #[arg(long)]
+        position: Option<usize>,
+    },
+    /// Merge a status into another.
+    Merge {
+        workflow: String,
+        status: String,
+        #[arg(long)]
+        into: String,
+    },
+    /// Remove a status, moving its entries.
+    Remove {
+        workflow: String,
+        status: String,
+        #[arg(long)]
+        move_to: Option<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TransitionCommand {
+    /// Add a transition.
+    Add {
+        workflow: String,
+        /// A status, or `any` for every status.
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        to: String,
+    },
+    /// Remove a transition.
+    Remove {
+        workflow: String,
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        to: String,
+    },
+}
+
+#[derive(Debug, Args)]
+pub struct BodyArgs {
+    /// The Markdown body.
+    #[arg(long, conflicts_with = "body_file")]
+    pub body: Option<String>,
+    /// Read the body from a file, or `-` for standard input.
+    #[arg(long, value_name = "PATH")]
+    pub body_file: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ListArgs {
+    #[arg(long)]
+    pub workflow: Option<String>,
+    #[arg(long)]
+    pub status: Option<String>,
+    /// todo, in_progress, waiting, or done.
+    #[arg(long, value_parser = parse_group)]
+    pub group: Option<StatusGroup>,
+    /// Only entries whose status needs the human.
+    #[arg(long)]
+    pub needs_human: bool,
+    /// Only entries part of this entry.
+    #[arg(long)]
+    pub parent: Option<String>,
+    /// Only entries whose title or body contains this text.
+    #[arg(long)]
+    pub text: Option<String>,
+    /// Include done entries.
+    #[arg(long)]
+    pub all: bool,
+    /// Only deleted entries.
+    #[arg(long)]
+    pub deleted: bool,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum EntryCommand {
+    /// Add an entry in the acting session.
+    Add {
+        title: String,
+        #[arg(long)]
+        workflow: String,
+        #[arg(long)]
+        status: Option<String>,
+        #[command(flatten)]
+        body: BodyArgs,
+        #[arg(long, value_name = "ENTRY")]
+        part_of: Option<String>,
+        #[arg(long, value_name = "ENTRY")]
+        blocked_by: Vec<String>,
+        #[arg(long, value_name = "ENTRY")]
+        related_to: Vec<String>,
+    },
+    /// Show an entry, or one of its versions.
+    Show {
+        entry: String,
+        #[arg(long)]
+        version: Option<i64>,
+    },
+    /// List entries: unfinished ones by default.
+    List(ListArgs),
+    /// Change an entry's title or body.
+    Edit {
+        entry: String,
+        #[arg(long)]
+        title: Option<String>,
+        #[command(flatten)]
+        body: BodyArgs,
+        /// Append text to the body.
+        #[arg(long)]
+        append: Option<String>,
+    },
+    /// Move an entry to another status.
+    Status { entry: String, status: String },
+    /// List the statuses an entry can move to.
+    Transitions { entry: String },
+    /// Move an entry to another workflow.
+    Workflow {
+        entry: String,
+        workflow: String,
+        #[arg(long)]
+        status: String,
+    },
+    /// Move an entry, and its fog, to another session.
+    Move {
+        entry: String,
+        #[arg(long, value_name = "SESSION")]
+        to_session: String,
+    },
+    /// List an entry's versions.
+    History { entry: String },
+    /// Compare two versions of an entry.
+    Diff {
+        entry: String,
+        from: i64,
+        to: Option<i64>,
+    },
+    /// Delete an entry, keeping its history.
+    Delete { entry: String },
+    /// Restore a deleted entry.
+    Restore { entry: String },
+    /// Link an entry to another.
+    Link(LinkArgs),
+    /// Remove a link.
+    Unlink(LinkArgs),
+}
+
+#[derive(Debug, Args)]
+#[group(required = true, multiple = false)]
+pub struct LinkTarget {
+    #[arg(long, value_name = "ENTRY")]
+    pub part_of: Option<String>,
+    #[arg(long, value_name = "ENTRY")]
+    pub blocked_by: Option<String>,
+    #[arg(long, value_name = "ENTRY")]
+    pub related_to: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct LinkArgs {
+    pub entry: String,
+    #[command(flatten)]
+    pub target: LinkTarget,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FogCommand {
+    /// Add a fog item at the acting session's top level or on an entry with children.
+    Add {
+        title: String,
+        #[arg(long)]
+        entry: Option<String>,
+    },
+    /// List fog items.
+    List {
+        #[arg(long)]
+        entry: Option<String>,
+    },
+    /// Retitle a fog item.
+    Edit {
+        fog: String,
+        #[arg(long)]
+        title: String,
+    },
+    /// Turn a fog item into an entry.
+    Promote {
+        fog: String,
+        #[arg(long)]
+        workflow: String,
+        #[arg(long)]
+        status: Option<String>,
+    },
+    /// Move a fog item to another session.
+    Move {
+        fog: String,
+        #[arg(long, value_name = "SESSION")]
+        to_session: String,
+        #[arg(long)]
+        entry: Option<String>,
+    },
+    /// Remove a fog item.
+    Remove { fog: String },
+}
+
+#[derive(Debug, Args)]
+pub struct MapArgs {
+    /// Print this entry's map.
+    #[arg(long)]
+    pub entry: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct ChangesArgs {
+    /// An RFC 3339 time, a duration such as 2h, or a version such as e12@3.
+    #[arg(long)]
+    pub since: String,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum LinkCommand {
+    /// A reference to the workspace.
+    Workspace,
+    /// A reference to a session.
+    Session { name: String },
+    /// A reference to an entry, or one of its versions.
+    Entry {
+        entry: String,
+        #[arg(long)]
+        version: Option<i64>,
+    },
+    /// A reference to a comparison of two versions.
+    Compare { entry: String, from: i64, to: i64 },
+    /// A reference to a filtered view of entries.
+    View(ListArgs),
+}
+
+#[derive(Debug, Args)]
+pub struct ShowArgs {
+    pub reference: String,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SkillsCommand {
+    /// Write the skill into Claude Code's global skill folder.
+    Install,
+    /// Compare the installed skill's version with the CLI's.
+    Status,
+}
+
+fn parse_cadence(text: &str) -> Result<Cadence, String> {
+    text.parse()
+        .map_err(|error: ornotes_core::Error| error.message)
+}
+
+fn parse_layer(text: &str) -> Result<Layer, String> {
+    text.parse()
+        .map_err(|error: ornotes_core::Error| error.message)
+}
+
+fn parse_group(text: &str) -> Result<StatusGroup, String> {
+    text.parse()
+        .map_err(|error: ornotes_core::Error| error.message)
+}

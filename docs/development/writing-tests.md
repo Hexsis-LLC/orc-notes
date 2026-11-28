@@ -31,3 +31,40 @@ When you remove a feature, delete its tests. A new test that the removed thing s
 ## Run the tests your change could fail
 
 Before you add an item beside others, search the tests for the names of its neighbours and run every file that names them.
+
+## Write Given/When/Then in Rust
+
+Rust's test harness has no suite blocks, so modules stand in for them:
+
+- A `given_<subject>_with_<condition>` module holds a scenario. A `setup()` function in it builds the shared context: a temporary data folder, a workspace, test data.
+- A `when_<action>` module inside it holds one action. An `act()` function in it calls `setup()` and runs the action once, returning what the `Then` tests check.
+- Each `#[test] fn then_<outcome>()` calls `act()` and only asserts.
+- A `When` with one `Then` collapses to one test, `fn when_<action>_then_<outcome>()`, which may run the action in its body.
+- A scenario with no action skips the `when_` module and puts `then_` tests in the `given_` module.
+- Nesting stops at `given_` module, `when_` module, `then_` test.
+
+```rust
+mod given_a_workspace_with_the_baseline {
+    use super::*;
+
+    fn setup() -> TestWorkspace {
+        TestWorkspace::init()
+    }
+
+    mod when_an_entry_is_added {
+        use super::*;
+
+        fn act() -> Entry {
+            let workspace = setup();
+            workspace.add_entry("Ship the CLI", "work")
+        }
+
+        #[test]
+        fn then_it_starts_in_the_first_status() {
+            assert_eq!(act().status, "todo");
+        }
+    }
+}
+```
+
+Utilities used by one test file go at the bottom of that file. Utilities shared by several test files of a crate go in its `tests/support/` folder, which each test file loads with `mod support;`. Every test that touches storage sets `ORNOTES_DATA_DIR`, and every test that installs the skill sets `CLAUDE_CONFIG_DIR`, to a temporary folder, so no test reads or writes real data.

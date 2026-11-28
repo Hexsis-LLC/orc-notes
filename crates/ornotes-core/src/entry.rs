@@ -1,0 +1,863 @@
+//! Entries: what an orchestrator has committed to, with a Markdown body, a
+//! workflow and status, and a version for every change (spec FR-015 to
+//! FR-019).
+
+use crate::clock;
+use crate::error::{Error, ErrorCode, Result};
+use crate::link::{self, LinkKind};
+use crate::session::Session;
+use crate::types::StatusGroup;
+use crate::version::{self, Snapshot, entry_id};
+use crate::workflow;
+use crate::workspace::Workspace;
+use rusqlite::{
+    Connection, OptionalExtension, Row, params, params_from_iter, types::Value as SqlValue,
+};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+/// Parses an entry ID such as `e12` into its number.
+pub fn parse_id(text: &str) -> Result<i64> {
+    text.strip_prefix('e')
+        .and_then(|number| number.parse::<i64>().ok())
+        .filter(|number| *number >= 1 && !text[1..].starts_with('+'))
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!("'{text}' isn't an entry ID; entry IDs look like e12"),
+            )
+        })
+}
+
+/// An entry with its full current state.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Entry {
+    #[serde(skip)]
+    pub row: i64,
+    pub id: String,
+    pub title: String,
+    pub body: String,
+    pub workflow: String,
+    pub status: String,
+    pub status_group: StatusGroup,
+    pub needs_human: bool,
+    pub session: String,
+    pub parent: Option<String>,
+    pub blocked_by: Vec<String>,
+    pub related_to: Vec<String>,
+    pub deleted: bool,
+    pub version: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// One line of an entry list.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EntrySummary {
+    pub id: String,
+    pub title: String,
+    pub workflow: String,
+    pub status: String,
+    pub status_group: StatusGroup,
+    pub needs_human: bool,
+    pub session: String,
+    pub parent: Option<String>,
+    pub deleted: bool,
+    pub version: i64,
+    pub updated_at: String,
+}
+
+/// Finds an entry row by ID in a workspace, including deleted entries but not
+/// those of a deleted session.
+pub fn find_row(conn: &Connection, workspace: &Workspace, id: &str) -> Result<i64> {
+    let number = parse_id(id)?;
+    conn.query_row(
+        "SELECT e.id FROM entries e JOIN sessions s ON s.id = e.session_id
+          WHERE e.workspace_id = ?1 AND e.number = ?2 AND s.deleted_at IS NULL",
+        params![workspace.id, number],
+        |row| row.get(0),
+    )
+    .optional()?
+    .ok_or_else(|| {
+        Error::new(
+            ErrorCode::EntryNotFound,
+            format!("no entry is {id} in this workspace"),
+        )
+    })
+}
+
+/// Loads an entry by its row ID.
+pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
+    let snapshot = version::snapshot(conn, row)?;
+    let (number, version, created_at, updated_at): (i64, i64, String, String) = conn.query_row(
+        "SELECT number, version, created_at, updated_at FROM entries WHERE id = ?1",
+        [row],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    Ok(Entry {
+        row,
+        id: entry_id(number),
+        title: snapshot.title,
+        body: snapshot.body,
+        workflow: snapshot.workflow,
+        status: snapshot.status,
+        status_group: snapshot.status_group,
+        needs_human: snapshot.needs_human,
+        session: snapshot.session,
+        parent: snapshot.parent,
+        blocked_by: snapshot.blocked_by,
+        related_to: snapshot.related_to,
+        deleted: snapshot.deleted,
+        version,
+        created_at,
+        updated_at,
+    })
+}
+
+/// Finds an entry by ID.
+pub fn get(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Entry> {
+    load(conn, find_row(conn, workspace, id)?)
+}
+
+/// Finds an entry that isn't deleted, for a change.
+pub fn get_live(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Entry> {
+    let entry = get(conn, workspace, id)?;
+    if entry.deleted {
+        return Err(Error::new(
+            ErrorCode::EntryDeleted,
+            format!("{id} is deleted; run `ornotes entry restore {id}` first"),
+        ));
+    }
+    Ok(entry)
+}
+
+pub(crate) fn validate_title(title: &str) -> Result<()> {
+    if title.trim().is_empty() || title.contains('\n') || title.chars().count() > 300 {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "a title needs 1 to 300 characters on one line",
+        ));
+    }
+    Ok(())
+}
+
+/// What a new entry starts with.
+#[derive(Debug, Clone, Default)]
+pub struct NewEntry {
+    pub title: String,
+    pub workflow: String,
+    /// Its status; the workflow's first status when `None`.
+    pub status: Option<String>,
+    pub body: Option<String>,
+    /// The entry it is part of.
+    pub parent: Option<String>,
+    /// The entries it is blocked by.
+    pub blocked_by: Vec<String>,
+    /// The entries it is related to.
+    pub related_to: Vec<String>,
+}
+
+/// Creates an entry in `owner` (its session), written by `acting`, without
+/// writing its first version, and returns its row ID.
+pub(crate) fn insert(
+    conn: &Connection,
+    workspace: &Workspace,
+    owner: i64,
+    new: &NewEntry,
+) -> Result<i64> {
+    validate_title(&new.title)?;
+    let workflow = workflow::get(conn, workspace, &new.workflow)?;
+    let status = match &new.status {
+        Some(status) => workflow.status(status)?,
+        None => workflow.first_status()?,
+    };
+    let number: i64 = conn.query_row(
+        "UPDATE workspaces SET next_entry_number = next_entry_number + 1 WHERE id = ?1
+         RETURNING next_entry_number - 1",
+        [workspace.id],
+        |row| row.get(0),
+    )?;
+    let now = clock::now();
+    conn.execute(
+        "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, body,
+                              version, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?8)",
+        params![
+            workspace.id,
+            number,
+            owner,
+            workflow.id,
+            status.id,
+            new.title,
+            new.body.clone().unwrap_or_default(),
+            now
+        ],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+/// Creates an entry in the acting session and writes its first version.
+pub fn add(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    new: &NewEntry,
+) -> Result<Entry> {
+    add_in(conn, workspace, acting, acting.id, new)
+}
+
+/// Creates an entry in the session `owner`, written by `acting`, with its
+/// links, and writes its first version.
+pub(crate) fn add_in(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    owner: i64,
+    new: &NewEntry,
+) -> Result<Entry> {
+    let row = insert(conn, workspace, owner, new)?;
+    let id = entry_id(
+        conn.query_row("SELECT number FROM entries WHERE id = ?1", [row], |r| {
+            r.get(0)
+        })?,
+    );
+    let links = new
+        .parent
+        .iter()
+        .map(|target| (LinkKind::PartOf, target))
+        .chain(
+            new.blocked_by
+                .iter()
+                .map(|target| (LinkKind::BlockedBy, target)),
+        )
+        .chain(
+            new.related_to
+                .iter()
+                .map(|target| (LinkKind::RelatedTo, target)),
+        );
+    let mut others = Vec::new();
+    for (kind, target) in links {
+        let other = get_live(conn, workspace, target)?;
+        for changed in link::apply(conn, row, kind, other.row, (&id, &other.id))? {
+            if changed != row {
+                others.push(changed);
+            }
+        }
+    }
+    version::write_version(conn, row, acting.id)?;
+    for other in others {
+        version::write_version(conn, other, acting.id)?;
+    }
+    load(conn, row)
+}
+
+/// Changes to an entry's title or body.
+#[derive(Debug, Clone, Default)]
+pub struct EntryEdit {
+    pub title: Option<String>,
+    /// Replaces the body.
+    pub body: Option<String>,
+    /// Appends text to the body, after a blank line.
+    pub append: Option<String>,
+}
+
+/// Edits an entry's title or body.
+pub fn edit(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    edit: &EntryEdit,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    if edit.title.is_none() && edit.body.is_none() && edit.append.is_none() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "give at least one of --title, --body, --body-file, or --append",
+        ));
+    }
+    if let Some(title) = &edit.title {
+        validate_title(title)?;
+        conn.execute(
+            "UPDATE entries SET title = ?2 WHERE id = ?1",
+            params![entry.row, title],
+        )?;
+    }
+    let mut body = edit.body.clone().unwrap_or(entry.body.clone());
+    if let Some(append) = &edit.append {
+        body = if body.trim().is_empty() {
+            append.clone()
+        } else {
+            format!("{}\n\n{append}", body.trim_end())
+        };
+    }
+    conn.execute(
+        "UPDATE entries SET body = ?2 WHERE id = ?1",
+        params![entry.row, body],
+    )?;
+    version::write_version(conn, entry.row, acting.id)?;
+    load(conn, entry.row)
+}
+
+/// The statuses an entry may move to.
+pub fn transitions(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Vec<String>> {
+    let entry = get(conn, workspace, id)?;
+    let workflow = workflow::get(conn, workspace, &entry.workflow)?;
+    Ok(workflow.allowed_from(&entry.status))
+}
+
+/// Refuses a change that leaves an entry of a closed session unfinished: a
+/// closed session holds only done entries (spec FR-010). Called after the
+/// change and before its version, so a refusal rolls the change back.
+pub(crate) fn ensure_closed_session_stays_done(conn: &Connection, row: i64) -> Result<()> {
+    let (session, closed, unfinished): (String, bool, bool) = conn.query_row(
+        "SELECT s.name, s.closed_at IS NOT NULL,
+                e.deleted_at IS NULL AND st.status_group != 'done'
+           FROM entries e
+           JOIN sessions s ON s.id = e.session_id
+           JOIN statuses st ON st.id = e.status_id
+          WHERE e.id = ?1",
+        [row],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    if closed && unfinished {
+        return Err(Error::new(
+            ErrorCode::SessionClosed,
+            format!(
+                "this entry belongs to the closed session '{session}', which can hold only done entries; run `ornotes session reopen {session}` first, or move the entry to an open session"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Moves an entry to another status of its workflow, refusing a change that
+/// no transition allows.
+pub fn set_status(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    status: &str,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    let workflow = workflow::get(conn, workspace, &entry.workflow)?;
+    let target = workflow.status(status)?.clone();
+    let allowed = workflow.allowed_from(&entry.status);
+    if !allowed.contains(&target.name) {
+        let message = if target.name == entry.status {
+            format!("{id} is already in '{}'", entry.status)
+        } else {
+            format!(
+                "{id} can't move from '{}' to '{}'; it can move to {}",
+                entry.status,
+                target.name,
+                if allowed.is_empty() {
+                    "no other status".to_owned()
+                } else {
+                    allowed.join(", ")
+                }
+            )
+        };
+        return Err(
+            Error::new(ErrorCode::TransitionNotAllowed, message).with_details(json!({
+                "entry": id,
+                "from": entry.status,
+                "to": target.name,
+                "allowed": allowed,
+            })),
+        );
+    }
+    conn.execute(
+        "UPDATE entries SET status_id = ?2 WHERE id = ?1",
+        params![entry.row, target.id],
+    )?;
+    ensure_closed_session_stays_done(conn, entry.row)?;
+    version::write_version(conn, entry.row, acting.id)?;
+    load(conn, entry.row)
+}
+
+/// Moves an entry to another workflow, in the status named.
+pub fn set_workflow(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    workflow: &str,
+    status: &str,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    let target = workflow::get(conn, workspace, workflow)?;
+    let target_status = target.status(status)?;
+    conn.execute(
+        "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
+        params![entry.row, target.id, target_status.id],
+    )?;
+    ensure_closed_session_stays_done(conn, entry.row)?;
+    version::write_version(conn, entry.row, acting.id)?;
+    load(conn, entry.row)
+}
+
+/// One version in an entry's history.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VersionInfo {
+    pub version: i64,
+    pub written_at: String,
+    pub session: String,
+    pub changed: Vec<String>,
+}
+
+/// One version of an entry, with its whole snapshot.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VersionDetail {
+    pub entry: String,
+    pub version: i64,
+    pub written_at: String,
+    pub session: String,
+    pub changed: Vec<String>,
+    pub snapshot: Snapshot,
+}
+
+fn version_rows(
+    conn: &Connection,
+    row: i64,
+    only: Option<i64>,
+) -> Result<Vec<(VersionInfo, Snapshot)>> {
+    let mut stmt = conn.prepare(
+        "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot FROM entry_versions v
+           JOIN sessions s ON s.id = v.session_id
+          WHERE v.entry_id = ?1 AND (?2 IS NULL OR v.version = ?2) ORDER BY v.version",
+    )?;
+    let rows = stmt.query_map(params![row, only], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+            r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
+        ))
+    })?;
+    let mut versions = Vec::new();
+    for item in rows {
+        let (version, written_at, session, changed, snapshot) = item?;
+        versions.push((
+            VersionInfo {
+                version,
+                written_at,
+                session,
+                changed: serde_json::from_str(&changed)?,
+            },
+            serde_json::from_str(&snapshot)?,
+        ));
+    }
+    Ok(versions)
+}
+
+/// Lists every version of an entry, oldest first.
+pub fn history(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Vec<VersionInfo>> {
+    let row = find_row(conn, workspace, id)?;
+    Ok(version_rows(conn, row, None)?
+        .into_iter()
+        .map(|(info, _)| info)
+        .collect())
+}
+
+/// Reads one version of an entry.
+pub fn show_version(
+    conn: &Connection,
+    workspace: &Workspace,
+    id: &str,
+    version: i64,
+) -> Result<VersionDetail> {
+    let row = find_row(conn, workspace, id)?;
+    let (info, snapshot) = version_rows(conn, row, Some(version))?
+        .into_iter()
+        .next()
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::VersionNotFound,
+                format!("{id} has no version {version}"),
+            )
+        })?;
+    Ok(VersionDetail {
+        entry: canonical_id(conn, row)?,
+        version: info.version,
+        written_at: info.written_at,
+        session: info.session,
+        changed: info.changed,
+        snapshot,
+    })
+}
+
+fn canonical_id(conn: &Connection, row: i64) -> Result<String> {
+    Ok(entry_id(conn.query_row(
+        "SELECT number FROM entries WHERE id = ?1",
+        [row],
+        |r| r.get(0),
+    )?))
+}
+
+/// One field that differs between two versions.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FieldChange {
+    pub field: String,
+    pub before: Value,
+    pub after: Value,
+}
+
+/// A comparison of two versions of an entry.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Diff {
+    pub entry: String,
+    pub from: i64,
+    pub to: i64,
+    /// Every changed field except the body.
+    pub fields: Vec<FieldChange>,
+    /// A unified line diff of the body, or `None` when it didn't change.
+    pub body_diff: Option<String>,
+}
+
+/// Compares two versions of an entry; `to` defaults to the latest.
+pub fn diff(
+    conn: &Connection,
+    workspace: &Workspace,
+    id: &str,
+    from: i64,
+    to: Option<i64>,
+) -> Result<Diff> {
+    let row = find_row(conn, workspace, id)?;
+    let latest: i64 = conn.query_row("SELECT version FROM entries WHERE id = ?1", [row], |r| {
+        r.get(0)
+    })?;
+    let to = to.unwrap_or(latest);
+    let before = show_version(conn, workspace, id, from)?.snapshot;
+    let after = show_version(conn, workspace, id, to)?.snapshot;
+    let fields = after
+        .changed_from(&before)
+        .into_iter()
+        .filter(|field| field != "body")
+        .map(|field| FieldChange {
+            before: before.field(&field),
+            after: after.field(&field),
+            field,
+        })
+        .collect();
+    let body_diff = (before.body != after.body).then(|| {
+        similar::TextDiff::from_lines(&before.body, &after.body)
+            .unified_diff()
+            .header(&format!("version {from}"), &format!("version {to}"))
+            .to_string()
+    });
+    Ok(Diff {
+        entry: canonical_id(conn, row)?,
+        from,
+        to,
+        fields,
+        body_diff,
+    })
+}
+
+/// Filters for an entry list (spec FR-019).
+#[derive(Debug, Clone, Default)]
+pub struct ListFilter {
+    pub session: Option<String>,
+    pub workflow: Option<String>,
+    pub status: Option<String>,
+    pub group: Option<StatusGroup>,
+    pub needs_human: bool,
+    pub parent: Option<String>,
+    pub text: Option<String>,
+    /// Include done entries.
+    pub all: bool,
+    /// List only deleted entries.
+    pub deleted: bool,
+}
+
+const SUMMARY_SELECT: &str =
+    "SELECT e.number, e.title, w.name, st.name, st.status_group, st.needs_human, s.name,
+        p.number, e.deleted_at IS NOT NULL, e.version, e.updated_at
+   FROM entries e
+   JOIN workflows w ON w.id = e.workflow_id
+   JOIN statuses st ON st.id = e.status_id
+   JOIN sessions s ON s.id = e.session_id
+   LEFT JOIN entries p ON p.id = e.parent_id";
+
+pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> {
+    let group: String = row.get(4)?;
+    Ok(EntrySummary {
+        id: entry_id(row.get(0)?),
+        title: row.get(1)?,
+        workflow: row.get(2)?,
+        status: row.get(3)?,
+        status_group: group.parse().unwrap_or(StatusGroup::Todo),
+        needs_human: row.get(5)?,
+        session: row.get(6)?,
+        parent: row.get::<_, Option<i64>>(7)?.map(entry_id),
+        deleted: row.get(8)?,
+        version: row.get(9)?,
+        updated_at: row.get(10)?,
+    })
+}
+
+/// Lists entries, most recently changed first: unfinished ones by default.
+pub fn list(
+    conn: &Connection,
+    workspace: &Workspace,
+    filter: &ListFilter,
+) -> Result<Vec<EntrySummary>> {
+    let mut sql = format!("{SUMMARY_SELECT} WHERE e.workspace_id = ? AND s.deleted_at IS NULL");
+    let mut args: Vec<SqlValue> = vec![workspace.id.into()];
+    if filter.deleted {
+        sql.push_str(" AND e.deleted_at IS NOT NULL");
+    } else {
+        sql.push_str(" AND e.deleted_at IS NULL");
+        if !filter.all && filter.group.is_none() && filter.status.is_none() {
+            sql.push_str(" AND st.status_group != 'done'");
+        }
+    }
+    if let Some(session) = &filter.session {
+        sql.push_str(" AND s.name = ? COLLATE NOCASE");
+        args.push(session.clone().into());
+    }
+    if let Some(workflow) = &filter.workflow {
+        sql.push_str(" AND w.name = ? COLLATE NOCASE");
+        args.push(workflow.clone().into());
+    }
+    if let Some(status) = &filter.status {
+        sql.push_str(" AND st.name = ? COLLATE NOCASE");
+        args.push(status.clone().into());
+    }
+    if let Some(group) = filter.group {
+        sql.push_str(" AND st.status_group = ?");
+        args.push(group.as_str().to_owned().into());
+    }
+    if filter.needs_human {
+        sql.push_str(" AND st.needs_human = 1");
+    }
+    if let Some(parent) = &filter.parent {
+        sql.push_str(" AND p.number = ?");
+        args.push(parse_id(parent)?.into());
+    }
+    if let Some(text) = &filter.text {
+        sql.push_str(" AND (e.title LIKE ? ESCAPE '\\' OR e.body LIKE ? ESCAPE '\\')");
+        let pattern = format!(
+            "%{}%",
+            text.replace('\\', "\\\\")
+                .replace('%', "\\%")
+                .replace('_', "\\_")
+        );
+        args.push(pattern.clone().into());
+        args.push(pattern.into());
+    }
+    sql.push_str(" ORDER BY (SELECT MAX(v.id) FROM entry_versions v WHERE v.entry_id = e.id) DESC");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map(params_from_iter(args), summary_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A point in history to list changes since.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Since {
+    /// A stored UTC time.
+    Time(String),
+    /// The moment a version of an entry was written, such as `e12@3`.
+    Version { entry: String, version: i64 },
+}
+
+/// Parses `--since`: an RFC 3339 time, a duration such as `2h`, or `e12@3`.
+pub fn parse_since(text: &str) -> Result<Since> {
+    if let Some((entry, version)) = text.split_once('@') {
+        parse_id(entry)?;
+        let version = version
+            .parse::<i64>()
+            .ok()
+            .filter(|version| *version >= 1)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidInput,
+                    format!("'{text}' isn't a version point such as e12@3"),
+                )
+            })?;
+        return Ok(Since::Version {
+            entry: entry.to_owned(),
+            version,
+        });
+    }
+    let not_a_point = || {
+        Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "'{text}' isn't a point in time: use an RFC 3339 time, a duration such as 30m, 2h, or 3d, or a version such as e12@3"
+            ),
+        )
+    };
+    if let Some(duration) = clock::parse_duration(text) {
+        return clock::ago(duration)
+            .map(Since::Time)
+            .ok_or_else(not_a_point);
+    }
+    clock::parse_rfc3339(text)
+        .map(Since::Time)
+        .map_err(|_| not_a_point())
+}
+
+/// One entry that changed since a point.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Change {
+    pub id: String,
+    pub title: String,
+    pub status: String,
+    pub session: String,
+    pub deleted: bool,
+    pub version: i64,
+    pub written_at: String,
+    pub changed: Vec<String>,
+}
+
+/// Lists the entries changed since a point, in the workspace or one session,
+/// most recent first, with every field that changed since.
+pub fn changes_since(
+    conn: &Connection,
+    workspace: &Workspace,
+    since: &Since,
+    session: Option<&str>,
+) -> Result<Vec<Change>> {
+    let (time_after, id_after): (Option<String>, Option<i64>) = match since {
+        Since::Time(time) => (Some(time.clone()), None),
+        Since::Version { entry, version } => {
+            let row = find_row(conn, workspace, entry)?;
+            let id: i64 = conn
+                .query_row(
+                    "SELECT id FROM entry_versions WHERE entry_id = ?1 AND version = ?2",
+                    params![row, version],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::VersionNotFound,
+                        format!("{entry} has no version {version}"),
+                    )
+                })?;
+            (None, Some(id))
+        }
+    };
+    let mut stmt = conn.prepare(
+        "SELECT e.id, v.id, v.changed FROM entry_versions v
+           JOIN entries e ON e.id = v.entry_id
+           JOIN sessions s ON s.id = e.session_id
+          WHERE e.workspace_id = ?1 AND s.deleted_at IS NULL
+            AND (?2 IS NULL OR v.written_at > ?2) AND (?3 IS NULL OR v.id > ?3)
+            AND (?4 IS NULL OR s.name = ?4 COLLATE NOCASE)
+          ORDER BY v.id",
+    )?;
+    let rows = stmt.query_map(params![workspace.id, time_after, id_after, session], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, i64>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    // Per entry: the newest version id seen and every field changed since.
+    let mut seen: std::collections::HashMap<i64, (i64, Vec<String>)> =
+        std::collections::HashMap::new();
+    for item in rows {
+        let (row, version_id, fields) = item?;
+        let fields: Vec<String> = serde_json::from_str(&fields)?;
+        let slot = seen.entry(row).or_insert_with(|| (version_id, Vec::new()));
+        slot.0 = version_id;
+        for field in fields {
+            if !slot.1.contains(&field) {
+                slot.1.push(field);
+            }
+        }
+    }
+    let mut ordered: Vec<(i64, i64, Vec<String>)> = seen
+        .into_iter()
+        .map(|(row, (last, fields))| (row, last, fields))
+        .collect();
+    ordered.sort_by_key(|item| std::cmp::Reverse(item.1));
+    let mut changes = Vec::new();
+    for (row, _, fields) in ordered {
+        let entry = load(conn, row)?;
+        let written_at: String = conn.query_row(
+            "SELECT written_at FROM entry_versions WHERE entry_id = ?1 ORDER BY version DESC LIMIT 1",
+            [row],
+            |r| r.get(0),
+        )?;
+        changes.push(Change {
+            id: entry.id,
+            title: entry.title,
+            status: entry.status,
+            session: entry.session,
+            deleted: entry.deleted,
+            version: entry.version,
+            written_at,
+            changed: fields,
+        });
+    }
+    Ok(changes)
+}
+
+/// Deletes an entry: it leaves every list and unfinished count but keeps its
+/// history, and can be restored.
+pub fn delete(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    conn.execute(
+        "UPDATE entries SET deleted_at = ?2 WHERE id = ?1",
+        params![entry.row, clock::now()],
+    )?;
+    version::write_version(conn, entry.row, acting.id)?;
+    load(conn, entry.row)
+}
+
+/// Restores a deleted entry.
+pub fn restore(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+) -> Result<Entry> {
+    let entry = get(conn, workspace, id)?;
+    if !entry.deleted {
+        return Err(Error::new(
+            ErrorCode::EntryNotDeleted,
+            format!("{id} isn't deleted"),
+        ));
+    }
+    conn.execute(
+        "UPDATE entries SET deleted_at = NULL WHERE id = ?1",
+        [entry.row],
+    )?;
+    ensure_closed_session_stays_done(conn, entry.row)?;
+    version::write_version(conn, entry.row, acting.id)?;
+    load(conn, entry.row)
+}
+
+/// Moves an entry to another open session, with the fog items attached to
+/// it, in the caller's one transaction.
+pub fn move_to_session(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    to_session: &str,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    let target = crate::session::acting(conn, workspace, to_session)?;
+    conn.execute(
+        "UPDATE entries SET session_id = ?2 WHERE id = ?1",
+        params![entry.row, target.id],
+    )?;
+    conn.execute(
+        "UPDATE fog_items SET session_id = ?2, updated_at = ?3 WHERE entry_id = ?1",
+        params![entry.row, target.id, clock::now()],
+    )?;
+    version::write_version(conn, entry.row, acting.id)?;
+    load(conn, entry.row)
+}

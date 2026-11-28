@@ -13,6 +13,7 @@ Start with [AGENTS.md](../AGENTS.md), then [product-decisions.md](product-decisi
 
 ## Development
 
+- [development/cli.md](development/cli.md): how to build, check, benchmark, and try the CLI and its skill without touching real data. Read before you change `crates/` or `skills/ornotes/`.
 - [development/writing-tests.md](development/writing-tests.md): what a test checks. Read before you write, change, or delete a test.
 - [development/manage-agent-skills.md](development/manage-agent-skills.md): how to install, update, add, and remove agent skills. Read before you change a skill, or when `skills-lock.json` conflicts.
 

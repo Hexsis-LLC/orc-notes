@@ -1,0 +1,30 @@
+{
+  "policyVersion": 2,
+  "originExecutionId": "2026-11-28T19-59-26-705Z",
+  "authorizedAt": "2026-11-28T19:59:26.705Z",
+  "initialBaseCommit": "3c93e7d6ab55bb42dd1e10a8a1a87a088926aa45",
+  "specCommit": "op:track-10e804b259b045e08be123bb4ad1e915",
+  "checkpoint": "remediating",
+  "reviewedExecutionId": "2026-11-28T19-59-26-705Z",
+  "reviewedHead": "f7d45f7ab961df78c9d1c810c55f3876482c3cdc",
+  "findings": [
+    {
+      "id": "closed-session-stays-done",
+      "summary": "Entry status/workflow changes, restores, and fog added on an entry can leave a closed session holding unfinished entries or fog, against FR-010.",
+      "status": "open",
+      "attemptExecutionIds": []
+    },
+    {
+      "id": "instructions-one-transaction",
+      "summary": "instructions add/edit/remove/list open several transactions per command, against NFR-002.",
+      "status": "open",
+      "attemptExecutionIds": []
+    },
+    {
+      "id": "session-map-cross-session-children",
+      "summary": "A session map omits its entries whose parent belongs to another session, against FR-023.",
+      "status": "open",
+      "attemptExecutionIds": []
+    }
+  ]
+}

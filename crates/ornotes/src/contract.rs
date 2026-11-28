@@ -1,0 +1,127 @@
+//! The CLI's command and flag tree as text lines, one per command, so the
+//! contract test can pin it exactly.
+
+#[cfg(test)]
+pub fn command_lines() -> Vec<String> {
+    use clap::CommandFactory;
+
+    fn walk(command: &clap::Command, prefix: &str, lines: &mut Vec<String>) {
+        let name = if prefix.is_empty() {
+            command.get_name().to_owned()
+        } else {
+            format!("{prefix} {}", command.get_name())
+        };
+        let mut parts = vec![name.clone()];
+        for arg in command.get_arguments() {
+            if arg.is_global_set() && !prefix.is_empty() {
+                continue;
+            }
+            match arg.get_long() {
+                Some(long) => parts.push(format!("--{long}")),
+                None if arg.is_positional() => parts.push(format!("<{}>", arg.get_id())),
+                None => {}
+            }
+        }
+        lines.push(parts.join(" "));
+        for sub in command.get_subcommands() {
+            walk(sub, &name, lines);
+        }
+    }
+
+    let mut lines = Vec::new();
+    walk(&crate::cli::Cli::command(), "", &mut lines);
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    mod given_the_command_tree {
+        use super::*;
+
+        #[test]
+        fn then_clap_accepts_its_definition() {
+            crate::cli::Cli::command().debug_assert();
+        }
+
+        // Agents depend on every command and flag (ADR 0004, NFR-005). This
+        // list is pinned exactly so an addition or removal is reviewed and the
+        // skill updated, not just appended here.
+        #[test]
+        fn then_its_commands_and_flags_are_exactly_the_contract() {
+            assert_eq!(super::super::command_lines(), PINNED);
+        }
+    }
+
+    const PINNED: &[&str] = &[
+        "ornotes --json --workspace --session --verbose",
+        "ornotes init --empty --from --name",
+        "ornotes workspace",
+        "ornotes workspace list",
+        "ornotes workspace show",
+        "ornotes session",
+        "ornotes session start <name> --harness",
+        "ornotes session resume <name> --harness",
+        "ornotes session list --all",
+        "ornotes session close <name>",
+        "ornotes session reopen <name>",
+        "ornotes session delete <name>",
+        "ornotes session restore <name>",
+        "ornotes instructions --harness",
+        "ornotes instructions add <text> --layer --harness --cadence",
+        "ornotes instructions edit <id> --text --cadence",
+        "ornotes instructions remove <id>",
+        "ornotes instructions list --layer --harness",
+        "ornotes workflow",
+        "ornotes workflow list",
+        "ornotes workflow show <workflow>",
+        "ornotes workflow create <name>",
+        "ornotes workflow rename <workflow> <new_name>",
+        "ornotes workflow delete <workflow> --move-to",
+        "ornotes workflow status",
+        "ornotes workflow status add <workflow> <status> --group --needs-human --after",
+        "ornotes workflow status rename <workflow> <status> <new_name>",
+        "ornotes workflow status set <workflow> <status> --group --needs-human --not-needs-human --position",
+        "ornotes workflow status merge <workflow> <status> --into",
+        "ornotes workflow status remove <workflow> <status> --move-to",
+        "ornotes workflow transition",
+        "ornotes workflow transition add <workflow> --from --to",
+        "ornotes workflow transition remove <workflow> --from --to",
+        "ornotes workflow move-entries --from --to",
+        "ornotes entry",
+        "ornotes entry add <title> --workflow --status --body --body-file --part-of --blocked-by --related-to",
+        "ornotes entry show <entry> --version",
+        "ornotes entry list --workflow --status --group --needs-human --parent --text --all --deleted",
+        "ornotes entry edit <entry> --title --body --body-file --append",
+        "ornotes entry status <entry> <status>",
+        "ornotes entry transitions <entry>",
+        "ornotes entry workflow <entry> <workflow> --status",
+        "ornotes entry move <entry> --to-session",
+        "ornotes entry history <entry>",
+        "ornotes entry diff <entry> <from> <to>",
+        "ornotes entry delete <entry>",
+        "ornotes entry restore <entry>",
+        "ornotes entry link <entry> --part-of --blocked-by --related-to",
+        "ornotes entry unlink <entry> --part-of --blocked-by --related-to",
+        "ornotes fog",
+        "ornotes fog add <title> --entry",
+        "ornotes fog list --entry",
+        "ornotes fog edit <fog> --title",
+        "ornotes fog promote <fog> --workflow --status",
+        "ornotes fog move <fog> --to-session --entry",
+        "ornotes fog remove <fog>",
+        "ornotes map --entry",
+        "ornotes changes --since",
+        "ornotes link",
+        "ornotes link workspace",
+        "ornotes link session <name>",
+        "ornotes link entry <entry> --version",
+        "ornotes link compare <entry> <from> <to>",
+        "ornotes link view --workflow --status --group --needs-human --parent --text --all --deleted",
+        "ornotes show <reference>",
+        "ornotes skills",
+        "ornotes skills install",
+        "ornotes skills status",
+    ];
+}
