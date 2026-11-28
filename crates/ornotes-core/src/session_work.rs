@@ -1,0 +1,134 @@
+//! The work a session holds: the rule for closing it (spec FR-010) and the
+//! summary an agent reads when it resumes one (spec FR-008).
+
+use crate::entry::{self, EntrySummary, ListFilter};
+use crate::error::{Error, ErrorCode, Result};
+use crate::fog::{self, FogItem};
+use crate::session::{self, Session, SessionState};
+use crate::version::entry_id;
+use crate::workspace::Workspace;
+use rusqlite::{Connection, params};
+use serde::Serialize;
+use serde_json::json;
+
+/// Closes a session, refusing while it holds any fog item or unfinished
+/// entry, and listing each one in the refusal.
+pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Session> {
+    let found = session::find(conn, workspace, name)?;
+    if found.state == SessionState::Closed {
+        return Err(Error::new(
+            ErrorCode::SessionClosed,
+            format!("the session '{}' is already closed", found.name),
+        ));
+    }
+    let unfinished = unfinished(conn, workspace, &found)?;
+    let fog = fog::list(conn, workspace, Some(&found.name), None)?;
+    if !unfinished.is_empty() || !fog.is_empty() {
+        let mut parts = Vec::new();
+        if !unfinished.is_empty() {
+            let ids: Vec<&str> = unfinished.iter().map(|entry| entry.id.as_str()).collect();
+            parts.push(format!("unfinished entries {}", ids.join(", ")));
+        }
+        if !fog.is_empty() {
+            let ids: Vec<&str> = fog.iter().map(|item| item.id.as_str()).collect();
+            parts.push(format!("fog items {}", ids.join(", ")));
+        }
+        return Err(Error::new(
+            ErrorCode::SessionNotEmpty,
+            format!(
+                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and turn each fog item into an entry, move it, or remove it",
+                found.name,
+                parts.join(" and ")
+            ),
+        )
+        .with_details(json!({"unfinished": unfinished, "fog": fog})));
+    }
+    let now = crate::clock::now();
+    conn.execute(
+        "UPDATE sessions SET closed_at = ?2, last_activity_at = ?2 WHERE id = ?1",
+        params![found.id, now],
+    )?;
+    session::get(conn, found.id)
+}
+
+fn unfinished(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+) -> Result<Vec<EntrySummary>> {
+    entry::list(
+        conn,
+        workspace,
+        &ListFilter {
+            session: Some(session.name.clone()),
+            ..Default::default()
+        },
+    )
+}
+
+/// One recent version in a session's summary.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RecentVersion {
+    pub entry: String,
+    pub title: String,
+    pub version: i64,
+    pub written_at: String,
+    pub session: String,
+    pub changed: Vec<String>,
+}
+
+/// What an agent reads when it resumes a session.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SessionSummary {
+    pub session: Session,
+    pub unfinished: Vec<EntrySummary>,
+    pub fog: Vec<FogItem>,
+    pub recent: Vec<RecentVersion>,
+}
+
+/// How many recent versions a summary shows.
+pub const RECENT_VERSIONS: i64 = 10;
+
+/// A session's unfinished entries, fog items, and most recent versions.
+pub fn summary(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+) -> Result<SessionSummary> {
+    let mut stmt = conn.prepare(
+        "SELECT e.number, e.title, v.version, v.written_at, s.name, v.changed
+           FROM entry_versions v
+           JOIN entries e ON e.id = v.entry_id
+           JOIN sessions s ON s.id = v.session_id
+          WHERE e.session_id = ?1
+          ORDER BY v.id DESC LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![session.id, RECENT_VERSIONS], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, String>(5)?,
+        ))
+    })?;
+    let mut recent = Vec::new();
+    for row in rows {
+        let (number, title, version, written_at, acting, changed) = row?;
+        recent.push(RecentVersion {
+            entry: entry_id(number),
+            title,
+            version,
+            written_at,
+            session: acting,
+            changed: serde_json::from_str(&changed)?,
+        });
+    }
+    Ok(SessionSummary {
+        session: session.clone(),
+        unfinished: unfinished(conn, workspace, session)?,
+        fog: fog::list(conn, workspace, Some(&session.name), None)?,
+        recent,
+    })
+}

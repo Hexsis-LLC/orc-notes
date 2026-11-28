@@ -1,0 +1,173 @@
+mod support;
+
+use ornotes_core::entry::{self, NewEntry};
+use ornotes_core::link::{self, LinkKind};
+use ornotes_core::map::{self, MapScope};
+use ornotes_core::session::{self, Session, SessionState};
+use ornotes_core::session_work;
+use ornotes_core::workspace::Workspace;
+use ornotes_core::{ErrorCode, fog};
+use support::{TestWorkspace, add_entry, start_session};
+
+/// Session s1 with one unfinished entry e1 and one top-level fog item f1.
+fn setup() -> (TestWorkspace, Workspace, Session) {
+    let mut test = TestWorkspace::new();
+    let session = start_session(&mut test, "s1");
+    let workspace = test.workspace.clone();
+    add_entry(&mut test, &session, "unfinished", "work", None);
+    test.write(|tx| fog::add(tx, &workspace, &session, "unknown", None));
+    (test, workspace, session)
+}
+
+mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
+    use super::*;
+
+    mod when_it_is_closed {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, ornotes_core::Error) {
+            let (mut test, workspace, _) = setup();
+            let error = test.write_err(|tx| session_work::close(tx, &workspace, "s1"));
+            (test, workspace, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_not_empty() {
+            let (_, _, error) = act();
+            assert_eq!(error.code, ErrorCode::SessionNotEmpty);
+        }
+
+        #[test]
+        fn then_the_refusal_names_the_entry_and_the_fog_item() {
+            let (_, _, error) = act();
+            assert!(error.message.contains("e1") && error.message.contains("f1"));
+        }
+
+        #[test]
+        fn then_the_session_stays_open() {
+            let (mut test, workspace, _) = act();
+            let found = test.read(|tx| session::find(tx, &workspace, "s1"));
+            assert_eq!(found.state, SessionState::Open);
+        }
+    }
+
+    mod when_the_entry_is_done_and_the_fog_item_removed {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, Session) {
+            let (mut test, workspace, session) = setup();
+            test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "dropped"));
+            test.write(|tx| fog::remove(tx, &workspace, "f1"));
+            let closed = test.write(|tx| session_work::close(tx, &workspace, "s1"));
+            (test, workspace, closed)
+        }
+
+        #[test]
+        fn then_the_session_closes() {
+            let (_, _, closed) = act();
+            assert_eq!(closed.state, SessionState::Closed);
+        }
+
+        #[test]
+        fn then_the_session_can_be_reopened() {
+            let (mut test, workspace, _) = act();
+            let reopened = test.write(|tx| session::reopen(tx, &workspace, "s1"));
+            assert_eq!(reopened.state, SessionState::Open);
+        }
+    }
+
+    mod when_its_summary_is_read {
+        use super::*;
+
+        fn act() -> session_work::SessionSummary {
+            let (mut test, workspace, session) = setup();
+            test.read(|tx| session_work::summary(tx, &workspace, &session))
+        }
+
+        #[test]
+        fn then_it_lists_the_unfinished_entry() {
+            assert!(act().unfinished.iter().any(|entry| entry.id == "e1"));
+        }
+
+        #[test]
+        fn then_it_lists_the_fog_item() {
+            assert!(act().fog.iter().any(|item| item.id == "f1"));
+        }
+
+        #[test]
+        fn then_it_lists_the_entrys_recent_version() {
+            assert!(
+                act()
+                    .recent
+                    .iter()
+                    .any(|version| version.entry == "e1" && version.version == 1)
+            );
+        }
+    }
+}
+
+mod given_a_session_with_nested_entries_a_blocker_and_fog {
+    use super::*;
+
+    fn setup_map() -> (TestWorkspace, Workspace) {
+        let mut test = TestWorkspace::new();
+        let session = start_session(&mut test, "s1");
+        let workspace = test.workspace.clone();
+        add_entry(&mut test, &session, "parent", "work", None);
+        for title in ["child a", "child b"] {
+            let child = NewEntry {
+                title: title.into(),
+                workflow: "work".into(),
+                parent: Some("e1".into()),
+                ..Default::default()
+            };
+            test.write(|tx| entry::add(tx, &workspace, &session, &child));
+        }
+        test.write(|tx| link::link(tx, &workspace, &session, "e3", LinkKind::BlockedBy, "e2"));
+        test.write(|tx| fog::add(tx, &workspace, &session, "unknown", Some("e1")));
+        (test, workspace)
+    }
+
+    mod when_the_session_map_is_built {
+        use super::*;
+
+        fn act() -> map::Map {
+            let (mut test, workspace) = setup_map();
+            test.read(|tx| map::map(tx, &workspace, MapScope::Session("s1")))
+        }
+
+        #[test]
+        fn then_each_child_is_under_its_parent() {
+            let children: Vec<String> = act().sessions[0].entries[0]
+                .children
+                .iter()
+                .map(|c| c.id.clone())
+                .collect();
+            assert_eq!(children, vec!["e2", "e3"]);
+        }
+
+        #[test]
+        fn then_the_blocking_link_is_shown() {
+            let map = act();
+            assert_eq!(
+                map.sessions[0].entries[0].children[1].blocked_by,
+                vec!["e2"]
+            );
+        }
+
+        #[test]
+        fn then_the_fog_item_is_on_its_entry() {
+            let map = act();
+            assert_eq!(map.sessions[0].entries[0].fog[0].id, "f1");
+        }
+    }
+
+    #[test]
+    fn when_the_entry_map_is_built_then_its_root_is_the_entry() {
+        let (mut test, workspace) = setup_map();
+
+        let map = test.read(|tx| map::map(tx, &workspace, MapScope::Entry("e1")));
+
+        assert_eq!(map.entry.unwrap().id, "e1");
+    }
+}
