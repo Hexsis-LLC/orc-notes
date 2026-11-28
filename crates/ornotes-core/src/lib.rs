@@ -14,6 +14,8 @@ pub mod store;
 pub mod types;
 pub mod workspace;
 
+pub mod instruction;
+
 pub use error::{Error, ErrorCode, Result};
 pub use store::Store;
 
