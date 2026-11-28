@@ -54,7 +54,10 @@ Start from `AGENTS.md` and the docs it routes to (`docs/README.md`), especially 
 ## Repository-specific commands
 
 - `task setup`: install the agent skills in `skills-lock.json`. Run it before you start work.
-- Until the scaffold adds them, check your work with the lint, typecheck, and tests for what you changed. The first track that scaffolds the workspace adds `task check`, running rustfmt, clippy, svelte-check, ESLint, Prettier, `cargo test`, and Vitest, and updates this section and `AGENTS.md`.
+- `task check`: checks formatting (`cargo fmt --all --check`), runs clippy with warnings denied (`cargo clippy --workspace --all-targets -- -D warnings`), and runs every test (`cargo test --workspace`). Run it before you push. The desktop-app track adds svelte-check, ESLint, Prettier, and Vitest to it.
+- `task fmt`: formats the Rust code (`cargo fmt --all`). Run it before you commit, since `task check` stops at the format check.
+- `task bench`: builds a release binary and times reads and writes against a workspace of 1,000 entries, failing when reads average 50 ms or more or writes 100 ms or more. Run it when a change could slow the CLI.
+- Read `docs/development/cli.md` before you change `crates/` or `skills/ornotes/`: it covers trying the CLI against temporary folders and changing its pinned contract.
 
 ## Delivering through Cadre
 
@@ -63,4 +66,6 @@ Start from `AGENTS.md` and the docs it routes to (`docs/README.md`), especially 
 - After a track or quick merges, delete its local branch with `git branch -d`, which refuses a branch that isn't merged. Cadre treats a node whose recorded branch still exists locally as live work, and refuses quicks while it does.
 - Compute each handoff source's SHA-256 from the file before you checkpoint, and never record a placeholder hash. A placeholder poisons the learning that later tracks inherit.
 - Keep `.cadre/` out of every formatter and pre-commit hook, such as `.prettierignore` or ESLint's ignores: Cadre's receipts check the bytes of its files.
+- After you integrate parallel work, run `task check` on the merged tree before you push, and chain the push on it (`task check && git push`). Each side passing alone doesn't make the merge pass.
+- Give each commit group in a plan its own product commit. A group that only checks or hands off still needs one, because Cadre can't reuse another group's commit as its evidence.
 - Before you merge a stacked pull request, check its base. Once the pull request under it has merged, retarget it at the branch that ships, or it merges into a branch nothing ships.
