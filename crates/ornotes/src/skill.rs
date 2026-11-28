@@ -122,3 +122,48 @@ pub fn status() -> Result<Status> {
         Err(error) => Err(error.into()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::SKILL;
+    use crate::cli::Cli;
+    use clap::CommandFactory;
+    use ornotes_core::baseline;
+
+    // The skill describes the baseline (spec FR-033), so a baseline change
+    // must change the skill too.
+    mod given_the_embedded_skill {
+        use super::*;
+
+        #[test]
+        fn then_it_names_every_baseline_workflow() {
+            let missing: Vec<&str> = baseline::WORKFLOWS
+                .iter()
+                .map(|workflow| workflow.name)
+                .filter(|name| !SKILL.contains(&format!("`{name}`")))
+                .collect();
+            assert!(missing.is_empty(), "missing workflows: {missing:?}");
+        }
+
+        #[test]
+        fn then_it_names_every_baseline_status() {
+            let missing: Vec<String> = baseline::WORKFLOWS
+                .iter()
+                .flat_map(|workflow| workflow.statuses.iter().map(|status| status.name))
+                .filter(|name| !SKILL.contains(&format!("`{name}`")))
+                .map(str::to_owned)
+                .collect();
+            assert!(missing.is_empty(), "missing statuses: {missing:?}");
+        }
+
+        #[test]
+        fn then_it_names_every_top_level_command() {
+            let missing: Vec<String> = Cli::command()
+                .get_subcommands()
+                .map(|command| command.get_name().to_owned())
+                .filter(|name| !SKILL.contains(&format!("ornotes {name}")))
+                .collect();
+            assert!(missing.is_empty(), "missing commands: {missing:?}");
+        }
+    }
+}
