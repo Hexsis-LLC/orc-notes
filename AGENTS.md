@@ -29,7 +29,7 @@ Structure every test as Given/When/Then with the `gwt-tester` skill. Before you 
 
 ## Check your work
 
-Before you push, run the lint, typecheck, and tests for what you changed, and report their results when you report work as done.
+Before you push, run `task check`, which checks formatting, runs clippy with warnings denied, and runs every test, and report its result when you report work as done.
 
 ## Write Svelte
 

@@ -4,3 +4,6 @@
 # Installed agent skills; skills-lock.json is the record
 .agents/skills/
 .claude/skills/
+
+# Rust build output
+target/

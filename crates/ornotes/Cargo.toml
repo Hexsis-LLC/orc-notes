@@ -1,0 +1,18 @@
+[package]
+name = "ornotes"
+description = "The OR Notes CLI, where orchestrator agents track what they have committed to."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "ornotes"
+path = "src/main.rs"
+
+[dependencies]
+ornotes-core.workspace = true
+
+[lints]
+workspace = true

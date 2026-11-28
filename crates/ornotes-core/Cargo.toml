@@ -1,0 +1,16 @@
+[package]
+name = "ornotes-core"
+description = "The domain and storage of OR Notes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "ornotes_core"
+
+[dependencies]
+
+[lints]
+workspace = true
