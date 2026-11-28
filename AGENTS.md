@@ -31,6 +31,10 @@ Structure every test as Given/When/Then with the `gwt-tester` skill. Before you 
 
 Before you push, run the lint, typecheck, and tests for what you changed, and report their results when you report work as done.
 
+## Write Svelte
+
+When you write or change Svelte, use the `svelte` MCP server: read the docs through `list-sections` and `get-documentation`, and run `svelte-autofixer` on every component until it reports no issues or suggestions.
+
 ## Review pull requests
 
 When you review a pull request, or before you merge one, follow `docs/agents/review.md`.
@@ -39,7 +43,7 @@ When you review a pull request, or before you merge one, follow `docs/agents/rev
 
 ### Issue tracker
 
-Issues live as local markdown files under `.scratch/<feature-slug>/`. Whether they move to GitHub Issues is an [open question](docs/product-decisions.md#open). See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues at `exaby73/or-notes`, worked with the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

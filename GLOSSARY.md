@@ -14,14 +14,18 @@ _Avoid_: Manager, lead agent
 An agent the **Orchestrator** starts to do part of the work. It never writes to OR Notes; the orchestrator records what it did.
 _Avoid_: Worker, child agent
 
+**Harness**:
+The agent tool an **Orchestrator** runs in, such as T3 Code, Claude Code, or Codex. Each **Session** records its harness.
+_Avoid_: Client, host, agent app
+
 ### Where work lives
 
 **Workspace**:
-Everything OR Notes holds for one Git repository, shared by all of its worktrees, or for work outside any repository under a name the agent gives it: its **Workflows**, its **Instructions**, and its **Sessions**.
+Everything OR Notes holds for one Git repository, shared by all of its worktrees, or for work outside any repository under a name the agent gives it: its **Workflows**, its workspace **Instructions**, and its **Sessions**.
 _Avoid_: Board, project
 
 **Session**:
-One **Orchestrator**'s body of work within a **Workspace**, owning its **Entries** and **Fog items**. It is not an agent conversation: one session can span many.
+One **Orchestrator**'s body of work within a **Workspace**, owning its **Entries** and **Fog items** and recording its **Harness**. It is not an agent conversation: one session can span many.
 _Avoid_: Thread, conversation, run
 
 **Entry**:
@@ -55,7 +59,7 @@ The starting **Workflows** and **Instructions** the CLI can create in a new **Wo
 _Avoid_: Template, default workflows
 
 **Instructions**:
-How a **Workspace**'s workflows are meant to be used: notes the agent writes and keeps current, plus a reference generated from the live **Workflows**.
+What agents should know and do as they work, in three layers: global instructions for every **Session** on the user's machine, harness instructions for every session in one **Harness**, and a **Workspace**'s instructions on how its workflows are meant to be used, which are notes the agent keeps current plus a reference generated from the live **Workflows**. Each instruction has a cadence that decides when the CLI shows it.
 _Avoid_: Guide, playbook, rules
 
 ### Maps

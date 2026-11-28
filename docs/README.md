@@ -4,7 +4,7 @@ Start with [AGENTS.md](../AGENTS.md), then [product-decisions.md](product-decisi
 
 ## Product
 
-- [product/overview.md](product/overview.md): what OR Notes is and what v1 does: workspaces, sessions, entries, workflows, maps, the CLI, the desktop app, and distribution. Read before you design or build any part of it.
+- [product/overview.md](product/overview.md): what OR Notes is and what v1 does: workspaces, sessions, entries, workflows, instructions, maps, the CLI, the desktop app, and distribution. Read before you design or build any part of it.
 
 ## Decisions
 

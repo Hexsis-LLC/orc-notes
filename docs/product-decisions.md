@@ -20,6 +20,8 @@ Accepted on 2026-11-26. One Rust core library owns the domain and storage, a loc
 
 Changed on 2026-11-28: the desktop app is a read-only view for people, not a board agents watch ([decision](#keep-the-desktop-app-read-only-for-work)), and the stack itself is unchanged. The history is stored in the same SQLite database ([ADR 0001](adr/0001-sqlite-for-workspace-data-and-history.md)).
 
+Changed on 2026-11-29: the desktop app's front end is Svelte 5 with SvelteKit and TypeScript, not React. exaby73 chose it. Agents writing Svelte use Svelte's official MCP server and AI tooling, which is developer tooling only: OR Notes itself still offers agents no MCP server ([decision](#give-agents-a-cli-and-nothing-else)) and makes no network calls beyond updates. The rest of the stack is unchanged.
+
 ## Keep agent skills up to date in every pull request
 
 Accepted on 2026-11-26. `skills-lock.json` lists the agent skills this repository uses, and `task setup` installs the latest version of each. When an update changes `skills-lock.json`, the agent commits it in the pull request it is working on, so skills never fall behind. [manage-agent-skills.md](development/manage-agent-skills.md) says how.
@@ -43,6 +45,8 @@ Accepted on 2026-11-26. The orchestrator, the agent that coordinates delivery fo
 
 Everything else still goes to the owner: real trade-offs, new scope, money, privacy and data, notices, first looks at new visible behaviour, reversing a decision in this register, and the stack or services.
 
+Changed on 2026-11-29: the orchestrator also approves a fifth kind of change. **5. CLI and skill improvements found while dogfooding:** fixes and improvements to the CLI and its skill that serve existing decisions, such as clearer output, new flags, helper commands, and bug fixes. Each has a `dogfood` issue ([decision](#build-a-cli-proof-of-concept-and-dogfood-it)), and the owner gets a digest of them. New product behaviour still goes to the owner, and so does a breaking change to the CLI's commands, flags, or JSON output.
+
 ## Track an orchestrator's commitments, not documentation
 
 Accepted on 2026-11-28. OR Notes exists so an orchestrator agent never loses track of what it has committed to: the work, the questions it owes the user, and what it must check, test, research, or prototype. An orchestrator running 7 or 8 pieces of work at once let some slip and forgot them; with every commitment in OR Notes it sees one has slipped and picks it back up. OR Notes is not a place for documentation, which stays with Cadre and docs-governance. Only the orchestrator writes to it, recording what its subagents did. [overview.md](product/overview.md) describes the product.
@@ -54,6 +58,8 @@ Accepted on 2026-11-28. A **Workspace** belongs to one Git repository and is sha
 ## Let agents define and evolve their own workflows
 
 Accepted on 2026-11-28. Agents define each **Workflow**, its statuses, and the transitions between them, and reshape them as they learn how the user, their subagents, and the project work; the CLI moves existing entries to match. OR Notes enforces the transitions agents define and maps every status to a **Status group**. A new workspace starts from the CLI's baseline, from nothing, or from another workspace's workflows and instructions, and CLI updates never change an existing workspace. The agent's own instructions live in the database beside a reference generated from the live workflows, so an agent always reads how the workspace works today, not what the skill's examples said. OR Notes has no built-in threshold for stale work: the skill tells agents to check often and lets each decide what stale means.
+
+Changed on 2026-11-29: a workspace's instructions are now one of three layers, beside global and harness instructions, and the CLI prints each instruction when its cadence comes due ([decision](#give-each-session-harness-aware-instructions)).
 
 ## Organise work into resumable orchestration sessions
 
@@ -85,13 +91,26 @@ Accepted on 2026-11-28. Each release is one bundle at one version: the desktop a
 
 ## License OR Notes under MIT
 
-Accepted on 2026-11-28. OR Notes is released under the MIT licence.
+Accepted on 2026-11-28. OR Notes is released under the MIT licence, whose text is in [LICENSE](../LICENSE).
 
 ## Host OR Notes on GitHub
 
 Accepted on 2026-11-27. The owner hosts OR Notes at [github.com/exaby73/or-notes](https://github.com/exaby73/or-notes), private until the first release. The repository must be public before that release ([decision](#ship-one-bundle-from-github-releases-macos-first)). This narrows "Its source is public" in [Keep OR Notes offline-only and open source](#keep-or-notes-offline-only-and-open-source): the source becomes public by the first release. When it goes public, and whether the issue tracker moves to GitHub Issues, are still [open](#open).
 
+Changed on 2026-11-29: the issue tracker moved to this repository's GitHub Issues ([decision](#track-issues-in-github-issues)). Only when the repository goes public is still open.
+
+## Track issues in GitHub Issues
+
+Accepted on 2026-11-29. Issues live in GitHub Issues at [exaby73/or-notes](https://github.com/exaby73/or-notes/issues), not in local markdown under `.scratch/`. Agents file, triage, and close them with the `gh` CLI, using the triage labels in [triage-labels.md](agents/triage-labels.md). [issue-tracker.md](agents/issue-tracker.md) says how.
+
+## Give each session harness-aware instructions
+
+Accepted on 2026-11-29. Each **Session** records the **Harness** its agent runs in, such as T3 Code, Claude Code, or Codex. Besides each workspace's instructions, the user's machine holds **global instructions**, for every session, and **harness instructions**, for every session in one harness, in the same local SQLite database. Each instruction has a cadence: on session start or resume, every N writes, or on session close. The CLI adds the instructions that are due to its normal output, so the agent can't miss them. They hold chores that don't belong in a repository rule; the owner's example is unlinking merged pull requests from the thread in T3 Code. This extends the workspace instructions in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and keeps OR Notes out of repositories ([decision](#scope-workspaces-to-repositories-and-keep-data-out-of-them)). [overview.md](product/overview.md#instructions) describes them.
+
+## Build a CLI proof of concept and dogfood it
+
+Accepted on 2026-11-29. The first build is a proof of concept: the `ornotes` CLI and its skill for Claude Code. The desktop app follows in the next track. From then on, the orchestrator tracks its own work on OR Notes in OR Notes. It records the friction, bugs, missing features, and instructions the owner keeps repeating, and turns them into improvements. Each finding becomes a GitHub issue labelled `dogfood` ([decision](#track-issues-in-github-issues)), and the orchestrator may approve the ones that serve existing decisions ([decision](#let-the-orchestrator-approve-routine-changes)). The proof of concept isn't a release: v1 still ships as one bundle with the desktop app ([decision](#ship-one-bundle-from-github-releases-macos-first)), and its skill still installs for Claude Code and Codex ([decision](#install-and-update-the-skill-from-the-cli)).
+
 ## Open
 
-- **Moving the issue tracker to GitHub Issues:** not decided. Issues stay in local markdown under `.scratch/` ([issue-tracker.md](agents/issue-tracker.md)) until the owner decides.
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.

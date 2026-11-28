@@ -1,0 +1,6 @@
+# Project-level Codex settings. Codex loads this file only in a trusted project.
+
+# Svelte's official MCP server, run locally over stdio, for agents writing Svelte.
+[mcp_servers.svelte]
+command = "npx"
+args = ["-y", "@sveltejs/mcp"]
