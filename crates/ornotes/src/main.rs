@@ -34,11 +34,19 @@ fn main() -> ExitCode {
         return output::emit(Err(error.into()), cli.json, &[]);
     }
     let mut ctx = context::Context::new(&cli);
-    let mut notices: Vec<String> = Vec::new();
-    // `skills install` and `skills status` handle the installed copy themselves.
-    if !matches!(cli.command, cli::Command::Skills(_)) {
-        notices.extend(skill::refresh());
+    let kind = cli.command.kind();
+    // The `skills` commands handle the installed copy themselves.
+    let refresh = match kind {
+        cli::Kind::Skills => skill::Refresh::Nothing,
+        cli::Kind::Read | cli::Kind::Write => skill::refresh(),
+    };
+    if kind == cli::Kind::Write
+        && let Err(error) = ctx.cwd().and_then(|cwd| skill::check(&refresh, &cwd))
+    {
+        // The refusal stands in for the refresh's notice.
+        return output::emit(Err(error.into()), cli.json, &[]);
     }
+    let notices: Vec<String> = refresh.notice().into_iter().collect();
     let result = commands::run(&cli.command, &mut ctx);
     output::emit(result, cli.json, &notices)
 }

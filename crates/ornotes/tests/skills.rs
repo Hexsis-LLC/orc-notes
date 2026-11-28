@@ -11,7 +11,7 @@ mod given_an_empty_claude_config_folder {
         use super::*;
 
         fn act() -> (Env, Value) {
-            let env = Env::new();
+            let env = Env::without_skill();
             let envelope = env.json(&["skills", "install"]);
             (env, envelope)
         }
@@ -72,7 +72,7 @@ mod given_an_empty_claude_config_folder {
 
     #[test]
     fn when_the_skill_is_installed_in_text_mode_then_it_prints_the_path() {
-        let env = Env::new();
+        let env = Env::without_skill();
 
         let run = env.ok(&["skills", "install"]);
 
@@ -84,7 +84,7 @@ mod given_an_empty_claude_config_folder {
 
     #[test]
     fn when_the_skill_is_installed_outside_a_repository_then_the_file_is_written() {
-        let env = Env::new();
+        let env = Env::without_skill();
 
         let run = env.run_with(&env.outside(), &["skills", "install"], &[]);
 
@@ -98,7 +98,7 @@ mod given_an_empty_claude_config_folder {
 
     #[test]
     fn when_any_command_runs_then_no_skill_folder_is_created() {
-        let env = Env::new();
+        let env = Env::without_skill();
 
         env.ok(&["workspace", "list"]);
 
@@ -109,7 +109,7 @@ mod given_an_empty_claude_config_folder {
         use super::*;
 
         fn act() -> Value {
-            Env::new().json(&["skills", "status"])
+            Env::without_skill().json(&["skills", "status"])
         }
 
         #[test]
@@ -133,7 +133,7 @@ mod given_an_installed_skill {
     use super::*;
 
     fn setup() -> Env {
-        let env = Env::new();
+        let env = Env::without_skill();
         env.ok(&["skills", "install"]);
         env
     }
@@ -181,7 +181,7 @@ mod given_an_older_copy_of_the_skill {
     use super::*;
 
     fn setup() -> Env {
-        let env = Env::new();
+        let env = Env::without_skill();
         place(&env, &old_copy("0.0.0-old"));
         env
     }
@@ -256,7 +256,7 @@ mod given_a_copy_at_the_cli_version_with_other_content {
     use super::*;
 
     fn setup() -> Env {
-        let env = Env::new();
+        let env = Env::without_skill();
         place(
             &env,
             &old_copy(&format!("{CLI_VERSION} content: 0000000000000000")),
@@ -307,7 +307,7 @@ mod given_a_copy_at_the_cli_version_without_a_content_hash {
 
     #[test]
     fn when_any_command_runs_then_the_copy_holds_the_repository_skill() {
-        let env = Env::new();
+        let env = Env::without_skill();
         place(&env, &old_copy(CLI_VERSION));
 
         env.ok(&["workspace", "list"]);
@@ -320,7 +320,7 @@ mod given_a_copy_without_a_marker {
     use super::*;
 
     fn setup() -> Env {
-        let env = Env::new();
+        let env = Env::without_skill();
         place(&env, "---\nname: ornotes\n---\nA copy without a marker.\n");
         env
     }
@@ -349,7 +349,7 @@ mod given_a_copy_that_cannot_be_read {
 
     /// The installed path is a folder, so reading it as a file fails.
     fn setup() -> Env {
-        let env = Env::new();
+        let env = Env::without_skill();
         std::fs::create_dir_all(installed_path(&env)).unwrap();
         env
     }
@@ -390,7 +390,7 @@ mod given_an_empty_claude_config_dir_variable {
 
     #[test]
     fn when_the_skill_is_installed_then_it_is_written_under_home() {
-        let env = Env::new();
+        let env = Env::without_skill();
         let home = home(&env);
 
         env.run_with(
@@ -408,7 +408,7 @@ mod given_no_claude_config_dir_variable {
 
     #[test]
     fn when_the_skill_is_installed_then_it_is_written_under_home() {
-        let env = Env::new();
+        let env = Env::without_skill();
         let home = home(&env);
 
         env.command(&env.repo)
@@ -560,7 +560,7 @@ mod given_no_ornotes_on_path {
 
     #[test]
     fn when_entry_list_runs_without_ornotes_data_dir_then_the_message_says_no_ornotes_is_on_path() {
-        let env = Env::new();
+        let env = Env::without_skill();
         let empty = env.root.path().join("empty");
         std::fs::create_dir_all(&empty).unwrap();
 
@@ -585,7 +585,7 @@ mod given_an_older_copy_and_another_ornotes_on_path {
     use super::*;
 
     fn setup() -> (Env, PathBuf) {
-        let env = Env::new();
+        let env = Env::without_skill();
         place(&env, &old_copy("0.0.0-old"));
         let path = other_install(&env);
         (env, path)
@@ -645,7 +645,7 @@ mod given_an_installed_skill_and_another_ornotes_on_path {
 
     #[test]
     fn when_any_command_runs_then_no_notice_is_reported() {
-        let env = Env::new();
+        let env = Env::without_skill();
         env.ok(&["skills", "install"]);
         let path = other_install(&env);
 
@@ -667,7 +667,7 @@ mod given_a_skill_folder_symlinked_into_a_repository {
     /// `<claude>/skills/ornotes` links to a repository's `skills/ornotes`,
     /// which holds an older copy.
     fn setup() -> (Env, PathBuf) {
-        let env = Env::new();
+        let env = Env::without_skill();
         let target = env
             .root
             .path()
@@ -736,7 +736,7 @@ mod given_a_skill_file_symlinked_into_a_repository {
 
     #[test]
     fn when_any_command_runs_then_the_file_in_the_repository_is_unchanged() {
-        let env = Env::new();
+        let env = Env::without_skill();
         let target = env.root.path().join("checkout").join("SKILL.md");
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::write(&target, old_copy("0.0.1")).unwrap();

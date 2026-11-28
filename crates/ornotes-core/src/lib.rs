@@ -15,6 +15,7 @@ pub mod link;
 pub mod log;
 pub mod map;
 pub mod schema;
+pub mod semver;
 pub mod session;
 pub mod session_work;
 pub mod store;

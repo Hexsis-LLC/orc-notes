@@ -3,7 +3,7 @@
 //! that wrote it and a hash of the skill's content.
 
 use ornotes_core::store::DATA_DIR_ENV;
-use ornotes_core::{Error, ErrorCode, Result};
+use ornotes_core::{Error, ErrorCode, Result, detect, semver};
 use std::path::{Path, PathBuf};
 
 /// The environment variable that replaces Claude Code's folder.
@@ -153,36 +153,195 @@ fn is_symlink(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
 }
 
-/// Rewrites an installed copy whose marker doesn't name the CLI's version and
-/// skill content hash, and returns the notice to show, if any. It reads the
-/// copy once and never creates a copy that isn't installed; a failure becomes
-/// a notice, never an error, so no command fails because of it. Only the
+/// What one copy of the skill is, compared with this CLI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Copy {
+    /// No file is there.
+    Missing,
+    /// Its marker names this CLI's version and content hash.
+    Current,
+    /// Its marker names a newer version than this CLI's, which the CLI never
+    /// overwrites.
+    Newer(String),
+    /// Anything else: an older version, other content at this version, or no
+    /// marker.
+    Outdated,
+    /// It couldn't be read, for this reason.
+    Unreadable(String),
+}
+
+impl Copy {
+    /// Reads the copy at `path`.
+    pub fn read(path: &Path) -> Copy {
+        let text = match std::fs::read(path) {
+            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Copy::Missing,
+            Err(error) => return Copy::Unreadable(error.to_string()),
+        };
+        match marker(&text) {
+            Some(found) if found.is_current() => Copy::Current,
+            Some(found) if semver::is_newer(found.version, CLI_VERSION) => {
+                Copy::Newer(found.version.to_owned())
+            }
+            _ => Copy::Outdated,
+        }
+    }
+}
+
+/// What the automatic refresh of Claude Code's global copy did.
+#[derive(Debug)]
+pub enum Refresh {
+    /// Nothing: there's no copy, or it is current or newer.
+    Nothing,
+    /// It rewrote the out-of-date copy at this path.
+    Refreshed(PathBuf),
+    /// It couldn't read or rewrite the copy at `path`, for `cause`.
+    Failed { path: PathBuf, cause: String },
+}
+
+impl Refresh {
+    /// The notice a command prints about the refresh, if any.
+    pub fn notice(&self) -> Option<String> {
+        match self {
+            Refresh::Nothing => None,
+            Refresh::Refreshed(path) => Some(format!(
+                "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {CONTENT_HASH}).",
+                path.display()
+            )),
+            Refresh::Failed { path, cause } => Some(format!(
+                "Couldn't refresh the OR Notes skill at {}: {cause}.",
+                path.display()
+            )),
+        }
+    }
+}
+
+/// Rewrites Claude Code's global copy when it is out of date: an older
+/// version, other content at this version, or no marker. It never creates a
+/// copy that isn't installed and never overwrites a newer one. Only the
 /// installed CLI, or a build run against temporary folders, gets this far
 /// ([`ensure_installed_cli`]), so a build run from a checkout can't flip the
 /// real skill back and forth with the installed CLI (issue #15).
-pub fn refresh() -> Option<String> {
-    let path = path().ok()?;
-    let failed = |reason: &dyn std::fmt::Display| {
-        Some(format!(
-            "Couldn't refresh the OR Notes skill at {}: {reason}.",
-            path.display()
-        ))
+pub fn refresh() -> Refresh {
+    let Ok(path) = path() else {
+        return Refresh::Nothing;
     };
-    let text = match std::fs::read(&path) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
-        Err(error) => return failed(&error),
-    };
-    if marker(&text).is_some_and(|found| found.is_current()) {
-        return None;
+    match Copy::read(&path) {
+        Copy::Missing | Copy::Current | Copy::Newer(_) => Refresh::Nothing,
+        Copy::Unreadable(cause) => Refresh::Failed { path, cause },
+        Copy::Outdated => match write(&path) {
+            Ok(()) => Refresh::Refreshed(path),
+            Err(error) => Refresh::Failed {
+                path,
+                cause: error.message,
+            },
+        },
     }
-    match write(&path) {
-        Ok(()) => Some(format!(
-            "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {CONTENT_HASH}).",
-            path.display()
-        )),
-        Err(error) => failed(&error.message),
+}
+
+/// Refuses a write while the skill isn't in order (FR-006), after
+/// [`refresh`] ran: `SKILL_MISSING` when there's no global copy and no current
+/// per-project copy, `SKILL_REFRESH_FAILED` when the refresh failed,
+/// `SKILL_NEWER_THAN_CLI` when a copy is newer than the CLI, and
+/// `SKILL_PROJECT_COPY_OUTDATED` when a per-project copy isn't current.
+/// Returns the current copy an agent reads: the global one, or else a
+/// per-project one. It reads only files, never the network.
+pub fn check(refresh: &Refresh, cwd: &Path) -> Result<PathBuf> {
+    let global_path = path()?;
+    let global = Copy::read(&global_path);
+    let projects: Vec<(PathBuf, Copy)> = project_paths(cwd)
+        .into_iter()
+        .map(|path| {
+            let copy = Copy::read(&path);
+            (path, copy)
+        })
+        .filter(|(_, copy)| *copy != Copy::Missing)
+        .collect();
+    let current_project = projects
+        .iter()
+        .find(|(_, copy)| *copy == Copy::Current)
+        .map(|(path, _)| path.clone());
+    if global == Copy::Missing && current_project.is_none() {
+        return Err(Error::new(
+            ErrorCode::SkillMissing,
+            format!(
+                "the OR Notes skill isn't installed at {} and no current per-project copy exists: run `ornotes skills install`, read the skill, then retry",
+                global_path.display()
+            ),
+        ));
     }
+    if let Refresh::Failed { path, cause } = refresh {
+        return Err(Error::new(
+            ErrorCode::SkillRefreshFailed,
+            format!(
+                "couldn't refresh the OR Notes skill at {} to {CLI_VERSION}: {cause}; fix that, then retry",
+                path.display()
+            ),
+        ));
+    }
+    let newer = std::iter::once((&global_path, &global))
+        .chain(projects.iter().map(|(path, copy)| (path, copy)))
+        .find_map(|(path, copy)| match copy {
+            Copy::Newer(version) => Some((path, version)),
+            _ => None,
+        });
+    if let Some((path, version)) = newer {
+        return Err(Error::new(
+            ErrorCode::SkillNewerThanCli,
+            format!(
+                "the OR Notes skill at {} is version {version}, newer than this CLI's {CLI_VERSION}, and OR Notes never downgrades it: install the newer CLI with `task install`, or remove that copy",
+                path.display()
+            ),
+        ));
+    }
+    let outdated: Vec<String> = projects
+        .iter()
+        .filter(|(_, copy)| *copy != Copy::Current)
+        .map(|(path, _)| path.display().to_string())
+        .collect();
+    if !outdated.is_empty() {
+        return Err(Error::new(
+            ErrorCode::SkillProjectCopyOutdated,
+            format!(
+                "the per-project copy of the OR Notes skill at {} isn't this CLI's {CLI_VERSION} (content {CONTENT_HASH}): replace it with a copy of {}, or remove it, then retry",
+                outdated.join(" and "),
+                global_path.display()
+            ),
+        )
+        .with_details(serde_json::json!({ "paths": outdated })));
+    }
+    Ok(if global == Copy::Current {
+        global_path
+    } else {
+        current_project.unwrap_or(global_path)
+    })
+}
+
+/// Where per-project copies may be: `<root>/.claude/skills/ornotes/SKILL.md`
+/// in the root of the worktree around `cwd` and in the main worktree's root.
+fn project_paths(cwd: &Path) -> Vec<PathBuf> {
+    let worktree = cwd.canonicalize().ok().and_then(|start| {
+        start
+            .ancestors()
+            .find(|dir| dir.join(".git").exists())
+            .map(Path::to_path_buf)
+    });
+    let main = detect::main_worktree_root(cwd).ok().flatten();
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for root in worktree.into_iter().chain(main) {
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    roots
+        .into_iter()
+        .map(|root| {
+            root.join(".claude")
+                .join("skills")
+                .join("ornotes")
+                .join("SKILL.md")
+        })
+        .collect()
 }
 
 /// Refuses to run a build that isn't the installed CLI with
@@ -259,13 +418,14 @@ pub struct Status {
     pub installed: bool,
     pub installed_version: Option<String>,
     pub installed_content: Option<String>,
-    /// Whether the installed copy matches this CLI's version and content.
-    pub current: bool,
+    /// What the installed copy is, compared with this CLI.
+    pub copy: Copy,
 }
 
 /// Reads the installed copy, if there is one.
 pub fn status() -> Result<Status> {
     let path = path()?;
+    let copy = Copy::read(&path);
     match std::fs::read(&path) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
@@ -273,9 +433,9 @@ pub fn status() -> Result<Status> {
             Ok(Status {
                 installed_version: found.as_ref().map(|m| m.version.to_owned()),
                 installed_content: found.as_ref().and_then(|m| m.content.map(str::to_owned)),
-                current: found.is_some_and(|m| m.is_current()),
                 installed: true,
                 path,
+                copy,
             })
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Status {
@@ -283,7 +443,7 @@ pub fn status() -> Result<Status> {
             installed: false,
             installed_version: None,
             installed_content: None,
-            current: false,
+            copy,
         }),
         Err(error) => Err(error.into()),
     }

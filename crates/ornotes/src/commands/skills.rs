@@ -5,13 +5,25 @@
 use crate::cli::SkillsCommand;
 use crate::context::Context;
 use crate::output::{CommandResult, Output};
-use crate::skill::{self, CLI_VERSION, CONTENT_HASH};
+use crate::skill::{self, CLI_VERSION, CONTENT_HASH, Copy};
+use ornotes_core::{Error, ErrorCode};
 use serde_json::json;
 
 pub fn run(command: &SkillsCommand, _ctx: &mut Context) -> CommandResult {
     match command {
         SkillsCommand::Install => {
             let path = skill::path()?;
+            // The CLI never downgrades the skill (FR-006).
+            if let Copy::Newer(version) = Copy::read(&path) {
+                return Err(Error::new(
+                    ErrorCode::SkillNewerThanCli,
+                    format!(
+                        "the OR Notes skill at {} is version {version}, newer than this CLI's {CLI_VERSION}, and OR Notes never downgrades it: install the newer CLI with `task install`, or remove that copy",
+                        path.display()
+                    ),
+                )
+                .into());
+            }
             skill::write(&path)?;
             let shown = path.display().to_string();
             Ok(Output::new(
@@ -23,10 +35,12 @@ pub fn run(command: &SkillsCommand, _ctx: &mut Context) -> CommandResult {
             let status = skill::status()?;
             let shown = status.path.display().to_string();
             let text = if status.installed {
-                let verdict = if status.current {
-                    "It is up to date."
-                } else {
-                    "It is out of date; run `ornotes skills install` to refresh it."
+                let verdict = match status.copy {
+                    Copy::Current => "It is up to date.",
+                    Copy::Newer(_) => {
+                        "It is newer than the CLI; install the newer CLI with `task install`."
+                    }
+                    _ => "It is out of date; run `ornotes skills install` to refresh it.",
                 };
                 format!(
                     "The OR Notes skill is installed at {shown}: version {} (content {}); the CLI is version {CLI_VERSION} (content {CONTENT_HASH}).\n{verdict}",

@@ -68,6 +68,93 @@ pub enum Command {
     Skills(SkillsCommand),
 }
 
+/// What a command does to OR Notes, which decides the checks it meets
+/// before it runs (ADR 0006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Reads only; never held by the skill gate or an acknowledgement.
+    Read,
+    /// Changes the database; meets the skill gate first.
+    Write,
+    /// Manages the skill itself (`skills install`, `skills status`, and
+    /// `skills ack`), so the skill gate never blocks the command that clears
+    /// it.
+    Skills,
+}
+
+impl Command {
+    /// Whether the command reads, writes, or manages the skill. Every
+    /// subcommand is listed, so a new one must be classified.
+    pub fn kind(&self) -> Kind {
+        match self {
+            Command::Init(_) => Kind::Write,
+            Command::Workspace(command) => match command {
+                WorkspaceCommand::List | WorkspaceCommand::Show => Kind::Read,
+            },
+            Command::Session(command) => match command {
+                SessionCommand::List { .. } => Kind::Read,
+                SessionCommand::Start { .. }
+                | SessionCommand::Resume { .. }
+                | SessionCommand::Close { .. }
+                | SessionCommand::Reopen { .. }
+                | SessionCommand::Delete { .. }
+                | SessionCommand::Restore { .. } => Kind::Write,
+            },
+            Command::Instructions(args) => match &args.command {
+                None | Some(InstructionsCommand::List { .. }) => Kind::Read,
+                Some(
+                    InstructionsCommand::Add { .. }
+                    | InstructionsCommand::Edit { .. }
+                    | InstructionsCommand::Remove { .. },
+                ) => Kind::Write,
+            },
+            Command::Workflow(command) => match command {
+                WorkflowCommand::List | WorkflowCommand::Show { .. } => Kind::Read,
+                WorkflowCommand::Create { .. }
+                | WorkflowCommand::Rename { .. }
+                | WorkflowCommand::Delete { .. }
+                | WorkflowCommand::Status(_)
+                | WorkflowCommand::Transition(_)
+                | WorkflowCommand::MoveEntries { .. } => Kind::Write,
+            },
+            Command::Entry(command) => match command {
+                EntryCommand::Show { .. }
+                | EntryCommand::List(_)
+                | EntryCommand::Transitions { .. }
+                | EntryCommand::History { .. }
+                | EntryCommand::Diff { .. } => Kind::Read,
+                EntryCommand::Add { .. }
+                | EntryCommand::Edit { .. }
+                | EntryCommand::Status { .. }
+                | EntryCommand::Workflow { .. }
+                | EntryCommand::Move { .. }
+                | EntryCommand::Delete { .. }
+                | EntryCommand::Restore { .. }
+                | EntryCommand::Link(_)
+                | EntryCommand::Unlink(_) => Kind::Write,
+            },
+            Command::Fog(command) => match command {
+                FogCommand::List { .. } => Kind::Read,
+                FogCommand::Add { .. }
+                | FogCommand::Edit { .. }
+                | FogCommand::Promote { .. }
+                | FogCommand::Move { .. }
+                | FogCommand::Remove { .. } => Kind::Write,
+            },
+            Command::Map(_) | Command::Changes(_) | Command::Link(_) | Command::Show(_) => {
+                Kind::Read
+            }
+            Command::Log(args) => match &args.command {
+                None => Kind::Read,
+                Some(LogCommand::Add { .. }) => Kind::Write,
+            },
+            Command::Skills(command) => match command {
+                SkillsCommand::Install | SkillsCommand::Status => Kind::Skills,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Args)]
 pub struct InitArgs {
     /// Start with no workflows or instructions.
