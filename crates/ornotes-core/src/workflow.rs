@@ -202,6 +202,47 @@ fn record(
     Ok(())
 }
 
+/// Refuses a workflow change that leaves an entry of a closed session outside
+/// the done group: a closed session holds only done entries (spec FR-010).
+/// Called after the change and before any version is written, so a refusal
+/// rolls the whole change back.
+fn ensure_closed_sessions_stay_done(conn: &Connection, workflow_id: i64) -> Result<()> {
+    let stranded: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT e.number, s.name FROM entries e
+               JOIN sessions s ON s.id = e.session_id
+               JOIN statuses st ON st.id = e.status_id
+              WHERE e.workflow_id = ?1 AND e.deleted_at IS NULL
+                AND s.closed_at IS NOT NULL AND st.status_group != 'done'
+              ORDER BY e.number",
+        )?;
+        stmt.query_map([workflow_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    if stranded.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<String> = stranded
+        .iter()
+        .map(|(number, _)| version::entry_id(*number))
+        .collect();
+    let mut sessions: Vec<&str> = stranded
+        .iter()
+        .map(|(_, session)| session.as_str())
+        .collect();
+    sessions.sort_unstable();
+    sessions.dedup();
+    Err(Error::new(
+        ErrorCode::SessionClosed,
+        format!(
+            "this change would leave {} unfinished in the closed session {}, which can hold only done entries; reopen the session or move those entries first",
+            ids.join(", "),
+            sessions.join(", ")
+        ),
+    )
+    .with_details(json!({"entries": ids, "sessions": sessions})))
+}
+
 fn finish(
     conn: &Connection,
     workspace: &Workspace,
@@ -353,6 +394,9 @@ fn move_rows(
             "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
             params![row, target.id, status_id],
         )?;
+    }
+    ensure_closed_sessions_stay_done(conn, target.id)?;
+    for row in &rows {
         version::write_version(conn, *row, session.id)?;
     }
     Ok(rows.len())
@@ -529,6 +573,7 @@ pub fn set_status(
         order.insert(position - 1, status.id);
         renumber(conn, order.into_iter())?;
     }
+    ensure_closed_sessions_stay_done(conn, workflow.id)?;
     finish(
         conn,
         workspace,
@@ -594,6 +639,7 @@ pub fn merge_status(
         .filter(|id| *id != source.id)
         .collect();
     renumber(conn, order.into_iter())?;
+    ensure_closed_sessions_stay_done(conn, workflow.id)?;
     finish(
         conn,
         workspace,
@@ -654,6 +700,7 @@ pub fn remove_status(
         .filter(|id| *id != status.id)
         .collect();
     renumber(conn, order.into_iter())?;
+    ensure_closed_sessions_stay_done(conn, workflow.id)?;
     finish(
         conn,
         workspace,

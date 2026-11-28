@@ -2,12 +2,14 @@ mod support;
 
 use ornotes_core::entry::{self, NewEntry};
 use ornotes_core::session::Session;
+use ornotes_core::types::StatusGroup;
+use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, fog, session_work};
 use support::{TestWorkspace, start_session};
 
-/// Session s1, closed, holding done entries e1 (with done child e2) and a
-/// deleted, unfinished e3; session s2 open and acting.
+/// Session s1, closed, holding done entries e1 (with done child e2) and e4
+/// (in `check`) and a deleted, unfinished e3; session s2 open and acting.
 fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let s1 = start_session(&mut test, "s1");
@@ -29,6 +31,13 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     };
     test.write(|tx| entry::add(tx, &workspace, &s1, &unfinished));
     test.write(|tx| entry::delete(tx, &workspace, &s1, "e3"));
+    let check = NewEntry {
+        title: "checked".into(),
+        workflow: "check".into(),
+        status: Some("done".into()),
+        ..Default::default()
+    };
+    test.write(|tx| entry::add(tx, &workspace, &s1, &check));
     test.write(|tx| session_work::close(tx, &workspace, "s1"));
     (test, workspace, s2)
 }
@@ -94,5 +103,109 @@ mod given_a_closed_session_holding_done_entries {
         let error = test.write_err(|tx| fog::add(tx, &workspace, &s2, "unknown", Some("e1")));
 
         assert_eq!(error.code, ErrorCode::SessionClosed);
+    }
+}
+
+mod given_a_closed_session_and_a_workflow_change {
+    use super::*;
+
+    mod when_its_done_status_is_regrouped_as_in_progress {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, ornotes_core::Error) {
+            let (mut test, workspace, s2) = setup();
+            let change = StatusChange {
+                group: Some(StatusGroup::InProgress),
+                ..Default::default()
+            };
+            let error = test
+                .write_err(|tx| workflow::set_status(tx, &workspace, &s2, "work", "done", change));
+            (test, workspace, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_closed_listing_the_entries() {
+            let (_, _, error) = act();
+            assert_eq!(
+                (error.code, error.details.unwrap()["entries"].clone()),
+                (ErrorCode::SessionClosed, serde_json::json!(["e1", "e2"]))
+            );
+        }
+
+        #[test]
+        fn then_the_status_stays_in_the_done_group() {
+            let (mut test, workspace, _) = act();
+            let work = test.read(|tx| workflow::get(tx, &workspace, "work"));
+            assert_eq!(work.status("done").unwrap().group, StatusGroup::Done);
+        }
+    }
+
+    #[test]
+    fn when_its_done_status_is_marked_as_needing_the_human_then_it_is_allowed() {
+        let (mut test, workspace, s2) = setup();
+        let change = StatusChange {
+            group: Some(StatusGroup::Done),
+            needs_human: Some(true),
+            ..Default::default()
+        };
+
+        let work =
+            test.write(|tx| workflow::set_status(tx, &workspace, &s2, "work", "done", change));
+
+        assert!(work.status("done").unwrap().needs_human);
+    }
+
+    #[test]
+    fn when_its_done_status_is_removed_moving_entries_to_doing_then_it_is_refused() {
+        let (mut test, workspace, s2) = setup();
+
+        let error = test.write_err(|tx| {
+            workflow::remove_status(tx, &workspace, &s2, "work", "done", Some("doing"))
+        });
+
+        assert_eq!(error.code, ErrorCode::SessionClosed);
+    }
+
+    #[test]
+    fn when_its_done_status_is_merged_into_doing_then_it_is_refused() {
+        let (mut test, workspace, s2) = setup();
+
+        let error = test
+            .write_err(|tx| workflow::merge_status(tx, &workspace, &s2, "work", "done", "doing"));
+
+        assert_eq!(error.code, ErrorCode::SessionClosed);
+    }
+
+    #[test]
+    fn when_its_done_entries_move_to_doing_then_it_is_refused() {
+        let (mut test, workspace, s2) = setup();
+
+        let error = test.write_err(|tx| {
+            workflow::move_entries(tx, &workspace, &s2, ("work", "done"), ("work", "doing"))
+        });
+
+        assert_eq!(error.code, ErrorCode::SessionClosed);
+    }
+
+    #[test]
+    fn when_its_entrys_workflow_is_deleted_moving_entries_to_todo_then_it_is_refused() {
+        let (mut test, workspace, s2) = setup();
+
+        let error = test
+            .write_err(|tx| workflow::delete(tx, &workspace, &s2, "check", Some(("work", "todo"))));
+
+        assert_eq!(error.code, ErrorCode::SessionClosed);
+    }
+
+    #[test]
+    fn when_a_refused_move_rolls_back_then_no_entry_gets_a_version() {
+        let (mut test, workspace, s2) = setup();
+        test.write_err(|tx| {
+            workflow::move_entries(tx, &workspace, &s2, ("work", "done"), ("work", "doing"))
+        });
+
+        let e1 = test.read(|tx| entry::get(tx, &workspace, "e1"));
+
+        assert_eq!((e1.status.as_str(), e1.version), ("done", 1));
     }
 }
