@@ -1,6 +1,6 @@
 # Technology Stack
 
-The owner approved this stack with the setup plan ([decision](../docs/product-decisions.md#build-or-notes-as-a-tauri-desktop-app-and-a-rust-cli-over-sqlite)). Ask the owner before adding a language, framework, or third-party service.
+The owner approved this stack with the setup plan, and on 2026-11-29 chose Svelte 5 with SvelteKit over React for the front end ([decision](../docs/product-decisions.md#build-or-notes-as-a-tauri-desktop-app-and-a-rust-cli-over-sqlite)). Ask the owner before adding a language, framework, or third-party service.
 
 ## Runtime and languages
 
@@ -11,7 +11,7 @@ The owner approved this stack with the setup plan ([decision](../docs/product-de
 ## Frameworks and libraries
 
 - **Tauri 2:** the desktop app shell. The front end calls Rust only through Tauri commands. Tauri's official updater plugin delivers updates from GitHub Releases, and its deep-link support opens `ornotes://` references.
-- **React** with **Vite:** the desktop app's front end.
+- **Svelte 5** with **SvelteKit** and **Vite:** the desktop app's front end. SvelteKit uses `@sveltejs/adapter-static` in SPA mode: `fallback: 'index.html'`, `ssr = false` in the root layout, and no prerendering, so Tauri serves a static build and `load` functions can call Tauri's API. This is the setup [Tauri's SvelteKit guide](https://v2.tauri.app/start/frontend/sveltekit/) documents.
 - **SQLite** through **rusqlite** with SQLite bundled, so no system SQLite is needed.
 - **clap:** the CLI's argument parsing.
 - **serde / serde_json:** the CLI's `--json` output and Tauri command payloads.
@@ -31,12 +31,14 @@ Agents choose other libraries inside this stack. Only the update check and downl
 - **Task** (`Taskfile.yml`): the task runner. `task setup` installs the agent skills today; the first scaffold adds `check` and the tasks it runs.
 - **Cargo** workspace, with **rustfmt** and **clippy** (warnings denied).
 - **pnpm** for front-end packages.
-- **tsc** (`--noEmit`) for type checks, and **Biome** for TypeScript lint and format.
-- **cargo test** for Rust tests, and **Vitest** with Testing Library for the front end.
+- **svelte-check** for type checks of Svelte and TypeScript files.
+- **ESLint** with `eslint-plugin-svelte` for lint, and **Prettier** with `prettier-plugin-svelte` for format. Biome's Svelte support is incomplete, so the front end doesn't use Biome.
+- **cargo test** for Rust tests, and **Vitest** with `@testing-library/svelte` for the front end.
+- **Svelte MCP server** (`@sveltejs/mcp`), agent tooling for writing Svelte: run locally over stdio with `npx -y @sveltejs/mcp`, configured for Claude Code in `.mcp.json` and for Codex in `.codex/config.toml`. It is developer tooling only; the product never uses it.
 
 ## Version constraints
 
-- Tauri 2.x and React 19.x.
+- Tauri 2.x, Svelte 5.x, and SvelteKit 2.x.
 - The Rust toolchain is pinned in `rust-toolchain.toml` when the workspace is scaffolded, and that toolchain is the minimum supported Rust version. The machine today has rustc 1.86.
 - Exact dependency versions are pinned through `Cargo.lock` and `pnpm-lock.yaml`, both committed.
 - The CLI's commands, flags, and JSON output are a contract with agents: they follow semantic versioning, and a breaking change needs the owner's approval.

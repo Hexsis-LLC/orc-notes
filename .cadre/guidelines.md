@@ -4,15 +4,19 @@ Start from `AGENTS.md` and the docs it routes to (`docs/README.md`), especially 
 
 ## Architecture
 
-- A Cargo workspace with one **core** crate that owns the domain (workspaces, sessions, entries, versions, workflows, statuses, transitions, links, fog items, instructions) and storage. The **CLI** and the **Tauri app** are thin adapters over it, so every rule lives once, in the core.
+- A Cargo workspace with one **core** crate that owns the domain (workspaces, sessions and their harnesses, entries, versions, workflows, statuses, transitions, links, fog items, and global, harness, and workspace instructions with their cadences) and storage. The **CLI** and the **Tauri app** are thin adapters over it, so every rule lives once, in the core.
 - The core enforces the rules agents define. For example, it refuses a status change that no transition allows, a "blocked by" link that would make a loop, or closing a session that holds fog items or unfinished entries (those in a status outside the done group), and the CLI and the app report a refusal the same way.
 - Every change to an entry writes a new version in the same transaction ([ADR 0001](../docs/adr/0001-sqlite-for-workspace-data-and-history.md)). Workflow migrations update every affected entry all at once or not at all, and moving an entry to another session moves the fog items attached to it in the same transaction. A fog item moved to another session on its own goes to that session's top level or to an entry there that the agent names.
 - The CLI keeps no state between calls. Its settings, including the update-check switch it shares with the desktop app, and its last update-check time live in the app-data folder, and the skill files it installs live in the agent tools' global skill folders. It finds the workspace from the Git repository it runs in (the main worktree's root, so all worktrees share one), or from the workspace name given for work outside any repository, and every write names its session.
 - Every CLI command prints readable text by default and JSON with `--json`. Treat both, and `ornotes://` references, as public interfaces.
 - The desktop app's Tauri commands for sessions and entries only read. Its only writing commands manage OR Notes itself: the skill, versions, and updates. The front end never opens the database itself.
 - The desktop app picks up changes other processes make, such as an agent's CLI call, without a manual refresh.
+- The front end is a SvelteKit single-page app built with `@sveltejs/adapter-static`: no server-side rendering and no prerendering, so every route runs in the webview and can call Tauri's API.
 - The only network traffic is the update check and download from GitHub Releases. Tauri's content security policy and capabilities allow only the app's own assets plus the release endpoint, and the setting that turns updates off stops all of it.
 - Rust follows rustfmt's defaults, clippy with warnings denied, and the Rust API Guidelines; Cadre has no Rust styleguide, so these stand in for one.
+- Svelte follows Svelte 5's runes and the official [Svelte](https://svelte.dev/docs/svelte) and [SvelteKit](https://svelte.dev/docs/kit) docs, beside `typescript.md`, `javascript.md`, and `html-css.md`; Cadre has no Svelte styleguide, so these stand in for one. `svelte-check` takes the place of `tsc --noEmit` in `typescript.md`.
+- `styleguides/react.md` doesn't apply: the stack has no React. It stays only because a Cadre refresh can't remove a styleguide file.
+- When you write or change Svelte, use the `svelte` MCP server: read the docs through `list-sections` and `get-documentation`, and run `svelte-autofixer` on every component until it reports no issues or suggestions. Codex loads the server from `.codex/config.toml` only in a trusted project.
 - Record an engineering choice that is hard to reverse, such as the database schema's shape or the reference format, as an ADR in `docs/adr/`.
 
 ## Testing strategy
@@ -20,7 +24,7 @@ Start from `AGENTS.md` and the docs it routes to (`docs/README.md`), especially 
 - Every test is Given/When/Then, written with the `gwt-tester` skill, and asserts only what its name says: follow `docs/development/writing-tests.md`.
 - **Core:** unit and integration tests against a temporary SQLite database, covering every workflow, transition, link, session, and versioning rule.
 - **CLI:** integration tests that run the built binary and check its exit codes, text, and JSON output. Pin the CLI's commands, flags, and JSON fields exactly, since agents depend on them.
-- **Front end:** component tests with Vitest and Testing Library, including that no view offers an action on a session or entry.
+- **Front end:** component tests with Vitest and `@testing-library/svelte`, including that no view offers an action on a session or entry.
 - **Network:** a test that fails if the Tauri capabilities or CSP allow any remote origin other than the release endpoint.
 
 ## Security and privacy
@@ -50,7 +54,7 @@ Start from `AGENTS.md` and the docs it routes to (`docs/README.md`), especially 
 ## Repository-specific commands
 
 - `task setup`: install the agent skills in `skills-lock.json`. Run it before you start work.
-- Until the scaffold adds them, check your work with the lint, typecheck, and tests for what you changed. The first track that scaffolds the workspace adds `task check`, running rustfmt, clippy, tsc, Biome, `cargo test`, and Vitest, and updates this section and `AGENTS.md`.
+- Until the scaffold adds them, check your work with the lint, typecheck, and tests for what you changed. The first track that scaffolds the workspace adds `task check`, running rustfmt, clippy, svelte-check, ESLint, Prettier, `cargo test`, and Vitest, and updates this section and `AGENTS.md`.
 
 ## Delivering through Cadre
 
@@ -58,5 +62,5 @@ Start from `AGENTS.md` and the docs it routes to (`docs/README.md`), especially 
 - Record a track's clean review in Cadre in the pull request that merges it. A track merged while still `ready_for_review` keeps its journal holding the checkout, blocks quicks, and can't be archived.
 - After a track or quick merges, delete its local branch with `git branch -d`, which refuses a branch that isn't merged. Cadre treats a node whose recorded branch still exists locally as live work, and refuses quicks while it does.
 - Compute each handoff source's SHA-256 from the file before you checkpoint, and never record a placeholder hash. A placeholder poisons the learning that later tracks inherit.
-- Keep `.cadre/` out of every formatter and pre-commit hook, such as `.prettierignore` or Biome's ignore list: Cadre's receipts check the bytes of its files.
+- Keep `.cadre/` out of every formatter and pre-commit hook, such as `.prettierignore` or ESLint's ignores: Cadre's receipts check the bytes of its files.
 - Before you merge a stacked pull request, check its base. Once the pull request under it has merged, retarget it at the branch that ships, or it merges into a branch nothing ships.
