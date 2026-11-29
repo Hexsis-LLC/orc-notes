@@ -7,7 +7,9 @@ use ornotes_core::instruction::{self, Cadence, Layer};
 use ornotes_core::types::{HumanNote, Reason};
 use ornotes_core::workspace::{self, InitSource};
 use ornotes_core::{Store, fog, log, session};
+use ornotes_desktop::commands::{self, FilterArgs, ScopeArgs};
 use ornotes_desktop::state::AppState;
+use serde_json::Value;
 use tempfile::TempDir;
 
 /// The note e1 is asked with, then the note it's changed to.
@@ -80,4 +82,50 @@ pub fn seeded() -> Seeded {
         .unwrap();
     let state = AppState::new(dir.path());
     Seeded { dir, state, global }
+}
+
+/// Every read command over the seeded workspace, each with its result or
+/// its error's code and message.
+pub fn every_read(state: &AppState) -> Vec<(&'static str, Result<Value, String>)> {
+    let run = |result: Result<Value, ornotes_desktop::error::CommandError>| {
+        result.map_err(|error| format!("{} {}", error.code, error.message))
+    };
+    vec![
+        ("workspaces", run(commands::workspaces(state))),
+        ("waiting_on_you", run(commands::waiting_on_you(state))),
+        ("workspace", run(commands::workspace(state, "ws"))),
+        (
+            "entries",
+            run(commands::entries(state, "ws", &FilterArgs::default())),
+        ),
+        (
+            "map",
+            run(commands::map(state, "ws", &ScopeArgs::default())),
+        ),
+        ("entry", run(commands::entry(state, "ws", "e2"))),
+        (
+            "human_note",
+            run(commands::human_note(state, "ws", "e1", Some(1))),
+        ),
+        ("history", run(commands::history(state, "ws", "e1"))),
+        ("version", run(commands::version(state, "ws", "e1", 1))),
+        ("compare", run(commands::compare(state, "ws", "e1", 1, 2))),
+        ("activity", run(commands::activity(state, "ws", None, None))),
+        (
+            "session_log",
+            run(commands::session_log(state, "ws", "s1", None)),
+        ),
+        (
+            "machine_instructions",
+            run(commands::machine_instructions(state)),
+        ),
+        (
+            "workspace_instructions",
+            run(commands::workspace_instructions(state, "ws")),
+        ),
+        (
+            "resolve_reference",
+            run(commands::resolve_reference(state, "ornotes://ws/entry/e1")),
+        ),
+    ]
 }

@@ -4,64 +4,37 @@
 
 mod support;
 
-use ornotes_desktop::commands::{self, FilterArgs, ScopeArgs};
+use ornotes_desktop::commands;
 use ornotes_desktop::state::AppState;
-use serde_json::{Value, json};
+use serde_json::json;
+use support::every_read;
 
-/// The seeded workspace turned back into schema 3: schema 4's one column
-/// dropped and the version set back.
+/// The seeded workspace turned back into schema 3: schema 4's column
+/// dropped, its pending-instructions table rebuilt with schema 3's moments
+/// (start and write), and the version set back.
 fn at_schema_3() -> support::Seeded {
     let seeded = support::seeded();
     let conn = rusqlite::Connection::open(seeded.dir.path().join("ornotes.db")).unwrap();
-    conn.execute_batch("ALTER TABLE entries DROP COLUMN checked_at; PRAGMA user_version = 3;")
-        .unwrap();
+    conn.execute_batch(
+        "ALTER TABLE entries DROP COLUMN checked_at;
+         CREATE TABLE pending_instructions_v3 (
+             session_id INTEGER NOT NULL REFERENCES sessions(id),
+             instruction_id INTEGER NOT NULL REFERENCES instructions(id),
+             moment TEXT NOT NULL CHECK (moment IN ('start', 'write')),
+             write_count INTEGER NOT NULL,
+             due_at TEXT NOT NULL,
+             PRIMARY KEY (session_id, instruction_id)
+         );
+         INSERT INTO pending_instructions_v3
+             SELECT * FROM pending_instructions WHERE moment IN ('start', 'write');
+         DROP TABLE pending_instructions;
+         ALTER TABLE pending_instructions_v3 RENAME TO pending_instructions;
+         PRAGMA user_version = 3;",
+    )
+    .unwrap();
     drop(conn);
     let state = AppState::new(seeded.dir.path());
     support::Seeded { state, ..seeded }
-}
-
-fn every_read(state: &AppState) -> Vec<(&'static str, Result<Value, String>)> {
-    let run = |result: Result<Value, ornotes_desktop::error::CommandError>| {
-        result.map_err(|error| format!("{} {}", error.code, error.message))
-    };
-    vec![
-        ("workspaces", run(commands::workspaces(state))),
-        ("waiting_on_you", run(commands::waiting_on_you(state))),
-        ("workspace", run(commands::workspace(state, "ws"))),
-        (
-            "entries",
-            run(commands::entries(state, "ws", &FilterArgs::default())),
-        ),
-        (
-            "map",
-            run(commands::map(state, "ws", &ScopeArgs::default())),
-        ),
-        ("entry", run(commands::entry(state, "ws", "e2"))),
-        (
-            "human_note",
-            run(commands::human_note(state, "ws", "e1", Some(1))),
-        ),
-        ("history", run(commands::history(state, "ws", "e1"))),
-        ("version", run(commands::version(state, "ws", "e1", 1))),
-        ("compare", run(commands::compare(state, "ws", "e1", 1, 2))),
-        ("activity", run(commands::activity(state, "ws", None, None))),
-        (
-            "session_log",
-            run(commands::session_log(state, "ws", "s1", None)),
-        ),
-        (
-            "machine_instructions",
-            run(commands::machine_instructions(state)),
-        ),
-        (
-            "workspace_instructions",
-            run(commands::workspace_instructions(state, "ws")),
-        ),
-        (
-            "resolve_reference",
-            run(commands::resolve_reference(state, "ornotes://ws/entry/e1")),
-        ),
-    ]
 }
 
 mod given_a_database_at_schema_3 {
