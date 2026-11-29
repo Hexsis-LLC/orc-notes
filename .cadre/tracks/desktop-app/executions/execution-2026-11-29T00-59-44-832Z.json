@@ -4,7 +4,7 @@
   "executionId": "2026-11-29T00-59-44-832Z",
   "trackId": "desktop-app",
   "status": "in_progress",
-  "checkpoint": "T8.5:blocked",
+  "checkpoint": "T3.6:blocked",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "autonomous",
@@ -816,17 +816,12 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": "Needs hands on the native window, which this agent can't drive or capture (the terminal has no Screen Recording or Accessibility permission): in `task app:dev`, close the window and see it hide, click the Dock icon and see it return, and watch a view update within a second of an `ornotes` write; then the owner's read-only check of the live database (AC-041). Done here: every Rust test passes against temporary data folders (watcher reports a commit within 1 s), and `task app:dev` was launched against a migrated copy of the real database (ORNOTES_DATA_DIR in scratch) and logged its start; the live database kept schema 2 and changed only by the orchestrator's own log line.",
+      "blocker": "Waits only on the owner's hands-on pass in `task app:dev`: close the window and see it hide, click the Dock icon and see it return, check the traffic lights sit in the sidebar band level with the toolbar and that the band and toolbar drag and double-click zoom the window, watch a view update within a second of an `ornotes` write, and confirm the real database (now schema 4) is unchanged after browsing (AC-041). Done here: every Rust test passes against temporary data folders (the watcher reports a commit within 1 s), and `task app:dev` ran against a migrated copy of the real database and logged its start.",
       "handoff": {
-        "decisions": [
-          "The copy was made with SQLite's backup API reading the live file read-only and immutable (no -wal existed), then migrated to schema 3 by the strict-cli build in the temporary folder only."
-        ],
-        "failedApproaches": [
-          "sqlite3 -readonly can't open a WAL database without its -shm file; the backup API with immutable=1 works when no -wal is pending.",
-          "screencapture can't capture the app window without Screen Recording permission."
-        ],
+        "decisions": [],
+        "failedApproaches": [],
         "openQuestions": [],
-        "nextAction": "Owner or orchestrator runs the hands-on window checks and the live-database check, then resumes T3.6 and records them.",
+        "nextAction": "Resume and record after the owner's hands-on pass.",
         "sources": []
       }
     },
@@ -1244,12 +1239,12 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": "Phase 3 is integrated (on strict-cli's branch); what remains needs the native window: `task app:dev` opening the owner's real database read-only (AC-041, the owner's check). Done against a migrated copy of the real database through the real Rust command functions (headless browser, scratch-only HTTP bridge, never committed): the workspace list showed or-notes with its path, last activity, 1 open session, and 0 waiting, and the workspace shell, sessions menu, and Log tab rendered with real data.",
+      "blocker": "Waits only on the owner's hands-on pass: `task app:dev` opening the owner's real database, now at schema 4, read-only (AC-041). strict-cli is merged into main (PR #27) and this branch follows main. Done against a migrated copy of the real database through the real Rust command functions: the workspace list showed or-notes with its path, last activity, 1 open session, and 0 waiting, and the workspace shell, sessions menu, and Log tab rendered with real data.",
       "handoff": {
         "decisions": [],
         "failedApproaches": [],
         "openQuestions": [],
-        "nextAction": "Resume after the owner's read-only check of the live database in task app:dev.",
+        "nextAction": "Resume and record after the owner's hands-on pass.",
         "sources": []
       }
     },
