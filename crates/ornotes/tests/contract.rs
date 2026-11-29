@@ -516,7 +516,9 @@ mod given_the_error_codes {
     // Agents branch on error codes (ADR 0004). The list is pinned exactly so a
     // new code is reviewed and recorded in the ADR. The codes from
     // NOT_INSTALLED_CLI to STALE_SESSIONS are the reviewed set the strict-CLI
-    // track adds for issue #26 (ADR 0004's 2026-11-29 note).
+    // track adds for issue #26 (ADR 0004's 2026-11-29 note), with the
+    // tracking-health codes from NEXT_STEP_REQUIRED to FRICTION_KIND_UNKNOWN
+    // (ADR 0010, spec FR-005) inside that range.
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -566,6 +568,14 @@ mod given_the_error_codes {
                 "WORKSPACE_NAME_TAKEN",
                 "INSTRUCTIONS_PENDING",
                 "INSTRUCTION_NOT_PENDING",
+                "NEXT_STEP_REQUIRED",
+                "ENTRY_DRIFTING",
+                "CHECKPOINT_PENDING",
+                "CHECKPOINT_ITEM_NOT_PENDING",
+                "FRICTION_PENDING",
+                "FRICTION_NOT_PENDING",
+                "FRICTION_OUTCOME_NOT_ALLOWED",
+                "FRICTION_KIND_UNKNOWN",
                 "ENTRY_BLOCKED",
                 "ENTRY_HAS_UNFINISHED_CHILDREN",
                 "STATUS_DONE_NOT_ALLOWED",

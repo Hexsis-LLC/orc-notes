@@ -200,6 +200,14 @@ What to do for each code the strict CLI added:
 | `WORKSPACE_NAME_TAKEN` | Run `ornotes init --name <name>` with a name of your choice. |
 | `INSTRUCTIONS_PENDING` | Do what each instruction in `details.instructions` says, then `ornotes instructions ack <id> --session <name>`. |
 | `INSTRUCTION_NOT_PENDING` | Nothing to acknowledge: check `ornotes instructions pending --session <name>`. |
+| `NEXT_STEP_REQUIRED` | Run the same command again with `--next-step <text> --next-by <owner>` (`agent`, `subagent`, or `human`), or set the entry's next step first with `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`. |
+| `ENTRY_DRIFTING` | The log has named the entry too often since its next step changed (`details.lines`): bring the entry up to date, then change its next step with `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, or finish it. |
+| `CHECKPOINT_PENDING` | Settle each pending item listed with the command beside it: a write to its entry or fog item, or `ornotes checkpoint settle <item>... --outcome <outcome> --session <name>`. Then run the command again. |
+| `CHECKPOINT_ITEM_NOT_PENDING` | Name only items still pending in the open checkpoint; nothing was recorded, so settle the listed items again without the others. |
+| `FRICTION_PENDING` | Settle each pending key listed with the `ornotes friction settle <key> --outcome <outcome> --session <name>` command its policy allows, then run the command again. |
+| `FRICTION_NOT_PENDING` | The key hasn't reached its threshold, so there is nothing to settle: record the next occurrence with `ornotes friction add` when it happens. |
+| `FRICTION_OUTCOME_NOT_ALLOWED` | Settle the key with the outcome its policy allows, which the refusal names, or `dismissed --reason <text>`. Only the user's words change a policy. |
+| `FRICTION_KIND_UNKNOWN` | Use one of the listed kinds: `error`, `slow-command`, `ignored-warning`, `shell`, `process-gap`, or `tool-gap`. |
 | `ENTRY_BLOCKED` | Finish or drop each blocker named, or unlink it with a reason. |
 | `ENTRY_HAS_UNFINISHED_CHILDREN` | Finish or drop each child named first. |
 | `STATUS_DONE_NOT_ALLOWED` | Use a status outside the done group, then finish the entry with `entry status`. |
