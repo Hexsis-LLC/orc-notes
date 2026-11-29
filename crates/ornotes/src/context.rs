@@ -6,6 +6,7 @@ use ornotes_core::carry_out::{self, CarryOut};
 use ornotes_core::detect::{self, Locator};
 use ornotes_core::instruction::Instruction;
 use ornotes_core::session::{self, Session};
+use ornotes_core::session_work;
 use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{Error, ErrorCode, Result, Store};
 use rusqlite::Transaction;

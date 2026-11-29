@@ -295,6 +295,7 @@ impl Command {
 const NOT_A_SESSION_WRITE: &str =
     "only a session write carries out instructions, and this command isn't one";
 const ACKS_BY_ITSELF: &str = "`instructions ack` acknowledges the instructions it names itself";
+const SETTLES_BY_ITSELF: &str = "`friction settle` isn't counted as a write, so it can't carry out an instruction; acknowledge it with `ornotes instructions ack <id>`";
 
 impl Command {
     /// Why the command refuses the global `--for` flag, or `None` when it
@@ -361,7 +362,8 @@ impl Command {
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
                 | EntryCommand::Link(_)
-                | EntryCommand::Unlink(_) => takes(true),
+                | EntryCommand::Unlink(_)
+                | EntryCommand::Next { .. } => takes(true),
             },
             Command::Fog(command) => match command {
                 FogCommand::List { .. } | FogCommand::History { .. } => takes(false),
@@ -377,6 +379,15 @@ impl Command {
             Command::Log(args) => match &args.command {
                 None => takes(false),
                 Some(LogCommand::Add { .. }) => takes(true),
+            },
+            Command::Friction(command) => match command {
+                FrictionCommand::List { .. } | FrictionCommand::Show { .. } => takes(false),
+                FrictionCommand::Policy(args) => match &args.command {
+                    None | Some(PolicyCommand::History) => takes(false),
+                    Some(PolicyCommand::Set { .. } | PolicyCommand::Clear { .. }) => takes(true),
+                },
+                FrictionCommand::Add { .. } => takes(true),
+                FrictionCommand::Settle { .. } => Some(SETTLES_BY_ITSELF),
             },
             Command::Skills(command) => match command {
                 SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => takes(false),

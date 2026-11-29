@@ -4,6 +4,7 @@ use crate::cli::{FrictionCommand, PolicyCommand};
 use crate::commands::instructions::optional_workspace;
 use crate::context::Context;
 use crate::output::{CommandResult, Output, friction_due_line, instruction_line, to_value};
+use ornotes_core::carry_out::{self, CarryOut};
 use ornotes_core::clock;
 use ornotes_core::friction::{
     self, FrictionKey, FrictionKind, KeyState, KeySummary, Mode, NewInstruction, Occurrence,
@@ -279,8 +280,13 @@ fn change_policy(
     let kind = friction::parse_kind_or_all(kind)?;
     let words = UserSaid::new(user_said)?;
     let locator = ctx.locator();
+    let carry_out = ctx.carry_out.clone();
+    let command = ctx.command.clone();
     let named = match scope {
         Scope::Workspace => Some(ctx.acting_name()?),
+        Scope::Global if ctx.session_flag.is_none() && !carry_out.is_empty() => {
+            Some(ctx.acting_name()?)
+        }
         Scope::Global => ctx.session_flag.clone(),
     };
     let mut known = None;
@@ -294,7 +300,9 @@ fn change_policy(
         let workspace = workspace?;
         let acting = session::acting(tx, &workspace, &name)?;
         known = Some(acting.name.clone());
-        ornotes_core::session_work::session_write(tx, &workspace, &acting, None, || {
+        let ids: Vec<&str> = carry_out.iter().map(String::as_str).collect();
+        let carry_out = CarryOut::new(&command, &ids);
+        carry_out::session_write_for(tx, &workspace, &acting, None, &carry_out, || {
             friction::set_policy(
                 tx,
                 scope,

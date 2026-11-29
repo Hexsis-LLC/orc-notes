@@ -85,6 +85,50 @@ mod given_a_session_with_its_start_instruction_pending {
         assert_eq!(evidence(&env)["command"], "workflow create");
     }
 
+    #[test]
+    fn when_a_workspace_friction_policy_is_set_for_it_then_its_acknowledgement_names_the_command_as_evidence()
+     {
+        let env = started();
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "policy",
+            "set",
+            "shell",
+            "fix",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "Fix shell issues yourself",
+            "--for",
+            START,
+        ]);
+
+        assert_eq!(evidence(&env)["command"], "friction policy set");
+    }
+
+    #[test]
+    fn when_friction_settle_is_given_it_then_it_is_refused_as_invalid_input() {
+        let env = started();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "friction",
+            "settle",
+            "shell:quote",
+            "--outcome",
+            "dismissed",
+            "--reason",
+            "Not friction",
+            "--for",
+            START,
+        ]);
+
+        assert_eq!(envelope["error"]["code"], "INVALID_INPUT");
+    }
+
     mod when_a_log_line_is_written_for_an_instruction_that_isnt_pending {
         use super::*;
 
