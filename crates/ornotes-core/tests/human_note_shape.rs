@@ -651,3 +651,59 @@ mod given_a_required_heading_in_bold {
         assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
     }
 }
+
+mod given_a_section_holding_only_raw_html_or_an_image_without_alt_text {
+    use super::*;
+
+    /// The refusal of a note whose `## Options` holds only `text`.
+    fn refusal_with(text: &'static str) -> ornotes_core::Error {
+        HumanNote::new(&note_of(&with_text("Options", text))).unwrap_err()
+    }
+
+    #[test]
+    fn when_it_holds_only_an_html_paragraph_then_it_is_named_empty() {
+        assert_eq!(
+            listed(&refusal_with("<p>Pick one</p>").details, "empty"),
+            ["## Options"]
+        );
+    }
+
+    #[test]
+    fn when_it_holds_only_an_html_img_tag_then_it_is_named_empty() {
+        assert_eq!(
+            listed(
+                &refusal_with("<img src=\"x.png\" alt=\"a\">").details,
+                "empty"
+            ),
+            ["## Options"]
+        );
+    }
+
+    #[test]
+    fn when_it_holds_only_an_image_without_alt_text_then_it_is_named_empty() {
+        assert_eq!(
+            listed(&refusal_with("![](x.png)").details, "empty"),
+            ["## Options"]
+        );
+    }
+
+    #[test]
+    fn when_it_is_refused_then_the_message_says_raw_html_and_images_without_alt_text_dont_count() {
+        let message = refusal_with("<p>Pick one</p>").message;
+        assert!(
+            message.contains("raw HTML") && message.contains("images without alt text"),
+            "{message}"
+        );
+    }
+}
+
+mod given_a_section_holding_only_an_image_with_alt_text {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        let note = note_of(&with_text("Options", "![Two options](x.png)"));
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}

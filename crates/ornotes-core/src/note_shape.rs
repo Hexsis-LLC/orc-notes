@@ -98,7 +98,10 @@ impl ShapeProblems {
             clauses.push(format!("it repeats {}", list(&self.repeated)));
         }
         if !self.empty.is_empty() {
-            clauses.push(format!("it has no text under {}", list(&self.empty)));
+            clauses.push(format!(
+                "it has no text under {} (raw HTML, comments, and images without alt text don't count)",
+                list(&self.empty)
+            ));
         }
         clauses.join("; ")
     }
@@ -197,8 +200,10 @@ pub fn without_bom(text: &str) -> &str {
 /// The note's top-level level-1 and level-2 headings, as the CommonMark
 /// parser reads them, each with whether visible text renders under it.
 /// Text counts from text and code events, including code blocks and the
-/// text of deeper headings and of headings inside quotes or lists. HTML
-/// (comments included), thematic breaks, and breaks never count.
+/// text of deeper headings and of headings inside quotes or lists, and an
+/// image's alt text. Raw HTML (comments and `<img>` tags included), an image
+/// without alt text, thematic breaks, and breaks never count: the desktop
+/// app doesn't render raw HTML, so a person sees no text there.
 fn sections(text: &str) -> Vec<Section> {
     let text = without_bom(text);
     let mut sections: Vec<Section> = Vec::new();
