@@ -17,6 +17,7 @@ use ornotes_core::entry::{
 use ornotes_core::fog::{self, FogItem};
 use ornotes_core::link::{self, LinkKind};
 use ornotes_core::next_step::NextStep;
+use ornotes_core::session_work::WriteOptions;
 use ornotes_core::staleness;
 use ornotes_core::types::{HumanNote, Reason};
 use ornotes_core::{Error, ErrorCode};
@@ -100,11 +101,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             };
             // An edit that gives the next step resolves its entry being
             // overdue, as `entry next` does (ADR 0006, FR-043).
-            let resolving = edit.next_step.as_ref().map(|_| id.as_str());
-            let (edited, due) = ctx
-                .session_write_resolving_if(resolving, |tx, workspace, session| {
-                    entry::edit(tx, workspace, session, id, &edit)
-                })?;
+            let options = match edit.next_step {
+                Some(_) => WriteOptions::resolving(id),
+                None => WriteOptions::on_entry(id),
+            };
+            let (edited, due) = ctx.session_write_with(options, |tx, workspace, session| {
+                entry::edit(tx, workspace, session, id, &edit)
+            })?;
             Ok(changed("Changed", &edited).with_instructions(due))
         }
         EntryCommand::Status {
@@ -272,9 +275,10 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
             };
-            let (restored, due) = ctx.session_write(|tx, workspace, session| {
-                entry::restore_with(tx, workspace, session, id, notes)
-            })?;
+            let (restored, due) = ctx
+                .session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
+                    entry::restore_with(tx, workspace, session, id, notes)
+                })?;
             Ok(changed("Restored", &restored).with_instructions(due))
         }
         EntryCommand::HumanNote(args) => human_note(args, ctx),
@@ -301,12 +305,14 @@ fn link_target(target: &LinkTarget) -> Result<(LinkKind, &String), Error> {
 fn link(args: &LinkArgs, ctx: &mut Context) -> CommandResult {
     let (kind, target) = link_target(&args.target)?;
     let reason = optional_reason(&args.reason)?;
-    let (linked, due) = ctx.session_write(|tx, workspace, session| match &reason {
-        Some(reason) if args.replace => {
-            link::replace_parent(tx, workspace, session, &args.entry, target, reason)
-        }
-        _ => link::link(tx, workspace, session, &args.entry, kind, target),
-    })?;
+    let options = WriteOptions::on_entry(&args.entry);
+    let (linked, due) =
+        ctx.session_write_with(options, |tx, workspace, session| match &reason {
+            Some(reason) if args.replace => {
+                link::replace_parent(tx, workspace, session, &args.entry, target, reason)
+            }
+            _ => link::link(tx, workspace, session, &args.entry, kind, target),
+        })?;
     let mut output = changed("Linked", &linked);
     output.text = format!("Linked {} {} {target}.", linked.id, kind.label());
     Ok(output.with_instructions(due))
@@ -316,7 +322,8 @@ fn link(args: &LinkArgs, ctx: &mut Context) -> CommandResult {
 fn unlink(args: &UnlinkArgs, ctx: &mut Context) -> CommandResult {
     let (kind, target) = link_target(&args.target)?;
     let reason = Reason::new(&args.reason, "reason")?;
-    let (linked, due) = ctx.session_write(|tx, workspace, session| {
+    let options = WriteOptions::on_entry(&args.entry);
+    let (linked, due) = ctx.session_write_with(options, |tx, workspace, session| {
         link::unlink(
             tx,
             workspace,
@@ -349,9 +356,10 @@ fn human_note(args: &HumanNoteArgs, ctx: &mut Context) -> CommandResult {
                 }
             };
             let note = HumanNote::new(&text)?;
-            let (set, due) = ctx.session_write(|tx, workspace, session| {
-                entry::set_human_note(tx, workspace, session, id, &note)
-            })?;
+            let (set, due) = ctx
+                .session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
+                    entry::set_human_note(tx, workspace, session, id, &note)
+                })?;
             let mut output = changed("Set the human note of", &set);
             output.text = format!(
                 "Set the human note of {} (version {}).",

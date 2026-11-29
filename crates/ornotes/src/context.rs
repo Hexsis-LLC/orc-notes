@@ -133,37 +133,38 @@ impl Context {
         &mut self,
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
-        self.write_in_session(None, f)
+        self.write_in_session(WriteOptions::default(), f)
     }
 
     /// [`Context::session_write`] for a write that can resolve an overdue
     /// entry, the `entry` it acts on: `entry status`, `entry workflow`,
     /// `entry move`, `entry next`, `entry touch`, and `entry edit` with a next
     /// step. When that entry is overdue, the session's overdue entries don't
-    /// hold the write (ADR 0006).
+    /// hold the write, and when a pending checkpoint item is about it, the
+    /// checkpoint doesn't (ADR 0006).
     pub fn session_write_resolving<T>(
         &mut self,
         entry: &str,
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
-        self.write_in_session(Some(entry), f)
+        self.write_in_session(WriteOptions::resolving(entry), f)
     }
 
-    /// [`Context::session_write_resolving`] when `entry` is given, and
-    /// [`Context::session_write`] otherwise, for a write that resolves an
-    /// overdue entry only with some flags, such as `entry edit` with a next
-    /// step.
-    pub fn session_write_resolving_if<T>(
+    /// [`Context::session_write`] with the options a command gives the
+    /// write protocol: the entry or fog item it acts on, which a pending
+    /// checkpoint item about it lets through, and whether it can resolve
+    /// that entry being overdue (ADR 0006).
+    pub fn session_write_with<T>(
         &mut self,
-        entry: Option<&str>,
+        options: WriteOptions<'_>,
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
-        self.write_in_session(entry, f)
+        self.write_in_session(options, f)
     }
 
     fn write_in_session<T>(
         &mut self,
-        resolving: Option<&str>,
+        options: WriteOptions<'_>,
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         let carry_out = self.carry_out.clone();
@@ -171,7 +172,6 @@ impl Context {
         self.in_acting_session(|tx, workspace, acting| {
             let ids: Vec<&str> = carry_out.iter().map(String::as_str).collect();
             let carry_out = CarryOut::new(&command, &ids);
-            let options = WriteOptions { resolving };
             carry_out::session_write_for(tx, workspace, acting, &options, &carry_out, || {
                 f(tx, workspace, acting)
             })

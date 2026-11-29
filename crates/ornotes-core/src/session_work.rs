@@ -23,13 +23,58 @@ pub struct WriteOptions<'a> {
     /// next`, `entry touch`, or `entry edit` with a next step acts on: when
     /// it is overdue, the session's overdue entries don't hold the write.
     pub resolving: Option<&'a str>,
+    /// The entry or fog item an entry-level command or a fog change acts
+    /// on: when a pending checkpoint item is about it, the checkpoint
+    /// doesn't hold the write, so the write that resolves the item can run
+    /// (spec FR-037, FR-043).
+    pub subject: Option<Subject<'a>>,
+    /// Whether the checkpoint never holds the write: `friction add`, so the
+    /// agent can record the friction a checkpoint's `friction` item asks
+    /// about.
+    pub skips_checkpoint: bool,
+}
+
+/// What a write acts on, for the checkpoint hold's exemption.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Subject<'a> {
+    /// An entry, by ID, such as `e4`.
+    Entry(&'a str),
+    /// A fog item, by ID, such as `f2`.
+    Fog(&'a str),
 }
 
 impl<'a> WriteOptions<'a> {
-    /// The options of a write that can resolve `entry` when it is overdue.
+    /// The options of a write on `entry` that can resolve it when it is
+    /// overdue.
     pub fn resolving(entry: &'a str) -> WriteOptions<'a> {
         WriteOptions {
             resolving: Some(entry),
+            subject: Some(Subject::Entry(entry)),
+            skips_checkpoint: false,
+        }
+    }
+
+    /// The options of an entry-level write on `entry`.
+    pub fn on_entry(entry: &'a str) -> WriteOptions<'a> {
+        WriteOptions {
+            subject: Some(Subject::Entry(entry)),
+            ..Default::default()
+        }
+    }
+
+    /// The options of a change to the fog item `fog`.
+    pub fn on_fog(fog: &'a str) -> WriteOptions<'a> {
+        WriteOptions {
+            subject: Some(Subject::Fog(fog)),
+            ..Default::default()
+        }
+    }
+
+    /// The options of a write the checkpoint never holds (`friction add`).
+    pub fn skipping_checkpoint() -> WriteOptions<'a> {
+        WriteOptions {
+            skips_checkpoint: true,
+            ..Default::default()
         }
     }
 }
@@ -56,8 +101,11 @@ impl<T> Written<T> {
 /// protocol of ADR 0006: refuses while any start or write instruction is
 /// pending in the acting session (close instructions a refused close stored
 /// hold only its close; check 3), then while a friction key is pending in it
-/// (check 4), then while it holds an overdue entry other than
-/// `options.resolving` (check 6), then does `work`, counts the write,
+/// (check 4), then while a checkpoint of it has pending items, unless the
+/// write's subject is a pending item's entry or fog item or it skips the
+/// checkpoint (check 5), then while it holds an overdue entry other than
+/// `options.resolving` (check 6), then does `work`, settles the items the
+/// write resolved, counts the write,
 /// makes the `every:<N>` instructions it brings due pending, and opens a
 /// checkpoint when the write brings one due (spec FR-032). A refusal, or an
 /// error from `work`, returns before the write is counted, so the caller's
@@ -74,7 +122,9 @@ pub fn session_write<T>(
 ) -> Result<Written<T>> {
     instruction::ensure_none_pending(conn, acting)?;
     friction::ensure_none_pending(conn, workspace, acting, "write again")?;
-    // Check 5, CHECKPOINT_PENDING, belongs here (ADR 0006).
+    if !options.skips_checkpoint {
+        checkpoint::ensure_none_pending(conn, workspace, acting, options.subject, "write again")?;
+    }
     crate::staleness::ensure_none_overdue(conn, workspace, acting, options.resolving)?;
     let first_mark: i64 =
         conn.query_row("SELECT COALESCE(MAX(id), 0) FROM log_lines", [], |row| {
@@ -122,6 +172,20 @@ pub fn settle_checkpoint<T>(
     work()
 }
 
+/// Runs `checkpoint run` in the caller's transaction: it meets
+/// `INSTRUCTIONS_PENDING` and `FRICTION_PENDING`, is refused with
+/// `CHECKPOINT_PENDING` while a checkpoint of the session has pending
+/// items, and isn't counted as a write (spec FR-033, ADR 0006).
+pub fn run_checkpoint(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+) -> Result<checkpoint::Checkpoint> {
+    instruction::ensure_none_pending(conn, acting)?;
+    friction::ensure_none_pending(conn, workspace, acting, "open a checkpoint")?;
+    checkpoint::run(conn, workspace, acting)
+}
+
 /// A `session close` attempt that met no refusal before the close
 /// instructions, for the caller to commit before it reports the outcome:
 /// both outcomes change the database.
@@ -149,13 +213,14 @@ impl CloseAttempt {
 /// Closes a session, refusing, in this order (FR-017, FR-040): with
 /// `INSTRUCTIONS_PENDING` while any instruction is pending (start, write,
 /// or close instructions an earlier attempt stored), with `FRICTION_PENDING`
-/// while a friction key is pending in it, with
+/// while a friction key is pending in it, with `CHECKPOINT_PENDING` while a
+/// checkpoint of it has pending items, with
 /// `SESSION_NOT_EMPTY` while it holds any open fog item or unfinished entry,
 /// listing each one, and with `INSTRUCTIONS_PENDING` while any close
 /// instruction that applies has no acknowledgement since its latest start
 /// (see [`instruction::close_due`]).
 ///
-/// The first three refusals return an error, so the caller's transaction
+/// The first four refusals return an error, so the caller's transaction
 /// rolls the attempt back. The last stores those close instructions as
 /// pending in the session (moment `close`) and returns
 /// [`CloseAttempt::Refused`] as a value, so the caller commits the pending
@@ -172,7 +237,7 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Clo
     }
     instruction::ensure_none_pending_before_close(conn, &found)?;
     friction::ensure_none_pending(conn, workspace, &found, "close")?;
-    // CHECKPOINT_PENDING belongs here, before SESSION_NOT_EMPTY (ADR 0006).
+    checkpoint::ensure_none_pending(conn, workspace, &found, None, "close")?;
     let unfinished = unfinished(conn, workspace, &found)?;
     let fog = fog::list_open(conn, workspace, Some(&found.name), None)?;
     if !unfinished.is_empty() || !fog.is_empty() {

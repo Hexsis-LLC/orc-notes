@@ -70,7 +70,10 @@ fn add(kind: &str, key: &str, note: Option<&str>, ctx: &mut Context) -> CommandR
     let kind: FrictionKind = kind.parse()?;
     let key = FrictionKey::new(key)?;
     let note = note.map(|note| Reason::new(note, "note")).transpose()?;
-    let (recorded, due) = ctx.session_write(|tx, workspace, acting| {
+    // `friction add` skips the checkpoint hold, so the agent can record
+    // the friction a checkpoint's `friction` item asks about (ADR 0006).
+    let options = WriteOptions::skipping_checkpoint();
+    let (recorded, due) = ctx.session_write_with(options, |tx, workspace, acting| {
         friction::add(tx, workspace, acting, kind, &key, note.as_ref())
     })?;
     let summary = &recorded.key;

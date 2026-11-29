@@ -10,7 +10,7 @@ mod support;
 use ornotes_core::checkpoint::{self, Checkpoint, CheckpointDue, ItemKind, OpenedBy};
 use ornotes_core::entry::{self, EntryEdit};
 use ornotes_core::session::Session;
-use ornotes_core::session_work::Written;
+use ornotes_core::session_work::{self, WriteOptions, Written};
 use ornotes_core::types::StalenessRule;
 use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::{ErrorCode, clock, fog, log};
@@ -151,7 +151,7 @@ mod given_a_session_with_a_checkpoint_open {
     }
 
     #[test]
-    fn when_it_makes_ten_more_writes_then_none_opens() {
+    fn when_it_records_friction_ten_times_then_none_opens() {
         let (mut test, s1) = setup();
         test.write(|tx| {
             tx.execute(
@@ -160,8 +160,32 @@ mod given_a_session_with_a_checkpoint_open {
             )?;
             Ok(())
         });
+        let workspace = test.workspace.clone();
 
-        let opened = writes(&mut test, &s1, 10);
+        let opened: Vec<Option<CheckpointDue>> = (0..10)
+            .map(|n| {
+                test.write(|tx| {
+                    let key = ornotes_core::friction::FrictionKey::new(&format!("tool-gap:{n}"))?;
+                    session_work::session_write(
+                        tx,
+                        &workspace,
+                        &s1,
+                        &WriteOptions::skipping_checkpoint(),
+                        || {
+                            ornotes_core::friction::add(
+                                tx,
+                                &workspace,
+                                &s1,
+                                ornotes_core::friction::FrictionKind::ToolGap,
+                                &key,
+                                None,
+                            )
+                        },
+                    )
+                })
+                .checkpoint
+            })
+            .collect();
 
         assert!(opened.iter().all(Option::is_none), "{opened:?}");
     }

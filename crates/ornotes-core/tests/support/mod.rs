@@ -69,10 +69,38 @@ impl TestWorkspace {
     }
 }
 
-/// Starts a session `name` in the workspace with the `claude-code` harness.
+/// Starts a session `name` in the workspace with the `claude-code` harness,
+/// then opens and settles its first checkpoint, so its session writes in a
+/// test, which runs well within the checkpoint's minimum interval, never
+/// bring one due. The tests of checkpoints use
+/// [`session_without_checkpoint`] instead.
 pub fn start_session(test: &mut TestWorkspace, name: &str) -> ornotes_core::session::Session {
     let workspace = test.workspace.clone();
-    test.write(|tx| ornotes_core::session::start(tx, &workspace, name, "claude-code"))
+    let session =
+        test.write(|tx| ornotes_core::session::start(tx, &workspace, name, "claude-code"));
+    settle_first_checkpoint(test, &session);
+    session
+}
+
+/// Opens `session`'s first checkpoint with `checkpoint run` and settles its
+/// one item, the friction question of a session that has done nothing yet,
+/// as `none`.
+pub fn settle_first_checkpoint(test: &mut TestWorkspace, session: &ornotes_core::session::Session) {
+    use ornotes_core::checkpoint::{self, ItemId, Outcome, Settle};
+    let workspace = test.workspace.clone();
+    test.write(|tx| {
+        let opened = checkpoint::run(tx, &workspace, session)?;
+        let ids = opened
+            .pending()
+            .map(|item| ItemId::parse(&item.id))
+            .collect::<Result<Vec<_>>>()?;
+        let settle = Settle {
+            outcome: Outcome::NoFriction,
+            note: None,
+            follow_ups: None,
+        };
+        checkpoint::settle(tx, &workspace, session, &ids, &settle)
+    });
 }
 
 /// Runs `session close` on the session `name` in its own transaction, as
@@ -565,7 +593,7 @@ pub fn record_friction(
             tx,
             &workspace,
             session,
-            &ornotes_core::session_work::WriteOptions::default(),
+            &ornotes_core::session_work::WriteOptions::skipping_checkpoint(),
             || ornotes_core::friction::add(tx, &workspace, session, kind, &key, None),
         )?
         .value;

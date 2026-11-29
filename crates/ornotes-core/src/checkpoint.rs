@@ -20,6 +20,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::log::FollowUps;
 use crate::next_step;
 use crate::session::Session;
+use crate::session_work::Subject;
 use crate::types::{Reason, StalenessRule};
 use crate::version::entry_id;
 use crate::workflow::stored_rule;
@@ -835,6 +836,61 @@ pub fn settle_command(kind: ItemKind, id: &str, subject: Option<&str>, session: 
             format!("ornotes checkpoint settle {id} --outcome none --session {session}")
         }
     }
+}
+
+/// Refuses what `acting` tries (`what`: `write again` or `close`) with
+/// `CHECKPOINT_PENDING` while a checkpoint of it has pending items, listing
+/// each with the command that settles it, unless `subject` is the entry or
+/// fog item of a pending item, so the write that resolves it can run (spec
+/// FR-037, FR-040; check 5 of ADR 0006). Called inside the write's
+/// transaction before its work.
+pub(crate) fn ensure_none_pending(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    subject: Option<Subject<'_>>,
+    what: &str,
+) -> Result<()> {
+    let Some(open) = open_checkpoint(conn, acting)? else {
+        return Ok(());
+    };
+    if let Some(subject) = subject
+        && subject_is_pending(conn, workspace, &open, subject)?
+    {
+        return Ok(());
+    }
+    Err(pending_error(acting, &open, what))
+}
+
+/// Whether a pending item of `open` is about `subject`.
+fn subject_is_pending(
+    conn: &Connection,
+    workspace: &Workspace,
+    open: &Checkpoint,
+    subject: Subject<'_>,
+) -> Result<bool> {
+    let (sql, number) = match subject {
+        Subject::Entry(id) => (
+            "SELECT EXISTS (SELECT 1 FROM checkpoint_items i JOIN entries e ON e.id = i.entry_id
+                             WHERE i.checkpoint_id = ?1 AND i.outcome IS NULL
+                               AND e.workspace_id = ?2 AND e.number = ?3)",
+            crate::entry::parse_id(id),
+        ),
+        Subject::Fog(id) => (
+            "SELECT EXISTS (SELECT 1 FROM checkpoint_items i JOIN fog_items f ON f.id = i.fog_id
+                             WHERE i.checkpoint_id = ?1 AND i.outcome IS NULL
+                               AND f.workspace_id = ?2 AND f.number = ?3)",
+            crate::fog::parse_id(id),
+        ),
+    };
+    let Ok(number) = number else {
+        return Ok(false);
+    };
+    Ok(
+        conn.query_row(sql, params![open.row, workspace.id, number], |row| {
+            row.get(0)
+        })?,
+    )
 }
 
 /// The `CHECKPOINT_PENDING` refusal of what `acting` tried (`write again`,

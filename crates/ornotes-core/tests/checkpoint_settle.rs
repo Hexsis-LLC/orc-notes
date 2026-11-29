@@ -45,9 +45,14 @@ mod given_a_checkpoint_with_an_item_of_every_kind {
     #[test]
     fn when_another_entry_links_to_e1_then_its_entry_not_updated_item_stays_pending() {
         let (mut test, s1) = setup();
-        write(&mut test, &s1, |tx, workspace| {
-            link::link(tx, workspace, &s1, "e4", LinkKind::RelatedTo, "e1").map(|_| ())
-        });
+        write(
+            &mut test,
+            &s1,
+            WriteOptions::on_entry("e4"),
+            |tx, workspace| {
+                link::link(tx, workspace, &s1, "e4", LinkKind::RelatedTo, "e1").map(|_| ())
+            },
+        );
 
         assert_eq!(
             state(&mut test, ItemKind::EntryNotUpdated, "e1"),
@@ -102,9 +107,14 @@ mod given_a_checkpoint_with_an_item_of_every_kind {
     #[test]
     fn when_e4_is_finished_then_its_next_step_stale_item_is_resolved() {
         let (mut test, s1) = setup();
-        write(&mut test, &s1, |tx, workspace| {
-            set_status_because(tx, workspace, &s1, "e4", "dropped", "not needed").map(|_| ())
-        });
+        write(
+            &mut test,
+            &s1,
+            WriteOptions::resolving("e4"),
+            |tx, workspace| {
+                set_status_because(tx, workspace, &s1, "e4", "dropped", "not needed").map(|_| ())
+            },
+        );
 
         assert_eq!(
             settled(&mut test, ItemKind::NextStepStale, "e4").0,
@@ -115,9 +125,14 @@ mod given_a_checkpoint_with_an_item_of_every_kind {
     #[test]
     fn when_the_fog_item_is_dismissed_then_its_open_fog_item_is_resolved_with_the_event() {
         let (mut test, s1) = setup();
-        write(&mut test, &s1, |tx, workspace| {
-            fog::dismiss(tx, workspace, &s1, "f1", &reason("not needed")).map(|_| ())
-        });
+        write(
+            &mut test,
+            &s1,
+            WriteOptions::on_fog("f1"),
+            |tx, workspace| {
+                fog::dismiss(tx, workspace, &s1, "f1", &reason("not needed")).map(|_| ())
+            },
+        );
 
         assert_eq!(
             settled(&mut test, ItemKind::OpenFog, "f1"),
@@ -131,29 +146,15 @@ mod given_a_checkpoint_with_an_item_of_every_kind {
     #[test]
     fn when_the_fog_item_is_retitled_then_its_open_fog_item_stays_pending() {
         let (mut test, s1) = setup();
-        write(&mut test, &s1, |tx, workspace| {
-            fog::edit(tx, workspace, &s1, "Which database?", "f1").map(|_| ())
-        });
+        write(
+            &mut test,
+            &s1,
+            WriteOptions::on_fog("f1"),
+            |tx, workspace| fog::edit(tx, workspace, &s1, "Which database?", "f1").map(|_| ()),
+        );
 
         assert_eq!(
             state(&mut test, ItemKind::OpenFog, "f1"),
-            ItemState::Pending
-        );
-    }
-
-    #[test]
-    fn when_a_log_line_names_e2_then_its_drifting_item_stays_pending() {
-        let (mut test, s1) = setup();
-        let workspace = test.workspace.clone();
-        test.write(|tx| {
-            tx.execute("UPDATE workspaces SET drift_after = 10", [])?;
-            session_work::session_write(tx, &workspace, &s1, &WriteOptions::default(), || {
-                log::add(tx, &workspace, &s1, "e2 again", &["e2".to_owned()])
-            })
-        });
-
-        assert_eq!(
-            state(&mut test, ItemKind::Drifting, "e2"),
             ItemState::Pending
         );
     }
@@ -552,17 +553,16 @@ fn setup() -> (TestWorkspace, Session) {
     (test, s1)
 }
 
-/// Runs `f` in s1 as a session write.
+/// Runs `f` in s1 as a session write with `options`.
 fn write(
     test: &mut TestWorkspace,
     session: &Session,
+    options: WriteOptions<'_>,
     f: impl FnOnce(&rusqlite::Transaction<'_>, &ornotes_core::workspace::Workspace) -> Result<()>,
 ) {
     let workspace = test.workspace.clone();
     test.write(|tx| {
-        session_work::session_write(tx, &workspace, session, &WriteOptions::default(), || {
-            f(tx, &workspace)
-        })
+        session_work::session_write(tx, &workspace, session, &options, || f(tx, &workspace))
     });
 }
 
@@ -571,7 +571,7 @@ fn write(
 fn edit_body(test: &mut TestWorkspace, session: &Session, id: &str) -> i64 {
     let workspace = test.workspace.clone();
     test.write(|tx| {
-        session_work::session_write(tx, &workspace, session, &WriteOptions::default(), || {
+        session_work::session_write(tx, &workspace, session, &WriteOptions::on_entry(id), || {
             entry::edit(
                 tx,
                 &workspace,
@@ -591,9 +591,12 @@ fn edit_body(test: &mut TestWorkspace, session: &Session, id: &str) -> i64 {
 /// Gives `id` a new next step with `entry next`, a session write.
 fn next(test: &mut TestWorkspace, session: &Session, id: &str) {
     let step = ornotes_core::next_step::NextStep::new("A new step.", "agent").unwrap();
-    write(test, session, |tx, workspace| {
-        entry::set_next_step(tx, workspace, session, id, &step).map(|_| ())
-    });
+    write(
+        test,
+        session,
+        WriteOptions::resolving(id),
+        |tx, workspace| entry::set_next_step(tx, workspace, session, id, &step).map(|_| ()),
+    );
 }
 
 /// Settles `ids` in `session` with `outcome` and `note`, as `checkpoint

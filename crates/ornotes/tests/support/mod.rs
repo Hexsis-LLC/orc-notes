@@ -41,6 +41,12 @@ pub struct Env {
     /// out; see [`Env::args_with_next_step`]. On by default, so tests of other
     /// rules don't each repeat it; the tests of next steps turn it off.
     pub fill_next_steps: bool,
+    /// Whether a `session start` that succeeds has its first checkpoint
+    /// opened and settled at once; see [`Env::settle_first_checkpoint`]. On
+    /// by default, so the session's writes in a test, which runs well within
+    /// the checkpoint's minimum interval, never bring one due; the tests of
+    /// checkpoints turn it off.
+    pub settle_first_checkpoints: bool,
 }
 
 impl Env {
@@ -72,6 +78,7 @@ impl Env {
             bin,
             repo,
             fill_next_steps: true,
+            settle_first_checkpoints: true,
         }
     }
 
@@ -232,11 +239,56 @@ impl Env {
             command.env(key, value);
         }
         let output = command.output().unwrap();
-        Run {
+        let run = Run {
             code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8(output.stdout).unwrap(),
             stderr: String::from_utf8(output.stderr).unwrap(),
+        };
+        if run.code == 0
+            && self.settle_first_checkpoints
+            && let Some(at) = args
+                .windows(2)
+                .position(|pair| pair == ["session", "start"])
+            && let Some(name) = args.get(at + 2)
+        {
+            self.settle_first_checkpoint(name);
         }
+        run
+    }
+
+    /// Opens the first checkpoint of the session `name` just started, with
+    /// the core's `checkpoint run`, and settles its one item, the friction
+    /// question of a session that has done nothing yet, as `none`. It calls
+    /// the core directly because the session's start instructions, which
+    /// hold `ornotes checkpoint run`, are still pending.
+    pub fn settle_first_checkpoint(&self, name: &str) {
+        use ornotes_core::checkpoint::{self, ItemId, Outcome, Settle};
+        let mut store = ornotes_core::Store::open(&self.data).unwrap();
+        store
+            .write(|tx| {
+                let row: i64 = tx.query_row(
+                    "SELECT id FROM sessions WHERE name = ?1 ORDER BY id DESC LIMIT 1",
+                    [name],
+                    |row| row.get(0),
+                )?;
+                let session = ornotes_core::session::get(tx, row)?;
+                let workspace = ornotes_core::workspace::list(tx)?
+                    .into_iter()
+                    .find(|workspace| workspace.id == session.workspace_id)
+                    .expect("the session's workspace exists");
+                let opened = checkpoint::run(tx, &workspace, &session)?;
+                let ids = opened
+                    .pending()
+                    .map(|item| ItemId::parse(&item.id))
+                    .collect::<ornotes_core::Result<Vec<_>>>()?;
+                let settle = Settle {
+                    outcome: Outcome::NoFriction,
+                    note: None,
+                    follow_ups: None,
+                };
+                checkpoint::settle(tx, &workspace, &session, &ids, &settle)
+            })
+            .unwrap();
     }
 
     /// Runs the CLI in the repository.

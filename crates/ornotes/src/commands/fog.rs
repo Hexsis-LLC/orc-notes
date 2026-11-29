@@ -6,6 +6,7 @@ use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{fog_event_line, fog_line};
 use ornotes_core::fog::{self, FogItem};
+use ornotes_core::session_work::WriteOptions;
 use ornotes_core::types::Reason;
 use serde_json::json;
 
@@ -30,9 +31,10 @@ pub fn run(command: &FogCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(json!({"fog": to_value(&items)}), text))
         }
         FogCommand::Edit { fog: id, title } => {
-            let (edited, due) = ctx.session_write(|tx, workspace, session| {
-                fog::edit(tx, workspace, session, title, id)
-            })?;
+            let (edited, due) = ctx
+                .session_write_with(WriteOptions::on_fog(id), |tx, workspace, session| {
+                    fog::edit(tx, workspace, session, title, id)
+                })?;
             Ok(item("Retitled", &edited).with_instructions(due))
         }
         FogCommand::Promote {
@@ -44,18 +46,19 @@ pub fn run(command: &FogCommand, ctx: &mut Context) -> CommandResult {
         } => {
             let human_note = read_human_note(human_note)?;
             let next_step = required_next_step(next_step)?;
-            let (promoted, due) = ctx.session_write(|tx, workspace, session| {
-                fog::promote_with(
-                    tx,
-                    workspace,
-                    session,
-                    id,
-                    workflow,
-                    status,
-                    &next_step,
-                    human_note.as_ref(),
-                )
-            })?;
+            let (promoted, due) =
+                ctx.session_write_with(WriteOptions::on_fog(id), |tx, workspace, session| {
+                    fog::promote_with(
+                        tx,
+                        workspace,
+                        session,
+                        id,
+                        workflow,
+                        status,
+                        &next_step,
+                        human_note.as_ref(),
+                    )
+                })?;
             let text = format!(
                 "Promoted {id} to {}  [{}/{}]  {}{}.",
                 promoted.id,
@@ -77,24 +80,26 @@ pub fn run(command: &FogCommand, ctx: &mut Context) -> CommandResult {
             reason,
         } => {
             let reason = Reason::new(reason, "reason")?;
-            let (moved, due) = ctx.session_write(|tx, workspace, session| {
-                fog::move_to(
-                    tx,
-                    workspace,
-                    session,
-                    id,
-                    to_session,
-                    entry.as_deref(),
-                    &reason,
-                )
-            })?;
+            let (moved, due) =
+                ctx.session_write_with(WriteOptions::on_fog(id), |tx, workspace, session| {
+                    fog::move_to(
+                        tx,
+                        workspace,
+                        session,
+                        id,
+                        to_session,
+                        entry.as_deref(),
+                        &reason,
+                    )
+                })?;
             Ok(item("Moved", &moved).with_instructions(due))
         }
         FogCommand::Dismiss { fog: id, reason } => {
             let reason = Reason::new(reason, "reason")?;
-            let (dismissed, due) = ctx.session_write(|tx, workspace, session| {
-                fog::dismiss(tx, workspace, session, id, &reason)
-            })?;
+            let (dismissed, due) = ctx
+                .session_write_with(WriteOptions::on_fog(id), |tx, workspace, session| {
+                    fog::dismiss(tx, workspace, session, id, &reason)
+                })?;
             Ok(item("Dismissed", &dismissed).with_instructions(due))
         }
         FogCommand::History { fog: id } => {
