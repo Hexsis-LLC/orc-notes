@@ -74,7 +74,7 @@ Indexes keep drift counts and checkpoint computation within the CLI's speed targ
   | `overdue`, `drifting`, `next_step_missing` | Only the write that clears the condition: outcome `resolved`, with `settled_version_id`. |
   | `entry_not_updated` | An entry-level change to the entry (`resolved`), or `no-update-needed` with a note. |
   | `next_step_stale` | Changing the next step (`resolved`), or `still-current`. |
-  | `open_fog` | Promoting or dismissing the fog item (`resolved`, with `settled_fog_event_id`), or `still-open` with a note. |
+  | `open_fog` | Promoting or dismissing the fog item, or moving it to another session (`resolved`, with `settled_fog_event_id`), or `still-open` with a note. |
   | `log_line` | `no-promise`, or `follow-up` with the follow-up flags, which creates the follow-ups, records them on the line in `log_line_follow_ups` and on the item in `details`. |
   | `friction` | `none`, or `recorded` once the session has recorded a friction occurrence above the item's `occurrence_mark`, so occurrences the write that opened the checkpoint recorded count; an item stored without a mark counts those after `opened_at`. The item records those occurrences in `details`. |
 

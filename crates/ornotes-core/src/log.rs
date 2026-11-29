@@ -279,9 +279,10 @@ fn needs_human(workflow: &workflow::Workflow, status: &workflow::Status, session
         "'{}' of '{}' needs the human, so an entry in it needs a human note, which a follow-up can't take",
         status.name, workflow.name
     );
-    let reason = if leading_in
-        .iter()
-        .any(|from| workflow.move_requires_reason(from, &status.name))
+    let reason = if status.requires_reason
+        || leading_in
+            .iter()
+            .any(|from| workflow.move_requires_reason(from, &status.name))
     {
         " --reason <text>"
     } else {

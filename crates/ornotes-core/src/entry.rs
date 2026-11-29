@@ -1659,10 +1659,11 @@ pub fn set_status_with(
         notes.next_step,
         || {
             format!(
-                "ornotes entry status {} {}{}",
+                "ornotes entry status {} {}{} --session {}",
                 entry.id,
                 target.name,
-                notes.advice_flags()
+                notes.advice_flags(),
+                acting.name
             )
         },
     )?;
@@ -1805,11 +1806,12 @@ pub fn set_workflow_with(
         notes.next_step,
         || {
             format!(
-                "ornotes entry workflow {} {} --status {}{}",
+                "ornotes entry workflow {} {} --status {}{} --session {}",
                 entry.id,
                 target.name,
                 target_status.name,
-                notes.advice_flags()
+                notes.advice_flags(),
+                acting.name
             )
         },
     )?;
@@ -2609,7 +2611,14 @@ pub fn restore_with(
         &entry.status,
         entry.status_group == StatusGroup::Done,
         notes.next_step,
-        || format!("ornotes entry restore {}{}", entry.id, notes.advice_flags()),
+        || {
+            format!(
+                "ornotes entry restore {}{} --session {}",
+                entry.id,
+                notes.advice_flags(),
+                acting.name
+            )
+        },
     )?;
     conn.execute(
         "UPDATE entries SET deleted_at = NULL WHERE id = ?1",

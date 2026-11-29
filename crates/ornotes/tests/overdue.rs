@@ -63,6 +63,28 @@ mod given_e1_overdue_in_s1 {
         assert_eq!(refusal(&run), (1, "ENTRIES_OVERDUE".to_owned()));
     }
 
+    mod when_s1_writes_something_else {
+        use super::*;
+
+        fn message() -> String {
+            let env = setup();
+            let run = attempt(&env, "s1", &["entry", "edit", "e2", "--title", "renamed"]);
+            run.json()["error"]["message"].as_str().unwrap().to_owned()
+        }
+
+        #[test]
+        fn then_the_refusal_names_entry_next_for_an_entry_with_no_next_step_or_one_that_drifts() {
+            assert!(message().contains(
+                "`ornotes entry next <entry> --next-step <text> --next-by <owner> --session s1`"
+            ));
+        }
+
+        #[test]
+        fn then_the_refusal_names_the_session_in_its_touch_command() {
+            assert!(message().contains("`ornotes entry touch <entry> --note <text> --session s1`"));
+        }
+    }
+
     mod when_the_overdue_entries_are_listed_as_json {
         use super::*;
 

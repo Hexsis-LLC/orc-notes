@@ -187,7 +187,7 @@ Each item has an ID (`c<N>.<M>`), a kind, and a subject. Settle it with the acti
 | `next_step_missing` | An unfinished entry with no next step. | Only giving it one (`entry next`, or the pair on `entry edit`, `entry status`, or `entry workflow`), or finishing it. |
 | `entry_not_updated` | An entry a new log line named, with no change to the entry since. | Any entry-level change, such as `entry edit --append`, or `--outcome no-update-needed --note <why>`. |
 | `next_step_stale` | An entry that changed or was logged about since its next step last changed. | `entry next`, or `--outcome still-current`. |
-| `open_fog` | An open fog item of the session. | `fog promote` or `fog dismiss`, or `--outcome still-open --note <why>`. |
+| `open_fog` | An open fog item of the session. | `fog promote`, `fog dismiss`, or `fog move --to-session` to another session, or `--outcome still-open --note <why>`. |
 | `log_line` | A new log line with no follow-up. | `--outcome follow-up` with the follow-up flags of `log add`, which creates them, or `--outcome no-promise`. |
 | `friction` | "Any friction since the last check?" | `--outcome none`, or `--outcome recorded` once you have recorded it with `friction add`; friction the session recorded in the write that opened the checkpoint counts too. |
 
@@ -243,7 +243,7 @@ Setting an idle-after rule makes every open session already idle past it stale a
 
 CLI updates never change an existing workspace's workflows or instructions, though the new rules and default thresholds apply to it at once, and the migration invents no next step. So a workspace from before 0.3.0 has unfinished entries with no next step and may still have the baseline's every-10 instruction ("List the unfinished entries and the open fog, and pick up anything that has slipped."), which the checkpoint replaces.
 
-1. Give each unfinished entry a next step. Your first session write in each session opens its first checkpoint, which lists every unfinished entry of the session without one as a `next_step_missing` item: settle each with `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, or finish it.
+1. Give each unfinished entry a next step. Your first session write in each session opens its first checkpoint, which lists every unfinished entry of the session without one as a `next_step_missing` item, or as an `overdue` item when it is also overdue: settle each with `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, or finish it.
 2. Find the every-10 instruction with `ornotes instructions list --layer workspace`, acknowledge it first if it is pending, then remove it: `ornotes instructions remove <id> --reason "Replaced by the checkpoint in 0.3.0" --session <name>`.
 
 ## Workspaces from before 0.2.0

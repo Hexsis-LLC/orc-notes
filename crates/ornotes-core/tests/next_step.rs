@@ -182,7 +182,7 @@ mod given_an_unfinished_entry_with_a_next_step {
         fn then_the_advice_gives_the_same_command_with_both_flags() {
             assert!(
                 act().2.message.contains(
-                    "`ornotes entry status e1 waiting --next-step <text> --next-by <owner>`"
+                    "`ornotes entry status e1 waiting --next-step <text> --next-by <owner> --session s1`"
                 ),
                 "{}",
                 act().2.message
@@ -304,7 +304,7 @@ mod given_an_unfinished_entry_with_a_next_step {
         fn then_the_advice_gives_the_same_command_with_both_flags() {
             assert!(
                 act().2.message.contains(
-                    "`ornotes entry workflow e1 check --status todo --next-step <text> --next-by <owner>`"
+                    "`ornotes entry workflow e1 check --status todo --next-step <text> --next-by <owner> --session s1`"
                 ),
                 "{}",
                 act().2.message
@@ -559,7 +559,7 @@ mod given_a_deleted_unfinished_entry {
         fn then_the_advice_gives_the_same_command_with_both_flags() {
             assert!(
                 act().2.message.contains(
-                    "`ornotes entry restore e1 --reason <text> --next-step <text> --next-by <owner>`"
+                    "`ornotes entry restore e1 --reason <text> --next-step <text> --next-by <owner> --session s1`"
                 ),
                 "{}",
                 act().2.message

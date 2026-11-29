@@ -225,6 +225,13 @@ mod given_an_unfinished_entry {
         }
 
         #[test]
+        fn then_the_advised_command_names_the_session() {
+            let (_, run) = act();
+
+            assert!(advised(&run)[0].contains("--session s1"));
+        }
+
+        #[test]
         fn then_the_advised_command_moves_it() {
             let (env, run) = act();
             let advice = advised(&run);
@@ -232,6 +239,22 @@ mod given_an_unfinished_entry {
             let moved = after(&env, &advice, None);
 
             assert_eq!(moved.json()["data"]["entry"]["status"], "doing");
+        }
+    }
+
+    mod when_it_moves_to_another_workflow_without_a_next_step {
+        use super::*;
+
+        #[test]
+        fn then_the_advised_command_names_the_session() {
+            let env = setup();
+
+            let run = s1(
+                &env,
+                &["entry", "workflow", "e1", "check", "--status", "doing"],
+            );
+
+            assert!(advised(&run)[0].contains("--session s1"));
         }
     }
 

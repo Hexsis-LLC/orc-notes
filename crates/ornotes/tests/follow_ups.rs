@@ -428,3 +428,192 @@ fn entry_count(env: &Env) -> usize {
     let listed = env.json(&["entry", "list", "--all"]);
     listed["data"]["entries"].as_array().unwrap().len()
 }
+
+mod given_a_workflow_whose_needs_human_status_requires_a_reason_and_has_no_lead_in_from_a_plain_status {
+    use super::*;
+
+    /// Workflow `esc`: `open` (to do), `review` (waiting, needs the human),
+    /// `escalated` (waiting, needs the human, requires a reason), and `done`,
+    /// with `open -> review`, `review -> escalated`, and any to `done`.
+    fn esc(env: &Env) {
+        for args in [
+            vec!["workflow", "create", "esc"],
+            vec![
+                "workflow", "status", "add", "esc", "done", "--group", "done",
+            ],
+            vec![
+                "workflow",
+                "transition",
+                "add",
+                "esc",
+                "--from",
+                "any",
+                "--to",
+                "done",
+            ],
+            vec![
+                "workflow", "status", "add", "esc", "open", "--group", "todo",
+            ],
+            vec![
+                "workflow",
+                "status",
+                "add",
+                "esc",
+                "review",
+                "--group",
+                "waiting",
+                "--needs-human",
+            ],
+            vec![
+                "workflow",
+                "status",
+                "add",
+                "esc",
+                "escalated",
+                "--group",
+                "waiting",
+                "--needs-human",
+                "--requires-reason",
+            ],
+            vec![
+                "workflow",
+                "transition",
+                "add",
+                "esc",
+                "--from",
+                "open",
+                "--to",
+                "review",
+            ],
+            vec![
+                "workflow",
+                "transition",
+                "add",
+                "esc",
+                "--from",
+                "review",
+                "--to",
+                "escalated",
+            ],
+        ] {
+            env.write(&args);
+        }
+    }
+
+    #[test]
+    fn when_a_follow_up_names_escalated_then_the_advised_move_takes_a_reason() {
+        let env = setup();
+        esc(&env);
+
+        let run = env.run(&[
+            "--json",
+            "--session",
+            "s1",
+            "log",
+            "add",
+            "Will escalate it",
+            "--follow-up",
+            "Escalate",
+            "--follow-up-next",
+            "Escalate it",
+            "--follow-up-by",
+            "human",
+            "--follow-up-workflow",
+            "esc",
+            "--follow-up-status",
+            "escalated",
+        ]);
+        let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
+
+        assert!(message.contains(
+            "ornotes entry status <id> escalated --human-note-file <path> --reason <text>"
+        ));
+    }
+
+    #[test]
+    fn when_the_advice_is_followed_to_escalated_then_the_follow_up_is_escalated() {
+        let env = setup();
+        esc(&env);
+        let refused = env.run(&[
+            "--json",
+            "--session",
+            "s1",
+            "log",
+            "add",
+            "Will escalate it",
+            "--follow-up",
+            "Escalate",
+            "--follow-up-next",
+            "Escalate it",
+            "--follow-up-by",
+            "human",
+            "--follow-up-workflow",
+            "esc",
+            "--follow-up-status",
+            "escalated",
+        ]);
+        let message = refused.json()["error"]["message"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let advised = message
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .find(|quoted| quoted.starts_with("ornotes entry status"))
+            .unwrap()
+            .to_owned();
+        let note = env.outside().join("r18-escalate-note.md");
+        std::fs::write(&note, support::noted("Escalate this.")).unwrap();
+        let note = note.to_str().unwrap().to_owned();
+        let created = env.write(&[
+            "log",
+            "add",
+            "Will escalate it",
+            "--follow-up",
+            "Escalate",
+            "--follow-up-next",
+            "Escalate it",
+            "--follow-up-by",
+            "human",
+            "--follow-up-workflow",
+            "esc",
+            "--follow-up-status",
+            "open",
+        ]);
+        let id = created["data"]["log_line"]["follow_ups"][0]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        env.write(&[
+            "entry",
+            "status",
+            &id,
+            "review",
+            "--human-note-file",
+            &note,
+            "--next-step",
+            "Review it",
+            "--next-by",
+            "human",
+        ]);
+        let words: Vec<String> = advised
+            .split_whitespace()
+            .skip(1)
+            .map(|word| match word {
+                "<id>" => id.clone(),
+                "<path>" => note.clone(),
+                "<text>" => "Escalating.".to_owned(),
+                "<owner>" => "human".to_owned(),
+                word => word.to_owned(),
+            })
+            .collect();
+        let mut args = vec!["--json".to_owned()];
+        args.extend(words);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+        let moved = env.run(&args);
+
+        assert_eq!(moved.json()["data"]["entry"]["status"], "escalated");
+    }
+}
