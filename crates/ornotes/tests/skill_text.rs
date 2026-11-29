@@ -73,6 +73,19 @@ mod given_the_repository_skill {
         );
     }
 
+    // Instruction IDs are numbered across the database, so a second
+    // workspace's baseline instructions get other IDs than the first's: an
+    // ID the skill names, such as `--for i1`, points at an instruction that
+    // isn't pending or belongs to another workspace.
+    #[test]
+    fn then_it_names_no_fixed_instruction_id() {
+        let ids: Vec<&str> = SKILL
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|word| is_instruction_id(word))
+            .collect();
+        assert!(ids.is_empty(), "the skill names {ids:?}");
+    }
+
     #[test]
     fn then_it_mentions_ornotes_session_only_to_say_it_was_removed() {
         let other: Vec<&str> = SKILL
@@ -111,6 +124,12 @@ fn strict_cli_codes() -> Vec<&'static str> {
         panic!("the strict-CLI codes moved: {codes:?}");
     };
     codes[first..=last].to_vec()
+}
+
+/// Whether `word` is an instruction ID, such as `i12`.
+fn is_instruction_id(word: &str) -> bool {
+    word.strip_prefix('i')
+        .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The text of a `## ` section of the skill, up to the next one outside a
