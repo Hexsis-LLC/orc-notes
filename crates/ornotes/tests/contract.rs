@@ -406,6 +406,21 @@ fn shapes() -> Vec<(String, String)> {
         "workspace set",
         in_s2(&["workspace", "set", "--idle-after", "3d"]),
     );
+    record(
+        "workspace set --drift-after",
+        in_s2(&[
+            "workspace",
+            "set",
+            "--drift-after",
+            "5",
+            "--user-said",
+            "let entries drift for five lines",
+        ]),
+    );
+    record(
+        "workspace show (thresholds set)",
+        env.json(&["workspace", "show"]),
+    );
     // s1 has been idle past the rule.
     env.sql(&format!(
         "UPDATE sessions SET last_activity_at = '{}' WHERE name = 's1'",
@@ -623,7 +638,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace show",
-        "{workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "entry add",
@@ -847,7 +862,15 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace set",
-        "{workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{setting_events:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+    ),
+    (
+        "workspace set --drift-after",
+        "{setting_events:[{at:_,new:_,old:_,session:_,setting:_,user_said:_}],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+    ),
+    (
+        "workspace show (thresholds set)",
+        "{settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "session keep",

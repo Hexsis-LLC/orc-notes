@@ -282,17 +282,108 @@ pub enum WorkspaceCommand {
     List,
     /// Show the current workspace.
     Show,
-    /// Set or clear the workspace's idle-after rule, a session write.
-    #[command(group(clap::ArgGroup::new("rule").required(true).args(["idle_after", "clear_idle_after"])))]
+    /// Set or clear the workspace's idle-after rule and its tracking
+    /// thresholds, a session write. Changing a threshold needs the user's
+    /// words that asked for it, given with --user-said.
+    #[command(
+        override_usage = "ornotes workspace set [--idle-after <DURATION> | --clear-idle-after] \
+        [--drift-after <N> | --clear-drift-after] [--friction-after <N> | --clear-friction-after] \
+        [--checkpoint-every <N> | --clear-checkpoint-every] \
+        [--checkpoint-min-interval <DURATION> | --clear-checkpoint-min-interval] \
+        [--user-said <TEXT>, required with any threshold flag]"
+    )]
+    #[command(group(
+        clap::ArgGroup::new("setting")
+            .required(true)
+            .multiple(true)
+            .args([
+                "idle_after",
+                "clear_idle_after",
+                "drift_after",
+                "clear_drift_after",
+                "friction_after",
+                "clear_friction_after",
+                "checkpoint_every",
+                "clear_checkpoint_every",
+                "checkpoint_min_interval",
+                "clear_checkpoint_min_interval",
+            ])
+    ))]
+    #[command(group(
+        clap::ArgGroup::new("threshold")
+            .multiple(true)
+            .requires("user_said")
+            .args([
+                "drift_after",
+                "clear_drift_after",
+                "friction_after",
+                "clear_friction_after",
+                "checkpoint_every",
+                "clear_checkpoint_every",
+                "checkpoint_min_interval",
+                "clear_checkpoint_min_interval",
+            ])
+    ))]
     Set {
         /// Its sessions' staleness rule: an open session idle longer than
         /// this, such as 3d, is stale, and holds starting and resuming
         /// sessions until it is closed or kept.
-        #[arg(long, value_name = "DURATION")]
+        #[arg(long, value_name = "DURATION", conflicts_with = "clear_idle_after")]
         idle_after: Option<String>,
         /// Clear the idle-after rule.
         #[arg(long)]
         clear_idle_after: bool,
+        /// How many log lines may name an entry after its next step last
+        /// changed before it is drifting (default 3).
+        #[arg(
+            long,
+            value_name = "N",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_drift_after"
+        )]
+        drift_after: Option<String>,
+        /// Return drift after to its default.
+        #[arg(long)]
+        clear_drift_after: bool,
+        /// How many occurrences make a friction key pending (default 3).
+        #[arg(
+            long,
+            value_name = "N",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_friction_after"
+        )]
+        friction_after: Option<String>,
+        /// Return friction after to its default.
+        #[arg(long)]
+        clear_friction_after: bool,
+        /// How many session writes after a checkpoint opened make the next
+        /// one due (default 10).
+        #[arg(
+            long,
+            value_name = "N",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_checkpoint_every"
+        )]
+        checkpoint_every: Option<String>,
+        /// Return checkpoint every to its default.
+        #[arg(long)]
+        clear_checkpoint_every: bool,
+        /// How long after a checkpoint is settled before the next can open,
+        /// such as 20m (default 20m).
+        #[arg(
+            long,
+            value_name = "DURATION",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_checkpoint_min_interval"
+        )]
+        checkpoint_min_interval: Option<String>,
+        /// Return the checkpoint minimum interval to its default.
+        #[arg(long)]
+        clear_checkpoint_min_interval: bool,
+        /// The user's words that asked for the threshold change, recorded
+        /// with it. Required with every threshold flag.
+        #[arg(long, value_name = "TEXT", requires = "threshold")]
+        user_said: Option<String>,
     },
 }
 
