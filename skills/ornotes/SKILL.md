@@ -35,6 +35,7 @@ A **session write** is a write that acts in a session: every entry, fog, workflo
 - `ornotes session reopen`, `ornotes session delete`, and `ornotes session restore` take `--reason`. Every lifecycle change (started, resumed, harness changed, closed, reopened, deleted, restored, kept) is a session event; `ornotes changes --since <point>` lists them under `Session events`.
 - A session name stays taken while a deleted session holds it, ignoring case: `ornotes session start` under it is refused with `SESSION_EXISTS`, naming the deleted session. Restore it with `ornotes session restore <name> --reason <text>`, or pick another name. A database from before this rule can hold several deleted sessions of one name; restoring them is refused with `INVALID_INPUT`, listing each one's deletion time in `details.deleted`, so pass `--deleted-at <time>` with one of them. A restore refused because a live session holds the name says to close and delete that one, then restore with `--deleted-at`.
 - Every worktree of a repository shares its workspace; `ornotes workspace show` shows it and `ornotes workspace list` lists them all. `--workspace <name>` is for work outside any repository (`ornotes init --workspace <name>` creates one); inside a repository, naming another workspace is refused with `WORKSPACE_MISMATCH`.
+- The workspace's tracking thresholds are drift after (3 log lines), friction after (3 occurrences), checkpoint every (10 writes), and the checkpoint minimum interval (20m). `ornotes workspace show` prints each and whether it is the default. Only the user changes them: `ornotes workspace set --drift-after <n> | --friction-after <n> | --checkpoint-every <n> | --checkpoint-min-interval <duration> --user-said <the user's words> --session <name>`, or a `--clear-…` form to return one to its default. `--user-said` is required with every threshold flag and is recorded with the change.
 
 ## The baseline
 
@@ -200,6 +201,14 @@ What to do for each code the strict CLI added:
 | `WORKSPACE_NAME_TAKEN` | Run `ornotes init --name <name>` with a name of your choice. |
 | `INSTRUCTIONS_PENDING` | Do what each instruction in `details.instructions` says, then `ornotes instructions ack <id> --session <name>`. |
 | `INSTRUCTION_NOT_PENDING` | Nothing to acknowledge: check `ornotes instructions pending --session <name>`. |
+| `NEXT_STEP_REQUIRED` | Run the same command again with `--next-step <text> --next-by <owner>` (`agent`, `subagent`, or `human`), or set the entry's next step first with `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`. |
+| `ENTRY_DRIFTING` | The log has named the entry too often since its next step changed (`details.lines`): bring the entry up to date, then change its next step with `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, or finish it. |
+| `CHECKPOINT_PENDING` | Settle each pending item listed with the command beside it: a write to its entry or fog item, or `ornotes checkpoint settle <item>... --outcome <outcome> --session <name>`. Then run the command again. |
+| `CHECKPOINT_ITEM_NOT_PENDING` | Name only items still pending in the open checkpoint; nothing was recorded, so settle the listed items again without the others. |
+| `FRICTION_PENDING` | Settle each pending key listed with the `ornotes friction settle <key> --outcome <outcome> --session <name>` command its policy allows, then run the command again. |
+| `FRICTION_NOT_PENDING` | The key hasn't reached its threshold, so there is nothing to settle: record the next occurrence with `ornotes friction add` when it happens. |
+| `FRICTION_OUTCOME_NOT_ALLOWED` | Settle the key with the outcome its policy allows, which the refusal names, or `dismissed --reason <text>`. Only the user's words change a policy. |
+| `FRICTION_KIND_UNKNOWN` | Use one of the listed kinds: `error`, `slow-command`, `ignored-warning`, `shell`, `process-gap`, or `tool-gap`. |
 | `ENTRY_BLOCKED` | Finish or drop each blocker named, or unlink it with a reason. |
 | `ENTRY_HAS_UNFINISHED_CHILDREN` | Finish or drop each child named first. |
 | `STATUS_DONE_NOT_ALLOWED` | Use a status outside the done group, then finish the entry with `entry status`. |

@@ -60,7 +60,7 @@ mod tests {
         "ornotes workspace",
         "ornotes workspace list",
         "ornotes workspace show",
-        "ornotes workspace set --idle-after --clear-idle-after",
+        "ornotes workspace set --idle-after --clear-idle-after --drift-after --clear-drift-after --friction-after --clear-friction-after --checkpoint-every --clear-checkpoint-every --checkpoint-min-interval --clear-checkpoint-min-interval --user-said",
         "ornotes session",
         "ornotes session start <name> --harness",
         "ornotes session resume <name> --harness",
