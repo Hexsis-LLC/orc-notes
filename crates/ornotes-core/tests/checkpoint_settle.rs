@@ -508,6 +508,174 @@ mod given_a_checkpoint_with_an_overdue_entry {
     }
 }
 
+mod given_an_overdue_entry_that_needs_a_next_step_first {
+    use super::*;
+
+    /// c2's item about e1, overdue in `doing` and, in each variant, either
+    /// without a next step or drifting: `entry touch` refuses both, so only
+    /// a new next step, which restarts its clock, or finishing it settles
+    /// the item.
+    fn setup(variant: Variant) -> (TestWorkspace, Session) {
+        overdue_c2(variant)
+    }
+
+    #[test]
+    fn then_each_items_first_way_gives_it_a_next_step() {
+        let settles: Vec<String> = [Variant::NoNextStep, Variant::Drifting]
+            .into_iter()
+            .map(|variant| {
+                let (mut test, _) = setup(variant);
+                item(&mut test, ItemKind::Overdue, "e1").settle.unwrap()
+            })
+            .collect();
+
+        assert!(
+            settles
+                .iter()
+                .all(|settle| settle.starts_with("ornotes entry next e1 ")),
+            "{settles:?}"
+        );
+    }
+
+    #[test]
+    fn when_e1_gets_a_next_step_then_each_item_is_resolved() {
+        let outcomes: Vec<Option<Outcome>> = [Variant::NoNextStep, Variant::Drifting]
+            .into_iter()
+            .map(|variant| {
+                let (mut test, s1) = setup(variant);
+                let workspace = test.workspace.clone();
+                test.write(|tx| {
+                    session_work::session_write(
+                        tx,
+                        &workspace,
+                        &s1,
+                        &WriteOptions::resolving("e1"),
+                        || {
+                            let next = ornotes_core::next_step::NextStep::new(
+                                "Write the next part",
+                                "agent",
+                            )?;
+                            entry::set_next_step(tx, &workspace, &s1, "e1", &next)
+                        },
+                    )
+                });
+                settled(&mut test, ItemKind::Overdue, "e1").0
+            })
+            .collect();
+
+        assert_eq!(outcomes, vec![Some(Outcome::Resolved); 2]);
+    }
+}
+
+mod given_a_session_whose_first_write_records_friction {
+    use super::*;
+
+    /// s1's first write, `friction add`, records the occurrence and opens
+    /// c1, whose one item, c1.1, asks about friction.
+    fn setup() -> (TestWorkspace, Session) {
+        let (mut test, s1) = session_without_checkpoint("s1");
+        record_friction(&mut test, &s1, "shell", "shell:quote-in-log-text");
+        (test, s1)
+    }
+
+    #[test]
+    fn then_the_pending_friction_item_has_no_settled_by() {
+        let (mut test, s1) = setup();
+
+        let item = open(&mut test, &s1).unwrap().items.remove(0);
+
+        assert_eq!(item.settled_by, None);
+    }
+
+    mod when_its_friction_item_is_settled_as_recorded {
+        use super::*;
+
+        fn act() -> (Result<Settled>, TestWorkspace) {
+            let (mut test, s1) = setup();
+            let settled = settle(
+                &mut test,
+                &s1,
+                &["c1.1".to_owned()],
+                Outcome::Recorded,
+                None,
+            );
+            (settled, test)
+        }
+
+        #[test]
+        fn then_it_records_the_occurrence_of_the_opening_write() {
+            let settled = act().0.unwrap();
+            assert_eq!(
+                settled.items[0].settled_by.as_ref().unwrap()["friction"][0]["key"],
+                "shell:quote-in-log-text"
+            );
+        }
+
+        #[test]
+        fn then_no_other_occurrence_is_recorded() {
+            let (_, mut test) = act();
+            let occurrences: i64 = test.read(|tx| {
+                Ok(
+                    tx.query_row("SELECT COUNT(*) FROM friction_occurrences", [], |row| {
+                        row.get(0)
+                    })?,
+                )
+            });
+            assert_eq!(occurrences, 1);
+        }
+    }
+}
+
+/// Why an overdue entry also needs a next step.
+#[derive(Debug, Clone, Copy)]
+enum Variant {
+    NoNextStep,
+    Drifting,
+}
+
+/// s1 holds e1 in `doing`, checked within a day and last checked two days
+/// ago, with no next step or drifting after one log line (the workspace
+/// drifts at 1); c1 opened at s1's first write and was settled a day ago,
+/// and `checkpoint run` opens c2, which raises e1 as overdue.
+fn overdue_c2(variant: Variant) -> (TestWorkspace, Session) {
+    let (mut test, s1) = session_without_checkpoint("s1");
+    let workspace = test.workspace.clone();
+    test.write(|tx| {
+        let change = StatusChange {
+            check_within: Some(StalenessRule::from_secs(DAY)?),
+            ..Default::default()
+        };
+        workflow::set_status(tx, &workspace, &s1, "work", "doing", change)
+    });
+    add_entry(&mut test, &s1, "overdue", "work", "doing");
+    log_write(&mut test, &s1, "opens c1", &[]);
+    settle_checkpoints_by_sql(&mut test, &s1, DAY);
+    match variant {
+        Variant::NoNextStep => test.write(|tx| {
+            tx.execute(
+                "UPDATE entries SET next_step = NULL, next_by = NULL WHERE number = 1",
+                [],
+            )?;
+            Ok(())
+        }),
+        Variant::Drifting => {
+            test.write(|tx| {
+                tx.execute("UPDATE workspaces SET drift_after = 1", [])?;
+                Ok(())
+            });
+            log_write(&mut test, &s1, "Still on e1", &["e1"]);
+        }
+    }
+    test.write(|tx| {
+        tx.execute(
+            "UPDATE entries SET checked_at = ?1 WHERE number = 1",
+            [clock::seconds_ago(2 * DAY)],
+        )?;
+        checkpoint::run(tx, &workspace, &s1)
+    });
+    (test, s1)
+}
+
 /// s1 holds, at its checkpoint c2: e1 named by a line since it last
 /// changed (entry_not_updated), e2 drifting, e3 with no next step, e4
 /// changed since its next step (next_step_stale), the open fog item f1,

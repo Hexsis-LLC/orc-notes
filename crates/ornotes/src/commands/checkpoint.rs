@@ -153,16 +153,9 @@ fn opening_text(summary: &CheckpointSummary) -> String {
     format!(
         "{} ({}) in {}  {state}",
         clock::age(&summary.opened_at),
-        reason_label(summary.opened_reason),
+        summary.opened_label(),
         summary.session
     )
-}
-
-fn reason_label(reason: checkpoint::OpenedBy) -> &'static str {
-    match reason {
-        checkpoint::OpenedBy::Cadence => "on the cadence",
-        checkpoint::OpenedBy::Run => "by checkpoint run",
-    }
 }
 
 /// A checkpoint with each item's kind, subject, state, outcome, and note.
@@ -176,7 +169,7 @@ pub fn checkpoint_text(checkpoint: &Checkpoint) -> String {
         checkpoint.id,
         checkpoint.session,
         clock::age(&checkpoint.opened_at),
-        reason_label(checkpoint.opened_reason)
+        checkpoint.opened_label()
     )];
     for item in &checkpoint.items {
         lines.extend(item_lines(item, &checkpoint.session));

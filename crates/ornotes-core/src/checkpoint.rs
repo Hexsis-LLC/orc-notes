@@ -20,7 +20,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::log::FollowUps;
 use crate::next_step;
 use crate::session::Session;
-use crate::session_work::Subject;
+use crate::session_work::{Retry, Subject};
 use crate::types::{Reason, StalenessRule};
 use crate::version::entry_id;
 use crate::workflow::stored_rule;
@@ -214,6 +214,22 @@ impl OpenedBy {
     }
 }
 
+/// How a checkpoint opened, for display only (JSON keeps `opened_reason`):
+/// a `cadence` checkpoint with no earlier one in its session opened on the
+/// session's first write, or, when that wasn't the session's first write
+/// (a session from before 0.3.0), on its first write since 0.3.0. The CLI
+/// and the desktop app share it.
+pub fn opened_label(number: i64, opened_by: OpenedBy, opened_write_count: i64) -> &'static str {
+    match opened_by {
+        OpenedBy::Run => "by checkpoint run",
+        OpenedBy::Cadence if number == 1 && opened_write_count == 1 => {
+            "on the session's first write"
+        }
+        OpenedBy::Cadence if number == 1 => "on its first write since 0.3.0",
+        OpenedBy::Cadence => "on the cadence",
+    }
+}
+
 impl fmt::Display for OpenedBy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
@@ -274,9 +290,21 @@ pub struct Checkpoint {
     /// When its last item was settled; `None` while any is pending.
     pub settled_at: Option<String>,
     pub items: Vec<Item>,
+    /// The session's write count when it opened, for [`opened_label`].
+    #[serde(skip)]
+    pub opened_write_count: i64,
 }
 
 impl Checkpoint {
+    /// How it opened, for display: see [`opened_label`].
+    pub fn opened_label(&self) -> &'static str {
+        opened_label(
+            parse_id(&self.id).unwrap_or(0),
+            self.opened_reason,
+            self.opened_write_count,
+        )
+    }
+
     /// Its items still pending.
     pub fn pending(&self) -> impl Iterator<Item = &Item> {
         self.items
@@ -295,6 +323,20 @@ pub struct CheckpointSummary {
     pub settled_at: Option<String>,
     pub items: i64,
     pub pending: i64,
+    /// The session's write count when it opened, for [`opened_label`].
+    #[serde(skip)]
+    pub opened_write_count: i64,
+}
+
+impl CheckpointSummary {
+    /// How it opened, for display: see [`opened_label`].
+    pub fn opened_label(&self) -> &'static str {
+        opened_label(
+            parse_id(&self.id).unwrap_or(0),
+            self.opened_reason,
+            self.opened_write_count,
+        )
+    }
 }
 
 /// One item of a checkpoint a command opened, as the envelope's
@@ -392,14 +434,15 @@ fn positive(text: &str) -> Option<i64> {
 /// due (spec FR-032): the session has no checkpoint, or its latest one is
 /// fully settled, at least `checkpoint_every` writes have been counted since
 /// it opened, and at least `checkpoint_min_interval_secs` have passed since
-/// it was settled. `first_mark` is the highest log line row before the
-/// write began, so a session's first checkpoint covers only the lines that
-/// write added. Called by the session write after its work and count.
+/// it was settled. `marks` were read before the write began, so a
+/// session's first checkpoint covers only the log lines that write added,
+/// and its `friction` item counts the friction occurrences that write
+/// recorded. Called by the session write after its work and count.
 pub(crate) fn open_if_due(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
-    first_mark: i64,
+    marks: &WriteMarks,
 ) -> Result<Option<CheckpointDue>> {
     let latest: Option<(i64, Option<String>)> = conn
         .query_row(
@@ -423,7 +466,7 @@ pub(crate) fn open_if_due(
     if !due {
         return Ok(None);
     }
-    let opened = open(conn, workspace, acting, OpenedBy::Cadence, first_mark)?;
+    let opened = open(conn, workspace, acting, OpenedBy::Cadence, marks)?;
     Ok(Some(CheckpointDue::from(&opened)))
 }
 
@@ -434,12 +477,15 @@ pub(crate) fn open_if_due(
 /// first, and doesn't count it as a write.
 pub fn run(conn: &Connection, workspace: &Workspace, acting: &Session) -> Result<Checkpoint> {
     if let Some(open) = open_checkpoint(conn, acting)? {
-        return Err(pending_error(acting, &open, "open another checkpoint"));
+        return Err(pending_error(
+            acting,
+            &open,
+            "open another checkpoint",
+            Retry::Command,
+        ));
     }
-    let mark: i64 = conn.query_row("SELECT COALESCE(MAX(id), 0) FROM log_lines", [], |row| {
-        row.get(0)
-    })?;
-    open(conn, workspace, acting, OpenedBy::Run, mark)
+    let marks = WriteMarks::read(conn)?;
+    open(conn, workspace, acting, OpenedBy::Run, &marks)
 }
 
 fn write_count(conn: &Connection, session: &Session) -> Result<i64> {
@@ -460,13 +506,17 @@ struct NewItem {
 
 /// Opens the session's next checkpoint and stores its items as pending.
 /// It covers the session's log lines above the previous checkpoint's log
-/// mark, or above `first_mark` for the session's first.
+/// mark, or above `marks.log_line` for the session's first. Its `friction`
+/// item keeps `marks.friction` in its details as `occurrence_mark`, so a
+/// `recorded` outcome counts the occurrences above it, those the write that
+/// opened it recorded included; reads leave the mark out while the item is
+/// pending.
 fn open(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     opened_by: OpenedBy,
-    first_mark: i64,
+    marks: &WriteMarks,
 ) -> Result<Checkpoint> {
     let previous: Option<(i64, Option<i64>)> = conn
         .query_row(
@@ -478,7 +528,7 @@ fn open(
         .optional()?;
     let (number, covered_after) = match previous {
         Some((number, mark)) => (number + 1, mark.unwrap_or(0)),
-        None => (1, first_mark),
+        None => (1, marks.log_line),
     };
     let items = compute(conn, workspace, acting, covered_after)?;
     conn.execute(
@@ -491,17 +541,21 @@ fn open(
     )?;
     let row = conn.last_insert_rowid();
     let mut insert = conn.prepare_cached(
-        "INSERT INTO checkpoint_items (checkpoint_id, number, kind, entry_id, fog_id, log_line_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO checkpoint_items
+             (checkpoint_id, number, kind, entry_id, fog_id, log_line_id, details)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )?;
+    let occurrence_mark = json!({ OCCURRENCE_MARK: marks.friction }).to_string();
     for (index, item) in items.iter().enumerate() {
+        let details = (item.kind == ItemKind::Friction).then_some(occurrence_mark.as_str());
         insert.execute(params![
             row,
             index as i64 + 1,
             item.kind.as_str(),
             item.entry,
             item.fog,
-            item.log_line
+            item.log_line,
+            details
         ])?;
     }
     load(conn, row)
@@ -689,7 +743,8 @@ pub fn list(conn: &Connection, session: &Session) -> Result<Vec<CheckpointSummar
 const SUMMARY_SELECT: &str = "SELECT c.number, s.name, c.opened_at, c.opened_by, c.settled_at,
         (SELECT COUNT(*) FROM checkpoint_items i WHERE i.checkpoint_id = c.id),
         (SELECT COUNT(*) FROM checkpoint_items i
-          WHERE i.checkpoint_id = c.id AND i.outcome IS NULL)
+          WHERE i.checkpoint_id = c.id AND i.outcome IS NULL),
+        c.opened_write_count
    FROM checkpoints c JOIN sessions s ON s.id = c.session_id";
 
 /// The checkpoints `filter` selects, in the order they opened.
@@ -708,6 +763,7 @@ fn summaries(
             settled_at: row.get(4)?,
             items: row.get(5)?,
             pending: row.get(6)?,
+            opened_write_count: row.get(7)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -805,21 +861,32 @@ pub fn for_session(conn: &Connection, session: &Session) -> Result<SessionCheckp
 
 /// Loads the checkpoint of row `row` with its items.
 fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
-    let (number, session, opened_at, opened_by, settled_at): (
+    let (number, session, opened_at, opened_by, settled_at, opened_write_count): (
         i64,
         String,
         String,
         String,
         Option<String>,
+        i64,
     ) = conn.query_row(
-        "SELECT c.number, s.name, c.opened_at, c.opened_by, c.settled_at
+        "SELECT c.number, s.name, c.opened_at, c.opened_by, c.settled_at, c.opened_write_count
            FROM checkpoints c JOIN sessions s ON s.id = c.session_id WHERE c.id = ?1",
         [row],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        },
     )?;
     let mut stmt = conn.prepare_cached(
         "SELECT i.number, i.kind, e.number, e.title, f.number, f.title, l.text, i.outcome,
-                i.note, i.details, i.settled_at, ve.number, v.version, fe_f.number, fe.kind
+                i.note, i.details, i.settled_at, ve.number, v.version, fe_f.number, fe.kind,
+                i.entry_id
            FROM checkpoint_items i
            LEFT JOIN entries e ON e.id = i.entry_id
            LEFT JOIN fog_items f ON f.id = i.fog_id
@@ -858,6 +925,8 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
             (_, _, Some(fog), Some(event)) => {
                 Some(json!({"fog": format!("f{fog}"), "event": event}))
             }
+            // A pending item's details are bookkeeping, not what settled it.
+            _ if outcome.is_none() => None,
             _ => details.and_then(|text| serde_json::from_str(&text).ok()),
         };
         let text = match kind {
@@ -876,7 +945,11 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
         };
         let (settle, alternatives) = match state {
             ItemState::Pending => {
-                let ways = Ways::of(kind, &id, subject.as_deref(), &session);
+                let needs_next_step = match (kind, r.get::<_, Option<i64>>(15)?) {
+                    (ItemKind::Overdue, Some(entry)) => needs_next_step(conn, entry)?,
+                    _ => false,
+                };
+                let ways = Ways::of(kind, &id, subject.as_deref(), &session, needs_next_step);
                 (Some(ways.settle), ways.alternatives)
             }
             ItemState::Settled => (None, Vec::new()),
@@ -904,6 +977,21 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
         opened_reason: OpenedBy::parse(&opened_by),
         settled_at,
         items,
+        opened_write_count,
+    })
+}
+
+/// Whether the entry of row `entry` needs a new next step before any other
+/// write on it: it has none, or it drifts, so `entry touch` and the other
+/// writes that don't set one are refused (spec FR-012, FR-015).
+fn needs_next_step(conn: &Connection, entry: i64) -> rusqlite::Result<bool> {
+    let sql = format!(
+        "SELECT e.next_step IS NULL, {} FROM entries e JOIN statuses st ON st.id = e.status_id
+          WHERE e.id = ?1",
+        *drift::COLUMNS
+    );
+    conn.prepare_cached(&sql)?.query_row([entry], |row| {
+        Ok(row.get::<_, bool>(0)? || Drift::new(row.get(1)?, row.get(2)?).is_drifting())
     })
 }
 
@@ -921,14 +1009,25 @@ impl Ways {
     /// The ways to settle the item `id` of `kind`, about `subject`, in
     /// `session`. An `overdue`, `drifting`, or `next_step_missing` item takes
     /// no outcome: the write that clears it, or finishing its entry, settles
-    /// it.
-    pub fn of(kind: ItemKind, id: &str, subject: Option<&str>, session: &str) -> Ways {
+    /// it. An `overdue` item about an entry that `needs_next_step` (it has
+    /// none, or drifts, so `entry touch` is refused) is settled first by
+    /// `entry next`, which also restarts its clock.
+    pub fn of(
+        kind: ItemKind,
+        id: &str,
+        subject: Option<&str>,
+        session: &str,
+        needs_next_step: bool,
+    ) -> Ways {
         let subject = subject.unwrap_or("<entry>");
         let outcome = |outcome: &str| {
             format!("ornotes checkpoint settle {id} --outcome {outcome} --session {session}")
         };
         let finish = format!("ornotes entry status {subject} <done-status> --session {session}");
         let (settle, alternatives) = match kind {
+            ItemKind::Overdue if needs_next_step => {
+                (next_step::next_command(subject, session), vec![finish])
+            }
             ItemKind::Overdue => (
                 format!("ornotes entry touch {subject} --note <text> --session {session}"),
                 vec![finish],
@@ -980,6 +1079,10 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             .unwrap_or_default()
     };
     match kind {
+        ItemKind::Overdue if settle.starts_with("ornotes entry next ") => format!(
+            "give it a next step, which also restarts its clock, with `{settle}`, or finish it, `{}`, which also settles it",
+            alternative(0)
+        ),
         ItemKind::Overdue => format!(
             "touch it with a note on where it stands, `{settle}`, or finish it, `{}`, which also settles it",
             alternative(0)
@@ -1024,6 +1127,7 @@ pub(crate) fn ensure_none_pending(
     acting: &Session,
     subject: Option<Subject<'_>>,
     what: &str,
+    retry: Retry<'_>,
 ) -> Result<()> {
     let Some(open) = open_checkpoint(conn, acting)? else {
         return Ok(());
@@ -1033,7 +1137,7 @@ pub(crate) fn ensure_none_pending(
     {
         return Ok(());
     }
-    Err(pending_error(acting, &open, what))
+    Err(pending_error(acting, &open, what, retry))
 }
 
 /// Whether a pending item of `open` is about `subject`.
@@ -1067,28 +1171,35 @@ fn subject_is_pending(
     )
 }
 
+/// Which session writes an open checkpoint still lets through (spec FR-037,
+/// FR-043, AC-034): each command whose subject can be a pending item's, so
+/// the write that resolves the item can run, and the commands that record or
+/// settle what the checkpoint asks about. `log add` and `fog add` resolve no
+/// item, so they stay held even when they name a pending item's entry.
+pub const GOES_THROUGH: &str = "Still going through: an `entry` command on the entry a pending item is about, `entry delete` included, a `fog` command on the fog item a pending item is about, `friction add`, and the settle commands; `log add` and `fog add` stay held, even with --entry";
+
 /// The `CHECKPOINT_PENDING` refusal of what `acting` tried (`write again`,
-/// `close`, or `open another checkpoint`) while `open` has pending items,
-/// listing each with every way to settle it, the action first; its details
-/// give each item's first way as `settle` and the rest as `alternatives`
-/// (spec FR-037).
-pub(crate) fn pending_error(acting: &Session, open: &Checkpoint, what: &str) -> Error {
+/// `close`, or `open another checkpoint`) while `open` has pending items: a
+/// short header with the count and a pointer to `checkpoint show`, which
+/// gives every way, then one line per item with its first way to settle it
+/// (see [`pending_line`]), then what to do once they are settled and which
+/// writes still go through. Its details give each item's first way as
+/// `settle` and the rest as `alternatives` (spec FR-037).
+pub(crate) fn pending_error(
+    acting: &Session,
+    open: &Checkpoint,
+    what: &str,
+    retry: Retry<'_>,
+) -> Error {
+    let name = &acting.name;
     let pending: Vec<&Item> = open.pending().collect();
-    let listed: Vec<String> = pending
+    let count = match pending.len() {
+        1 => "1 pending item".to_owned(),
+        n => format!("{n} pending items"),
+    };
+    let lines: Vec<String> = pending
         .iter()
-        .map(|item| {
-            let about = match &item.subject {
-                Some(subject) => format!("{}, {subject}", item.kind),
-                None => item.kind.to_string(),
-            };
-            let ways = ways_text(
-                item.kind,
-                item.settle.as_deref().unwrap_or_default(),
-                &item.alternatives,
-                &acting.name,
-            );
-            format!("{} ({about}): {ways}", item.id)
-        })
+        .map(|item| format!("  {}", pending_line(item, name)))
         .collect();
     let items: Vec<Value> = pending
         .iter()
@@ -1106,10 +1217,11 @@ pub(crate) fn pending_error(acting: &Session, open: &Checkpoint, what: &str) -> 
     Error::new(
         ErrorCode::CheckpointPending,
         format!(
-            "the session '{}' has the checkpoint {} open, so it can't {what} until each pending item is settled: {}; then run this command again. A write on the entry or fog item a pending item is about still goes through, and so does recording friction",
-            acting.name,
+            "the session '{name}' has the checkpoint {} open with {count}, so it can't {what} until each is settled{}; each item's first way to settle it follows, and every way to settle each is in `ornotes checkpoint show --session {name}`:\n{}\n{}. {GOES_THROUGH}.",
             open.id,
-            listed.join("; ")
+            retry.first(name),
+            lines.join("\n"),
+            capitalized(&retry.then(name)),
         ),
     )
     .with_details(json!({
@@ -1119,30 +1231,124 @@ pub(crate) fn pending_error(acting: &Session, open: &Checkpoint, what: &str) -> 
     }))
 }
 
-/// The highest row of the tables a write that resolves items adds to, read
-/// before the write's work, so the rows above it are the ones it added: the
-/// command's transaction holds the database's write lock.
+/// One pending item as a refusal lists it: `<id> [<kind>] <subject> <text>:
+/// `<first way>``, the text cut to its first line and at most
+/// [`LINE_TEXT`] characters. The friction item also gives `recorded`, after
+/// recording each friction.
+pub fn pending_line(item: &Item, session: &str) -> String {
+    let subject = item
+        .subject
+        .as_deref()
+        .map(|subject| format!("{subject} "))
+        .unwrap_or_default();
+    let first = item.text.lines().next().unwrap_or_default();
+    let text = match first.char_indices().nth(LINE_TEXT) {
+        Some((at, _)) => format!("{}…", &first[..at]),
+        None => first.to_owned(),
+    };
+    let settle = item.settle.as_deref().unwrap_or_default();
+    let rest = match (item.kind, item.alternatives.first()) {
+        (ItemKind::Friction, Some(recorded)) => format!(
+            ", or record each friction with `ornotes friction add <kind> --key <key> --session {session}` and then `{recorded}`"
+        ),
+        _ => String::new(),
+    };
+    format!(
+        "{} [{}] {subject}{text}: `{settle}`{rest}",
+        item.id, item.kind
+    )
+}
+
+/// How many characters of an item's text [`pending_line`] keeps.
+const LINE_TEXT: usize = 60;
+
+/// `text` with its first letter in upper case.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+/// The highest row of the tables a write that resolves items or opens a
+/// checkpoint adds to, read before the write's work, so the rows above it
+/// are the ones it added: the command's transaction holds the database's
+/// write lock.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WriteMarks {
     version: i64,
     fog_event: i64,
+    log_line: i64,
+    friction: i64,
 }
 
 impl WriteMarks {
     pub(crate) fn read(conn: &Connection) -> Result<WriteMarks> {
         Ok(conn.query_row(
             "SELECT (SELECT COALESCE(MAX(id), 0) FROM entry_versions),
-                    (SELECT COALESCE(MAX(id), 0) FROM fog_events)",
+                    (SELECT COALESCE(MAX(id), 0) FROM fog_events),
+                    (SELECT COALESCE(MAX(id), 0) FROM log_lines),
+                    (SELECT COALESCE(MAX(id), 0) FROM friction_occurrences)",
             [],
             |row| {
                 Ok(WriteMarks {
                     version: row.get(0)?,
                     fog_event: row.get(1)?,
+                    log_line: row.get(2)?,
+                    friction: row.get(3)?,
                 })
             },
         )?)
     }
 }
+
+/// The key, in a pending `friction` item's details, of the highest friction
+/// occurrence row before the write that opened its checkpoint.
+const OCCURRENCE_MARK: &str = "occurrence_mark";
+
+/// The `FROM` clause of the pending items of every open checkpoint, `i` of
+/// checkpoint `c`, that starts from the sessions, never from the items: a
+/// session has at most one open checkpoint, its latest, so each is one
+/// lookup in `checkpoints_session_number`, and the settled history, which
+/// grows with every checkpoint, is never scanned. `CROSS JOIN` keeps
+/// SQLite from starting at `checkpoint_items` instead (spec NFR-001).
+const OPEN_ITEMS: &str = "FROM sessions s
+           CROSS JOIN checkpoints c ON c.session_id = s.id AND c.settled_at IS NULL
+                  AND c.number = (SELECT MAX(m.number) FROM checkpoints m
+                                   WHERE m.session_id = s.id)
+           CROSS JOIN checkpoint_items i ON i.checkpoint_id = c.id AND i.outcome IS NULL";
+
+/// The pending items of open checkpoints about an entry the write wrote a
+/// version of (above `?1`), with what decides whether each still holds.
+static RESOLVED_ENTRY_ITEMS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "SELECT i.id, i.kind, c.id, MAX(v.id), MIN(v.written_at),
+                e.deleted_at IS NULL AND st.status_group != 'done', e.session_id = c.session_id,
+                e.next_step IS NULL, e.checked_at, st.check_within_secs, {}, {}
+           {OPEN_ITEMS}
+           JOIN entries e ON e.id = i.entry_id
+           JOIN statuses st ON st.id = e.status_id
+           JOIN entry_versions v ON v.entry_id = e.id AND v.id > ?1
+          GROUP BY i.id",
+        *drift::COLUMNS,
+        *STALE_SQL
+    )
+});
+
+/// The pending `open_fog` items of open checkpoints whose fog item the write
+/// promoted, dismissed, or moved to another session (a fog event above
+/// `?1`), with the latest such event.
+static RESOLVED_FOG_ITEMS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "SELECT i.id, c.id, MAX(ev.id)
+           {OPEN_ITEMS}
+           JOIN fog_items f ON f.id = i.fog_id
+           JOIN fog_events ev ON ev.fog_id = f.id AND ev.id > ?1
+          WHERE f.resolution IS NOT NULL OR f.session_id != c.session_id
+          GROUP BY i.id"
+    )
+});
 
 /// Settles, as `resolved`, every pending item of an open checkpoint whose
 /// condition the write just made cleared, with the version or fog event
@@ -1155,23 +1361,9 @@ impl WriteMarks {
 /// after its work, in its transaction.
 pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<()> {
     let now = clock::now();
-    let sql = format!(
-        "SELECT i.id, i.kind, c.id, MAX(v.id), MIN(v.written_at),
-                e.deleted_at IS NULL AND st.status_group != 'done', e.session_id = c.session_id,
-                e.next_step IS NULL, e.checked_at, st.check_within_secs, {}, {}
-           FROM checkpoints c
-           JOIN checkpoint_items i ON i.checkpoint_id = c.id
-           JOIN entries e ON e.id = i.entry_id
-           JOIN statuses st ON st.id = e.status_id
-           JOIN entry_versions v ON v.entry_id = e.id AND v.id > ?1
-          WHERE c.settled_at IS NULL AND i.outcome IS NULL
-          GROUP BY i.id",
-        *drift::COLUMNS,
-        *STALE_SQL
-    );
     let mut resolved: Vec<(i64, i64, Option<i64>, Option<i64>)> = Vec::new();
     {
-        let mut stmt = conn.prepare_cached(&sql)?;
+        let mut stmt = conn.prepare_cached(&RESOLVED_ENTRY_ITEMS)?;
         let rows = stmt.query_map([marks.version], |row| {
             let kind: String = row.get(1)?;
             let live: bool = row.get(5)?;
@@ -1202,16 +1394,7 @@ pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<
         }
     }
     {
-        let mut stmt = conn.prepare_cached(
-            "SELECT i.id, c.id, MAX(ev.id)
-               FROM checkpoints c
-               JOIN checkpoint_items i ON i.checkpoint_id = c.id
-               JOIN fog_items f ON f.id = i.fog_id
-               JOIN fog_events ev ON ev.fog_id = f.id AND ev.id > ?1
-              WHERE c.settled_at IS NULL AND i.outcome IS NULL
-                AND (f.resolution IS NOT NULL OR f.session_id != c.session_id)
-              GROUP BY i.id",
-        )?;
+        let mut stmt = conn.prepare_cached(&RESOLVED_FOG_ITEMS)?;
         let rows = stmt.query_map([marks.fog_event], |row| {
             Ok((row.get(0)?, row.get(1)?, None, Some(row.get(2)?)))
         })?;
@@ -1277,6 +1460,7 @@ struct Named {
     log_line: Option<i64>,
     checkpoint: i64,
     opened_at: String,
+    details: Option<String>,
 }
 
 /// Settles each item `ids` names, of `acting`'s checkpoints, with
@@ -1416,7 +1600,7 @@ pub fn settle(
 fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
     let found = conn
         .query_row(
-            "SELECT i.id, i.kind, i.outcome, i.log_line_id, c.id, c.opened_at
+            "SELECT i.id, i.kind, i.outcome, i.log_line_id, c.id, c.opened_at, i.details
                FROM checkpoints c JOIN checkpoint_items i ON i.checkpoint_id = c.id
               WHERE c.session_id = ?1 AND c.number = ?2 AND i.number = ?3",
             params![acting.id, id.checkpoint, id.item],
@@ -1431,6 +1615,7 @@ fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
                     log_line: row.get(3)?,
                     checkpoint: row.get(4)?,
                     opened_at: row.get(5)?,
+                    details: row.get(6)?,
                 })
             },
         )
@@ -1443,20 +1628,30 @@ fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
         log_line: None,
         checkpoint: 0,
         opened_at: String::new(),
+        details: None,
     }))
 }
 
-/// The friction occurrences `acting` recorded after the checkpoint of
-/// `item` opened, refusing a `recorded` outcome with `INVALID_INPUT` when
-/// there are none.
+/// The friction occurrences `acting` recorded since the checkpoint of
+/// `item` opened, those the write that opened it recorded included: the
+/// rows above the item's occurrence mark, or, for an item stored without
+/// one, those recorded after the checkpoint opened. Refuses a `recorded`
+/// outcome with `INVALID_INPUT` when there are none.
 fn recorded_since(conn: &Connection, acting: &Session, item: &Named) -> Result<Vec<Value>> {
+    let mark: Option<i64> = item
+        .details
+        .as_deref()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .and_then(|details| details.get(OCCURRENCE_MARK).and_then(Value::as_i64));
     let mut stmt = conn.prepare_cached(
         "SELECT k.key, o.recorded_at FROM friction_occurrences o
            JOIN friction_keys k ON k.id = o.key_id
-          WHERE o.session_id = ?1 AND o.recorded_at > ?2 ORDER BY o.id",
+          WHERE o.session_id = ?1
+            AND (CASE WHEN ?3 IS NULL THEN o.recorded_at > ?2 ELSE o.id > ?3 END)
+          ORDER BY o.id",
     )?;
     let found: Vec<Value> = stmt
-        .query_map(params![acting.id, item.opened_at], |row| {
+        .query_map(params![acting.id, item.opened_at, mark], |row| {
             Ok(json!({"key": row.get::<_, String>(0)?, "recorded_at": row.get::<_, String>(1)?}))
         })?
         .collect::<rusqlite::Result<_>>()?;
@@ -1596,4 +1791,43 @@ fn wrong_outcome_error(acting: &Session, wrong: &[&Named], outcome: Outcome) -> 
     .with_details(json!({
         "items": wrong.iter().map(|item| offender(item)).collect::<Vec<_>>(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    mod given_a_workspace_database {
+        use super::*;
+
+        fn setup() -> (tempfile::TempDir, crate::Store) {
+            let dir = tempfile::tempdir().unwrap();
+            let store = crate::Store::open(dir.path()).unwrap();
+            (dir, store)
+        }
+
+        // Every session write runs both queries, and the settled history
+        // they would scan grows with every checkpoint (NFR-001).
+        #[test]
+        fn when_the_resolve_queries_are_planned_then_neither_scans_checkpoints_or_their_items() {
+            let (_dir, store) = setup();
+
+            let scans: Vec<String> = [&*RESOLVED_ENTRY_ITEMS, &*RESOLVED_FOG_ITEMS]
+                .into_iter()
+                .flat_map(|sql| plan(store.connection(), sql))
+                .filter(|step| step == "SCAN c" || step == "SCAN i")
+                .collect();
+
+            assert_eq!(scans, Vec::<String>::new());
+        }
+    }
+
+    /// Each step of SQLite's plan for `sql`, such as `SCAN s`.
+    fn plan(conn: &Connection, sql: &str) -> Vec<String> {
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        stmt.query_map([0], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
 }

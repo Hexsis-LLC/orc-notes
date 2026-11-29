@@ -1043,11 +1043,12 @@ pub fn pending(
 /// `ENTRIES_OVERDUE`, and `session close` before its emptiness check;
 /// `friction settle` and `instructions ack` skip it (spec FR-024, FR-040,
 /// ADR 0006).
-pub fn ensure_none_pending(
+pub(crate) fn ensure_none_pending(
     conn: &Connection,
     workspace: &Workspace,
     session: &Session,
     what: &str,
+    retry: crate::session_work::Retry<'_>,
 ) -> Result<()> {
     let pending = pending(conn, workspace, session)?;
     if pending.is_empty() {
@@ -1069,16 +1070,13 @@ pub fn ensure_none_pending(
             )
         })
         .collect();
-    let again = if what == "close" {
-        format!("then run `ornotes session close {name}` again")
-    } else {
-        "then run the command again".to_owned()
-    };
     Err(Error::new(
         ErrorCode::FrictionPending,
         format!(
-            "the session '{name}' has friction to settle before it can {what}; settle each key with the command its policy allows: {}; {again} (any key can instead be settled with --outcome dismissed --reason <text>; reads still work)",
-            listed.join("; ")
+            "the session '{name}' has friction to settle before it can {what}{}; settle each key with the command its policy allows: {}; {} (any key can instead be settled with --outcome dismissed --reason <text>; reads still work)",
+            retry.first(name),
+            listed.join("; "),
+            retry.then(name)
         ),
     )
     .with_details(serde_json::json!({ "friction": pending })))

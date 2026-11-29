@@ -508,6 +508,76 @@ mod given_a_session_from_before_schema_version_5 {
 
 const DAY: i64 = 86_400;
 
+mod given_checkpoints_labelled_by_how_they_opened {
+    use super::*;
+
+    /// s1's c1, opened by its first write, then settled 25 minutes ago;
+    /// ten more writes open c2 on the cadence; once that is settled,
+    /// `checkpoint run` opens c3.
+    fn setup() -> (TestWorkspace, Session) {
+        let (mut test, s1) = fresh("s1");
+        log_line(&mut test, &s1, "opens c1", &[]);
+        settle_all_by_sql(&mut test, &s1, 25 * MINUTE);
+        writes(&mut test, &s1, 10);
+        settle_all_by_sql(&mut test, &s1, 25 * MINUTE);
+        let workspace = test.workspace.clone();
+        test.write(|tx| checkpoint::run(tx, &workspace, &s1));
+        (test, s1)
+    }
+
+    #[test]
+    fn then_each_summary_is_labelled_by_how_it_opened() {
+        let (mut test, s1) = setup();
+
+        let labels: Vec<&str> = test
+            .read(|tx| checkpoint::list(tx, &s1))
+            .iter()
+            .map(|summary| summary.opened_label())
+            .collect();
+
+        assert_eq!(
+            labels,
+            vec![
+                "on the session's first write",
+                "on the cadence",
+                "by checkpoint run"
+            ]
+        );
+    }
+
+    #[test]
+    fn then_the_first_checkpoint_is_labelled_as_its_summary_is() {
+        let (mut test, s1) = setup();
+
+        let label = test.read(|tx| checkpoint::get(tx, &s1, 1)).opened_label();
+
+        assert_eq!(label, "on the session's first write");
+    }
+
+    #[test]
+    fn then_the_first_checkpoint_still_reads_as_opened_by_the_cadence() {
+        let (mut test, s1) = setup();
+
+        let reason = test.read(|tx| checkpoint::get(tx, &s1, 1)).opened_reason;
+
+        assert_eq!(reason, OpenedBy::Cadence);
+    }
+}
+
+#[test]
+fn given_a_first_checkpoint_opened_at_write_42_then_it_is_labelled_as_opened_since_0_3_0() {
+    let (mut test, s1) = fresh("s1");
+    log_line(&mut test, &s1, "opens c1", &[]);
+    test.write(|tx| {
+        tx.execute("UPDATE checkpoints SET opened_write_count = 42", [])?;
+        Ok(())
+    });
+
+    let label = test.read(|tx| checkpoint::list(tx, &s1))[0].opened_label();
+
+    assert_eq!(label, "on its first write since 0.3.0");
+}
+
 fn fresh(name: &str) -> (TestWorkspace, Session) {
     session_without_checkpoint(name)
 }

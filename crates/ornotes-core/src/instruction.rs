@@ -922,6 +922,85 @@ pub fn ensure_none_pending(conn: &Connection, session: &Session) -> Result<()> {
     Err(pending_error(session, &pending, "write again"))
 }
 
+/// A command that settles or opens a hold and isn't counted as a write, so
+/// it can't carry out an instruction: `checkpoint settle`, `checkpoint run`,
+/// or `friction settle`. Pending instructions refuse it, and the write that
+/// would carry them out is held until the settling is done, so the way out
+/// is to acknowledge each first (ADR 0006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settling {
+    /// `checkpoint settle`.
+    CheckpointItem,
+    /// `checkpoint run`.
+    CheckpointRun,
+    /// `friction settle`.
+    Friction,
+}
+
+/// Refuses `settling` with `INSTRUCTIONS_PENDING` while any start or write
+/// instruction is pending in the session, as [`ensure_none_pending`] does,
+/// with advice in the order that works: acknowledge each now, run the
+/// command again and settle what holds the session's writes, then do what
+/// each asked (spec FR-043).
+pub fn ensure_none_pending_to_settle(
+    conn: &Connection,
+    session: &Session,
+    settling: Settling,
+) -> Result<()> {
+    let pending: Vec<Instruction> = pending(conn, session)?
+        .into_iter()
+        .filter(|pending| pending.moment != Moment::Close.as_str())
+        .map(|pending| pending.instruction)
+        .collect();
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let name = &session.name;
+    let ack = ack_command(session, &pending);
+    let (what, order) = match settling {
+        Settling::CheckpointItem => (
+            "settle a checkpoint item",
+            format!(
+                "the open checkpoint holds the writes that would carry them out, so acknowledge each now with `{ack}`, then run this command again and settle the checkpoint's other items, and only then do what each says"
+            ),
+        ),
+        Settling::CheckpointRun => (
+            "open a checkpoint",
+            format!(
+                "acknowledge each now with `{ack}`, then run this command again and settle each item of the checkpoint it opens, which holds the session's writes, and only then do what each says"
+            ),
+        ),
+        Settling::Friction => (
+            "settle friction",
+            format!(
+                "the pending friction holds the writes that would carry them out, so acknowledge each now with `{ack}`, then run this command again, and only then do what each says"
+            ),
+        ),
+    };
+    Err(Error::new(
+        ErrorCode::InstructionsPending,
+        format!(
+            "the session '{name}' has instructions to acknowledge before it can {what}: {}; {order} (reads still work)",
+            joined_ids(&pending),
+        ),
+    )
+    .with_details(serde_json::json!({ "instructions": pending })))
+}
+
+/// The one `instructions ack` command that acknowledges every one of
+/// `instructions` in `session`.
+pub(crate) fn ack_command(session: &Session, instructions: &[Instruction]) -> String {
+    let ids: Vec<&str> = instructions
+        .iter()
+        .map(|instruction| instruction.id.as_str())
+        .collect();
+    format!(
+        "ornotes instructions ack {} --session {}",
+        ids.join(" "),
+        session.name
+    )
+}
+
 /// Refuses `session close` with `INSTRUCTIONS_PENDING` while any instruction
 /// is pending in the session, close instructions an earlier refused close
 /// stored among them, listing each in `details.instructions`.

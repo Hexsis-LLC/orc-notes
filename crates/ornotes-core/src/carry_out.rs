@@ -51,7 +51,8 @@ pub fn session_write_for<T>(
     }
     let taken = instruction::take_carried_out(conn, workspace, acting, carry_out.instructions)?;
     let mark = Mark::read(conn)?;
-    let written = session_work::session_write(conn, workspace, acting, options, work)?;
+    let options = options.carrying_out(carry_out.instructions);
+    let written = session_work::session_write(conn, workspace, acting, &options, work)?;
     let evidence = mark.evidence(conn, acting, carry_out.command)?;
     instruction::record_carried_out(conn, acting, taken, &evidence)?;
     Ok(written)
