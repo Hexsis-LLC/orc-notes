@@ -1,11 +1,12 @@
 //! The built CLI opens a database that an OR Notes before 0.2.0 left at
-//! schema version 2: it backs it up, migrates it to version 3, and reads
-//! every old row back (spec FR-004, FR-044, AC-004, AC-050).
+//! schema version 2: it backs it up, migrates it through every later version
+//! to the newest, and reads every old row back (spec FR-004, FR-044, AC-004,
+//! AC-050).
 
 mod support;
 
 use ornotes_core::clock;
-use ornotes_core::schema::create_at_version;
+use ornotes_core::schema::{SCHEMA_VERSION, create_at_version};
 use ornotes_core::store::DATABASE_FILE;
 use ornotes_core::types::StatusGroup;
 use ornotes_core::version::Snapshot;
@@ -93,13 +94,13 @@ mod given_a_version_2_database_holding_work {
         }
 
         #[test]
-        fn then_the_database_reaches_version_3() {
+        fn then_the_database_reaches_the_newest_version() {
             let (env, _) = act();
             let conn = Connection::open(env.data.join(DATABASE_FILE)).unwrap();
             let version: i64 = conn
                 .pragma_query_value(None, "user_version", |row| row.get(0))
                 .unwrap();
-            assert_eq!(version, 3);
+            assert_eq!(version, SCHEMA_VERSION);
         }
 
         #[test]

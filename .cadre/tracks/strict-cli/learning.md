@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[{"path":"patterns/core-invariant-guards.md","sha256":"7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"}]}
+{"schemaVersion":1,"specRevision":1,"planRevision":2,"patterns":[{"path":"patterns/core-invariant-guards.md","sha256":"7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
 - Spec revision: 1
-- Plan revision: 1
+- Plan revision: 2
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -357,3 +357,32 @@ All phase learning, the upgrade steps in `docs/development/cli.md`, the orchestr
 
 - Commit: `e34bc9fa7a0a9ac9b8b3d230f681003a4479b617`
 - Human verification: not claimed; the orchestrator agent performed the check and reported it.
+
+## Phase 14: Review remediation 1
+
+### Inputs read
+
+All phase learning, `bugs/review-1.md` (round 1 of the PR #27 review, four Mediums), ADRs 0005 and 0006, `entry.rs`, `link.rs`, `workflow.rs`, `staleness.rs`, `version.rs`, `schema.rs`, `instruction.rs`, `commands/instructions.rs`.
+
+### Task observations
+
+- T14.1 (`0f483e6`): `entry workflow` within the entry's own workflow refused `INVALID_INPUT` (points at `entry status`); `REASON_REQUIRED` for a reason-requiring target status; same workflow and status stays `NO_CHANGE`.
+- T14.2 (`79e504b`): `link::apply` refuses a finished entry blocked by an unfinished one and an unfinished child under a finished entry (link, replace, add, fog promote); `entry::ensure_reopened_not_under_finished` on reopen paths incl. bulk workflow moves; only entries the change reopened are checked.
+- T14.3 (`1989879`): schema 4 adds `entries.checked_at` (backup-v3; set from `updated_at`); `version::write_entry_version` restarts it on entry-level changes only; overdue measured from it.
+- T14.4 (`311e08b`): pending instructions can't be removed or edited (`INSTRUCTIONS_PENDING`, sessions with workspaces); global/harness changes with `--session` run through `session_work::session_write`.
+
+### Decisions and corrections
+
+- Every fix was written test-first; the failing-before counts are in the execution handoffs.
+- `Store` has no read-only open: a desktop app opening through `Store::open` migrates v3 to v4 itself, and schema-3 builds are refused with `DATABASE_TOO_NEW`; the app must take overdue from `staleness` or `checked_at`.
+- The T3 PR tool had no GitHub credential; replies went through `gh`.
+- Round 1's twelve Lows are deferred by the orchestrator to one push after round 2 is clean.
+
+### Reusable pattern candidates
+
+- An opt-in "restart the clock" call, defaulting to not restarting, fails safe for a strictness rule.
+- Snapshot "finished before" rows ahead of a bulk change so a reopen guard covers only what the change reopened.
+
+### Phase completion
+
+- Commit: `311e08b3979640db407042b8e02e7b0f09866b72`, integrated by fast-forward; task check passed (1656).

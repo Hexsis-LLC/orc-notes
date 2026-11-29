@@ -386,9 +386,9 @@ fn shapes() -> Vec<(String, String)> {
         "todo",
     ]);
     let stale_id = stale["data"]["entry"]["id"].as_str().unwrap().to_owned();
+    let two_days_ago = ornotes_core::clock::seconds_ago(2 * 86_400);
     env.sql(&format!(
-        "UPDATE entries SET updated_at = '{}' WHERE number = {}",
-        ornotes_core::clock::seconds_ago(2 * 86_400),
+        "UPDATE entries SET updated_at = '{two_days_ago}', checked_at = '{two_days_ago}' WHERE number = {}",
         &stale_id[1..]
     ));
     record(

@@ -150,6 +150,68 @@ mod given_e1_in_doing_two_days_past_its_latest_version {
         assert!(overdue_ids(&mut test, &workspace).is_empty());
     }
 
+    #[test]
+    fn when_e1_moves_to_a_status_that_also_has_a_rule_then_it_is_no_longer_overdue() {
+        let (mut test, workspace, session) = setup();
+        test.write(|tx| {
+            let change = StatusChange {
+                check_within: Some(StalenessRule::from_secs(DAY)?),
+                ..Default::default()
+            };
+            workflow::set_status(tx, &workspace, &session, "work", "waiting", change)
+        });
+
+        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "waiting"));
+
+        assert!(overdue_ids(&mut test, &workspace).is_empty());
+    }
+
+    #[test]
+    fn when_s2_renames_the_workflow_and_back_then_e1_is_still_overdue() {
+        let (mut test, workspace, _) = setup();
+
+        test.write(|tx| {
+            let s2 = ornotes_core::session::find(tx, &workspace, "s2")?;
+            workflow::rename(tx, &workspace, &s2, "work", "work2")?;
+            workflow::rename(tx, &workspace, &s2, "work2", "work")
+        });
+
+        assert!(overdue_ids(&mut test, &workspace).contains(&"e1".to_owned()));
+    }
+
+    #[test]
+    fn when_s2_renames_the_status_and_back_then_e1_is_still_overdue() {
+        let (mut test, workspace, _) = setup();
+
+        test.write(|tx| {
+            let s2 = ornotes_core::session::find(tx, &workspace, "s2")?;
+            workflow::rename_status(tx, &workspace, &s2, "work", "doing", "doing2")?;
+            workflow::rename_status(tx, &workspace, &s2, "work", "doing2", "doing")
+        });
+
+        assert!(overdue_ids(&mut test, &workspace).contains(&"e1".to_owned()));
+    }
+
+    #[test]
+    fn when_an_entry_of_s2_is_linked_as_related_to_e1_then_e1_is_still_overdue() {
+        let (mut test, workspace, _) = setup();
+        let s2 = test.read(|tx| ornotes_core::session::find(tx, &workspace, "s2"));
+        add_entry(&mut test, &s2, "theirs", "work", "todo");
+
+        test.write(|tx| {
+            ornotes_core::link::link(
+                tx,
+                &workspace,
+                &s2,
+                "e3",
+                ornotes_core::link::LinkKind::RelatedTo,
+                "e1",
+            )
+        });
+
+        assert!(overdue_ids(&mut test, &workspace).contains(&"e1".to_owned()));
+    }
+
     mod when_e1_is_touched_with_a_note {
         use super::*;
 
@@ -266,11 +328,12 @@ mod given_a_finished_entry {
     }
 }
 
-/// Sets entry `number`'s latest change to `seconds` ago.
+/// Sets entry `number`'s latest change, and when it was last checked, to
+/// `seconds` ago.
 fn age(test: &mut TestWorkspace, number: i64, seconds: i64) {
     test.write(|tx| {
         tx.execute(
-            "UPDATE entries SET updated_at = ?2 WHERE number = ?1",
+            "UPDATE entries SET updated_at = ?2, checked_at = ?2 WHERE number = ?1",
             rusqlite::params![number, clock::seconds_ago(seconds)],
         )?;
         Ok(())

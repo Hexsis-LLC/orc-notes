@@ -44,7 +44,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - The CLI refuses a status change that isn't a transition, and lists the transitions that are.
 - Agents reshape workflows as they work. The CLI renames, merges, and removes statuses, changes transitions, and moves entries between workflows, mapping every affected entry to a status the agent names. Each change happens all at once or not at all, is versioned, lists every entry it affects, and needs a reason when it moves entries. A change that would leave an unfinished status with no path to a done-group status is refused.
 - A new workspace starts from the **Baseline** the CLI creates (`ornotes init`), from nothing, or from another workspace's workflows and workspace instructions. CLI updates never change an existing workspace.
-- There's no built-in threshold for stale work. An agent declares a check-within **Staleness rule** on a status, and an entry in that status that hasn't changed within it is overdue: `entry list --overdue` lists it, and the session's writes are refused until each overdue entry is moved or touched with a note. The CLI lists unfinished entries with when each last changed, and the open fog.
+- There's no built-in threshold for stale work. An agent declares a check-within **Staleness rule** on a status, and an entry in that status that hasn't been changed itself or touched within it is overdue (a change to its workflow or a link from another entry doesn't count): `entry list --overdue` lists it, and the session's writes are refused until each overdue entry is moved or touched with a note. The CLI lists unfinished entries with when each last changed, and the open fog.
 
 ## Instructions
 

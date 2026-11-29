@@ -433,9 +433,9 @@ fn run_the_loop() -> Transcript {
             "1d",
         ]),
     );
+    let two_days_ago = clock::seconds_ago(TWO_DAYS);
     env.sql(&format!(
-        "UPDATE entries SET updated_at = '{}' WHERE number = 1",
-        clock::seconds_ago(TWO_DAYS)
+        "UPDATE entries SET updated_at = '{two_days_ago}', checked_at = '{two_days_ago}' WHERE number = 1"
     ));
     step(
         "entry add while e1 overdue",

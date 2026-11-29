@@ -51,6 +51,18 @@ fn setup() -> Env {
 mod given_e1_overdue_in_s1 {
     use super::*;
 
+    #[test]
+    fn when_s2_renames_the_workflow_and_back_then_a_write_in_s1_is_still_refused_as_entries_overdue()
+     {
+        let env = setup();
+        env.ok(&["--session", "s2", "workflow", "rename", "work", "work2"]);
+        env.ok(&["--session", "s2", "workflow", "rename", "work2", "work"]);
+
+        let run = attempt(&env, "s1", &["entry", "edit", "e2", "--title", "renamed"]);
+
+        assert_eq!(refusal(&run), (1, "ENTRIES_OVERDUE".to_owned()));
+    }
+
     mod when_the_overdue_entries_are_listed_as_json {
         use super::*;
 
@@ -348,11 +360,12 @@ mod given_a_finished_entry_in_s1 {
     }
 }
 
-/// Sets entry `number`'s latest change to `seconds` ago.
+/// Sets entry `number`'s latest change, and when it was last checked, to
+/// `seconds` ago.
 fn age_entry(env: &Env, number: i64, seconds: i64) {
+    let ago = clock::seconds_ago(seconds);
     env.sql(&format!(
-        "UPDATE entries SET updated_at = '{}' WHERE number = {number}",
-        clock::seconds_ago(seconds)
+        "UPDATE entries SET updated_at = '{ago}', checked_at = '{ago}' WHERE number = {number}"
     ));
 }
 

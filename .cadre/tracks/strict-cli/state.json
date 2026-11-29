@@ -3,14 +3,14 @@
   "trackId": "strict-cli",
   "title": "Strict CLI for agents",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "in_progress",
+  "checkpoint": "ready",
   "revision": 1,
   "dependencies": [],
   "commits": {
     "spec": "op:track-8486d717e0d3ca8fe633eb7295cd6f0e",
-    "plan": "op:track-8486d717e0d3ca8fe633eb7295cd6f0e",
-    "dependencyContext": "op:track-8486d717e0d3ca8fe633eb7295cd6f0e"
+    "plan": "op:review-48cedacb28dbb9e5b743217ba73d3319",
+    "dependencyContext": "op:review-48cedacb28dbb9e5b743217ba73d3319"
   },
   "artifactProgress": [],
   "operation": null,
@@ -24,7 +24,31 @@
     "headCommit": "e34bc9fa7a0a9ac9b8b3d230f681003a4479b617",
     "completedAt": "2026-11-29T03:01:53.039Z"
   },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-28T23-32-42-174Z",
+      "planRevision": 1,
+      "graphDigest": "996b51db5cca6d8cc89ede1694781bffb198b5ad211a12745696a0f650924620",
+      "reviewedHead": "e34bc9fa7a0a9ac9b8b3d230f681003a4479b617",
+      "commitRange": "f586fbdc85c995f8c7cdb802b98a5750791f1aba..e34bc9fa7a0a9ac9b8b3d230f681003a4479b617",
+      "bugs": [
+        "tracks/strict-cli/bugs/review-1.md"
+      ],
+      "attemptedFindingIds": [
+        "entry-workflow-skips-transitions",
+        "finished-entry-under-unfinished-work",
+        "overdue-clock-moves-on-unrelated-changes",
+        "pending-instruction-removable"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-28T23-32-42-174Z",
+        "operation": "op:review-48cedacb28dbb9e5b743217ba73d3319"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -33,6 +57,10 @@
     {
       "action": "implement",
       "commit": "op:implement-6449b0def25d7f4d052bdcaa4757c6a4"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-48cedacb28dbb9e5b743217ba73d3319"
     }
   ],
   "autonomousReview": {
@@ -41,7 +69,34 @@
     "authorizedAt": "2026-11-28T23:32:42.174Z",
     "initialBaseCommit": "f586fbdc85c995f8c7cdb802b98a5750791f1aba",
     "specCommit": "op:track-8486d717e0d3ca8fe633eb7295cd6f0e",
-    "checkpoint": "reviewing",
-    "findings": []
+    "checkpoint": "remediating",
+    "reviewedExecutionId": "2026-11-28T23-32-42-174Z",
+    "reviewedHead": "e34bc9fa7a0a9ac9b8b3d230f681003a4479b617",
+    "findings": [
+      {
+        "id": "entry-workflow-skips-transitions",
+        "summary": "entry workflow moves within the entry's own workflow without a transition, and into a reason-requiring status without a reason, against FR-013 and FR-024.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "finished-entry-under-unfinished-work",
+        "summary": "Links, adds, promotes, reopens, restores, and workflow moves can leave a finished entry blocked by or holding unfinished work, against FR-020's invariant on every path.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "overdue-clock-moves-on-unrelated-changes",
+        "summary": "Overdue is measured from updated_at, so workflow-wide sweeps and links from other entries clear overdue entries, bypassing FR-040.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "pending-instruction-removable",
+        "summary": "A pending global or harness instruction can be removed instead of acknowledged, with no actor recorded, against FR-016 and FR-019.",
+        "status": "open",
+        "attemptExecutionIds": []
+      }
+    ]
   }
 }

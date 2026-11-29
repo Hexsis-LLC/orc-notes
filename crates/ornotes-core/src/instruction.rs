@@ -414,6 +414,7 @@ pub fn edit(
         )
         .with_details(serde_json::json!({"instruction": instruction.id})));
     }
+    ensure_not_pending_in_open_sessions(conn, &instruction, "edit")?;
     conn.execute(
         "UPDATE instructions SET text = COALESCE(?2, text), cadence = COALESCE(?3, cadence),
                 updated_at = ?4 WHERE id = ?1",
@@ -445,9 +446,13 @@ pub fn edit(
 }
 
 /// Removes an instruction: marks it removed with its reason and `acting`,
-/// keeping its ID, so it is never due again and stops blocking the sessions
-/// where it was pending. The `removed` event lists those sessions. Returns
-/// the removed instruction.
+/// keeping its ID, so it is never due again. An instruction pending in any
+/// open session is refused with `INSTRUCTIONS_PENDING` (see
+/// [`ensure_not_pending_in_open_sessions`]), so removing it can't stand in
+/// for acknowledging it. Any pending rows left can then belong only to
+/// closed or deleted sessions, from data written before that rule; they are
+/// cleared, and the `removed` event lists those sessions (usually none).
+/// Returns the removed instruction.
 pub fn remove(
     conn: &Connection,
     id: &str,
@@ -456,6 +461,7 @@ pub fn remove(
     acting: Option<&Session>,
 ) -> Result<Instruction> {
     let instruction = get(conn, id, workspace)?;
+    ensure_not_pending_in_open_sessions(conn, &instruction, "remove")?;
     let pending_in: Vec<String> = {
         let mut stmt = conn.prepare(
             "SELECT s.name FROM pending_instructions p JOIN sessions s ON s.id = p.session_id
@@ -497,6 +503,53 @@ pub fn remove(
         },
     )?;
     Ok(removed)
+}
+
+/// Refuses to `verb` (`edit` or `remove`) an instruction while it is pending
+/// in any open, non-deleted session of any workspace, with
+/// `INSTRUCTIONS_PENDING` naming each session: an agent acknowledges a due
+/// instruction, and can't make it stop being due by changing it (spec
+/// FR-016, FR-019). Called before the change, which the pending rows it
+/// reads don't depend on.
+fn ensure_not_pending_in_open_sessions(
+    conn: &Connection,
+    instruction: &Instruction,
+    verb: &str,
+) -> Result<()> {
+    let sessions: Vec<(String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT s.name, w.name FROM pending_instructions p
+               JOIN sessions s ON s.id = p.session_id
+               JOIN workspaces w ON w.id = s.workspace_id
+              WHERE p.instruction_id = ?1 AND s.closed_at IS NULL AND s.deleted_at IS NULL
+              ORDER BY w.name, s.name",
+        )?;
+        stmt.query_map([instruction.row_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    if sessions.is_empty() {
+        return Ok(());
+    }
+    let listed: Vec<String> = sessions
+        .iter()
+        .map(|(name, workspace)| format!("{name} (workspace '{workspace}')"))
+        .collect();
+    let id = &instruction.id;
+    Err(Error::new(
+        ErrorCode::InstructionsPending,
+        format!(
+            "{id} is pending in the open {} {}, and an instruction that is due is acknowledged, not changed; do what it says and run `ornotes instructions ack {id} --session <name>` in each session's workspace first, then {verb} it",
+            if sessions.len() == 1 { "session" } else { "sessions" },
+            listed.join(", ")
+        ),
+    )
+    .with_details(serde_json::json!({
+        "instruction": id,
+        "sessions": sessions
+            .iter()
+            .map(|(name, workspace)| serde_json::json!({"name": name, "workspace": workspace}))
+            .collect::<Vec<_>>(),
+    })))
 }
 
 /// One change to an instruction, for `instruction_events` (ADR 0005).

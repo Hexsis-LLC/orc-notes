@@ -142,7 +142,17 @@ mod given_an_entry_in_todo {
         env.write(&[
             "workflow", "status", "add", "work", "parked", "--group", "waiting",
         ]);
-        env.write(&["entry", "workflow", "e1", "work", "--status", "parked"]);
+        env.write(&[
+            "workflow",
+            "transition",
+            "add",
+            "work",
+            "--from",
+            "todo",
+            "--to",
+            "parked",
+        ]);
+        env.write(&["entry", "status", "e1", "parked"]);
 
         let moved = env.write(&["entry", "status", "e1", "dropped", "--reason", "not needed"]);
 

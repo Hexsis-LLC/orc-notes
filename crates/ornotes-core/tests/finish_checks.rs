@@ -193,12 +193,15 @@ mod given_an_entry_with_an_unfinished_child {
 mod given_a_deleted_finished_entry_blocked_by_an_unfinished_entry {
     use super::*;
 
-    /// e1 finished (v2), then linked as blocked by e2 (v3), then deleted (v4).
+    /// e1 blocked by e2 (v2); e2 finished, then e1 finished (v3) and deleted
+    /// (v4); then e2 reopened, which a deleted e1 doesn't hold back.
     fn setup_deleted() -> (TestWorkspace, Workspace, Session) {
         let (mut test, workspace, session) = setup();
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
         test.write(|tx| link::link(tx, &workspace, &session, "e1", LinkKind::BlockedBy, "e2"));
+        test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "done"));
+        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
         test.write(|tx| entry::delete(tx, &workspace, &session, "e1", &reason("shipped")));
+        test.write(|tx| set_status_because(tx, &workspace, &session, "e2", "doing", "reopened"));
         (test, workspace, session)
     }
 
