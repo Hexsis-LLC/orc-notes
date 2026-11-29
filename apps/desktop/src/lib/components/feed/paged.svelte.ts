@@ -1,0 +1,77 @@
+import { ApiError, live } from '$lib/api';
+
+type Page<T> = { items: T[]; next: number | null };
+
+/**
+ * A feed read in pages of 100 (FR-011, FR-031). The first page is a live
+ * query, so new items appear as they're written; older pages load on
+ * request and stay until the feed's key (its filter) changes.
+ */
+export function pagedFeed<T>(options: {
+	/** Changes when the feed's filter changes; older pages reset with it. */
+	key: () => string;
+	load: (before?: number) => Promise<Page<T>>;
+	id: (item: T) => string | number;
+}) {
+	const first = live(() => options.load());
+	let older = $state.raw<{ key: string; items: T[]; next: number | null | undefined }>({
+		key: '',
+		items: [],
+		next: undefined
+	});
+	let loading = $state(false);
+	let error = $state.raw<ApiError | null>(null);
+
+	const current = () =>
+		older.key === options.key() ? older : { key: options.key(), items: [], next: undefined };
+
+	return {
+		get loading() {
+			return first.loading;
+		},
+		get error() {
+			return first.error ?? error;
+		},
+		get items(): T[] {
+			const head = first.value?.items ?? [];
+			// A throwaway lookup inside a getter, not state.
+			// eslint-disable-next-line svelte/prefer-svelte-reactivity
+			const seen = new Set(head.map(options.id));
+			return [...head, ...current().items.filter((item) => !seen.has(options.id(item)))];
+		},
+		get hasMore(): boolean {
+			const page = current();
+			return (page.next === undefined ? first.value?.next : page.next) != null;
+		},
+		get loadingMore() {
+			return loading;
+		},
+		async loadMore(): Promise<void> {
+			const page = current();
+			const cursor = page.next === undefined ? first.value?.next : page.next;
+			if (cursor == null || loading) return;
+			loading = true;
+			try {
+				const next = await options.load(cursor);
+				older = { key: options.key(), items: [...page.items, ...next.items], next: next.next };
+				error = null;
+			} catch (reason) {
+				error = ApiError.from(reason);
+			} finally {
+				loading = false;
+			}
+		}
+	};
+}
+
+/** Loads more when an element scrolls into view, where the webview can tell. */
+export function loadWhenVisible(load: () => void) {
+	return (element: HTMLElement) => {
+		if (typeof IntersectionObserver === 'undefined') return;
+		const observer = new IntersectionObserver((entries) => {
+			if (entries.some((e) => e.isIntersecting)) load();
+		});
+		observer.observe(element);
+		return () => observer.disconnect();
+	};
+}
