@@ -14,6 +14,8 @@ Changed on 2026-11-28: OR Notes may now check for and download updates to the ap
 
 Changed on 2026-11-29: the source isn't public yet. The repository stays private until it goes public before the first release ([decision](#host-or-notes-on-github)).
 
+Changed on 2026-11-29: an HTTP library among OR Notes's dependencies is allowed; what's forbidden is a network request, apart from the update checks and downloads above. Tauri depends on an HTTP client for its Android and iOS builds, which put one into `Cargo.lock` and failed the CLI's test that no HTTP client crate appears there. The owner decided: "The offline check doesn't need to exist as long as we are just not doing any network requests, which we aren't. That's fine. We don't have to have strict rules that an HTTP library can't be in the dependencies." The test is removed; the desktop app's content security policy, capabilities, and ESLint ban on network APIs still guard against requests ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [issue #17](https://github.com/exaby73/or-notes/issues/17)).
+
 ## Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite
 
 Accepted on 2026-11-26. One Rust core library owns the domain and storage, a local SQLite database. A Rust CLI, the interface agents call, and a Tauri 2 desktop app with a React and TypeScript front end, the board people and agents watch, both build on that core. exaby73 asked for the recommended stack and approved this one with the setup plan: it gives agents a single fast-starting CLI binary, keeps the desktop app small, and lets the CLI and the app share one implementation of every rule.

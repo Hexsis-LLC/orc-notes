@@ -12,6 +12,13 @@ tasks:
     cmds:
       - ./scripts/install-cli.sh
 
+  app:dev:
+    desc: Run the desktop app from this checkout, read-only on your real OR Notes database (see docs/development/desktop-app.md)
+    dir: apps/desktop
+    cmds:
+      - pnpm install --frozen-lockfile
+      - pnpm tauri dev
+
   fmt:
     desc: Format the Rust code
     cmds:
@@ -20,9 +27,20 @@ tasks:
   check:
     desc: Check formatting, run clippy with warnings denied, and run every test
     cmds:
+      # The desktop app's Rust crate embeds the built front end, so the front
+      # end builds before any cargo step.
+      - task: app:build
       - cargo fmt --all --check
       - cargo clippy --workspace --all-targets -- -D warnings
       - cargo test --workspace
+
+  app:build:
+    internal: true
+    dir: apps/desktop
+    cmds:
+      - pnpm install --frozen-lockfile
+      - pnpm test
+      - pnpm build
 
   bench:
     desc: Measure CLI response times against the NFR-004 targets
