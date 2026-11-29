@@ -139,9 +139,25 @@ fn write_stdout(text: &str) -> io::Result<()> {
     if text.is_empty() {
         return Ok(());
     }
-    let mut out = io::stdout().lock();
+    let mut out = stdout_handle()?;
     out.write_all(text.as_bytes())?;
     out.flush()
+}
+
+/// Standard output as a file of its own, so a write it refuses because it is
+/// closed or not open for writing (`EBADF`) fails and is reported (FR-010):
+/// `io::stdout()` treats `EBADF` as a write that succeeded.
+#[cfg(unix)]
+fn stdout_handle() -> io::Result<std::fs::File> {
+    use std::os::fd::AsFd;
+    Ok(std::fs::File::from(
+        io::stdout().as_fd().try_clone_to_owned()?,
+    ))
+}
+
+#[cfg(not(unix))]
+fn stdout_handle() -> io::Result<io::StdoutLock<'static>> {
+    Ok(io::stdout().lock())
 }
 
 /// Writes `text` to standard error. A failure there has nowhere left to be

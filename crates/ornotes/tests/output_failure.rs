@@ -27,11 +27,11 @@ mod given_a_workspace_with_an_entry {
         env
     }
 
-    mod when_entry_list_runs_with_standard_output_closed {
+    mod when_entry_list_runs_with_standard_output_read_only {
         use super::*;
 
-        fn act() -> Closed {
-            run_with_closed_stdout(&setup(), &["entry", "list"])
+        fn act() -> Failed {
+            run_with_read_only_stdout(&setup(), &["entry", "list"])
         }
 
         #[test]
@@ -56,10 +56,10 @@ mod given_a_workspace_with_an_entry {
     }
 
     #[test]
-    fn when_entry_list_runs_with_json_and_standard_output_closed_then_it_exits_1() {
-        let closed = run_with_closed_stdout(&setup(), &["--json", "entry", "list"]);
+    fn when_entry_list_runs_with_json_and_standard_output_read_only_then_it_exits_1() {
+        let failed = run_with_read_only_stdout(&setup(), &["--json", "entry", "list"]);
 
-        assert_eq!(closed.code, 1);
+        assert_eq!(failed.code, 1);
     }
 
     #[cfg(target_os = "linux")]
@@ -71,39 +71,39 @@ mod given_a_workspace_with_an_entry {
             .open("/dev/full")
             .unwrap();
 
-        let closed = run_into(&env, &["entry", "list"], Stdio::from(full));
+        let failed = run_into(&env, &["entry", "list"], Stdio::from(full));
 
-        assert_eq!(closed.code, 1);
+        assert_eq!(failed.code, 1);
     }
 }
 
 mod given_an_open_session_s1 {
     use super::*;
 
-    mod when_an_entry_is_added_with_standard_output_closed {
+    mod when_an_entry_is_added_with_standard_output_read_only {
         use super::*;
 
-        fn act() -> (Env, Closed) {
+        fn act() -> (Env, Failed) {
             let env = Env::with_session();
-            let closed = run_with_closed_stdout(&env, &ADD);
-            (env, closed)
+            let failed = run_with_read_only_stdout(&env, &ADD);
+            (env, failed)
         }
 
         #[test]
         fn then_it_exits_1() {
-            let (_, closed) = act();
-            assert_eq!(closed.code, 1);
+            let (_, failed) = act();
+            assert_eq!(failed.code, 1);
         }
 
         #[test]
         fn then_standard_error_says_the_output_couldnt_be_written() {
-            let (_, closed) = act();
+            let (_, failed) = act();
             assert!(
-                closed
+                failed
                     .stderr
                     .starts_with("error: couldn't write the output: "),
                 "{}",
-                closed.stderr
+                failed.stderr
             );
         }
 
@@ -123,23 +123,24 @@ mod given_an_open_session_s1 {
 }
 
 /// The exit code and standard error of a run whose standard output failed.
-struct Closed {
+struct Failed {
     code: i32,
     stderr: String,
 }
 
-/// Runs the CLI with standard output on a pipe whose read end is closed
-/// before the CLI starts, so its first write fails with a broken pipe and
-/// no timing can let it succeed.
-fn run_with_closed_stdout(env: &Env, args: &[&str]) -> Closed {
-    let (reader, writer) = std::io::pipe().unwrap();
-    drop(reader);
-    run_into(env, args, Stdio::from(writer))
+/// Runs the CLI with standard output on a file opened only for reading, so
+/// every write to it fails at once, with no other process or timing
+/// involved.
+fn run_with_read_only_stdout(env: &Env, args: &[&str]) -> Failed {
+    let path = env.root.path().join("read-only-stdout");
+    std::fs::write(&path, "").unwrap();
+    let read_only = std::fs::File::open(&path).unwrap();
+    run_into(env, args, Stdio::from(read_only))
 }
 
 /// Runs the CLI in the environment's repository with standard output sent
 /// to `stdout`.
-fn run_into(env: &Env, args: &[&str], stdout: Stdio) -> Closed {
+fn run_into(env: &Env, args: &[&str], stdout: Stdio) -> Failed {
     let output = Command::new(support::built_binary())
         .args(args)
         .current_dir(&env.repo)
@@ -152,7 +153,7 @@ fn run_into(env: &Env, args: &[&str], stdout: Stdio) -> Closed {
         .stderr(Stdio::piped())
         .output()
         .unwrap();
-    Closed {
+    Failed {
         code: output.status.code().unwrap_or(-1),
         stderr: String::from_utf8(output.stderr).unwrap(),
     }
