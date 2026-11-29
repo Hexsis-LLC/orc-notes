@@ -312,34 +312,4 @@ mod given_a_global_start_instruction {
             assert_eq!(envelope["error"]["code"], "INSTRUCTION_NOT_FOUND");
         }
     }
-
-    mod when_it_is_removed_while_pending_in_a_session {
-        use super::*;
-
-        fn act() -> Env {
-            let env = setup();
-            env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
-            env.ok(&["instructions", "remove", "i1", "--reason", "Outdated."]);
-            env
-        }
-
-        #[test]
-        fn then_nothing_is_pending_in_the_session() {
-            let pending = act().json(&["--session", "s1", "instructions", "pending"]);
-            assert!(
-                pending["data"]["pending_instructions"]
-                    .as_array()
-                    .unwrap()
-                    .is_empty()
-            );
-        }
-
-        #[test]
-        fn then_the_session_can_write() {
-            assert_eq!(
-                act().run(&["--session", "s1", "log", "add", "Free."]).code,
-                0
-            );
-        }
-    }
 }

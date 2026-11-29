@@ -4,6 +4,8 @@ status: accepted
 
 # Hold writes until instructions and the skill are acknowledged
 
+> Amended on 2026-11-29: an instruction of any layer that is pending in an open session can't be removed or edited instead of acknowledged: `instructions remove` and `instructions edit` are refused with `INSTRUCTIONS_PENDING`, naming each session, until it is acknowledged there. So "Removed instructions stop blocking" now applies only to pending rows left in closed or deleted sessions by data from before this rule, and the removal event's `sessions` (ADR 0005) lists only those, usually none. A global or harness change given `--session` is a session write in that session, meeting its pending and overdue checks, counted, and recorded as the change's actor; without `--session` it stays a change by no session ([decision](../product-decisions.md#have-agents-acknowledge-due-instructions)).
+
 The owner decided that due instructions and a refreshed skill must be acknowledged before an agent writes again ([instructions](../product-decisions.md#have-agents-acknowledge-due-instructions), [skill](../product-decisions.md#gate-writes-on-a-current-acknowledged-skill)). This records how the CLI tracks what is pending, what clears it, the order in which writes are refused, and how an agent can always get unstuck. The tables are in [ADR 0005](0005-schema-version-3-reasons-events-and-rules.md).
 
 ## Instructions

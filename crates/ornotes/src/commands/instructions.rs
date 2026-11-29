@@ -145,10 +145,12 @@ fn listed_line(instruction: &Instruction) -> String {
 }
 
 /// Runs an instruction change in one transaction. `layer_of` names the layer
-/// the change touches; a workspace-layer change is a write in the acting
-/// session, which `f` gets, held while instructions are pending in it or it
-/// holds an overdue entry, counted, and checked for due instructions, while a global or harness
-/// change names no session.
+/// the change touches. A workspace-layer change is a write in the acting
+/// session, which `--session` names and `f` gets: held while instructions
+/// are pending in it or it holds an overdue entry, counted, and checked for
+/// due instructions (`session_work::session_write`). A global or harness
+/// change needs no session; given `--session`, it is a write in that session
+/// the same way, which it records as the actor.
 fn change<T>(
     ctx: &mut Context,
     layer_of: impl FnOnce(&Transaction<'_>, Option<&Workspace>) -> ornotes_core::Result<Layer>,
@@ -156,16 +158,20 @@ fn change<T>(
 ) -> Result<(T, Vec<Instruction>), Error> {
     let locator = ctx.locator();
     let acting = ctx.acting_name();
+    let named = ctx.session_flag.clone();
     let mut known = None;
     let result = ctx.store()?.write(|tx| {
         let workspace = optional_workspace(tx, &locator)?;
         let layer = layer_of(tx, workspace.as_ref().ok())?;
-        if layer != Layer::Workspace {
-            let value = f(tx, workspace.as_ref().ok(), None)?;
-            return Ok((value, Vec::new()));
-        }
+        let name = match (layer, named) {
+            (Layer::Workspace, _) => acting?,
+            (_, Some(name)) => name,
+            (_, None) => {
+                let value = f(tx, workspace.as_ref().ok(), None)?;
+                return Ok((value, Vec::new()));
+            }
+        };
         let workspace = workspace?;
-        let name = acting?;
         let acting = session::acting(tx, &workspace, &name)?;
         known = Some(acting.name.clone());
         ornotes_core::session_work::session_write(tx, &workspace, &acting, None, || {

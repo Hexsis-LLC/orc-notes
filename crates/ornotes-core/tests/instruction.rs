@@ -5,7 +5,7 @@ use ornotes_core::instruction::{self, Cadence, Instruction, Layer, Moment};
 use ornotes_core::session;
 use ornotes_core::workspace::{self, InitSource, Workspace};
 use ornotes_core::{Error, ErrorCode};
-use support::{TestWorkspace, reason_of, start_session};
+use support::{TestWorkspace, reason_of};
 
 mod given_a_global_every_2_and_a_start_instruction_per_harness {
     use super::*;
@@ -426,67 +426,6 @@ mod given_a_global_instruction {
         });
 
         assert_eq!(event, ["Say hello", "Say goodbye", "start", "close"]);
-    }
-}
-
-mod given_a_session_with_its_start_instruction_pending {
-    use super::*;
-
-    /// The baseline's start instruction.
-    const START: &str = "i1";
-
-    mod when_the_start_instruction_is_removed_in_the_session {
-        use super::*;
-
-        fn act() -> (TestWorkspace, session::Session, Instruction) {
-            let mut test = TestWorkspace::new();
-            let started = start_session(&mut test, "s1");
-            let workspace = test.workspace.clone();
-            let removed = test.write(|tx| {
-                instruction::remove(
-                    tx,
-                    START,
-                    Some(&workspace),
-                    &reason_of("Covered by the skill"),
-                    Some(&started),
-                )
-            });
-            (test, started, removed)
-        }
-
-        #[test]
-        fn then_nothing_is_pending_in_the_session() {
-            let (mut test, started, _) = act();
-            assert!(
-                test.read(|tx| instruction::pending(tx, &started))
-                    .is_empty()
-            );
-        }
-
-        #[test]
-        fn then_it_names_the_session_that_removed_it() {
-            let (_, _, removed) = act();
-            assert_eq!(
-                removed.removal.unwrap().removed_session.as_deref(),
-                Some("s1")
-            );
-        }
-
-        #[test]
-        fn then_the_removed_event_lists_the_session_where_it_was_pending() {
-            let (mut test, _, removed) = act();
-            let details: String = test.read(|tx| {
-                Ok(tx.query_row(
-                    "SELECT details FROM instruction_events WHERE instruction_id = ?1 AND kind = 'removed'",
-                    [removed.row_id],
-                    |row| row.get(0),
-                )?)
-            });
-            assert_eq!(
-                serde_json::from_str::<serde_json::Value>(&details).unwrap()["sessions"],
-                serde_json::json!(["s1"])
-            );
-        }
     }
 }
 
