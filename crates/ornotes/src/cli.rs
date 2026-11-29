@@ -91,6 +91,7 @@ impl Command {
             Command::Init(_) => Kind::Write,
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List | WorkspaceCommand::Show => Kind::Read,
+                WorkspaceCommand::Set { .. } => Kind::Write,
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } => Kind::Read,
@@ -99,7 +100,8 @@ impl Command {
                 | SessionCommand::Close { .. }
                 | SessionCommand::Reopen { .. }
                 | SessionCommand::Delete { .. }
-                | SessionCommand::Restore { .. } => Kind::Write,
+                | SessionCommand::Restore { .. }
+                | SessionCommand::Keep { .. } => Kind::Write,
             },
             Command::Instructions(args) => match &args.command {
                 None | Some(InstructionsCommand::List { .. } | InstructionsCommand::Pending) => {
@@ -136,6 +138,7 @@ impl Command {
                 | EntryCommand::Status { .. }
                 | EntryCommand::Workflow { .. }
                 | EntryCommand::Move { .. }
+                | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
                 | EntryCommand::Link(_)
@@ -185,6 +188,18 @@ pub enum WorkspaceCommand {
     List,
     /// Show the current workspace.
     Show,
+    /// Set or clear the workspace's idle-after rule, a session write.
+    #[command(group(clap::ArgGroup::new("rule").required(true).args(["idle_after", "clear_idle_after"])))]
+    Set {
+        /// Its sessions' staleness rule: an open session idle longer than
+        /// this, such as 3d, is stale, and holds starting and resuming
+        /// sessions until it is closed or kept.
+        #[arg(long, value_name = "DURATION")]
+        idle_after: Option<String>,
+        /// Clear the idle-after rule.
+        #[arg(long)]
+        clear_idle_after: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -231,6 +246,13 @@ pub enum SessionCommand {
     Restore {
         name: String,
         /// Why it is restored, kept on its events.
+        #[arg(long)]
+        reason: String,
+    },
+    /// Keep a stale session open on purpose, restarting its idle clock.
+    Keep {
+        name: String,
+        /// Why it stays open, kept on its events.
         #[arg(long)]
         reason: String,
     },
@@ -380,6 +402,10 @@ pub enum StatusCommand {
         /// Require a reason to move an entry into it.
         #[arg(long)]
         requires_reason: bool,
+        /// Its staleness rule: an entry left in it longer than this, such as
+        /// 1d, is overdue. Not for a done-group status.
+        #[arg(long, value_name = "DURATION")]
+        check_within: Option<String>,
         /// Place it right after this status.
         #[arg(long)]
         after: Option<String>,
@@ -406,6 +432,13 @@ pub enum StatusCommand {
         /// Stop requiring a reason to move an entry into it.
         #[arg(long)]
         not_requires_reason: bool,
+        /// Its staleness rule: an entry left in it longer than this, such as
+        /// 1d, is overdue. Not for a done-group status.
+        #[arg(long, value_name = "DURATION", conflicts_with = "clear_check_within")]
+        check_within: Option<String>,
+        /// Clear its staleness rule, as a regroup into the done group must.
+        #[arg(long)]
+        clear_check_within: bool,
         /// Its new 1-based position.
         #[arg(long)]
         position: Option<usize>,
@@ -523,6 +556,17 @@ pub struct ListArgs {
     pub deleted: bool,
 }
 
+/// What `entry list` takes: the shared list filters, and `--overdue`.
+#[derive(Debug, Args)]
+pub struct EntryListArgs {
+    #[command(flatten)]
+    pub filter: ListArgs,
+    /// Only overdue entries: unfinished ones left in a status longer than
+    /// its check-within rule, most overdue first.
+    #[arg(long, conflicts_with = "deleted")]
+    pub overdue: bool,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum EntryCommand {
     /// Add an entry in the acting session.
@@ -551,7 +595,7 @@ pub enum EntryCommand {
         version: Option<i64>,
     },
     /// List entries: unfinished ones by default.
-    List(ListArgs),
+    List(EntryListArgs),
     /// Change an entry's title or body.
     Edit {
         entry: String,
@@ -605,6 +649,14 @@ pub enum EntryCommand {
         /// Why the entry moves, kept on its version.
         #[arg(long)]
         reason: String,
+    },
+    /// Keep an unfinished entry fresh: write a version with a note on where
+    /// it stands, which restarts its status's check-within clock.
+    Touch {
+        entry: String,
+        /// Where the entry stands, kept as the version's reason.
+        #[arg(long)]
+        note: String,
     },
     /// List an entry's versions.
     History { entry: String },

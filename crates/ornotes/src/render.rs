@@ -210,6 +210,7 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "deleted" if state.deleted => Some("deleted".to_owned()),
             "deleted" => Some("restored".to_owned()),
             "human_note" => Some("human note changed".to_owned()),
+            "touched" => Some("touched".to_owned()),
             other => Some(format!("{other} changed")),
         })
         .collect()

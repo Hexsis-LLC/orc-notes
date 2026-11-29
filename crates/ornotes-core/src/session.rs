@@ -174,7 +174,8 @@ pub fn acting(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Se
 }
 
 /// Starts a new session with its harness, one of [`HARNESSES`], and makes
-/// its start instructions pending.
+/// its start instructions pending. Refused with `STALE_SESSIONS` while
+/// another session of the workspace is stale (spec FR-041).
 pub fn start(
     conn: &Connection,
     workspace: &Workspace,
@@ -183,6 +184,7 @@ pub fn start(
 ) -> Result<Session> {
     validate_name(name, "session name")?;
     validate_harness(harness)?;
+    crate::staleness::ensure_no_stale_sessions(conn, workspace, None)?;
     if let Some(other) = find_ignoring_case(conn, workspace, name)? {
         let other = other.name;
         return Err(Error::new(
@@ -222,7 +224,9 @@ pub struct HarnessChange {
 /// a `resumed` event, after a `harness_changed` one when the harness changed,
 /// and makes the start instructions of its harness pending.
 /// A session whose stored harness isn't one of [`HARNESSES`], from before
-/// the set was closed, resumes only with a harness from the set.
+/// the set was closed, resumes only with a harness from the set. Refused
+/// with `STALE_SESSIONS` while another session of the workspace is stale;
+/// the session being resumed doesn't count (spec FR-041).
 pub fn resume(
     conn: &Connection,
     workspace: &Workspace,
@@ -255,6 +259,7 @@ pub fn resume(
         }
         None => {}
     }
+    crate::staleness::ensure_no_stale_sessions(conn, workspace, Some(session.id))?;
     conn.execute(
         "UPDATE sessions SET harness = COALESCE(?2, harness), last_activity_at = ?3 WHERE id = ?1",
         params![session.id, harness, clock::now()],
@@ -411,6 +416,47 @@ fn deleted_not_found(conn: &Connection, workspace: &Workspace, name: &str) -> Er
             format!("no deleted session is named '{name}'"),
         ),
     }
+}
+
+/// Keeps a stale session open on purpose: records a `kept` event with the
+/// reason, which restarts its idle clock without counting a write (spec
+/// FR-041). A closed session isn't stale, so keeping it is refused with
+/// `SESSION_CLOSED`, and a session that isn't stale with `NO_CHANGE`.
+pub fn keep(
+    conn: &Connection,
+    workspace: &Workspace,
+    name: &str,
+    reason: &Reason,
+) -> Result<Session> {
+    let session = find(conn, workspace, name)?;
+    if session.state == SessionState::Closed {
+        return Err(Error::new(
+            ErrorCode::SessionClosed,
+            format!(
+                "the session '{}' is closed, so it can't be stale and there's nothing to keep",
+                session.name
+            ),
+        ));
+    }
+    let stale = crate::staleness::stale_sessions(conn, workspace, None)?;
+    if !stale.iter().any(|item| item.name == session.name) {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "the session '{}' isn't stale, so there's nothing to keep; nothing changed",
+                session.name
+            ),
+        )
+        .with_details(json!({"session": session.name})));
+    }
+    record_event(
+        conn,
+        session.id,
+        EventKind::Kept,
+        Some(reason.as_str()),
+        None,
+    )?;
+    get(conn, session.id)
 }
 
 /// Counts one write in a session and returns its new write count.

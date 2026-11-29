@@ -5,6 +5,7 @@ use crate::cli::Cli;
 use ornotes_core::detect::{self, Locator};
 use ornotes_core::instruction::{self, Instruction};
 use ornotes_core::session::{self, Session};
+use ornotes_core::staleness;
 use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{Error, ErrorCode, Result, Store};
 use rusqlite::Transaction;
@@ -113,16 +114,38 @@ impl Context {
     }
 
     /// Runs a write in the acting session, in one transaction: refuses it
-    /// while instructions are pending in the session, then does its work,
-    /// counts the write, and returns the `every:<N>` instructions it makes
-    /// pending. Once the session is found, the output names it, even when the
-    /// write is refused.
+    /// while instructions are pending in the session, then while the session
+    /// holds an overdue entry, then does its work, counts the write, and
+    /// returns the `every:<N>` instructions it makes pending. Once the
+    /// session is found, the output names it, even when the write is
+    /// refused.
     pub fn session_write<T>(
         &mut self,
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
+        self.write_in_session(None, f)
+    }
+
+    /// [`Context::session_write`] for a write that can resolve an overdue
+    /// entry, the `entry` it acts on: `entry status`, `entry workflow`,
+    /// `entry move`, and `entry touch`. When that entry is overdue, the
+    /// session's overdue entries don't hold the write (ADR 0006).
+    pub fn session_write_resolving<T>(
+        &mut self,
+        entry: &str,
+        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+    ) -> Result<(T, Vec<Instruction>)> {
+        self.write_in_session(Some(entry), f)
+    }
+
+    fn write_in_session<T>(
+        &mut self,
+        resolving: Option<&str>,
+        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+    ) -> Result<(T, Vec<Instruction>)> {
         self.in_acting_session(|tx, workspace, acting| {
             instruction::ensure_none_pending(tx, acting)?;
+            staleness::ensure_none_overdue(tx, workspace, acting, resolving)?;
             let value = f(tx, workspace, acting)?;
             let due = instruction::count_write(tx, workspace, acting)?;
             Ok((value, due))
@@ -130,8 +153,8 @@ impl Context {
     }
 
     /// Runs `instructions ack` in the acting session, in one transaction:
-    /// the one session write that pending instructions don't hold and that
-    /// isn't counted, so acknowledging can never be blocked or make another
+    /// the one session write that neither pending instructions nor overdue
+    /// entries hold and that isn't counted, so acknowledging can never be blocked or make another
     /// instruction due (ADR 0006).
     pub fn session_ack<T>(
         &mut self,

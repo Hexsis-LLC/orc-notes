@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-0d06da293e0ad28d14efe21ced3f3d7c",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "48efbf03bd4590d5acf756d4641c1b902bf9f9c4718eb6d962f55a3fe4d86e21",
+  "baseCommit": "dad55cfeefb1a08e8d96dbe20d38db79ac1268cd",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/install-old-ornotes-review.json",
+      "sha256": "e768b20d71db34341b0ba42e8ba53cb698cc96907aa2851b6d1184a779ef5a86"
+    }
+  ]
+}

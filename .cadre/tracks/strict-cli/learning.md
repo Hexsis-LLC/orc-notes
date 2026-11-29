@@ -259,3 +259,29 @@ Phase 5 learning (and earlier), spec FR-029, FR-035 to FR-037, `workflow.rs`, `e
 ### Phase completion
 
 - Commit: `bc9b7fd9a89fe14d45d64146c67b73d41c45bae6`, integrated by fast-forward; task check passed (1391).
+
+## Phase 10: Staleness rules
+
+### Inputs read
+
+Phases 6, 7 and 9 learning (and earlier), ADR 0005, ADR 0006, spec FR-038 to FR-041, `workflow.rs`, `session.rs`, `workspace.rs`, `context.rs`.
+
+### Task observations
+
+- T10.1 (`986c555`): `types::StalenessRule` (seconds, shown as the shortest exact duration); `check_within` on statuses; refusals for rules on done statuses run before the change; `init --from` copies rules.
+- T10.2 (`ced82f2`): `ornotes_core::staleness`; `entry list --overdue`; `entry touch --note`; `ensure_none_overdue` after `ensure_none_pending` in both wrappers; `Context::session_write_resolving(entry)` skips the check when the target is overdue.
+- T10.3 (`0528425`): `workspace set --idle-after/--clear-idle-after` (a session write); `session keep --reason` (kept event, no write count); `STALE_SESSIONS` in `session::start`/`resume` before any write; `session list` JSON `stale`.
+
+### Decisions and corrections
+
+- Touching an unfinished entry whose status has no rule is allowed (records the note); `session reopen` doesn't meet `STALE_SESSIONS` (spec names start and resume).
+- Setting an idle-after rule on an old database makes old open sessions stale at once; the skill (P11) must warn.
+- Main merged `origin/main` (PR #30, `install-cli.sh` quick) as `08dc89e`; task check passed (1528).
+
+### Reusable pattern candidates
+
+- A write that can resolve its own blocker passes its target to the wrapper, which skips the guard when the target is one of the blockers.
+
+### Phase completion
+
+- Commit: `0528425013b5847f0f486161c029cdd007d9d58d`, integrated by fast-forward; task check passed (1517); after merging main, 1528.

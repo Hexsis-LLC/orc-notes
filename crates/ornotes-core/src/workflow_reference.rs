@@ -2,7 +2,7 @@
 //! workspace's live workflow tables (spec FR-027).
 
 use crate::error::Result;
-use crate::types::StatusGroup;
+use crate::types::{StalenessRule, StatusGroup};
 use crate::workspace::Workspace;
 use rusqlite::Connection;
 use serde::Serialize;
@@ -15,14 +15,15 @@ pub struct WorkflowReference {
     pub transitions: Vec<TransitionReference>,
 }
 
-/// One status: its name, group, whether it needs the human, and whether
-/// moving an entry into it needs a reason.
+/// One status: its name, group, whether it needs the human, whether moving
+/// an entry into it needs a reason, and its check-within staleness rule.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StatusReference {
     pub name: String,
     pub group: StatusGroup,
     pub needs_human: bool,
     pub requires_reason: bool,
+    pub check_within: Option<StalenessRule>,
 }
 
 /// One allowed transition, and whether moving along it needs a reason. A
@@ -47,8 +48,8 @@ pub fn workflow_reference(
             .collect::<rusqlite::Result<_>>()?
     };
     let mut statuses = conn.prepare(
-        "SELECT name, status_group, needs_human, requires_reason FROM statuses
-          WHERE workflow_id = ?1 ORDER BY position, id",
+        "SELECT name, status_group, needs_human, requires_reason, check_within_secs
+           FROM statuses WHERE workflow_id = ?1 ORDER BY position, id",
     )?;
     let mut transitions = conn.prepare(
         "SELECT f.name, t.name, tr.requires_reason FROM transitions tr
@@ -65,15 +66,17 @@ pub fn workflow_reference(
                     row.get::<_, String>(1)?,
                     row.get(2)?,
                     row.get(3)?,
+                    row.get(4)?,
                 ))
             })?
             .map(|row| {
-                let (name, group, needs_human, requires_reason) = row?;
+                let (name, group, needs_human, requires_reason, check_within) = row?;
                 Ok(StatusReference {
                     name,
                     group: group.parse()?,
                     needs_human,
                     requires_reason,
+                    check_within: crate::workflow::stored_rule(check_within),
                 })
             })
             .collect::<Result<_>>()?;

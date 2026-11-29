@@ -1859,3 +1859,41 @@ pub fn move_to_session(
     )?;
     load(conn, entry.row)
 }
+
+/// The changed-field name of a version `entry touch` writes.
+pub const TOUCHED_FIELD: &str = "touched";
+
+/// Touches an entry of the acting session: writes a version whose changed
+/// field is `touched` and whose reason is `note`, which restarts the clock
+/// of its status's check-within rule (spec FR-039). A finished entry has no
+/// clock to restart, so touching one is refused with `INVALID_INPUT`.
+pub fn touch(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    note: &Reason,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
+    if entry.status_group == StatusGroup::Done {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{} is finished in '{}', so it can't go stale and there's nothing to touch; write a line in the session log instead (`ornotes log add <text> --entry {}`)",
+                entry.id, entry.status, entry.id
+            ),
+        )
+        .with_details(json!({"entry": entry.id, "status": entry.status})));
+    }
+    version::write_version_with(
+        conn,
+        entry.row,
+        acting.id,
+        version::VersionNote {
+            reason: Some(note.as_str()),
+            also_changed: &[TOUCHED_FIELD],
+        },
+    )?;
+    load(conn, entry.row)
+}

@@ -1,8 +1,8 @@
 //! `ornotes entry`.
 
 use crate::cli::{
-    BodyArgs, EntryCommand, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags, LinkArgs, LinkTarget,
-    ListArgs, UnlinkArgs,
+    BodyArgs, EntryCommand, EntryListArgs, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags,
+    LinkArgs, LinkTarget, ListArgs, UnlinkArgs,
 };
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
@@ -13,6 +13,7 @@ use ornotes_core::entry::{
 };
 use ornotes_core::fog::{self, FogItem};
 use ornotes_core::link::{self, LinkKind};
+use ornotes_core::staleness;
 use ornotes_core::types::{HumanNote, Reason};
 use ornotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
@@ -105,7 +106,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: reason.as_ref(),
                 human_note: human_note.as_ref(),
             };
-            let (moved, due) = ctx.session_write(|tx, workspace, session| {
+            let (moved, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
                 entry::set_status_with(tx, workspace, session, id, status, notes)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
@@ -167,7 +168,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: reason.as_ref(),
                 human_note: human_note.as_ref(),
             };
-            let (moved, due) = ctx.session_write(|tx, workspace, session| {
+            let (moved, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
                 entry::set_workflow_with(tx, workspace, session, id, workflow, status, notes)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
@@ -178,10 +179,17 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             reason,
         } => {
             let reason = Reason::new(reason, "reason")?;
-            let (moved, due) = ctx.session_write(|tx, workspace, session| {
+            let (moved, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
                 entry::move_to_session(tx, workspace, session, id, to_session, &reason)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
+        }
+        EntryCommand::Touch { entry: id, note } => {
+            let note = Reason::new(note, "note")?;
+            let (touched, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
+                entry::touch(tx, workspace, session, id, &note)
+            })?;
+            Ok(changed("Touched", &touched).with_instructions(due))
         }
         EntryCommand::History { entry: id } => {
             let history = ctx.read(|tx, workspace| entry::history(tx, workspace, id))?;
@@ -406,8 +414,13 @@ pub fn filter(args: &ListArgs, session: Option<String>) -> ListFilter {
 
 /// `entry list`: the entries that match, then the open fog items of the
 /// workspace or the `--session` session, so the routine check sees fog too.
-pub fn list(args: &ListArgs, ctx: &mut Context) -> CommandResult {
-    let filter = filter(args, ctx.session_flag.clone());
+/// With `--overdue`, only the overdue entries, each with how long it is
+/// overdue.
+pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
+    if args.overdue {
+        return list_overdue(&args.filter, ctx);
+    }
+    let filter = filter(&args.filter, ctx.session_flag.clone());
     let (entries, open_fog) = ctx.read(|tx, workspace| {
         Ok((
             entry::list(tx, workspace, &filter)?,
@@ -431,6 +444,30 @@ pub fn list(args: &ListArgs, ctx: &mut Context) -> CommandResult {
         json!({"entries": to_value(&entries), "fog": to_value(&open_fog)}),
         text,
     ))
+}
+
+/// `entry list --overdue`: the overdue entries that match, most overdue
+/// first, each with its status's rule and how long past it the entry is.
+fn list_overdue(args: &ListArgs, ctx: &mut Context) -> CommandResult {
+    let filter = filter(args, ctx.session_flag.clone());
+    let overdue = ctx.read(|tx, workspace| staleness::list_overdue(tx, workspace, &filter))?;
+    let text = if overdue.is_empty() {
+        "No entries are overdue.".to_owned()
+    } else {
+        overdue
+            .iter()
+            .map(|item| {
+                format!(
+                    "{}  overdue by {} (check within {})",
+                    entry_line(&item.entry),
+                    clock::span(item.overdue_by),
+                    item.check_within
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    Ok(Output::new(json!({"entries": to_value(&overdue)}), text))
 }
 
 fn changed(verb: &str, entry: &Entry) -> Output {

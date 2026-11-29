@@ -358,6 +358,52 @@ fn shapes() -> Vec<(String, String)> {
         in_s2(&["entry", "delete", "e3", "--reason", "answered"]),
     );
     record("entry restore", in_s2(&["entry", "restore", "e3"]));
+    // An entry in a status with a check-within rule, aged past it.
+    in_s2(&[
+        "workflow",
+        "status",
+        "set",
+        "work",
+        "todo",
+        "--check-within",
+        "1d",
+    ]);
+    let stale = in_s2(&[
+        "entry",
+        "add",
+        "Stale",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ]);
+    let stale_id = stale["data"]["entry"]["id"].as_str().unwrap().to_owned();
+    env.sql(&format!(
+        "UPDATE entries SET updated_at = '{}' WHERE number = {}",
+        ornotes_core::clock::seconds_ago(2 * 86_400),
+        &stale_id[1..]
+    ));
+    record(
+        "entry list --overdue",
+        env.json(&["entry", "list", "--overdue"]),
+    );
+    record(
+        "entry touch",
+        in_s2(&["entry", "touch", &stale_id, "--note", "still going"]),
+    );
+    record(
+        "workspace set",
+        in_s2(&["workspace", "set", "--idle-after", "3d"]),
+    );
+    // s1 has been idle past the rule.
+    env.sql(&format!(
+        "UPDATE sessions SET last_activity_at = '{}' WHERE name = 's1'",
+        ornotes_core::clock::seconds_ago(4 * 86_400)
+    ));
+    record(
+        "session keep",
+        env.json(&["session", "keep", "s1", "--reason", "parked for review"]),
+    );
     record("skills install", env.json(&["skills", "install"]));
     // The environment acknowledged this skill already; forget that, so
     // `skills ack` records it again.
@@ -509,7 +555,7 @@ mod given_the_error_codes {
 const PINNED_SHAPES: &[(&str, &str)] = &[
     (
         "init",
-        "{workspace:{created_at:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "session start",
@@ -525,11 +571,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace list",
-        "{workspaces:[{created_at:_,last_activity_at:_,name:_,repo_root:_}]}",
+        "{workspaces:[{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}]}",
     ),
     (
         "workspace show",
-        "{workspace:{created_at:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "entry add",
@@ -638,11 +684,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "session list",
-        "{sessions:[{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_}]}",
+        "{sessions:[{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,stale:_,state:_,unfinished_count:_,write_count:_}]}",
     ),
     (
         "instructions",
-        "{global:[],harness:[],workflows:[{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,text:_}]}",
+        "{global:[],harness:[],workflows:[{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,text:_}]}",
     ),
     (
         "instructions add",
@@ -666,15 +712,15 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workflow list",
-        "{workflows:[{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}]}",
+        "{workflows:[{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}]}",
     ),
     (
         "workflow show",
-        "{workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
+        "{workflow:{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
     (
         "workflow status add",
-        "{workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
+        "{workflow:{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
     (
         "workflow move-entries",
@@ -682,19 +728,19 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workflow status set",
-        "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
+        "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
     (
         "workflow status merge",
-        "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
+        "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
     (
         "workflow status remove",
-        "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
+        "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
     (
         "workflow delete",
-        "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
+        "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
     ("link", "{reference:_}"),
     (
@@ -708,7 +754,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "show workspace",
-        "{sessions:[{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_}],workspace:{created_at:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{sessions:[{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_}],workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "show view",
@@ -737,6 +783,22 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     (
         "entry restore",
         "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "entry list --overdue",
+        "{entries:[{check_within:_,deleted:_,has_human_note:_,id:_,needs_human:_,overdue_by:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+    ),
+    (
+        "entry touch",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "workspace set",
+        "{workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+    ),
+    (
+        "session keep",
+        "{session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_}}",
     ),
     ("skills install", "{path:_,version:_}"),
     ("skills ack", "{acknowledged_at:_,content_hash:_,version:_}"),

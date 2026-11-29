@@ -324,6 +324,7 @@ mod given_entries_in_waiting {
             needs_human: Some(false),
             requires_reason: Some(false),
             position: Some(3),
+            ..Default::default()
         };
 
         test.write_err(|tx| {
