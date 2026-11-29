@@ -28,7 +28,7 @@ After compaction, run `ornotes session resume <name>` again, acknowledge its sta
 
 ## Sessions and workspaces
 
-A **session write** is a write that acts in a session: every entry, fog, workflow, and log write, workspace-instruction changes, and `ornotes workspace set`. Each requires `--session <name>` (otherwise `SESSION_REQUIRED`), and its output ends with the line `Session: <name>.` (JSON: the envelope's `session` field). The `session` subcommands name their session as an argument instead.
+A **session write** is a write that acts in a session: every entry, fog, workflow, and log write, workspace-instruction changes, and `ornotes workspace set`. Each requires `--session <name>` (otherwise `SESSION_REQUIRED`), and its output ends with the line `Session: <name>.` (JSON: the envelope's `session` field). The `session` subcommands name their session as an argument instead. `--session` is refused with `INVALID_INPUT` where it would be ignored: on the `session` subcommands, on `map --entry`, and on any command that neither acts in a session nor filters by one, such as `entry show` or `workflow list`.
 
 - A session writes only its own entries and fog items. Writing to another session's is refused with `NOT_IN_ACTING_SESSION`, naming the owner. To take an entry over, move it to the acting session: `ornotes entry move <entry> --to-session <acting session> --reason <text>`.
 - `ornotes session resume <name> --harness <harness>` records a move to another harness (`Harness changed from <old> to <new>.`). A session whose stored harness is outside the set resumes only with `--harness`.

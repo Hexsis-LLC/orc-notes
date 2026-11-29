@@ -258,7 +258,7 @@ mod given_an_entry_with_a_secret_note {
         vec![
             vec!["entry", "show", "e1"],
             vec!["entry", "list"],
-            vec!["--session", "s1", "session", "resume", "s1"],
+            vec!["session", "resume", "s1"],
             vec!["changes", "--since", "1h"],
             vec!["entry", "history", "e1"],
             vec!["entry", "show", "e1", "--version", "3"],

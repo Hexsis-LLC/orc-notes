@@ -65,14 +65,6 @@ mod given_no_session_named_typo {
     }
 
     #[test]
-    fn when_an_entrys_map_is_printed_with_it_then_it_is_refused_with_session_not_found() {
-        assert_eq!(
-            code(&setup(), &["--session", "typo", "map", "--entry", "e1"]),
-            "SESSION_NOT_FOUND"
-        );
-    }
-
-    #[test]
     fn when_a_view_of_it_is_linked_then_it_is_refused_with_session_not_found() {
         assert_eq!(
             code(&setup(), &["--session", "typo", "link", "view"]),
