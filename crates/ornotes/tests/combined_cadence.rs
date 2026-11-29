@@ -114,13 +114,15 @@ mod given_an_every_3_per_10m_instruction {
         assert!(!instruction_texts(&third).contains(&TAKE_STOCK.to_owned()));
     }
 
-    mod when_three_log_lines_are_written_11_minutes_after_the_start {
+    /// The first due counts from the later of the start and the
+    /// instruction's addition, so both are aged (spec FR-053).
+    mod when_three_log_lines_are_written_11_minutes_after_the_start_and_the_addition {
         use super::*;
 
         fn act() -> (Env, Value) {
             let env = with_combined_instruction();
             env.sql(&format!(
-                "UPDATE session_events SET at = '{}'",
+                "UPDATE session_events SET at = '{0}'; UPDATE instruction_events SET at = '{0}';",
                 ornotes_core::clock::seconds_ago(660)
             ));
             env.write(&["log", "add", "one"]);
@@ -147,5 +149,40 @@ mod given_an_every_3_per_10m_instruction {
                 .unwrap();
             assert_eq!(found["write_count"], 3);
         }
+    }
+}
+
+/// s1 with five log lines, started eleven minutes ago (PR #38 review
+/// 6103619541, `instruction.rs:868`; spec FR-053, AC-056).
+mod given_a_session_with_5_writes_started_11_minutes_ago {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        for n in 1..=5 {
+            env.write(&["log", "add", &format!("line {n}")]);
+        }
+        env.sql(&format!(
+            "UPDATE session_events SET at = '{}'",
+            ornotes_core::clock::seconds_ago(660)
+        ));
+        env
+    }
+
+    #[test]
+    fn when_s1_adds_an_every_2_per_10m_instruction_then_the_adding_write_doesnt_make_it_pending() {
+        let env = setup();
+
+        let added = env.write(&[
+            "instructions",
+            "add",
+            TAKE_STOCK,
+            "--layer",
+            "workspace",
+            "--cadence",
+            "every:2/10m",
+        ]);
+
+        assert!(!instruction_texts(&added).contains(&TAKE_STOCK.to_owned()));
     }
 }

@@ -463,7 +463,7 @@ pub fn add(
             old: None,
             new: Some(&added),
             reason: None,
-            details: None,
+            details: cadence_start(conn, &added)?,
             acting,
         },
     )?;
@@ -516,6 +516,11 @@ pub fn edit(
         [instruction.row_id],
         from_row,
     )?;
+    let details = if edited.cadence == instruction.cadence {
+        None
+    } else {
+        cadence_start(conn, &edited)?
+    };
     record_event(
         conn,
         &Event {
@@ -524,7 +529,7 @@ pub fn edit(
             old: Some(&instruction),
             new: Some(&edited),
             reason: None,
-            details: None,
+            details,
             acting,
         },
     )?;
@@ -636,6 +641,42 @@ fn ensure_not_pending_in_open_sessions(
             .map(|(name, workspace)| serde_json::json!({"name": name, "workspace": workspace}))
             .collect::<Vec<_>>(),
     })))
+}
+
+/// The key, in the details of the `added` or `edited` event that gave an
+/// instruction an `every:<N>/<duration>` cadence, of each open session's
+/// write count at that moment, by session row: before the instruction
+/// first comes due in a session that was open then, its writes count from
+/// there ([`due_within`]). It is bookkeeping no read shows.
+const SESSION_WRITE_COUNTS: &str = "session_write_counts";
+
+/// The details of the event that gives `instruction` its cadence: for an
+/// `every:<N>/<duration>` cadence, the write count of each open session it
+/// can apply to (every open session, or the workspace's for a workspace
+/// instruction), under [`SESSION_WRITE_COUNTS`]; for any other cadence,
+/// none.
+fn cadence_start(
+    conn: &Connection,
+    instruction: &Instruction,
+) -> Result<Option<serde_json::Value>> {
+    if !matches!(instruction.cadence, Cadence::EveryWithin { .. }) {
+        return Ok(None);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT s.id, s.write_count FROM sessions s
+           JOIN instructions i ON i.id = ?1
+          WHERE s.closed_at IS NULL AND s.deleted_at IS NULL
+            AND (i.workspace_id IS NULL OR s.workspace_id = i.workspace_id)",
+    )?;
+    let counts: serde_json::Map<String, serde_json::Value> = stmt
+        .query_map([instruction.row_id], |row| {
+            Ok((
+                row.get::<_, i64>(0)?.to_string(),
+                row.get::<_, i64>(1)?.into(),
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Some(serde_json::json!({ SESSION_WRITE_COUNTS: counts })))
 }
 
 /// One change to an instruction, for `instruction_events` (ADR 0005).
@@ -823,14 +864,18 @@ pub fn make_pending(
 
 /// The `every:<N>/<duration>` instructions due at the session write that
 /// brings `session`'s write count to `count`: those not pending in it for
-/// which at least N writes and at least the duration have passed since they
-/// last came due in the session. When an instruction last came due is read
-/// from its latest acknowledgement in the session, its `write_count` and
-/// `due_at`; with none, or one from before schema version 5 without a
-/// `write_count`, it counts from the session's latest start, resume, or
-/// reopen, whose event keeps the write count it happened at, or, with no
-/// such event, from the session's first write and creation time (spec
-/// FR-053, ADR 0010).
+/// which at least N writes have passed since they last came due in the
+/// session and at least the duration since they were last acknowledged
+/// there. Both are read from the instruction's latest acknowledgement in the
+/// session, its `write_count` (when it came due, or the write that carried
+/// it out with `--for`) and its `acked_at`, unless its cadence was set
+/// after that acknowledgement. Without such an acknowledgement, or with one
+/// from before schema version 5 without a `write_count`, both count from
+/// the later of the session's latest start, resume, or reopen, whose event
+/// keeps the write count it happened at, and the instruction's addition or
+/// latest cadence edit, whose event keeps each open session's write count
+/// then; with no start event, from the session's first write and creation
+/// time (spec FR-053, ADR 0010).
 fn due_within(
     conn: &Connection,
     workspace: &Workspace,
@@ -847,8 +892,14 @@ fn due_within(
         "SELECT 1 FROM pending_instructions WHERE session_id = ?1 AND instruction_id = ?2",
     )?;
     let mut acked = conn.prepare(
-        "SELECT write_count, due_at FROM instruction_acks
+        "SELECT write_count, acked_at FROM instruction_acks
           WHERE session_id = ?1 AND instruction_id = ?2 ORDER BY id DESC LIMIT 1",
+    )?;
+    let mut cadence_set = conn.prepare(
+        "SELECT at, details FROM instruction_events
+          WHERE instruction_id = ?1
+            AND (kind = 'added' OR (kind = 'edited' AND old_cadence IS NOT new_cadence))
+          ORDER BY id DESC LIMIT 1",
     )?;
     let mut due = Vec::new();
     for instruction in candidates {
@@ -858,13 +909,24 @@ fn due_within(
         if pending.exists(params![session.id, instruction.row_id])? {
             continue;
         }
-        let last: Option<(Option<i64>, Option<String>)> = acked
+        let last: Option<(Option<i64>, String)> = acked
             .query_row(params![session.id, instruction.row_id], |row| {
                 Ok((row.get(0)?, row.get(1)?))
             })
             .optional()?;
-        let (since_count, since_at) = match last {
-            Some((Some(write_count), Some(due_at))) => (write_count, due_at),
+        let set: Option<(String, Option<String>)> = cadence_set
+            .query_row([instruction.row_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        let (since_count, since_at) = match (last, set) {
+            (Some((Some(write_count), acked_at)), set)
+                if set.as_ref().is_none_or(|(at, _)| *at <= acked_at) =>
+            {
+                (write_count, acked_at)
+            }
+            (_, Some((at, details))) if at > start.1 => (
+                count_at_set(details.as_deref(), session).unwrap_or(start.0),
+                at,
+            ),
             _ => start.clone(),
         };
         if count - since_count >= i64::from(writes) && since_at <= clock::seconds_ago(within.secs())
@@ -873,6 +935,16 @@ fn due_within(
         }
     }
     Ok(due)
+}
+
+/// The write count `session` had when an instruction's cadence was set, from
+/// that event's `details`, if it was recorded then.
+fn count_at_set(details: Option<&str>, session: &Session) -> Option<i64> {
+    let details: serde_json::Value = serde_json::from_str(details?).ok()?;
+    details
+        .get(SESSION_WRITE_COUNTS)?
+        .get(session.id.to_string())?
+        .as_i64()
 }
 
 /// The write count and time of the session's latest start, resume, or
