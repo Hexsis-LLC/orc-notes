@@ -949,25 +949,118 @@ pub fn ack(
     id: &str,
     note: Option<&Reason>,
 ) -> Result<Acknowledgement> {
-    let instruction = get(conn, id, Some(workspace))?;
-    let pending: Option<(String, String)> = conn
-        .query_row(
-            "SELECT moment, due_at FROM pending_instructions
-              WHERE session_id = ?1 AND instruction_id = ?2",
-            params![session.id, instruction.row_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let Some((moment, due_at)) = pending else {
-        return Err(not_pending(conn, workspace, &instruction, session)?);
-    };
+    let mut acknowledged = ack_many(conn, workspace, session, &[id], note)?;
+    Ok(acknowledged.remove(0))
+}
+
+/// Acknowledges each of the instructions `ids` in `session`, as [`ack`]
+/// does, each with the shared `note`, in the order named. Naming one twice
+/// is refused with `INVALID_INPUT`, and when any named instruction isn't
+/// pending the whole call is refused with `INSTRUCTION_NOT_PENDING`,
+/// listing each such ID in `details.not_pending`, and acknowledges none
+/// (spec FR-050).
+pub fn ack_many(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    ids: &[&str],
+    note: Option<&Reason>,
+) -> Result<Vec<Acknowledgement>> {
+    let named = pending_named(conn, workspace, session, ids)?;
+    let note = note.map(|note| note.as_str().to_owned());
+    named
+        .into_iter()
+        .map(|pending| acknowledge(conn, session, pending, note.clone()))
+        .collect()
+}
+
+/// A named instruction's pending row in a session.
+struct Named {
+    instruction: Instruction,
+    moment: String,
+    due_at: String,
+}
+
+/// Finds the pending row of each named instruction in `session`, in the
+/// order named, refusing an ID that names nothing, one named twice
+/// (`INVALID_INPUT`), and, listing every one, those not pending
+/// (`INSTRUCTION_NOT_PENDING`).
+fn pending_named(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    ids: &[&str],
+) -> Result<Vec<Named>> {
+    let mut instructions: Vec<Instruction> = Vec::new();
+    for id in ids {
+        let instruction = get(conn, id, Some(workspace))?;
+        if instructions
+            .iter()
+            .any(|named| named.row_id == instruction.row_id)
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{} is named more than once; name each instruction once",
+                    instruction.id
+                ),
+            )
+            .with_details(serde_json::json!({ "instruction": instruction.id })));
+        }
+        instructions.push(instruction);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT moment, due_at FROM pending_instructions
+          WHERE session_id = ?1 AND instruction_id = ?2",
+    )?;
+    let mut named = Vec::new();
+    let mut not_pending = Vec::new();
+    for instruction in instructions {
+        let row: Option<(String, String)> = stmt
+            .query_row(params![session.id, instruction.row_id], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?;
+        match row {
+            Some((moment, due_at)) => named.push(Named {
+                instruction,
+                moment,
+                due_at,
+            }),
+            None => not_pending.push(instruction),
+        }
+    }
+    if !not_pending.is_empty() {
+        return Err(not_pending_error(
+            conn,
+            workspace,
+            session,
+            &not_pending,
+            ids.len(),
+        )?);
+    }
+    Ok(named)
+}
+
+/// Moves one named instruction from the session's pending instructions to
+/// its acknowledgements.
+fn acknowledge(
+    conn: &Connection,
+    session: &Session,
+    named: Named,
+    note: Option<String>,
+) -> Result<Acknowledgement> {
+    let Named {
+        instruction,
+        moment,
+        due_at,
+    } = named;
     conn.execute(
         "DELETE FROM pending_instructions WHERE session_id = ?1 AND instruction_id = ?2",
         params![session.id, instruction.row_id],
     )?;
     let due_at = Some(due_at);
     let acked_at = clock::now();
-    let note = note.map(|note| note.as_str().to_owned());
     conn.execute(
         "INSERT INTO instruction_acks (session_id, instruction_id, moment, due_at, acked_at, note)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -990,29 +1083,61 @@ pub fn ack(
     })
 }
 
-/// The `INSTRUCTION_NOT_PENDING` refusal for `instruction`. A close
-/// instruction the session has yet to acknowledge becomes pending only when
-/// a close is refused over it, so the refusal says to run `session close`.
-fn not_pending(
+/// The `INSTRUCTION_NOT_PENDING` refusal for `not_pending`, the named
+/// instructions that aren't pending, of `named` named in all, listing each
+/// in `details.not_pending`. A close instruction the session has yet to
+/// acknowledge becomes pending only when a close is refused over it, so for
+/// one the refusal says to run `session close`.
+fn not_pending_error(
     conn: &Connection,
     workspace: &Workspace,
-    instruction: &Instruction,
     session: &Session,
+    not_pending: &[Instruction],
+    named: usize,
 ) -> Result<Error> {
     let name = &session.name;
-    let id = &instruction.id;
-    let close_to_come = instruction.cadence == Cadence::Close
-        && close_due(conn, workspace, session)?
-            .iter()
-            .any(|due| due.row_id == instruction.row_id);
-    let message = if close_to_come {
+    let close_due = close_due(conn, workspace, session)?;
+    let close_to_come: Vec<&Instruction> = not_pending
+        .iter()
+        .filter(|instruction| {
+            instruction.cadence == Cadence::Close
+                && close_due.iter().any(|due| due.row_id == instruction.row_id)
+        })
+        .collect();
+    let close_advice = |id: &str| {
         format!(
             "{id} is a close instruction that isn't pending in the session '{name}' yet: it becomes pending only when `ornotes session close {name}` is refused over it; run `ornotes session close {name}` first, do what that refusal asks, and once a close is refused over {id}, acknowledge it"
         )
-    } else {
-        format!(
-            "{id} isn't pending in the session '{name}', so there is nothing to acknowledge; run `ornotes instructions pending --session {name}` to see what is"
-        )
     };
-    Ok(Error::new(ErrorCode::InstructionNotPending, message))
+    let message = match (named, not_pending, close_to_come.as_slice()) {
+        (1, [instruction], [_]) => close_advice(&instruction.id),
+        (1, [instruction], _) => format!(
+            "{} isn't pending in the session '{name}', so there is nothing to acknowledge; run `ornotes instructions pending --session {name}` to see what is",
+            instruction.id
+        ),
+        _ => {
+            let mut message = format!(
+                "{} {} pending in the session '{name}', so none of the {named} instructions named was acknowledged; name only pending ones (run `ornotes instructions pending --session {name}` to see them)",
+                joined_ids(not_pending),
+                if not_pending.len() == 1 {
+                    "isn't"
+                } else {
+                    "aren't"
+                },
+            );
+            for instruction in close_to_come {
+                message.push_str(". ");
+                message.push_str(&close_advice(&instruction.id));
+            }
+            message
+        }
+    };
+    Ok(
+        Error::new(ErrorCode::InstructionNotPending, message).with_details(serde_json::json!({
+            "not_pending": not_pending
+                .iter()
+                .map(|instruction| instruction.id.as_str())
+                .collect::<Vec<_>>(),
+        })),
+    )
 }

@@ -497,11 +497,13 @@ pub enum InstructionsCommand {
         #[arg(long)]
         removed: bool,
     },
-    /// Acknowledge an instruction pending in the acting session, once you
-    /// have done what it says.
+    /// Acknowledge instructions pending in the acting session, once you
+    /// have done what each says.
     Ack {
-        id: String,
-        /// What you did, kept with the acknowledgement.
+        /// Each instruction to acknowledge; if any isn't pending, none is.
+        #[arg(id = "id", value_name = "ID", required = true)]
+        ids: Vec<String>,
+        /// What you did, kept with each acknowledgement.
         #[arg(long)]
         note: Option<String>,
     },

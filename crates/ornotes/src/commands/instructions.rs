@@ -76,7 +76,7 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             )
             .with_instructions(due))
         }
-        Some(InstructionsCommand::Ack { id, note }) => ack(id, note.as_deref(), ctx),
+        Some(InstructionsCommand::Ack { ids, note }) => ack(ids, note.as_deref(), ctx),
         Some(InstructionsCommand::Pending) => pending(ctx),
         Some(InstructionsCommand::List {
             layer,
@@ -184,16 +184,20 @@ fn change<T>(
     result
 }
 
-/// Acknowledges an instruction in the acting session, and says what is still
-/// pending.
-fn ack(id: &str, note: Option<&str>, ctx: &mut Context) -> CommandResult {
+/// Acknowledges each named instruction in the acting session, and says what
+/// is still pending. `acknowledgement` holds the one acknowledgement when one
+/// instruction is named, and is null when several are; `acknowledgements`
+/// holds each, in the order named.
+fn ack(ids: &[String], note: Option<&str>, ctx: &mut Context) -> CommandResult {
     let note = note.map(|note| Reason::new(note, "note")).transpose()?;
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
     let (acknowledged, remaining) = ctx.session_ack(|tx, workspace, session| {
-        let acknowledged = instruction::ack(tx, workspace, session, id, note.as_ref())?;
+        let acknowledged = instruction::ack_many(tx, workspace, session, &ids, note.as_ref())?;
         Ok((acknowledged, instruction::pending(tx, session)?))
     })?;
+    let session = ctx.acting_session().unwrap_or_default();
     let rest = if remaining.is_empty() {
-        format!("Nothing else is pending in {}.", acknowledged.session)
+        format!("Nothing else is pending in {session}.")
     } else {
         let ids: Vec<&str> = remaining
             .iter()
@@ -201,15 +205,21 @@ fn ack(id: &str, note: Option<&str>, ctx: &mut Context) -> CommandResult {
             .collect();
         format!("Still pending: {}.", ids.join(", "))
     };
+    let lines: Vec<String> = acknowledged
+        .iter()
+        .map(|ack| format!("Acknowledged {}", instruction_summary(&ack.instruction)))
+        .collect();
+    let single = match acknowledged.as_slice() {
+        [one] => to_value(one),
+        _ => serde_json::Value::Null,
+    };
     Ok(Output::new(
         json!({
-            "acknowledgement": to_value(&acknowledged),
+            "acknowledgement": single,
+            "acknowledgements": to_value(&acknowledged),
             "pending_instructions": to_value(&remaining),
         }),
-        format!(
-            "Acknowledged {}\n{rest}",
-            instruction_summary(&acknowledged.instruction)
-        ),
+        format!("{}\n{rest}", lines.join("\n")),
     ))
 }
 

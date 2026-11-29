@@ -488,6 +488,144 @@ mod given_a_session_with_an_unfinished_entry_and_its_close_instruction_unacknowl
     }
 }
 
+/// A baseline workspace with a second start instruction and the session s1
+/// just started, so both start instructions are pending.
+fn started_with_two_pending() -> Env {
+    let env = Env::new();
+    env.ok(&["init"]);
+    env.ok(&[
+        "instructions",
+        "add",
+        "Read the plan.",
+        "--layer",
+        "global",
+        "--cadence",
+        "start",
+    ]);
+    env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+    env
+}
+
+/// The second start instruction [`started_with_two_pending`] adds.
+const SECOND_START: &str = "i4";
+
+mod given_a_session_with_two_start_instructions_pending {
+    use super::*;
+
+    mod when_both_are_acknowledged_at_once_with_a_note {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = started_with_two_pending();
+            let envelope = env.json(&[
+                "--session",
+                "s1",
+                "instructions",
+                "ack",
+                START,
+                SECOND_START,
+                "--note",
+                "x",
+            ]);
+            (env, envelope)
+        }
+
+        #[test]
+        fn then_it_records_one_acknowledgement_per_instruction() {
+            let ids: Vec<Value> = act().1["data"]["acknowledgements"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|ack| ack["instruction"]["id"].clone())
+                .collect();
+            assert_eq!(ids, [START, SECOND_START]);
+        }
+
+        #[test]
+        fn then_each_acknowledgement_keeps_the_note() {
+            let (_, envelope) = act();
+            let acks = envelope["data"]["acknowledgements"].as_array().unwrap();
+            assert!(acks.iter().all(|ack| ack["note"] == "x"));
+        }
+
+        #[test]
+        fn then_the_single_acknowledgement_field_is_null() {
+            assert!(act().1["data"]["acknowledgement"].is_null());
+        }
+
+        #[test]
+        fn then_nothing_is_pending() {
+            let (env, _) = act();
+            let pending = env.json(&["--session", "s1", "instructions", "pending"]);
+            assert!(
+                pending["data"]["pending_instructions"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+    }
+
+    mod when_one_of_them_and_an_instruction_that_isnt_pending_are_acknowledged {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = started_with_two_pending();
+            let envelope = env.json(&["--session", "s1", "instructions", "ack", START, EVERY_10]);
+            (env, envelope)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_not_pending() {
+            assert_eq!(act().1["error"]["code"], "INSTRUCTION_NOT_PENDING");
+        }
+
+        #[test]
+        fn then_the_refusal_names_the_instruction_that_isnt_pending() {
+            assert_eq!(
+                act().1["error"]["details"]["not_pending"],
+                serde_json::json!([EVERY_10])
+            );
+        }
+
+        #[test]
+        fn then_the_named_pending_instruction_stays_pending() {
+            let (env, _) = act();
+            let pending = env.json(&["--session", "s1", "instructions", "pending"]);
+            let ids: Vec<&Value> = pending["data"]["pending_instructions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|pending| &pending["id"])
+                .collect();
+            assert!(ids.contains(&&Value::from(START)));
+        }
+    }
+
+    #[test]
+    fn when_one_of_them_is_named_twice_then_it_is_refused_as_invalid_input() {
+        let env = started_with_two_pending();
+
+        let envelope = env.json(&["--session", "s1", "instructions", "ack", START, START]);
+
+        assert_eq!(envelope["error"]["code"], "INVALID_INPUT");
+    }
+
+    #[test]
+    fn when_one_is_acknowledged_in_text_mode_then_it_says_the_other_is_still_pending() {
+        let env = started_with_two_pending();
+
+        let run = env.ok(&["--session", "s1", "instructions", "ack", START]);
+
+        assert!(
+            run.stdout
+                .contains(&format!("Still pending: {SECOND_START}.")),
+            "{}",
+            run.stdout
+        );
+    }
+}
+
 fn write_count(env: &Env) -> i64 {
     let listed = env.json(&["session", "list"]);
     listed["data"]["sessions"][0]["write_count"]

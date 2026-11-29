@@ -261,6 +261,123 @@ mod given_a_closed_session_with_no_pending_instruction {
     }
 }
 
+mod given_a_session_with_two_start_instructions_pending {
+    use super::*;
+
+    fn setup() -> (TestWorkspace, Workspace, Session, Instruction) {
+        let mut test = TestWorkspace::new();
+        let second = test.write(|tx| {
+            instruction::add(
+                tx,
+                Layer::Global,
+                None,
+                None,
+                Cadence::Start,
+                "Read the plan.",
+                None,
+            )
+        });
+        let started = start_session(&mut test, "s1");
+        let workspace = test.workspace.clone();
+        (test, workspace, started, second)
+    }
+
+    mod when_both_are_acknowledged_at_once_with_a_note {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Session, Vec<Acknowledgement>) {
+            let (mut test, workspace, started, second) = setup();
+            let note = reason_of("Did both.");
+            let acknowledged = test.write(|tx| {
+                instruction::ack_many(tx, &workspace, &started, &[START, &second.id], Some(&note))
+            });
+            (test, started, acknowledged)
+        }
+
+        #[test]
+        fn then_nothing_is_pending() {
+            let (mut test, started, _) = act();
+            assert!(pending_ids(&mut test, &started).is_empty());
+        }
+
+        #[test]
+        fn then_one_acknowledgement_is_stored_per_instruction() {
+            let (mut test, started, _) = act();
+            assert_eq!(ack_count(&mut test, &started), 2);
+        }
+
+        #[test]
+        fn then_each_acknowledgement_keeps_the_shared_note() {
+            let (_, _, acknowledged) = act();
+            assert!(
+                acknowledged
+                    .iter()
+                    .all(|ack| ack.note.as_deref() == Some("Did both."))
+            );
+        }
+    }
+
+    mod when_one_of_them_and_an_instruction_that_isnt_pending_are_acknowledged {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Session, Error) {
+            let (mut test, workspace, started, _) = setup();
+            let error = test.write_err(|tx| {
+                instruction::ack_many(tx, &workspace, &started, &[START, EVERY_10], None)
+            });
+            (test, started, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_not_pending() {
+            assert_eq!(act().2.code, ErrorCode::InstructionNotPending);
+        }
+
+        #[test]
+        fn then_the_refusal_lists_the_instruction_that_isnt_pending() {
+            assert_eq!(
+                act().2.details.unwrap()["not_pending"],
+                serde_json::json!([EVERY_10])
+            );
+        }
+
+        #[test]
+        fn then_no_acknowledgement_is_stored() {
+            let (mut test, started, _) = act();
+            assert_eq!(ack_count(&mut test, &started), 0);
+        }
+
+        #[test]
+        fn then_the_pending_one_stays_pending() {
+            let (mut test, started, _) = act();
+            assert!(pending_ids(&mut test, &started).contains(&START.to_owned()));
+        }
+    }
+
+    mod when_one_of_them_is_named_twice {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Session, Error) {
+            let (mut test, workspace, started, _) = setup();
+            let error = test.write_err(|tx| {
+                instruction::ack_many(tx, &workspace, &started, &[START, START], None)
+            });
+            (test, started, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_invalid_input() {
+            assert_eq!(act().2.code, ErrorCode::InvalidInput);
+        }
+
+        #[test]
+        fn then_no_acknowledgement_is_stored() {
+            let (mut test, started, _) = act();
+            assert_eq!(ack_count(&mut test, &started), 0);
+        }
+    }
+}
+
 fn ids(instructions: &[Instruction]) -> Vec<String> {
     instructions
         .iter()
@@ -277,4 +394,14 @@ fn pending_ids(test: &mut TestWorkspace, session: &Session) -> Vec<String> {
 
 fn write_count(test: &mut TestWorkspace, session: &Session) -> i64 {
     test.read(|tx| Ok(session::get(tx, session.id)?.write_count))
+}
+
+fn ack_count(test: &mut TestWorkspace, session: &Session) -> i64 {
+    test.read(|tx| {
+        Ok(tx.query_row(
+            "SELECT COUNT(*) FROM instruction_acks WHERE session_id = ?1",
+            [session.id],
+            |row| row.get(0),
+        )?)
+    })
 }
