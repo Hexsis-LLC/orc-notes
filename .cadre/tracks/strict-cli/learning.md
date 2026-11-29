@@ -410,3 +410,29 @@ Phase 14 learning, `revisions/revision-2.md` (spec revision 2, plan revision 3),
 ### Phase completion
 
 - Commit: `4485deb575abb5969b2648feeceb25e7bddfeb60`, integrated by fast-forward; task check passed (1693).
+
+## Phase 16: Review remediation 3
+
+### Inputs read
+
+Phase 15 learning, `revisions/revision-3.md` (spec revision 3, plan revision 4), the round 1 and round 3 reviews (6101201941, 6101207078, 6101208011, 6101383530), ADRs 0004 to 0006, `instruction.rs`, `workflow.rs`, `output.rs`, `cli.rs`.
+
+### Task observations
+
+- T16.1 (`d93c2ca`): stored close rows hold only `session close` and edits or removals of the instruction (`ensure_none_pending` skips them; `ensure_none_pending_before_close` covers all rows).
+- T16.2 (`a9e9d80`), T16.3 (`bd3f759`), T16.4 (`56e93d9`), T16.5 (`31ea319`), T16.6 (`398a731`), T16.7 (`dfdf5c8`), T16.8 (`c9b5ec4`), T16.9 (`111e4ab`), T16.10 (`da76cb3`), T16.11 (`aa55788`): one commit per round-1 Low, each test-first.
+- T16.12 (`d0987b9`): the flaky `output_failure` test used a closed pipe; a read-only file as standard output is deterministic. `io::stdout()` swallows `EBADF`, so `output.rs` writes through its own handle.
+
+### Decisions and corrections
+
+- Rule-4 decision (option (a)): a refused close's stored close rows don't hold the session's other writes, so an agent can do what a close instruction asks before it acknowledges it. The register got a Changed note (`07305d4`).
+- `stranded` (an array of status names, `[]` when none) is the one JSON field this phase added: `workflow show` and `ornotes instructions`.
+- `--group` misspellings exit 2 as a usage error from clap's value parser, not `INVALID_INPUT`.
+
+### Reusable pattern candidates
+
+- When a refusal stores state, scope what that state holds to what the refusal asked for, or the agent's way out is blocked by its own refusal.
+
+### Phase completion
+
+- Commit: `d0987b9c35541eb2a889f9e605b690ea6b58076b`, integrated by fast-forward; task check passed (1745).
