@@ -67,7 +67,9 @@
 
 <div class="list">
 	<div class="head" aria-hidden="true">
-		<span>ID</span><span>Title</span><span>Status</span><span>Workflow</span><span>
+		<span>ID</span><span>Title</span><span>Status</span><span class="wide">Workflow</span><span
+			class="wide"
+		>
 			Session
 		</span><span class="age">Changed</span><span></span>
 	</div>
@@ -114,10 +116,20 @@
 	.list {
 		/* One column template for every row of the view (NFR-012). */
 		--entry-cols: 48px minmax(0, 1fr) 112px 80px 104px 56px var(--control);
+		container: entry-list / inline-size;
 		flex: 1;
 		min-height: 0;
 		overflow: auto;
 		padding-bottom: var(--space-6);
+	}
+	/* Narrow, the list drops Workflow and Session so titles keep their room. */
+	@container entry-list (max-width: 760px) {
+		.head {
+			--entry-cols: 48px minmax(0, 1fr) 112px 56px var(--control);
+		}
+		.head .wide {
+			display: none;
+		}
 	}
 	.head {
 		position: sticky;

@@ -123,42 +123,56 @@
 		/>
 	</label>
 	<span class="grow"></span>
-	{#if end}
-		{@render end()}
-	{:else}
-		<button
-			class="toggle"
-			type="button"
-			aria-pressed={filter.all === true}
-			onclick={() => set('all', !filter.all)}
-		>
-			<span class={['switch', { on: filter.all }]} aria-hidden="true"></span>Show done
-		</button>
-		<button
-			class="toggle"
-			type="button"
-			aria-pressed={filter.deleted === true}
-			onclick={() => set('deleted', !filter.deleted)}
-		>
-			<span class={['switch', { on: filter.deleted }]} aria-hidden="true"></span>Show deleted
-		</button>
-	{/if}
+	<span class="end">
+		{#if end}
+			{@render end()}
+		{:else}
+			<button
+				class="toggle"
+				type="button"
+				aria-pressed={filter.all === true}
+				onclick={() => set('all', !filter.all)}
+			>
+				<span class={['switch', { on: filter.all }]} aria-hidden="true"></span>Show done
+			</button>
+			<button
+				class="toggle"
+				type="button"
+				aria-pressed={filter.deleted === true}
+				onclick={() => set('deleted', !filter.deleted)}
+			>
+				<span class={['switch', { on: filter.deleted }]} aria-hidden="true"></span>Show deleted
+			</button>
+		{/if}
+	</span>
 </div>
 
 <style>
+	/* One 48 px row at normal widths. When the filters don't fit, the text
+	   filter gives way first, then the row wraps onto a second line, as a Mac
+	   toolbar does, with the toggles kept at the right: never a scrollbar. */
 	.filters {
-		height: 48px;
+		min-height: 48px;
 		flex: none;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		gap: var(--space-2);
-		padding: 0 var(--gutter);
+		padding: 10px var(--gutter);
 		border-bottom: 1px solid var(--line);
 		white-space: nowrap;
-		overflow-x: auto;
 	}
 	.filters > :not(.grow) {
 		flex: none;
+	}
+	.filters > .search {
+		flex: 0 1 200px;
+		min-width: 140px;
+	}
+	.end {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-4);
 	}
 	.sel,
 	.chip,
@@ -222,7 +236,6 @@
 		color: var(--text);
 	}
 	.search {
-		width: 200px;
 		padding: 0 10px;
 		color: var(--text-3);
 	}

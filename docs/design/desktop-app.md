@@ -259,6 +259,8 @@ A unit test checks that every text colour reaches 4.5:1 on every surface it's se
 - **One column template per view:** the column header and every row of a view share one `grid-template-columns`, so ID, Status, Workflow, Session, and Changed line up down the whole list, and Changed is right-aligned.
 - **Surfaces:** hairline rules and no shadows. Corners are 6 px on controls and 8 px on cards.
 
+- **No scroll bars of our own:** the filter row never scrolls sideways. At normal widths it's one 48 px row; when it doesn't fit, the text filter gives way to 140 px, then the row wraps onto a second line, as a Mac toolbar does, with its toggles kept at the right. The list drops its Workflow and Session columns when it's narrower than 760 px, so titles keep their room. Scroll bars are macOS's own thin overlay bars, following `color-scheme`: the app doesn't style `::-webkit-scrollbar`, which would make them thick, always-visible classic bars. Kanban's columns still scroll sideways, with those overlay bars.
+
 ### Icons and glyphs
 
 The icons are one set on a 24-unit grid, drawn at 16 px with a 1.6 stroke (`src/lib/components/icons.ts`). The seven status glyphs (to do, in progress, waiting, needs you, done, blocked, ready) are on a 16-unit grid (`StatusGlyph.svelte`). Neither uses emoji or text glyphs as icons.

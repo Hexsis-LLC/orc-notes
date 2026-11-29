@@ -72,8 +72,8 @@
 				{#if leads[entry.id]}<span class="leadline">{leads[entry.id]}</span>{/if}
 			</span>
 			<span class="status"><StatusGlyph state={glyphFor(entry)} /><span>{entry.status}</span></span>
-			<span class="clip">{entry.workflow}</span>
-			<span class="clip">{entry.session}</span>
+			<span class="clip wide">{entry.workflow}</span>
+			<span class="clip wide">{entry.session}</span>
 			<span class="age"><RelativeTime iso={entry.updated_at} short /></span>
 			<span class="copy">
 				<CopyLink
@@ -220,5 +220,15 @@
 	.row:hover .copy,
 	.copy:focus-within {
 		opacity: 1;
+	}
+	/* In a narrow list, Workflow and Session give way to the title (the list
+	   page names this container). */
+	@container entry-list (max-width: 760px) {
+		.row {
+			--entry-cols: 48px minmax(0, 1fr) 112px 56px var(--control);
+		}
+		.wide {
+			display: none;
+		}
 	}
 </style>

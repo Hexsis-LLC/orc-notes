@@ -60,20 +60,9 @@ kbd {
 	color: var(--text-3);
 }
 
-::-webkit-scrollbar {
-	width: 10px;
-	height: 10px;
-}
-
-::-webkit-scrollbar-thumb {
-	background: var(--line-2);
-	border-radius: 5px;
-	border: 3px solid var(--bg);
-}
-
-::-webkit-scrollbar-track {
-	background: transparent;
-}
+/* Scroll bars are macOS's own: thin overlay bars that show while
+   scrolling and follow color-scheme. Styling ::-webkit-scrollbar would turn
+   them into thick, always-visible classic bars. */
 
 /* Visually hidden, still read by assistive technology. */
 .visually-hidden {
