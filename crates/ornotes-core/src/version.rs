@@ -8,6 +8,7 @@
 
 use crate::clock;
 use crate::error::Result;
+use crate::next_step::{self, NextBy};
 use crate::types::StatusGroup;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -26,10 +27,17 @@ pub struct Snapshot {
     pub blocked_by: Vec<String>,
     pub related_to: Vec<String>,
     pub deleted: bool,
+    /// The entry's next step, or `None` when it has none. Versions written
+    /// before schema version 5 have neither field and read as `None`.
+    #[serde(default)]
+    pub next_step: Option<String>,
+    /// Who takes the next step.
+    #[serde(default)]
+    pub next_by: Option<NextBy>,
 }
 
 /// The field names a snapshot comparison reports, in order.
-pub const FIELDS: [&str; 11] = [
+pub const FIELDS: [&str; 13] = [
     "title",
     "body",
     "workflow",
@@ -41,6 +49,8 @@ pub const FIELDS: [&str; 11] = [
     "blocked_by",
     "related_to",
     "deleted",
+    "next_step",
+    "next_by",
 ];
 
 impl Snapshot {
@@ -69,7 +79,7 @@ pub fn entry_id(number: i64) -> String {
 pub fn snapshot(conn: &Connection, entry_row: i64) -> Result<Snapshot> {
     let mut snapshot = conn.query_row(
         "SELECT e.title, e.body, w.name, st.name, st.status_group, st.needs_human, s.name,
-                p.number, e.deleted_at IS NOT NULL
+                p.number, e.deleted_at IS NOT NULL, e.next_step, e.next_by
            FROM entries e
            JOIN workflows w ON w.id = e.workflow_id
            JOIN statuses st ON st.id = e.status_id
@@ -91,6 +101,10 @@ pub fn snapshot(conn: &Connection, entry_row: i64) -> Result<Snapshot> {
                 blocked_by: Vec::new(),
                 related_to: Vec::new(),
                 deleted: row.get(8)?,
+                next_step: row.get(9)?,
+                next_by: row
+                    .get::<_, Option<String>>(10)?
+                    .and_then(|by| by.parse().ok()),
             })
         },
     )?;
@@ -156,12 +170,17 @@ pub fn write_version(conn: &Connection, entry_row: i64, session_id: i64) -> Resu
 /// [`write_version`] that also records `note`'s reason and extra changed
 /// fields. The entry's human note is kept on the version too, outside the
 /// snapshot, and a change to it is reported as `human_note` (ADR 0005).
+///
+/// Every entry change goes through here, so it first clears the next step of
+/// an entry the change finished: a finished entry has none, on every path
+/// that can finish one (spec FR-008, FR-010).
 pub fn write_version_with(
     conn: &Connection,
     entry_row: i64,
     session_id: i64,
     note: VersionNote<'_>,
 ) -> Result<Option<i64>> {
+    next_step::clear_if_finished(conn, entry_row)?;
     let current = snapshot(conn, entry_row)?;
     let human_note: Option<String> = conn.query_row(
         "SELECT human_note FROM entries WHERE id = ?1",
@@ -221,7 +240,8 @@ pub fn write_version_with(
 }
 
 /// [`write_version_with`] for an entry-level change to the entry: its title,
-/// body, status, workflow, human note, session, deletion, or a touch. When a
+/// body, status, workflow, human note, next step, session, deletion, or a
+/// touch. When a
 /// version is written, it also restarts the entry's staleness clock
 /// (`entries.checked_at`), which overdue is measured from. Workflow-wide
 /// changes ([`sweep_workflow_with`], and workflow changes that move entries)

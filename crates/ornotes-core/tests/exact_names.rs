@@ -28,7 +28,7 @@ mod given_the_baseline {
 
         fn act() -> Error {
             let (mut test, workspace, session) = setup();
-            test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "Doing"))
+            test.write_err(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "Doing"))
         }
 
         #[test]

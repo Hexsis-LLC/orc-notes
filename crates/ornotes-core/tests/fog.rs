@@ -18,6 +18,7 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
         workflow: "work".into(),
         status: "todo".into(),
         parent: Some("e1".into()),
+        next_step: Some(crate::support::next_step()),
         ..Default::default()
     };
     test.write(|tx| entry::add(tx, &workspace, &session, &child));
@@ -53,8 +54,17 @@ mod given_an_entry_with_children {
         fn act() -> (TestWorkspace, Workspace, entry::Entry) {
             let (mut test, workspace, session) = setup();
             test.write(|tx| fog::add(tx, &workspace, &session, "who reviews?", Some("e1")));
-            let promoted =
-                test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "check", "todo"));
+            let promoted = test.write(|tx| {
+                fog::promote(
+                    tx,
+                    &workspace,
+                    &session,
+                    "f1",
+                    "check",
+                    "todo",
+                    &crate::support::next_step(),
+                )
+            });
             (test, workspace, promoted)
         }
 
@@ -139,8 +149,17 @@ mod given_an_entry_without_children {
         let (mut test, workspace, session) = setup();
         test.write(|tx| fog::add(tx, &workspace, &session, "unknown", Some("e3")));
 
-        let promoted =
-            test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "check", "todo"));
+        let promoted = test.write(|tx| {
+            fog::promote(
+                tx,
+                &workspace,
+                &session,
+                "f1",
+                "check",
+                "todo",
+                &crate::support::next_step(),
+            )
+        });
 
         assert_eq!(promoted.parent.as_deref(), Some("e3"));
     }

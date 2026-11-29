@@ -25,6 +25,6 @@ tasks:
       - cargo test --workspace
 
   bench:
-    desc: Measure CLI response times against the NFR-004 targets
+    desc: Measure CLI response times against the targets of 50 ms per read and 100 ms per write
     cmds:
       - ./scripts/bench-cli.sh

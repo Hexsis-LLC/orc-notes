@@ -74,8 +74,9 @@ mod given_an_entry_in_doing {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
-            let error = test
-                .write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "needs-human"));
+            let error = test.write_err(|tx| {
+                crate::support::set_status(tx, &workspace, &session, "e1", "needs-human")
+            });
             (test, workspace, error)
         }
 
@@ -143,8 +144,9 @@ mod given_an_entry_in_doing {
             entry::set_human_note(tx, &workspace, &session, "e1", &human_note("Old note."))
         });
 
-        let error =
-            test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "needs-human"));
+        let error = test.write_err(|tx| {
+            crate::support::set_status(tx, &workspace, &session, "e1", "needs-human")
+        });
 
         assert_eq!(error.code, ErrorCode::HumanNoteRequired);
     }
@@ -153,7 +155,8 @@ mod given_an_entry_in_doing {
     fn when_it_moves_to_waiting_without_a_note_then_it_moves() {
         let (mut test, workspace, session) = setup();
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "waiting"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "waiting"));
 
         assert_eq!(moved.status, "waiting");
     }
@@ -254,7 +257,8 @@ mod given_an_entry_waiting_on_the_human {
     fn when_it_moves_back_to_doing_without_a_note_then_it_moves() {
         let (mut test, workspace, session) = setup_waiting();
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "doing"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "doing"));
 
         assert_eq!(moved.status, "doing");
     }
@@ -269,6 +273,7 @@ mod given_the_baseline {
             workflow: "work".into(),
             status: "needs-human".into(),
             human_note: note.map(human_note),
+            next_step: Some(crate::support::next_step()),
             ..Default::default()
         }
     }
@@ -333,7 +338,7 @@ mod given_an_entry_in_check {
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_check();
             let error = test.write_err(|tx| {
-                entry::set_workflow(tx, &workspace, &session, "e1", "question", "asked")
+                crate::support::set_workflow(tx, &workspace, &session, "e1", "question", "asked")
             });
             (test, workspace, error)
         }
@@ -357,7 +362,7 @@ mod given_an_entry_in_check {
         let note = human_note("Is this right?");
 
         let moved = test.write(|tx| {
-            entry::set_workflow_with(
+            crate::support::set_workflow_with(
                 tx,
                 &workspace,
                 &session,
@@ -381,8 +386,17 @@ mod given_an_open_fog_item {
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
             test.write(|tx| fog::add(tx, &workspace, &session, "which host?", None));
-            let error = test
-                .write_err(|tx| fog::promote(tx, &workspace, &session, "f1", "question", "asked"));
+            let error = test.write_err(|tx| {
+                fog::promote(
+                    tx,
+                    &workspace,
+                    &session,
+                    "f1",
+                    "question",
+                    "asked",
+                    &crate::support::next_step(),
+                )
+            });
             (test, workspace, error)
         }
 
@@ -415,6 +429,7 @@ mod given_an_open_fog_item {
                 "f1",
                 "question",
                 "asked",
+                &crate::support::next_step(),
                 Some(&note),
             )
         });
@@ -451,7 +466,7 @@ mod given_an_entry_deleted_while_waiting_on_the_human {
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_deleted();
             let error = test.write_err(|tx| {
-                entry::restore(tx, &workspace, &session, "e1", &reason("still needed"))
+                crate::support::restore(tx, &workspace, &session, "e1", &reason("still needed"))
             });
             (test, workspace, error)
         }
@@ -483,6 +498,7 @@ mod given_an_entry_deleted_while_waiting_on_the_human {
                 ChangeNotes {
                     reason: Some(&reason("still needed")),
                     human_note: Some(&note),
+                    next_step: Some(&support::next_step()),
                 },
             )
         });

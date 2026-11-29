@@ -10,3 +10,4 @@ Each ADR records an engineering choice that is hard to reverse and had real alte
 | [0004](0004-cli-output-contract.md) | Print text by default and one JSON envelope with `--json` | Accepted |
 | [0005](0005-schema-version-3-reasons-events-and-rules.md) | Store reasons, events, rules, and acknowledgements in schema version 3 | Accepted |
 | [0006](0006-acknowledgement-model.md) | Hold writes until instructions and the skill are acknowledged | Accepted |
+| [0010](0010-tracking-health-schema-version-5.md) | Store next steps, checkpoints, and friction in schema version 5 | Accepted |

@@ -22,7 +22,8 @@ pub fn run(args: &MapArgs, ctx: &mut Context) -> CommandResult {
     Ok(Output::new(to_value(&built), text(&built)))
 }
 
-/// A map as an indented tree.
+/// A map as an indented tree, each parent's roll-up after its title (spec
+/// FR-054).
 pub fn text(built: &Map) -> String {
     let mut lines = Vec::new();
     if let Some(entry) = &built.entry {
@@ -52,6 +53,12 @@ fn node(entry: &MapNode, depth: usize, lines: &mut Vec<String>) {
         entry.status,
         entry.title
     );
+    if let Some(rollup) = &entry.rollup {
+        line.push_str(&format!(
+            "  {} waiting on you · {} fog · {}/{} done",
+            rollup.waiting_on_human, rollup.open_fog, rollup.done, rollup.total
+        ));
+    }
     if !entry.blocked_by.is_empty() {
         line.push_str(&format!("  (blocked by {})", entry.blocked_by.join(", ")));
     }

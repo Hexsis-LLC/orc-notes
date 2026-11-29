@@ -12,11 +12,11 @@ use ornotes_core::{Error, ErrorCode};
 use support::{TestWorkspace, reason_of, start_session};
 
 /// The global start instruction the setup adds, after the baseline's i1 to
-/// i3.
-const GLOBAL: &str = "i4";
+/// i2.
+const GLOBAL: &str = "i3";
 
-/// A baseline workspace with a global start instruction (i4), then the
-/// session s1 started, so i4 is pending in s1.
+/// A baseline workspace with a global start instruction (i3), then the
+/// session s1 started, so i3 is pending in s1.
 fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     test.write(|tx| {
@@ -243,7 +243,7 @@ mod given_a_harness_instruction_pending_in_an_open_session {
         start_session(&mut test, "s1");
 
         let error =
-            test.write_err(|tx| instruction::remove(tx, "i4", None, &reason_of("noise"), None));
+            test.write_err(|tx| instruction::remove(tx, "i3", None, &reason_of("noise"), None));
 
         assert_eq!(error.code, ErrorCode::InstructionsPending);
     }

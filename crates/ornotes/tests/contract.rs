@@ -1,6 +1,7 @@
 mod support;
 
 use ornotes_core::ErrorCode;
+use ornotes_core::friction::KeyState;
 use serde_json::Value;
 use support::{Env, noted};
 
@@ -145,8 +146,6 @@ fn shapes() -> Vec<(String, String)> {
         "fog edit",
         env.write(&["fog", "edit", "f1", "--title", "Known unknown"]),
     );
-    // The tenth write brought the baseline's every:10 instruction due.
-    env.ack_pending("s1");
     record(
         "fog promote",
         env.write(&[
@@ -173,9 +172,26 @@ fn shapes() -> Vec<(String, String)> {
         "--human-note",
         &noted("Please answer."),
     ]);
+    // The line creates a follow-up, so its `follow_ups` holds an item.
     record(
         "log add",
-        env.write(&["log", "add", "Approved e1", "--entry", "e1"]),
+        env.write(&[
+            "log",
+            "add",
+            "Approved e1; will check CI",
+            "--entry",
+            "e1",
+            "--follow-up",
+            "Check CI",
+            "--follow-up-next",
+            "Read the CI run",
+            "--follow-up-by",
+            "agent",
+            "--follow-up-workflow",
+            "check",
+            "--follow-up-status",
+            "todo",
+        ]),
     );
     record("log", env.json(&["log"]));
     record("session resume", env.json(&["session", "resume", "s1"]));
@@ -183,6 +199,9 @@ fn shapes() -> Vec<(String, String)> {
         "session resume --harness",
         env.json(&["session", "resume", "s1", "--harness", "t3-code"]),
     );
+    // After the resumes, so its pending instructions hold the start
+    // instruction they made pending.
+    record("session show", env.json(&["session", "show", "s1"]));
     record("session list", env.json(&["session", "list"]));
     record(
         "instructions",
@@ -202,12 +221,12 @@ fn shapes() -> Vec<(String, String)> {
     );
     record(
         "instructions edit",
-        env.json(&["instructions", "edit", "i4", "--cadence", "close"]),
+        env.json(&["instructions", "edit", "i3", "--cadence", "close"]),
     );
     record("instructions list", env.json(&["instructions", "list"]));
     record(
         "instructions remove",
-        env.json(&["instructions", "remove", "i4", "--reason", "Done with it."]),
+        env.json(&["instructions", "remove", "i3", "--reason", "Done with it."]),
     );
     record(
         "instructions list --removed",
@@ -403,8 +422,125 @@ fn shapes() -> Vec<(String, String)> {
         in_s2(&["entry", "touch", &stale_id, "--note", "still going"]),
     );
     record(
+        "entry next",
+        in_s2(&[
+            "entry",
+            "next",
+            &stale_id,
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+        ]),
+    );
+    record(
         "workspace set",
         in_s2(&["workspace", "set", "--idle-after", "3d"]),
+    );
+    record(
+        "workspace set --drift-after",
+        in_s2(&[
+            "workspace",
+            "set",
+            "--drift-after",
+            "5",
+            "--user-said",
+            "let entries drift for five lines",
+        ]),
+    );
+    record(
+        "workspace show (thresholds set)",
+        env.json(&["workspace", "show"]),
+    );
+    // s3 records friction, so no earlier hold of s1 or s2 is in its way.
+    env.ok(&["session", "start", "s3", "--harness", "claude-code"]);
+    env.ack_pending("s3");
+    let in_s3 = |args: &[&str]| {
+        let mut all = vec!["--json", "--session", "s3"];
+        all.extend_from_slice(args);
+        env.run(&all).json()
+    };
+    let friction_add = [
+        "friction",
+        "add",
+        "shell",
+        "--key",
+        "shell:quote",
+        "--note",
+        "quote broke",
+    ];
+    in_s3(&friction_add);
+    in_s3(&friction_add);
+    record("friction add", in_s3(&friction_add));
+    record("friction list", env.json(&["friction", "list"]));
+    record(
+        "friction settle",
+        in_s3(&[
+            "friction",
+            "settle",
+            "shell:quote",
+            "--outcome",
+            "surfaced",
+            "--note",
+            "proposed a quoting helper",
+        ]),
+    );
+    record(
+        "friction show",
+        env.json(&["friction", "show", "shell:quote"]),
+    );
+    record(
+        "friction policy set",
+        in_s3(&[
+            "friction",
+            "policy",
+            "set",
+            "shell",
+            "fix",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "fix shell friction",
+        ]),
+    );
+    record("friction policy", env.json(&["friction", "policy"]));
+    record(
+        "friction policy clear",
+        in_s3(&[
+            "friction",
+            "policy",
+            "clear",
+            "shell",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "surface it again",
+        ]),
+    );
+    record(
+        "friction policy history",
+        env.json(&["friction", "policy", "history"]),
+    );
+    record(
+        "changes (friction)",
+        env.json(&["--session", "s3", "changes", "--since", "1h"]),
+    );
+    record("checkpoint run", in_s3(&["checkpoint", "run"]));
+    record(
+        "checkpoint show",
+        env.json(&["--session", "s3", "checkpoint", "show"]),
+    );
+    record(
+        "checkpoint settle",
+        in_s3(&["checkpoint", "settle", "c2.1", "--outcome", "none"]),
+    );
+    record(
+        "checkpoint list",
+        env.json(&["--session", "s3", "checkpoint", "list"]),
+    );
+    record(
+        "changes (checkpoints)",
+        env.json(&["--session", "s3", "changes", "--since", "1h"]),
     );
     // s1 has been idle past the rule.
     env.sql(&format!(
@@ -446,14 +582,26 @@ mod given_the_envelopes {
 
     // The envelope keys are the contract every agent parses first.
     #[test]
-    fn then_a_success_envelope_has_exactly_ok_data_instructions_notices_and_session() {
+    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_and_session()
+     {
         let env = Env::with_session();
 
         let envelope = env.json(&["session", "resume", "s1"]);
 
         let mut keys: Vec<&String> = envelope.as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["data", "instructions", "notices", "ok", "session"]);
+        assert_eq!(
+            keys,
+            [
+                "checkpoint",
+                "data",
+                "friction_due",
+                "instructions",
+                "notices",
+                "ok",
+                "session"
+            ]
+        );
     }
 
     // The error envelope's shape is the contract agents branch on.
@@ -465,7 +613,7 @@ mod given_the_envelopes {
 
         assert_eq!(
             shape(&envelope),
-            "{error:{code:_,details:_,message:_},instructions:[],notices:[],ok:_,session:_}"
+            "{checkpoint:_,error:{code:_,details:_,message:_},friction_due:[],instructions:[],notices:[],ok:_,session:_}"
         );
     }
 
@@ -483,8 +631,631 @@ mod given_the_envelopes {
     }
 }
 
+mod given_a_new_session_with_no_checkpoint {
+    use super::*;
+
+    // `checkpoint` is part of the envelope contract beside `instructions` and
+    // `friction_due` (ADR 0004): agents settle each item it names.
+    #[test]
+    fn when_its_first_write_opens_a_checkpoint_then_the_envelopes_checkpoint_has_exactly_the_contract_fields()
+     {
+        let mut env = Env::new();
+        env.settle_first_checkpoints = false;
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        env.ack_pending("s1");
+
+        let envelope = env.write(&["log", "add", "First line."]);
+
+        assert_eq!(
+            shape(&envelope["checkpoint"]),
+            "{id:_,items:[{alternatives:[_],id:_,kind:_,settle:_,subject:_,text:_}],opened_reason:_}"
+        );
+    }
+}
+
+mod given_a_friction_key_recorded_twice_in_s1 {
+    use super::*;
+
+    // `friction_due` is part of the envelope contract beside `instructions`
+    // (ADR 0004): agents settle each key it names.
+    #[test]
+    fn when_a_third_occurrence_makes_it_due_then_the_due_key_has_exactly_the_contract_fields() {
+        let env = Env::with_session();
+        let add = [
+            "friction",
+            "add",
+            "shell",
+            "--key",
+            "shell:quote",
+            "--note",
+            "quote broke",
+        ];
+        env.write(&add);
+        env.write(&add);
+
+        let envelope = env.write(&add);
+
+        assert_eq!(
+            shape(&envelope["friction_due"][0]),
+            "{count:_,key:_,kind:_,notes:[_],policy:{mode:_,source:_},settle:_,threshold:_}"
+        );
+    }
+}
+
+/// Session s1 with three keys and friction after lowered from 3 to 2:
+/// `shell:b` recorded twice before the change, `shell:a` once after it, and
+/// `shell:c` twice after it, which makes it pending.
+mod given_a_friction_key_in_each_state {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        let add = |key: &str| env.write(&["friction", "add", "shell", "--key", key]);
+        add("shell:b");
+        add("shell:b");
+        env.write(&[
+            "workspace",
+            "set",
+            "--friction-after",
+            "2",
+            "--user-said",
+            "bring friction back after two",
+        ]);
+        add("shell:a");
+        add("shell:c");
+        add("shell:c");
+        env
+    }
+
+    // Agents branch on a key's `state` (ADR 0010), so its values are
+    // pinned exactly; `contract_state` fails to compile on a new state, so
+    // the addition is reviewed.
+    #[test]
+    fn then_friction_list_gives_their_states_as_the_contract_names() {
+        let env = setup();
+
+        let listed = env.json(&["friction", "list"]);
+
+        let states: Vec<&str> = listed["data"]["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|key| key["state"].as_str().unwrap())
+            .collect();
+        let expected = [
+            KeyState::BelowThreshold,
+            KeyState::ThresholdReached,
+            KeyState::Pending,
+        ]
+        .map(contract_state);
+        assert_eq!(states, expected);
+    }
+}
+
+/// Session s1 holding e1 and e2 in `work`/`doing`, each named by three log
+/// lines since its next step changed, so each is drifting.
+mod given_two_drifting_entries {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        for title in ["ship", "test"] {
+            env.write(&[
+                "entry",
+                "add",
+                title,
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+            ]);
+        }
+        for n in 1..=3 {
+            let text = format!("Line {n}.");
+            env.write(&["log", "add", &text, "--entry", "e1", "--entry", "e2"]);
+        }
+        env
+    }
+
+    // Agents read the entry, its next step, its count and threshold, and the
+    // lines that counted from `ENTRY_DRIFTING` (FR-015, ADR 0010), so the
+    // details' shape is pinned exactly for one entry and for several.
+    #[test]
+    fn when_one_is_touched_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let env = setup();
+
+        let envelope = env.json(&["--session", "s1", "entry", "touch", "e1", "--note", "going"]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{drift_count:_,entry:_,lines:[{row:_,text:_,written_at:_}],next_by:_,next_step:_,owners:[_],session:_,threshold:_,title:_}"
+        );
+    }
+
+    #[test]
+    fn when_a_log_line_names_both_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let env = setup();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "log",
+            "add",
+            "Both.",
+            "--entry",
+            "e1",
+            "--entry",
+            "e2",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{entries:[{drift_count:_,id:_,lines:[{row:_,text:_,written_at:_}],next_by:_,next_step:_,session:_,threshold:_,title:_}],owners:[_]}"
+        );
+    }
+}
+
+/// Session s1 holding e1 and e2 in `work`/`doing`, each with its next step
+/// cleared, as data from before schema version 5 leaves it.
+mod given_two_entries_with_no_next_step {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        for title in ["ship", "test"] {
+            env.write(&[
+                "entry",
+                "add",
+                title,
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+            ]);
+        }
+        env.sql("UPDATE entries SET next_step = NULL, next_by = NULL");
+        env
+    }
+
+    // Agents read the entry or entries, and who can take a next step, from
+    // `NEXT_STEP_REQUIRED` as they do from `ENTRY_DRIFTING` (FR-012, ADR
+    // 0010), so the details' shape is pinned exactly for one entry and for
+    // several.
+    #[test]
+    fn when_one_is_edited_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let env = setup();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "entry",
+            "edit",
+            "e1",
+            "--title",
+            "Ship it",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{entry:_,owners:[_],session:_,title:_}"
+        );
+    }
+
+    #[test]
+    fn when_a_log_line_names_both_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let env = setup();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "log",
+            "add",
+            "Both.",
+            "--entry",
+            "e1",
+            "--entry",
+            "e2",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{entries:[{id:_,session:_,title:_}],owners:[_]}"
+        );
+    }
+}
+
+/// Session s1 with an open checkpoint, c2 from `checkpoint run`, and the
+/// friction key `shell:quote` pending, recorded three times after it
+/// opened.
+mod given_an_open_checkpoint_and_a_pending_friction_key {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&["checkpoint", "run"]);
+        for _ in 0..3 {
+            env.write(&[
+                "friction",
+                "add",
+                "shell",
+                "--key",
+                "shell:quote",
+                "--note",
+                "quote broke",
+            ]);
+        }
+        env
+    }
+
+    // The resume summary is where an agent finds what holds its writes after
+    // compaction (FR-038, FR-051), so the shapes of its open checkpoint and
+    // pending friction are pinned exactly, not only when they're empty.
+    mod when_the_session_is_shown {
+        use super::*;
+
+        fn act() -> Value {
+            let env = setup();
+            env.json(&["session", "show", "s1"])
+        }
+
+        #[test]
+        fn then_its_checkpoint_has_exactly_the_contract_fields() {
+            assert_eq!(
+                shape(&act()["data"]["checkpoint"]),
+                "{id:_,items:[{alternatives:[_],id:_,kind:_,note:_,outcome:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_}"
+            );
+        }
+
+        #[test]
+        fn then_its_pending_friction_has_exactly_the_contract_fields() {
+            assert_eq!(
+                shape(&act()["data"]["pending_friction"][0]),
+                "{count:_,key:_,kind:_,notes:[_],policy:{mode:_,source:_},settle:_,threshold:_}"
+            );
+        }
+    }
+
+    // Agents settle a hold from its refusal's details (the actionable-refusals
+    // pattern), so each new refusal's details are pinned exactly.
+    #[test]
+    fn when_a_log_line_is_written_then_the_friction_pending_details_have_exactly_the_contract_fields()
+     {
+        let env = setup();
+
+        let envelope = env.json(&["--session", "s1", "log", "add", "A line."]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{friction:[{count:_,key:_,kind:_,notes:[_],policy:{mode:_,source:_},settle:_,threshold:_}]}"
+        );
+    }
+
+    #[test]
+    fn when_it_is_settled_as_filed_then_the_outcome_not_allowed_details_have_exactly_the_contract_fields()
+     {
+        let env = setup();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "friction",
+            "settle",
+            "shell:quote",
+            "--outcome",
+            "filed",
+            "--link",
+            "#40",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{allowed:[_],dismiss:_,key:_,kind:_,outcome:_,policy:{mode:_,source:_},settle:_}"
+        );
+    }
+
+    #[test]
+    fn when_a_log_line_is_written_after_settling_the_key_then_the_checkpoint_pending_details_have_exactly_the_contract_fields()
+     {
+        let env = setup();
+        env.write(&[
+            "friction",
+            "settle",
+            "shell:quote",
+            "--outcome",
+            "dismissed",
+            "--reason",
+            "rare",
+        ]);
+
+        let envelope = env.json(&["--session", "s1", "log", "add", "A line."]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{checkpoint:_,items:[{alternatives:[_],id:_,kind:_,settle:_,subject:_,text:_}],session:_}"
+        );
+    }
+}
+
+mod given_the_tracking_health_refusals {
+    use super::*;
+
+    // Each new refusal's details are pinned exactly, as agents read them.
+    #[test]
+    fn when_an_entry_moves_into_doing_without_a_next_step_then_the_details_have_exactly_the_contract_fields()
+     {
+        let mut env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        env.fill_next_steps = false;
+
+        let envelope = env.json(&["--session", "s1", "entry", "status", "e1", "doing"]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{entry:_,owners:[_],session:_,status:_,title:_}"
+        );
+    }
+
+    #[test]
+    fn when_a_settled_item_is_settled_again_then_the_details_have_exactly_the_contract_fields() {
+        let env = Env::with_session();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "checkpoint",
+            "settle",
+            "c1.1",
+            "--outcome",
+            "none",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{items:[{id:_,kind:_,outcome:_,outcomes:[_],state:_}]}"
+        );
+    }
+
+    #[test]
+    fn when_a_key_below_its_threshold_is_settled_then_the_details_have_exactly_the_contract_fields()
+    {
+        let env = Env::with_session();
+        env.write(&["friction", "add", "shell", "--key", "shell:quote"]);
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "friction",
+            "settle",
+            "shell:quote",
+            "--outcome",
+            "dismissed",
+            "--reason",
+            "rare",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{count:_,key:_,kind:_,threshold:_}"
+        );
+    }
+
+    #[test]
+    fn when_an_unknown_kind_is_recorded_then_the_details_have_exactly_the_contract_fields() {
+        let env = Env::with_session();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "friction",
+            "add",
+            "teleport",
+            "--key",
+            "x",
+        ]);
+
+        assert_eq!(shape(&envelope["error"]["details"]), "{kind:_,kinds:[_]}");
+    }
+
+    #[test]
+    fn when_two_instructions_are_acknowledged_and_one_isnt_pending_then_the_details_have_exactly_the_contract_fields()
+     {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+
+        let envelope = env.json(&["--session", "s1", "instructions", "ack", "i1", "i2"]);
+
+        assert_eq!(shape(&envelope["error"]["details"]), "{not_pending:[_]}");
+    }
+}
+
 /// Two deleted sessions named `a1`, which only a database from before
 /// `session start` refused a deleted session's name can hold.
+// The settle commands that create something return it, and agents read
+// its ID from there, so the shape of what each returns is pinned exactly.
+mod given_the_tracking_health_settlements {
+    use super::*;
+
+    #[test]
+    fn when_a_log_line_item_is_settled_with_a_follow_up_then_each_follow_up_has_exactly_the_contract_fields()
+     {
+        let env = Env::with_session();
+        env.write(&["log", "add", "Will check CI later."]);
+        env.write(&["checkpoint", "run"]);
+
+        let settled = env.write(&[
+            "checkpoint",
+            "settle",
+            "c2.1",
+            "--outcome",
+            "follow-up",
+            "--follow-up",
+            "Check CI",
+            "--follow-up-next",
+            "Read the CI run",
+            "--follow-up-by",
+            "agent",
+            "--follow-up-workflow",
+            "check",
+            "--follow-up-status",
+            "todo",
+        ]);
+
+        assert_eq!(
+            shape(&settled["data"]["follow_ups"][0]),
+            "{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}"
+        );
+    }
+
+    #[test]
+    fn when_a_key_is_settled_with_an_instruction_then_the_instruction_has_exactly_the_contract_fields()
+     {
+        let env = Env::with_session();
+        env.ok(&[
+            "friction",
+            "policy",
+            "set",
+            "all",
+            "instruct",
+            "--scope",
+            "global",
+            "--user-said",
+            "make yourself an instruction",
+        ]);
+        for _ in 0..3 {
+            env.write(&["friction", "add", "shell", "--key", "shell:quote"]);
+        }
+
+        let settled = env.write(&[
+            "friction",
+            "settle",
+            "shell:quote",
+            "--outcome",
+            "instruction",
+            "--add-instruction",
+            "Quote log text with single quotes",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+
+        assert_eq!(
+            shape(&settled["data"]["instruction"]),
+            "{cadence:_,harness:_,id:_,layer:_,text:_}"
+        );
+    }
+}
+
+/// A baseline workspace with the session s1 just started, so its start
+/// instruction i1 is pending, and the global `every:1` instruction i3.
+mod given_a_pending_start_instruction_and_an_every_write_instruction {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&[
+            "instructions",
+            "add",
+            "Say where you are.",
+            "--layer",
+            "global",
+            "--cadence",
+            "every:1",
+        ]);
+        env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        env
+    }
+
+    // Agents and the app read what a `--for` write did from its
+    // acknowledgement's evidence (FR-052, ADR 0010), so the evidence of
+    // each friction write is pinned exactly.
+    #[test]
+    fn when_friction_is_recorded_for_i1_then_the_evidence_has_exactly_the_contract_fields() {
+        let env = setup();
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "add",
+            "shell",
+            "--key",
+            "shell:quote",
+            "--for",
+            "i1",
+        ]);
+
+        assert_eq!(
+            shape(&latest_evidence(&env)),
+            "{command:_,friction:[{key:_,occurrence:_}]}"
+        );
+    }
+
+    #[test]
+    fn when_a_policy_is_set_for_i1_and_cleared_for_i3_then_each_evidence_has_exactly_the_contract_fields()
+     {
+        let env = setup();
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "policy",
+            "set",
+            "shell",
+            "fix",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "fix shell friction",
+            "--for",
+            "i1",
+        ]);
+        let set = shape(&latest_evidence(&env));
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "policy",
+            "clear",
+            "shell",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "surface it again",
+            "--for",
+            "i3",
+        ]);
+        let cleared = shape(&latest_evidence(&env));
+
+        let expected = "{command:_,friction_policies:[{kind:_,mode:_,scope:_}]}";
+        assert_eq!((set.as_str(), cleared.as_str()), (expected, expected));
+    }
+
+    /// The evidence of the latest acknowledgement, from the database, since
+    /// no command prints it.
+    fn latest_evidence(env: &Env) -> Value {
+        let conn = rusqlite::Connection::open(env.data.join("ornotes.db")).unwrap();
+        let evidence: String = conn
+            .query_row(
+                "SELECT evidence FROM instruction_acks WHERE evidence IS NOT NULL ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        serde_json::from_str(&evidence).unwrap()
+    }
+}
+
 mod given_two_deleted_sessions_sharing_a_name {
     use super::*;
 
@@ -580,7 +1351,9 @@ mod given_the_error_codes {
     // Agents branch on error codes (ADR 0004). The list is pinned exactly so a
     // new code is reviewed and recorded in the ADR. The codes from
     // NOT_INSTALLED_CLI to STALE_SESSIONS are the reviewed set the strict-CLI
-    // track adds for issue #26 (ADR 0004's 2026-11-29 note).
+    // track adds for issue #26 (ADR 0004's 2026-11-29 note), with the
+    // tracking-health codes from NEXT_STEP_REQUIRED to FRICTION_KIND_UNKNOWN
+    // (ADR 0010, spec FR-005) inside that range.
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -630,6 +1403,14 @@ mod given_the_error_codes {
                 "WORKSPACE_NAME_TAKEN",
                 "INSTRUCTIONS_PENDING",
                 "INSTRUCTION_NOT_PENDING",
+                "NEXT_STEP_REQUIRED",
+                "ENTRY_DRIFTING",
+                "CHECKPOINT_PENDING",
+                "CHECKPOINT_ITEM_NOT_PENDING",
+                "FRICTION_PENDING",
+                "FRICTION_NOT_PENDING",
+                "FRICTION_OUTCOME_NOT_ALLOWED",
+                "FRICTION_KIND_UNKNOWN",
                 "ENTRY_BLOCKED",
                 "ENTRY_HAS_UNFINISHED_CHILDREN",
                 "STATUS_DONE_NOT_ALLOWED",
@@ -670,7 +1451,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "instructions ack",
-        "{acknowledgement:{acked_at:_,due_at:_,instruction:{cadence:_,harness:_,id:_,layer:_,text:_},moment:_,note:_,session:_},pending_instructions:[]}",
+        "{acknowledgement:{acked_at:_,due_at:_,instruction:{cadence:_,harness:_,id:_,layer:_,text:_},moment:_,note:_,session:_},acknowledgements:[{acked_at:_,due_at:_,instruction:{cadence:_,harness:_,id:_,layer:_,text:_},moment:_,note:_,session:_}],pending_instructions:[]}",
     ),
     (
         "workspace list",
@@ -678,23 +1459,23 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workspace show",
-        "{workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
     ),
     (
         "entry add",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry add child",
-        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry edit",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry status",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry transitions",
@@ -702,19 +1483,19 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry workflow",
-        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry show",
-        "{deleted_links:[],entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",
+        "{deleted_links:[],entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",
     ),
     (
         "entry show --version",
-        "{version:{changed:[_],entry:_,has_human_note:_,reason:_,session:_,snapshot:{blocked_by:[],body:_,deleted:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_}}",
+        "{version:{changed:[_],entry:_,has_human_note:_,reason:_,session:_,snapshot:{blocked_by:[],body:_,deleted:_,needs_human:_,next_by:_,next_step:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_}}",
     ),
     (
         "entry list",
-        "{entries:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],fog:[]}",
+        "{entries:[{deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],fog:[]}",
     ),
     (
         "entry history",
@@ -726,16 +1507,16 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry human-note set",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     ("entry human-note", "{entry:_,human_note:_,version:_}"),
     (
         "entry link",
-        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[_],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[_],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry unlink",
-        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "fog add",
@@ -751,7 +1532,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "fog promote",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "fog add top level",
@@ -759,35 +1540,39 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry list with fog",
-        "{entries:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}]}",
+        "{entries:[{deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}]}",
     ),
     (
         "map",
-        "{entry:_,scope:_,sessions:[{entries:[{blocked_by:[],children:[{blocked_by:[_],children:[],fog:[],has_human_note:_,id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[],has_human_note:_,id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[{entry:_,id:_,reason:_,resolution:_,title:_}],session:_}]}",
+        "{entry:_,scope:_,sessions:[{entries:[{blocked_by:[],children:[{blocked_by:[_],children:[],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:_,session:_,status:_,status_group:_,title:_}],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:{done:_,open_fog:_,total:_,waiting_on_human:_},session:_,status:_,status_group:_,title:_}],fog:[{entry:_,id:_,reason:_,resolution:_,title:_}],session:_}]}",
     ),
     (
         "map --entry",
-        "{entry:{blocked_by:[],children:[{blocked_by:[_],children:[],fog:[],has_human_note:_,id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[],has_human_note:_,id:_,needs_human:_,session:_,status:_,status_group:_,title:_},scope:_,sessions:[]}",
+        "{entry:{blocked_by:[],children:[{blocked_by:[_],children:[],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:_,session:_,status:_,status_group:_,title:_}],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:{done:_,open_fog:_,total:_,waiting_on_human:_},session:_,status:_,status_group:_,title:_},scope:_,sessions:[]}",
     ),
     (
         "changes",
-        "{changes:[{changed:[_],deleted:_,has_human_note:_,id:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_}",
+        "{changes:[{changed:[_],deleted:_,drifting:_,has_human_note:_,id:_,next_by:_,next_step:_,next_step_changed_at:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],friction:{occurrences:[],policy_events:[],settlements:[]},session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_}",
     ),
     (
         "log add",
-        "{log_line:{entries:[_],session:_,text:_,written_at:_}}",
+        "{log_line:{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}}",
     ),
     (
         "log",
-        "{log_lines:[{entries:[_],session:_,text:_,written_at:_}],omitted:_}",
+        "{log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],omitted:_}",
     ),
     (
         "session resume",
-        "{events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],session:_,text:_,written_at:_}],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{checkpoint:_,events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session resume --harness",
-        "{events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:{from:_,to:_},log_lines:[{entries:[_],session:_,text:_,written_at:_}],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{checkpoint:_,events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:{from:_,to:_},log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+    ),
+    (
+        "session show",
+        "{checkpoint:_,events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session list",
@@ -853,12 +1638,12 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ("link --human-note", "{reference:_}"),
     (
         "show entry",
-        "{deleted_links:[],entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",
+        "{deleted_links:[],entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[_],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",
     ),
     ("show human note", "{entry:_,human_note:_,version:_}"),
     (
         "show session",
-        "{fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],session:_,text:_,written_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{checkpoint:_,fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "show workspace",
@@ -866,11 +1651,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "show view",
-        "{entries:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{entries:[{deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "entry move",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "fog move",
@@ -886,23 +1671,88 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry delete",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry restore",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry list --overdue",
-        "{entries:[{check_within:_,deleted:_,has_human_note:_,id:_,needs_human:_,overdue_by:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{entries:[{check_within:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,overdue_by:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "entry touch",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "entry next",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "workspace set",
-        "{workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+        "{setting_events:[],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:_,value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+    ),
+    (
+        "workspace set --drift-after",
+        "{setting_events:[{at:_,new:_,old:_,session:_,setting:_,user_said:_}],settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+    ),
+    (
+        "workspace show (thresholds set)",
+        "{settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+    ),
+    (
+        "friction add",
+        "{key:{count:_,key:_,kind:_,last_outcome:_,pending_session:_,state:_,threshold:_,total:_},occurrence:{key:_,kind:_,note:_,recorded_at:_,session:_}}",
+    ),
+    (
+        "friction list",
+        "{keys:[{count:_,key:_,kind:_,last_outcome:_,pending_session:_,state:_,threshold:_,total:_}]}",
+    ),
+    (
+        "friction settle",
+        "{instruction:_,pending_friction:[],settlement:{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}}",
+    ),
+    (
+        "friction show",
+        "{key:{count:_,key:_,kind:_,last_outcome:_,pending_session:_,state:_,threshold:_,total:_},occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]}",
+    ),
+    (
+        "friction policy set",
+        "{event:{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}}",
+    ),
+    ("friction policy", "{policies:[{kind:_,mode:_,source:_}]}"),
+    (
+        "friction policy clear",
+        "{event:{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}}",
+    ),
+    (
+        "friction policy history",
+        "{events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}]}",
+    ),
+    (
+        "changes (friction)",
+        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_}",
+    ),
+    (
+        "checkpoint run",
+        "{checkpoint:{id:_,items:[{alternatives:[_],id:_,kind:_,note:_,outcome:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_}}",
+    ),
+    (
+        "checkpoint show",
+        "{checkpoint:{id:_,items:[{alternatives:[_],id:_,kind:_,note:_,outcome:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_}}",
+    ),
+    (
+        "checkpoint settle",
+        "{checkpoint:{id:_,items:[{alternatives:[],id:_,kind:_,note:_,outcome:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_},follow_ups:[],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]}",
+    ),
+    (
+        "checkpoint list",
+        "{checkpoints:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}]}",
+    ),
+    (
+        "changes (checkpoints)",
+        "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_}",
     ),
     (
         "session keep",
@@ -915,3 +1765,13 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_}",
     ),
 ];
+
+/// The name the contract gives each friction key state, in a match with no
+/// wildcard.
+fn contract_state(state: KeyState) -> &'static str {
+    match state {
+        KeyState::BelowThreshold => "below_threshold",
+        KeyState::ThresholdReached => "threshold_reached",
+        KeyState::Pending => "pending",
+    }
+}

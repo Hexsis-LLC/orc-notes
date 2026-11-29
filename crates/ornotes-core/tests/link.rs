@@ -319,6 +319,7 @@ mod given_three_entries {
                 parent: Some("e1".into()),
                 blocked_by: vec!["e2".into()],
                 related_to: vec!["e3".into()],
+                next_step: Some(crate::support::next_step()),
                 ..Default::default()
             };
             test.write(|tx| entry::add(tx, &workspace, &session, &new))

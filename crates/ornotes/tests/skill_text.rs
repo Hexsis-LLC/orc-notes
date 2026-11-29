@@ -19,6 +19,18 @@ mod given_the_repository_skill {
         assert!(missing.is_empty(), "the skill doesn't name {missing:?}");
     }
 
+    // The subcommands 0.3.0 added are as new to an agent as a top-level
+    // command (spec AC-047).
+    #[test]
+    fn then_it_names_every_subcommand_0_3_0_added() {
+        let missing: Vec<&str> = SUBCOMMANDS_0_3_0
+            .iter()
+            .copied()
+            .filter(|command| !SKILL.contains(&format!("`ornotes {command}")))
+            .collect();
+        assert!(missing.is_empty(), "the skill doesn't name {missing:?}");
+    }
+
     #[test]
     fn then_it_names_every_error_code_the_strict_cli_added() {
         let missing: Vec<&str> = strict_cli_codes()
@@ -49,6 +61,58 @@ mod given_the_repository_skill {
         assert!(HumanNote::new(example).is_ok(), "{example}");
     }
 
+    // "Check nothing slipped" must mean running a checkpoint and settling
+    // each item, never an answer from memory (spec FR-033, FR-044, AC-047).
+    #[test]
+    fn then_it_names_ornotes_checkpoint_run_for_checking_that_nothing_slipped() {
+        assert!(
+            SKILL
+                .lines()
+                .any(|line| line.contains("nothing slipped")
+                    && line.contains("`ornotes checkpoint run")),
+            "no line ties checking that nothing slipped to `ornotes checkpoint run`"
+        );
+    }
+
+    // CLI updates never change a workspace, so the agent removes the old
+    // every-10 instruction itself (spec FR-045, AC-047).
+    #[test]
+    fn then_its_pre_0_3_0_section_gives_the_command_that_removes_the_every_10_instruction() {
+        assert!(
+            skill_section("## Workspaces from before 0.3.0").contains(
+                r#"`ornotes instructions remove <id> --reason "Replaced by the checkpoint in 0.3.0" --session <name>`"#
+            )
+        );
+    }
+
+    // Instruction IDs are numbered across the database, so a second
+    // workspace's baseline instructions get other IDs than the first's: an
+    // ID the skill names, such as `--for i1`, points at an instruction that
+    // isn't pending or belongs to another workspace.
+    #[test]
+    fn then_it_names_no_fixed_instruction_id() {
+        let ids: Vec<&str> = SKILL
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|word| is_instruction_id(word))
+            .collect();
+        assert!(ids.is_empty(), "the skill names {ids:?}");
+    }
+
+    // Spec FR-043 revision 3: only `entry next` gets past an open checkpoint
+    // by giving a next step; the skill's "Holds" bullet names it exactly.
+    #[test]
+    fn then_its_checkpoint_holds_bullet_lets_only_entry_next_through_by_giving_a_next_step() {
+        let holds = SKILL
+            .lines()
+            .find(|line| line.starts_with("- **Holds.**"))
+            .expect("the skill has a checkpoint Holds bullet");
+        assert!(
+            holds.contains("`entry next` with a new next step on any entry of the session")
+                && !holds.contains("any `entry` command that gives an entry a new next step"),
+            "{holds}"
+        );
+    }
+
     #[test]
     fn then_it_mentions_ornotes_session_only_to_say_it_was_removed() {
         let other: Vec<&str> = SKILL
@@ -60,6 +124,25 @@ mod given_the_repository_skill {
 }
 
 const SKILL: &str = include_str!("../../../skills/ornotes/SKILL.md");
+
+/// The subcommands of existing and new top-level commands that 0.3.0 added
+/// (ADR 0004's 0.3.0 note).
+const SUBCOMMANDS_0_3_0: &[&str] = &[
+    "entry next",
+    "session show",
+    "friction add",
+    "friction settle",
+    "friction list",
+    "friction show",
+    "friction policy",
+    "friction policy set",
+    "friction policy clear",
+    "friction policy history",
+    "checkpoint run",
+    "checkpoint settle",
+    "checkpoint show",
+    "checkpoint list",
+];
 
 /// The top-level commands `ornotes --help` lists, leaving out clap's `help`.
 fn top_level_commands() -> Vec<String> {
@@ -87,6 +170,12 @@ fn strict_cli_codes() -> Vec<&'static str> {
         panic!("the strict-CLI codes moved: {codes:?}");
     };
     codes[first..=last].to_vec()
+}
+
+/// Whether `word` is an instruction ID, such as `i12`.
+fn is_instruction_id(word: &str) -> bool {
+    word.strip_prefix('i')
+        .is_some_and(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The text of a `## ` section of the skill, up to the next one outside a

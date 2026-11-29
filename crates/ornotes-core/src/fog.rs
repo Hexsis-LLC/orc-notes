@@ -10,6 +10,7 @@
 use crate::clock;
 use crate::entry::{self, Entry, NewEntry, Since};
 use crate::error::{Error, ErrorCode, Result};
+use crate::next_step::{self, NextStep};
 use crate::session::{self, Session};
 use crate::types::{HumanNote, Reason, StatusGroup};
 use crate::version::entry_id;
@@ -246,6 +247,7 @@ pub fn add(
             let entry = entry::get_live(conn, workspace, id)?;
             entry::ensure_in_acting_session(conn, &entry, acting)?;
             refuse_finished(&entry)?;
+            next_step::ensure_current(conn, &[entry.row])?;
             Some(entry.row)
         }
         None => None,
@@ -355,8 +357,9 @@ pub fn edit(
 }
 
 /// Turns an open fog item into an entry in its session, in `status` (not a
-/// done-group status), part of the entry it was attached to. The fog item
-/// stays, resolved as promoted and naming the new entry.
+/// done-group status), with the next step `next_step`, part of the entry it
+/// was attached to. The fog item stays, resolved as promoted and naming the
+/// new entry.
 pub fn promote(
     conn: &Connection,
     workspace: &Workspace,
@@ -364,11 +367,15 @@ pub fn promote(
     id: &str,
     workflow: &str,
     status: &str,
+    next_step: &NextStep,
 ) -> Result<Entry> {
-    promote_with(conn, workspace, acting, id, workflow, status, None)
+    promote_with(
+        conn, workspace, acting, id, workflow, status, next_step, None,
+    )
 }
 
 /// [`promote`] that also writes the new entry's human note.
+#[allow(clippy::too_many_arguments)]
 pub fn promote_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -376,6 +383,7 @@ pub fn promote_with(
     id: &str,
     workflow: &str,
     status: &str,
+    next_step: &NextStep,
     human_note: Option<&HumanNote>,
 ) -> Result<Entry> {
     let fog = get_open(conn, workspace, id)?;
@@ -391,6 +399,7 @@ pub fn promote_with(
         status: status.to_owned(),
         parent: fog.entry.clone(),
         human_note: human_note.cloned(),
+        next_step: Some(next_step.clone()),
         ..Default::default()
     };
     let promoted = entry::add_in(conn, workspace, acting, owner, &new)?;
@@ -413,7 +422,9 @@ pub fn promote_with(
 }
 
 /// Moves one of the acting session's open fog items to an open session's top
-/// level, or to an entry in that session, keeping `reason` on the event.
+/// level, or to an entry in that session, keeping `reason` on the event. An
+/// entry with no next step, or a drifting one, is refused as the target, as
+/// [`add`] refuses it.
 pub fn move_to(
     conn: &Connection,
     workspace: &Workspace,
@@ -439,6 +450,9 @@ pub fn move_to(
                 ));
             }
             refuse_finished(&entry)?;
+            // The entry the item moves onto is the write's subject, as with
+            // `fog add --entry` (spec FR-012, FR-015).
+            next_step::ensure_current(conn, &[entry.row])?;
             Some(entry.row)
         }
         None => None,

@@ -45,8 +45,8 @@ mod given_an_entry_holding_fog {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
-            let error =
-                test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+            let error = test
+                .write_err(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
             (test, workspace, error)
         }
 
@@ -91,7 +91,8 @@ mod given_an_entry_holding_fog {
     fn when_it_moves_to_an_unfinished_status_then_it_is_allowed() {
         let (mut test, workspace, session) = setup();
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "waiting"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "waiting"));
 
         assert_eq!(moved.status, "waiting");
     }
@@ -99,11 +100,22 @@ mod given_an_entry_holding_fog {
     #[test]
     fn when_its_fog_item_is_promoted_and_answered_and_it_moves_to_done_then_it_is_allowed() {
         let (mut test, workspace, session) = setup();
-        test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "question", "open"));
+        test.write(|tx| {
+            fog::promote(
+                tx,
+                &workspace,
+                &session,
+                "f1",
+                "question",
+                "open",
+                &crate::support::next_step(),
+            )
+        });
         // The promoted entry e5 is e1's child, which must be finished too.
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e5", "answered"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e5", "answered"));
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
 
         assert_eq!(moved.status, "done");
     }

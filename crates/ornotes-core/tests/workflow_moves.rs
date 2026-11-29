@@ -87,7 +87,7 @@ mod given_an_entry_in_todo {
             let (mut test, workspace, session) = setup();
             let why = reason("skipping ahead");
             let error = test.write_err(|tx| {
-                entry::set_workflow_with(
+                crate::support::set_workflow_with(
                     tx,
                     &workspace,
                     &session,
@@ -126,7 +126,7 @@ mod given_an_entry_in_todo {
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
             let error = test.write_err(|tx| {
-                entry::set_workflow(tx, &workspace, &session, "e1", "other", "held")
+                crate::support::set_workflow(tx, &workspace, &session, "e1", "other", "held")
             });
             (test, workspace, error)
         }
@@ -152,7 +152,7 @@ mod given_an_entry_in_todo {
         let why = reason("waiting on the vendor");
 
         let moved = test.write(|tx| {
-            entry::set_workflow_with(
+            crate::support::set_workflow_with(
                 tx,
                 &workspace,
                 &session,
@@ -177,8 +177,8 @@ mod given_a_finished_entry {
     fn setup_finished() -> (TestWorkspace, Workspace, Session) {
         let (mut test, workspace, session) = setup();
         test.write(|tx| {
-            entry::set_status(tx, &workspace, &session, "e1", "doing")?;
-            entry::set_status(tx, &workspace, &session, "e1", "done")
+            crate::support::set_status(tx, &workspace, &session, "e1", "doing")?;
+            crate::support::set_status(tx, &workspace, &session, "e1", "done")
         });
         (test, workspace, session)
     }
@@ -190,7 +190,7 @@ mod given_a_finished_entry {
             let (mut test, workspace, session) = setup_finished();
             let why = reason("back to the start");
             let error = test.write_err(|tx| {
-                entry::set_workflow_with(
+                crate::support::set_workflow_with(
                     tx,
                     &workspace,
                     &session,

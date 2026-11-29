@@ -9,15 +9,22 @@ mod output;
 mod render;
 mod skill;
 
-use clap::Parser;
 use clap::error::ErrorKind;
+use clap::{CommandFactory, FromArgMatches};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     let json = args.iter().any(|arg| arg == "--json");
-    let cli = match cli::Cli::try_parse_from(&args) {
-        Ok(cli) => cli,
+    let parsed = cli::Cli::command()
+        .try_get_matches_from(&args)
+        .and_then(|matches| Ok((cli::Cli::from_arg_matches(&matches)?, matches)))
+        .and_then(|(cli, matches)| match cli::usage_error(&cli) {
+            Some(error) => Err(error),
+            None => Ok((cli, matches)),
+        });
+    let (cli, matches) = match parsed {
+        Ok(parsed) => parsed,
         Err(error) => {
             return match error.kind() {
                 ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => match error.print() {
@@ -43,7 +50,22 @@ fn main() -> ExitCode {
         );
         return output::emit(Err(error.into()), cli.json, &[]);
     }
-    let mut ctx = context::Context::new(&cli);
+    // `--for` only means something to a session write (FR-052).
+    if !cli.carry_out.is_empty()
+        && let Some(why) = cli.command.refuses_carry_out()
+    {
+        // The advice names the session the command was given, when it was.
+        let why = match &cli.session {
+            Some(session) => why.replace("--session <name>", &format!("--session {session}")),
+            None => why.to_owned(),
+        };
+        let error = ornotes_core::Error::new(
+            ornotes_core::ErrorCode::InvalidInput,
+            format!("--for isn't used here: {why}; run the command without --for"),
+        );
+        return output::emit(Err(error.into()), cli.json, &[]);
+    }
+    let mut ctx = context::Context::new(&cli, cli::command_name(&matches));
     let kind = cli.command.kind();
     // The `skills` commands handle the installed copy themselves.
     let refresh = match kind {

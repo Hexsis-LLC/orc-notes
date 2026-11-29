@@ -237,6 +237,7 @@ mod given_a_parent_in_doing_with_an_unfinished_child {
             workflow: "work".into(),
             status: child_status.into(),
             parent: Some("e1".into()),
+            next_step: Some(crate::support::next_step()),
             ..Default::default()
         };
         test.write(|tx| entry::add(tx, &workspace, &session, &child));

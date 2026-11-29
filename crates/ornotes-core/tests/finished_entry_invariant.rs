@@ -114,6 +114,7 @@ mod given_a_finished_entry_and_an_unfinished_one {
                 workflow: "work".into(),
                 status: "todo".into(),
                 parent: Some("e1".into()),
+                next_step: Some(crate::support::next_step()),
                 ..Default::default()
             };
             let error = test.write_err(|tx| entry::add(tx, &workspace, &session, &new));
@@ -196,8 +197,17 @@ mod given_a_fog_item_on_an_entry_finished_before_the_guard {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
-            let error =
-                test.write_err(|tx| fog::promote(tx, &workspace, &session, "f1", "work", "todo"));
+            let error = test.write_err(|tx| {
+                fog::promote(
+                    tx,
+                    &workspace,
+                    &session,
+                    "f1",
+                    "work",
+                    "todo",
+                    &crate::support::next_step(),
+                )
+            });
             (test, workspace, error)
         }
 
@@ -228,8 +238,8 @@ mod given_a_finished_entry_with_a_finished_child {
         add_entry(&mut test, &session, "part", "work", "doing");
         test.write(|tx| {
             link::link(tx, &workspace, &session, "e2", LinkKind::PartOf, "e1")?;
-            entry::set_status(tx, &workspace, &session, "e2", "done")?;
-            entry::set_status(tx, &workspace, &session, "e1", "done")
+            crate::support::set_status(tx, &workspace, &session, "e2", "done")?;
+            crate::support::set_status(tx, &workspace, &session, "e1", "done")
         });
         (test, workspace, session)
     }
@@ -272,7 +282,7 @@ mod given_a_finished_entry_with_a_finished_child {
             let (mut test, workspace, session) = setup();
             let why = reason("more to check");
             let error = test.write_err(|tx| {
-                entry::set_workflow_with(
+                crate::support::set_workflow_with(
                     tx,
                     &workspace,
                     &session,
@@ -364,7 +374,7 @@ mod given_a_finished_entry_with_a_deleted_unfinished_child {
         add_entry(&mut test, &session, "part", "work", "doing");
         test.write(|tx| link::link(tx, &workspace, &session, "e2", LinkKind::PartOf, "e1"));
         mark_deleted(&mut test, 2);
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
         (test, workspace, session)
     }
 
@@ -374,7 +384,7 @@ mod given_a_finished_entry_with_a_deleted_unfinished_child {
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
             let error = test.write_err(|tx| {
-                entry::restore(tx, &workspace, &session, "e2", &reason("still needed"))
+                crate::support::restore(tx, &workspace, &session, "e2", &reason("still needed"))
             });
             (test, workspace, error)
         }
@@ -405,8 +415,8 @@ mod given_a_finished_entry_blocked_by_a_finished_one {
         add_entry(&mut test, &session, "review", "work", "doing");
         test.write(|tx| {
             link::link(tx, &workspace, &session, "e1", LinkKind::BlockedBy, "e2")?;
-            entry::set_status(tx, &workspace, &session, "e2", "done")?;
-            entry::set_status(tx, &workspace, &session, "e1", "done")
+            crate::support::set_status(tx, &workspace, &session, "e2", "done")?;
+            crate::support::set_status(tx, &workspace, &session, "e1", "done")
         });
         (test, workspace, session)
     }
@@ -449,7 +459,7 @@ mod given_a_finished_entry_blocked_by_a_finished_one {
             let (mut test, workspace, session) = setup();
             let why = reason("needs checking");
             let error = test.write_err(|tx| {
-                entry::set_workflow_with(
+                crate::support::set_workflow_with(
                     tx,
                     &workspace,
                     &session,

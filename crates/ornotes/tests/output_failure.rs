@@ -189,7 +189,7 @@ fn run_with_read_only_stdout(env: &Env, args: &[&str]) -> Failed {
 /// to `stdout`.
 fn run_into(env: &Env, args: &[&str], stdout: Stdio) -> Failed {
     let output = Command::new(support::built_binary())
-        .args(args)
+        .args(env.args_with_next_step(args))
         .current_dir(&env.repo)
         .env("ORNOTES_DATA_DIR", &env.data)
         .env("CLAUDE_CONFIG_DIR", &env.claude)

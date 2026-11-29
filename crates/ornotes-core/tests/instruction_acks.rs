@@ -10,8 +10,9 @@ use support::{TestWorkspace, reason_of, start_session};
 /// workspace holds.
 const START: &str = "i1";
 
-/// The baseline's every:10 instruction.
-const EVERY_10: &str = "i2";
+/// The baseline's close instruction, never pending in a session that only
+/// started.
+const CLOSE: &str = "i2";
 
 mod given_a_baseline_workspace {
     use super::*;
@@ -31,8 +32,8 @@ mod given_a_baseline_workspace {
         }
 
         #[test]
-        fn then_the_every_10_instruction_is_not_pending() {
-            assert!(!act().contains(&EVERY_10.to_owned()));
+        fn then_the_close_instruction_is_not_pending() {
+            assert!(!act().contains(&CLOSE.to_owned()));
         }
     }
 }
@@ -151,7 +152,7 @@ mod given_a_session_with_its_start_instruction_pending {
     fn when_an_instruction_that_isnt_pending_is_acknowledged_then_it_is_refused_as_not_pending() {
         let (mut test, workspace, started) = setup();
 
-        let error = test.write_err(|tx| instruction::ack(tx, &workspace, &started, EVERY_10, None));
+        let error = test.write_err(|tx| instruction::ack(tx, &workspace, &started, CLOSE, None));
 
         assert_eq!(error.code, ErrorCode::InstructionNotPending);
     }
@@ -159,7 +160,7 @@ mod given_a_session_with_its_start_instruction_pending {
     #[test]
     fn when_a_refused_acknowledgement_runs_then_no_acknowledgement_is_stored() {
         let (mut test, workspace, started) = setup();
-        test.write_err(|tx| instruction::ack(tx, &workspace, &started, EVERY_10, None));
+        test.write_err(|tx| instruction::ack(tx, &workspace, &started, CLOSE, None));
 
         let acks: i64 = test.read(|tx| {
             Ok(
@@ -261,6 +262,123 @@ mod given_a_closed_session_with_no_pending_instruction {
     }
 }
 
+mod given_a_session_with_two_start_instructions_pending {
+    use super::*;
+
+    fn setup() -> (TestWorkspace, Workspace, Session, Instruction) {
+        let mut test = TestWorkspace::new();
+        let second = test.write(|tx| {
+            instruction::add(
+                tx,
+                Layer::Global,
+                None,
+                None,
+                Cadence::Start,
+                "Read the plan.",
+                None,
+            )
+        });
+        let started = start_session(&mut test, "s1");
+        let workspace = test.workspace.clone();
+        (test, workspace, started, second)
+    }
+
+    mod when_both_are_acknowledged_at_once_with_a_note {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Session, Vec<Acknowledgement>) {
+            let (mut test, workspace, started, second) = setup();
+            let note = reason_of("Did both.");
+            let acknowledged = test.write(|tx| {
+                instruction::ack_many(tx, &workspace, &started, &[START, &second.id], Some(&note))
+            });
+            (test, started, acknowledged)
+        }
+
+        #[test]
+        fn then_nothing_is_pending() {
+            let (mut test, started, _) = act();
+            assert!(pending_ids(&mut test, &started).is_empty());
+        }
+
+        #[test]
+        fn then_one_acknowledgement_is_stored_per_instruction() {
+            let (mut test, started, _) = act();
+            assert_eq!(ack_count(&mut test, &started), 2);
+        }
+
+        #[test]
+        fn then_each_acknowledgement_keeps_the_shared_note() {
+            let (_, _, acknowledged) = act();
+            assert!(
+                acknowledged
+                    .iter()
+                    .all(|ack| ack.note.as_deref() == Some("Did both."))
+            );
+        }
+    }
+
+    mod when_one_of_them_and_an_instruction_that_isnt_pending_are_acknowledged {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Session, Error) {
+            let (mut test, workspace, started, _) = setup();
+            let error = test.write_err(|tx| {
+                instruction::ack_many(tx, &workspace, &started, &[START, CLOSE], None)
+            });
+            (test, started, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_not_pending() {
+            assert_eq!(act().2.code, ErrorCode::InstructionNotPending);
+        }
+
+        #[test]
+        fn then_the_refusal_lists_the_instruction_that_isnt_pending() {
+            assert_eq!(
+                act().2.details.unwrap()["not_pending"],
+                serde_json::json!([CLOSE])
+            );
+        }
+
+        #[test]
+        fn then_no_acknowledgement_is_stored() {
+            let (mut test, started, _) = act();
+            assert_eq!(ack_count(&mut test, &started), 0);
+        }
+
+        #[test]
+        fn then_the_pending_one_stays_pending() {
+            let (mut test, started, _) = act();
+            assert!(pending_ids(&mut test, &started).contains(&START.to_owned()));
+        }
+    }
+
+    mod when_one_of_them_is_named_twice {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Session, Error) {
+            let (mut test, workspace, started, _) = setup();
+            let error = test.write_err(|tx| {
+                instruction::ack_many(tx, &workspace, &started, &[START, START], None)
+            });
+            (test, started, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_invalid_input() {
+            assert_eq!(act().2.code, ErrorCode::InvalidInput);
+        }
+
+        #[test]
+        fn then_no_acknowledgement_is_stored() {
+            let (mut test, started, _) = act();
+            assert_eq!(ack_count(&mut test, &started), 0);
+        }
+    }
+}
+
 fn ids(instructions: &[Instruction]) -> Vec<String> {
     instructions
         .iter()
@@ -277,4 +395,14 @@ fn pending_ids(test: &mut TestWorkspace, session: &Session) -> Vec<String> {
 
 fn write_count(test: &mut TestWorkspace, session: &Session) -> i64 {
     test.read(|tx| Ok(session::get(tx, session.id)?.write_count))
+}
+
+fn ack_count(test: &mut TestWorkspace, session: &Session) -> i64 {
+    test.read(|tx| {
+        Ok(tx.query_row(
+            "SELECT COUNT(*) FROM instruction_acks WHERE session_id = ?1",
+            [session.id],
+            |row| row.get(0),
+        )?)
+    })
 }

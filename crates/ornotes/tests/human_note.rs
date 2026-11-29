@@ -232,7 +232,7 @@ mod given_an_entry_without_a_note {
     fn when_it_moves_with_a_note_read_from_standard_input_then_it_has_that_note() {
         let env = setup();
         env.command(&env.repo)
-            .args([
+            .args(env.args_with_next_step(&[
                 "--session",
                 "s1",
                 "entry",
@@ -241,7 +241,7 @@ mod given_an_entry_without_a_note {
                 "waiting",
                 "--human-note-file",
                 "-",
-            ])
+            ]))
             .write_stdin(noted("from stdin"))
             .assert()
             .success();
