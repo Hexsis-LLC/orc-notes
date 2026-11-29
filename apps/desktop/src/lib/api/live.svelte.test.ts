@@ -222,6 +222,41 @@ describe('Given a live query whose read fails after a success', () => {
 	});
 });
 
+describe('Given two live queries failing, the waiting count with "busy" and then an entry with "no entry"', () => {
+	let stopWaiting: () => void;
+	let stopEntry: () => void;
+
+	beforeEach(async () => {
+		mockBackend({});
+		const fails = (message: string) => () => Promise.reject({ code: 'IO', message, details: null });
+		stopWaiting = $effect.root(() => {
+			live(fails('The database is busy.'));
+		});
+		await settle();
+		stopEntry = $effect.root(() => {
+			live(fails('No entry e9 in ws.'));
+		});
+		await settle();
+	});
+
+	afterEach(async () => {
+		stopWaiting();
+		await settle();
+		clearMocks();
+	});
+
+	describe("When the entry's query goes, as on Back", () => {
+		beforeEach(async () => {
+			stopEntry();
+			await settle();
+		});
+
+		it("Then the reason given is the one still failing, the waiting count's", () => {
+			expect([freshness.failing, freshness.reason]).toEqual([true, 'The database is busy.']);
+		});
+	});
+});
+
 describe('Given a live query that has loaded, whose next read is held back', () => {
 	let query: LiveQuery<string>;
 	let stop: () => void;

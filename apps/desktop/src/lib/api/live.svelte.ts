@@ -1,5 +1,6 @@
 // Stopping a listener fails only when the IPC behind it is already gone (the
 // window closing, or a test's mocks cleared); nothing is left to stop then.
+import { SvelteMap } from 'svelte/reactivity';
 import { onDataChanged, onRefresh } from './events';
 import { ApiError } from './errors';
 
@@ -7,24 +8,31 @@ import { ApiError } from './errors';
 class Freshness {
 	/** Milliseconds since the epoch, or null before any data arrives. */
 	updatedAt = $state<number | null>(null);
-	/** How many live queries on screen failed their last read. */
-	#failures = $state(0);
-	/** The latest failure's message, while any query is failing. */
-	reason = $state<string | null>(null);
+	/**
+	 * Each live query on screen whose last read failed, with its message, in
+	 * the order they failed, so the reason given is one still failing.
+	 */
+	#failing = new SvelteMap<object, string>();
 
 	/** Whether a read on screen failed, so its view may show older data. */
 	get failing(): boolean {
-		return this.#failures > 0;
+		return this.#failing.size > 0;
 	}
 
-	failed(message: string): void {
-		this.#failures += 1;
-		this.reason = message;
+	/** The message of the latest failure still failing, or null. */
+	get reason(): string | null {
+		return [...this.#failing.values()].at(-1) ?? null;
 	}
 
-	recovered(): void {
-		this.#failures = Math.max(0, this.#failures - 1);
-		if (this.#failures === 0) this.reason = null;
+	/** Records that `query`'s read failed with `message`. */
+	failed(query: object, message: string): void {
+		this.#failing.delete(query);
+		this.#failing.set(query, message);
+	}
+
+	/** Records that `query` read again, or went, so it's no longer failing. */
+	recovered(query: object): void {
+		this.#failing.delete(query);
 	}
 }
 
@@ -55,8 +63,6 @@ export class LiveQuery<T> {
 
 	#fetcher: () => Promise<T>;
 	#request = 0;
-	/** Whether this query's last read failed, as counted in `freshness`. */
-	#failing = false;
 
 	constructor(fetcher: () => Promise<T>) {
 		this.#fetcher = fetcher;
@@ -106,13 +112,8 @@ export class LiveQuery<T> {
 	}
 
 	#setFailing(failing: boolean, message = ''): void {
-		if (failing === this.#failing) {
-			if (failing) freshness.reason = message;
-			return;
-		}
-		this.#failing = failing;
-		if (failing) freshness.failed(message);
-		else freshness.recovered();
+		if (failing) freshness.failed(this, message);
+		else freshness.recovered(this);
 	}
 }
 
