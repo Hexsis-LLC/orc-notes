@@ -1,8 +1,8 @@
 # Plan: Desktop app (read-only)
 
 - Track: `desktop-app`
-- Spec revision: 9
-- Plan revision: 11
+- Spec revision: 10
+- Plan revision: 12
 - Status: proposed
 
 Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phase 2, then Phase 3) and the front-end foundation (Phase 4), which builds against the command contract that Phase 1 writes in `docs/design/desktop-app.md`, with Tauri's IPC mocked.
@@ -268,7 +268,7 @@ When this phase is done, a workspace shows its entries in the grouped list and t
 
 ### Outcome
 
-When this phase is done, the map shows the workspace, a session, or an entry in wayfinder-pane's layout, with chains, open fog, the dismissed-fog toggle, drill-down, and filter dimming. Revision 7 adds the owner's decision of 2026-11-29 to make the map a canvas that pans and zooms like Figma (FR-032), as T6.4, and the owner's three decisions from the hands-on pass that day, opening entries over their place on the map and coming back to it (FR-033 to FR-035), as T6.5, revision 8 adds the toolbar's back and forward on one fixed line as T6.6, revision 9 adds the map's key, focus ring, and dot grid (FR-039) as T6.7 and the lineage (FR-038) as T6.8, revision 10 adds the roll-up of what's inside (FR-040) as T6.9, and revision 11 applies it all to the list (FR-041) as T6.10, before this phase's manual verification. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder with blocked-by chains, nested entries, and open and dismissed fog, highlight a chain by mouse and by keyboard, show and hide dismissed fog, drill into an entry's map and back, and turn on reduced motion. On a trackpad, pan with two fingers, pinch to zoom about the pointer, and use the zoom control and its keys; reopen a map and find the view it was left in. From Waiting on you, open an item, go back to its card on the map and back again to the item, with Cmd+[, the back control, and Esc, and forward again with Cmd+] and the forward control, checking the breadcrumb starts on the same line on every page, and swipe back and forward on the trackpad; follow a nested map three levels down and back up through its lineage and the "…" menu; open and close the map's key; Shift-Tab to the canvas and click it to see the ring come and go; and pan and zoom across the dot grid; find an entry waiting on you two levels down from its parent's card, row, and crumb, and open it from the roll-up's list; in the list, open a Waiting on you item and go back to its row, step into a parent's children and back out through the breadcrumb; watch each page grow out of its card, row, or item and shrink back, and the highlight on return, with reduced motion on and off.
+When this phase is done, the map shows the workspace, a session, or an entry in wayfinder-pane's layout, with chains, open fog, the dismissed-fog toggle, drill-down, and filter dimming. Revision 7 adds the owner's decision of 2026-11-29 to make the map a canvas that pans and zooms like Figma (FR-032), as T6.4, and the owner's three decisions from the hands-on pass that day, opening entries over their place on the map and coming back to it (FR-033 to FR-035), as T6.5, revision 8 adds the toolbar's back and forward on one fixed line as T6.6, revision 9 adds the map's key, focus ring, and dot grid (FR-039) as T6.7 and the lineage (FR-038) as T6.8, revision 10 adds the roll-up of what's inside (FR-040) as T6.9, revision 11 applies it all to the list (FR-041) as T6.10, and revision 12 wraps the filter row (FR-043) as T6.11, before this phase's manual verification. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder with blocked-by chains, nested entries, and open and dismissed fog, highlight a chain by mouse and by keyboard, show and hide dismissed fog, drill into an entry's map and back, and turn on reduced motion. On a trackpad, pan with two fingers, pinch to zoom about the pointer, and use the zoom control and its keys; reopen a map and find the view it was left in. From Waiting on you, open an item, go back to its card on the map and back again to the item, with Cmd+[, the back control, and Esc, and forward again with Cmd+] and the forward control, checking the breadcrumb starts on the same line on every page, and swipe back and forward on the trackpad; follow a nested map three levels down and back up through its lineage and the "…" menu; open and close the map's key; Shift-Tab to the canvas and click it to see the ring come and go; and pan and zoom across the dot grid; find an entry waiting on you two levels down from its parent's card, row, and crumb, and open it from the roll-up's list; in the list, open a Waiting on you item and go back to its row, step into a parent's children and back out through the breadcrumb; narrow the window and see the filter row wrap with no scroll bar; watch each page grow out of its card, row, or item and shrink back, and the highlight on return, with reduced motion on and off.
 
 - [x] T6.1 Write the map's layout model as pure TypeScript over the map command's result: depth columns from "blocked by" links within the map, lanes per session, card states in FR-006's order, chains upstream and downstream, where fog sits, open fog only unless dismissed fog is asked for, blockers outside the map, and child and open fog counts. Unit tests cover each rule (FR-006, FR-026, AC-009, AC-011). <!-- commit: 76bc64a -->
   - Task dependencies: none
@@ -311,10 +311,13 @@ When this phase is done, the map shows the workspace, a session, or an entry in 
 - [x] T6.9 Roll up what's inside an entry onto its card, row, and crumb: `ornotes_core::rollup` over live descendants at any depth (waiting on the human, done of total, open fog, blocked), each entry's `rollup` in the map and entries commands, the accent waiting count with a list of links through the new navigation, the quiet progress in the map mark, Kanban's tooltip form, and the waiting counts on lineage crumbs and the "…", with core, command, and DOM tests (FR-040, AC-056, AC-057). <!-- commit: 72ec40a -->
   - Task dependencies: T6.8
   - Commit group: rollup
-- [ ] T6.10 Apply the map's getting around to the list and Kanban: links that land through the workspace's view (`placeHref`), a parent's children as a level (`?parent=`) with its own lineage, the row's parent label and roll-up stepping into it, list-view lineage crumbs, and Kanban cards as places, with DOM tests; the design doc's map, list, and Kanban table (FR-041, AC-058).
+- [x] T6.10 Apply the map's getting around to the list and Kanban: links that land through the workspace's view (`placeHref`), a parent's children as a level (`?parent=`) with its own lineage, the row's parent label and roll-up stepping into it, list-view lineage crumbs, and Kanban cards as places, with DOM tests; the design doc's map, list, and Kanban table (FR-041, AC-058). <!-- commit: 4455c25 -->
   - Task dependencies: T6.9
   - Commit group: list-rule
-- [ ] T6.11 User Manual Verification
+- [ ] T6.11 Wrap the filter row instead of scrolling: the text filter shrinks, then the row wraps with its toggles at the right; the list drops Workflow and Session below 760 px; the custom scroll bar styles go, so macOS's overlay bars show; screenshots of the map, list, and Kanban at 1440, 1100, and 900 px (FR-043, AC-060).
+  - Task dependencies: T6.10
+  - Commit group: filter-row
+- [ ] T6.12 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -377,7 +380,7 @@ Revision 8 adds the owner's decisions of 2026-11-29 to rename About and settings
 - [x] T8.6 Add Settings… (Cmd+,) to the app menu, make About OR Notes open Settings at its About section, and turn on WebKit's two-finger swipe back and forward in `macos.rs`, with menu tests (FR-036, FR-038, AC-053). <!-- commit: 869e2f1 -->
   - Task dependencies: T8.5
   - Commit group: settings-menu
-- [ ] T8.7 Confirm actions that show nothing with a toast: one toast system in the bottom right corner, announced, at most two, 2 seconds and held on hover, errors staying until dismissed, no fade with reduced motion; on copy link, refresh, Settings' actions, and every failure with nothing else to show it, with DOM tests (FR-042, AC-059).
+- [x] T8.7 Confirm actions that show nothing with a toast: one toast system in the bottom right corner, announced, at most two, 2 seconds and held on hover, errors staying until dismissed, no fade with reduced motion; on copy link, refresh, Settings' actions, and every failure with nothing else to show it, with DOM tests (FR-042, AC-059). <!-- commit: f9f737e -->
   - Task dependencies: T8.6
   - Commit group: toasts
 - [ ] T8.8 User Manual Verification
