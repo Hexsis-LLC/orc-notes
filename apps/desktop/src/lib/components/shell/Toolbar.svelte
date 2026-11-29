@@ -1,6 +1,8 @@
 <!--
 	The top toolbar of the main column: the breadcrumb on the left and the
-	view's actions on the right, on the 24 px gutter, 44 px tall.
+	view's actions on the right, on the 24 px gutter, 44 px tall, level with
+	the traffic lights. With no title bar, it drags the window and a double
+	click zooms it, as a Mac title bar does; its links and buttons still click.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -8,7 +10,7 @@
 	let { crumbs, actions }: { crumbs?: Snippet; actions?: Snippet } = $props();
 </script>
 
-<header class="top">
+<header class="top" data-tauri-drag-region="deep">
 	<nav class="crumbs" aria-label="Breadcrumb">
 		{#if crumbs}{@render crumbs()}{/if}
 	</nav>

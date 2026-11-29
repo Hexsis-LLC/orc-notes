@@ -149,7 +149,7 @@ A failed command rejects with `{ code: string, message: string, details: object 
 
 The app follows treatment A, "quiet neutral", which the owner picked on 2026-11-29 ([decision](../product-decisions.md#design-the-desktop-app-with-treatment-a-quiet-neutral)), within [Design the desktop app functionally, with strict alignment](../product-decisions.md#design-the-desktop-app-functionally-with-strict-alignment). Its prototypes, in light and dark, are the reference for every screen: [prototypes/quiet-neutral](prototypes/quiet-neutral/README.md). The `impeccable` skill's design rules and craft floor apply to every UI change.
 
-The owner approved the built look on 2026-11-29, in a review of screenshots of the workspace list, the workspace shell, the Sessions menu, a session's Log tab, and the design system, in light and dark. The approval covers three departures from the prototypes: the standard macOS title bar, the sessions in a menu at the header's right, and 16/24 card padding on the spacing scale.
+The owner approved the built look on 2026-11-29, in a review of screenshots of the workspace list, the workspace shell, the Sessions menu, a session's Log tab, and the design system, in light and dark. The approval covers two departures from the prototypes: the sessions in a menu at the header's right, and 16/24 card padding on the spacing scale. It first covered a third, macOS's standard title bar, which the owner reversed the same day, asking to "get rid of the title bar and have the traffic lights in the app itself" ([decision](../product-decisions.md#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)).
 
 The tokens live in `apps/desktop/src/lib/styles/tokens.css`. Change a value there, never in a component, and keep this section in step.
 
@@ -195,4 +195,8 @@ Motion shows state only, in 150 ms with an ease-out curve, such as the "Agent no
 
 ### The window
 
-The app keeps macOS's standard title bar. Drawing the traffic lights inside the sidebar, as the prototypes show, needs the window-dragging permission, which isn't in [ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)'s pinned list.
+The window has no title bar (`titleBarStyle: "Overlay"`, `hiddenTitle: true` in `tauri.conf.json`), as the prototypes show ([decision](../product-decisions.md#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)).
+
+- macOS's traffic lights sit in the sidebar's top band, which is as tall as the 44 px toolbar. `trafficLightPosition` (x 19, y 15) centres them on the toolbar's middle and starts the first light's circle 20 px in, on the sidebar items' icon edge.
+- The band and the toolbar drag the window, and a double click on either zooms it, as a Mac title bar does. The toolbar's drag region is `deep`, so its text drags while its links and buttons still click.
+- Dragging and zooming use [ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)'s two window permissions, which move or zoom the window and nothing else.

@@ -98,6 +98,8 @@ mod given_the_main_windows_capability {
         let mut expected: Vec<Value> = vec![
             json!("core:event:allow-listen"),
             json!("core:event:allow-unlisten"),
+            json!("core:window:allow-start-dragging"),
+            json!("core:window:allow-internal-toggle-maximize"),
             json!("deep-link:allow-get-current"),
             json!("clipboard-manager:allow-write-text"),
             json!({
@@ -116,6 +118,25 @@ mod given_the_main_windows_capability {
     #[test]
     fn then_it_applies_to_the_main_window_only() {
         assert_eq!(capability()["windows"], json!(["main"]));
+    }
+}
+
+mod given_the_window {
+    use super::*;
+
+    // The owner's decision of 2026-11-29: no title bar; the traffic lights
+    // sit in the sidebar's top band, level with the toolbar.
+    #[test]
+    fn then_it_has_no_title_bar_and_places_the_traffic_lights() {
+        let window = &config()["app"]["windows"][0];
+        assert_eq!(
+            (
+                &window["titleBarStyle"],
+                &window["hiddenTitle"],
+                &window["trafficLightPosition"]
+            ),
+            (&json!("Overlay"), &json!(true), &json!({"x": 19, "y": 15}))
+        );
     }
 }
 

@@ -36,6 +36,8 @@
 </script>
 
 <aside class="side" aria-label="App">
+	<!-- The traffic lights sit here, level with the toolbar; it drags the window. -->
+	<div class="lights" data-tauri-drag-region></div>
 	{#if children}{@render children()}{/if}
 
 	<nav class="nav" aria-label="Main">
@@ -93,9 +95,14 @@
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
-		padding: var(--space-3);
+		padding: 0 var(--space-3) var(--space-3);
 		background: var(--side);
 		border-right: 1px solid var(--line);
+	}
+	/* The band the macOS traffic lights sit in, as tall as the toolbar. */
+	.lights {
+		height: var(--bar);
+		flex: none;
 	}
 	.nav {
 		display: flex;
