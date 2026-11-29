@@ -61,16 +61,18 @@ describe("Given e4's roll-up with e33 and e40 waiting on you inside", () => {
 				[...document.querySelectorAll<HTMLElement>('.list .item')].map((i) => i.dataset.place)
 			).toEqual(['or-notes/e33', 'or-notes/e40']);
 		});
+	});
 
-		describe('And then Esc is pressed', () => {
-			beforeEach(async () => {
-				await fireEvent.keyDown(window, { key: 'Escape' });
-				flushSync();
-			});
+	describe('When the waiting mark is pressed and then Esc', () => {
+		beforeEach(async () => {
+			await fireEvent.click(screen.getByRole('button', { name: '2 waiting on you inside e4' }));
+			flushSync();
+			await fireEvent.keyDown(window, { key: 'Escape' });
+			flushSync();
+		});
 
-			it('Then the list closes', () => {
-				expect(document.querySelector('.list')).toBeNull();
-			});
+		it('Then the list closes', () => {
+			expect(document.querySelector('.list')).toBeNull();
 		});
 	});
 });

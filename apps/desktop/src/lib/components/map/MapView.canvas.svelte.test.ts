@@ -588,27 +588,31 @@ describe('Given FR-039: the map key on a fresh machine', () => {
 		it('Then the key opens, and stays open on this machine', () => {
 			expect([keyShown(), localStorage.getItem('ornotes.showMapKey')]).toEqual([true, 'true']);
 		});
+	});
 
-		describe('And then Esc is pressed', () => {
-			beforeEach(async () => {
-				await fireEvent.keyDown(window, { key: 'Escape' });
-				flushSync();
-			});
-
-			it('Then the key closes', () => {
-				expect(keyShown()).toBe(false);
-			});
+	describe('When Key is pressed and then Esc', () => {
+		beforeEach(async () => {
+			await fireEvent.click(toggle());
+			flushSync();
+			await fireEvent.keyDown(window, { key: 'Escape' });
+			flushSync();
 		});
 
-		describe('And then the canvas is clicked', () => {
-			beforeEach(async () => {
-				await fireEvent.pointerDown(canvas(), { button: 0, pointerId: 1, clientX: 5, clientY: 5 });
-				flushSync();
-			});
+		it('Then the key closes', () => {
+			expect(keyShown()).toBe(false);
+		});
+	});
 
-			it('Then the key closes', () => {
-				expect(keyShown()).toBe(false);
-			});
+	describe('When Key is pressed and then the canvas is clicked', () => {
+		beforeEach(async () => {
+			await fireEvent.click(toggle());
+			flushSync();
+			await fireEvent.pointerDown(canvas(), { button: 0, pointerId: 1, clientX: 5, clientY: 5 });
+			flushSync();
+		});
+
+		it('Then the key closes', () => {
+			expect(keyShown()).toBe(false);
 		});
 	});
 });

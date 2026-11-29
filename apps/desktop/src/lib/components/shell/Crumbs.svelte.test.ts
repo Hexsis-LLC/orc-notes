@@ -64,19 +64,21 @@ describe('Given a lineage six levels deep', () => {
 		it("Then the Map item names the place it'll highlight", () => {
 			expect(screen.getAllByRole('menuitem')[0].dataset.showPlace).toBe('or-notes/e1');
 		});
+	});
 
-		describe('And then Esc is pressed', () => {
-			beforeEach(async () => {
-				await fireEvent.keyDown(screen.getAllByRole('menuitem')[0], { key: 'Escape' });
-				flushSync();
-			});
+	describe('When the folded levels are opened and then Esc is pressed', () => {
+		beforeEach(async () => {
+			await fireEvent.click(screen.getByRole('button', { name: '3 more levels' }));
+			flushSync();
+			await fireEvent.keyDown(screen.getAllByRole('menuitem')[0], { key: 'Escape' });
+			flushSync();
+		});
 
-			it('Then the menu closes, and its button has focus', () => {
-				expect([
-					screen.queryAllByRole('menuitem').length,
-					document.activeElement?.textContent?.trim()
-				]).toEqual([0, '…']);
-			});
+		it('Then the menu closes, and its button has focus', () => {
+			expect([
+				screen.queryAllByRole('menuitem').length,
+				document.activeElement?.textContent?.trim()
+			]).toEqual([0, '…']);
 		});
 	});
 });
