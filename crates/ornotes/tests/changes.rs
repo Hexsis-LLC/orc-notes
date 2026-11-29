@@ -63,11 +63,6 @@ mod given_entries_changed_before_and_after_a_version {
     }
 
     #[test]
-    fn when_changes_since_a_future_time_are_listed_then_none_are_listed() {
-        assert!(ids(&setup().json(&["changes", "--since", "2999-01-01T00:00:00Z"])).is_empty());
-    }
-
-    #[test]
     fn when_changes_in_another_session_are_listed_then_none_are_listed() {
         let env = setup();
         env.ok(&["session", "start", "s2", "--harness", "codex"]);

@@ -170,12 +170,22 @@ pub(crate) fn ensure_in_acting_session(
     .with_details(json!({"session": entry.session})))
 }
 
+/// Refuses an entry or fog item title that is blank, longer than 300
+/// characters, has surrounding whitespace, or holds any control character,
+/// such as a line break or a tab (spec FR-032).
 pub(crate) fn validate_title(title: &str) -> Result<()> {
-    if title.trim().is_empty() || title.contains('\n') || title.chars().count() > 300 {
+    let valid = !title.trim().is_empty()
+        && title.chars().count() <= 300
+        && title.trim() == title
+        && !title.chars().any(char::is_control);
+    if !valid {
         return Err(Error::new(
             ErrorCode::InvalidInput,
-            "a title needs 1 to 300 characters on one line",
-        ));
+            format!(
+                "{title:?} isn't a valid title: use 1 to 300 characters on one line, with no surrounding whitespace or control characters"
+            ),
+        )
+        .with_details(json!({"title": title})));
     }
     Ok(())
 }
@@ -1380,13 +1390,28 @@ pub fn parse_since(text: &str) -> Result<Since> {
         )
     };
     if let Some(duration) = clock::parse_duration(text) {
+        if duration.is_zero() {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "'{text}' is a zero duration, which covers no time; use one of at least 1s, such as 30m, 2h, or 3d"
+                ),
+            ));
+        }
         return clock::ago(duration)
             .map(Since::Time)
             .ok_or_else(not_a_point);
     }
-    clock::parse_rfc3339(text)
-        .map(Since::Time)
-        .map_err(|_| not_a_point())
+    let time = clock::parse_rfc3339(text).map_err(|_| not_a_point())?;
+    if time > clock::now() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "'{text}' is in the future, so nothing has changed since it; use a time in the past, a duration such as 2h, or a version such as e12@3"
+            ),
+        ));
+    }
+    Ok(Since::Time(time))
 }
 
 /// The time a point in history stands for: the time itself, or the time a
