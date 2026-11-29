@@ -117,8 +117,8 @@ pub fn list_overdue(
 
 /// Refuses a session write with `ENTRIES_OVERDUE` while the acting session
 /// holds an overdue entry, listing each (spec FR-040). `resolving` is the
-/// entry an `entry status`, `entry workflow`, `entry move`, or `entry touch`
-/// acts on: when it is one of the overdue entries, the write resolves it and
+/// entry an `entry status`, `entry workflow`, `entry move`, `entry next`, or
+/// `entry touch` acts on: when it is one of the overdue entries, the write resolves it and
 /// isn't held, so an agent can always clear the refusal one entry at a time
 /// (ADR 0006). Called inside the write's transaction, after the pending
 /// instructions and before the work, since it reads nothing the work

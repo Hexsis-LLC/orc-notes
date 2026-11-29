@@ -19,7 +19,7 @@ use serde_json::json;
 /// pending in the acting session (close instructions a refused close stored
 /// hold only its close), then while it holds an overdue entry other than
 /// `resolving` (the entry an `entry status`, `entry workflow`, `entry move`,
-/// or `entry touch` acts on), then does `work`, counts the write, and returns
+/// `entry next`, or `entry touch` acts on), then does `work`, counts the write, and returns
 /// the `every:<N>` instructions it makes pending. A refusal, or an error from
 /// `work`, returns before the write is counted, so the caller's transaction
 /// rolls the whole command back. Every session write goes through it, so

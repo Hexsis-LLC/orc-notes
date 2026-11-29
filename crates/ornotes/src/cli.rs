@@ -138,6 +138,7 @@ impl Command {
                 | EntryCommand::Status { .. }
                 | EntryCommand::Workflow { .. }
                 | EntryCommand::Move { .. }
+                | EntryCommand::Next { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
@@ -228,6 +229,7 @@ impl Command {
                 | EntryCommand::Status { .. }
                 | EntryCommand::Workflow { .. }
                 | EntryCommand::Move { .. }
+                | EntryCommand::Next { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
@@ -828,6 +830,8 @@ pub enum EntryCommand {
         clear_body: bool,
         #[command(flatten)]
         human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: NextStepFlags,
     },
     /// Move an entry to another status.
     Status {
@@ -870,6 +874,13 @@ pub enum EntryCommand {
         /// Why the entry moves, kept on its version.
         #[arg(long)]
         reason: String,
+    },
+    /// Change an unfinished entry's next step and who takes it, which also
+    /// restarts its status's check-within clock.
+    Next {
+        entry: String,
+        #[command(flatten)]
+        next_step: RequiredNextStep,
     },
     /// Keep an unfinished entry fresh: write a version with a note on where
     /// it stands, which restarts its status's check-within clock.

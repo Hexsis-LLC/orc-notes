@@ -4,7 +4,9 @@ use ornotes_core::clock;
 use ornotes_core::entry::EntrySummary;
 use ornotes_core::fog::{FogEvent, FogItem, Resolution};
 use ornotes_core::log::LogLine;
+use ornotes_core::next_step::NextBy;
 use ornotes_core::session::{EventKind, Session, SessionEvent};
+use ornotes_core::types::StatusGroup;
 use ornotes_core::version::Snapshot;
 
 /// One entry as a list line.
@@ -23,6 +25,39 @@ pub fn entry_line(entry: &EntrySummary) -> String {
     }
     if entry.deleted {
         line.push_str("  deleted");
+    }
+    line
+}
+
+/// An unfinished entry's next step as a line, such as `next (agent): Ship
+/// it.`, or `next: none` when it has none; `None` for a finished or deleted
+/// entry, which has none (spec FR-011).
+pub fn next_step_line(
+    status_group: StatusGroup,
+    deleted: bool,
+    next_step: Option<&str>,
+    next_by: Option<NextBy>,
+) -> Option<String> {
+    if deleted || status_group == StatusGroup::Done {
+        return None;
+    }
+    Some(match (next_step, next_by) {
+        (Some(text), Some(by)) => format!("next ({by}): {text}"),
+        _ => "next: none".to_owned(),
+    })
+}
+
+/// One entry as a list line with its next step on the line under it,
+/// indented by `indent` spaces, when it is unfinished.
+pub fn entry_with_next_step(entry: &EntrySummary, indent: usize) -> String {
+    let mut line = entry_line(entry);
+    if let Some(next) = next_step_line(
+        entry.status_group,
+        entry.deleted,
+        entry.next_step.as_deref(),
+        entry.next_by,
+    ) {
+        line.push_str(&format!("\n{}{next}", " ".repeat(indent)));
     }
     line
 }

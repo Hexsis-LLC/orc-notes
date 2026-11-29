@@ -5,8 +5,8 @@ use crate::commands::instructions::pending_lines;
 use crate::context::Context;
 use crate::output::{CommandResult, Failure, Output, to_value};
 use crate::render::{
-    EntryState, describe_changes, entry_line, fog_line, log_line, section, session_event_line,
-    session_line,
+    EntryState, describe_changes, entry_with_next_step, fog_line, log_line, section,
+    session_event_line, session_line,
 };
 use ornotes_core::clock;
 use ornotes_core::detect::Locator;
@@ -224,11 +224,17 @@ fn resumption_text(resumption: &Resumption) -> String {
     lines.extend([
         section(
             "Unfinished entries",
-            summary.unfinished.iter().map(entry_line),
+            summary
+                .unfinished
+                .iter()
+                .map(|entry| entry_with_next_step(entry, 4)),
         ),
         section(
             "Waiting on the human",
-            summary.waiting_on_human.iter().map(entry_line),
+            summary
+                .waiting_on_human
+                .iter()
+                .map(|entry| entry_with_next_step(entry, 4)),
         ),
         section("Fog", summary.fog.iter().map(fog_line)),
         section("Recent log", summary.log_lines.iter().map(log_line)),

@@ -6,7 +6,10 @@ use crate::cli::{
 };
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
-use crate::render::{EntryState, describe_changes, entry_line, fog_line, reason_text, section};
+use crate::render::{
+    EntryState, describe_changes, entry_line, entry_with_next_step, fog_line, next_step_line,
+    reason_text, section,
+};
 use ornotes_core::clock;
 use ornotes_core::entry::{
     self, ChangeNotes, Diff, Entry, EntryEdit, HumanNoteView, ListFilter, NewEntry, VersionDetail,
@@ -84,6 +87,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             append,
             clear_body,
             human_note,
+            next_step,
         } => {
             refuse_two_stdin_reads(body, human_note)?;
             let edit = EntryEdit {
@@ -92,7 +96,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 append: append.clone(),
                 human_note: read_human_note(human_note)?,
                 clear_body: *clear_body,
-                next_step: None,
+                next_step: optional_next_step(next_step)?,
             };
             let (edited, due) = ctx.session_write(|tx, workspace, session| {
                 entry::edit(tx, workspace, session, id, &edit)
@@ -194,6 +198,17 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 entry::move_to_session(tx, workspace, session, id, to_session, &reason)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
+        }
+        EntryCommand::Next {
+            entry: id,
+            next_step,
+        } => {
+            let next_step = required_next_step(next_step)?;
+            let (changed_entry, due) =
+                ctx.session_write_resolving(id, |tx, workspace, session| {
+                    entry::set_next_step(tx, workspace, session, id, &next_step)
+                })?;
+            Ok(changed("Changed the next step of", &changed_entry).with_instructions(due))
         }
         EntryCommand::Touch { entry: id, note } => {
             let note = Reason::new(note, "note")?;
@@ -463,7 +478,7 @@ pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
     } else {
         entries
             .iter()
-            .map(entry_line)
+            .map(|entry| entry_with_next_step(entry, 2))
             .collect::<Vec<_>>()
             .join("\n")
     };
@@ -562,6 +577,19 @@ pub fn entry_output(entry: &Entry, deleted_links: &[String], fog_items: &[FogIte
             clock::age(&entry.created_at)
         ),
     ];
+    if let Some(next) = next_step_line(
+        entry.status_group,
+        entry.deleted,
+        entry.next_step.as_deref(),
+        entry.next_by,
+    ) {
+        lines.push(match &entry.next_step_changed_at {
+            Some(changed) if entry.next_step.is_some() => {
+                format!("  {next}  (changed {})", clock::age(changed))
+            }
+            _ => format!("  {next}"),
+        });
+    }
     if !fog_items.is_empty() {
         lines.push(format!(
             "  {}",

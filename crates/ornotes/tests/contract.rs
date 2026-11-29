@@ -403,6 +403,18 @@ fn shapes() -> Vec<(String, String)> {
         in_s2(&["entry", "touch", &stale_id, "--note", "still going"]),
     );
     record(
+        "entry next",
+        in_s2(&[
+            "entry",
+            "next",
+            &stale_id,
+            "--next-step",
+            "Ship it.",
+            "--next-by",
+            "agent",
+        ]),
+    );
+    record(
         "workspace set",
         in_s2(&["workspace", "set", "--idle-after", "3d"]),
     );
@@ -923,6 +935,10 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry touch",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "entry next",
         "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (

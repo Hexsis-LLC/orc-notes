@@ -128,7 +128,7 @@ impl Context {
 
     /// [`Context::session_write`] for a write that can resolve an overdue
     /// entry, the `entry` it acts on: `entry status`, `entry workflow`,
-    /// `entry move`, and `entry touch`. When that entry is overdue, the
+    /// `entry move`, `entry next`, and `entry touch`. When that entry is overdue, the
     /// session's overdue entries don't hold the write (ADR 0006).
     pub fn session_write_resolving<T>(
         &mut self,
