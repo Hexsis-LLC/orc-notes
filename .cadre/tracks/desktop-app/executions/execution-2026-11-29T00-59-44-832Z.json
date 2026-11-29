@@ -4,7 +4,7 @@
   "executionId": "2026-11-29T00-59-44-832Z",
   "trackId": "desktop-app",
   "status": "in_progress",
-  "checkpoint": "T6.4:blocked",
+  "checkpoint": "P2:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "autonomous",
@@ -399,15 +399,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "b4511eb",
+      "mergeCommit": "b4511eb",
+      "verification": "Every Phase 2 task is complete: T2.1 merge 282307a and 936d3ca, T2.2 caf71e0, T2.3 e4e5ccb with 4ab7c85, T2.4 1dfeee5, T2.5 117b0e3, T2.6 b4511eb, and T2.7 verified at b4511eb. task check exit 0 at b4511eb (Prettier, ESLint, svelte-check, Vitest 288, the front-end build, cargo fmt, clippy with warnings denied, every Rust test).",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
       "blocker": null
     },
     "T2.1": {
@@ -418,16 +418,27 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "936d3ca",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Merge 282307a brings origin/feat/strict-cli (1a4c870) into feat/desktop-app; its four conflicts (tracks table, ADR index, ADR 0003 amendments, decision register) were additive and keep both sides, and Cadre's tracks_render reproduces the merged tracks table unchanged. task setup left skills-lock.json unchanged. task check passed on the merge (Prettier, ESLint, svelte-check, Vitest 287, the front-end build, cargo fmt, clippy with warnings denied, every Rust test). At 936d3ca the design doc's contract matches the merged core at schema version 3 (human notes, fog resolutions, removed instructions, the skill gate and skills ack), and the About screen says agents run `ornotes skills ack` after an install or update (Vitest 288).",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2: start Phases 2 and 3 on strict-cli's branch; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "T2.1 merged origin/feat/strict-cli instead of main, as the orchestrator directed; the desktop branch re-merges strict-cli before each push until PR #27 merges, and PR #22 carries strict-cli's commits until then.",
+          "The contract's shapes stay as written; the core's app reads add what the CLI's JSON lacks: FogItem's resolved_at and promoted_entry, compare's human_note_diff (the core's Diff only has human_note_changed), a session log newest first with a cursor, and the instruction reference.",
+          "The app's skill commands write only the skill file; ADR 0006's gate means agents must run `ornotes skills ack` after an app install or update, which the About screen now says."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2 read-only open; then T2.3 to T2.6 in new core modules apart from strict-cli's write paths.",
+        "sources": []
+      }
     },
     "T2.2": {
       "commitGroup": "read-only-store",
@@ -438,16 +449,27 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "caf71e0",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At caf71e0: cargo fmt clean, clippy -D warnings clean for ornotes-core, tests/read_only.rs passes 10 Given/When/Then tests. AC-002/NFR-002: an empty data folder reports missing and nothing is created; an older-schema database reports older with its version and the app's, keeps its bytes, and gets no backup; a newer one reports newer; a current one is ready; a write through the read-only store is refused and leaves the file's bytes unchanged; another connection's commit changes data_version.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "read_only.rs is a new core module beside store.rs, so strict-cli's store keeps merging cleanly.",
+          "The read-only open returns Opened::Ready(ReadOnlyStore) or Opened::Unavailable(DatabaseStatus); the app maps missing, older, and newer to DATABASE_MISSING, DATABASE_TOO_OLD, and DATABASE_TOO_NEW itself, so the core's ErrorCode list and the CLI's pinned contract codes don't change.",
+          "The connection uses SQLITE_OPEN_READ_ONLY plus query_only and the store's busy timeout."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.3 overview reads in a new core module.",
+        "sources": []
+      }
     },
     "T2.3": {
       "commitGroup": "overview-reads",
@@ -458,16 +480,29 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "4ab7c85",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 4ab7c85 (feature e4e5ccb plus a clippy fix): cargo fmt clean, clippy -D warnings clean for ornotes-core, every ornotes-core test passes, tests/overview.rs 17 Given/When/Then tests. AC-007/FR-004: cards ordered busy, test, quiet (most recently active first, none last) with open-session and waiting counts (1,0), (1,1), (0,0) and their references. FR-015: Waiting on you totals 3 across two workspaces, groups most recently changed first, and carries no note text. FR-011: 105 versions page as 100 newest first then 5 with next_before the last shown, and a session filter shows only s2's 35. FR-012: an entry's blocks list both blocked entries. FR-026: fog items carry resolution, reason, and resolved_at; a session's fog count counts open fog only. FR-031/AC-043: 103 log lines page newest first as 100 then 3, with the entries each line names.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "overview.rs is a new read-only core module apart from strict-cli's write paths; the only change to strict-cli's code is entry.rs's SUMMARY_SELECT becoming pub(crate).",
+          "Open fog counts per session come from the core's existing Session.fog_count, which strict-cli already restricts to open fog; a test pins it.",
+          "Activity and Waiting on you leave out deleted sessions' rows; the activity title is the entry's current title."
+        ],
+        "failedApproaches": [
+          "The first commit (e4e5ccb) slipped past clippy because a pipe hid its exit status; 4ab7c85 fixes the lint, and later commands check exit codes directly."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.4 human-note reads.",
+        "sources": []
+      }
     },
     "T2.4": {
       "commitGroup": "human-note-reads",
@@ -478,16 +513,26 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "1dfeee5",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 1dfeee5: cargo fmt clean, clippy -D warnings clean for ornotes-core, tests/note_history.rs passes 5 Given/When/Then tests. FR-024: the note now is version 2's text and as of version 1 is the first text. FR-014: comparing versions 1 and 2 gives a unified diff whose changed lines are '-A is quiet.' and '+A is quiet, B is soft.'; comparing a version with itself gives none. AC-033: entry::get, entry::list, map::map, entry::show_version, and entry::diff each serialize has_human_note true and never the note's text.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "strict-cli's entry::human_note already reads the note now or at a version, so T2.4 reuses it; the only new read is note_history::human_note_diff in its own module, using the same similar-crate unified diff and 'version N' headers as the body diff.",
+          "A version without a note diffs as an empty note."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.5 instruction reads and the instruction reference.",
+        "sources": []
+      }
     },
     "T2.5": {
       "commitGroup": "instruction-reads",
@@ -498,16 +543,28 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "117b0e3",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 117b0e3: cargo fmt clean, clippy --workspace -D warnings clean, every ornotes CLI test passes, core tests/instruction_read.rs 12 and tests/reference.rs 23 pass, CLI tests/instruction_references.rs 4 and tests/contract.rs pass. FR-028/AC-037: machine instructions give the global one without the removed one, then claude-code and t3-code groups in name order, each with text, cadence 'every:5', and an empty-host reference; a workspace's instructions are its own with ornotes://test/instruction/<i> and its workflow reference (question: open, asked, answered, dropped; 5 transitions). FR-030/AC-038/AC-039: references round-trip for both forms; malformed ones (no i, i0, an empty host with another path, extra segments, a query) are refused; resolving refuses a wrong-form or removed instruction with INSTRUCTION_NOT_FOUND. CLI: `ornotes link instruction` prints ornotes:///instruction/<i> or ornotes://repo/instruction/i1; `ornotes show` opens a global one outside any workspace in JSON and text, and refuses the wrong form with exit 1 and INSTRUCTION_NOT_FOUND.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The instruction form is one new Target::Instruction variant with an empty workspace string for global and harness instructions, so Reference keeps its shape and strict-cli's reference code changes in four small places; only an /instruction/<i> path may have an empty host.",
+          "instruction_read.rs is a new module built on strict-cli's instruction::list and instruction::get, apart from the instruction write paths.",
+          "`link instruction` and `show` of an instruction reference use the store without a current workspace; the show output is {instruction} with the text line `<id> [<layer>, <cadence>] <text>`.",
+          "The skill's references line now names `ornotes link instruction`, a one-line SKILL.md change that may need a merge with strict-cli's Phase 11 skill text."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.6 skill module in the core and `ornotes skills remove`.",
+        "sources": []
+      }
     },
     "T2.6": {
       "commitGroup": "skill-core",
@@ -518,16 +575,27 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b4511eb",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At b4511eb: cargo fmt clean, clippy --workspace -D warnings clean, every ornotes CLI test passes (including skills, skill_gate, and contract), core tests/skill.rs passes 10. FR-022/AC-025: install writes the marker with this version and content hash and reads as current; an older copy is replaced; a newer copy is refused with SKILL_NEWER_THAN_CLI and kept; remove deletes the file and its folder; removing a missing copy is refused with NO_CHANGE; install and remove through a symlinked skill folder are refused and the linked file is kept. CLI: `ornotes skills remove` removes the global copy and reports its path, the next write is refused with SKILL_MISSING, a missing copy exits 1 with NO_CHANGE, and a symlinked folder is refused with its target kept; the contract pins `ornotes skills remove`.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ornotes_core::skill holds the shared rules (SKILL, CLI_VERSION as the workspace version, CONTENT_HASH, path, contents, Marker, Copy, Refresh, refresh, Status, status, write) plus install (never downgrades) and remove (refuses symlinks, NO_CHANGE when missing); the CLI's skill.rs re-exports what it uses and keeps check, project_paths, and ensure_installed_cli.",
+          "The never-downgrade check moved from the CLI's install command into core::skill::install, so the app's install and update refuse the same way (core-invariant-guards).",
+          "`skills remove` is Kind::Skills, so the gate and refresh never block it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Block T2.7 until Phase 3 can be checked by hand; start Phase 3 (T3.1 commands).",
+        "sources": []
+      }
     },
     "T2.7": {
       "id": "T2.7",
@@ -542,15 +610,15 @@
         "T2.5",
         "T2.6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b4511eb",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Phase 2's manual verification at b4511eb. Automated: core tests read_only (refused write, missing and older databases untouched, no backup), overview (card counts and order, paged activity, Waiting on you across workspaces, open-fog counts, paged session log), note_history (notes now and as of a version, their diff, has_human_note without text), instruction_read and reference (instructions by layer and harness, instruction references built, parsed, and resolved), and skill; CLI tests instruction_references and skills. By hand, with the debug build and ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR set to scratch folders: `ornotes skills install` wrote the skill with its 0.1.0 marker, `skills status` reported it current and unacknowledged, `skills ack` acknowledged it; `ornotes link instruction` printed ornotes:///instruction/i4 for a global instruction and ornotes://repo/instruction/i1 for a workspace one; `ornotes show` opened the global one from outside the repository and refused the wrong form with exit 1; `skills remove` removed the copy, the next write was refused with the skill-missing message, and a second remove was refused as nothing to remove.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; Autonomous mode (policy v2) runs manual verification that needs only temporary folders.",
       "blocker": null
     },
     "P3": {
