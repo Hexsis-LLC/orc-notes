@@ -67,9 +67,9 @@ impl From<Error> for Failure {
 pub type CommandResult = Result<Output, Failure>;
 
 /// Prints a result and returns the exit code: 0 on success, 1 on failure.
-/// When standard output can't be written, such as a closed pipe, it exits 1
-/// and says so on standard error, even when the command already committed
-/// (FR-010).
+/// When standard output can't be written, such as a pipe whose reader has
+/// gone, it exits 1 and says so on standard error, even when the command
+/// already committed (FR-010).
 pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
     match print_result(result, json, notices) {
         Ok(code) => code,
@@ -156,9 +156,12 @@ fn write_stdout(text: &str) -> io::Result<()> {
     out.flush()
 }
 
-/// Standard output as a file of its own, so a write it refuses because it is
-/// closed or not open for writing (`EBADF`) fails and is reported (FR-010):
-/// `io::stdout()` treats `EBADF` as a write that succeeded.
+/// Standard output as a file of its own, so a write it refuses because it
+/// isn't open for writing (`EBADF`) fails and is reported (FR-010):
+/// `io::stdout()` treats `EBADF` as a write that succeeded. A closed
+/// standard output can't be detected: before `main`, the Rust runtime
+/// reopens a closed descriptor 1 on `/dev/null`, so the command succeeds
+/// and its output is lost.
 #[cfg(unix)]
 fn stdout_handle() -> io::Result<std::fs::File> {
     use std::os::fd::AsFd;
