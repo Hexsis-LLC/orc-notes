@@ -415,27 +415,27 @@ Round 3 of the PR #27 review (review 6101383530) and the twelve deferred round-1
 
 The round 4 findings of reviews 6101547851 and 6101549984, and review 6101552819's Medium on `entry.rs:1040`, are fixed, one commit per finding or small group, test-first. Every refusal's advice leads to a sequence that works, and each Medium has a test that follows the advice to the end. Manual verification: `task check` passes on the phase tree, and each finding's reproduction behaves as its fix describes.
 
-- [ ] T17.1 Let `entry unlink` act on a deleted entry of the acting session (`get` plus `ensure_in_acting_session`, not `get_live`), writing a version that carries the reason; test the round 4 sequence end to end: blocked-by link, both done, delete e2, reopen e1, `entry restore e2` refused with `ENTRY_BLOCKED`, the advised unlink succeeds with the reason on its version, and the restore then succeeds (review 6101547851 Medium 1; FR-027, AC-065).
+- [x] T17.1 Let `entry unlink` act on a deleted entry of the acting session (`get` plus `ensure_in_acting_session`, not `get_live`), writing a version that carries the reason; test the round 4 sequence end to end: blocked-by link, both done, delete e2, reopen e1, `entry restore e2` refused with `ENTRY_BLOCKED`, the advised unlink succeeds with the reason on its version, and the restore then succeeds (review 6101547851 Medium 1; FR-027, AC-065). <!-- commit: fe4e1197d122e0419574d3dcb6814dab7bc83b60 -->
   - Task dependencies: none
   - Commit group: unlink-deleted-entry
-- [ ] T17.2 In `ensure_reopened_not_under_finished` (children and blockers) and `ensure_deletable` (children), when the finished entry or the child belongs to a deleted session, name that session in the message and `details.deleted_sessions`, and give advice that works from the acting session, as `workflow::ensure_closed_sessions_stay_done` does: `session restore <session> --reason`, `entry move <entry> --to-session <acting> --reason`, then reopen it first or remove the link (or delete the child); tests run each advised sequence end to end from session B: reopening a blocker, reopening a child, and deleting a parent (reviews 6101547851 Medium 2 and 6101552819 Medium on `entry.rs:1040`; FR-020, FR-023, AC-066).
+- [x] T17.2 In `ensure_reopened_not_under_finished` (children and blockers) and `ensure_deletable` (children), when the finished entry or the child belongs to a deleted session, name that session in the message and `details.deleted_sessions`, and give advice that works from the acting session, as `workflow::ensure_closed_sessions_stay_done` does: `session restore <session> --reason`, `entry move <entry> --to-session <acting> --reason`, then reopen it first or remove the link (or delete the child); tests run each advised sequence end to end from session B: reopening a blocker, reopening a child, and deleting a parent (reviews 6101547851 Medium 2 and 6101552819 Medium on `entry.rs:1040`; FR-020, FR-023, AC-066). <!-- commit: c79b8cfb43815e6909920b5a2adfbdb7248dcbb7 -->
   - Task dependencies: T17.1
   - Commit group: deleted-session-guards
-- [ ] T17.3 In `map`, show dismissed fog whose entry is deleted, or belongs to another session, with the session's top-level fog, naming the entry it was on; tests for both cases (review 6101547851 Low 1; FR-028).
+- [x] T17.3 In `map`, show dismissed fog whose entry is deleted, or belongs to another session, with the session's top-level fog, naming the entry it was on; tests for both cases (review 6101547851 Low 1; FR-028). <!-- commit: 762e07187e98ad9fc86f12b6616db57be80248d2 -->
   - Task dependencies: none
   - Commit group: map-dismissed-fog
-- [ ] T17.4 Require `--reason` on `entry restore`, stored on the version; pin it in `contract.rs`, the skill, and `docs/development/cli.md`; update every test and doc that restores an entry (review 6101547851 Low 2; FR-023, FR-026, AC-056, AC-069).
+- [x] T17.4 Require `--reason` on `entry restore`, stored on the version; pin it in `contract.rs`, the skill, and `docs/development/cli.md`; update every test and doc that restores an entry (review 6101547851 Low 2; FR-023, FR-026, AC-056, AC-069). <!-- commit: 03dade484f26fa40122a9b728bb686ee67c124fc -->
   - Task dependencies: T17.2
   - Commit group: restore-reason
-- [ ] T17.5 When a status merge's source status requires a reason and the target doesn't, mark each transition redirected into the target as requiring one, raising an existing one too, and list it in the change record's kept marks; test the baseline `work` case of the review (review 6101549984 Low on `workflow.rs:1551`; FR-037).
+- [x] T17.5 When a status merge's source status requires a reason and the target doesn't, mark each transition redirected into the target as requiring one, raising an existing one too, and list it in the change record's kept marks; test the baseline `work` case of the review (review 6101549984 Low on `workflow.rs:1551`; FR-037). <!-- commit: fe0c2428728fd6077c9911d62027fde0320c509d -->
   - Task dependencies: none
   - Commit group: merge-source-mark
-- [ ] T17.6 Refuse `--human-notes` with `INVALID_INPUT` when the change puts no live entry into a status that needs the human, and refuse an empty object in `HumanNotes::parse`; tests for `move-entries`, `status set`, and `status remove` without `--move-to` (review 6101549984 Low on `workflow.rs:827` and `:700`; FR-047).
+- [x] T17.6 Refuse `--human-notes` with `INVALID_INPUT` when the change puts no live entry into a status that needs the human, and refuse an empty object in `HumanNotes::parse`; tests for `move-entries`, `status set`, and `status remove` without `--move-to` (review 6101549984 Low on `workflow.rs:827` and `:700`; FR-047). <!-- commit: c3769bc9908378718e2cab18c94f43e833e41f26 -->
   - Task dependencies: T17.5
   - Commit group: human-notes-unused
-- [ ] T17.7 User Manual Verification
+- [x] T17.7 User Manual Verification <!-- commit: c3769bc9908378718e2cab18c94f43e833e41f26 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `c3769bc9908378718e2cab18c94f43e833e41f26`
 
 ## Phase 18: Review remediation 4, sessions, instructions, and output
 
@@ -445,24 +445,24 @@ The round 4 findings of reviews 6101547851 and 6101549984, and review 6101552819
 
 The rest of review 6101552819's round 4 findings are fixed, one commit per finding, test-first. Manual verification: `task check` passes on the phase tree, and each finding's reproduction behaves as its fix describes.
 
-- [ ] T18.1 Refuse `session start` with `SESSION_EXISTS` while a deleted session holds the name, ignoring case, naming it and saying to restore it or pick another name; refuse `session restore <name>` with `INVALID_INPUT` when several deleted sessions hold that exact name, listing each one's deletion time in `details.deleted`, and add `--deleted-at <time>` to pick one; reword the live-name refusal of `session restore` to say to close and delete that session, then restore with `--deleted-at`; pin the flag in the contract and the skill; tests follow each refusal's advice to the end, including a database that already holds two deleted sessions of one name (review 6101552819 Medium on `session.rs:188`; FR-014, AC-067).
+- [x] T18.1 Refuse `session start` with `SESSION_EXISTS` while a deleted session holds the name, ignoring case, naming it and saying to restore it or pick another name; refuse `session restore <name>` with `INVALID_INPUT` when several deleted sessions hold that exact name, listing each one's deletion time in `details.deleted`, and add `--deleted-at <time>` to pick one; reword the live-name refusal of `session restore` to say to close and delete that session, then restore with `--deleted-at`; pin the flag in the contract and the skill; tests follow each refusal's advice to the end, including a database that already holds two deleted sessions of one name (review 6101552819 Medium on `session.rs:188`; FR-014, AC-067). <!-- commit: 9278a1ab5e34a73e896aa3958d3187b94ef48f09 -->
   - Task dependencies: none
   - Commit group: deleted-session-names
-- [ ] T18.2 Accept `instructions ack` for a close instruction only while it is pending, that is, after a `session close` refused over it stored it, removing the no-row close path; the refusal says to run `session close`; amend ADR 0006 and the skill's Closing a session section; tests: ack right after start refused, ack after a close refused with `SESSION_NOT_EMPTY` refused, ack after the close refused over it succeeds and the close then succeeds (review 6101552819 Low on `instruction.rs:970`; FR-016, FR-017, AC-068).
+- [x] T18.2 Accept `instructions ack` for a close instruction only while it is pending, that is, after a `session close` refused over it stored it, removing the no-row close path; the refusal says to run `session close`; amend ADR 0006 and the skill's Closing a session section; tests: ack right after start refused, ack after a close refused with `SESSION_NOT_EMPTY` refused, ack after the close refused over it succeeds and the close then succeeds (review 6101552819 Low on `instruction.rs:970`; FR-016, FR-017, AC-068). <!-- commit: acfe8fb56373d37744c949a43162cc81a13a600d -->
   - Task dependencies: none
   - Commit group: close-ack-pending
-- [ ] T18.3 Correct the `output.rs` doc comment and add an Amended note to ADR 0004 for FR-010: the Rust runtime reopens a closed descriptor 1 on `/dev/null`, so a closed standard output can't be detected; the command succeeds and its output is lost (review 6101552819 Low on `output.rs:151`; FR-010).
+- [x] T18.3 Correct the `output.rs` doc comment and add an Amended note to ADR 0004 for FR-010: the Rust runtime reopens a closed descriptor 1 on `/dev/null`, so a closed standard output can't be detected; the command succeeds and its output is lost (review 6101552819 Low on `output.rs:151`; FR-010). <!-- commit: a31d084c2fc5c4510f888283cdc3163aba3d8140 -->
   - Task dependencies: none
   - Commit group: closed-stdout-docs
-- [ ] T18.4 In text mode, write the refusal to standard error even when writing the notices to standard output fails, then report the output failure and exit 1; test with a read-only standard output and a notice due (review 6101552819 Low on `output.rs:114`; FR-010, AC-013).
+- [x] T18.4 In text mode, write the refusal to standard error even when writing the notices to standard output fails, then report the output failure and exit 1; test with a read-only standard output and a notice due (review 6101552819 Low on `output.rs:114`; FR-010, AC-013). <!-- commit: 0cfdaf15047ad968d7efa10ccfd5958f220ddee3 -->
   - Task dependencies: T18.3
   - Commit group: refusal-after-notice
-- [ ] T18.5 Refuse a `.git` symlink that doesn't resolve with `GIT_LAYOUT_INVALID`, checking for the entry with `symlink_metadata`; test with a dangling symlink (review 6101552819 Low on `detect.rs:66`; FR-015, AC-019).
+- [x] T18.5 Refuse a `.git` symlink that doesn't resolve with `GIT_LAYOUT_INVALID`, checking for the entry with `symlink_metadata`; test with a dangling symlink (review 6101552819 Low on `detect.rs:66`; FR-015, AC-019). <!-- commit: 886062e2023a0bd3a7ada0a06e94de2f6d1aa2a7 -->
   - Task dependencies: none
   - Commit group: git-symlink
-- [ ] T18.6 User Manual Verification
+- [x] T18.6 User Manual Verification <!-- commit: 886062e2023a0bd3a7ada0a06e94de2f6d1aa2a7 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `760804af0f4c2ccda81fa307edf869c9c6c45f9c`
 
 ## Phase 19: Track-level User Manual Verification
 
@@ -470,9 +470,9 @@ The rest of review 6101552819's round 4 findings are fixed, one commit per findi
 
 The complete track, including review remediations 1 to 4, is verified against the approved specification and acceptance criteria: `task check` passes on the final head, and the strict loop still works with the remediated rules.
 
-- [ ] T19.1 User Manual Verification
+- [x] T19.1 User Manual Verification <!-- commit: ab4f22806f01bfcead54b0ce617276fc8efc7f9a -->
 
-- Phase completion commit: pending
+- Phase completion commit: `ab4f22806f01bfcead54b0ce617276fc8efc7f9a`
 
 ## Approval
 
