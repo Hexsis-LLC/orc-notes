@@ -59,6 +59,9 @@ class Toasts {
 	dismiss(id: number): void {
 		this.#clear(id);
 		this.items = this.items.filter((toast) => toast.id !== id);
+		// With no toast left the toaster is gone, so the pointer can't rest on
+		// it and no pointerleave will come: the next toast times out again.
+		if (this.items.length === 0) this.#paused = false;
 	}
 
 	/** Holds every toast while the pointer rests on them. */

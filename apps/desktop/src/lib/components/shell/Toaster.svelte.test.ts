@@ -78,6 +78,24 @@ describe('Given an action with nothing else on screen to show for it', () => {
 	});
 });
 
+describe('Given the pointer resting on the only toast', () => {
+	describe('When that toast is dismissed and another shows, and two seconds pass', () => {
+		beforeEach(async () => {
+			await show('Link copied');
+			await fireEvent.pointerEnter(document.querySelector('.toaster')!);
+			await fireEvent.click(screen.getByRole('button', { name: 'Dismiss: Link copied' }));
+			flushSync();
+			await show('Up to date');
+			await vi.advanceTimersByTimeAsync(TOAST_FOR);
+			flushSync();
+		});
+
+		it('Then the new toast has gone by itself', () => {
+			expect(shown()).toEqual([]);
+		});
+	});
+});
+
 describe('Given three actions in a row', () => {
 	beforeEach(async () => {
 		await show('Link copied');
