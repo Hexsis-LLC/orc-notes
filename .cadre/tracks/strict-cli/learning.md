@@ -205,3 +205,31 @@ Pattern Seed, Phase 3 and Phase 8 learning, spec FR-021, FR-024 to FR-028, FR-04
 ### Phase completion
 
 - Commit: `904de6fd828604fde2b059a8cb366f777ca9e127`, integrated as `e390867`; task check on the merged tree passed (1152).
+
+## Phase 5: No silent success and input validation
+
+### Inputs read
+
+Phase 4 learning (and earlier), spec FR-029 to FR-034, `entry.rs`, `fog.rs`, `instruction.rs`, `session.rs`, `workflow.rs`, the CLI list and filter commands.
+
+### Task observations
+
+- T5.1 (`232acea`): `NO_CHANGE` from inside each core command (entry edit/status/workflow/move, fog edit/move, instructions edit); `entry status` to the current status is now `NO_CHANGE`, not `TRANSITION_NOT_ALLOWED`.
+- T5.2 (`206ef25`): blank `--body`, `--body-file`, and `--append` refused; `entry edit --clear-body` joins `EntryEdit::changes_body()`.
+- T5.3 (`72e7c7a`): `entry::validate_filter`; `session::filter_row` resolves session filters to ids; a deleted session's name is `SESSION_NOT_FOUND` with `details.deleted`.
+- T5.4 (`e76bd45`): `validate_title` (no surrounding whitespace, no control characters, at most 300 characters); `parse_since` refuses zero durations and future times.
+- T5.5 (`d74d1b2`): exact `workflow::get`, `Workflow::status`, `session::find`; `*_ignoring_case` finders only for `did_you_mean` and uniqueness.
+
+### Decisions and corrections
+
+- Blank `--append` refused (beyond FR-030, under the principle).
+- `fog_count` already counts only open fog; P4's note was stale.
+- P9 can reuse the "refuse from inside the command before any version" pattern for workflow no-ops.
+
+### Reusable pattern candidates
+
+- Pair an exact finder with a case-insensitive one used only for hints and uniqueness, never to resolve a name.
+
+### Phase completion
+
+- Commit: `d74d1b288c91646ca897a88b7a64998c4ee49344`, integrated by fast-forward; task check passed (1298).
