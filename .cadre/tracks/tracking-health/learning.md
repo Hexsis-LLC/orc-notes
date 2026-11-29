@@ -137,3 +137,44 @@ Phase 2 learning; ADR 0010, 0006; `instruction.rs`, `session_work.rs`.
 
 - Commit: `33bfa8fa7f74ac95e99acba26828a570991236b3` (integrated as `75e4c23`, fixed in `50bcbae`)
 - Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 4: Drift refusal
+
+### Inputs read
+
+Phase 3 learning; ADR 0010; `next_step.rs`, `entry.rs`, `link.rs`, `fog.rs`, `log.rs`, `map.rs`.
+
+### Task observations
+
+- T4.1 (`4f85850`): `drift.rs` with one `COUNTED` fragment shared by the count and `details.lines`; `next_step::ensure_current` runs `NEXT_STEP_REQUIRED` then `ENTRY_DRIFTING` at every former `ensure_present` site, `log add` before the line is inserted; the count comes as extra columns in list and map queries.
+- T4.2 (`e19c35f`): the drift marker after the next-step line; `entry edit` with a next step resolves its own overdue entry (`Context::session_write_resolving_if`); the skill's `ENTRY_DRIFTING` row corrected.
+
+### Decisions and corrections
+
+- An edit skips drift only when its `--next-step` differs from the current pair; status, workflow, and restore into an unfinished status always rewrite the next step and reset the mark.
+- For Phase 7: any write reaching `next_step::write` clears drift, the natural place to settle a `drifting` item; a suggested `drift::drifting_in_session(conn, session_id)` reuses `drift::COLUMNS`.
+
+### Phase completion
+
+- Commit: `e19c35fc3f673f833391e6dadbfb183d57a1c2ac`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 5: Follow-ups from the log
+
+### Inputs read
+
+Phase 4 learning; ADR 0010; `log.rs`, `entry.rs`, `drift.rs`, CLI log commands.
+
+### Task observations
+
+- T5.1 (`e201df7`): `log::add_with_follow_ups(..) -> Logged {line, follow_ups}`; `log::follow_up(conn, ws, acting, line_row, &FollowUps)` creates follow-ups for an existing line (refuses another session's line, runs `ensure_current` on its live named entries); drift's `COUNTED` excludes a follow-up's creating line.
+- T5.2 (`94b43bd`): `--follow-up*` flags flattened into `log add`; a count mismatch is a clap usage error built in `main` (an `ErrorCode::Usage` returned from a command exits 1, not 2); `→ follow-ups:` lines in `log` and `session resume`.
+
+### Decisions and corrections
+
+- For Phase 7: lines without follow-ups since mark M: `SELECT l.id FROM log_lines l WHERE l.session_id = ? AND l.id > ? AND NOT EXISTS (SELECT 1 FROM log_line_follow_ups f WHERE f.log_line_id = l.id)`; reuse `log::follow_up` and the CLI's `follow_ups_from` for `checkpoint settle --outcome follow-up` (extend `cli::usage_error`).
+
+### Phase completion
+
+- Commit: `94b43bd5996cc0aa71dd8ddd26a30b8676c2d8f0`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
