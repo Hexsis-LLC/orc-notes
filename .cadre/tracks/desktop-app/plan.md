@@ -1,8 +1,8 @@
 # Plan: Desktop app (read-only)
 
 - Track: `desktop-app`
-- Spec revision: 5
-- Plan revision: 7
+- Spec revision: 6
+- Plan revision: 8
 - Status: proposed
 
 Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phase 2, then Phase 3) and the front-end foundation (Phase 4), which builds against the command contract that Phase 1 writes in `docs/design/desktop-app.md`, with Tauri's IPC mocked.
@@ -268,7 +268,7 @@ When this phase is done, a workspace shows its entries in the grouped list and t
 
 ### Outcome
 
-When this phase is done, the map shows the workspace, a session, or an entry in wayfinder-pane's layout, with chains, open fog, the dismissed-fog toggle, drill-down, and filter dimming. Revision 7 adds the owner's decision of 2026-11-29 to make the map a canvas that pans and zooms like Figma (FR-032), as T6.4, and the owner's three decisions from the hands-on pass that day, opening entries over their place on the map and coming back to it (FR-033 to FR-035), as T6.5, before this phase's manual verification. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder with blocked-by chains, nested entries, and open and dismissed fog, highlight a chain by mouse and by keyboard, show and hide dismissed fog, drill into an entry's map and back, and turn on reduced motion. On a trackpad, pan with two fingers, pinch to zoom about the pointer, and use the zoom control and its keys; reopen a map and find the view it was left in. From Waiting on you, open an item, go back to its card on the map and back again to the item, with Cmd+[, the back control, and Esc; watch each page grow out of its card, row, or item and shrink back, and the highlight on return, with reduced motion on and off.
+When this phase is done, the map shows the workspace, a session, or an entry in wayfinder-pane's layout, with chains, open fog, the dismissed-fog toggle, drill-down, and filter dimming. Revision 7 adds the owner's decision of 2026-11-29 to make the map a canvas that pans and zooms like Figma (FR-032), as T6.4, and the owner's three decisions from the hands-on pass that day, opening entries over their place on the map and coming back to it (FR-033 to FR-035), as T6.5, and revision 8 adds the toolbar's back and forward on one fixed line as T6.6, before this phase's manual verification. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder with blocked-by chains, nested entries, and open and dismissed fog, highlight a chain by mouse and by keyboard, show and hide dismissed fog, drill into an entry's map and back, and turn on reduced motion. On a trackpad, pan with two fingers, pinch to zoom about the pointer, and use the zoom control and its keys; reopen a map and find the view it was left in. From Waiting on you, open an item, go back to its card on the map and back again to the item, with Cmd+[, the back control, and Esc, and forward again with Cmd+] and the forward control, checking the breadcrumb starts on the same line on every page; watch each page grow out of its card, row, or item and shrink back, and the highlight on return, with reduced motion on and off.
 
 - [x] T6.1 Write the map's layout model as pure TypeScript over the map command's result: depth columns from "blocked by" links within the map, lanes per session, card states in FR-006's order, chains upstream and downstream, where fog sits, open fog only unless dismissed fog is asked for, blockers outside the map, and child and open fog counts. Unit tests cover each rule (FR-006, FR-026, AC-009, AC-011). <!-- commit: 76bc64a -->
   - Task dependencies: none
@@ -285,21 +285,24 @@ When this phase is done, the map shows the workspace, a session, or an entry in 
 - [x] T6.3 Add map navigation and controls: drill-down into an entry's own map with a breadcrumb, opening entry detail from a card, dimming cards that don't match the filters while they keep their places, and the "Show dismissed fog" toggle backed by the Phase 4 view preference (FR-006, FR-009, FR-026, AC-010, AC-015, AC-035). <!-- commit: 7ba6128 -->
   - Task dependencies: T6.2
   - Commit group: map-navigation
-- [ ] T6.4 Make the map a canvas (FR-032, AC-044, AC-045, AC-046):
+- [x] T6.4 Make the map a canvas (FR-032, AC-044, AC-045, AC-046): <!-- commit: 3040791 -->
   - a camera model as pure TypeScript: pan, zoom about a point, zoom steps clamped to 10% to 400%, fit the whole map, and fit one card, with unit tests;
   - gestures on the canvas, moved by CSS transform: two-finger scroll pans with no page scroll; a trackpad pinch (WebKit's gesture events) and Cmd or Ctrl with the wheel zoom about the pointer; dragging empty canvas, or Space with a drag, pans; arrow keys pan while no card has focus; Cmd +, Cmd −, and Cmd 0 zoom in, out, and to 100%, and Shift 1 fits; DOM tests cover each;
   - a zoom control in the map's corner: the percentage, zoom in, zoom out, Fit, and 100%;
   - a map opens fitted, a `focus` entry centres and fits that card, and the view is remembered per map on this machine; focusing a card brings it into view; reduced motion makes every zoom an instant jump; chain highlighting, drill-down, filter dimming, the dismissed-fog toggle, and the list layout for narrow windows keep working.
   - Task dependencies: T6.3
   - Commit group: map-canvas
-- [ ] T6.5 Open entries over their places and come back to them (FR-033, FR-034, FR-035, AC-047, AC-048, AC-049):
+- [x] T6.5 Open entries over their places and come back to them (FR-033, FR-034, FR-035, AC-047, AC-048, AC-049): <!-- commit: b0ce377 -->
   - every card, row, and Waiting on you item is a place keyed by workspace and entry; Waiting on you items, on their page and in the workspace list, link to the entry by way of its card's map with `?focus=`, with copy links; entry detail has "Show on map";
   - a trail records where each place was opened from; Back (Cmd+[, a toolbar back control, Esc on an entry's page) returns to it, gives its link focus, centres an off-screen map card, highlights it for 1.5 seconds, and announces it;
   - a grow and shrink transition between a place and the page it opens, by clip-path over a frozen copy of the page with the Web Animations API, 220 ms, eased; reduced motion switches instantly and keeps a still highlight;
   - unit tests for the trail and the highlight, and DOM tests for the link targets, the back stack and keys, and the return with and without reduced motion.
   - Task dependencies: T6.4
   - Commit group: map-places
-- [ ] T6.6 User Manual Verification
+- [ ] T6.6 Lead the toolbar with back and forward on one fixed line: a forward control and Cmd+], both controls always shown and dimmed when unavailable, in one fixed-width group so the breadcrumb starts on the same line on every page, with DOM tests for when Forward is available (FR-033, AC-050).
+  - Task dependencies: T6.5
+  - Commit group: toolbar-history
+- [ ] T6.7 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -339,7 +342,7 @@ When this phase is done, people can read any entry with its human note first, it
 
 ### Outcome
 
-When this phase is done, the About and settings screen shows the app, CLI, and skill versions, and installs, updates, and removes the skill; the Instructions screen and each workspace's Instructions tab show instructions, read-only. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: launch the dev app with `CLAUDE_CONFIG_DIR` set to a temporary folder, then install, update (after editing the marker to an older version), and remove the skill, and see the versions and any mismatch reported; against a seeded data folder, read global, harness, and workspace instructions and a workspace's workflow reference, and copy an instruction's link and open it again.
+Revision 8 adds the owner's decisions of 2026-11-29 to rename About and settings to Settings and to show every update setting, built and switched off (FR-036, FR-037), as T8.5. When this phase is done, the Settings screen shows updates, built and switched off, the app, CLI, and skill versions, and installs, updates, and removes the skill, and About; the Instructions screen and each workspace's Instructions tab show instructions, read-only. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: launch the dev app with `CLAUDE_CONFIG_DIR` set to a temporary folder, then install, update (after editing the marker to an older version), and remove the skill, and see the versions and any mismatch reported; turn the automatic update check off and see `settings.json` in the data folder say so, see Check now, Update app, and Update CLI disabled with the reason, and Reveal in Finder show the data folder; against a seeded data folder, read global, harness, and workspace instructions and a workspace's workflow reference, and copy an instruction's link and open it again.
 
 - [x] T8.1 Build the versions section: the app's version, the CLI's version and path or that none was found, the skill's path and installed version per harness (Claude Code for now), and the mismatches pointed out (FR-021, AC-024). <!-- commit: 135012d -->
   - Task dependencies: none
@@ -353,7 +356,13 @@ When this phase is done, the About and settings screen shows the app, CLI, and s
 - [x] T8.4 Build the workspace's Instructions tab: the workspace's instructions with the Instructions screen's rows, and the generated workflow reference (statuses in order with their groups and needing-the-human marks, and transitions), read-only, with live updates (FR-029, FR-030, AC-038). <!-- commit: 9903883 -->
   - Task dependencies: T8.3
   - Commit group: instructions-tab
-- [ ] T8.5 User Manual Verification
+- [ ] T8.5 Turn About into Settings, with updates built and switched off (FR-036, FR-037, AC-051, AC-052):
+  - an updates module in `ornotes-core` for the CLI to reuse: the shared settings file, the release source, version comparison, the once-a-day check, the per-version acknowledgement, and the release switch `updates::ENABLED`, off, with named placeholders for the endpoint and public key; unit tests, including that no source is asked while it's off;
+  - Tauri's updater plugin, pinned and its licences checked, registered only while the switch is on; four commands (`update_status`, `set_update_check`, `check_for_updates`, `reveal_data_folder`) with the capability and command tests updated, and a test that the app's check asks for no release; ADR 0010 and an ADR 0007 amendment;
+  - the Settings screen in the quiet neutral design, laid out like a macOS settings pane, with Updates, Versions (the CLI's match, the skill's content hash, acknowledgement, and out-of-date project copies), and About; the sidebar item renamed Settings; DOM tests.
+  - Task dependencies: T8.2
+  - Commit group: settings-updates
+- [ ] T8.6 User Manual Verification
 
 - Phase completion commit: pending
 

@@ -27,15 +27,18 @@ Revision 4 folds in the owner's decision of 2026-11-29 to show each session's lo
 
 Revision 5 folds in the owner's decision of 2026-11-29 to make the map a canvas that pans and zooms like Figma and Glass Page (FR-032, AC-044 to AC-046), and three more from the owner's hands-on pass that day: open a Waiting on you item over its place on the map, grow each page out of the place that opened it and shrink it back on return, and highlight the place you come back to (FR-033 to FR-035, AC-047 to AC-049).
 
+Revision 6 folds in two more owner decisions of 2026-11-29 from the hands-on pass: the sidebar's "About and settings" becomes Settings, and Settings shows every update setting the decisions name (the update-check switch shared with the CLI, the app's, the CLI's, and the skill's versions with their update actions, and About), with the update code built in the core and the app and switched off until the release track (FR-036, FR-037, AC-051, AC-052). It also lays the toolbar's back and forward controls on one fixed line (FR-033, AC-050).
+
 In scope:
 
 - **Scaffolding:** a Tauri 2 app with a SvelteKit front end under `apps/desktop`, the front end's checks in `task check`, Svelte's official agent skills in `skills-lock.json`, and `task app:dev` to run it locally.
 - **Views:** workspace cards; inside a workspace, a list grouped by status group (the default), the map, and an optional Kanban view, with the last view remembered, and an Instructions tab; a Log tab on each session; an activity feed; entry detail with the human note first, versions, and comparisons; a Waiting on you section; and a machine-level Instructions screen.
 - **Navigation:** filters that live in references, copy-link everywhere, and opening `ornotes://` references, including an entry's human note and an instruction.
 - **Behaviour:** live updates when the CLI writes, a manual refresh as a fallback, and closing the window leaves the app running.
-- **Management:** an About and settings screen showing the app, CLI, and skill versions, where a person installs, updates, or removes the skill.
+- **Management:** a Settings screen showing updates, the app, CLI, and skill versions, where a person installs, updates, or removes the skill, and About.
+- **Updates, built and switched off:** the core's updates module and the app's updater, behind one release switch that's off, so nothing reaches the network.
 
-The release itself (updater, PATH install, signing, and Releases CI) is a later track; see Out of scope.
+The release itself (turning updates on, PATH install, signing, and Releases CI) is a later track; see Out of scope.
 
 The acceptance bar has two parts. First, agents can test the app without a person: component tests, plus Tauri-command tests against a temporary `ORNOTES_DATA_DIR`. Second, the orchestrator opens the app on its own real dogfood workspace and uses every view.
 
@@ -94,7 +97,7 @@ The app reads data that track `strict-cli` adds: human notes, fog resolutions, a
 
 ### Management
 
-- FR-021: The About and settings screen shows the app's version, the `ornotes` CLI's version and path, and the skill's status. When no CLI is found, it says so. The CLI is found with the person's login shell, which GUI apps on macOS otherwise lack, and its version is read with `ornotes --version`, which touches neither the database nor the skill. The skill's status covers Claude Code's global skill folder: its path, whether it's installed, and its installed version. The screen points out when any of the three versions differ.
+- FR-021: The Settings screen shows the app's version, the `ornotes` CLI's version and path, and the skill's status. When no CLI is found, it says so. The CLI is found with the person's login shell, which GUI apps on macOS otherwise lack, and its version is read with `ornotes --version`, which touches neither the database nor the skill. The skill's status covers Claude Code's global skill folder: its path, whether it's installed, and its installed version. The screen points out when any of the three versions differ.
 - FR-022: The same screen installs the skill when it's absent, updates it when its version differs from the app's, and removes it, after a confirmation. The app and the CLI share one implementation of these rules in `ornotes-core`: a copy is never written through a symbolic link, never inside a repository, and never created except by an install. The CLI gains `ornotes skills remove`, so the two can do the same things. Because the strict CLI refuses agents' writes while the skill is missing, the remove confirmation says so.
 
 ### Human notes
@@ -129,9 +132,14 @@ The app reads data that track `strict-cli` adds: human notes, fog resolutions, a
   - The canvas moves by CSS transform, not by laying the map out again, so it pans and zooms smoothly with a few hundred cards.
 - FR-033: An entry opens over its place on the map, and Back returns to that place.
   - Every Waiting on you item, on its page and in the workspace list's column, is a link to its entry with keyboard focus and its own copy link. Following one opens the map the entry's card is on (its parent's own map for a child), centred on that card, and then the entry's detail, human note first, so the history is the item, the map, and the entry.
-  - Back is Cmd+[, a back control in the toolbar, or Esc on an entry's page when no menu is open. Back from the entry returns to the map at that card; Back again returns to the Waiting on you item.
+  - Back is Cmd+[, a back control in the toolbar, or Esc on an entry's page when no menu is open. Cmd+] and a forward control go forward. The two controls lead the toolbar as one fixed-width group, always shown and dimmed when there's nowhere to go, so the breadcrumb starts on one line on every page. Back from the entry returns to the map at that card; Back again returns to the Waiting on you item.
   - Entry detail has "Show on map", which opens that map centred on the card, for an entry opened any other way.
 - FR-034: Opening a map card, a list row, or a Waiting on you item grows the new page out of that place's position and size into the whole view, and going back shrinks the page into the same place, which ends in view; a map pans to centre the card first when it's off screen. It's short and calm, about 220 ms, eased, with no bounce, and shows where you are. With reduced motion, pages switch instantly.
+- FR-036: The sidebar's item is Settings, with the same route and icon. Settings lays out like a macOS settings pane: grouped sections, labels on the left, values in one shared column, controls on the right.
+  - **Updates:** "Check for updates automatically", the switch the CLI shares, read and written in the data folder's settings file; Check now; when the last check ran; and the status, which today says plainly that updates aren't available because OR Notes isn't published. Check now and every action needing a release are disabled, with that reason as their description.
+  - **Versions:** the desktop app, with Update app; the CLI on `PATH`, with its version, path, and whether it matches the app's, with Install or Update CLI; the skill, with its installed version and content hash, whether an agent has acknowledged the app's skill, and each workspace repository's per-project copy that's out of date, with Install, Update, and Remove, which work locally from the bundled copy today.
+  - **About:** the version, the MIT licence, the repository (opened in the browser), and the data folder, with Reveal in Finder.
+- FR-037: Updates are built and switched off. `ornotes-core` gains an updates module the CLI reuses later: the shared settings file in the data folder, the release source (GitHub Releases for `exaby73/or-notes`), version comparison, the once-a-day check, and the one acknowledgement per newer version. The app depends on Tauri's updater plugin and registers it only while the release switch, `ornotes_core::updates::ENABLED`, is on. It's off: while it's off no check asks for a release and nothing reaches the network, in the app or the core. No signing key or endpoint is invented; named placeholders wait for the release track. Writing the update-check switch is OR Notes' own management, like the skill copy, and the read-only boundary for work is unchanged (ADR 0007, ADR 0010).
 - FR-035: Coming back to a place highlights the card, row, or item you came from with an accent ring and tint that fade over about 1.5 seconds, gives its link focus, and announces "Back to <id>, <title>" politely. With reduced motion the highlight still shows, still, and goes without animation; it never depends on motion.
 
 ## Non-Functional Requirements
@@ -214,7 +222,7 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 - AC-021 (FR-016): Given a workspace card, a session, an entry, a version, and a comparison, when copy link runs on each, then the clipboard holds the reference `ornotes link` prints for the same thing, and a confirmation is announced.
 - AC-022 (FR-017, FR-018): Given each ADR 0003 reference form, when it's routed, then the app shows the view FR-017 names for it. Given a malformed reference, or one naming a missing entry, when it's pasted into Open reference, then a clear message shows and the current view stays.
 - AC-023 (FR-019, NFR-004): Given the watcher running against a temporary database, when another connection commits an entry, then the data-changed event fires within 1 second. Given a view on screen, when that event arrives, then the view fetches its data again and keeps its filters and scroll position.
-- AC-024 (FR-021): Given `CLAUDE_CONFIG_DIR` naming a folder with the skill installed at an older version, and an `ornotes` executable that reports a version, when the About command runs, then it reports the app's version, the CLI's version and path, and the skill's path and installed version, and it marks the versions as different. Given no CLI, it reports none found.
+- AC-024 (FR-021): Given `CLAUDE_CONFIG_DIR` naming a folder with the skill installed at an older version, and an `ornotes` executable that reports a version, when the versions command (`app_versions`) runs, then it reports the app's version, the CLI's version and path, and the skill's path and installed version, and it marks the versions as different. Given no CLI, it reports none found.
 - AC-025 (FR-022): Given no installed skill, when install runs, then the copy holds the embedded skill with the app's version marker. When update runs on an older copy, then the marker shows the app's version. When remove runs, then the copy is gone. When the skill folder is a symbolic link, then install and remove refuse and leave the link alone. `ornotes skills remove` behaves the same, and the CLI's pinned contract lists it.
 - AC-026 (NFR-001): Given `tauri.conf.json` and the capability files, then the CSP names no remote origin and no granted permission reaches the network. ESLint fails on a `fetch` call, a `WebSocket`, and `{@html}` in the front end.
 - AC-027 (NFR-005): Given a release build and the reference workspace of NFR-005, when `task bench` times the app's read commands, then each averages under 50 ms.
@@ -238,7 +246,7 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
   - spacing, edges, baselines, and numeric columns line up as NFR-012 says;
   - `task app:dev` opens the same real database read-only;
   - closing the window keeps the app running and the Dock icon brings it back;
-  - the About screen reports the real versions. Install and remove are exercised by launching the app's binary with `CLAUDE_CONFIG_DIR` set to a temporary folder, so the real skill copy isn't touched.
+  - Settings reports the real versions. Install and remove are exercised by launching the app's binary with `CLAUDE_CONFIG_DIR` set to a temporary folder, so the real skill copy isn't touched.
 
   Nothing in the real database changes.
 - AC-031 (FR-023): Given an entry with a human note and a body, when its detail renders, then the human note renders first as Markdown, and the body is inside a collapsed section labelled "Agent notes". When that section is expanded, then the body shows. Given an entry with no human note, when its detail renders, then it says the entry has no human note and the "Agent notes" section is expanded.
@@ -260,6 +268,9 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 - AC-047 (FR-033): Given e2 waiting on you in workspace or-notes, when Waiting on you renders, then e2's item links to `/w/or-notes/entry/e2` by way of `/w/or-notes/map?focus=e2` and has a copy link; a child's item goes by way of its parent's own map; following the item opens the map and then the entry; and entry detail's "Show on map" links to the map centred on its card. Cmd+[ and Esc on an entry's page go back, Esc doesn't while a menu is open, and nothing goes back from the first page.
 - AC-048 (FR-034, FR-035): Given e12 opened from its item, when Back returns to the item's page, then the item is highlighted, its link has focus, "Back to e12, <title>" is announced, and the page shrinks into the item; with reduced motion, nothing animates and the item is still highlighted and focused.
 - AC-049 (FR-035): Given a highlighted place, when 1.5 seconds pass, then the highlight is gone; and a place is found only in the live page, never in the copy of the page left behind.
+- AC-050 (FR-033): Given two pages visited and Back to the first, then Forward is available; when a filter replaces the page, then it still is; when a link opens another page, then Forward is gone and Back is available. Both controls always render, disabled when unavailable.
+- AC-051 (FR-036): Given this build, when Settings opens, then Check now, Update app, and Update CLI are disabled and described by the reason updates aren't available; the automatic-check switch shows the shared setting, and switching it off writes it off in the data folder's settings file without touching the database; the skill's content hash and acknowledgement show; an out-of-date per-project copy is listed with its workspace; About names the MIT licence, the repository, and the data folder; and Reveal in Finder asks the app to show the data folder.
+- AC-052 (FR-037): Given the release switch off, when a check runs by hand or on schedule, through the core or the app's command, then no release source is asked and nothing is written. Given it on, in a test, a check by hand asks once and records the release and the time; with the switch off in settings, or an automatic check less than a day after the last, nothing is asked. A missing settings file reads as the defaults, a file from an older version keeps its fields, and one that isn't JSON is refused naming the file. A newer release needs one acknowledgement, and a later one needs its own.
 
 ## Dependencies
 
@@ -299,8 +310,8 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 
 ## Dependent-track impact
 
-- The release-and-updates track adds Tauri's updater, with the release endpoint as the CSP's only remote origin, and changes the offline tests to allow exactly that origin. It also adds the update-check setting, shared with the CLI, to the About screen, puts the CLI on `PATH` from the bundle, and adds signing, notarisation, and GitHub Releases CI.
-- A track that adds Codex to the skill install adds a Codex row to the About screen's skill section, which is built per harness.
+- The release-and-updates track turns on the updates this track builds switched off (FR-037): it sets `ornotes_core::updates::ENABLED`, fills in the updater's endpoint and public key, connects the app's release source to the updater plugin, and adds `ornotes update` to the CLI on the same core module. It also puts the CLI on `PATH` from the bundle, and adds signing, notarisation, and GitHub Releases CI.
+- A track that adds Codex to the skill install adds a Codex row to Settings' skill rows, which is built per harness.
 - Any later track that lets the app change work must reverse "Keep the desktop app read-only for work" with the owner first, and then change ADR 0007 and the pinned command list.
 - **A follow-up after track `strict-cli` lands:** the Instructions screen and tab can also show which instructions are pending acknowledgement for a session. It isn't in this track's scope. If `strict-cli` has merged when Phase 8 starts, the orchestrator decides whether to fold it in through a Cadre revise.
 - Track `strict-cli` gives this track the data for human notes and dismissed fog; its spec names this track as the one that shows them to people.
@@ -308,7 +319,7 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 ## Out of scope
 
 - **Release and updates (a later track):**
-  - the auto-updater, update checks, and the update-check setting;
+  - turning on the auto-updater and update checks, which this track builds switched off (FR-037);
   - putting the CLI on `PATH` from the bundle;
   - signing and notarisation;
   - GitHub Releases CI.
@@ -317,10 +328,10 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 - **Always out:**
   - any write to sessions, entries, fog items, workflows, or instructions from the app;
   - notifications;
-  - any network access, including the future updater's, in this track;
+  - any network access in this track: the updater is built, but never runs while it's switched off;
   - Linux and Windows builds.
 - **Out for now:**
-  - installing the skill for Codex, and warning about older copies inside projects (a later CLI track);
+  - installing the skill for Codex (a later CLI track);
   - an app-wide activity feed across workspaces;
   - a view type kept in references, since ADR 0003 has no such filter, and the dismissed-fog toggle kept in references, for the same reason;
   - session events, fog events, and the reasons `strict-cli` records, other than a dismissed fog item's reason (FR-026);
