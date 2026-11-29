@@ -287,6 +287,189 @@ mod given_a_started_session {
     }
 }
 
+mod given_a_deleted_session_a1 {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "a1", "--harness", "claude-code"]);
+        env.ack_pending("a1");
+        env.ack_close("a1");
+        env.ok(&["session", "close", "a1"]);
+        env.ok(&["session", "delete", "a1", "--reason", "tidying up"]);
+        env
+    }
+
+    mod when_a_session_starts_as_a1_in_another_case {
+        use super::*;
+
+        fn act() -> (Env, serde_json::Value) {
+            let env = setup();
+            let refused = env.json(&["session", "start", "A1", "--harness", "codex"]);
+            (env, refused)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_existing() {
+            let (_, refused) = act();
+            assert_eq!(refused["error"]["code"], "SESSION_EXISTS");
+        }
+
+        #[test]
+        fn then_the_refusal_names_a1() {
+            let (_, refused) = act();
+            let message = refused["error"]["message"].as_str().unwrap();
+            assert!(message.contains("'a1'"), "{message}");
+        }
+
+        #[test]
+        fn then_restoring_a1_as_the_refusal_says_brings_it_back() {
+            let (env, refused) = act();
+            let message = refused["error"]["message"].as_str().unwrap();
+            assert!(
+                message.contains("ornotes session restore a1 --reason <text>"),
+                "{message}"
+            );
+            let restored = env.json(&["session", "restore", "a1", "--reason", "back"]);
+            assert_eq!(restored["data"]["session"]["name"], "a1");
+        }
+    }
+}
+
+/// Two deleted sessions named `a1`, which only a database from before
+/// `session start` refused a deleted session's name can hold: the older in
+/// `codex`, deleted at [`OLDER`], and the newer in `claude-code`, deleted at
+/// [`NEWER`].
+mod given_two_deleted_sessions_named_a1 {
+    use super::*;
+
+    const OLDER: &str = "2026-01-01T00:00:00.000Z";
+    const NEWER: &str = "2026-02-01T00:00:00.000Z";
+
+    fn setup() -> Env {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "a1", "--harness", "codex"]);
+        env.ok(&["session", "start", "b1", "--harness", "claude-code"]);
+        env.sql(&format!(
+            "UPDATE sessions SET closed_at = '{OLDER}', deleted_at = '{OLDER}' WHERE name = 'a1';
+             UPDATE sessions SET name = 'a1', closed_at = '{NEWER}', deleted_at = '{NEWER}' WHERE name = 'b1';"
+        ));
+        env
+    }
+
+    mod when_a1_is_restored {
+        use super::*;
+
+        fn act() -> serde_json::Value {
+            setup().json(&["session", "restore", "a1", "--reason", "back"])
+        }
+
+        #[test]
+        fn then_it_is_refused_as_invalid_input() {
+            assert_eq!(act()["error"]["code"], "INVALID_INPUT");
+        }
+
+        #[test]
+        fn then_the_refusal_lists_both_deletion_times() {
+            let times = deletion_times(&act());
+            assert!(
+                times.contains(&OLDER.to_owned()) && times.contains(&NEWER.to_owned()),
+                "{times:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_a1_is_restored_with_the_older_deletion_time_then_the_older_is_restored() {
+        let env = setup();
+
+        let restored = env.json(&[
+            "session",
+            "restore",
+            "a1",
+            "--deleted-at",
+            OLDER,
+            "--reason",
+            "back",
+        ]);
+
+        assert_eq!(restored["data"]["session"]["harness"], "codex");
+    }
+
+    #[test]
+    fn when_a1_is_restored_with_a_deletion_time_that_matches_neither_then_it_is_refused_as_not_found()
+     {
+        let env = setup();
+
+        let refused = env.json(&[
+            "session",
+            "restore",
+            "a1",
+            "--deleted-at",
+            "2026-03-01T00:00:00.000Z",
+            "--reason",
+            "back",
+        ]);
+
+        assert_eq!(refused["error"]["code"], "SESSION_NOT_FOUND");
+    }
+
+    #[test]
+    fn when_each_is_restored_in_turn_as_the_refusals_say_then_the_newer_is_restored_last() {
+        let env = setup();
+        let refused = env.json(&["session", "restore", "a1", "--reason", "back"]);
+        assert!(deletion_times(&refused).contains(&OLDER.to_owned()));
+        env.ok(&[
+            "session",
+            "restore",
+            "a1",
+            "--deleted-at",
+            OLDER,
+            "--reason",
+            "back",
+        ]);
+        let refused = env.json(&[
+            "session",
+            "restore",
+            "a1",
+            "--deleted-at",
+            NEWER,
+            "--reason",
+            "back",
+        ]);
+        let message = refused["error"]["message"].as_str().unwrap();
+        assert!(
+            message.contains("ornotes session delete a1 --reason <text>"),
+            "{message}"
+        );
+        env.ok(&["session", "delete", "a1", "--reason", "swap"]);
+
+        let restored = env.json(&[
+            "session",
+            "restore",
+            "a1",
+            "--deleted-at",
+            NEWER,
+            "--reason",
+            "back",
+        ]);
+
+        assert_eq!(restored["data"]["session"]["harness"], "claude-code");
+    }
+}
+
+/// The deletion times a refused restore lists in `details.deleted`.
+fn deletion_times(refused: &serde_json::Value) -> Vec<String> {
+    refused["error"]["details"]["deleted"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no deleted sessions listed: {refused}"))
+        .iter()
+        .map(|deleted| deleted["deleted_at"].as_str().unwrap().to_owned())
+        .collect()
+}
+
 /// The "Recent versions" section of a resume summary.
 fn recent_versions(summary: &str) -> &str {
     let start = summary

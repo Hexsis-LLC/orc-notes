@@ -95,6 +95,33 @@ mod given_an_entry_whose_note_is_set_twice {
         assert_eq!(run.stdout.trim(), "first");
     }
 
+    mod when_the_two_note_versions_are_diffed {
+        use super::*;
+
+        fn act() -> Run {
+            let env = setup_notes();
+            env.ok(&["entry", "diff", "e1", "2", "3"])
+        }
+
+        #[test]
+        fn then_the_text_says_the_human_note_changed() {
+            let run = act();
+            assert!(
+                run.stdout
+                    .lines()
+                    .any(|line| line == "  human note changed"),
+                "{}",
+                run.stdout
+            );
+        }
+
+        #[test]
+        fn then_the_text_does_not_say_no_changes() {
+            let run = act();
+            assert!(!run.stdout.contains("no changes"), "{}", run.stdout);
+        }
+    }
+
     #[test]
     fn when_the_second_is_set_again_then_it_exits_1_as_no_change() {
         let env = setup_notes();
@@ -231,7 +258,7 @@ mod given_an_entry_with_a_secret_note {
         vec![
             vec!["entry", "show", "e1"],
             vec!["entry", "list"],
-            vec!["--session", "s1", "session", "resume", "s1"],
+            vec!["session", "resume", "s1"],
             vec!["changes", "--since", "1h"],
             vec!["entry", "history", "e1"],
             vec!["entry", "show", "e1", "--version", "3"],

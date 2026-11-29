@@ -365,7 +365,10 @@ fn shapes() -> Vec<(String, String)> {
         "entry delete",
         in_s2(&["entry", "delete", "e3", "--reason", "answered"]),
     );
-    record("entry restore", in_s2(&["entry", "restore", "e3"]));
+    record(
+        "entry restore",
+        in_s2(&["entry", "restore", "e3", "--reason", "still needed"]),
+    );
     // An entry in a status with a check-within rule, aged past it.
     in_s2(&[
         "workflow",
@@ -695,7 +698,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "map",
-        "{entry:_,scope:_,sessions:[{entries:[{blocked_by:[],children:[{blocked_by:[_],children:[],fog:[],has_human_note:_,id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[],has_human_note:_,id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[{id:_,reason:_,resolution:_,title:_}],session:_}]}",
+        "{entry:_,scope:_,sessions:[{entries:[{blocked_by:[],children:[{blocked_by:[_],children:[],fog:[],has_human_note:_,id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[],has_human_note:_,id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[{entry:_,id:_,reason:_,resolution:_,title:_}],session:_}]}",
     ),
     (
         "map --entry",
@@ -727,7 +730,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "instructions",
-        "{global:[],harness:[],workflows:[{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,text:_}]}",
+        "{global:[],harness:[],workflows:[{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],stranded:[],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,text:_}]}",
     ),
     (
         "instructions add",
@@ -755,7 +758,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workflow show",
-        "{workflow:{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
+        "{workflow:{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],stranded:[],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
     (
         "workflow status add",

@@ -210,7 +210,9 @@ mod given_a_deleted_finished_entry_blocked_by_an_unfinished_entry {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_deleted();
-            let error = test.write_err(|tx| entry::restore(tx, &workspace, &session, "e1"));
+            let error = test.write_err(|tx| {
+                entry::restore(tx, &workspace, &session, "e1", &reason("still needed"))
+            });
             (test, workspace, error)
         }
 
@@ -240,7 +242,7 @@ mod given_a_deleted_finished_entry_with_an_unfinished_child {
         test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
         test.write(|tx| entry::delete(tx, &workspace, &session, "e2", &reason("shipped")));
         test.write(|tx| entry::delete(tx, &workspace, &session, "e1", &reason("shipped")));
-        test.write(|tx| entry::restore(tx, &workspace, &session, "e2"));
+        test.write(|tx| entry::restore(tx, &workspace, &session, "e2", &reason("still needed")));
         test.write(|tx| set_status_because(tx, &workspace, &session, "e2", "doing", "reopened"));
         (test, workspace, session)
     }
@@ -250,7 +252,9 @@ mod given_a_deleted_finished_entry_with_an_unfinished_child {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_deleted();
-            let error = test.write_err(|tx| entry::restore(tx, &workspace, &session, "e1"));
+            let error = test.write_err(|tx| {
+                entry::restore(tx, &workspace, &session, "e1", &reason("still needed"))
+            });
             (test, workspace, error)
         }
 

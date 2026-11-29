@@ -1,10 +1,40 @@
 //! The CLI refuses a workflow change that leaves an unfinished status with
 //! no path to a done-group status, and a new workflow can still be built in
-//! the order the refusal gives (spec FR-036).
+//! the order the refusal gives; `workflow show` and the workflow reference
+//! list the statuses already stranded (spec FR-036, PR #27 round 1, review
+//! 6101207078 Low 4).
 
 mod support;
 
 use support::{Env, Run};
+
+/// The workflow `review` with `closed` (done) and `open` (todo), whose
+/// transitions were all removed straight in the database, as a workflow from
+/// before the rule could be: `open` is stranded.
+fn setup_stranded() -> Env {
+    let env = Env::with_session();
+    env.write(&["workflow", "create", "review"]);
+    env.write(&[
+        "workflow", "status", "add", "review", "closed", "--group", "done",
+    ]);
+    env.write(&[
+        "workflow",
+        "transition",
+        "add",
+        "review",
+        "--from",
+        "any",
+        "--to",
+        "closed",
+    ]);
+    env.write(&[
+        "workflow", "status", "add", "review", "open", "--group", "todo",
+    ]);
+    env.sql(
+        "DELETE FROM transitions WHERE workflow_id = (SELECT id FROM workflows WHERE name = 'review')",
+    );
+    env
+}
 
 /// Runs a write as s1 with `--json`, whatever its outcome.
 fn attempt(env: &Env, args: &[&str]) -> Run {
@@ -128,4 +158,72 @@ mod given_a_new_workflow {
 
         assert_eq!(codes, [0; 6]);
     }
+}
+
+mod given_review_whose_open_status_was_stranded_before_the_rule {
+    use super::*;
+
+    #[test]
+    fn when_review_is_shown_as_json_then_stranded_lists_open() {
+        let env = setup_stranded();
+
+        let shown = env.json(&["workflow", "show", "review"]);
+
+        assert_eq!(
+            shown["data"]["workflow"]["stranded"],
+            serde_json::json!(["open"])
+        );
+    }
+
+    #[test]
+    fn when_review_is_shown_as_text_then_it_lists_open_as_stranded() {
+        let env = setup_stranded();
+
+        let run = env.ok(&["workflow", "show", "review"]);
+
+        assert!(
+            run.stdout
+                .contains("stranded (no path to a done status): open"),
+            "{}",
+            run.stdout
+        );
+    }
+
+    #[test]
+    fn when_the_instructions_are_read_as_json_then_reviews_stranded_lists_open() {
+        let env = setup_stranded();
+
+        let view = env.json(&["--session", "s1", "instructions"]);
+
+        let stranded = view["data"]["workflows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|workflow| workflow["name"] == "review")
+            .map(|workflow| workflow["stranded"].clone());
+        assert_eq!(stranded, Some(serde_json::json!(["open"])));
+    }
+
+    #[test]
+    fn when_the_instructions_are_read_as_text_then_they_list_open_as_stranded() {
+        let env = setup_stranded();
+
+        let run = env.ok(&["--session", "s1", "instructions"]);
+
+        assert!(
+            run.stdout
+                .contains("stranded (no path to a done status): open"),
+            "{}",
+            run.stdout
+        );
+    }
+}
+
+#[test]
+fn when_the_baseline_work_workflow_is_shown_then_stranded_is_empty() {
+    let env = Env::with_session();
+
+    let shown = env.json(&["workflow", "show", "work"]);
+
+    assert_eq!(shown["data"]["workflow"]["stranded"], serde_json::json!([]));
 }

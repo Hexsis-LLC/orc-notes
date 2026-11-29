@@ -137,7 +137,7 @@ pub fn get_live(conn: &Connection, workspace: &Workspace, id: &str) -> Result<En
     if entry.deleted {
         return Err(Error::new(
             ErrorCode::EntryDeleted,
-            format!("{id} is deleted; run `ornotes entry restore {id}` first"),
+            format!("{id} is deleted; run `ornotes entry restore {id} --reason <text>` first"),
         ));
     }
     Ok(entry)
@@ -979,19 +979,31 @@ fn reopen_advice(id: &str) -> String {
 /// an older violation can't block an unrelated change. Called after the
 /// change and before its versions, so a refusal rolls the change back. A
 /// child is refused with `ENTRY_HAS_UNFINISHED_CHILDREN` before a blocker
-/// with `ENTRY_BLOCKED`, each naming the finished entry.
-pub(crate) fn ensure_reopened_not_under_finished(conn: &Connection, rows: &[i64]) -> Result<()> {
+/// with `ENTRY_BLOCKED`, each naming the finished entry. A finished entry of
+/// a deleted session still counts, but it is hidden, so the refusal names
+/// its session in the message and `details.deleted_sessions`, and says to
+/// restore the session and take the entry over into `acting` first (spec
+/// FR-020).
+pub(crate) fn ensure_reopened_not_under_finished(
+    conn: &Connection,
+    rows: &[i64],
+    acting: &Session,
+) -> Result<()> {
     if rows.is_empty() {
         return Ok(());
     }
     let rows = serde_json::to_string(rows)?;
+    let acting = acting.name.as_str();
     let children = held_by_finished(
         conn,
-        "SELECT p.number, p.title, pst.name, c.number, c.title
+        "SELECT p.number, p.title, pst.name,
+                CASE WHEN ps.deleted_at IS NOT NULL THEN ps.name END,
+                c.number, c.title
            FROM entries c
            JOIN statuses cst ON cst.id = c.status_id
            JOIN entries p ON p.id = c.parent_id
            JOIN statuses pst ON pst.id = p.status_id
+           JOIN sessions ps ON ps.id = p.session_id
           WHERE c.id IN (SELECT value FROM json_each(?1))
             AND c.deleted_at IS NULL AND cst.status_group != 'done'
             AND p.deleted_at IS NULL AND pst.status_group = 'done'
@@ -1002,11 +1014,24 @@ pub(crate) fn ensure_reopened_not_under_finished(conn: &Connection, rows: &[i64]
         children,
         ErrorCode::EntryHasUnfinishedChildren,
         "children",
-        |finished, status, child| {
-            format!(
-                "{child} is part of {finished}, which is finished in '{status}', and a finished entry can't have an unfinished child; reopen {finished} first with {}, then {child}, or remove {child} from {finished} with `ornotes entry unlink {child} --part-of {finished} --reason <text>`",
-                reopen_advice(finished)
-            )
+        acting,
+        |finished, status, deleted, child| {
+            let rule = format!(
+                "{child} is part of {finished}, which is finished in '{status}', and a finished entry can't have an unfinished child"
+            );
+            let unlink =
+                format!("`ornotes entry unlink {child} --part-of {finished} --reason <text>`");
+            match deleted {
+                None => format!(
+                    "{rule}; reopen {finished} first with {}, then {child}, or remove {child} from {finished} with {unlink}",
+                    reopen_advice(finished)
+                ),
+                Some(session) => format!(
+                    "{rule}; {finished} belongs to the deleted session '{session}', so to reopen it first, {}, reopen it with {}, then {child}; or remove {child} from {finished} with {unlink}",
+                    take_over_advice(session, finished, acting),
+                    reopen_advice(finished)
+                ),
+            }
         },
         |held, pairs| {
             format!(
@@ -1019,12 +1044,15 @@ pub(crate) fn ensure_reopened_not_under_finished(conn: &Connection, rows: &[i64]
     }
     let blockers = held_by_finished(
         conn,
-        "SELECT d.number, d.title, dst.name, b.number, b.title
+        "SELECT d.number, d.title, dst.name,
+                CASE WHEN ds.deleted_at IS NOT NULL THEN ds.name END,
+                b.number, b.title
            FROM links l
            JOIN entries b ON b.id = l.target_id
            JOIN statuses bst ON bst.id = b.status_id
            JOIN entries d ON d.id = l.entry_id
            JOIN statuses dst ON dst.id = d.status_id
+           JOIN sessions ds ON ds.id = d.session_id
           WHERE l.kind = 'blocked_by' AND b.id IN (SELECT value FROM json_each(?1))
             AND b.deleted_at IS NULL AND bst.status_group != 'done'
             AND d.deleted_at IS NULL AND dst.status_group = 'done'
@@ -1035,11 +1063,24 @@ pub(crate) fn ensure_reopened_not_under_finished(conn: &Connection, rows: &[i64]
         blockers,
         ErrorCode::EntryBlocked,
         "blocked_by",
-        |finished, status, blocker| {
-            format!(
-                "{blocker} blocks {finished}, which is finished in '{status}', and a finished entry can't be blocked by an entry that isn't finished; reopen {finished} first with {}, then {blocker}, or remove the link with `ornotes entry unlink {finished} --blocked-by {blocker} --reason <text>`",
-                reopen_advice(finished)
-            )
+        acting,
+        |finished, status, deleted, blocker| {
+            let rule = format!(
+                "{blocker} blocks {finished}, which is finished in '{status}', and a finished entry can't be blocked by an entry that isn't finished"
+            );
+            let unlink =
+                format!("`ornotes entry unlink {finished} --blocked-by {blocker} --reason <text>`");
+            match deleted {
+                None => format!(
+                    "{rule}; reopen {finished} first with {}, then {blocker}, or remove the link with {unlink}",
+                    reopen_advice(finished)
+                ),
+                Some(session) => format!(
+                    "{rule}; {finished} belongs to the deleted session '{session}', so {}, then reopen it first with {} or remove the link with {unlink}, then reopen {blocker}",
+                    take_over_advice(session, finished, acting),
+                    reopen_advice(finished)
+                ),
+            }
         },
         |held, pairs| {
             format!(
@@ -1053,14 +1094,62 @@ pub(crate) fn ensure_reopened_not_under_finished(conn: &Connection, rows: &[i64]
     }
 }
 
-/// A finished entry's ID, title, and status, with the reopened entries it
-/// holds as `(id, title)` pairs.
-type Held = (String, String, String, Vec<(String, String)>);
+/// What to run to bring back `entry` of the deleted session `session` and
+/// take it over into the acting session `acting`: a deleted session's
+/// entries are hidden, so no command finds them until it is restored, and a
+/// session writes only to its own entries.
+fn take_over_advice(session: &str, entry: &str, acting: &str) -> String {
+    format!(
+        "run `ornotes session restore {session} --reason <text>`, take {entry} over with `ornotes entry move {entry} --to-session {acting} --reason <text>`"
+    )
+}
+
+/// What to add to a refusal that lists several entries when some of them
+/// belong to deleted sessions, as `(entry, session)` pairs: restore each
+/// session and take each entry over into `acting` first. Empty when none
+/// does.
+fn deleted_sessions_advice(deleted: &[(String, String)], acting: &str) -> String {
+    if deleted.is_empty() {
+        return String::new();
+    }
+    let listed: Vec<String> = deleted
+        .iter()
+        .map(|(entry, session)| format!("{entry} in '{session}'"))
+        .collect();
+    format!(
+        "; for each entry of a deleted session ({}), first run `ornotes session restore <session> --reason <text>` and take the entry over with `ornotes entry move <entry> --to-session {acting} --reason <text>`",
+        listed.join(", ")
+    )
+}
+
+/// The names of the deleted sessions among `deleted`'s `(entry, session)`
+/// pairs, sorted, each once.
+fn deleted_session_names(deleted: &[(String, String)]) -> Vec<&str> {
+    let mut names: Vec<&str> = deleted
+        .iter()
+        .map(|(_, session)| session.as_str())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// A finished entry's ID, title, status, and the name of its session when
+/// that session is deleted, with the reopened entries it holds as
+/// `(id, title)` pairs.
+type Held = (
+    String,
+    String,
+    String,
+    Option<String>,
+    Vec<(String, String)>,
+);
 
 /// The finished entries `sql` selects for the JSON list of rows `rows`, each
 /// with the reopened entries it holds; `sql` returns the finished entry's
-/// number, title, and status, then the held entry's number and title,
-/// ordered by the finished entry.
+/// number, title, status, and its session's name when that session is
+/// deleted (or NULL), then the held entry's number and title, ordered by the
+/// finished entry.
 fn held_by_finished(conn: &Connection, sql: &str, rows: &str) -> Result<Vec<Held>> {
     let mut stmt = conn.prepare(sql)?;
     let pairs = stmt
@@ -1069,16 +1158,17 @@ fn held_by_finished(conn: &Connection, sql: &str, rows: &str) -> Result<Vec<Held
                 entry_id(r.get(0)?),
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
-                entry_id(r.get(3)?),
-                r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(3)?,
+                entry_id(r.get(4)?),
+                r.get::<_, String>(5)?,
             ))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut held: Vec<Held> = Vec::new();
-    for (finished, title, status, id, held_title) in pairs {
+    for (finished, title, status, deleted, id, held_title) in pairs {
         match held.last_mut() {
-            Some(last) if last.0 == finished => last.3.push((id, held_title)),
-            _ => held.push((finished, title, status, vec![(id, held_title)])),
+            Some(last) if last.0 == finished => last.4.push((id, held_title)),
+            _ => held.push((finished, title, status, deleted, vec![(id, held_title)])),
         }
     }
     Ok(held)
@@ -1086,14 +1176,17 @@ fn held_by_finished(conn: &Connection, sql: &str, rows: &str) -> Result<Vec<Held
 
 /// The refusal for `held`, or `None` when it is empty: `single` words one
 /// finished entry holding one reopened entry, given the finished entry, its
-/// status, and the held entry; `several` words any other case, given the
-/// held entries' IDs and `e1: e2, e3; e4: e5`. The details list each
-/// finished entry with what it holds under `key`.
+/// status, its deleted session if any, and the held entry; `several` words
+/// any other case, given the held entries' IDs and `e1: e2, e3; e4: e5`, and
+/// gets advice added for the finished entries of deleted sessions, which
+/// `acting` takes over. The details list each finished entry with what it
+/// holds under `key`, and the deleted sessions under `deleted_sessions`.
 fn refuse_held(
     held: Vec<Held>,
     code: ErrorCode,
     key: &str,
-    single: impl Fn(&str, &str, &str) -> String,
+    acting: &str,
+    single: impl Fn(&str, &str, Option<&str>, &str) -> String,
     several: impl Fn(&str, &str) -> String,
 ) -> Option<Error> {
     let listed = |items: &[(String, String)]| -> Vec<Value> {
@@ -1102,17 +1195,31 @@ fn refuse_held(
             .map(|(id, title)| json!({"id": id, "title": title}))
             .collect()
     };
+    let deleted: Vec<(String, String)> = held
+        .iter()
+        .filter_map(|(finished, _, _, session, _)| {
+            session.clone().map(|session| (finished.clone(), session))
+        })
+        .collect();
+    let deleted_sessions = deleted_session_names(&deleted);
     match held.as_slice() {
         [] => None,
-        [(finished, _, status, items)] if items.len() == 1 => Some(
-            Error::new(code, single(finished, status, &items[0].0))
-                .with_details(json!({"entry": finished, key: listed(items)})),
+        [(finished, _, status, session, items)] if items.len() == 1 => Some(
+            Error::new(
+                code,
+                single(finished, status, session.as_deref(), &items[0].0),
+            )
+            .with_details(json!({
+                "entry": finished,
+                key: listed(items),
+                "deleted_sessions": deleted_sessions,
+            })),
         ),
         _ => {
             let mut ids: Vec<&str> = Vec::new();
             let mut parts = Vec::new();
             let mut entries = Vec::new();
-            for (finished, title, _, items) in &held {
+            for (finished, title, _, _, items) in &held {
                 for (id, _) in items {
                     if !ids.contains(&id.as_str()) {
                         ids.push(id);
@@ -1122,10 +1229,15 @@ fn refuse_held(
                 parts.push(format!("{finished}: {}", names.join(", ")));
                 entries.push(json!({"id": finished, "title": title, key: listed(items)}));
             }
-            Some(
-                Error::new(code, several(&ids.join(", "), &parts.join("; ")))
-                    .with_details(json!({"entries": entries})),
-            )
+            let message = format!(
+                "{}{}",
+                several(&ids.join(", "), &parts.join("; ")),
+                deleted_sessions_advice(&deleted, acting)
+            );
+            Some(Error::new(code, message).with_details(json!({
+                "entries": entries,
+                "deleted_sessions": deleted_sessions,
+            })))
         }
     }
 }
@@ -1227,7 +1339,7 @@ pub fn set_status_with(
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
     if entry.status_group == StatusGroup::Done {
-        ensure_reopened_not_under_finished(conn, &[entry.row])?;
+        ensure_reopened_not_under_finished(conn, &[entry.row], acting)?;
     }
     version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
@@ -1345,7 +1457,7 @@ pub fn set_workflow_with(
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
     if entry.status_group == StatusGroup::Done {
-        ensure_reopened_not_under_finished(conn, &[entry.row])?;
+        ensure_reopened_not_under_finished(conn, &[entry.row], acting)?;
     }
     version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
@@ -1906,7 +2018,7 @@ pub fn delete(
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
-    ensure_deletable(conn, workspace, &entry)?;
+    ensure_deletable(conn, workspace, acting, &entry)?;
     conn.execute(
         "UPDATE entries SET deleted_at = ?2 WHERE id = ?1",
         params![entry.row, clock::now()],
@@ -1920,8 +2032,17 @@ pub fn delete(
 }
 
 /// Refuses to delete `entry` while it is unfinished, has a live child, blocks
-/// a live unfinished entry, or holds open fog, listing what blocks it.
-fn ensure_deletable(conn: &Connection, workspace: &Workspace, entry: &Entry) -> Result<()> {
+/// a live unfinished entry, or holds open fog, listing what blocks it. A
+/// child of a deleted session still counts, but it is hidden, so the refusal
+/// names its session in the message and `details.deleted_sessions`, and says
+/// to restore the session and take the child over into `acting` first (spec
+/// FR-023).
+fn ensure_deletable(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    entry: &Entry,
+) -> Result<()> {
     let id = &entry.id;
     if entry.status_group != StatusGroup::Done {
         let workflow = workflow::get(conn, workspace, &entry.workflow)?;
@@ -1942,22 +2063,58 @@ fn ensure_deletable(conn: &Connection, workspace: &Workspace, entry: &Entry) -> 
         )
         .with_details(json!({"entry": id, "status": entry.status})));
     }
-    let (children, listed) = listed_entries(
-        conn,
-        "SELECT number, title FROM entries
-          WHERE parent_id = ?1 AND deleted_at IS NULL ORDER BY number",
-        entry.row,
-    )?;
+    let children: Vec<(String, String, Option<String>)> = {
+        let mut stmt = conn.prepare(
+            "SELECT c.number, c.title, CASE WHEN s.deleted_at IS NOT NULL THEN s.name END
+               FROM entries c JOIN sessions s ON s.id = c.session_id
+              WHERE c.parent_id = ?1 AND c.deleted_at IS NULL ORDER BY c.number",
+        )?;
+        stmt.query_map([entry.row], |r| {
+            Ok((entry_id(r.get(0)?), r.get(1)?, r.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?
+    };
     if !children.is_empty() {
-        return Err(Error::new(
-            ErrorCode::EntryHasChildren,
-            format!(
-                "{id} has the live {} {}; delete each child first, or remove it from {id} with `ornotes entry unlink <child> --part-of {id} --reason <text>`",
-                if children.len() == 1 { "child" } else { "children" },
-                children.join(", ")
+        let ids: Vec<&str> = children
+            .iter()
+            .map(|(child, _, _)| child.as_str())
+            .collect();
+        let listed: Vec<Value> = children
+            .iter()
+            .map(|(child, title, _)| json!({"id": child, "title": title}))
+            .collect();
+        // A child of a deleted session is hidden, so deleting it or
+        // unlinking it fails until its session is restored and the acting
+        // session takes it over.
+        let deleted: Vec<(String, String)> = children
+            .iter()
+            .filter_map(|(child, _, session)| {
+                session.clone().map(|session| (child.clone(), session))
+            })
+            .collect();
+        let message = match (children.as_slice(), deleted.as_slice()) {
+            ([(child, _, _)], [(_, session)]) => format!(
+                "{id} has the live child {child}; {child} belongs to the deleted session '{session}', so {}, then delete it with `ornotes entry delete {child} --reason <text>` or remove it from {id} with `ornotes entry unlink {child} --part-of {id} --reason <text>`",
+                take_over_advice(session, child, &acting.name)
             ),
-        )
-        .with_details(json!({"entry": id, "children": listed})));
+            _ => format!(
+                "{id} has the live {} {}; delete each child first, or remove it from {id} with `ornotes entry unlink <child> --part-of {id} --reason <text>`{}",
+                if children.len() == 1 {
+                    "child"
+                } else {
+                    "children"
+                },
+                ids.join(", "),
+                deleted_sessions_advice(&deleted, &acting.name)
+            ),
+        };
+        return Err(
+            Error::new(ErrorCode::EntryHasChildren, message).with_details(json!({
+                "entry": id,
+                "children": listed,
+                "deleted_sessions": deleted_session_names(&deleted),
+            })),
+        );
     }
     let (dependents, listed) = listed_entries(
         conn,
@@ -2008,17 +2165,21 @@ fn ensure_deletable(conn: &Connection, workspace: &Workspace, entry: &Entry) -> 
     Ok(())
 }
 
-/// Restores a deleted entry.
+/// Restores a deleted entry, keeping `reason` on the version it writes
+/// (spec FR-023).
 pub fn restore(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
+    reason: &Reason,
 ) -> Result<Entry> {
-    restore_with(conn, workspace, acting, id, ChangeNotes::default())
+    restore_with(conn, workspace, acting, id, ChangeNotes::reason(reason))
 }
 
-/// [`restore`] with the notes the change records.
+/// [`restore`] with the notes the change records. Restoring always needs a
+/// reason, as deleting does, so `notes` without one is refused with
+/// `REASON_REQUIRED` before anything changes.
 pub fn restore_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -2026,6 +2187,15 @@ pub fn restore_with(
     id: &str,
     notes: ChangeNotes<'_>,
 ) -> Result<Entry> {
+    if notes.reason.is_none() {
+        return Err(Error::new(
+            ErrorCode::ReasonRequired,
+            format!(
+                "restoring {id} needs a reason, kept on the version it writes; run `ornotes entry restore {id} --reason <text>`"
+            ),
+        )
+        .with_details(json!({"entry": id})));
+    }
     let entry = get(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
     if !entry.deleted {
@@ -2041,7 +2211,7 @@ pub fn restore_with(
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
-    ensure_reopened_not_under_finished(conn, &[entry.row])?;
+    ensure_reopened_not_under_finished(conn, &[entry.row], acting)?;
     version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }

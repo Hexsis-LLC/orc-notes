@@ -30,7 +30,9 @@ pub fn run(command: &WorkflowCommand, ctx: &mut Context) -> CommandResult {
         }
         WorkflowCommand::Show { workflow: name } => {
             let found = ctx.read(|tx, workspace| workflow::get(tx, workspace, name))?;
-            Ok(shown(&found, text(&found)))
+            let mut value = to_value(&found);
+            value["stranded"] = json!(found.stranded());
+            Ok(Output::new(json!({"workflow": value}), text(&found)))
         }
         WorkflowCommand::Create { name } => change(
             ctx,
@@ -349,9 +351,10 @@ fn check_within_rule(text: Option<&str>) -> Result<Option<StalenessRule>, Error>
         .transpose()
 }
 
-/// `any` means a transition from every status.
+/// `any`, exactly in lowercase, means a transition from every status (spec
+/// FR-034); any other spelling names a status.
 fn any(from: &str) -> Option<&str> {
-    (!from.eq_ignore_ascii_case("any")).then_some(from)
+    (from != workflow::ANY).then_some(from)
 }
 
 /// Splits `<workflow>:<status>`.
@@ -423,9 +426,9 @@ fn shown(workflow: &Workflow, text: String) -> Output {
 }
 
 fn text(workflow: &Workflow) -> String {
-    workflow_text(&WorkflowReference {
-        name: workflow.name.clone(),
-        statuses: workflow
+    workflow_text(&WorkflowReference::new(
+        workflow.name.clone(),
+        workflow
             .statuses
             .iter()
             .map(|status| StatusReference {
@@ -436,7 +439,7 @@ fn text(workflow: &Workflow) -> String {
                 check_within: status.check_within,
             })
             .collect(),
-        transitions: workflow
+        workflow
             .transitions
             .iter()
             .map(|transition| TransitionReference {
@@ -445,5 +448,5 @@ fn text(workflow: &Workflow) -> String {
                 requires_reason: transition.requires_reason,
             })
             .collect(),
-    })
+    ))
 }

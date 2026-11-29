@@ -41,13 +41,21 @@ pub fn locate(cwd: &Path, workspace: Option<&str>) -> Result<Locator> {
 
 /// The canonical root of the main worktree of the repository that contains
 /// `start`, or `None` outside any repository. Every linked worktree of one
-/// repository resolves to the same root.
+/// repository resolves to the same root. A `.git` that exists but is a
+/// symlink that doesn't resolve, or is neither a folder nor a file, is
+/// refused with `GIT_LAYOUT_INVALID`, never skipped for an outer folder.
 pub fn main_worktree_root(start: &Path) -> Result<Option<PathBuf>> {
     let start = start.canonicalize()?;
     for dir in start.ancestors() {
         let dot_git = dir.join(".git");
-        let Ok(meta) = std::fs::metadata(&dot_git) else {
+        if std::fs::symlink_metadata(&dot_git).is_err() {
             continue;
+        }
+        let Ok(meta) = std::fs::metadata(&dot_git) else {
+            return Err(invalid_layout(
+                &dot_git,
+                "it is a symbolic link whose target doesn't exist",
+            ));
         };
         if meta.is_dir() {
             return Ok(Some(dir.to_path_buf()));
@@ -55,6 +63,10 @@ pub fn main_worktree_root(start: &Path) -> Result<Option<PathBuf>> {
         if meta.is_file() {
             return resolve_git_file(dir, &dot_git).map(Some);
         }
+        return Err(invalid_layout(
+            &dot_git,
+            "it is neither a folder nor a file",
+        ));
     }
     Ok(None)
 }
@@ -108,7 +120,7 @@ fn invalid_layout(dot_git: &Path, why: &str) -> Error {
     Error::new(
         ErrorCode::GitLayoutInvalid,
         format!(
-            "the .git file at {} doesn't resolve to a Git folder: {why}; repair it (`git worktree repair` fixes a moved worktree) or remove it",
+            "the .git at {} doesn't resolve to a Git folder: {why}; repair it (`git worktree repair` fixes a moved worktree) or remove it",
             dot_git.display()
         ),
     )

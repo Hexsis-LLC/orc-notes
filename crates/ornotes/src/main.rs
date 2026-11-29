@@ -33,6 +33,16 @@ fn main() -> ExitCode {
     if let Err(error) = skill::ensure_installed_cli() {
         return output::emit(Err(error.into()), cli.json, &[]);
     }
+    // An argument passed and ignored is refused (FR-011).
+    if cli.session.is_some()
+        && let Some(why) = cli.command.refuses_session()
+    {
+        let error = ornotes_core::Error::new(
+            ornotes_core::ErrorCode::InvalidInput,
+            format!("--session isn't used here: {why}; run the command without --session"),
+        );
+        return output::emit(Err(error.into()), cli.json, &[]);
+    }
     let mut ctx = context::Context::new(&cli);
     let kind = cli.command.kind();
     // The `skills` commands handle the installed copy themselves.
@@ -49,7 +59,9 @@ fn main() -> ExitCode {
         // The refusal stands in for the refresh's notice.
         return output::emit(Err(error.into()), cli.json, &[]);
     }
-    let notices: Vec<String> = refresh.notice().into_iter().collect();
+    let acknowledged = matches!(refresh, skill::Refresh::Refreshed(_))
+        && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
+    let notices: Vec<String> = refresh.notice(acknowledged).into_iter().collect();
     let result = commands::run(&cli.command, &mut ctx);
     output::emit(result, cli.json, &notices)
 }

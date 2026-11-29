@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":2,"planRevision":3,"patterns":[{"path":"patterns/core-invariant-guards.md","sha256":"7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"}]}
+{"schemaVersion":1,"specRevision":4,"planRevision":5,"patterns":[{"path":"patterns/core-invariant-guards.md","sha256":"7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 2
-- Plan revision: 3
+- Spec revision: 4
+- Plan revision: 5
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -410,3 +410,84 @@ Phase 14 learning, `revisions/revision-2.md` (spec revision 2, plan revision 3),
 ### Phase completion
 
 - Commit: `4485deb575abb5969b2648feeceb25e7bddfeb60`, integrated by fast-forward; task check passed (1693).
+
+## Phase 16: Review remediation 3
+
+### Inputs read
+
+Phase 15 learning, `revisions/revision-3.md` (spec revision 3, plan revision 4), the round 1 and round 3 reviews (6101201941, 6101207078, 6101208011, 6101383530), ADRs 0004 to 0006, `instruction.rs`, `workflow.rs`, `output.rs`, `cli.rs`.
+
+### Task observations
+
+- T16.1 (`d93c2ca`): stored close rows hold only `session close` and edits or removals of the instruction (`ensure_none_pending` skips them; `ensure_none_pending_before_close` covers all rows).
+- T16.2 (`a9e9d80`), T16.3 (`bd3f759`), T16.4 (`56e93d9`), T16.5 (`31ea319`), T16.6 (`398a731`), T16.7 (`dfdf5c8`), T16.8 (`c9b5ec4`), T16.9 (`111e4ab`), T16.10 (`da76cb3`), T16.11 (`aa55788`): one commit per round-1 Low, each test-first.
+- T16.12 (`d0987b9`): the flaky `output_failure` test used a closed pipe; a read-only file as standard output is deterministic. `io::stdout()` swallows `EBADF`, so `output.rs` writes through its own handle.
+
+### Decisions and corrections
+
+- Rule-4 decision (option (a)): a refused close's stored close rows don't hold the session's other writes, so an agent can do what a close instruction asks before it acknowledges it. The register got a Changed note (`07305d4`).
+- `stranded` (an array of status names, `[]` when none) is the one JSON field this phase added: `workflow show` and `ornotes instructions`.
+- `--group` misspellings exit 2 as a usage error from clap's value parser, not `INVALID_INPUT`.
+
+### Reusable pattern candidates
+
+- When a refusal stores state, scope what that state holds to what the refusal asked for, or the agent's way out is blocked by its own refusal.
+
+### Phase completion
+
+- Commit: `d0987b9c35541eb2a889f9e605b690ea6b58076b`, integrated by fast-forward; task check passed (1745).
+
+## Phase 17: Review remediation 4, entries, links, and workflows
+
+### Inputs read
+
+Phase 16 learning, `revisions/revision-4.md` (spec revision 4, plan revision 5), reviews 6101547851 and 6101549984, `entry.rs`, `link.rs`, `map.rs`, `workflow.rs`.
+
+### Task observations
+
+- T17.1 (`fe4e119`): `entry unlink` loads with `get` plus `ensure_in_acting_session`, so a deleted entry's link can be removed; `entry link` still refuses a deleted entry.
+- T17.2 (`c79b8cf`): `ensure_reopened_not_under_finished` and `ensure_deletable` take the acting session and name a deleted session (`details.deleted_sessions`), advising restore, take over, then reopen or unlink.
+- T17.3 (`762e071`): map fog items gain `entry`; dismissed fog off the map goes to its own session's top level.
+- T17.4 (`03dade4`): `entry restore --reason` required.
+- T17.5 (`fe0c242`): a merge marks each transition redirected into the target when the source status required a reason.
+- T17.6 (`c3769bc`): unused or empty `--human-notes` refused.
+
+### Decisions and corrections
+
+- A test that extracts the backticked `ornotes …` commands from a refusal and runs them proves the advice works without copying its wording.
+- The advised sequence leaves the restored session restored and closed; nothing asks to delete it again.
+
+### Reusable pattern candidates
+
+- When a guard counts rows that reads hide (deleted sessions), its refusal names the hidden owner and the command that brings it back.
+
+### Phase completion
+
+- Commit: `c3769bc9908378718e2cab18c94f43e833e41f26`, integrated by fast-forward; task check passed (1792 on the phase tree).
+
+## Phase 18: Review remediation 4, sessions, instructions, and output
+
+### Inputs read
+
+Phase 16 learning, `revisions/revision-4.md`, review 6101552819, `session.rs`, `instruction.rs`, `output.rs`, `detect.rs`, ADRs 0002, 0004 and 0006.
+
+### Task observations
+
+- T18.1 (`9278a1a`): `session start` refused while a deleted session holds the name; `session restore --deleted-at` picks among several deleted sessions of one name (`details.deleted`).
+- T18.2 (`acfe8fb`): a close instruction is acknowledgeable only while stored pending; close refusals that store nothing say to settle the refusal and close again.
+- T18.3 (`a31d084`): a closed standard output can't be detected (the runtime reopens fd 1 on `/dev/null`); documented in `output.rs` and ADR 0004.
+- T18.4 (`0cfdaf1`): the text-mode refusal reaches standard error even when the notice write fails.
+- T18.5 (`886062e`): a dangling `.git` symlink is refused with `GIT_LAYOUT_INVALID`.
+
+### Decisions and corrections
+
+- The orchestrator accepted the narrower close-acknowledgement rule (only while pending) under rule 2; the register got Changed notes for it and for the restore reason (`ab4f228`).
+- A `String` field on the CLI's `Failure` exceeds clippy's `result_large_err`; a `bool` fits.
+
+### Reusable pattern candidates
+
+- A refusal that tells the agent to restore something names an exact handle it can pass back, such as `deleted_at`, so the advice works even when names repeat.
+
+### Phase completion
+
+- Commit: `886062e2023a0bd3a7ada0a06e94de2f6d1aa2a7`, integrated by merge `760804af0f4c2ccda81fa307edf869c9c6c45f9c` with no conflicts; task check passed on the merged tree (1835).

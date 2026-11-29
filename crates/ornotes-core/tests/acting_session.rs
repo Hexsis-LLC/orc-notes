@@ -181,7 +181,9 @@ mod given_an_entry_of_session_a {
         use super::*;
 
         fn act() -> (Scenario, Error) {
-            refused_for_b(|tx, workspace, b| entry::restore(tx, workspace, b, "e3").map(drop))
+            refused_for_b(|tx, workspace, b| {
+                entry::restore(tx, workspace, b, "e3", &reason_of("still needed")).map(drop)
+            })
         }
 
         #[test]

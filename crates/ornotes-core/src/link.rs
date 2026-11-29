@@ -283,6 +283,9 @@ pub fn replace_parent(
 
 /// Removes a link, keeping `reason` on each version it writes (spec FR-027).
 /// For "part of" the target is optional and defaults to the entry's parent.
+/// It also works on a deleted entry of the acting session, so a link that
+/// blocks restoring the entry, such as an unfinished blocker, can be removed
+/// first, as the restore's refusal advises; the change is kept in history.
 pub fn unlink(
     conn: &Connection,
     workspace: &Workspace,
@@ -292,7 +295,7 @@ pub fn unlink(
     target: Option<&str>,
     reason: &Reason,
 ) -> Result<Entry> {
-    let entry = entry::get_live(conn, workspace, id)?;
+    let entry = entry::get(conn, workspace, id)?;
     entry::ensure_in_acting_session(conn, &entry, acting)?;
     let missing = || {
         Error::new(

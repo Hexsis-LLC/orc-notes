@@ -112,10 +112,15 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                 ),
             ))
         }
-        SessionCommand::Restore { name, reason } => {
+        SessionCommand::Restore {
+            name,
+            deleted_at,
+            reason,
+        } => {
             let reason = Reason::new(reason, "reason")?;
-            let restored =
-                ctx.write(|tx, workspace| session::restore(tx, workspace, name, &reason))?;
+            let restored = ctx.write(|tx, workspace| {
+                session::restore(tx, workspace, name, deleted_at.as_deref(), &reason)
+            })?;
             ctx.act_in(&restored.name);
             Ok(simple(
                 &restored,
@@ -152,29 +157,44 @@ fn simple(session: &Session, text: String) -> Output {
 /// Closes a session. Every refused attempt prints the close instructions it
 /// has yet to acknowledge; a close that succeeds prints none. A refusal over
 /// those close instructions commits them as pending before it is reported,
-/// and every other refusal rolls back (`session_work::close`).
+/// and every other refusal rolls back (`session_work::close`). Only a
+/// pending close instruction can be acknowledged, so a refusal that leaves
+/// any printed one unstored says to close again first instead of how to
+/// acknowledge them (spec FR-016, FR-017).
 fn close(name: &str, ctx: &mut Context) -> CommandResult {
     let mut due = Vec::new();
-    let result = ctx
-        .session_command(name, |tx, workspace| {
-            let found = session::find(tx, workspace, name)?;
-            if found.state == SessionState::Open {
-                due = instruction::close_due(tx, workspace, &found)?;
-            }
-            session_work::close(tx, workspace, name)
-        })
-        .and_then(session_work::CloseAttempt::into_result);
-    match result {
-        Ok(closed) => Ok(simple(
-            &closed,
-            format!("Closed the session {}.", closed.name),
-        )),
-        Err(error) => Err(Failure {
-            error,
-            instructions: due,
-            session: None,
-        }),
-    }
+    let mut all_stored = true;
+    let attempt = ctx.session_command(name, |tx, workspace| {
+        let found = session::find(tx, workspace, name)?;
+        if found.state == SessionState::Open {
+            due = instruction::close_due(tx, workspace, &found)?;
+            let stored: Vec<i64> = instruction::pending(tx, &found)?
+                .into_iter()
+                .filter(|pending| pending.moment == Moment::Close.as_str())
+                .map(|pending| pending.instruction.row_id)
+                .collect();
+            all_stored = due
+                .iter()
+                .all(|instruction| stored.contains(&instruction.row_id));
+        }
+        session_work::close(tx, workspace, name)
+    });
+    let (error, stored) = match attempt {
+        Ok(session_work::CloseAttempt::Closed(closed)) => {
+            return Ok(simple(
+                &closed,
+                format!("Closed the session {}.", closed.name),
+            ));
+        }
+        Ok(session_work::CloseAttempt::Refused(error)) => (error, true),
+        Err(error) => (error, all_stored),
+    };
+    Err(Failure {
+        error,
+        instructions: due,
+        unstored_close: !stored,
+        session: None,
+    })
 }
 
 fn resumption_text(resumption: &Resumption) -> String {

@@ -55,8 +55,8 @@ impl FromStr for StatusGroup {
 
     fn from_str(text: &str) -> Result<Self> {
         match text {
-            "todo" | "to-do" | "to do" => Ok(StatusGroup::Todo),
-            "in_progress" | "in-progress" | "in progress" => Ok(StatusGroup::InProgress),
+            "todo" => Ok(StatusGroup::Todo),
+            "in_progress" => Ok(StatusGroup::InProgress),
             "waiting" => Ok(StatusGroup::Waiting),
             "done" => Ok(StatusGroup::Done),
             _ => Err(Error::new(

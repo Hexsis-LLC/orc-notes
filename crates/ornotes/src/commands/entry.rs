@@ -230,11 +230,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
         }
         EntryCommand::Restore {
             entry: id,
+            reason,
             human_note,
         } => {
+            let reason = Reason::new(reason, "reason")?;
             let human_note = read_human_note(human_note)?;
             let notes = ChangeNotes {
-                reason: None,
+                reason: Some(&reason),
                 human_note: human_note.as_ref(),
             };
             let (restored, due) = ctx.session_write(|tx, workspace, session| {
@@ -601,12 +603,17 @@ pub fn diff_output(diff: &Diff) -> Output {
             show(&change.after)
         ));
     }
+    if diff.human_note_changed {
+        lines.push("  human note changed".to_owned());
+    }
     match &diff.body_diff {
         Some(body) => {
             lines.push(String::new());
             lines.push(body.trim_end().to_owned());
         }
-        None if diff.fields.is_empty() => lines.push("  no changes".to_owned()),
+        None if diff.fields.is_empty() && !diff.human_note_changed => {
+            lines.push("  no changes".to_owned())
+        }
         None => {}
     }
     Output::new(json!({"diff": to_value(diff)}), lines.join("\n"))

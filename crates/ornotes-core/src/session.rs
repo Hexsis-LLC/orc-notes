@@ -175,7 +175,10 @@ pub fn acting(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Se
 
 /// Starts a new session with its harness, one of [`HARNESSES`], and makes
 /// its start instructions pending. Refused with `STALE_SESSIONS` while
-/// another session of the workspace is stale (spec FR-041).
+/// another session of the workspace is stale (spec FR-041), and with
+/// `SESSION_EXISTS` while a session, live or deleted, holds the name ignoring
+/// case: a new session never shadows a deleted one, which `restore` could
+/// then not reach (spec FR-014).
 pub fn start(
     conn: &Connection,
     workspace: &Workspace,
@@ -193,6 +196,15 @@ pub fn start(
                 "a session named '{other}' already exists, and names are unique regardless of case; run `ornotes session resume {other}` to continue it"
             ),
         ));
+    }
+    if let Some(deleted) = deleted_ignoring_case(conn, workspace, name)? {
+        return Err(Error::new(
+            ErrorCode::SessionExists,
+            format!(
+                "a deleted session is named '{deleted}', and names are unique regardless of case, deleted sessions included; run `ornotes session restore {deleted} --reason <text>` to bring it back, or start the session under another name"
+            ),
+        )
+        .with_details(json!({"session": deleted, "deleted": true})));
     }
     let now = clock::now();
     conn.execute(
@@ -361,35 +373,122 @@ pub fn delete(
     get(conn, session.id)
 }
 
-/// Restores the most recently deleted session with this name, as closed,
-/// and keeps the reason on its `restored` event.
+/// Restores the deleted session with this exact name, as closed, and keeps
+/// the reason on its `restored` event. `deleted_at` picks one by its stored
+/// deletion time, matched exactly. Without it, several deleted sessions of
+/// the name, which only data from before `start` refused a deleted
+/// session's name can hold, are refused with `INVALID_INPUT`, listing each
+/// one's deletion time in `details.deleted` (spec FR-014).
 pub fn restore(
     conn: &Connection,
     workspace: &Workspace,
     name: &str,
+    deleted_at: Option<&str>,
     reason: &Reason,
 ) -> Result<Session> {
-    let id: i64 = conn
+    let candidates = deleted_named(conn, workspace, name)?;
+    if candidates.is_empty() {
+        return Err(deleted_not_found(conn, workspace, name));
+    }
+    let chosen = match deleted_at {
+        Some(time) => candidates
+            .iter()
+            .find(|candidate| candidate.deleted_at == time)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::SessionNotFound,
+                    format!(
+                        "no deleted session named '{name}' was deleted at {time}; pass --deleted-at with one of {}",
+                        deletion_times(&candidates)
+                    ),
+                )
+                .with_details(json!({"session": name, "deleted": candidates}))
+            })?,
+        None if candidates.len() > 1 => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{} deleted sessions are named '{name}', deleted at {}; pick one with `ornotes session restore {name} --deleted-at <time> --reason <text>`, passing one of those times",
+                    candidates.len(),
+                    deletion_times(&candidates)
+                ),
+            )
+            .with_details(json!({"session": name, "deleted": candidates})));
+        }
+        None => &candidates[0],
+    };
+    if let Some(other) = find_ignoring_case(conn, workspace, name)? {
+        let other = other.name;
+        return Err(Error::new(
+            ErrorCode::SessionExists,
+            format!(
+                "another session named '{other}' exists, and names are unique regardless of case; to restore this one, run `ornotes session close {other}` if it is open and `ornotes session delete {other} --reason <text>`, then `ornotes session restore {name} --deleted-at {} --reason <text>`",
+                chosen.deleted_at
+            ),
+        )
+        .with_details(json!({"session": other, "deleted_at": chosen.deleted_at})));
+    }
+    let id = chosen.id;
+    conn.execute("UPDATE sessions SET deleted_at = NULL WHERE id = ?1", [id])?;
+    record_event(conn, id, EventKind::Restored, Some(reason.as_str()), None)?;
+    get(conn, id)
+}
+
+/// A deleted session a restore may pick, as its refusals list it.
+#[derive(Debug, Serialize)]
+struct DeletedSession {
+    #[serde(skip)]
+    id: i64,
+    deleted_at: String,
+    entry_count: i64,
+}
+
+/// The deleted sessions with this exact name, oldest deletion first.
+fn deleted_named(
+    conn: &Connection,
+    workspace: &Workspace,
+    name: &str,
+) -> Result<Vec<DeletedSession>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.id, s.deleted_at,
+            (SELECT COUNT(*) FROM entries e WHERE e.session_id = s.id AND e.deleted_at IS NULL)
+         FROM sessions s WHERE s.workspace_id = ?1 AND s.name = ?2 AND s.deleted_at IS NOT NULL
+         ORDER BY s.deleted_at, s.id",
+    )?;
+    let rows = stmt.query_map(params![workspace.id, name], |row| {
+        Ok(DeletedSession {
+            id: row.get(0)?,
+            deleted_at: row.get(1)?,
+            entry_count: row.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The deletion times of `candidates`, joined for a message.
+fn deletion_times(candidates: &[DeletedSession]) -> String {
+    candidates
+        .iter()
+        .map(|candidate| candidate.deleted_at.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// The stored name of a deleted session whose name matches `name` ignoring
+/// case, the most recently deleted first.
+fn deleted_ignoring_case(
+    conn: &Connection,
+    workspace: &Workspace,
+    name: &str,
+) -> Result<Option<String>> {
+    Ok(conn
         .query_row(
-            "SELECT id FROM sessions WHERE workspace_id = ?1 AND name = ?2
+            "SELECT name FROM sessions WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
                AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT 1",
             params![workspace.id, name],
             |row| row.get(0),
         )
-        .optional()?
-        .ok_or_else(|| deleted_not_found(conn, workspace, name))?;
-    if let Some(other) = find_ignoring_case(conn, workspace, name)? {
-        return Err(Error::new(
-            ErrorCode::SessionExists,
-            format!(
-                "another session named '{}' exists, and names are unique regardless of case; it must be deleted before this one can be restored",
-                other.name
-            ),
-        ));
-    }
-    conn.execute("UPDATE sessions SET deleted_at = NULL WHERE id = ?1", [id])?;
-    record_event(conn, id, EventKind::Restored, Some(reason.as_str()), None)?;
-    get(conn, id)
+        .optional()?)
 }
 
 /// The refusal for a restore that names no deleted session: one that

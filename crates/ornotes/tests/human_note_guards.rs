@@ -245,7 +245,10 @@ mod given_an_entry_deleted_while_waiting_on_the_human {
         // data written before that guard may hold it.
         env.sql("UPDATE entries SET deleted_at = 'now' WHERE number = 1");
 
-        let run = attempt(&env, &["entry", "restore", "e1"]);
+        let run = attempt(
+            &env,
+            &["entry", "restore", "e1", "--reason", "still needed"],
+        );
 
         assert_eq!(refusal(&run), human_note_required());
     }

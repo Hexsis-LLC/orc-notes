@@ -169,6 +169,107 @@ impl Command {
     }
 }
 
+/// Why a command can't take `--session` (spec FR-011).
+const NO_SESSION: &str = "it neither acts in a session nor filters by one";
+const NAMES_ITS_SESSION: &str =
+    "a `session` subcommand acts in the session it names as its argument";
+const MAPS_AN_ENTRY: &str =
+    "`map --entry` maps the entry wherever it is, so it can't be limited to a session";
+
+impl Command {
+    /// Why the command refuses the global `--session` flag, or `None` when it
+    /// uses it: a session write acts in it, and a read filters by it or reads
+    /// that session's instructions. Every subcommand is listed, so a new one
+    /// must be classified (spec FR-011).
+    pub fn refuses_session(&self) -> Option<&'static str> {
+        let uses = |uses: bool| if uses { None } else { Some(NO_SESSION) };
+        match self {
+            Command::Init(_) => uses(false),
+            Command::Workspace(command) => match command {
+                WorkspaceCommand::List | WorkspaceCommand::Show => uses(false),
+                WorkspaceCommand::Set { .. } => uses(true),
+            },
+            Command::Session(command) => match command {
+                SessionCommand::List { .. } => uses(false),
+                SessionCommand::Start { .. }
+                | SessionCommand::Resume { .. }
+                | SessionCommand::Close { .. }
+                | SessionCommand::Reopen { .. }
+                | SessionCommand::Delete { .. }
+                | SessionCommand::Restore { .. }
+                | SessionCommand::Keep { .. } => Some(NAMES_ITS_SESSION),
+            },
+            Command::Instructions(args) => match &args.command {
+                Some(InstructionsCommand::List { .. }) => uses(false),
+                None
+                | Some(
+                    InstructionsCommand::Pending
+                    | InstructionsCommand::Add { .. }
+                    | InstructionsCommand::Edit { .. }
+                    | InstructionsCommand::Remove { .. }
+                    | InstructionsCommand::Ack { .. },
+                ) => uses(true),
+            },
+            Command::Workflow(command) => match command {
+                WorkflowCommand::List | WorkflowCommand::Show { .. } => uses(false),
+                WorkflowCommand::Create { .. }
+                | WorkflowCommand::Rename { .. }
+                | WorkflowCommand::Delete { .. }
+                | WorkflowCommand::Status(_)
+                | WorkflowCommand::Transition(_)
+                | WorkflowCommand::MoveEntries { .. } => uses(true),
+            },
+            Command::Entry(command) => match command {
+                EntryCommand::Show { .. }
+                | EntryCommand::Transitions { .. }
+                | EntryCommand::History { .. }
+                | EntryCommand::Diff { .. } => uses(false),
+                EntryCommand::HumanNote(args) => uses(args.command.is_some()),
+                EntryCommand::List(_)
+                | EntryCommand::Add { .. }
+                | EntryCommand::Edit { .. }
+                | EntryCommand::Status { .. }
+                | EntryCommand::Workflow { .. }
+                | EntryCommand::Move { .. }
+                | EntryCommand::Touch { .. }
+                | EntryCommand::Delete { .. }
+                | EntryCommand::Restore { .. }
+                | EntryCommand::Link(_)
+                | EntryCommand::Unlink(_) => uses(true),
+            },
+            Command::Fog(command) => match command {
+                FogCommand::History { .. } => uses(false),
+                FogCommand::List { .. }
+                | FogCommand::Add { .. }
+                | FogCommand::Edit { .. }
+                | FogCommand::Promote { .. }
+                | FogCommand::Move { .. }
+                | FogCommand::Dismiss { .. } => uses(true),
+            },
+            Command::Map(args) => match args.entry {
+                Some(_) => Some(MAPS_AN_ENTRY),
+                None => uses(true),
+            },
+            Command::Changes(_) | Command::Log(_) => uses(true),
+            Command::Link(command) => match command {
+                LinkCommand::View(_) => uses(true),
+                LinkCommand::Workspace
+                | LinkCommand::Session { .. }
+                | LinkCommand::Entry { .. }
+                | LinkCommand::Compare { .. }
+                | LinkCommand::Instruction { .. } => uses(false),
+            },
+            Command::Show(_) => uses(false),
+            Command::Skills(command) => match command {
+                SkillsCommand::Install
+                | SkillsCommand::Status
+                | SkillsCommand::Ack
+                | SkillsCommand::Remove => uses(false),
+            },
+        }
+    }
+}
+
 #[derive(Debug, Args)]
 pub struct InitArgs {
     /// Start with no workflows or instructions.
@@ -245,6 +346,10 @@ pub enum SessionCommand {
     /// Restore a deleted session.
     Restore {
         name: String,
+        /// Pick, by its deletion time, one of several deleted sessions of
+        /// this name.
+        #[arg(long)]
+        deleted_at: Option<String>,
         /// Why it is restored, kept on its events.
         #[arg(long)]
         reason: String,
@@ -316,8 +421,8 @@ pub enum InstructionsCommand {
         #[arg(long)]
         note: Option<String>,
     },
-    /// List the instructions pending in the session, which hold its writes
-    /// until acknowledged.
+    /// List the instructions pending in the session, which hold its writes,
+    /// or, for close instructions, its close, until acknowledged.
     Pending,
 }
 
@@ -676,6 +781,9 @@ pub enum EntryCommand {
     /// Restore a deleted entry.
     Restore {
         entry: String,
+        /// Why it is restored, kept in its history.
+        #[arg(long, required = true)]
+        reason: String,
         #[command(flatten)]
         human_note: HumanNoteFlags,
     },

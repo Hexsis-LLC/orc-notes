@@ -52,6 +52,45 @@ pub struct Transition {
     pub requires_reason: bool,
 }
 
+/// Of `statuses` (each name with its group, in order), the unfinished ones
+/// with no path along `transitions` (each `from`, `None` for any status, and
+/// `to`) to a done-group status, in order (spec FR-036).
+pub(crate) fn stranded<'a>(
+    statuses: &[(&'a str, StatusGroup)],
+    transitions: &[(Option<&str>, &str)],
+) -> Vec<&'a str> {
+    let mut reaches: Vec<&str> = statuses
+        .iter()
+        .filter(|(_, group)| *group == StatusGroup::Done)
+        .map(|(name, _)| *name)
+        .collect();
+    loop {
+        let before = reaches.len();
+        for (from, to) in transitions {
+            if !reaches.contains(to) {
+                continue;
+            }
+            let sources: Vec<&str> = match from {
+                Some(from) => vec![*from],
+                None => statuses.iter().map(|(name, _)| *name).collect(),
+            };
+            for source in sources {
+                if !reaches.contains(&source) {
+                    reaches.push(source);
+                }
+            }
+        }
+        if reaches.len() == before {
+            break;
+        }
+    }
+    statuses
+        .iter()
+        .filter(|(name, _)| !reaches.contains(name))
+        .map(|(name, _)| *name)
+        .collect()
+}
+
 impl Workflow {
     /// Finds a status by its exact name, including case. A name that differs
     /// only in case is refused with `STATUS_NOT_FOUND`, naming the stored
@@ -152,37 +191,17 @@ impl Workflow {
     /// done-group status, in status order. A transition from any status
     /// leads to its target from every status (spec FR-036).
     pub fn stranded(&self) -> Vec<&str> {
-        let mut reaches: Vec<&str> = self
+        let statuses: Vec<(&str, StatusGroup)> = self
             .statuses
             .iter()
-            .filter(|status| status.group == StatusGroup::Done)
-            .map(|status| status.name.as_str())
+            .map(|status| (status.name.as_str(), status.group))
             .collect();
-        loop {
-            let before = reaches.len();
-            for transition in &self.transitions {
-                if !reaches.contains(&transition.to.as_str()) {
-                    continue;
-                }
-                let sources: Vec<&str> = match &transition.from {
-                    Some(from) => vec![from.as_str()],
-                    None => self.statuses.iter().map(|s| s.name.as_str()).collect(),
-                };
-                for source in sources {
-                    if !reaches.contains(&source) {
-                        reaches.push(source);
-                    }
-                }
-            }
-            if reaches.len() == before {
-                break;
-            }
-        }
-        self.statuses
+        let transitions: Vec<(Option<&str>, &str)> = self
+            .transitions
             .iter()
-            .filter(|status| !reaches.contains(&status.name.as_str()))
-            .map(|status| status.name.as_str())
-            .collect()
+            .map(|transition| (transition.from.as_deref(), transition.to.as_str()))
+            .collect();
+        stranded(&statuses, &transitions)
     }
 
     /// Whether a move from `from` to `to` needs a reason: the target status
@@ -620,10 +639,64 @@ fn ensure_regroup_keeps_done(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HumanNotes(Vec<(i64, HumanNote)>);
 
+/// The keyword a transition's `--from` takes for every status (spec
+/// FR-034).
+pub const ANY: &str = "any";
+
+/// Refuses a status name that isn't a valid name, or that is the transition
+/// keyword `any` in any case, with `INVALID_NAME`: such a status could never
+/// be a transition's source, and `Any` beside `any` would read as the keyword.
+fn validate_status_name(name: &str) -> Result<()> {
+    validate_name(name, "status name")?;
+    if name.eq_ignore_ascii_case(ANY) {
+        return Err(Error::new(
+            ErrorCode::InvalidName,
+            format!(
+                "'{name}' can't be a status name: `{ANY}` is the transition keyword for every status; pick another name"
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// A JSON object's members in document order, a repeated key kept each
+/// time, so [`HumanNotes::parse`] can refuse it.
+struct Members(Vec<(String, Value)>);
+
+impl<'de> serde::Deserialize<'de> for Members {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Members, D::Error> {
+        struct MembersVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for MembersVisitor {
+            type Value = Members;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Members, A::Error> {
+                let mut members = Vec::new();
+                while let Some(member) = map.next_entry::<String, Value>()? {
+                    members.push(member);
+                }
+                Ok(Members(members))
+            }
+        }
+
+        deserializer.deserialize_map(MembersVisitor)
+    }
+}
+
 impl HumanNotes {
     /// Parses `--human-notes`: a JSON object mapping each entry ID, such as
-    /// `"e12"`, to its note. Anything else, an ID that isn't one, a note that
-    /// isn't text, or a blank note is refused with `INVALID_INPUT`.
+    /// `"e12"`, to its note. Anything else, an empty object, an ID that
+    /// isn't one, a key given twice, a note that isn't text, or a blank note
+    /// is refused with `INVALID_INPUT`.
     pub fn parse(text: &str) -> Result<HumanNotes> {
         let invalid = |message: String| Error::new(ErrorCode::InvalidInput, message);
         let value: Value = serde_json::from_str(text).map_err(|error| {
@@ -631,13 +704,29 @@ impl HumanNotes {
                 "the human notes aren't JSON ({error}); write an object mapping each entry ID to its note, such as {{\"e12\": \"...\"}}"
             ))
         })?;
-        let Value::Object(map) = value else {
+        if !value.is_object() {
             return Err(invalid(
                 "the human notes must be a JSON object mapping each entry ID to its note, such as {\"e12\": \"...\"}".to_owned(),
             ));
-        };
-        let mut notes = Vec::with_capacity(map.len());
-        for (id, note) in map {
+        }
+        // Parsed again member by member: a map keeps only the last value of
+        // a repeated key, which would drop a note without saying so.
+        let Members(members) = serde_json::from_str(text)
+            .map_err(|error| invalid(format!("the human notes aren't a JSON object ({error})")))?;
+        if members.is_empty() {
+            return Err(invalid(
+                "the human notes are an empty object; give a note for each entry the change puts in a status that needs the human, such as {\"e12\": \"...\"}, or drop --human-notes when it puts none there".to_owned(),
+            ));
+        }
+        for (index, (key, _)) in members.iter().enumerate() {
+            if members[..index].iter().any(|(seen, _)| seen == key) {
+                return Err(invalid(format!(
+                    "the human notes give the key \"{key}\" more than once; give each entry one note"
+                )));
+            }
+        }
+        let mut notes = Vec::with_capacity(members.len());
+        for (id, note) in members {
             let number = crate::entry::parse_id(&id)?;
             let Value::String(note) = note else {
                 return Err(invalid(format!("the human note for {id} must be text")));
@@ -711,8 +800,11 @@ impl<'a> ChangeOptions<'a> {
 /// written, so each entry's new version carries its note. Refused with
 /// `HUMAN_NOTE_REQUIRED`, listing every such entry, without notes, and with
 /// `INVALID_INPUT` when the notes leave one out or name an entry the change
-/// doesn't put there (spec FR-047). With `needs_human` false the change puts
-/// no entry there, so the notes may name none.
+/// doesn't put there (spec FR-047). With `needs_human` false, or no live
+/// entry among `rows`, the change puts no entry there, so notes given are
+/// refused with `INVALID_INPUT`: the flag would do nothing. Every
+/// workflow-level change that takes `--human-notes` calls this, whatever it
+/// changes.
 fn write_human_notes(
     conn: &Connection,
     rows: &[i64],
@@ -757,6 +849,17 @@ fn write_human_notes(
         )
         .with_details(json!({"status": status, "entries": listed})));
     };
+    if affected.is_empty() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "this change puts no entry in a status that needs the human, so it takes no human notes; drop --human-notes",
+        )
+        .with_details(json!({
+            "status": status,
+            "affected": [],
+            "unaffected": ids(&notes.numbers().collect::<Vec<_>>()),
+        })));
+    }
     let mut missing: Vec<i64> = affected_numbers
         .iter()
         .copied()
@@ -784,11 +887,7 @@ fn write_human_notes(
             format!(
                 "the human notes {}; give a note for exactly {}",
                 problems.join(" and "),
-                if affected_numbers.is_empty() {
-                    "no entries".to_owned()
-                } else {
-                    ids(&affected_numbers).join(", ")
-                }
+                ids(&affected_numbers).join(", ")
             ),
         )
         .with_details(json!({
@@ -920,6 +1019,22 @@ pub fn delete_with(
     if move_to.is_some() {
         options.required_reason("delete --move-to")?;
     }
+    // Resolved even when nothing moves, so `--move-to` always names a
+    // status that exists.
+    let destination = match move_to {
+        Some((target_workflow, target_status)) => {
+            let target = get(conn, workspace, target_workflow)?;
+            if target.id == workflow.id {
+                return Err(Error::new(
+                    ErrorCode::InvalidInput,
+                    "entries can't move to the workflow being deleted",
+                ));
+            }
+            let status = target.status(target_status)?.clone();
+            Some((target, status))
+        }
+        None => None,
+    };
     let entries = entry_count(
         conn,
         "SELECT COUNT(*) FROM entries WHERE workflow_id = ?1",
@@ -927,7 +1042,7 @@ pub fn delete_with(
     )?;
     let mut affected = Vec::new();
     if entries > 0 {
-        let Some((target_workflow, target_status)) = move_to else {
+        let Some((target, status)) = destination else {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
@@ -936,14 +1051,6 @@ pub fn delete_with(
                 ),
             ));
         };
-        let target = get(conn, workspace, target_workflow)?;
-        if target.id == workflow.id {
-            return Err(Error::new(
-                ErrorCode::InvalidInput,
-                "entries can't move to the workflow being deleted",
-            ));
-        }
-        let status = target.status(target_status)?;
         let rows = entry_rows(conn, "workflow_id", workflow.id)?;
         write_human_notes(conn, &rows, &status.name, status.needs_human, options)?;
         affected = move_rows(
@@ -992,7 +1099,7 @@ fn move_rows(
     }
     ensure_closed_sessions_stay_done(conn, target.id)?;
     ensure_finish_checks_all(conn, &rows)?;
-    ensure_reopened_not_under_finished(conn, &finished)?;
+    ensure_reopened_not_under_finished(conn, &finished, session)?;
     let note = version::VersionNote {
         reason: reason.map(Reason::as_str),
         also_changed: &[],
@@ -1026,7 +1133,7 @@ pub fn add_status(
     new: NewStatus<'_>,
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
-    validate_name(new.name, "status name")?;
+    validate_status_name(new.name)?;
     if let Some(other) = workflow.status_ignoring_case(new.name) {
         return Err(Error::new(
             ErrorCode::StatusExists,
@@ -1112,7 +1219,7 @@ pub fn rename_status(
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
     let status = workflow.status(name)?.clone();
-    validate_name(new_name, "status name")?;
+    validate_status_name(new_name)?;
     if new_name == status.name {
         return Err(Error::new(
             ErrorCode::NoChange,
@@ -1427,6 +1534,11 @@ pub fn merge_status_with(
         "UPDATE entries SET status_id = ?2 WHERE status_id = ?1",
         params![source.id, target.id],
     )?;
+    let mut kept_marks: Vec<String> = Vec::new();
+    // Moving into the merged status needed a reason while the target's
+    // doesn't, so each transition redirected into the target carries that
+    // mark itself.
+    let source_mark = source.requires_reason && !target.requires_reason;
     for transition in &workflow.transitions {
         let from_name = transition.from.as_deref();
         let touches_source =
@@ -1445,12 +1557,45 @@ pub fn merge_status_with(
             workflow.status(&transition.to)?.id
         };
         conn.execute("DELETE FROM transitions WHERE id = ?1", [transition.id])?;
-        if new_from != Some(new_to) {
+        if new_from == Some(new_to) {
+            continue;
+        }
+        let from_status_mark = source_mark && transition.to == source.name;
+        let requires_reason = transition.requires_reason || from_status_mark;
+        let inserted = conn.execute(
+            "INSERT OR IGNORE INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![workflow.id, new_from, new_to, requires_reason],
+        )?;
+        // A redirected transition that lands on an existing one keeps the
+        // stricter reason mark of the two, and one redirected into the
+        // target keeps the merged status's mark, so a merge never drops a
+        // reason mark. Each transition whose mark was kept is listed.
+        let kept = if inserted == 0 && requires_reason {
             conn.execute(
-                "INSERT OR IGNORE INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![workflow.id, new_from, new_to, transition.requires_reason],
-            )?;
+                "UPDATE transitions SET requires_reason = 1
+                  WHERE workflow_id = ?1 AND IFNULL(from_status_id, 0) = IFNULL(?2, 0)
+                    AND to_status_id = ?3 AND requires_reason = 0",
+                params![workflow.id, new_from, new_to],
+            )? > 0
+        } else {
+            inserted > 0 && from_status_mark && !transition.requires_reason
+        };
+        if kept {
+            let from_label = match from_name {
+                Some(name) if name == source.name => target.name.as_str(),
+                Some(name) => name,
+                None => ANY,
+            };
+            let to_label = if transition.to == source.name {
+                target.name.as_str()
+            } else {
+                transition.to.as_str()
+            };
+            let mark = format!("{from_label} -> {to_label}");
+            if !kept_marks.contains(&mark) {
+                kept_marks.push(mark);
+            }
         }
     }
     conn.execute("DELETE FROM statuses WHERE id = ?1", [source.id])?;
@@ -1464,14 +1609,14 @@ pub fn merge_status_with(
     ensure_path_to_done(conn, &workflow)?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
     ensure_finish_checks_all(conn, &merged)?;
-    ensure_reopened_not_under_finished(conn, &finished)?;
+    ensure_reopened_not_under_finished(conn, &finished, session)?;
     let affected = affected_entries(conn, &merged)?;
     let workflow = finish(
         conn,
         workspace,
         workflow.id,
         session,
-        json!({"action": "merge_status", "from": source.name, "into": target.name}),
+        json!({"action": "merge_status", "from": source.name, "into": target.name, "kept_requires_reason": kept_marks}),
         Some(reason),
     )?;
     Ok(EntryChange { workflow, affected })
@@ -1518,11 +1663,23 @@ pub fn remove_status_with(
     if move_to.is_some() {
         options.required_reason("status remove --move-to")?;
     }
+    // Resolved even when nothing moves, so `--move-to` always names a
+    // status that exists.
+    let target = move_to
+        .map(|move_to| workflow.status(move_to))
+        .transpose()?
+        .cloned();
+    if target.as_ref().is_some_and(|target| target.id == status.id) {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "entries can't move to the status being removed",
+        ));
+    }
     let moved = entry_rows(conn, "status_id", status.id)?;
     let finished = finished_rows(conn, &moved)?;
     if !moved.is_empty() {
         let entries = moved.len();
-        let Some(move_to) = move_to else {
+        let Some(target) = target else {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
@@ -1531,13 +1688,6 @@ pub fn remove_status_with(
                 ),
             ));
         };
-        let target = workflow.status(move_to)?;
-        if target.id == status.id {
-            return Err(Error::new(
-                ErrorCode::InvalidInput,
-                "entries can't move to the status being removed",
-            ));
-        }
         write_human_notes(conn, &moved, &target.name, target.needs_human, options)?;
         conn.execute(
             "UPDATE entries SET status_id = ?2 WHERE status_id = ?1",
@@ -1561,7 +1711,7 @@ pub fn remove_status_with(
     ensure_path_to_done(conn, &workflow)?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
     ensure_finish_checks_all(conn, &moved)?;
-    ensure_reopened_not_under_finished(conn, &finished)?;
+    ensure_reopened_not_under_finished(conn, &finished, session)?;
     let affected = affected_entries(conn, &moved)?;
     let workflow = finish(
         conn,

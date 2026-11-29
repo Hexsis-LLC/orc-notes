@@ -25,7 +25,7 @@ cargo run -p ornotes -- skills ack
 cargo run -p ornotes -- init
 ```
 
-With both set, the build acts like the installed CLI against those folders: it refreshes the skill copy in `CLAUDE_CONFIG_DIR` when its version or skill text differs from the copy's marker. The skill gate refuses every write while the copy isn't in order (`SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`), and after each install or refresh until `skills ack` runs (`SKILL_ACK_REQUIRED`); reads and the `skills` commands always run. So after you change `skills/ornotes/SKILL.md` and rebuild, run `skills ack` again. A per-project copy at `<repository>/.claude/skills/ornotes/SKILL.md` must also be current, or writes in that repository are refused. The CLI's integration tests set both folders through `crates/ornotes/tests/support/mod.rs`, and their `Env::new` installs and acknowledges the skill.
+With both set, the build acts like the installed CLI against those folders: it refreshes the skill copy in `CLAUDE_CONFIG_DIR` when its version or skill text differs from the copy's marker. The skill gate refuses every write while the copy isn't in order (`SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`), and after each install or refresh until `skills ack` runs (`SKILL_ACK_REQUIRED`); reads, `skills install`, and `skills status` always pass the skill gate, and `skills ack` needs a current copy. So after you change `skills/ornotes/SKILL.md` and rebuild, run `skills ack` again. A per-project copy at `<repository>/.claude/skills/ornotes/SKILL.md` must also be current, or writes in that repository are refused. The CLI's integration tests set both folders through `crates/ornotes/tests/support/mod.rs`, and their `Env::new` installs and acknowledges the skill.
 
 A notice, such as the one after a refresh, prints on standard output as a `notice: <text>` line before the command's output, never on standard error, and in the JSON `notices` array.
 
@@ -47,6 +47,8 @@ Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002
 5. Resume each open session with `ornotes session resume <name>`, then acknowledge each start instruction it lists with `ornotes instructions ack <id> --session <name>`. A session whose harness isn't `claude-code`, `codex`, or `t3-code` resumes only with `--harness` naming one of them.
 6. Pass `--session <name>` on every write. `ORNOTES_SESSION` is removed and never read, so take it out of shell profiles and harness settings.
 7. Optionally, add the baseline's reason marks and your staleness rules to each workspace created before 0.2.0, as the skill's [Workspaces from before 0.2.0](../../skills/ornotes/SKILL.md#workspaces-from-before-020) describes.
+
+0.1.x let a new session take a deleted session's name, so a migrated database can hold several deleted sessions of one name, and a live session can hold a deleted one's name. `ornotes session restore <name> --reason <text>` refuses the first case with `INVALID_INPUT`, listing each deletion time in `details.deleted`; pick one with `--deleted-at <time>`. In the second case it says to close and delete the live session, then restore with `--deleted-at`.
 
 A 0.1.x CLI refuses the migrated database. To go back, reinstall 0.1.x and copy the backup over `ornotes.db`.
 

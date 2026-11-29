@@ -91,22 +91,39 @@ pub fn close_session(
 
 /// Acknowledges every instruction pending in the session `name`, and every
 /// close instruction it has yet to acknowledge, so it can write and close.
+/// A close instruction is pending only once a close is refused over it, so
+/// when any is due this attempts a close, which the session, empty by then,
+/// refuses over them, then acknowledges each.
 pub fn ack_all(test: &mut TestWorkspace, name: &str) {
+    use ornotes_core::ErrorCode;
+    use ornotes_core::instruction;
+    ack_pending(test, name);
+    let workspace = test.workspace.clone();
+    let close_due = test.read(|tx| {
+        let found = ornotes_core::session::find(tx, &workspace, name)?;
+        instruction::close_due(tx, &workspace, &found)
+    });
+    if close_due.is_empty() {
+        return;
+    }
+    let refused = close_session(test, name).expect_err("the close wasn't refused");
+    assert_eq!(
+        refused.code,
+        ErrorCode::InstructionsPending,
+        "the close of {name} wasn't refused over its close instructions: {}",
+        refused.message
+    );
+    ack_pending(test, name);
+}
+
+/// Acknowledges every instruction pending in the session `name`.
+fn ack_pending(test: &mut TestWorkspace, name: &str) {
     use ornotes_core::instruction;
     let workspace = test.workspace.clone();
     test.write(|tx| {
         let found = ornotes_core::session::find(tx, &workspace, name)?;
-        let mut ids: Vec<String> = instruction::pending(tx, &found)?
-            .into_iter()
-            .map(|pending| pending.instruction.id)
-            .collect();
-        ids.extend(
-            instruction::close_due(tx, &workspace, &found)?
-                .into_iter()
-                .map(|due| due.id),
-        );
-        for id in ids {
-            instruction::ack(tx, &workspace, &found, &id, None)?;
+        for pending in instruction::pending(tx, &found)? {
+            instruction::ack(tx, &workspace, &found, &pending.instruction.id, None)?;
         }
         Ok(())
     });

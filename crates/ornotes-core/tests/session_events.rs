@@ -217,7 +217,9 @@ mod given_a_closed_session {
         fn act() -> (TestWorkspace, Vec<SessionEvent>) {
             let (mut test, workspace) = setup_closed();
             test.write(|tx| session::delete(tx, &workspace, "s1", &reason_of("finished")));
-            test.write(|tx| session::restore(tx, &workspace, "s1", &reason_of("needed again")));
+            test.write(|tx| {
+                session::restore(tx, &workspace, "s1", None, &reason_of("needed again"))
+            });
             let recorded = events(&mut test, "s1");
             (test, recorded)
         }

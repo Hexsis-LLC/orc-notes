@@ -431,7 +431,9 @@ mod given_an_entry_deleted_while_waiting_on_the_human {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_deleted();
-            let error = test.write_err(|tx| entry::restore(tx, &workspace, &session, "e1"));
+            let error = test.write_err(|tx| {
+                entry::restore(tx, &workspace, &session, "e1", &reason("still needed"))
+            });
             (test, workspace, error)
         }
 
@@ -459,7 +461,10 @@ mod given_an_entry_deleted_while_waiting_on_the_human {
                 &workspace,
                 &session,
                 "e1",
-                ChangeNotes::human_note(&note),
+                ChangeNotes {
+                    reason: Some(&reason("still needed")),
+                    human_note: Some(&note),
+                },
             )
         });
 
@@ -822,6 +827,13 @@ mod given_human_notes_text {
     }
 
     #[test]
+    fn when_it_is_an_empty_object_then_it_is_refused_as_invalid_input() {
+        let error = HumanNotes::parse("{}").unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
     fn when_it_isnt_an_object_then_it_is_refused_as_invalid_input() {
         let error = HumanNotes::parse(r#"["e1"]"#).unwrap_err();
 
@@ -833,5 +845,23 @@ mod given_human_notes_text {
         let error = HumanNotes::parse(r#"{"one": "note"}"#).unwrap_err();
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
+    }
+
+    mod when_a_key_is_given_twice {
+        use super::*;
+
+        fn act() -> ornotes_core::Error {
+            HumanNotes::parse(r#"{"e1": "draft", "e1": "final"}"#).unwrap_err()
+        }
+
+        #[test]
+        fn then_it_is_refused_as_invalid_input() {
+            assert_eq!(act().code, ErrorCode::InvalidInput);
+        }
+
+        #[test]
+        fn then_the_message_names_the_key() {
+            assert!(act().message.contains("\"e1\""), "{}", act().message);
+        }
     }
 }

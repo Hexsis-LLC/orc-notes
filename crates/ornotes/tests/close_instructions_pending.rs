@@ -1,8 +1,8 @@
 //! After `session close` is refused over close instructions, they are
 //! pending in the session: removing one or changing its text or cadence is
-//! refused, the session's writes are held, and acknowledging them lets it
-//! close (spec FR-017, FR-019, AC-023, review finding
-//! `close-instructions-dodge`).
+//! refused, the session's next close is held while its other writes go on,
+//! and acknowledging them lets it close (spec FR-016, FR-017, FR-019,
+//! AC-023, review finding `close-instructions-dodge`, PR #27 round 3 Low 2).
 
 mod support;
 
@@ -180,25 +180,63 @@ mod given_s1_refused_a_close_over_its_close_instructions {
         assert_eq!(refusal(&run), (1, "INSTRUCTIONS_PENDING".to_owned()));
     }
 
-    mod when_s1_adds_an_entry {
+    mod when_s1_writes_a_log_line_and_takes_over_an_entry_of_s2 {
         use super::*;
 
-        fn act() -> Run {
+        fn act() -> (Run, Run) {
             let env = setup_refused();
-            attempt(
+            add_entry_in_s2(&env);
+            let logged = attempt(
                 &env,
                 &[
                     "--session",
                     "s1",
-                    "entry",
+                    "log",
                     "add",
-                    "Ship it",
-                    "--workflow",
-                    "work",
-                    "--status",
-                    "todo",
+                    "Writing the hand-off note.",
                 ],
-            )
+            );
+            let moved = take_over(&env);
+            (logged, moved)
+        }
+
+        #[test]
+        fn then_the_log_line_is_written() {
+            let (logged, _) = act();
+            assert_eq!(logged.code, 0, "{}", logged.stdout);
+        }
+
+        #[test]
+        fn then_the_entry_moves_to_s1() {
+            let (_, moved) = act();
+            assert_eq!(
+                moved.json()["data"]["entry"]["session"],
+                "s1",
+                "{}",
+                moved.stdout
+            );
+        }
+    }
+
+    mod when_s1_hands_the_entry_back_and_closes_again {
+        use super::*;
+
+        fn act() -> Run {
+            let env = setup_refused();
+            add_entry_in_s2(&env);
+            take_over(&env);
+            env.ok(&[
+                "--session",
+                "s1",
+                "entry",
+                "move",
+                "e1",
+                "--to-session",
+                "s2",
+                "--reason",
+                "s2 owns it",
+            ]);
+            attempt(&env, &["session", "close", "s1"])
         }
 
         #[test]
@@ -211,6 +249,29 @@ mod given_s1_refused_a_close_over_its_close_instructions {
             let listed = ids(&act().json()["error"]["details"]["instructions"]);
             assert!(listed.contains(&GLOBAL_CLOSE.to_owned()), "{listed:?}");
         }
+
+        #[test]
+        fn then_the_refusal_says_to_acknowledge_each_then_close_again() {
+            let message = act().json()["error"]["message"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            assert!(
+                message.contains("for each, then run `ornotes session close s1` again"),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_s1_writes_a_log_line_acknowledges_each_pending_instruction_and_closes_then_s1_closes() {
+        let env = setup_refused();
+        env.ok(&["--session", "s1", "log", "add", "Wrote the hand-off note."]);
+        env.ack_pending("s1");
+
+        let closed = env.json(&["session", "close", "s1"]);
+
+        assert_eq!(closed["data"]["session"]["state"], "closed");
     }
 
     mod when_s1_lists_its_pending_instructions {
@@ -304,6 +365,39 @@ mod given_no_close_attempted {
 
         assert_eq!(run.code, 0, "{}", run.stdout);
     }
+}
+
+/// Adds e1 in s2, which s1 can take over.
+fn add_entry_in_s2(env: &Env) {
+    env.ok(&[
+        "--session",
+        "s2",
+        "entry",
+        "add",
+        "Ship it",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ]);
+}
+
+/// Has s1 take e1 over from s2, whatever the outcome.
+fn take_over(env: &Env) -> Run {
+    attempt(
+        env,
+        &[
+            "--session",
+            "s1",
+            "entry",
+            "move",
+            "e1",
+            "--to-session",
+            "s1",
+            "--reason",
+            "s1 writes it up",
+        ],
+    )
 }
 
 /// Runs a command with `--json`, whatever its outcome.

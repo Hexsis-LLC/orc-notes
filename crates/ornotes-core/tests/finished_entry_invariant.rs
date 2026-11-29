@@ -373,7 +373,9 @@ mod given_a_finished_entry_with_a_deleted_unfinished_child {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
-            let error = test.write_err(|tx| entry::restore(tx, &workspace, &session, "e2"));
+            let error = test.write_err(|tx| {
+                entry::restore(tx, &workspace, &session, "e2", &reason("still needed"))
+            });
             (test, workspace, error)
         }
 

@@ -1,6 +1,7 @@
 //! Padded titles, titles with control characters, a `--since` in the
-//! future, and a zero `--since` duration are refused with `INVALID_INPUT`
-//! (spec FR-032, FR-033, AC-040, AC-041).
+//! future, and a zero `--since` duration are refused with `INVALID_INPUT`,
+//! and a `--group` that isn't spelled as one of the four groups is refused
+//! as a usage error (spec FR-032, FR-033, FR-034, AC-040, AC-041).
 
 mod support;
 
@@ -51,6 +52,25 @@ mod given_a_session {
         assert_eq!(
             code(&setup(), &["entry", "edit", "e1", "--title", "Ship it "]),
             "INVALID_INPUT"
+        );
+    }
+
+    #[test]
+    fn when_a_status_is_added_with_the_group_in_progress_hyphenated_then_it_is_refused_as_usage() {
+        assert_eq!(
+            code(
+                &setup(),
+                &[
+                    "workflow",
+                    "status",
+                    "add",
+                    "work",
+                    "review",
+                    "--group",
+                    "in-progress",
+                ],
+            ),
+            "USAGE"
         );
     }
 }
