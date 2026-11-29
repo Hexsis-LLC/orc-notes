@@ -3,10 +3,11 @@
 
 use crate::cli::Cli;
 use ornotes_core::carry_out::{self, CarryOut};
+use ornotes_core::checkpoint::{self, CheckpointDue};
 use ornotes_core::detect::{self, Locator};
 use ornotes_core::instruction::Instruction;
 use ornotes_core::session::{self, Session};
-use ornotes_core::session_work::{self, WriteOptions, Written};
+use ornotes_core::session_work::{self, WriteOptions};
 use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{Error, ErrorCode, Result, Store};
 use rusqlite::Transaction;
@@ -30,6 +31,10 @@ pub struct Context {
     /// The session the command acts in, once it is known: the envelope's
     /// `session` field and the text's `Session: <name>.` line.
     acting: Option<String>,
+    /// The checkpoint the command's write opened, once it committed: the
+    /// envelope's `checkpoint` field and the text's `Checkpoint c<N> due:`
+    /// block.
+    checkpoint: Option<CheckpointDue>,
 }
 
 impl Context {
@@ -42,6 +47,7 @@ impl Context {
             command,
             store: None,
             acting: None,
+            checkpoint: None,
         }
     }
 
@@ -96,6 +102,17 @@ impl Context {
     /// The session the command acted in, if any.
     pub fn acting_session(&self) -> Option<String> {
         self.acting.clone()
+    }
+
+    /// Records the checkpoint the command's write opened, so the output
+    /// prints it.
+    pub fn opened(&mut self, checkpoint: Option<CheckpointDue>) {
+        self.checkpoint = checkpoint;
+    }
+
+    /// The checkpoint the command's write opened, if any.
+    pub fn opened_checkpoint(&mut self) -> Option<CheckpointDue> {
+        self.checkpoint.take()
     }
 
     /// Runs a read against the current workspace.
@@ -169,14 +186,15 @@ impl Context {
     ) -> Result<(T, Vec<Instruction>)> {
         let carry_out = self.carry_out.clone();
         let command = self.command.clone();
-        self.in_acting_session(|tx, workspace, acting| {
+        let written = self.in_acting_session(|tx, workspace, acting| {
             let ids: Vec<&str> = carry_out.iter().map(String::as_str).collect();
             let carry_out = CarryOut::new(&command, &ids);
             carry_out::session_write_for(tx, workspace, acting, &options, &carry_out, || {
                 f(tx, workspace, acting)
             })
-            .map(Written::into_parts)
-        })
+        })?;
+        self.checkpoint = written.checkpoint;
+        Ok((written.value, written.due))
     }
 
     /// Runs `instructions ack` in the acting session, in one transaction:
@@ -200,6 +218,27 @@ impl Context {
     ) -> Result<T> {
         self.in_acting_session(|tx, workspace, acting| {
             session_work::settle_friction(tx, acting, || f(tx, workspace, acting))
+        })
+    }
+
+    /// Runs `checkpoint settle` in the acting session, in one transaction:
+    /// held by pending instructions and friction, not by the checkpoint it
+    /// settles or overdue entries, and not counted as a write (ADR 0006).
+    pub fn session_settle_checkpoint<T>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+    ) -> Result<T> {
+        self.in_acting_session(|tx, workspace, acting| {
+            session_work::settle_checkpoint(tx, workspace, acting, || f(tx, workspace, acting))
+        })
+    }
+
+    /// Runs `checkpoint run` in the acting session, in one transaction:
+    /// held by pending instructions, friction, and an open checkpoint, and
+    /// not counted as a write (spec FR-033).
+    pub fn session_run_checkpoint(&mut self) -> Result<checkpoint::Checkpoint> {
+        self.in_acting_session(|tx, workspace, acting| {
+            session_work::run_checkpoint(tx, workspace, acting)
         })
     }
 

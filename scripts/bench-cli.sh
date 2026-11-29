@@ -27,10 +27,14 @@ cd "$WORK/repo"
 "$BIN" skills ack >/dev/null
 "$BIN" init >/dev/null
 "$BIN" session start bench --harness claude-code >/dev/null
-# Acknowledge the baseline's start instruction (i1), and remove its every:10
-# instruction (i2), so no instruction comes due while the writes are timed.
+# Acknowledge the baseline's start instruction (i1); the baseline has no
+# write instruction, so none comes due while the writes are timed. Open and
+# settle the session's first checkpoint (c1, whose one item is the friction
+# question), so no checkpoint holds the writes: the next comes due only 20
+# minutes after it was settled.
 "$BIN" --session bench instructions ack i1 >/dev/null
-"$BIN" --session bench instructions remove i2 --reason "not timed in the benchmark" >/dev/null
+"$BIN" --session bench checkpoint run >/dev/null
+"$BIN" --session bench checkpoint settle c1.1 --outcome none >/dev/null
 
 echo "Seeding 1,000 entries..."
 for n in $(seq 1 1000); do

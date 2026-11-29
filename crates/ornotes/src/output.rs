@@ -1,10 +1,11 @@
 //! The output contract (ADR 0004): readable text by default, one JSON
 //! envelope with `--json`, due instructions, friction the command made
-//! pending, and notices beside the result, and the session the command acted
+//! pending, the checkpoint it opened, and notices beside the result, and the session the command acted
 //! in. In text, notices print on standard
 //! output as `notice:` lines before the command's output, never on standard
 //! error.
 
+use ornotes_core::checkpoint::{CheckpointDue, ItemKind};
 use ornotes_core::clock;
 use ornotes_core::friction::{self, FrictionDue};
 use ornotes_core::instruction::Instruction;
@@ -22,6 +23,9 @@ pub struct Output {
     /// The friction keys the command made pending: the envelope's
     /// `friction_due` field, and the text's `Friction due:` block.
     pub friction_due: Vec<FrictionDue>,
+    /// The checkpoint the command's write opened: the envelope's
+    /// `checkpoint` field, and the text's `Checkpoint c<N> due:` block.
+    pub checkpoint: Option<CheckpointDue>,
     /// The session the command acted in: the envelope's `session` field, and
     /// the text's last line, `Session: <name>.`.
     pub session: Option<String>,
@@ -34,6 +38,7 @@ impl Output {
             text: text.into(),
             instructions: Vec::new(),
             friction_due: Vec::new(),
+            checkpoint: None,
             session: None,
         }
     }
@@ -98,6 +103,7 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                     "data": output.data,
                     "instructions": output.instructions,
                     "friction_due": output.friction_due,
+                    "checkpoint": output.checkpoint,
                     "notices": notices,
                     "session": output.session,
                 });
@@ -117,8 +123,14 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                     &output.friction_due,
                     output.session.as_deref().unwrap_or("<name>"),
                 );
+                if let Some(checkpoint) = &output.checkpoint {
+                    push_checkpoint_due(&mut out, checkpoint);
+                }
                 if let Some(session) = &output.session {
-                    if !output.instructions.is_empty() || !output.friction_due.is_empty() {
+                    if !output.instructions.is_empty()
+                        || !output.friction_due.is_empty()
+                        || output.checkpoint.is_some()
+                    {
                         push_line(&mut out, "");
                     }
                     push_line(&mut out, &session_line(session));
@@ -232,6 +244,7 @@ pub fn error_envelope(
         },
         "instructions": instructions,
         "friction_due": [],
+        "checkpoint": null,
         "notices": notices,
         "session": session,
     })
@@ -297,6 +310,33 @@ fn push_friction_due(out: &mut String, due: &[FrictionDue], session: &str) {
             ),
         );
     }
+}
+
+/// Prints the checkpoint a command's write opened, which holds the
+/// session's writes until each item is settled, with the command that
+/// settles each (spec FR-032, ADR 0004).
+fn push_checkpoint_due(out: &mut String, checkpoint: &CheckpointDue) {
+    push_line(out, &format!("\nCheckpoint {} due:", checkpoint.id));
+    for item in &checkpoint.items {
+        push_line(
+            out,
+            &checkpoint_item_line(&item.id, item.kind, item.subject.as_deref(), &item.text),
+        );
+        push_line(out, &format!("    Settle it with `{}`.", item.settle));
+    }
+    push_line(
+        out,
+        "Each item holds the session's writes until it is settled; a write on an item's entry or fog item still goes through.",
+    );
+}
+
+/// One checkpoint item as a text line: `- <id> [<kind>] <subject> <text>`.
+pub fn checkpoint_item_line(id: &str, kind: ItemKind, subject: Option<&str>, text: &str) -> String {
+    let subject = subject
+        .map(|subject| format!("{subject} "))
+        .unwrap_or_default();
+    let text = text.lines().next().unwrap_or_default();
+    format!("- {id} [{kind}] {subject}{text}")
 }
 
 /// One pending friction key as a text line: `- <key> [<kind>] <count> of

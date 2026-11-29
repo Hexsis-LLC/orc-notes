@@ -11,12 +11,12 @@ use support::{TestWorkspace, start_session};
 /// The baseline's start instruction, pending in a session that just started.
 const START: &str = "i1";
 
-/// The baseline's every:10 instruction, not pending in a new session.
-const EVERY_10: &str = "i2";
+/// The baseline's close instruction, not pending in a new session.
+const CLOSE: &str = "i2";
 
 /// The start instruction [`given_a_session_with_two_start_instructions_pending`]
 /// adds.
-const SECOND_START: &str = "i4";
+const SECOND_START: &str = "i3";
 
 mod given_a_session_with_its_start_instruction_pending {
     use super::*;
@@ -111,7 +111,7 @@ mod given_a_session_with_its_start_instruction_pending {
                     &workspace,
                     &started,
                     &ornotes_core::session_work::WriteOptions::default(),
-                    &CarryOut::new("log add", &[START, EVERY_10]),
+                    &CarryOut::new("log add", &[START, CLOSE]),
                     || log::add(tx, &workspace, &started, "DB is 4 MB", &[]),
                 )
             });
@@ -125,7 +125,7 @@ mod given_a_session_with_its_start_instruction_pending {
 
         #[test]
         fn then_the_refusal_lists_the_instruction_that_isnt_pending() {
-            assert_eq!(act().2.details.unwrap()["not_pending"], json!([EVERY_10]));
+            assert_eq!(act().2.details.unwrap()["not_pending"], json!([CLOSE]));
         }
 
         #[test]

@@ -127,15 +127,13 @@ pub const WORKFLOWS: &[BaselineWorkflow] = &[
     },
 ];
 
-/// The baseline workspace instructions, in order.
+/// The baseline workspace instructions, in order. The routine check for
+/// anything that slipped is the checkpoint now, which OR Notes runs itself,
+/// so the baseline has no every-10 instruction for it (spec FR-041).
 pub const INSTRUCTIONS: &[BaselineInstruction] = &[
     BaselineInstruction {
         text: "Record every commitment as an entry before you act on it: work, a question you owe the user, or something to check, test, research, or prototype.",
         cadence: "start",
-    },
-    BaselineInstruction {
-        text: "List the unfinished entries and the open fog, and pick up anything that has slipped.",
-        cadence: "every:10",
     },
     BaselineInstruction {
         text: "Before you close the session, move or abandon every unfinished entry and resolve every fog item.",

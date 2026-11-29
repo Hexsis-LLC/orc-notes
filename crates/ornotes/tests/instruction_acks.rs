@@ -6,11 +6,8 @@ use support::{Env, Run};
 /// The baseline's start instruction.
 const START: &str = "i1";
 
-/// The baseline's every:10 instruction.
-const EVERY_10: &str = "i2";
-
 /// The baseline's close instruction.
-const CLOSE: &str = "i3";
+const CLOSE: &str = "i2";
 
 const ADD: &[&str] = &[
     "entry",
@@ -191,7 +188,7 @@ mod given_a_session_with_its_start_instruction_pending {
     fn when_an_instruction_that_isnt_pending_is_acknowledged_then_it_is_refused_as_not_pending() {
         let env = started();
 
-        let envelope = env.json(&["--session", "s1", "instructions", "ack", EVERY_10]);
+        let envelope = env.json(&["--session", "s1", "instructions", "ack", CLOSE]);
 
         assert_eq!(envelope["error"]["code"], "INSTRUCTION_NOT_PENDING");
     }
@@ -507,7 +504,7 @@ fn started_with_two_pending() -> Env {
 }
 
 /// The second start instruction [`started_with_two_pending`] adds.
-const SECOND_START: &str = "i4";
+const SECOND_START: &str = "i3";
 
 mod given_a_session_with_two_start_instructions_pending {
     use super::*;
@@ -571,7 +568,7 @@ mod given_a_session_with_two_start_instructions_pending {
 
         fn act() -> (Env, Value) {
             let env = started_with_two_pending();
-            let envelope = env.json(&["--session", "s1", "instructions", "ack", START, EVERY_10]);
+            let envelope = env.json(&["--session", "s1", "instructions", "ack", START, CLOSE]);
             (env, envelope)
         }
 
@@ -584,7 +581,7 @@ mod given_a_session_with_two_start_instructions_pending {
         fn then_the_refusal_names_the_instruction_that_isnt_pending() {
             assert_eq!(
                 act().1["error"]["details"]["not_pending"],
-                serde_json::json!([EVERY_10])
+                serde_json::json!([CLOSE])
             );
         }
 

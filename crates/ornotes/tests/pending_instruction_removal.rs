@@ -9,11 +9,11 @@ use serde_json::Value;
 use support::{Env, Run};
 
 /// The global start instruction the setup adds, after the baseline's i1 to
-/// i3.
-const GLOBAL: &str = "i4";
+/// i2.
+const GLOBAL: &str = "i3";
 
-/// A baseline workspace with a global start instruction (i4), then the
-/// session s1 started, so i1 and i4 are pending in s1.
+/// A baseline workspace with a global start instruction (i3), then the
+/// session s1 started, so i1 and i3 are pending in s1.
 fn setup() -> Env {
     let env = Env::new();
     env.ok(&["init"]);

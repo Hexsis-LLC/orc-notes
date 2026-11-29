@@ -67,7 +67,7 @@ pub fn run(args: &LogArgs, ctx: &mut Context) -> CommandResult {
 /// The follow-ups the flags give, or `None` when there are none. Clap
 /// requires the workflow and status with any `--follow-up`, and `main`
 /// refuses counts that differ before this runs.
-fn follow_ups_from(flags: &FollowUpFlags) -> Result<Option<FollowUps>, Error> {
+pub fn follow_ups_from(flags: &FollowUpFlags) -> Result<Option<FollowUps>, Error> {
     let (Some(workflow), Some(status)) = (&flags.follow_up_workflow, &flags.follow_up_status)
     else {
         return Ok(None);

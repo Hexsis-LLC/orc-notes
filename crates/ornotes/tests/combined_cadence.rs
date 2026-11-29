@@ -71,7 +71,7 @@ mod given_an_every_3_per_10m_instruction {
     fn when_its_cadence_is_edited_to_every_5_per_1h_then_it_reads_every_5_per_1h() {
         let env = with_combined_instruction();
 
-        let edited = env.json(&["instructions", "edit", "i4", "--cadence", "every:5/1h"]);
+        let edited = env.json(&["instructions", "edit", "i3", "--cadence", "every:5/1h"]);
 
         assert_eq!(edited["data"]["instruction"]["cadence"], "every:5/1h");
     }

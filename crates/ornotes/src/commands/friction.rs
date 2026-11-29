@@ -11,7 +11,7 @@ use ornotes_core::friction::{
     Outcome, OutcomeKind, PolicyEvent, Scope, Settlement,
 };
 use ornotes_core::session;
-use ornotes_core::session_work::{WriteOptions, Written};
+use ornotes_core::session_work::WriteOptions;
 use ornotes_core::types::{Reason, UserSaid};
 use ornotes_core::{Error, ErrorCode};
 use serde_json::json;
@@ -294,6 +294,7 @@ fn change_policy(
         Scope::Global => ctx.session_flag.clone(),
     };
     let mut known = None;
+    let mut opened = None;
     let result = ctx.store()?.write(|tx| {
         let workspace = optional_workspace(tx, &locator)?;
         let Some(name) = named else {
@@ -324,10 +325,16 @@ fn change_policy(
                 )
             },
         )
-        .map(Written::into_parts)
+        .map(|written| {
+            opened = written.checkpoint;
+            (written.value, written.due)
+        })
     });
     if let Some(name) = known {
         ctx.act_in(name);
+    }
+    if result.is_ok() {
+        ctx.opened(opened);
     }
     let (event, due) = result?;
     let text = match event.new_mode {

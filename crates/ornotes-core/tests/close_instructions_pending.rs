@@ -17,14 +17,14 @@ use support::{TestWorkspace, add_entry, close_session, reason_of, start_session}
 const START: &str = "i1";
 
 /// The baseline's workspace close instruction.
-const CLOSE: &str = "i3";
+const CLOSE: &str = "i2";
 
 /// The global close instruction the setup adds.
-const GLOBAL_CLOSE: &str = "i4";
+const GLOBAL_CLOSE: &str = "i3";
 
-/// A baseline workspace with a global close instruction (i4) and the empty
+/// A baseline workspace with a global close instruction (i3) and the empty
 /// session s1, its start instruction acknowledged: the close instructions
-/// i3 and i4 apply to it, and neither is acknowledged.
+/// i2 and i3 apply to it, and neither is acknowledged.
 fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     test.write(|tx| {

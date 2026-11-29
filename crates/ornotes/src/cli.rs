@@ -2,6 +2,7 @@
 //! contract with agents (ADR 0004), pinned by the contract tests.
 
 use clap::{Args, Parser, Subcommand};
+use ornotes_core::checkpoint::Outcome as CheckpointOutcome;
 use ornotes_core::friction::{Mode, OutcomeKind, Scope};
 use ornotes_core::instruction::{Cadence, Layer};
 use ornotes_core::types::StatusGroup;
@@ -69,6 +70,9 @@ pub enum Command {
     /// Record friction, settle it under the user's policy, and read it.
     #[command(subcommand)]
     Friction(FrictionCommand),
+    /// Run a checkpoint, settle its items one by one, and read checkpoints.
+    #[command(subcommand)]
+    Checkpoint(CheckpointCommand),
     /// Build an ornotes:// reference.
     #[command(subcommand)]
     Link(LinkCommand),
@@ -178,6 +182,10 @@ impl Command {
                 },
                 FrictionCommand::Add { .. } | FrictionCommand::Settle { .. } => Kind::Write,
             },
+            Command::Checkpoint(command) => match command {
+                CheckpointCommand::Show { .. } | CheckpointCommand::List => Kind::Read,
+                CheckpointCommand::Run | CheckpointCommand::Settle { .. } => Kind::Write,
+            },
             Command::Skills(command) => match command {
                 SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => Kind::Skills,
             },
@@ -276,6 +284,12 @@ impl Command {
                 },
                 FrictionCommand::Add { .. } | FrictionCommand::Settle { .. } => uses(true),
             },
+            Command::Checkpoint(command) => match command {
+                CheckpointCommand::Show { .. }
+                | CheckpointCommand::List
+                | CheckpointCommand::Run
+                | CheckpointCommand::Settle { .. } => uses(true),
+            },
             Command::Link(command) => match command {
                 LinkCommand::View(_) => uses(true),
                 LinkCommand::Workspace
@@ -295,6 +309,8 @@ impl Command {
 const NOT_A_SESSION_WRITE: &str =
     "only a session write carries out instructions, and this command isn't one";
 const ACKS_BY_ITSELF: &str = "`instructions ack` acknowledges the instructions it names itself";
+const RUN_ISNT_COUNTED: &str = "`checkpoint run` isn't counted as a write, so it can't carry out an instruction; acknowledge it with `ornotes instructions ack <id>`";
+const SETTLE_ISNT_COUNTED: &str = "`checkpoint settle` isn't counted as a write, so it can't carry out an instruction; acknowledge it with `ornotes instructions ack <id>`";
 const SETTLES_BY_ITSELF: &str = "`friction settle` isn't counted as a write, so it can't carry out an instruction; acknowledge it with `ornotes instructions ack <id>`";
 
 impl Command {
@@ -388,6 +404,11 @@ impl Command {
                 },
                 FrictionCommand::Add { .. } => takes(true),
                 FrictionCommand::Settle { .. } => Some(SETTLES_BY_ITSELF),
+            },
+            Command::Checkpoint(command) => match command {
+                CheckpointCommand::Show { .. } | CheckpointCommand::List => takes(false),
+                CheckpointCommand::Run => Some(RUN_ISNT_COUNTED),
+                CheckpointCommand::Settle { .. } => Some(SETTLE_ISNT_COUNTED),
             },
             Command::Skills(command) => match command {
                 SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => takes(false),
@@ -1336,6 +1357,41 @@ pub enum FrictionCommand {
     Policy(PolicyArgs),
 }
 
+#[derive(Debug, Subcommand)]
+pub enum CheckpointCommand {
+    /// Print the session's open checkpoint, or the one named, with each
+    /// item's kind, subject, state, outcome, and note.
+    Show {
+        /// A checkpoint of the session, such as c3; the open one when left
+        /// out.
+        checkpoint: Option<String>,
+    },
+    /// List the session's checkpoints with when each opened, why, and when
+    /// it was settled.
+    List,
+    /// Open a checkpoint now, whatever the cadence, and restart the cadence.
+    /// Run it to check nothing slipped. It isn't counted as a write.
+    Run,
+    /// Settle one or more named items of the session's open checkpoint with
+    /// one outcome that every item's kind takes. It isn't counted as a
+    /// write.
+    Settle {
+        /// The items, such as c3.2; name each one.
+        #[arg(required = true, value_name = "ITEM")]
+        items: Vec<String>,
+        /// no-update-needed (needs --note), still-current, still-open (needs
+        /// --note), no-promise, follow-up (needs the follow-up flags), none,
+        /// or recorded.
+        #[arg(long, value_parser = parse_checkpoint_outcome)]
+        outcome: CheckpointOutcome,
+        /// Why: what you checked, or why the item needs no change.
+        #[arg(long)]
+        note: Option<String>,
+        #[command(flatten)]
+        follow_ups: FollowUpFlags,
+    },
+}
+
 #[derive(Debug, Args)]
 #[command(args_conflicts_with_subcommands = true)]
 pub struct PolicyArgs {
@@ -1423,6 +1479,11 @@ fn parse_outcome(text: &str) -> Result<OutcomeKind, String> {
         .map_err(|error: ornotes_core::Error| error.message)
 }
 
+fn parse_checkpoint_outcome(text: &str) -> Result<CheckpointOutcome, String> {
+    text.parse()
+        .map_err(|error: ornotes_core::Error| error.message)
+}
+
 fn parse_mode(text: &str) -> Result<Mode, String> {
     text.parse()
         .map_err(|error: ornotes_core::Error| error.message)
@@ -1443,29 +1504,46 @@ fn parse_group(text: &str) -> Result<StatusGroup, String> {
         .map_err(|error: ornotes_core::Error| error.message)
 }
 
-/// The subcommand path `matches` names, such as `log add` or `workflow
-/// status add`: the command a `--for` acknowledgement's evidence names.
-/// A usage error clap's argument rules can't express, such as follow-up
-/// flags whose counts differ, rendered as clap renders its own, so it exits
-/// 2 the same way.
+/// A usage error clap's argument rules can't express, rendered as clap
+/// renders its own, so it exits 2 the same way: follow-up flags whose counts
+/// differ, on `log add` or `checkpoint settle`, and `checkpoint settle
+/// --outcome follow-up` without the follow-ups it creates.
 pub fn usage_error(cli: &Cli) -> Option<clap::Error> {
     use clap::CommandFactory;
-    let Command::Log(LogArgs {
-        command: Some(LogCommand::Add { follow_ups, .. }),
-        ..
-    }) = &cli.command
-    else {
-        return None;
+    let (group, sub, follow_ups, outcome) = match &cli.command {
+        Command::Log(LogArgs {
+            command: Some(LogCommand::Add { follow_ups, .. }),
+            ..
+        }) => ("log", "add", follow_ups, None),
+        Command::Checkpoint(CheckpointCommand::Settle {
+            follow_ups,
+            outcome,
+            ..
+        }) => ("checkpoint", "settle", follow_ups, Some(*outcome)),
+        _ => return None,
     };
-    let message = follow_ups.count_mismatch()?;
+    let message = follow_ups.count_mismatch().or_else(|| {
+        (outcome == Some(CheckpointOutcome::FollowUp) && follow_ups.follow_up.is_empty()).then(
+            || {
+                "--outcome follow-up needs the follow-ups it creates: --follow-up <title> --follow-up-next <text> --follow-up-by <owner> --follow-up-workflow <workflow> --follow-up-status <status>".to_owned()
+            },
+        )
+    })?;
     let mut command = Cli::command();
     command.build();
-    let add = command
-        .find_subcommand_mut("log")?
-        .find_subcommand_mut("add")?;
-    Some(add.error(clap::error::ErrorKind::WrongNumberOfValues, message))
+    let found = command
+        .find_subcommand_mut(group)?
+        .find_subcommand_mut(sub)?;
+    let kind = if outcome.is_some() && follow_ups.count_mismatch().is_none() {
+        clap::error::ErrorKind::MissingRequiredArgument
+    } else {
+        clap::error::ErrorKind::WrongNumberOfValues
+    };
+    Some(found.error(kind, message))
 }
 
+/// The subcommand path `matches` names, such as `log add` or `workflow
+/// status add`: the command a `--for` acknowledgement's evidence names.
 pub fn command_name(matches: &clap::ArgMatches) -> String {
     let mut names = Vec::new();
     let mut current = matches;

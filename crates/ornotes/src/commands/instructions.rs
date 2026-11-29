@@ -9,7 +9,7 @@ use ornotes_core::clock;
 use ornotes_core::detect::Locator;
 use ornotes_core::instruction::{self, Instruction, InstructionsView, Layer, PendingInstruction};
 use ornotes_core::session::{self, Session};
-use ornotes_core::session_work::{WriteOptions, Written};
+use ornotes_core::session_work::WriteOptions;
 use ornotes_core::types::{self, Reason};
 use ornotes_core::workflow_reference::WorkflowReference;
 use ornotes_core::workspace::{self, Workspace};
@@ -165,6 +165,7 @@ fn change<T>(
     let carry_out = ctx.carry_out.clone();
     let command = ctx.command.clone();
     let mut known = None;
+    let mut opened = None;
     let result = ctx.store()?.write(|tx| {
         let workspace = optional_workspace(tx, &locator)?;
         let layer = layer_of(tx, workspace.as_ref().ok())?;
@@ -190,10 +191,16 @@ fn change<T>(
             &carry_out,
             || f(tx, Some(&workspace), Some(&acting)),
         )
-        .map(Written::into_parts)
+        .map(|written| {
+            opened = written.checkpoint;
+            (written.value, written.due)
+        })
     });
     if let Some(name) = known {
         ctx.act_in(name);
+    }
+    if result.is_ok() {
+        ctx.opened(opened);
     }
     result
 }

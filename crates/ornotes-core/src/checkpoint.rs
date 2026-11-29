@@ -675,25 +675,101 @@ pub fn get(conn: &Connection, session: &Session, number: i64) -> Result<Checkpoi
 
 /// The session's checkpoints, oldest first.
 pub fn list(conn: &Connection, session: &Session) -> Result<Vec<CheckpointSummary>> {
-    let mut stmt = conn.prepare(
-        "SELECT c.number, c.opened_at, c.opened_by, c.settled_at,
-                (SELECT COUNT(*) FROM checkpoint_items i WHERE i.checkpoint_id = c.id),
-                (SELECT COUNT(*) FROM checkpoint_items i
-                  WHERE i.checkpoint_id = c.id AND i.outcome IS NULL)
-           FROM checkpoints c WHERE c.session_id = ?1 ORDER BY c.number",
-    )?;
-    let rows = stmt.query_map([session.id], |row| {
+    summaries(conn, "c.session_id = ?1", params![session.id])
+}
+
+const SUMMARY_SELECT: &str = "SELECT c.number, s.name, c.opened_at, c.opened_by, c.settled_at,
+        (SELECT COUNT(*) FROM checkpoint_items i WHERE i.checkpoint_id = c.id),
+        (SELECT COUNT(*) FROM checkpoint_items i
+          WHERE i.checkpoint_id = c.id AND i.outcome IS NULL)
+   FROM checkpoints c JOIN sessions s ON s.id = c.session_id";
+
+/// The checkpoints `filter` selects, in the order they opened.
+fn summaries(
+    conn: &Connection,
+    filter: &str,
+    params: impl rusqlite::Params,
+) -> Result<Vec<CheckpointSummary>> {
+    let mut stmt = conn.prepare(&format!("{SUMMARY_SELECT} WHERE {filter} ORDER BY c.id"))?;
+    let rows = stmt.query_map(params, |row| {
         Ok(CheckpointSummary {
             id: format!("c{}", row.get::<_, i64>(0)?),
-            session: session.name.clone(),
-            opened_at: row.get(1)?,
-            opened_reason: OpenedBy::parse(&row.get::<_, String>(2)?),
-            settled_at: row.get(3)?,
-            items: row.get(4)?,
-            pending: row.get(5)?,
+            session: row.get(1)?,
+            opened_at: row.get(2)?,
+            opened_reason: OpenedBy::parse(&row.get::<_, String>(3)?),
+            settled_at: row.get(4)?,
+            items: row.get(5)?,
+            pending: row.get(6)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A settled item as `changes` lists it, with its checkpoint's session.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SettledItem {
+    pub session: String,
+    #[serde(flatten)]
+    pub item: Item,
+}
+
+/// The checkpoints opened and the items settled after a point (spec
+/// FR-030).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CheckpointChanges {
+    pub opened: Vec<CheckpointSummary>,
+    pub settled: Vec<SettledItem>,
+}
+
+impl CheckpointChanges {
+    pub fn is_empty(&self) -> bool {
+        self.opened.is_empty() && self.settled.is_empty()
+    }
+}
+
+/// The checkpoints the workspace's live sessions, or the session
+/// `session_row`, opened after the stored time `after`, and the items
+/// settled after it, in the order they were settled.
+pub fn changes_since(
+    conn: &Connection,
+    workspace: &Workspace,
+    after: &str,
+    session_row: Option<i64>,
+) -> Result<CheckpointChanges> {
+    let opened = summaries(
+        conn,
+        "s.workspace_id = ?1 AND s.deleted_at IS NULL AND c.opened_at > ?2
+         AND (?3 IS NULL OR c.session_id = ?3)",
+        params![workspace.id, after, session_row],
+    )?;
+    let rows: Vec<i64> = {
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT c.id FROM checkpoints c
+               JOIN sessions s ON s.id = c.session_id
+               JOIN checkpoint_items i ON i.checkpoint_id = c.id
+              WHERE s.workspace_id = ?1 AND s.deleted_at IS NULL AND i.settled_at > ?2
+                AND (?3 IS NULL OR c.session_id = ?3)
+              ORDER BY c.id",
+        )?;
+        stmt.query_map(params![workspace.id, after, session_row], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut settled = Vec::new();
+    for row in rows {
+        let checkpoint = load(conn, row)?;
+        settled.extend(
+            checkpoint
+                .items
+                .into_iter()
+                .filter(|item| item.settled_at.as_deref().is_some_and(|at| at > after))
+                .map(|item| SettledItem {
+                    session: checkpoint.session.clone(),
+                    item,
+                }),
+        );
+    }
+    settled.sort_by(|a, b| a.item.settled_at.cmp(&b.item.settled_at));
+    Ok(CheckpointChanges { opened, settled })
 }
 
 /// A session's checkpoints as the desktop app reads them: the open one, if

@@ -1,6 +1,7 @@
 //! One module per command group.
 
 pub mod changes;
+pub mod checkpoint;
 pub mod entry;
 pub mod fog;
 pub mod friction;
@@ -21,8 +22,13 @@ use crate::output::{CommandResult, Failure, Output};
 pub fn run(command: &Command, ctx: &mut Context) -> CommandResult {
     let result = dispatch(command, ctx);
     let session = ctx.acting_session();
+    let checkpoint = ctx.opened_checkpoint();
     match result {
-        Ok(output) => Ok(Output { session, ..output }),
+        Ok(output) => Ok(Output {
+            session,
+            checkpoint,
+            ..output
+        }),
         Err(failure) => Err(Failure { session, ..failure }),
     }
 }
@@ -40,6 +46,7 @@ fn dispatch(command: &Command, ctx: &mut Context) -> CommandResult {
         Command::Changes(args) => changes::run(args, ctx),
         Command::Log(args) => log::run(args, ctx),
         Command::Friction(command) => friction::run(command, ctx),
+        Command::Checkpoint(command) => checkpoint::run(command, ctx),
         Command::Link(command) => reference::link(command, ctx),
         Command::Show(args) => reference::show(args, ctx),
         Command::Skills(command) => skills::run(command, ctx),

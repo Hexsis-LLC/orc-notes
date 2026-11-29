@@ -315,6 +315,11 @@ pub struct SessionSummary {
     pub fog: Vec<FogItem>,
     pub log_lines: Vec<LogLine>,
     pub recent: Vec<RecentVersion>,
+    /// The session's open checkpoint, with its items, or `None`.
+    pub checkpoint: Option<checkpoint::Checkpoint>,
+    /// The friction keys pending in the session, each with the settle
+    /// command its policy allows.
+    pub pending_friction: Vec<friction::FrictionDue>,
 }
 
 /// How many recent versions a summary shows.
@@ -324,8 +329,8 @@ pub const RECENT_VERSIONS: i64 = 10;
 pub const RECENT_LOG_LINES: usize = 10;
 
 /// A session's unfinished entries, the entries among them waiting on the
-/// human, its fog items (open, then dismissed), its most recent log lines (oldest first), and its
-/// most recent versions.
+/// human, its fog items (open, then dismissed), its most recent log lines (oldest first), its
+/// most recent versions, its open checkpoint, and the friction pending in it.
 pub fn summary(
     conn: &Connection,
     workspace: &Workspace,
@@ -376,6 +381,8 @@ pub fn summary(
         fog: fog::list(conn, workspace, Some(&session.name), None)?,
         log_lines: log::recent(conn, session, RECENT_LOG_LINES)?,
         recent,
+        checkpoint: checkpoint::open_checkpoint(conn, session)?,
+        pending_friction: friction::pending(conn, workspace, session)?,
     })
 }
 

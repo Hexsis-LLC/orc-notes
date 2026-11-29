@@ -10,7 +10,7 @@ use support::{TestWorkspace, add_entry, start_session};
 const START: &str = "i1";
 
 /// The baseline's close instruction.
-const CLOSE: &str = "i3";
+const CLOSE: &str = "i2";
 
 /// A baseline workspace with the session s1 just started: its start
 /// instruction pending, its close instruction not yet acknowledged.

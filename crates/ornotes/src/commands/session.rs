@@ -249,6 +249,36 @@ fn resumption_text(resumption: &Resumption) -> String {
                 .into_iter()
                 .map(|line| line[2..].to_owned()),
         ),
+        open_checkpoint_section(summary.checkpoint.as_ref()),
+        pending_friction_section(&summary.pending_friction),
     ]);
     lines.join("\n")
+}
+
+/// The session's open checkpoint with its pending items and the command
+/// that settles each (spec FR-038).
+pub fn open_checkpoint_section(open: Option<&ornotes_core::checkpoint::Checkpoint>) -> String {
+    let Some(open) = open else {
+        return section("Open checkpoint", std::iter::empty());
+    };
+    section(
+        &format!("Open checkpoint {}", open.id),
+        open.pending()
+            .flat_map(crate::commands::checkpoint::item_lines)
+            .map(|line| line.strip_prefix("- ").map(str::to_owned).unwrap_or(line)),
+    )
+}
+
+/// The friction keys pending in the session with the command each policy
+/// allows (spec FR-038).
+pub fn pending_friction_section(pending: &[ornotes_core::friction::FrictionDue]) -> String {
+    section(
+        "Pending friction",
+        pending.iter().flat_map(|due| {
+            [
+                crate::output::friction_due_line(due)[2..].to_owned(),
+                format!("    settle it with `{}`", due.settle),
+            ]
+        }),
+    )
 }

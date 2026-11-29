@@ -6,8 +6,8 @@ use support::Env;
 /// The baseline's start instruction, pending in a session that just started.
 const START: &str = "i1";
 
-/// The baseline's every:10 instruction, not pending in a new session.
-const EVERY_10: &str = "i2";
+/// The baseline's close instruction, not pending in a new session.
+const CLOSE: &str = "i2";
 
 /// A baseline workspace with the session s1 just started, so its start
 /// instruction is pending.
@@ -143,7 +143,7 @@ mod given_a_session_with_its_start_instruction_pending {
                 "--for",
                 START,
                 "--for",
-                EVERY_10,
+                CLOSE,
             ]);
             (env, envelope)
         }

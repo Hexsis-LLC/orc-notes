@@ -10,8 +10,9 @@ use support::{TestWorkspace, reason_of, start_session};
 /// workspace holds.
 const START: &str = "i1";
 
-/// The baseline's every:10 instruction.
-const EVERY_10: &str = "i2";
+/// The baseline's close instruction, never pending in a session that only
+/// started.
+const CLOSE: &str = "i2";
 
 mod given_a_baseline_workspace {
     use super::*;
@@ -31,8 +32,8 @@ mod given_a_baseline_workspace {
         }
 
         #[test]
-        fn then_the_every_10_instruction_is_not_pending() {
-            assert!(!act().contains(&EVERY_10.to_owned()));
+        fn then_the_close_instruction_is_not_pending() {
+            assert!(!act().contains(&CLOSE.to_owned()));
         }
     }
 }
@@ -151,7 +152,7 @@ mod given_a_session_with_its_start_instruction_pending {
     fn when_an_instruction_that_isnt_pending_is_acknowledged_then_it_is_refused_as_not_pending() {
         let (mut test, workspace, started) = setup();
 
-        let error = test.write_err(|tx| instruction::ack(tx, &workspace, &started, EVERY_10, None));
+        let error = test.write_err(|tx| instruction::ack(tx, &workspace, &started, CLOSE, None));
 
         assert_eq!(error.code, ErrorCode::InstructionNotPending);
     }
@@ -159,7 +160,7 @@ mod given_a_session_with_its_start_instruction_pending {
     #[test]
     fn when_a_refused_acknowledgement_runs_then_no_acknowledgement_is_stored() {
         let (mut test, workspace, started) = setup();
-        test.write_err(|tx| instruction::ack(tx, &workspace, &started, EVERY_10, None));
+        test.write_err(|tx| instruction::ack(tx, &workspace, &started, CLOSE, None));
 
         let acks: i64 = test.read(|tx| {
             Ok(
@@ -323,7 +324,7 @@ mod given_a_session_with_two_start_instructions_pending {
         fn act() -> (TestWorkspace, Session, Error) {
             let (mut test, workspace, started, _) = setup();
             let error = test.write_err(|tx| {
-                instruction::ack_many(tx, &workspace, &started, &[START, EVERY_10], None)
+                instruction::ack_many(tx, &workspace, &started, &[START, CLOSE], None)
             });
             (test, started, error)
         }
@@ -337,7 +338,7 @@ mod given_a_session_with_two_start_instructions_pending {
         fn then_the_refusal_lists_the_instruction_that_isnt_pending() {
             assert_eq!(
                 act().2.details.unwrap()["not_pending"],
-                serde_json::json!([EVERY_10])
+                serde_json::json!([CLOSE])
             );
         }
 
