@@ -265,7 +265,7 @@ pub fn check(refresh: &Refresh, cwd: &Path) -> Result<PathBuf> {
         return Err(Error::new(
             ErrorCode::SkillMissing,
             format!(
-                "the OR Notes skill isn't installed at {} and no current per-project copy exists: run `ornotes skills install`, read the skill, then retry",
+                "the OR Notes skill isn't installed at {} and no current per-project copy exists: run `ornotes skills install`, read the skill, then run `ornotes skills ack`",
                 global_path.display()
             ),
         ));

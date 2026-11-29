@@ -41,7 +41,10 @@ fn main() -> ExitCode {
         cli::Kind::Read | cli::Kind::Write => skill::refresh(),
     };
     if kind == cli::Kind::Write
-        && let Err(error) = ctx.cwd().and_then(|cwd| skill::check(&refresh, &cwd))
+        && let Err(error) = ctx
+            .cwd()
+            .and_then(|cwd| skill::check(&refresh, &cwd))
+            .and_then(|copy| commands::skills::ensure_acknowledged(&mut ctx, &copy))
     {
         // The refusal stands in for the refresh's notice.
         return output::emit(Err(error.into()), cli.json, &[]);

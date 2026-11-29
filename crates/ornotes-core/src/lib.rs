@@ -18,6 +18,7 @@ pub mod schema;
 pub mod semver;
 pub mod session;
 pub mod session_work;
+pub mod skill_ack;
 pub mod store;
 pub mod types;
 pub mod version;

@@ -40,11 +40,12 @@ pub struct Env {
 }
 
 impl Env {
-    /// A new environment with the skill installed, so writes pass the skill
-    /// gate.
+    /// A new environment with the skill installed and acknowledged, so writes
+    /// pass the skill gate.
     pub fn new() -> Env {
         let env = Env::without_skill();
         env.ok(&["skills", "install"]);
+        env.ok(&["skills", "ack"]);
         env
     }
 

@@ -63,7 +63,7 @@ pub enum Command {
     Link(LinkCommand),
     /// Show what an ornotes:// reference names.
     Show(ShowArgs),
-    /// Install the OR Notes skill for Claude Code.
+    /// Install and acknowledge the OR Notes skill for Claude Code.
     #[command(subcommand)]
     Skills(SkillsCommand),
 }
@@ -149,7 +149,7 @@ impl Command {
                 Some(LogCommand::Add { .. }) => Kind::Write,
             },
             Command::Skills(command) => match command {
-                SkillsCommand::Install | SkillsCommand::Status => Kind::Skills,
+                SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => Kind::Skills,
             },
         }
     }
@@ -593,6 +593,8 @@ pub enum SkillsCommand {
     Install,
     /// Compare the installed skill's version with the CLI's.
     Status,
+    /// Record that you reread the skill this CLI installed or refreshed.
+    Ack,
 }
 
 fn parse_cadence(text: &str) -> Result<Cadence, String> {

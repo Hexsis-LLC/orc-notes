@@ -19,6 +19,7 @@ mkdir -p "$WORK/repo/.git"
 cd "$WORK/repo"
 
 "$BIN" skills install >/dev/null
+"$BIN" skills ack >/dev/null
 "$BIN" init >/dev/null
 "$BIN" session start bench --harness claude-code >/dev/null
 
