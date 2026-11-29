@@ -339,29 +339,20 @@ fn copy_from(conn: &Connection, from: i64, to: i64) -> Result<()> {
             params![to, name, now],
         )?;
         let new_workflow = conn.last_insert_rowid();
-        let statuses: Vec<(i64, String, String, bool, bool, i64)> = {
-            let mut stmt = conn.prepare(
-                "SELECT id, name, status_group, needs_human, requires_reason, position FROM statuses
-                  WHERE workflow_id = ?1 ORDER BY position",
-            )?;
-            stmt.query_map([old_workflow], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                ))
-            })?
-            .collect::<rusqlite::Result<_>>()?
-        };
         let mut ids = HashMap::new();
-        for (old_status, name, group, needs_human, requires_reason, position) in statuses {
+        // Each status keeps its marks and its check-within rule.
+        let old_statuses: Vec<i64> = {
+            let mut stmt =
+                conn.prepare("SELECT id FROM statuses WHERE workflow_id = ?1 ORDER BY position")?;
+            stmt.query_map([old_workflow], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        for old_status in old_statuses {
             conn.execute(
-                "INSERT INTO statuses (workflow_id, name, status_group, needs_human, requires_reason, position)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![new_workflow, name, group, needs_human, requires_reason, position],
+                "INSERT INTO statuses (workflow_id, name, status_group, needs_human, requires_reason, check_within_secs, position)
+                 SELECT ?2, name, status_group, needs_human, requires_reason, check_within_secs, position
+                   FROM statuses WHERE id = ?1",
+                params![old_status, new_workflow],
             )?;
             ids.insert(old_status, conn.last_insert_rowid());
         }

@@ -8,7 +8,7 @@ use crate::clock;
 use crate::entry::ensure_finish_checks_all;
 use crate::error::{Error, ErrorCode, Result};
 use crate::session::Session;
-use crate::types::{HumanNote, Reason, StatusGroup, validate_name};
+use crate::types::{HumanNote, Reason, StalenessRule, StatusGroup, validate_name};
 use crate::version;
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -35,6 +35,10 @@ pub struct Status {
     pub needs_human: bool,
     /// Moving an entry into it needs a reason (spec FR-024).
     pub requires_reason: bool,
+    /// Its check-within staleness rule: an entry left in it longer than
+    /// this since its latest version is overdue (spec FR-038, FR-039).
+    /// Shown as a duration such as `1d`, or null when it has none.
+    pub check_within: Option<StalenessRule>,
 }
 
 /// One transition. A `from` of `None` means from any status.
@@ -196,11 +200,30 @@ impl Workflow {
     }
 }
 
+/// A stored staleness rule in seconds as a rule; the schema allows only
+/// null or a number above zero.
+pub(crate) fn stored_rule(secs: Option<i64>) -> Option<StalenessRule> {
+    secs.and_then(|secs| StalenessRule::from_secs(secs).ok())
+}
+
+/// Refuses a check-within rule on a done-group status: its entries are
+/// finished, so none of them can be overdue (spec FR-038).
+fn rule_on_done(workflow: &Workflow, status: &str, rule: StalenessRule) -> Error {
+    Error::new(
+        ErrorCode::InvalidInput,
+        format!(
+            "'{status}' of '{}' is in the done group, whose entries are finished and can't go stale, so it can't have a check-within rule ({rule}); put the rule on an unfinished status",
+            workflow.name
+        ),
+    )
+    .with_details(json!({"workflow": workflow.name, "status": status, "check_within": rule}))
+}
+
 fn load(conn: &Connection, id: i64, name: String) -> Result<Workflow> {
     let statuses = {
         let mut stmt = conn.prepare_cached(
-            "SELECT id, name, status_group, needs_human, requires_reason FROM statuses
-              WHERE workflow_id = ?1 ORDER BY position, id",
+            "SELECT id, name, status_group, needs_human, requires_reason, check_within_secs
+               FROM statuses WHERE workflow_id = ?1 ORDER BY position, id",
         )?;
         stmt.query_map([id], |row| {
             let group: String = row.get(2)?;
@@ -210,6 +233,7 @@ fn load(conn: &Connection, id: i64, name: String) -> Result<Workflow> {
                 group: group.parse().unwrap_or(StatusGroup::Todo),
                 needs_human: row.get(3)?,
                 requires_reason: row.get(4)?,
+                check_within: stored_rule(row.get(5)?),
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
@@ -985,6 +1009,8 @@ pub struct NewStatus<'a> {
     pub needs_human: bool,
     /// Moving an entry into it needs a reason.
     pub requires_reason: bool,
+    /// Its check-within staleness rule, which a done-group status can't have.
+    pub check_within: Option<StalenessRule>,
     /// Place it right after this status; at the end when `None`.
     pub after: Option<&'a str>,
 }
@@ -1014,6 +1040,11 @@ pub fn add_status(
             "a new status needs --group todo|in_progress|waiting|done",
         )
     })?;
+    if let Some(rule) = new.check_within
+        && group == StatusGroup::Done
+    {
+        return Err(rule_on_done(&workflow, new.name, rule));
+    }
     let index = match new.after {
         Some(after) => {
             let after = workflow.status(after)?.name.clone();
@@ -1033,14 +1064,15 @@ pub fn add_status(
         .collect();
     order.insert(index, None);
     conn.execute(
-        "INSERT INTO statuses (workflow_id, name, status_group, needs_human, requires_reason, position)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO statuses (workflow_id, name, status_group, needs_human, requires_reason, check_within_secs, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             workflow.id,
             new.name,
             group.as_str(),
             new.needs_human,
             new.requires_reason,
+            new.check_within.map(StalenessRule::secs),
             index as i64
         ],
     )?;
@@ -1052,7 +1084,7 @@ pub fn add_status(
         workspace,
         workflow.id,
         session,
-        json!({"action": "add_status", "status": new.name, "group": group, "needs_human": new.needs_human, "requires_reason": new.requires_reason}),
+        json!({"action": "add_status", "status": new.name, "group": group, "needs_human": new.needs_human, "requires_reason": new.requires_reason, "check_within": new.check_within}),
         None,
     )
 }
@@ -1120,6 +1152,10 @@ pub struct StatusChange {
     pub needs_human: Option<bool>,
     /// Whether moving an entry into it needs a reason.
     pub requires_reason: Option<bool>,
+    /// A new check-within staleness rule.
+    pub check_within: Option<StalenessRule>,
+    /// Clear its check-within rule; it can't go with `check_within`.
+    pub clear_check_within: bool,
     /// Its new 1-based position among the workflow's statuses.
     pub position: Option<usize>,
 }
@@ -1130,6 +1166,8 @@ impl StatusChange {
         self.group.is_none()
             && self.needs_human.is_none()
             && self.requires_reason.is_none()
+            && self.check_within.is_none()
+            && !self.clear_check_within
             && self.position.is_none()
     }
 
@@ -1143,7 +1181,49 @@ impl StatusChange {
             && self
                 .requires_reason
                 .is_none_or(|requires_reason| requires_reason == status.requires_reason)
+            && self
+                .check_within
+                .is_none_or(|rule| Some(rule) == status.check_within)
+            && (!self.clear_check_within || status.check_within.is_none())
             && self.position.is_none_or(|wanted| wanted == position)
+    }
+
+    /// Refuses a change that would leave a check-within rule on a done-group
+    /// status: setting one on a status that is or becomes done, or
+    /// regrouping a status that has one into the done group without
+    /// clearing it in the same change (spec FR-038). Called before the
+    /// change, since it reads only the status as it is.
+    fn refuse_rule_left_on_done(&self, workflow: &Workflow, status: &Status) -> Result<()> {
+        if self.clear_check_within && self.check_within.is_some() {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                "give --check-within or --clear-check-within, not both",
+            ));
+        }
+        let group = self.group.unwrap_or(status.group);
+        if group != StatusGroup::Done {
+            return Ok(());
+        }
+        if let Some(rule) = self.check_within {
+            return Err(rule_on_done(workflow, &status.name, rule));
+        }
+        match status.check_within {
+            Some(rule) if !self.clear_check_within && status.group != StatusGroup::Done => {
+                Err(Error::new(
+                    ErrorCode::InvalidInput,
+                    format!(
+                        "'{}' of '{}' has a check-within rule ({rule}), and a done-group status can't have one, since its entries are finished; clear the rule in the same command with --clear-check-within",
+                        status.name, workflow.name
+                    ),
+                )
+                .with_details(json!({
+                    "workflow": workflow.name,
+                    "status": status.name,
+                    "check_within": rule,
+                })))
+            }
+            _ => Ok(()),
+        }
     }
 }
 
@@ -1190,7 +1270,7 @@ pub fn set_status_with(
     if change.is_empty() {
         return Err(Error::new(
             ErrorCode::NoChange,
-            "nothing changed; give at least one of --group, --needs-human, --not-needs-human, --requires-reason, --not-requires-reason, or --position",
+            "nothing changed; give at least one of --group, --needs-human, --not-needs-human, --requires-reason, --not-requires-reason, --check-within, --clear-check-within, or --position",
         ));
     }
     if let Some(position) = change.position
@@ -1204,6 +1284,7 @@ pub fn set_status_with(
             ),
         ));
     }
+    change.refuse_rule_left_on_done(&workflow, &status)?;
     let current = workflow
         .statuses
         .iter()
@@ -1255,6 +1336,12 @@ pub fn set_status_with(
             params![status.id, requires_reason],
         )?;
     }
+    if change.check_within.is_some() || change.clear_check_within {
+        conn.execute(
+            "UPDATE statuses SET check_within_secs = ?2 WHERE id = ?1",
+            params![status.id, change.check_within.map(StalenessRule::secs)],
+        )?;
+    }
     if let Some(position) = change.position {
         let mut order: Vec<i64> = workflow
             .statuses
@@ -1279,7 +1366,7 @@ pub fn set_status_with(
         workspace,
         workflow.id,
         session,
-        json!({"action": "set_status", "status": status.name, "group": change.group, "needs_human": change.needs_human, "requires_reason": change.requires_reason, "position": change.position}),
+        json!({"action": "set_status", "status": status.name, "group": change.group, "needs_human": change.needs_human, "requires_reason": change.requires_reason, "check_within": change.check_within, "clear_check_within": change.clear_check_within, "position": change.position}),
         None,
     )?;
     Ok(EntryChange { workflow, affected })

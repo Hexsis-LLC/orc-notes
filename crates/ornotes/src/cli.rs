@@ -377,6 +377,10 @@ pub enum StatusCommand {
         /// Require a reason to move an entry into it.
         #[arg(long)]
         requires_reason: bool,
+        /// Its staleness rule: an entry left in it longer than this, such as
+        /// 1d, is overdue. Not for a done-group status.
+        #[arg(long, value_name = "DURATION")]
+        check_within: Option<String>,
         /// Place it right after this status.
         #[arg(long)]
         after: Option<String>,
@@ -403,6 +407,13 @@ pub enum StatusCommand {
         /// Stop requiring a reason to move an entry into it.
         #[arg(long)]
         not_requires_reason: bool,
+        /// Its staleness rule: an entry left in it longer than this, such as
+        /// 1d, is overdue. Not for a done-group status.
+        #[arg(long, value_name = "DURATION", conflicts_with = "clear_check_within")]
+        check_within: Option<String>,
+        /// Clear its staleness rule, as a regroup into the done group must.
+        #[arg(long)]
+        clear_check_within: bool,
         /// Its new 1-based position.
         #[arg(long)]
         position: Option<usize>,

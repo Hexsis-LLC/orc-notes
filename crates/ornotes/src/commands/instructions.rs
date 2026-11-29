@@ -323,7 +323,7 @@ pub fn workflow_text(workflow: &WorkflowReference) -> String {
         .iter()
         .map(|status| {
             format!(
-                "{} ({}{}{})",
+                "{} ({}{}{}{})",
                 status.name,
                 status.group.label(),
                 if status.needs_human {
@@ -335,7 +335,11 @@ pub fn workflow_text(workflow: &WorkflowReference) -> String {
                     ", requires a reason"
                 } else {
                     ""
-                }
+                },
+                status
+                    .check_within
+                    .map(|rule| format!(", check within {rule}"))
+                    .unwrap_or_default()
             )
         })
         .collect();

@@ -194,3 +194,72 @@ impl HumanNote {
         &self.0
     }
 }
+
+/// A staleness rule's length: a whole number of seconds above zero, declared
+/// by an agent as a duration such as `90s`, `30m`, `2h`, or `3d` (ADR 0005).
+/// It is the check-within rule of a status and the idle-after rule of a
+/// workspace, and shows as the shortest exact duration, such as `1d`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StalenessRule(i64);
+
+impl StalenessRule {
+    /// Parses the duration given to `flag`, such as `--check-within`,
+    /// refusing text that isn't a duration and a zero duration with
+    /// `INVALID_INPUT` (spec FR-033).
+    pub fn parse(text: &str, flag: &str) -> Result<StalenessRule> {
+        let Some(duration) = crate::clock::parse_duration(text) else {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{flag} '{text}' isn't a duration; use a whole number with s, m, h, or d, such as 90s, 30m, 2h, or 3d"
+                ),
+            ));
+        };
+        StalenessRule::from_secs(duration.whole_seconds()).map_err(|_| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{flag} '{text}' is a zero duration, which no entry or session could keep to; use one of at least 1s, such as 30m, 2h, or 3d"
+                ),
+            )
+        })
+    }
+
+    /// A rule of `secs` seconds, refusing zero or less with `INVALID_INPUT`.
+    pub fn from_secs(secs: i64) -> Result<StalenessRule> {
+        if secs <= 0 {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!("a staleness rule must be at least 1s, not {secs}s"),
+            ));
+        }
+        Ok(StalenessRule(secs))
+    }
+
+    /// Its length in seconds, as stored.
+    pub fn secs(self) -> i64 {
+        self.0
+    }
+}
+
+impl fmt::Display for StalenessRule {
+    /// The shortest exact duration: `1d`, `36h`, `90m`, or `45s`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let units: [(&str, i64); 3] = [("d", 86_400), ("h", 3_600), ("m", 60)];
+        let (amount, unit) = units
+            .iter()
+            .find(|(_, size)| self.0 % size == 0)
+            .map_or((self.0, "s"), |(unit, size)| (self.0 / size, *unit));
+        write!(f, "{amount}{unit}")
+    }
+}
+
+impl Serialize for StalenessRule {
+    /// Serializes as the duration it shows as, such as `"1d"`.
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}

@@ -6,7 +6,7 @@ use crate::commands::instructions::workflow_text;
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render;
-use ornotes_core::types::Reason;
+use ornotes_core::types::{Reason, StalenessRule};
 use ornotes_core::workflow::{
     self, AffectedEntry, ChangeOptions, EntryChange, HumanNotes, NewStatus, StatusChange, Workflow,
 };
@@ -115,26 +115,31 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
             group,
             needs_human,
             requires_reason,
+            check_within,
             after,
-        } => change(
-            ctx,
-            |tx, workspace, session| {
-                workflow::add_status(
-                    tx,
-                    workspace,
-                    session,
-                    name,
-                    NewStatus {
-                        name: status,
-                        group: Some(*group),
-                        needs_human: *needs_human,
-                        requires_reason: *requires_reason,
-                        after: after.as_deref(),
-                    },
-                )
-            },
-            "Added a status to",
-        ),
+        } => {
+            let check_within = check_within_rule(check_within.as_deref())?;
+            change(
+                ctx,
+                |tx, workspace, session| {
+                    workflow::add_status(
+                        tx,
+                        workspace,
+                        session,
+                        name,
+                        NewStatus {
+                            name: status,
+                            group: Some(*group),
+                            needs_human: *needs_human,
+                            requires_reason: *requires_reason,
+                            check_within,
+                            after: after.as_deref(),
+                        },
+                    )
+                },
+                "Added a status to",
+            )
+        }
         StatusCommand::Rename {
             workflow: name,
             status,
@@ -154,9 +159,12 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
             not_needs_human,
             requires_reason,
             not_requires_reason,
+            check_within,
+            clear_check_within,
             position,
             change: entry_change,
         } => {
+            let check_within = check_within_rule(check_within.as_deref())?;
             let needs = flag(*needs_human, *not_needs_human);
             let reason = flag(*requires_reason, *not_requires_reason);
             let inputs = EntryChangeInputs::read(entry_change.human_notes.as_deref(), None)?;
@@ -173,6 +181,8 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
                             group: *group,
                             needs_human: needs,
                             requires_reason: reason,
+                            check_within,
+                            clear_check_within: *clear_check_within,
                             position: *position,
                         },
                         inputs.options(),
@@ -332,6 +342,13 @@ fn flag(on: bool, off: bool) -> Option<bool> {
     }
 }
 
+/// Parses `--check-within`, refusing text that isn't a duration and a zero
+/// duration with `INVALID_INPUT`.
+fn check_within_rule(text: Option<&str>) -> Result<Option<StalenessRule>, Error> {
+    text.map(|text| StalenessRule::parse(text, "--check-within"))
+        .transpose()
+}
+
 /// `any` means a transition from every status.
 fn any(from: &str) -> Option<&str> {
     (!from.eq_ignore_ascii_case("any")).then_some(from)
@@ -416,6 +433,7 @@ fn text(workflow: &Workflow) -> String {
                 group: status.group,
                 needs_human: status.needs_human,
                 requires_reason: status.requires_reason,
+                check_within: status.check_within,
             })
             .collect(),
         transitions: workflow

@@ -100,6 +100,7 @@ mod given_a_workspace_with_the_baseline {
                     group: ornotes_core::types::StatusGroup::Waiting,
                     needs_human: true,
                     requires_reason: false,
+                    check_within: None,
                 })
         );
     }
