@@ -1,3 +1,5 @@
+// Stopping a listener fails only when the IPC behind it is already gone (the
+// window closing, or a test's mocks cleared); nothing is left to stop then.
 import { onDataChanged, onRefresh } from './events';
 import { ApiError } from './errors';
 
@@ -75,7 +77,7 @@ export function live<T>(fetcher: () => Promise<T>): LiveQuery<T> {
 		const unlisten = [onDataChanged(() => void query.refetch())];
 		return () => {
 			active.delete(query as LiveQuery<unknown>);
-			for (const pending of unlisten) void pending.then((stop) => stop());
+			for (const pending of unlisten) void pending.then((stop) => stop()).catch(() => {});
 		};
 	});
 
@@ -94,5 +96,5 @@ export async function refreshAll(): Promise<void> {
 export function listenForMenuRefresh(handler: () => void): () => void {
 	if (!inTauri()) return () => {};
 	const pending = onRefresh(handler);
-	return () => void pending.then((stop) => stop());
+	return () => void pending.then((stop) => stop()).catch(() => {});
 }

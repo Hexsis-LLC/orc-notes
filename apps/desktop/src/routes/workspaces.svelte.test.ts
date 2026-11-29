@@ -1,0 +1,112 @@
+import { render, screen, within } from '@testing-library/svelte';
+import { flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { WorkspaceCard } from '$lib/api';
+import { clearMocks, mockBackend } from '$lib/api/testing';
+import Page from './+page.svelte';
+
+const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+const card = (name: string, extra: Partial<WorkspaceCard>): WorkspaceCard => ({
+	name,
+	repo_root: `~/dev/${name}`,
+	created_at: minutesAgo(10_000),
+	last_activity_at: minutesAgo(60),
+	open_sessions: 0,
+	waiting_on_human: 0,
+	reference: `ornotes://${name}`,
+	...extra
+});
+
+async function settle(): Promise<void> {
+	for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+	flushSync();
+}
+
+const cardFor = (name: string) =>
+	screen.getByRole('heading', { level: 2, name }).closest('article') as HTMLElement;
+
+describe('Given three workspaces with different activity, sessions, and entries waiting', () => {
+	beforeEach(async () => {
+		// The backend returns them most recently active first (FR-004).
+		mockBackend({
+			workspaces: () => ({
+				workspaces: [
+					card('or-notes', {
+						last_activity_at: minutesAgo(23),
+						open_sessions: 1,
+						waiting_on_human: 2
+					}),
+					card('skills', { last_activity_at: minutesAgo(90), open_sessions: 2 }),
+					card('reading-list', { repo_root: null, last_activity_at: minutesAgo(3000) })
+				]
+			}),
+			waiting_on_you: () => ({ total: 0, workspaces: [] })
+		});
+		render(Page);
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When the workspace list renders', () => {
+		it('Then the cards keep the most recently active first order', () => {
+			const names = screen
+				.getAllByRole('article')
+				.map((card) => within(card).getByRole('heading', { level: 2 }).textContent?.trim());
+
+			expect(names).toEqual(['or-notes', 'skills', 'reading-list']);
+		});
+
+		it("Then a card shows its workspace's repository path", () => {
+			expect(within(cardFor('or-notes')).getByText('~/dev/or-notes')).toBeTruthy();
+		});
+
+		it('Then a workspace outside any repository says it has none', () => {
+			expect(within(cardFor('reading-list')).getByText('No repository')).toBeTruthy();
+		});
+
+		it('Then a card shows its last activity relative to now', () => {
+			expect(within(cardFor('or-notes')).getByText('23m ago')).toBeTruthy();
+		});
+
+		it('Then the last activity carries its exact time on hover', () => {
+			expect(within(cardFor('or-notes')).getByText('23m ago').getAttribute('title')).toBeTruthy();
+		});
+
+		it('Then a card shows its open sessions', () => {
+			const metric = within(cardFor('skills')).getByText('Open sessions').parentElement!;
+
+			expect(within(metric).getByRole('definition').textContent?.trim()).toBe('2');
+		});
+
+		it('Then a card shows the entries waiting on you', () => {
+			const metric = within(cardFor('or-notes')).getByText('Waiting on you').parentElement!;
+
+			expect(within(metric).getByRole('definition').textContent?.trim()).toBe('2');
+		});
+
+		it('Then each card offers a copy link', () => {
+			expect(
+				within(cardFor('skills')).getByRole('button', { name: 'Copy link to skills' })
+			).toBeTruthy();
+		});
+	});
+});
+
+describe('Given no workspaces', () => {
+	beforeEach(async () => {
+		mockBackend({
+			workspaces: () => ({ workspaces: [] }),
+			waiting_on_you: () => ({ total: 0, workspaces: [] })
+		});
+		render(Page);
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the list says how a workspace is created', () => {
+		expect(screen.getByText(/ornotes init/)).toBeTruthy();
+	});
+});

@@ -3,9 +3,12 @@
 	import '$lib/styles/tokens.css';
 	import '$lib/styles/base.css';
 	import { onMount } from 'svelte';
+	import { api, live } from '$lib/api';
 	import Announcer from '$lib/components/Announcer.svelte';
+	import DatabaseState from '$lib/components/DatabaseState.svelte';
 	import CopyLink from '$lib/components/CopyLink.svelte';
 	import AppShell from '$lib/components/shell/AppShell.svelte';
+	import Crumbs from '$lib/components/shell/Crumbs.svelte';
 	import OpenReference from '$lib/components/shell/OpenReference.svelte';
 	import RefreshControl from '$lib/components/shell/RefreshControl.svelte';
 	import Sidebar from '$lib/components/shell/Sidebar.svelte';
@@ -20,6 +23,16 @@
 	let { children } = $props();
 
 	let focusOpenReference = $state(0);
+
+	// App-wide data: the database's state, and the sidebar's workspaces and count.
+	const database = live(() => api.databaseStatus());
+	const cards = live(() => api.workspaces());
+	const waiting = live(() => api.waitingOnYou());
+
+	let ready = $derived(database.value?.state === 'ready');
+	let sidebarWorkspaces = $derived(
+		(cards.value?.workspaces ?? []).map((w) => ({ name: w.name, count: w.waiting_on_human }))
+	);
 
 	// macOS opened an ornotes:// reference: route it like the field does (ADR 0009).
 	onMount(listenForDeepLinks);
@@ -46,19 +59,28 @@
 
 <AppShell>
 	{#snippet sidebar()}
-		<Sidebar>
+		<Sidebar waitingCount={waiting.value?.total ?? 0} workspaces={sidebarWorkspaces}>
 			<OpenReference focusRequest={focusOpenReference} />
 		</Sidebar>
 	{/snippet}
 	{#snippet toolbar()}
 		<Toolbar>
+			{#snippet crumbs()}
+				<Crumbs crumbs={currentView.crumbs} />
+			{/snippet}
 			{#snippet actions()}
 				<RefreshControl />
-				<CopyLink target={currentView.target} shortcut="⌘⇧C" />
+				{#if currentView.target}
+					<CopyLink target={currentView.target} shortcut="⌘⇧C" />
+				{/if}
 			{/snippet}
 		</Toolbar>
 	{/snippet}
-	{@render children()}
+	{#if database.value && !ready}
+		<DatabaseState status={database.value} />
+	{:else}
+		{@render children()}
+	{/if}
 </AppShell>
 
 <Announcer />

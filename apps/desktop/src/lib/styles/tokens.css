@@ -70,8 +70,10 @@
 	color-scheme: light;
 }
 
+/* The app follows the system. A light override (data-theme="light") exists
+   only for the dev fixtures' screenshots on a dark Mac. */
 @media (prefers-color-scheme: dark) {
-	:root {
+	:root:not([data-theme='light']) {
 		--bg: #151514;
 		--side: #1b1b1a;
 		--canvas: #111110;

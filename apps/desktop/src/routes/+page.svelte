@@ -1,3 +1,200 @@
-<main>
-	<h1>OR Notes</h1>
-</main>
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import { api, live } from '$lib/api';
+	import WorkspaceCard from '$lib/components/WorkspaceCard.svelte';
+	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { setCrumbs } from '$lib/nav/current.svelte';
+
+	setCrumbs(() => [{ label: 'Workspaces' }]);
+
+	const cards = live(() => api.workspaces());
+	const waiting = live(() => api.waitingOnYou());
+
+	let count = $derived(cards.value?.workspaces.length ?? 0);
+	let queue = $derived(
+		(waiting.value?.workspaces ?? [])
+			.flatMap((group) => group.entries.map((entry) => ({ workspace: group.workspace, entry })))
+			.sort((a, b) => Date.parse(b.entry.updated_at) - Date.parse(a.entry.updated_at))
+	);
+</script>
+
+<div class="home">
+	<header class="head">
+		<h1>Workspaces</h1>
+		{#if cards.value}
+			<p class="sub">
+				{count}
+				{count === 1 ? 'workspace' : 'workspaces'}, most recently active first
+			</p>
+		{/if}
+	</header>
+
+	<section class="cards" aria-label="Workspaces">
+		{#if cards.error && !cards.value}
+			<p class="empty">Couldn't read the workspaces: {cards.error.message}</p>
+		{:else if cards.value && count === 0}
+			<div class="empty">
+				<p>No workspaces yet.</p>
+				<p class="hint">
+					An agent creates one when it runs <code>ornotes init</code> in a repository, and it shows here
+					straight away.
+				</p>
+			</div>
+		{:else if cards.value}
+			<ol>
+				{#each cards.value.workspaces as workspace (workspace.name)}
+					<li><WorkspaceCard {workspace} /></li>
+				{/each}
+			</ol>
+		{/if}
+	</section>
+
+	<section class="queue" aria-labelledby="queue-title">
+		<h2 id="queue-title">
+			Waiting on you
+			{#if waiting.value}<span class="n">{waiting.value.total}</span>{/if}
+		</h2>
+		{#if waiting.value && queue.length === 0}
+			<p class="hint">Nothing needs you right now.</p>
+		{:else}
+			<ol>
+				{#each queue as { workspace, entry } (`${workspace}/${entry.id}`)}
+					<li>
+						<a
+							class="item"
+							href={resolve('/w/[workspace]/entry/[entry]', { workspace, entry: entry.id })}
+						>
+							<span class="meta">
+								<span class="ws">{workspace}</span>
+								<span class="id">{entry.id}</span>
+								<RelativeTime iso={entry.updated_at} />
+							</span>
+							<span class="title">{entry.title}</span>
+						</a>
+					</li>
+				{/each}
+			</ol>
+		{/if}
+	</section>
+</div>
+
+<style>
+	.home {
+		flex: 1;
+		overflow: auto;
+		min-height: 0;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 384px;
+		grid-template-rows: auto 1fr;
+		column-gap: var(--space-7);
+		row-gap: var(--space-5);
+		padding: var(--space-6) var(--gutter) var(--space-7);
+		align-content: start;
+	}
+	.head {
+		grid-column: 1;
+		grid-row: 1;
+		align-self: baseline;
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-3);
+	}
+	h1 {
+		margin: 0;
+		font: var(--type-title);
+		letter-spacing: -0.01em;
+	}
+	.sub {
+		margin: 0;
+		color: var(--text-3);
+	}
+	.cards {
+		grid-column: 1;
+		grid-row: 2;
+	}
+	ol {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.cards ol {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-3);
+	}
+	/* The queue's heading and list sit in the page grid, so the heading
+	   shares the Workspaces title's baseline. */
+	.queue {
+		display: contents;
+	}
+	.queue h2 {
+		grid-column: 2;
+		grid-row: 1;
+		margin: 0;
+		align-self: baseline;
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-2);
+		font: 600 15px/24px var(--font-ui);
+	}
+	.n {
+		color: var(--accent);
+		font-weight: 500;
+	}
+	.queue ol,
+	.queue > .hint {
+		grid-column: 2;
+		grid-row: 2;
+		align-self: start;
+		border-top: 1px solid var(--line);
+	}
+	.item {
+		display: flex;
+		flex-direction: column;
+		gap: var(--space-1);
+		padding: var(--space-3) 0;
+		border-bottom: 1px solid var(--line);
+		text-decoration: none;
+	}
+	.item:hover .title {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+		text-decoration-color: var(--line-2);
+	}
+	.meta {
+		display: flex;
+		gap: var(--space-2);
+		font: var(--type-meta);
+		color: var(--text-3);
+	}
+	.meta :global(time) {
+		margin-left: auto;
+	}
+	.ws {
+		color: var(--text-2);
+		font-weight: 500;
+	}
+	.id {
+		font-family: var(--font-mono);
+	}
+	.title {
+		font-weight: 500;
+	}
+	.empty {
+		margin: 0;
+		padding: var(--space-5);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-card);
+	}
+	.empty p {
+		margin: 0;
+	}
+	.hint {
+		margin: var(--space-1) 0 0;
+		color: var(--text-3);
+	}
+	code {
+		font: var(--type-id);
+		color: var(--text);
+	}
+</style>
