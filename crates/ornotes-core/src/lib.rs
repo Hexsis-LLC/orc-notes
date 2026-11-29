@@ -14,6 +14,7 @@ pub mod fog;
 pub mod link;
 pub mod log;
 pub mod map;
+pub mod overview;
 pub mod read_only;
 pub mod schema;
 pub mod semver;

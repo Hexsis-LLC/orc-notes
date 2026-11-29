@@ -1334,7 +1334,7 @@ pub struct ListFilter {
     pub deleted: bool,
 }
 
-const SUMMARY_SELECT: &str =
+pub(crate) const SUMMARY_SELECT: &str =
     "SELECT e.number, e.title, w.name, st.name, st.status_group, st.needs_human, s.name,
         p.number, e.deleted_at IS NOT NULL, e.version, e.updated_at, e.human_note IS NOT NULL
    FROM entries e
