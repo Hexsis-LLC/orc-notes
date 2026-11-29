@@ -20,3 +20,58 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 
 Project guidance also carried forward: `.cadre/guidelines.md` (the core owns every rule, one transaction per command, text and `--json` as public interfaces with semantic versioning, Given/When/Then tests asserting only their names) and its "Delivering through Cadre" notes (real SHA-256 handoff hashes, one product commit per commit group, `task check` on the merged tree after integrating parallel lanes, `git branch -d` after merge, `.cadre/` kept out of formatters).
 <!-- cadre:pattern-seed:end -->
+
+## Phase 1: Rebase, decisions, and architecture records
+
+### Inputs read
+
+Pattern Seed (`core-invariant-guards.md`), `.cadre/guidelines.md` as merged by PR #23, issue #26, the approved spec and plan, `docs/product-decisions.md`, `docs/product/overview.md`, `GLOSSARY.md`, ADRs 0002 to 0004.
+
+### Task observations
+
+- T1.1, T1.2 (`894c382`): merged `origin/main` (`f3c1652`) instead of rebasing, so the reconciled track commit `1177617` stays reachable; schema is at version 2 with `log_lines`; eight register entries plus Changed notes.
+- T1.3 (`87a8928`): overview and glossary amended; new terms Human note, Acknowledgement, Staleness rule.
+- T1.4 to T1.6 (`a1483ea`): ADR 0005 (schema v3) and ADR 0006 (acknowledgement model); Amended notes on ADRs 0002 to 0004.
+
+### Decisions and corrections
+
+- ADR bodies keep their text and gain Amended notes (docs-governance), so ADR 0004's changes live in its note, not its body.
+- `docs/development/cli.md`'s non-installed-build notice stays until P8 changes the code; T11.2 amends it.
+- Refresh handoff (for T12.4): `.cadre/guidelines.md` says deleting an entry moves its fog to the top level, the update check is skipped silently, and a non-installed build prints a notice; all three change in this track.
+
+### Reusable pattern candidates
+
+None yet.
+
+### Phase completion
+
+- Commit: `a1483ea7cc7f29d9764da48c6f389dd7161d0931`
+- Human verification: not claimed; Autonomous phase verification by the agent (task check 555 passed).
+
+## Phase 2: Schema version 3, error codes, and shared plumbing
+
+### Inputs read
+
+Phase 1 learning, ADR 0005, ADR 0006, `crates/ornotes-core/src/{schema,store,version,types,clock,error}.rs`, both crates' `tests/support/mod.rs`.
+
+### Task observations
+
+- T2.2 (`000e636`): 26 codes added after `INSTRUCTION_NOT_FOUND`; variants are the CamelCase of each code (`ErrorCode::NoChange`, `ErrorCode::HumanNoteRequired`, ...).
+- T2.1 (`a107fc5`): `MIGRATION_3`; `schema::create_at_version(conn, n)` (doc-hidden) builds fixtures at an older version. The old schema-1 fixture dropped tables from a newest-schema database, which can't undo v3's ALTERs.
+- T2.3 (`f153d2b`): `types::Reason::new(text, what)`, `types::HARNESSES` and `validate_harness`, `version::VersionNote { reason, also_changed }` with `write_version_with`, `sweep_workflow_with(.., reason)`, `version::HUMAN_NOTE_FIELD`, `clock::seconds_ago(secs)`, and CLI test support `Env::sql(sql)`.
+
+### Decisions and corrections
+
+- `write_version_with` reads `entries.human_note` itself, stores it on the version row, and reports `human_note` as changed when it differs from the latest version's, so later phases only update `entries.human_note` and call it.
+- No clock override in the shipped binary: tests age rows with `clock::seconds_ago` (core) or `Env::sql` (CLI).
+- CLI test support already isolates `ORNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and `PATH` (a temporary `bin` whose `ornotes` links to the built binary), so the `NOT_INSTALLED_CLI` gate (P8) sees tests as the installed CLI.
+- `render::describe_changes` will need wording for the new changed fields `human_note` and `touched` (P4, P10).
+
+### Reusable pattern candidates
+
+None yet.
+
+### Phase completion
+
+- Commit: `f153d2b9c54dd3658278a55789855a51709d8097`
+- Human verification: not claimed; Autonomous phase verification by the agent (a real v2 database upgraded with backup; task check 571 passed).
