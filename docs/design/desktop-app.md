@@ -56,7 +56,12 @@ The remembered view (list, map, or Kanban) and the "Show dismissed fog" toggle a
 
 The backend and the front end build to this contract, so they can be built in parallel. A Rust test and a TypeScript test pin the same list of command names. Each command takes one object of named arguments and returns one object; field names are snake_case, times are RFC 3339 in UTC, and IDs are strings such as `"e12"`, `"f3"`, and `"i4"`, as in the CLI's JSON ([ADR 0004](../adr/0004-cli-output-contract.md)).
 
-This contract follows track `strict-cli`'s approved specification ([#26](https://github.com/exaby73/or-notes/issues/26)) for human notes, fog resolutions, and removed instructions. Phase 2 of the desktop-app track reconciles it with the merged code before any command depends on it.
+The contract matches track `strict-cli`'s core ([#26](https://github.com/exaby73/or-notes/issues/26)) at schema version 3: human notes, fog resolutions, soft-removed instructions, and the skill gate. Where the app needs more than the CLI's JSON carries, the core's app reads add it:
+
+- `FogItem`'s `resolved_at` and `promoted_entry`, which the CLI's fog JSON leaves out;
+- `compare`'s `human_note_diff`, since the core's comparison only says whether the note changed (`human_note_changed`) and never shows its text to the CLI;
+- a session's log newest first with a cursor, where the CLI lists the most recent lines oldest first;
+- the instruction reference.
 
 ### Shared shapes
 
@@ -103,7 +108,7 @@ type Instruction = {
 
 | Command | Arguments | Returns |
 | --- | --- | --- |
-| `database_status` | none | `{ state: 'ready' \| 'missing' \| 'older' \| 'newer', path: string, schema_version: number \| null, app_schema_version: number }` |
+| `database_status` | none | `{ state: 'ready' \| 'missing' \| 'older' \| 'newer', path: string, schema_version: number \| null, app_schema_version: number }`; the app's schema version is the core's, 3 |
 | `workspaces` | none | `{ workspaces: (Workspace & { open_sessions: number; waiting_on_human: number; reference: string })[] }`, most recently active first, then by creation |
 | `waiting_on_you` | none | `{ total: number, workspaces: { workspace: string; entries: EntrySummary[] }[] }`, each group most recently changed first |
 | `workspace` | `{ workspace }` | `{ workspace: Workspace, sessions: Session[], workflows: Workflow[], reference: string }`, sessions including closed ones |
@@ -125,7 +130,7 @@ type Instruction = {
 | `skill_update` | `{ harness }` | The `skills` entry after the update. |
 | `skill_remove` | `{ harness }` | The `skills` entry after the removal. |
 
-Only the three skill commands write anything (ADR 0007). The human note's text appears only in `human_note` and in `compare`'s `human_note_diff`; every other command carries `has_human_note` alone, as the CLI's reads do.
+Only the three skill commands write anything (ADR 0007), and they write only the skill's file, never the database. The skill gate from [ADR 0006](../adr/0006-acknowledgement-model.md) applies to a copy the app installs or updates as to one the CLI writes: the CLI holds writes until an agent rereads it and runs `ornotes skills ack`, which the About screen says after an install or update. `machine_instructions` and `workspace_instructions` leave out instructions removed with `ornotes instructions remove`. The human note's text appears only in `human_note` and in `compare`'s `human_note_diff`; every other command carries `has_human_note` alone, as the CLI's reads do.
 
 ### Errors
 

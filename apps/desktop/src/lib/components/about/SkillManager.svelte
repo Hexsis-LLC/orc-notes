@@ -17,6 +17,8 @@
 
 	let busy = $state(false);
 	let error = $state<string | null>(null);
+	/** After an install or update, the CLI holds writes until an agent acknowledges it (ADR 0006). */
+	let ackNeeded = $state(false);
 	let dialogId = $derived(`remove-${skill.harness}`);
 	const dialog = () => document.getElementById(dialogId) as HTMLDialogElement | null;
 
@@ -30,10 +32,11 @@
 			if (action === 'install') await api.skillInstall(skill.harness);
 			if (action === 'update') await api.skillUpdate(skill.harness);
 			if (action === 'remove') await api.skillRemove(skill.harness);
+			ackNeeded = action !== 'remove';
 			announce(
 				action === 'remove'
 					? `Removed the ${name} skill`
-					: `The ${name} skill is now at ${appVersion}`
+					: `The ${name} skill is now at ${appVersion}. Agents reread it and run ornotes skills ack before their next write.`
 			);
 			onchange();
 		} catch (reason) {
@@ -65,6 +68,12 @@
 			<button type="button" disabled={busy} onclick={() => dialog()?.showModal()}>Remove…</button>
 		{/if}
 	</span>
+	{#if ackNeeded}
+		<p class="note">
+			Agents reread the skill and run <code>ornotes skills ack</code> before their next write; the CLI
+			holds writes until then.
+		</p>
+	{/if}
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 </div>
 
@@ -119,6 +128,12 @@
 	}
 	.primary:hover:not(:disabled) {
 		background: var(--text-2);
+	}
+	.note {
+		grid-column: 2;
+		margin: var(--space-2) 0 0;
+		font: var(--type-meta);
+		color: var(--text-2);
 	}
 	.error {
 		grid-column: 2;

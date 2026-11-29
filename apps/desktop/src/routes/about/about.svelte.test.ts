@@ -72,6 +72,12 @@ describe('Given an older skill and a CLI that reports a version', () => {
 		it('Then the app updates it', () => {
 			expect(calls.calls.map((c) => c.command)).toContain('skill_update');
 		});
+
+		it('Then the screen says agents acknowledge it before their next write', async () => {
+			expect((await screen.findByText(/run/)).textContent).toMatch(
+				/reread the skill and run ornotes skills ack before their next write/
+			);
+		});
 	});
 
 	describe('When removal is asked for but not confirmed', () => {
