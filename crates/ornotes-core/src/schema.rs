@@ -3,7 +3,13 @@
 use crate::error::{Error, ErrorCode, Result};
 use rusqlite::{Connection, TransactionBehavior};
 
-const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4];
+const MIGRATIONS: &[&str] = &[
+    MIGRATION_1,
+    MIGRATION_2,
+    MIGRATION_3,
+    MIGRATION_4,
+    MIGRATION_5,
+];
 
 /// Builds the schema only up to `target`, on a database that has none, so
 /// tests can create a database as an older version of OR Notes left it. It
@@ -322,4 +328,155 @@ INSERT INTO pending_instructions_v4 (session_id, instruction_id, moment, write_c
     SELECT session_id, instruction_id, moment, write_count, due_at FROM pending_instructions;
 DROP TABLE pending_instructions;
 ALTER TABLE pending_instructions_v4 RENAME TO pending_instructions;
+"#;
+
+/// Next steps, follow-ups, workspace thresholds, checkpoints, friction, and
+/// acknowledgement evidence (ADR 0010).
+///
+/// Every added column is null for existing rows and every new table starts
+/// empty: the migration invents no next step, threshold, checkpoint,
+/// friction, or evidence for existing data. A null threshold means its
+/// default. Friction kinds aren't checked here, because the set grows on
+/// purpose and the core refuses an unknown kind; the other closed sets ADR
+/// 0010 fixes are.
+const MIGRATION_5: &str = r#"
+ALTER TABLE entries ADD COLUMN next_step TEXT
+    CHECK (next_step IS NULL OR length(next_step) BETWEEN 1 AND 200);
+ALTER TABLE entries ADD COLUMN next_by TEXT
+    CHECK (next_by IS NULL OR next_by IN ('agent', 'subagent', 'human'));
+ALTER TABLE entries ADD COLUMN next_step_changed_at TEXT;
+ALTER TABLE entries ADD COLUMN next_step_log_mark INTEGER REFERENCES log_lines(id);
+
+ALTER TABLE workspaces ADD COLUMN drift_after INTEGER
+    CHECK (drift_after IS NULL OR drift_after >= 1);
+ALTER TABLE workspaces ADD COLUMN friction_after INTEGER
+    CHECK (friction_after IS NULL OR friction_after >= 1);
+ALTER TABLE workspaces ADD COLUMN checkpoint_every INTEGER
+    CHECK (checkpoint_every IS NULL OR checkpoint_every >= 1);
+ALTER TABLE workspaces ADD COLUMN checkpoint_min_interval_secs INTEGER
+    CHECK (checkpoint_min_interval_secs IS NULL OR checkpoint_min_interval_secs > 0);
+
+ALTER TABLE instruction_acks ADD COLUMN write_count INTEGER;
+ALTER TABLE instruction_acks ADD COLUMN evidence TEXT;
+
+CREATE INDEX log_line_entries_entry ON log_line_entries(entry_id, log_line_id);
+
+CREATE TABLE log_line_follow_ups (
+    log_line_id INTEGER NOT NULL REFERENCES log_lines(id),
+    entry_id INTEGER NOT NULL REFERENCES entries(id),
+    PRIMARY KEY (log_line_id, entry_id)
+);
+CREATE INDEX log_line_follow_ups_entry ON log_line_follow_ups(entry_id);
+
+CREATE TABLE workspace_setting_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+    setting TEXT NOT NULL CHECK (setting IN (
+        'drift_after', 'friction_after', 'checkpoint_every', 'checkpoint_min_interval_secs')),
+    old_value INTEGER,
+    new_value INTEGER,
+    user_said TEXT NOT NULL,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    at TEXT NOT NULL
+);
+CREATE INDEX workspace_setting_events_workspace ON workspace_setting_events(workspace_id, id);
+
+CREATE TABLE checkpoints (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    number INTEGER NOT NULL,
+    opened_at TEXT NOT NULL,
+    opened_by TEXT NOT NULL CHECK (opened_by IN ('cadence', 'run')),
+    opened_write_count INTEGER NOT NULL,
+    opened_log_mark INTEGER REFERENCES log_lines(id),
+    settled_at TEXT
+);
+CREATE UNIQUE INDEX checkpoints_session_number ON checkpoints(session_id, number);
+
+CREATE TABLE checkpoint_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    checkpoint_id INTEGER NOT NULL REFERENCES checkpoints(id),
+    number INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN (
+        'overdue', 'drifting', 'next_step_missing', 'entry_not_updated',
+        'next_step_stale', 'open_fog', 'log_line', 'friction')),
+    entry_id INTEGER REFERENCES entries(id),
+    fog_id INTEGER REFERENCES fog_items(id),
+    log_line_id INTEGER REFERENCES log_lines(id),
+    outcome TEXT CHECK (outcome IS NULL OR outcome IN (
+        'resolved', 'no-update-needed', 'still-current', 'still-open',
+        'no-promise', 'follow-up', 'none', 'recorded')),
+    note TEXT,
+    settled_version_id INTEGER REFERENCES entry_versions(id),
+    settled_fog_event_id INTEGER REFERENCES fog_events(id),
+    details TEXT,
+    settled_at TEXT,
+    CHECK ((entry_id IS NOT NULL) = (kind IN (
+        'overdue', 'drifting', 'next_step_missing', 'entry_not_updated', 'next_step_stale'))),
+    CHECK ((fog_id IS NOT NULL) = (kind = 'open_fog')),
+    CHECK ((log_line_id IS NOT NULL) = (kind = 'log_line')),
+    CHECK ((outcome IS NULL) = (settled_at IS NULL))
+);
+CREATE UNIQUE INDEX checkpoint_items_number ON checkpoint_items(checkpoint_id, number);
+
+CREATE TABLE friction_keys (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+    key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    pending_session_id INTEGER REFERENCES sessions(id)
+);
+CREATE UNIQUE INDEX friction_keys_workspace_key ON friction_keys(workspace_id, key);
+
+CREATE TABLE friction_occurrences (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key_id INTEGER NOT NULL REFERENCES friction_keys(id),
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    note TEXT,
+    recorded_at TEXT NOT NULL
+);
+CREATE INDEX friction_occurrences_key ON friction_occurrences(key_id, id);
+
+CREATE TABLE friction_settlements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    key_id INTEGER NOT NULL REFERENCES friction_keys(id),
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    outcome TEXT NOT NULL CHECK (outcome IN ('surfaced', 'filed', 'instruction', 'dismissed')),
+    note TEXT,
+    link TEXT,
+    instruction_id INTEGER REFERENCES instructions(id),
+    reason TEXT,
+    covers_occurrence_id INTEGER NOT NULL REFERENCES friction_occurrences(id),
+    settled_at TEXT NOT NULL
+);
+CREATE INDEX friction_settlements_key ON friction_settlements(key_id, id);
+
+CREATE TABLE friction_policies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL CHECK (scope IN ('global', 'workspace')),
+    workspace_id INTEGER REFERENCES workspaces(id),
+    kind TEXT,
+    mode TEXT NOT NULL CHECK (mode IN ('surface', 'fix', 'instruct')),
+    user_said TEXT NOT NULL,
+    session_id INTEGER REFERENCES sessions(id),
+    set_at TEXT NOT NULL,
+    CHECK ((scope = 'workspace') = (workspace_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX friction_policies_unique
+    ON friction_policies(scope, IFNULL(workspace_id, 0), IFNULL(kind, ''));
+
+CREATE TABLE friction_policy_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL CHECK (scope IN ('global', 'workspace')),
+    workspace_id INTEGER REFERENCES workspaces(id),
+    kind TEXT,
+    old_mode TEXT CHECK (old_mode IS NULL OR old_mode IN ('surface', 'fix', 'instruct')),
+    new_mode TEXT CHECK (new_mode IS NULL OR new_mode IN ('surface', 'fix', 'instruct')),
+    user_said TEXT NOT NULL,
+    session_id INTEGER REFERENCES sessions(id),
+    at TEXT NOT NULL,
+    CHECK ((scope = 'workspace') = (workspace_id IS NOT NULL))
+);
+CREATE INDEX friction_policy_events_scope ON friction_policy_events(scope, workspace_id, id);
 "#;
