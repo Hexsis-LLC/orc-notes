@@ -43,6 +43,7 @@ Every route is a SvelteKit path. Filtered views carry [ADR 0003](../adr/0003-ref
 | `/w/<workspace>/map/session/<session>` | A session's map. |
 | `/w/<workspace>/map/entry/<entry>` | An entry's own map, with a breadcrumb back. |
 | `/w/<workspace>/activity` | The activity feed; `?session=<session>` filters it. |
+| `/w/<workspace>/session/<session>/log` | A session's Log tab: its session log, newest first. |
 | `/w/<workspace>/instructions` | The workspace's Instructions tab; `?focus=<instruction>` brings one into view. |
 | `/w/<workspace>/entry/<entry>` | Entry detail. |
 | `/w/<workspace>/entry/<entry>/human-note` | Entry detail with its human note in view and focused. |
@@ -114,6 +115,7 @@ type Instruction = {
 | `version` | `{ workspace, entry, version }` | `{ version: { entry, version, written_at, session, changed, snapshot } }`, the snapshot as `entry show --version` returns it, with `has_human_note` |
 | `compare` | `{ workspace, entry, from, to }` | `{ diff: { entry, from, to, fields: { field: string; before: unknown; after: unknown }[], body_diff: string, human_note_diff: string \| null } }`, both line diffs computed by the core |
 | `activity` | `{ workspace, session?: string, before?: number }` | `{ items: { version_id: number; entry: string; title: string; version: number; session: string; written_at: string; changed: string[] }[], next_before: number \| null }`, newest first, 100 per page, `before` a version ID |
+| `session_log` | `{ workspace, session, before?: number }` | `{ lines: { row: number; text: string; written_at: string; entries: string[] }[], next_before: number \| null }`, the session's log, newest first, 100 per page, `before` a line's `row` |
 | `machine_instructions` | none | `{ global: Instruction[], harness: { harness: string; instructions: Instruction[] }[] }`, removed instructions left out |
 | `workspace_instructions` | `{ workspace }` | `{ instructions: Instruction[], workflows: Workflow[] }`, the workflows as the generated reference shows them |
 | `build_reference` | `{ target }` | `{ reference: string }`; `target` names a workspace, session, entry, human note, version, comparison, filtered view, or instruction |
