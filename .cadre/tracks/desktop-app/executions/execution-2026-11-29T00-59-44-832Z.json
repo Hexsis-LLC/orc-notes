@@ -4,7 +4,7 @@
   "executionId": "2026-11-29T00-59-44-832Z",
   "trackId": "desktop-app",
   "status": "in_progress",
-  "checkpoint": "T7.7:blocked",
+  "checkpoint": "T6.4:blocked",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "autonomous",
@@ -1284,7 +1284,7 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -1303,16 +1303,27 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "76bc64a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 76bc64a: Prettier and ESLint clean, svelte-check 0 errors, layout unit tests pass (27). AC-009: e1, e2, e3 in columns 0, 1, 2; e4 counts 2 children and 1 fog and opens its map; top-level f1 sits after the lane's last card; e4's fog sits beside e4; arrows e1→e2 and e2→e3; blocked cards line up with their blocker. AC-011: each FR-006 state (done, you, in_progress, waiting, ready, blocked) in order, with outside blockers counting as done only when known done. FR-026: open fog only by default, dismissed marked with its reason when asked, promoted never; card fog counts open fog only. Workspace maps get one lane per session with something to show, and depth crosses lanes; an entry's map lays out its children with its fog at the lane's end; e2's chain is e1, e2, e3.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The layout model computes pixel geometry (cards 336×56, done cards collapsed to 36, fog 240×56, 96 between columns, fog 40 beside its card), so arrows need no DOM measuring and placement is unit-tested.",
+          "Within a column, cards follow their blockers' order, then needing you, in progress, waiting, ready, blocked, done (a done card with dependents first), then by number, as in the approved prototype.",
+          "Blockers outside the map get their group from the workspace's entries (groupOf); an unknown group counts as not done."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.2: render cards, arrows, fog, chain highlighting, column-order focus, reduced motion, narrow list layout.",
+        "sources": []
+      }
     },
     "T6.2": {
       "commitGroup": "map-render",
@@ -1323,16 +1334,29 @@
         "P1",
         "T6.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5a91291",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 5a91291: Prettier and ESLint clean, svelte-check 0 errors, Vitest 273 tests pass. AC-010 (first half): focusing e2's card lights e1, e2 and e3 and not e4; pointing at e3 lights its chain, and leaving clears it. Cards take focus in column order (e1, e4, e2, e3). Each card shows its state as text; e4 (children and fog) opens its own map and offers its detail; e3 opens its detail; one arrow per blocked-by link. svelte-autofixer reports no issues or suggestions for MapCard, MapView, MapKey, MapScreen, SessionsMenu, and the map page. Screenshots: light and dark workspace maps match the approved prototype's card, arrow, fog, and key styles; hovering e17 lights e20→e17 and fades the rest; at 820 px the map shows as a list. Motion is opacity and colour transitions only, which base.css's reduced-motion rule turns off.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Each card is a group whose title link covers it (opening the entry's own map when it has children or fog, else its detail); a detail link and copy link appear on hover and focus.",
+          "A column with fog beside one of its cards is widened by the fog's width, so fog never overlaps the next column.",
+          "The list layout for narrow windows starts below 640 px of map width and lists each lane's cards in column order with 'after <blockers>', then its fog.",
+          "jsdom gets a ResizeObserver stub in vitest-setup.ts, since bind:clientWidth needs one; the webview has its own.",
+          "The dev fixtures gain e17 blocked by e20 and e28 blocked by e31, so the workspace map shows arrows."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.3: session and entry map routes with breadcrumb, filter dimming, and the Show dismissed fog toggle.",
+        "sources": []
+      }
     },
     "T6.3": {
       "commitGroup": "map-navigation",
@@ -1343,16 +1367,30 @@
         "P1",
         "T6.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "7ba6128",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 7ba6128: Prettier and ESLint clean, svelte-check 0 errors, Vitest 287 tests pass. AC-010 (second half): e4's own map shows its children e5 and e6, with the breadcrumb Workspaces › ws › Map › s1 (/w/ws/map/session/s1) › e4. AC-015: a text filter matching e3 dims e1, e2 and e4, and every card keeps the left offset of the unfiltered layout. AC-035: with the toggle off, open f1 shows and dismissed f2 doesn't; turning on 'Show dismissed fog' shows f2 marked 'Dismissed fog' with 'Dismissed: answered', and the preference is stored for the next opening. narrows() ignores all, deleted, and an unset needs-you; dismissedFog() counts lane and card fog. svelte-autofixer reports no issues or suggestions for MapScreen, Toggle, FilterBar, the three map pages, and the workspace layout. Screenshots of the workspace, session, entry, filtered, and dismissed-fog maps match treatment A.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "On the workspace map the session filter dims other sessions' cards, as FR-009 says for every filter; each lane's header links to that session's own map (/map/session/<s>), which has one lane. The approved prototype showed 'Map: orchestrator' with the session filter set, so the orchestrator may prefer the session filter to open the session's map instead.",
+          "An entry's map breadcrumb is Workspaces › workspace › Map › its session › its parents › the entry, built from the workspace's entries, so it leads back whichever map the person came from.",
+          "FilterBar takes an `end` snippet that replaces Show done and Show deleted; the map puts Show dismissed fog there with its count, since done entries always show on the map and deleted ones never do.",
+          "A filtered workspace map's copy link copies the filtered-view reference; unfiltered, the workspace reference."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Should choosing a session in the sessions menu, while on the Map tab, open that session's map instead of dimming the others? FR-009 as written says dim; this build follows it."
+        ],
+        "nextAction": "Block T6.4 on Phase 3, run task check, checkpoint, and push.",
+        "sources": []
+      }
     },
     "T6.4": {
       "id": "T6.4",
@@ -1364,7 +1402,7 @@
         "T6.2",
         "T6.3"
       ],
-      "status": "pending",
+      "status": "blocked",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -1373,7 +1411,16 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": null
+      "blocker": "Phase 6's User Manual Verification runs in task app:dev against a seeded real data folder through Phase 3's backend commands, which wait for track strict-cli (#26, PR #27). Every Phase 6 build task (T6.1 to T6.3) is complete and verified against the contract-shaped fixture backend.",
+      "handoff": {
+        "decisions": [
+          "Phase 6's code is complete at 7ba6128: the layout model, the rendered map with chains and fog, drill-down, filter dimming, and the dismissed-fog toggle."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "After Phase 3 is integrated, resume T6.4: seed blocked-by chains, nested entries, and open and dismissed fog; highlight a chain by mouse and keyboard, toggle dismissed fog, drill into an entry's map and back, and turn on reduced motion.",
+        "sources": []
+      }
     },
     "P7": {
       "id": "P7",
