@@ -333,6 +333,61 @@ mod given_e1_overdue_and_a_start_instruction_pending_in_s1 {
     }
 }
 
+// An entry that went overdue after a checkpoint opened has no item, so the
+// checkpoint hold must not refuse the write that resolves it (ADR 0006).
+mod given_a_checkpoint_open_in_s1_and_e1_overdue_with_no_item_about_it {
+    use super::*;
+
+    /// Session s1 with `doing` of `work` checked within 1d and e1 "ship" in
+    /// `doing`; `checkpoint run` opens a checkpoint, whose only item is the
+    /// friction question, then e1 is made overdue.
+    fn setup_open_checkpoint() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "doing",
+            "--check-within",
+            "1d",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        env.ok(&["checkpoint", "run", "--session", "s1"]);
+        age_entry(&env, 1, TWO_DAYS);
+        env
+    }
+
+    #[test]
+    fn when_e1_is_given_a_next_step_with_entry_next_then_it_succeeds() {
+        let env = setup_open_checkpoint();
+
+        let run = attempt(
+            &env,
+            "s1",
+            &[
+                "entry",
+                "next",
+                "e1",
+                "--next-step",
+                "Ship it today",
+                "--next-by",
+                "agent",
+            ],
+        );
+
+        assert_eq!(run.code, 0, "{}", run.stdout);
+    }
+}
+
 mod given_a_finished_entry_in_s1 {
     use super::*;
 
