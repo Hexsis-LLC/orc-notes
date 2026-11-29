@@ -15,6 +15,7 @@ Start with [AGENTS.md](../AGENTS.md), then [product-decisions.md](product-decisi
 
 - [development/setup.md](development/setup.md): how to set up a fresh machine with asdf, and how to add, remove, or upgrade a pinned tool. Read before you set up a machine or change `.tool-versions`.
 - [development/cli.md](development/cli.md): how to build, check, benchmark, and try the CLI and its skill without touching real data. Read before you change `crates/` or `skills/ornotes/`.
+- [development/agent-skills.md](development/agent-skills.md): where Claude Code, Codex, Antigravity, and Cursor read Agent Skills, globally and per project, with sources. Read before you change where OR Notes installs its skill, or add an agent.
 - [development/writing-tests.md](development/writing-tests.md): what a test checks. Read before you write, change, or delete a test.
 - [development/manage-agent-skills.md](development/manage-agent-skills.md): how to install, update, add, and remove agent skills. Read before you change a skill, or when `skills-lock.json` conflicts.
 
