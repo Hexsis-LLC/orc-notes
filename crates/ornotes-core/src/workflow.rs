@@ -694,9 +694,9 @@ impl<'de> serde::Deserialize<'de> for Members {
 
 impl HumanNotes {
     /// Parses `--human-notes`: a JSON object mapping each entry ID, such as
-    /// `"e12"`, to its note. Anything else, an ID that isn't one, a key
-    /// given twice, a note that isn't text, or a blank note is refused with
-    /// `INVALID_INPUT`.
+    /// `"e12"`, to its note. Anything else, an empty object, an ID that
+    /// isn't one, a key given twice, a note that isn't text, or a blank note
+    /// is refused with `INVALID_INPUT`.
     pub fn parse(text: &str) -> Result<HumanNotes> {
         let invalid = |message: String| Error::new(ErrorCode::InvalidInput, message);
         let value: Value = serde_json::from_str(text).map_err(|error| {
@@ -713,6 +713,11 @@ impl HumanNotes {
         // a repeated key, which would drop a note without saying so.
         let Members(members) = serde_json::from_str(text)
             .map_err(|error| invalid(format!("the human notes aren't a JSON object ({error})")))?;
+        if members.is_empty() {
+            return Err(invalid(
+                "the human notes are an empty object; give a note for each entry the change puts in a status that needs the human, such as {\"e12\": \"...\"}, or drop --human-notes when it puts none there".to_owned(),
+            ));
+        }
         for (index, (key, _)) in members.iter().enumerate() {
             if members[..index].iter().any(|(seen, _)| seen == key) {
                 return Err(invalid(format!(
@@ -795,8 +800,11 @@ impl<'a> ChangeOptions<'a> {
 /// written, so each entry's new version carries its note. Refused with
 /// `HUMAN_NOTE_REQUIRED`, listing every such entry, without notes, and with
 /// `INVALID_INPUT` when the notes leave one out or name an entry the change
-/// doesn't put there (spec FR-047). With `needs_human` false the change puts
-/// no entry there, so the notes may name none.
+/// doesn't put there (spec FR-047). With `needs_human` false, or no live
+/// entry among `rows`, the change puts no entry there, so notes given are
+/// refused with `INVALID_INPUT`: the flag would do nothing. Every
+/// workflow-level change that takes `--human-notes` calls this, whatever it
+/// changes.
 fn write_human_notes(
     conn: &Connection,
     rows: &[i64],
@@ -841,6 +849,17 @@ fn write_human_notes(
         )
         .with_details(json!({"status": status, "entries": listed})));
     };
+    if affected.is_empty() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "this change puts no entry in a status that needs the human, so it takes no human notes; drop --human-notes",
+        )
+        .with_details(json!({
+            "status": status,
+            "affected": [],
+            "unaffected": ids(&notes.numbers().collect::<Vec<_>>()),
+        })));
+    }
     let mut missing: Vec<i64> = affected_numbers
         .iter()
         .copied()
@@ -868,11 +887,7 @@ fn write_human_notes(
             format!(
                 "the human notes {}; give a note for exactly {}",
                 problems.join(" and "),
-                if affected_numbers.is_empty() {
-                    "no entries".to_owned()
-                } else {
-                    ids(&affected_numbers).join(", ")
-                }
+                ids(&affected_numbers).join(", ")
             ),
         )
         .with_details(json!({

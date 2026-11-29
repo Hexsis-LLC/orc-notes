@@ -104,7 +104,7 @@ A poor note: `Blocked on signing, need Apple dev acct + notarytool creds in CI (
 **When a note is required.** Every path that puts an entry into a status that needs the human is refused with `HUMAN_NOTE_REQUIRED` unless the same command writes the note, even when the entry already has one:
 
 - `entry status`, `entry add`, `entry workflow`, `entry restore`, and `fog promote` take `--human-note <text>` or `--human-note-file <path>` (`-` reads standard input);
-- `workflow status set --needs-human` on a status that holds entries, `workflow status merge`, `workflow status remove --move-to`, `workflow delete --move-to`, and `workflow move-entries` into such a status take `--human-notes <path>`: a JSON object mapping each affected entry ID to its note, such as `{"e12": "..."}`. The refusal lists the affected entries; the file must cover exactly those, each with a non-blank note.
+- `workflow status set --needs-human` on a status that holds entries, `workflow status merge`, `workflow status remove --move-to`, `workflow delete --move-to`, and `workflow move-entries` into such a status take `--human-notes <path>`: a JSON object mapping each affected entry ID to its note, such as `{"e12": "..."}`. The refusal lists the affected entries; the file must cover exactly those, each with a non-blank note. An empty object is refused with `INVALID_INPUT`, and so is `--human-notes` on a change that puts no entry into a status that needs the human: drop the flag there.
 
 While an entry is in such a status, `entry edit` that changes the body (`--body`, `--body-file`, `--append`, `--clear-body`) needs `--human-note` or `--human-note-file` too; a title-only edit doesn't.
 

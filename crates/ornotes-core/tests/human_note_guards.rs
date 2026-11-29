@@ -827,6 +827,13 @@ mod given_human_notes_text {
     }
 
     #[test]
+    fn when_it_is_an_empty_object_then_it_is_refused_as_invalid_input() {
+        let error = HumanNotes::parse("{}").unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
     fn when_it_isnt_an_object_then_it_is_refused_as_invalid_input() {
         let error = HumanNotes::parse(r#"["e1"]"#).unwrap_err();
 
