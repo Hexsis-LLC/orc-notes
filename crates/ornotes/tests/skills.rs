@@ -219,25 +219,56 @@ mod given_an_older_copy_of_the_skill {
         #[test]
         fn then_a_notice_reports_the_refresh() {
             let (env, envelope) = act();
-            let notice = format!(
+            let refreshed = format!(
                 "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {}).",
                 installed_path(&env).display(),
                 marker_hash(&installed(&env)).unwrap()
             );
-            assert!(notices(&envelope).contains(&notice));
+            assert!(
+                notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.starts_with(&refreshed)),
+                "{envelope}"
+            );
+        }
+
+        #[test]
+        fn then_the_notice_says_to_reread_it_and_run_skills_ack() {
+            let (_, envelope) = act();
+            assert!(
+                notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.contains("Reread it")
+                        && notice.contains("`ornotes skills ack`")),
+                "{envelope}"
+            );
         }
     }
 
-    #[test]
-    fn when_a_command_runs_in_text_mode_then_the_notice_goes_to_standard_error() {
-        let env = setup();
+    // A notice prints on standard output, before the output, so an agent
+    // reading only standard output sees it (FR-009, AC-012).
+    mod when_a_read_runs_in_text_mode {
+        use super::*;
 
-        let run = env.ok(&["workspace", "list"]);
+        fn act() -> support::Run {
+            setup().ok(&["workspace", "list"])
+        }
 
-        assert!(
-            run.stderr
-                .contains("notice: Refreshed the OR Notes skill at ")
-        );
+        #[test]
+        fn then_standard_output_starts_with_a_notice_line() {
+            let run = act();
+            assert!(
+                run.stdout
+                    .starts_with("notice: Refreshed the OR Notes skill at "),
+                "{}",
+                run.stdout
+            );
+        }
+
+        #[test]
+        fn then_standard_error_is_empty() {
+            assert_eq!(act().stderr, "");
+        }
     }
 
     #[test]
@@ -282,12 +313,17 @@ mod given_a_copy_at_the_cli_version_with_other_content {
         #[test]
         fn then_a_notice_reports_the_refresh() {
             let (env, envelope) = act();
-            let notice = format!(
+            let refreshed = format!(
                 "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {}).",
                 installed_path(&env).display(),
                 marker_hash(&installed(&env)).unwrap()
             );
-            assert!(notices(&envelope).contains(&notice));
+            assert!(
+                notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.starts_with(&refreshed)),
+                "{envelope}"
+            );
         }
     }
 
@@ -369,18 +405,12 @@ mod given_a_copy_that_cannot_be_read {
             assert_eq!(run.code, 0, "{}", run.stdout);
         }
 
+        // A failed refresh refuses writes with SKILL_REFRESH_FAILED instead
+        // of printing a notice (FR-009).
         #[test]
-        fn then_a_notice_reports_the_failed_refresh() {
-            let (env, run) = act();
-            let prefix = format!(
-                "Couldn't refresh the OR Notes skill at {}: ",
-                installed_path(&env).display()
-            );
-            assert!(
-                notices(&run.json())
-                    .iter()
-                    .any(|notice| notice.starts_with(&prefix))
-            );
+        fn then_no_notice_is_reported() {
+            let (_, run) = act();
+            assert!(notices(&run.json()).is_empty(), "{}", run.stdout);
         }
     }
 }
@@ -694,16 +724,6 @@ mod given_a_skill_folder_symlinked_into_a_repository {
         fn then_the_file_in_the_repository_is_unchanged() {
             let (_env, target, _) = act();
             assert_eq!(std::fs::read_to_string(target).unwrap(), old_copy("0.0.1"));
-        }
-
-        #[test]
-        fn then_a_notice_says_the_skill_is_behind_a_symbolic_link() {
-            let (_env, _, envelope) = act();
-            assert!(
-                notices(&envelope)
-                    .iter()
-                    .any(|notice| notice.contains("symbolic link"))
-            );
         }
     }
 

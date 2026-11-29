@@ -117,6 +117,34 @@ mod given_a_copy_the_cli_just_refreshed {
     }
 }
 
+// The write itself refreshes the copy, so its refusal stands in for the
+// refresh's notice (FR-009).
+mod given_an_older_copy_and_no_acknowledgement_of_this_cli {
+    use super::*;
+
+    mod when_a_write_runs {
+        use super::*;
+
+        fn act() -> Run {
+            let env = Env::with_session();
+            env.sql("DELETE FROM skill_acks");
+            place(&global_path(&env), &copy_at("0.0.1"));
+            write(&env)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_skill_ack_required() {
+            assert_eq!(code(&act()), "SKILL_ACK_REQUIRED");
+        }
+
+        #[test]
+        fn then_no_notice_is_reported() {
+            let run = act();
+            assert_eq!(run.json()["notices"], serde_json::json!([]));
+        }
+    }
+}
+
 mod given_a_freshly_installed_skill {
     use super::*;
 

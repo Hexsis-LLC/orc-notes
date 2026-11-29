@@ -200,16 +200,14 @@ pub enum Refresh {
 }
 
 impl Refresh {
-    /// The notice a command prints about the refresh, if any.
+    /// The notice a command prints about the refresh, if any. A failed
+    /// refresh prints none: it refuses every write instead
+    /// (`SKILL_REFRESH_FAILED`).
     pub fn notice(&self) -> Option<String> {
         match self {
-            Refresh::Nothing => None,
+            Refresh::Nothing | Refresh::Failed { .. } => None,
             Refresh::Refreshed(path) => Some(format!(
-                "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {CONTENT_HASH}).",
-                path.display()
-            )),
-            Refresh::Failed { path, cause } => Some(format!(
-                "Couldn't refresh the OR Notes skill at {}: {cause}.",
+                "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {CONTENT_HASH}). Reread it, then run `ornotes skills ack` before your next write.",
                 path.display()
             )),
         }
