@@ -1,8 +1,8 @@
 # Plan: Tracking health
 
 - Track: `tracking-health`
-- Spec revision: 2
-- Plan revision: 5
+- Spec revision: 3
+- Plan revision: 6
 - Status: proposed
 
 Phase 1 records the owner's decisions and the ADRs, and Phase 2 lands schema version 5, every new error code, and the workspace settings, so no later phase adds a migration or an error code. After Phase 2, three lanes run in parallel, split by the area of code they change:
@@ -448,6 +448,31 @@ The human verifies the complete track, with every review cycle's remediation and
 - [x] T23.1 User Manual Verification <!-- commit: e5b8fa2b4abaa4aea15c47880600eda1716c2aca -->
 
 - Phase completion commit: `e5b8fa2b4abaa4aea15c47880600eda1716c2aca`
+
+## Phase 24: Narrow the checkpoint exemption to `entry next`
+
+- Phase dependencies: P23
+
+### Outcome
+
+FR-043 as revised in spec revision 3: only `entry next` gets past an open checkpoint for its entry; a write that merely carries `--next-step` stays held unless its subject is a pending item's entry. Manual verification: `task check` passes, the follow-up settle deadlock test still follows its advice to success, and `entry edit e1 --next-step …` on an entry with no pending item is refused while a checkpoint is open.
+
+- [ ] T24.1 Restrict the check-5 skip to `entry next` (not `entry edit`, `entry status`, `entry workflow`, `entry restore`, or follow-ups carrying a next step); keep the deadlock test of AC-058 passing; add the AC-059 test; update ADR 0006, ADR 0010, and the skill to match (FR-043 revision 3, AC-058, AC-059).
+  - Task dependencies: none
+  - Commit group: entry-next-only
+- [ ] T24.2 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 25: Track-level User Manual Verification
+
+### Outcome
+
+The human verifies the complete track, with spec revision 3, against the approved specification and acceptance criteria.
+
+- [ ] T25.1 User Manual Verification
+
+- Phase completion commit: pending
 
 ## Approval
 

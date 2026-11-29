@@ -2,7 +2,7 @@
 
 - Track: `tracking-health`
 - Type: `feature`
-- Revision: 2
+- Revision: 3
 - Status: proposed
 
 ## Goal and scope
@@ -157,7 +157,8 @@ Conventions used below:
   - `friction settle` skips checks 4 to 6, and `friction add` skips check 5;
   - `checkpoint settle` skips checks 5 and 6;
   - a write whose subject is a pending checkpoint item's entry or fog item skips check 5;
-  - `entry next`, and any write that gives its subject a new next step, skips `ENTRY_DRIFTING` and `NEXT_STEP_REQUIRED` for that entry and skips checks 5 and 6 for it (check 6 as `entry touch` does), so an entry that started drifting or lost its next step while a checkpoint is open can always be given one;
+  - `entry next`, and any write that gives its subject a new next step, skips `ENTRY_DRIFTING` and `NEXT_STEP_REQUIRED` for that entry and skips check 6 for it, as `entry touch` does;
+  - `entry next` itself also skips check 5 for its entry, so an entry that started drifting or lost its next step while a checkpoint is open can always be given one; every other write that carries a next step (`entry edit`, `entry status`, `entry workflow`, `entry restore`, a follow-up) stays held unless its subject is a pending item's entry;
   - finishing a drifting entry, or one with no next step, skips `ENTRY_DRIFTING` and `NEXT_STEP_REQUIRED`;
   - `instructions ack` keeps skipping checks 3 to 6.
 
@@ -277,6 +278,7 @@ Conventions used below:
 - AC-056 (Optional O4): with five session writes made, an instruction added with cadence `every:3/10m` doesn't come due until three more writes and ten minutes after it was added; editing its cadence restarts both from the edit.
 - AC-057 (Optional O4): after `instructions ack` of an `every:3/10m` instruction, it doesn't come due again until ten minutes after the acknowledgement, however many writes follow.
 - AC-058: with a checkpoint open whose `log_line` item names e1, and e1 then drifting or left without a next step, `ornotes entry next e1 …` goes through the checkpoint hold, and following the refusals' advice from that state settles the item with `--outcome follow-up`.
+- AC-059: with a checkpoint open and no pending item about e1, `entry edit e1 --next-step <text> --next-by <owner>` is refused with `CHECKPOINT_PENDING` and changes nothing, while `entry next e1 --next-step <text> --next-by <owner>` goes through.
 - AC-055 (Optional O5): for a parent with three children, one waiting on the human, one done, and one holding open fog, `map --json` gives the parent `rollup: {waiting_on_human: 1, open_fog: 1, done: 1, total: 3}`, and an entry without children `rollup: null`.
 
 ## Dependencies
