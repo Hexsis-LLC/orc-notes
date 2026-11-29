@@ -75,6 +75,20 @@ pub fn start_session(test: &mut TestWorkspace, name: &str) -> ornotes_core::sess
     test.write(|tx| ornotes_core::session::start(tx, &workspace, name, "claude-code"))
 }
 
+/// Runs `session close` on the session `name` in its own transaction, as
+/// the CLI does, keeping whatever the attempt commits, and returns the
+/// closed session or the refusal.
+pub fn close_session(
+    test: &mut TestWorkspace,
+    name: &str,
+) -> Result<ornotes_core::session::Session> {
+    let workspace = test.workspace.clone();
+    test.test
+        .store
+        .write(|tx| ornotes_core::session_work::close(tx, &workspace, name))?
+        .into_result()
+}
+
 /// Acknowledges every instruction pending in the session `name`, and every
 /// close instruction it has yet to acknowledge, so it can write and close.
 pub fn ack_all(test: &mut TestWorkspace, name: &str) {

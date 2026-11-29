@@ -5,24 +5,22 @@
   "type": "feature",
   "status": "in_progress",
   "checkpoint": "ready",
-  "revision": 1,
+  "revision": 2,
   "dependencies": [],
   "commits": {
-    "spec": "op:track-8486d717e0d3ca8fe633eb7295cd6f0e",
-    "plan": "op:review-48cedacb28dbb9e5b743217ba73d3319",
-    "dependencyContext": "op:review-48cedacb28dbb9e5b743217ba73d3319"
+    "spec": "op:revise-1364c3e96f1dc11c7cd89a88a94eb649",
+    "plan": "op:revise-1364c3e96f1dc11c7cd89a88a94eb649",
+    "dependencyContext": "op:revise-1364c3e96f1dc11c7cd89a88a94eb649"
   },
   "artifactProgress": [],
   "operation": null,
   "lastExecution": {
-    "executionId": "2026-11-28T23-32-42-174Z",
-    "journal": "executions/execution-2026-11-28T23-32-42-174Z.json",
+    "executionId": "2026-11-29T03-19-09-408Z",
+    "journal": "executions/execution-2026-11-29T03-19-09-408Z.json",
     "approvalMode": "autonomous",
     "approvalPolicyVersion": 2,
-    "planRevision": 1,
-    "graphDigest": "996b51db5cca6d8cc89ede1694781bffb198b5ad211a12745696a0f650924620",
-    "headCommit": "e34bc9fa7a0a9ac9b8b3d230f681003a4479b617",
-    "completedAt": "2026-11-29T03:01:53.039Z"
+    "planRevision": 2,
+    "graphDigest": "202c5b14c8220ac45472d6f557092997b1cd366d6c9747fcf4a6dcb48d256246"
   },
   "reviewCycles": [
     {
@@ -61,6 +59,75 @@
     {
       "action": "review",
       "commit": "op:review-48cedacb28dbb9e5b743217ba73d3319"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-1364c3e96f1dc11c7cd89a88a94eb649",
+      "previousAutonomousReview": {
+        "policyVersion": 2,
+        "originExecutionId": "2026-11-28T23-32-42-174Z",
+        "authorizedAt": "2026-11-28T23:32:42.174Z",
+        "initialBaseCommit": "f586fbdc85c995f8c7cdb802b98a5750791f1aba",
+        "specCommit": "op:track-8486d717e0d3ca8fe633eb7295cd6f0e",
+        "checkpoint": "implementing",
+        "reviewedExecutionId": "2026-11-28T23-32-42-174Z",
+        "reviewedHead": "e34bc9fa7a0a9ac9b8b3d230f681003a4479b617",
+        "findings": [
+          {
+            "id": "entry-workflow-skips-transitions",
+            "summary": "entry workflow moves within the entry's own workflow without a transition, and into a reason-requiring status without a reason, against FR-013 and FR-024.",
+            "status": "open",
+            "attemptExecutionIds": []
+          },
+          {
+            "id": "finished-entry-under-unfinished-work",
+            "summary": "Links, adds, promotes, reopens, restores, and workflow moves can leave a finished entry blocked by or holding unfinished work, against FR-020's invariant on every path.",
+            "status": "open",
+            "attemptExecutionIds": []
+          },
+          {
+            "id": "overdue-clock-moves-on-unrelated-changes",
+            "summary": "Overdue is measured from updated_at, so workflow-wide sweeps and links from other entries clear overdue entries, bypassing FR-040.",
+            "status": "open",
+            "attemptExecutionIds": []
+          },
+          {
+            "id": "pending-instruction-removable",
+            "summary": "A pending global or harness instruction can be removed instead of acknowledged, with no actor recorded, against FR-016 and FR-019.",
+            "status": "open",
+            "attemptExecutionIds": []
+          }
+        ]
+      },
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "d6ce23f33d9bf5b89f6c712626e857208d0948bc",
+        "expectedCommit": "cadre(implement): start strict-cli",
+        "approvedArtifacts": [
+          "executions/execution-2026-11-29T03-19-09-408Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-11-29T03:19:09.408Z",
+        "executionId": "2026-11-29T03-19-09-408Z",
+        "journal": "executions/execution-2026-11-29T03-19-09-408Z.json",
+        "mode": "parallel",
+        "approvalMode": "autonomous",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "202c5b14c8220ac45472d6f557092997b1cd366d6c9747fcf4a6dcb48d256246",
+        "planRevision": 2
+      },
+      "previousLastExecution": {
+        "executionId": "2026-11-28T23-32-42-174Z",
+        "journal": "executions/execution-2026-11-28T23-32-42-174Z.json",
+        "approvalMode": "autonomous",
+        "approvalPolicyVersion": 2,
+        "planRevision": 1,
+        "graphDigest": "996b51db5cca6d8cc89ede1694781bffb198b5ad211a12745696a0f650924620",
+        "headCommit": "e34bc9fa7a0a9ac9b8b3d230f681003a4479b617",
+        "completedAt": "2026-11-29T03:01:53.039Z"
+      }
     }
   ],
   "autonomousReview": {
@@ -68,10 +135,8 @@
     "originExecutionId": "2026-11-28T23-32-42-174Z",
     "authorizedAt": "2026-11-28T23:32:42.174Z",
     "initialBaseCommit": "f586fbdc85c995f8c7cdb802b98a5750791f1aba",
-    "specCommit": "op:track-8486d717e0d3ca8fe633eb7295cd6f0e",
+    "specCommit": "op:revise-1364c3e96f1dc11c7cd89a88a94eb649",
     "checkpoint": "remediating",
-    "reviewedExecutionId": "2026-11-28T23-32-42-174Z",
-    "reviewedHead": "e34bc9fa7a0a9ac9b8b3d230f681003a4479b617",
     "findings": [
       {
         "id": "entry-workflow-skips-transitions",

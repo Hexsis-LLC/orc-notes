@@ -275,7 +275,7 @@ mod given_a_closed_session_idle_past_the_rule {
         let closed = start_session(&mut test, "finished");
         ack_all(&mut test, "finished");
         let workspace = test.workspace.clone();
-        test.write(|tx| ornotes_core::session_work::close(tx, &workspace, "finished"));
+        support::close_session(&mut test, "finished").unwrap();
         test.write(|tx| workspace::set_idle_after(tx, &workspace, Some(three_days())));
         age_session(&mut test, "finished", 4 * DAY);
         (test, workspace, closed)

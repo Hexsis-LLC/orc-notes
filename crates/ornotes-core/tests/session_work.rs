@@ -29,7 +29,7 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
 
         fn act() -> (TestWorkspace, Workspace, ornotes_core::Error) {
             let (mut test, workspace, _) = setup();
-            let error = test.write_err(|tx| session_work::close(tx, &workspace, "s1"));
+            let error = support::close_session(&mut test, "s1").unwrap_err();
             (test, workspace, error)
         }
 
@@ -62,7 +62,7 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
                 set_status_because(tx, &workspace, &session, "e1", "dropped", "not needed")
             });
             test.write(|tx| fog::dismiss(tx, &workspace, &session, "f1", &reason("answered")));
-            let closed = test.write(|tx| session_work::close(tx, &workspace, "s1"));
+            let closed = support::close_session(&mut test, "s1").unwrap();
             (test, workspace, closed)
         }
 

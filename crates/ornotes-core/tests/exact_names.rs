@@ -170,7 +170,7 @@ mod given_a_deleted_session_s2 {
         let workspace = test.workspace.clone();
         start_session(&mut test, "s2");
         ack_all(&mut test, "s2");
-        test.write(|tx| ornotes_core::session_work::close(tx, &workspace, "s2"));
+        support::close_session(&mut test, "s2").unwrap();
         test.write(|tx| session::delete(tx, &workspace, "s2", &reason("tidying up")));
 
         let error = test.write_err(|tx| session::restore(tx, &workspace, "S2", &reason("back")));

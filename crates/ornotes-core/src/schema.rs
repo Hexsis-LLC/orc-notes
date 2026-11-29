@@ -292,14 +292,34 @@ CREATE TABLE skill_acks (
 );
 "#;
 
-/// The staleness clock (ADR 0005, amended): `entries.checked_at` is when an
-/// entry last had an entry-level change or was touched, and overdue is
-/// measured from it, so workflow-wide changes and links made from other
-/// entries, which write versions and move `updated_at`, don't restart it.
-/// Each existing entry starts from its `updated_at`. SQLite can't give an
-/// added column a default read from another column, so the core sets it on
-/// every insert; the empty default only satisfies `NOT NULL`.
+/// The staleness clock and pending close instructions (ADR 0005, amended).
+///
+/// `entries.checked_at` is when an entry last had an entry-level change or
+/// was touched, and overdue is measured from it, so workflow-wide changes
+/// and links made from other entries, which write versions and move
+/// `updated_at`, don't restart it. Each existing entry starts from its
+/// `updated_at`. SQLite can't give an added column a default read from
+/// another column, so the core sets it on every insert; the empty default
+/// only satisfies `NOT NULL`.
+///
+/// `pending_instructions.moment` can also be `close`, which a refused
+/// `session close` stores (ADR 0006, amended). SQLite can't change a
+/// `CHECK`, so the table is rebuilt with the same columns and primary key
+/// and every row copied across; no index or table refers to it.
 const MIGRATION_4: &str = r#"
 ALTER TABLE entries ADD COLUMN checked_at TEXT NOT NULL DEFAULT '';
 UPDATE entries SET checked_at = updated_at;
+
+CREATE TABLE pending_instructions_v4 (
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    instruction_id INTEGER NOT NULL REFERENCES instructions(id),
+    moment TEXT NOT NULL CHECK (moment IN ('start', 'write', 'close')),
+    write_count INTEGER NOT NULL,
+    due_at TEXT NOT NULL,
+    PRIMARY KEY (session_id, instruction_id)
+);
+INSERT INTO pending_instructions_v4 (session_id, instruction_id, moment, write_count, due_at)
+    SELECT session_id, instruction_id, moment, write_count, due_at FROM pending_instructions;
+DROP TABLE pending_instructions;
+ALTER TABLE pending_instructions_v4 RENAME TO pending_instructions;
 "#;

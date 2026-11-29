@@ -1,11 +1,11 @@
 mod support;
 
+use ornotes_core::ErrorCode;
 use ornotes_core::entry::{self, NewEntry};
 use ornotes_core::session::Session;
 use ornotes_core::types::StatusGroup;
 use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
-use ornotes_core::{ErrorCode, session_work};
 use support::{
     MOVE_REASON, TestWorkspace, ack_all, add_done_entry, add_entry, delete_moving, human_notes,
     mark_deleted, reason, remove_status_moving, start_session,
@@ -37,7 +37,7 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     mark_deleted(&mut test, 3);
     add_done_entry(&mut test, &s1, "checked", "check");
     ack_all(&mut test, "s1");
-    test.write(|tx| session_work::close(tx, &workspace, "s1"));
+    support::close_session(&mut test, "s1").unwrap();
     (test, workspace, s2)
 }
 

@@ -249,6 +249,7 @@ pub fn pending_lines(pending: &[PendingInstruction]) -> Vec<String> {
         .map(|pending| {
             let due = match pending.moment.as_str() {
                 "write" => format!("due at write {}", pending.write_count),
+                "close" => "due at the close".to_owned(),
                 _ => "due at the start".to_owned(),
             };
             format!("{}  ({due})", instruction_line(&pending.instruction))
