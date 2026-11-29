@@ -50,7 +50,10 @@ export function zoomAbout(camera: Camera, px: number, py: number, factor: number
 
 /** The camera at `zoom` about a canvas point. */
 export function zoomTo(camera: Camera, px: number, py: number, zoom: number): Camera {
-	return zoomAbout(camera, px, py, clampZoom(zoom) / camera.zoom);
+	// Exactly `zoom`, not `zoom` reached through a factor, so a step is the step.
+	const target = clampZoom(zoom);
+	const scale = target / camera.zoom;
+	return { zoom: target, x: px - (px - camera.x) * scale, y: py - (py - camera.y) * scale };
 }
 
 /** A wheel delta in pixels, from lines or pages. */

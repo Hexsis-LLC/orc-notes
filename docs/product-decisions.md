@@ -235,6 +235,12 @@ Accepted on 2026-11-29. After trying the app, the owner said: "There's an item c
 
 So the sidebar item is Settings. Settings shows updates, with the update-check switch the CLI shares; the app's, the CLI's, and the skill's versions with their update actions; and About. The update code is built in the core and the app, behind one release switch that's off: while it's off, nothing reaches the network, and every action that needs a release is disabled with the reason. The release track turns it on, and the CLI's `ornotes update` follows on the same core module ([design](design/desktop-app.md#settings), [ADR 0010](adr/0010-desktop-app-updater.md), [track](https://github.com/exaby73/or-notes/issues/17)).
 
+## Hide the map's key, ring the canvas only for the keyboard, and dot its background
+
+Accepted on 2026-11-29. Using the live app, the owner said: "The key should be hideable, collapsible, and shouldn't show by default." And: "When I press Shift-Tab … the entire map view has a border, and then it never goes away. If I click inside the canvas map, then it doesn't go away. If I click on the sidebar, it does go away until I click back onto the map, and then it comes back again. The focus never is removed." And: "For the background of the map, can you add a dotted kind of view so that there's a bit of texture there, and we kind of understand where we are in space?"
+
+So the map's key is closed by default, behind a Key button beside the zoom control, and remembered on this machine. The canvas shows a quiet 2 px inner focus ring only after keyboard input, never after a click, and so does every container that takes focus. The canvas has a subtle dot grid that moves and scales with pan and zoom ([design](design/desktop-app.md#the-map-canvas), [track](https://github.com/exaby73/or-notes/issues/17)).
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.

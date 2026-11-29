@@ -32,6 +32,14 @@ body {
 	border-radius: 4px;
 }
 
+/* A container that takes focus (tabindex -1 or 0, not a control) shows its
+   ring only after keyboard input: WebKit keeps :focus-visible on one that a
+   click or the app focuses. */
+:root:not([data-input='keyboard'])
+	[tabindex]:not(a, button, input, select, textarea):focus-visible {
+	outline: none;
+}
+
 a {
 	color: inherit;
 }

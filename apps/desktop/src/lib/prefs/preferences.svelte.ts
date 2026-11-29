@@ -1,7 +1,7 @@
 /**
  * The app's view preferences on this machine (FR-008, FR-026, FR-032), kept in
  * the webview's storage. A storage failure falls back to the defaults: the
- * list view, dismissed fog hidden, and each map fitted. No preference is part
+ * list view, dismissed fog hidden, the map's key closed, and each map fitted. No preference is part
  * of any reference.
  */
 import { isCamera, type Camera } from '$lib/components/map/camera';
@@ -11,6 +11,7 @@ export type EntriesView = 'list' | 'map' | 'kanban';
 const views: readonly EntriesView[] = ['list', 'map', 'kanban'];
 const viewKey = (workspace: string) => `ornotes.view.${workspace}`;
 const fogKey = 'ornotes.showDismissedFog';
+const mapKeyKey = 'ornotes.showMapKey';
 const cameraKey = (map: string) => `ornotes.camera.${map}`;
 
 function read(key: string): string | null {
@@ -50,6 +51,18 @@ class FogPreference {
 
 /** Whether the map and entry detail show dismissed fog; off by default. */
 export const dismissedFog = new FogPreference();
+
+class MapKeyPreference {
+	show = $state(read(mapKeyKey) === 'true');
+
+	set(show: boolean): void {
+		this.show = show;
+		write(mapKeyKey, String(show));
+	}
+}
+
+/** Whether the map's key is open; closed by default. */
+export const mapKey = new MapKeyPreference();
 
 /** Where a map was last panned and zoomed to on this machine, or null. */
 export function rememberedCamera(map: string): Camera | null {

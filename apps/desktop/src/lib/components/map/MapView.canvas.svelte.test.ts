@@ -459,3 +459,155 @@ describe('Given motion that is not reduced', () => {
 		expect(map().classList.contains('easing')).toBe(true);
 	});
 });
+
+describe('Given FR-039: the canvas reached with Shift-Tab', () => {
+	beforeEach(async () => {
+		show();
+		await fireEvent.keyDown(document.body, { key: 'Tab', shiftKey: true });
+		canvas().focus();
+		flushSync();
+	});
+
+	it('Then its focus ring shows', () => {
+		expect(canvas().classList.contains('ring')).toBe(true);
+	});
+
+	describe('When the pointer presses on empty canvas', () => {
+		beforeEach(async () => {
+			await fireEvent.pointerDown(canvas(), { button: 0, pointerId: 1, clientX: 5, clientY: 5 });
+			await fireEvent.pointerUp(canvas(), { pointerId: 1, clientX: 5, clientY: 5 });
+			flushSync();
+		});
+
+		it('Then the ring goes, and the canvas keeps focus', () => {
+			expect([canvas().classList.contains('ring'), document.activeElement === canvas()]).toEqual([
+				false,
+				true
+			]);
+		});
+	});
+});
+
+describe('Given FR-039: the canvas focused by a click', () => {
+	beforeEach(async () => {
+		show();
+		await fireEvent.pointerDown(canvas(), { button: 0, pointerId: 1, clientX: 5, clientY: 5 });
+		flushSync();
+	});
+
+	it('Then no focus ring shows', () => {
+		expect([document.activeElement === canvas(), canvas().classList.contains('ring')]).toEqual([
+			true,
+			false
+		]);
+	});
+});
+
+describe('Given FR-039: the dot grid', () => {
+	const dots = () => ({
+		size: canvas().style.getPropertyValue('--dot-size'),
+		opacity: canvas().style.getPropertyValue('--dot-opacity')
+	});
+
+	beforeEach(() => {
+		show();
+	});
+
+	describe('When the map shows at 100%', () => {
+		beforeEach(async () => {
+			await fireEvent.keyDown(document.body, { key: '0', metaKey: true });
+			flushSync();
+		});
+
+		it('Then a dot shows every 24 pixels, fully', () => {
+			expect(dots()).toEqual({ size: '24px', opacity: '1' });
+		});
+	});
+
+	describe('When the map shows at 25%', () => {
+		beforeEach(async () => {
+			await fireEvent.keyDown(document.body, { key: '0', metaKey: true });
+			for (let i = 0; i < 3; i += 1)
+				await fireEvent.keyDown(document.body, { key: '-', metaKey: true });
+			flushSync();
+		});
+
+		it('Then only every 4th dot shows, 24 pixels apart on screen', () => {
+			expect(dots()).toEqual({ size: '24px', opacity: '1' });
+		});
+	});
+
+	describe('When the map zooms out to 10%', () => {
+		beforeEach(async () => {
+			for (let i = 0; i < 6; i += 1)
+				await fireEvent.keyDown(document.body, { key: '-', metaKey: true });
+			flushSync();
+		});
+
+		it('Then the dots have faded out', () => {
+			expect(dots().opacity).toBe('0');
+		});
+	});
+
+	describe('When the map pans by (30, 50)', () => {
+		let before: string;
+
+		beforeEach(async () => {
+			before = canvas().style.getPropertyValue('--dot-x');
+			await fireEvent.wheel(canvas(), { deltaX: -30, deltaY: -50 });
+			flushSync();
+		});
+
+		it('Then the dots move with it', () => {
+			expect(parseFloat(canvas().style.getPropertyValue('--dot-x'))).toBeCloseTo(
+				parseFloat(before) + 30
+			);
+		});
+	});
+});
+
+describe('Given FR-039: the map key on a fresh machine', () => {
+	const toggle = () => screen.getByRole('button', { name: 'Key' });
+	const keyShown = () => document.querySelector('#map-key-panel') !== null;
+
+	beforeEach(() => {
+		show();
+	});
+
+	it('Then the key is closed', () => {
+		expect([keyShown(), toggle().getAttribute('aria-expanded')]).toEqual([false, 'false']);
+	});
+
+	describe('When Key is pressed', () => {
+		beforeEach(async () => {
+			await fireEvent.click(toggle());
+			flushSync();
+		});
+
+		it('Then the key opens, and stays open on this machine', () => {
+			expect([keyShown(), localStorage.getItem('ornotes.showMapKey')]).toEqual([true, 'true']);
+		});
+
+		describe('And then Esc is pressed', () => {
+			beforeEach(async () => {
+				await fireEvent.keyDown(window, { key: 'Escape' });
+				flushSync();
+			});
+
+			it('Then the key closes', () => {
+				expect(keyShown()).toBe(false);
+			});
+		});
+
+		describe('And then the canvas is clicked', () => {
+			beforeEach(async () => {
+				await fireEvent.pointerDown(canvas(), { button: 0, pointerId: 1, clientX: 5, clientY: 5 });
+				flushSync();
+			});
+
+			it('Then the key closes', () => {
+				expect(keyShown()).toBe(false);
+			});
+		});
+	});
+});

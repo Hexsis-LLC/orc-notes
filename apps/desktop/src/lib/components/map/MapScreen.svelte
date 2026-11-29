@@ -16,7 +16,6 @@
 	import Icon from '../Icon.svelte';
 	import Toggle from '../Toggle.svelte';
 	import { dismissedFog, layoutMap, narrows } from './layout';
-	import MapKey from './MapKey.svelte';
 	import MapView from './MapView.svelte';
 
 	let {
@@ -167,7 +166,6 @@
 		<p class="empty">Nothing on this map yet.</p>
 	{:else if layout}
 		<MapView {layout} {workspace} {label} {view} {focus} matches={matching.value ?? null} />
-		<div class="key"><MapKey /></div>
 	{/if}
 </div>
 
@@ -211,16 +209,6 @@
 		min-height: 0;
 		display: flex;
 		flex-direction: column;
-	}
-	.key {
-		position: absolute;
-		right: var(--gutter);
-		bottom: var(--gutter);
-	}
-	@media (max-width: 900px) {
-		.key {
-			display: none;
-		}
 	}
 	.empty {
 		margin: var(--space-5) var(--gutter);

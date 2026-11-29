@@ -7,9 +7,10 @@
 	(FR-009). In a narrow window the same cards show as a list.
 -->
 <script lang="ts">
-	import { onDestroy, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { resolve } from '$app/paths';
+	import { followModality, modality } from '$lib/nav/modality.svelte';
 	import { rememberCamera, rememberedCamera } from '$lib/prefs/preferences.svelte';
 	import Icon from '../Icon.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
@@ -30,6 +31,7 @@
 	} from './camera';
 	import MapCardView from './MapCard.svelte';
 	import { chainOf, geometry, stateLabels, type FogCard, type MapLayout } from './layout';
+	import KeyToggle from './KeyToggle.svelte';
 	import ZoomControl from './ZoomControl.svelte';
 
 	let {
@@ -88,6 +90,22 @@
 	let easing = $state(false);
 	/** In the middle of a gesture, so the map keeps its compositing layer. */
 	let moving = $state(false);
+	/** The canvas itself has focus. */
+	let focused = $state(false);
+	/**
+	 * The canvas's focus ring shows only for keyboard focus: WebKit keeps
+	 * :focus-visible after a click, so the last input decides (FR-039).
+	 */
+	let ringed = $derived(focused && modality.keyboard);
+	onMount(followModality);
+
+	/** The dot grid's spacing on the map, on the spacing scale. */
+	const DOT = 24;
+	/** Below 50%, every 4th dot shows, so the grid never turns into noise. */
+	let dotEvery = $derived(shown.zoom < 0.5 ? 4 : 1);
+	let dotSize = $derived(DOT * dotEvery * shown.zoom);
+	/** Below 20%, the dots fade out, gone at 10%. */
+	let dotOpacity = $derived(Math.min(1, Math.max(0, (shown.zoom - 0.1) / 0.1)));
 	/** Space is held, so a drag anywhere pans. */
 	let spaceHeld = $state(false);
 	/** The drag that's panning the map. */
@@ -442,7 +460,11 @@
 		<!-- The canvas region takes focus and keys so arrow keys can pan it; its cards stay links. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 		<div
-			class={['canvas', { grab: spaceHeld, grabbing: drag !== null }]}
+			class={['canvas', { grab: spaceHeld, grabbing: drag !== null, ring: ringed, easing }]}
+			style:--dot-size="{dotSize}px"
+			style:--dot-x="{shown.x}px"
+			style:--dot-y="{shown.y}px"
+			style:--dot-opacity={dotOpacity}
 			{@attach gestures}
 			role="region"
 			aria-label={label}
@@ -454,6 +476,8 @@
 			{onpointerup}
 			onpointercancel={onpointerup}
 			{onfocusin}
+			onfocus={() => (focused = true)}
+			onblur={() => (focused = false)}
 			{onscroll}
 		>
 			<div
@@ -546,7 +570,7 @@
 				{/each}
 			</div>
 		</div>
-		<div class="zoom">
+		<div class="controls">
 			<ZoomControl
 				zoom={shown.zoom}
 				onzoomout={() => zoomStep(-1)}
@@ -554,6 +578,7 @@
 				onfit={zoomFit}
 				onreset={zoomReset}
 			/>
+			<KeyToggle />
 		</div>
 	{/if}
 </div>
@@ -579,8 +604,30 @@
 		touch-action: none;
 		outline: none;
 	}
+	/* Only keyboard focus rings the canvas: a 2 px ring inside its edge. */
 	.canvas:focus-visible {
+		outline: none;
+	}
+	.canvas.ring {
 		box-shadow: inset 0 0 0 2px var(--accent);
+	}
+	/* The dot grid: one dot every 24 px of the map, moving and scaling with
+	   the camera, drawn as one background rather than a node per dot. */
+	.canvas::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		background-image: radial-gradient(circle, var(--line-2) 1px, transparent 1.5px);
+		background-size: var(--dot-size) var(--dot-size);
+		background-position: calc(var(--dot-x) - var(--dot-size) / 2)
+			calc(var(--dot-y) - var(--dot-size) / 2);
+		opacity: var(--dot-opacity);
+	}
+	.canvas.easing::before {
+		transition:
+			background-position var(--fast) var(--ease-out),
+			background-size var(--fast) var(--ease-out);
 	}
 	.canvas.grab {
 		cursor: grab;
@@ -606,10 +653,14 @@
 	.map.easing {
 		transition: transform var(--fast) var(--ease-out);
 	}
-	.zoom {
+	/* The zoom control and the key's button, on the bottom gutter line. */
+	.controls {
 		position: absolute;
 		left: var(--gutter);
 		bottom: var(--gutter);
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
 	}
 	.arrows {
 		position: absolute;
