@@ -144,6 +144,43 @@ impl Workflow {
             })
     }
 
+    /// The unfinished statuses with no path along transitions to a
+    /// done-group status, in status order. A transition from any status
+    /// leads to its target from every status (spec FR-036).
+    pub fn stranded(&self) -> Vec<&str> {
+        let mut reaches: Vec<&str> = self
+            .statuses
+            .iter()
+            .filter(|status| status.group == StatusGroup::Done)
+            .map(|status| status.name.as_str())
+            .collect();
+        loop {
+            let before = reaches.len();
+            for transition in &self.transitions {
+                if !reaches.contains(&transition.to.as_str()) {
+                    continue;
+                }
+                let sources: Vec<&str> = match &transition.from {
+                    Some(from) => vec![from.as_str()],
+                    None => self.statuses.iter().map(|s| s.name.as_str()).collect(),
+                };
+                for source in sources {
+                    if !reaches.contains(&source) {
+                        reaches.push(source);
+                    }
+                }
+            }
+            if reaches.len() == before {
+                break;
+            }
+        }
+        self.statuses
+            .iter()
+            .filter(|status| !reaches.contains(&status.name.as_str()))
+            .map(|status| status.name.as_str())
+            .collect()
+    }
+
     /// Whether a move from `from` to `to` needs a reason: the target status
     /// requires one, or the transition the move uses does.
     pub fn move_requires_reason(&self, from: &str, to: &str) -> bool {
@@ -392,6 +429,53 @@ fn ensure_closed_sessions_stay_done(conn: &Connection, workflow_id: i64) -> Resu
         "sessions": sessions,
         "deleted_sessions": deleted_sessions,
     })))
+}
+
+/// Refuses a change that leaves an unfinished status of the workflow with
+/// no path along transitions to a done-group status, naming each such
+/// status (spec FR-036). `before` is the workflow as it was before the
+/// change; a status already stranded then isn't the change's doing, so it
+/// doesn't block the change, and an agent can repair an older workflow one
+/// step at a time. Called after the change and before any version.
+fn ensure_path_to_done(conn: &Connection, before: &Workflow) -> Result<()> {
+    let after = get_by_id(conn, before.id)?;
+    let was = before.stranded();
+    let stranded: Vec<&str> = after
+        .stranded()
+        .into_iter()
+        .filter(|name| !was.contains(name))
+        .collect();
+    if stranded.is_empty() {
+        return Ok(());
+    }
+    let done: Vec<&str> = after
+        .statuses
+        .iter()
+        .filter(|status| status.group == StatusGroup::Done)
+        .map(|status| status.name.as_str())
+        .collect();
+    let named = stranded
+        .iter()
+        .map(|name| format!("'{name}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let workflow = &after.name;
+    let message = match done.first() {
+        None => format!(
+            "this change would leave {named} with no path to a done-group status, because the workflow '{workflow}' has none; build a workflow in this order: add its done status first (`ornotes workflow status add {workflow} <status> --group done`), then a transition from any status to it (`ornotes workflow transition add {workflow} --from any --to <status>`), then its other statuses and their transitions"
+        ),
+        Some(first) => format!(
+            "this change would leave {named} with no path along transitions to a done-group status ({}), and every unfinished status needs one; first add a transition that leads on toward one (`ornotes workflow transition add {workflow} --from <status> --to <status>`), or one from any status (`ornotes workflow transition add {workflow} --from any --to {first}`), which also covers a new status before it has transitions of its own",
+            done.join(", ")
+        ),
+    };
+    Err(
+        Error::new(ErrorCode::NoPathToDone, message).with_details(json!({
+            "workflow": workflow,
+            "statuses": stranded,
+            "done_statuses": done,
+        })),
+    )
 }
 
 fn finish(
@@ -904,6 +988,7 @@ pub fn add_status(
     )?;
     let new_id = conn.last_insert_rowid();
     renumber(conn, order.into_iter().map(|id| id.unwrap_or(new_id)))?;
+    ensure_path_to_done(conn, &workflow)?;
     finish(
         conn,
         workspace,
@@ -1072,6 +1157,9 @@ pub fn set_status_with(
         order.insert(position - 1, status.id);
         renumber(conn, order.into_iter())?;
     }
+    if change.group.is_some() {
+        ensure_path_to_done(conn, &workflow)?;
+    }
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
     if let Some(group) = change.group {
         ensure_regroup_keeps_done(conn, &workflow, &status, group)?;
@@ -1170,6 +1258,7 @@ pub fn merge_status_with(
         .filter(|id| *id != source.id)
         .collect();
     renumber(conn, order.into_iter())?;
+    ensure_path_to_done(conn, &workflow)?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
     ensure_finish_checks_all(conn, &merged)?;
     let affected = affected_entries(conn, &merged)?;
@@ -1257,6 +1346,7 @@ pub fn remove_status_with(
         .filter(|id| *id != status.id)
         .collect();
     renumber(conn, order.into_iter())?;
+    ensure_path_to_done(conn, &workflow)?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
     ensure_finish_checks_all(conn, &moved)?;
     let affected = affected_entries(conn, &moved)?;
@@ -1315,6 +1405,7 @@ pub fn add_transition(
             requires_reason
         ],
     )?;
+    ensure_path_to_done(conn, &workflow)?;
     finish(
         conn,
         workspace,
@@ -1357,7 +1448,8 @@ fn find_transition<'w>(
 
 /// Marks or unmarks a transition as needing a reason; a `from` of `None`
 /// names a from-any transition. A change that changes nothing is refused
-/// with `NO_CHANGE`.
+/// with `NO_CHANGE`. It changes no path between statuses, so it can't leave
+/// a status with no path to done (spec FR-036).
 pub fn set_transition(
     conn: &Connection,
     workspace: &Workspace,
@@ -1413,6 +1505,7 @@ pub fn remove_transition(
     let workflow = get(conn, workspace, workflow)?;
     let transition = find_transition(&workflow, from, to)?.clone();
     conn.execute("DELETE FROM transitions WHERE id = ?1", [transition.id])?;
+    ensure_path_to_done(conn, &workflow)?;
     finish(
         conn,
         workspace,

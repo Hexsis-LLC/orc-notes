@@ -6,10 +6,11 @@ mod support;
 
 use ornotes_core::entry::{self, ChangeNotes};
 use ornotes_core::session::Session;
-use ornotes_core::workflow::{self, NewStatus, StatusChange};
+use ornotes_core::types::StatusGroup;
+use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::{InitSource, Workspace};
 use ornotes_core::{Error, ErrorCode};
-use support::{TestWorkspace, add_entry, reason, start_session};
+use support::{TestWorkspace, add_entry, build_workflow, reason, start_session};
 
 /// An empty workspace with the workflow `flow`: `todo` and `doing` (to do and
 /// in progress), `done` (done), and the transitions todo -> doing,
@@ -19,28 +20,22 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     let session = start_session(&mut test, "s1");
     let workspace = test.workspace.clone();
     test.write(|tx| {
-        workflow::create(tx, &workspace, &session, "flow")?;
-        for (name, group) in [
-            ("todo", ornotes_core::types::StatusGroup::Todo),
-            ("doing", ornotes_core::types::StatusGroup::InProgress),
-            ("done", ornotes_core::types::StatusGroup::Done),
-        ] {
-            workflow::add_status(
-                tx,
-                &workspace,
-                &session,
-                "flow",
-                NewStatus {
-                    name,
-                    group: Some(group),
-                    ..Default::default()
-                },
-            )?;
-        }
-        for (from, to) in [("todo", "doing"), ("doing", "done"), ("done", "doing")] {
-            workflow::add_transition(tx, &workspace, &session, "flow", Some(from), to, false)?;
-        }
-        Ok(())
+        build_workflow(
+            tx,
+            &workspace,
+            &session,
+            "flow",
+            &[
+                ("todo", StatusGroup::Todo),
+                ("doing", StatusGroup::InProgress),
+                ("done", StatusGroup::Done),
+            ],
+            &[
+                (Some("todo"), "doing"),
+                (Some("doing"), "done"),
+                (Some("done"), "doing"),
+            ],
+        )
     });
     add_entry(&mut test, &session, "ship", "flow", "todo");
     (test, workspace, session)
@@ -380,23 +375,19 @@ mod given_a_finished_entry {
     use super::*;
 
     /// e1 moved todo -> doing -> done, so it is at version 3; the workflow
-    /// `other` has the status `open`.
+    /// `other` has the status `open` and the done status `closed`.
     fn setup_finished() -> (TestWorkspace, Workspace, Session) {
         let (mut test, workspace, session) = setup();
         test.write(|tx| {
             entry::set_status(tx, &workspace, &session, "e1", "doing")?;
             entry::set_status(tx, &workspace, &session, "e1", "done")?;
-            workflow::create(tx, &workspace, &session, "other")?;
-            workflow::add_status(
+            build_workflow(
                 tx,
                 &workspace,
                 &session,
                 "other",
-                NewStatus {
-                    name: "open",
-                    group: Some(ornotes_core::types::StatusGroup::Todo),
-                    ..Default::default()
-                },
+                &[("open", StatusGroup::Todo), ("closed", StatusGroup::Done)],
+                &[(None, "closed")],
             )
         });
         (test, workspace, session)
@@ -469,17 +460,13 @@ mod given_an_unfinished_entry {
     fn when_it_moves_to_another_workflow_without_a_reason_then_it_moves() {
         let (mut test, workspace, session) = setup();
         test.write(|tx| {
-            workflow::create(tx, &workspace, &session, "other")?;
-            workflow::add_status(
+            build_workflow(
                 tx,
                 &workspace,
                 &session,
                 "other",
-                NewStatus {
-                    name: "open",
-                    group: Some(ornotes_core::types::StatusGroup::Todo),
-                    ..Default::default()
-                },
+                &[("open", StatusGroup::Todo), ("closed", StatusGroup::Done)],
+                &[(None, "closed")],
             )
         });
 

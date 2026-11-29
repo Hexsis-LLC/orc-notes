@@ -261,3 +261,56 @@ pub fn add_entry_noted(
     };
     test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))
 }
+
+/// Creates the workflow `name` with `statuses`, in order, and
+/// `transitions` (a `from` of `None` means from any status), building it in
+/// the order a workflow must be built so no unfinished status is ever left
+/// without a path to done: its done statuses first, then a transition from
+/// any status to the first of them, then the other statuses and the
+/// transitions, then the statuses moved into order and the from-any
+/// transition removed unless `transitions` holds it.
+pub fn build_workflow(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    name: &str,
+    statuses: &[(&str, ornotes_core::types::StatusGroup)],
+    transitions: &[(Option<&str>, &str)],
+) -> Result<ornotes_core::workflow::Workflow> {
+    use ornotes_core::types::StatusGroup;
+    use ornotes_core::workflow::{self, NewStatus, StatusChange};
+    workflow::create(tx, workspace, session, name)?;
+    let (done, unfinished): (Vec<_>, Vec<_>) = statuses
+        .iter()
+        .partition(|(_, group)| *group == StatusGroup::Done);
+    for (status, group) in done.iter().chain(unfinished.iter()) {
+        let new = NewStatus {
+            name: status,
+            group: Some(*group),
+            ..Default::default()
+        };
+        workflow::add_status(tx, workspace, session, name, new)?;
+        if status == &done[0].0 {
+            workflow::add_transition(tx, workspace, session, name, None, done[0].0, false)?;
+        }
+    }
+    for (from, to) in transitions {
+        if (*from, *to) != (None, done[0].0) {
+            workflow::add_transition(tx, workspace, session, name, *from, to, false)?;
+        }
+    }
+    for (index, (status, _)) in statuses.iter().enumerate() {
+        let current = workflow::get(tx, workspace, name)?;
+        if current.status_names()[index] != *status {
+            let change = StatusChange {
+                position: Some(index + 1),
+                ..Default::default()
+            };
+            workflow::set_status(tx, workspace, session, name, status, change)?;
+        }
+    }
+    if !transitions.contains(&(None, done[0].0)) {
+        workflow::remove_transition(tx, workspace, session, name, None, done[0].0)?;
+    }
+    workflow::get(tx, workspace, name)
+}
