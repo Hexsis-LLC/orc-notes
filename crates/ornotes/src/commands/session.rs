@@ -11,7 +11,7 @@ use crate::render::{
 use ornotes_core::clock;
 use ornotes_core::detect::Locator;
 use ornotes_core::instruction::{self, Moment};
-use ornotes_core::session::{self, Session};
+use ornotes_core::session::{self, Session, SessionState};
 use ornotes_core::session_work::{self, Resumption};
 use ornotes_core::types::Reason;
 use ornotes_core::{Error, ErrorCode};
@@ -128,18 +128,22 @@ fn simple(session: &Session, text: String) -> Output {
     Output::new(json!({"session": to_value(session)}), text)
 }
 
-/// Closes a session; the close instructions are due on every attempt,
-/// including one the rule refuses.
+/// Closes a session. Every refused attempt prints the close instructions it
+/// has yet to acknowledge and rolls back; a close that succeeds prints none.
 fn close(name: &str, ctx: &mut Context) -> CommandResult {
-    let (result, due) = ctx.session_command(name, |tx, workspace| {
+    let mut due = Vec::new();
+    let result = ctx.session_command(name, |tx, workspace| {
         let found = session::find(tx, workspace, name)?;
-        let due = instruction::due(tx, workspace, &found.harness, Moment::Close)?;
-        Ok((session_work::close(tx, workspace, name), due))
-    })?;
+        if found.state == SessionState::Open {
+            due = instruction::close_due(tx, workspace, &found)?;
+        }
+        session_work::close(tx, workspace, name)
+    });
     match result {
-        Ok(closed) => Ok(
-            simple(&closed, format!("Closed the session {}.", closed.name)).with_instructions(due),
-        ),
+        Ok(closed) => Ok(simple(
+            &closed,
+            format!("Closed the session {}.", closed.name),
+        )),
         Err(error) => Err(Failure {
             error,
             instructions: due,

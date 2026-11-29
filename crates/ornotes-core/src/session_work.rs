@@ -14,8 +14,12 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::json;
 
-/// Closes a session, refusing while it holds any fog item or unfinished
-/// entry, and listing each one in the refusal.
+/// Closes a session, refusing, in this order (FR-017): with
+/// `INSTRUCTIONS_PENDING` while any start or write instruction is pending,
+/// with `SESSION_NOT_EMPTY` while it holds any fog item or unfinished entry,
+/// listing each one, and with `INSTRUCTIONS_PENDING` while any close
+/// instruction that applies has no acknowledgement since its latest start
+/// (see [`instruction::close_due`]).
 pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Session> {
     let found = session::find(conn, workspace, name)?;
     if found.state == SessionState::Closed {
@@ -24,6 +28,7 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Ses
             format!("the session '{}' is already closed", found.name),
         ));
     }
+    instruction::ensure_none_pending_to(conn, &found, "close")?;
     let unfinished = unfinished(conn, workspace, &found)?;
     let fog = fog::list(conn, workspace, Some(&found.name), None)?;
     if !unfinished.is_empty() || !fog.is_empty() {
@@ -45,6 +50,10 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Ses
             ),
         )
         .with_details(json!({"unfinished": unfinished, "fog": fog})));
+    }
+    let close = instruction::close_due(conn, workspace, &found)?;
+    if !close.is_empty() {
+        return Err(instruction::pending_error(&found, &close, "close"));
     }
     let now = crate::clock::now();
     conn.execute(

@@ -6,7 +6,7 @@ use ornotes_core::types::StatusGroup;
 use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, session_work};
-use support::{TestWorkspace, add_done_entry, add_entry, mark_deleted, start_session};
+use support::{TestWorkspace, ack_all, add_done_entry, add_entry, mark_deleted, start_session};
 
 /// Session s1, closed, holding done entries e1 (with done child e2) and e4
 /// (in `check`) and a deleted, unfinished e3; session s2 open and acting.
@@ -33,6 +33,7 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     // data written before that may hold it.
     mark_deleted(&mut test, 3);
     add_done_entry(&mut test, &s1, "checked", "check");
+    ack_all(&mut test, "s1");
     test.write(|tx| session_work::close(tx, &workspace, "s1"));
     (test, workspace, s2)
 }

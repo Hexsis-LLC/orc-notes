@@ -3,7 +3,7 @@ mod support;
 use ornotes_core::session::{self, EventKind, HarnessChange, Session, SessionEvent};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, session_work};
-use support::{TestWorkspace, reason_of, start_session};
+use support::{TestWorkspace, ack_all, reason_of, start_session};
 
 fn events(test: &mut TestWorkspace, name: &str) -> Vec<SessionEvent> {
     let workspace = test.workspace.clone();
@@ -28,6 +28,7 @@ fn setup() -> (TestWorkspace, Workspace) {
 /// A workspace with s1 closed.
 fn setup_closed() -> (TestWorkspace, Workspace) {
     let (mut test, workspace) = setup();
+    ack_all(&mut test, "s1");
     test.write(|tx| session_work::close(tx, &workspace, "s1"));
     (test, workspace)
 }

@@ -6,6 +6,7 @@ use support::Env;
 /// The session s1, closed.
 fn setup_closed() -> Env {
     let env = Env::with_session();
+    env.ack_close("s1");
     env.ok(&["session", "close", "s1"]);
     env
 }

@@ -103,6 +103,20 @@ impl Env {
         command
     }
 
+    /// Acknowledges every close instruction that applies to `session`, so
+    /// it can close once it holds nothing unfinished.
+    pub fn ack_close(&self, session: &str) {
+        let view = self.json(&["--session", session, "instructions"]);
+        for layer in ["global", "harness", "workspace"] {
+            for instruction in view["data"][layer].as_array().unwrap() {
+                if instruction["cadence"] == "close" {
+                    let id = instruction["id"].as_str().unwrap();
+                    self.ok(&["--session", session, "instructions", "ack", id]);
+                }
+            }
+        }
+    }
+
     /// Runs the CLI in `dir` with extra environment variables.
     pub fn run_with(&self, dir: &Path, args: &[&str], envs: &[(&str, &str)]) -> Run {
         let mut command = self.command(dir);

@@ -75,6 +75,29 @@ pub fn start_session(test: &mut TestWorkspace, name: &str) -> ornotes_core::sess
     test.write(|tx| ornotes_core::session::start(tx, &workspace, name, "claude-code"))
 }
 
+/// Acknowledges every instruction pending in the session `name`, and every
+/// close instruction it has yet to acknowledge, so it can write and close.
+pub fn ack_all(test: &mut TestWorkspace, name: &str) {
+    use ornotes_core::instruction;
+    let workspace = test.workspace.clone();
+    test.write(|tx| {
+        let found = ornotes_core::session::find(tx, &workspace, name)?;
+        let mut ids: Vec<String> = instruction::pending(tx, &found)?
+            .into_iter()
+            .map(|pending| pending.instruction.id)
+            .collect();
+        ids.extend(
+            instruction::close_due(tx, &workspace, &found)?
+                .into_iter()
+                .map(|due| due.id),
+        );
+        for id in ids {
+            instruction::ack(tx, &workspace, &found, &id, None)?;
+        }
+        Ok(())
+    });
+}
+
 /// Inserts an entry directly into the tables, with its first version, and
 /// returns its row ID. For tests that predate the entry API.
 pub fn insert_entry(

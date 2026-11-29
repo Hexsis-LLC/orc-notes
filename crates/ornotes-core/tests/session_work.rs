@@ -7,12 +7,14 @@ use ornotes_core::session::{self, Session, SessionState};
 use ornotes_core::session_work;
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, fog};
-use support::{TestWorkspace, add_entry, start_session};
+use support::{TestWorkspace, ack_all, add_entry, start_session};
 
-/// Session s1 with one unfinished entry e1 and one top-level fog item f1.
+/// Session s1, its instructions acknowledged, with one unfinished entry e1
+/// and one top-level fog item f1.
 fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let session = start_session(&mut test, "s1");
+    ack_all(&mut test, "s1");
     let workspace = test.workspace.clone();
     add_entry(&mut test, &session, "unfinished", "work", "todo");
     test.write(|tx| fog::add(tx, &workspace, &session, "unknown", None));

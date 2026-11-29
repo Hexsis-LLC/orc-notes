@@ -549,6 +549,16 @@ pub fn pending(conn: &Connection, session: &Session) -> Result<Vec<PendingInstru
 /// meets it inside its transaction, before its own work, so a refused write
 /// changes nothing; `instructions ack` skips it.
 pub fn ensure_none_pending(conn: &Connection, session: &Session) -> Result<()> {
+    ensure_none_pending_to(conn, session, "write again")
+}
+
+/// Refuses with `INSTRUCTIONS_PENDING` while any instruction is pending in
+/// the session, which must acknowledge each before it can do `what`.
+pub(crate) fn ensure_none_pending_to(
+    conn: &Connection,
+    session: &Session,
+    what: &str,
+) -> Result<()> {
     let pending: Vec<Instruction> = pending(conn, session)?
         .into_iter()
         .map(|pending| pending.instruction)
@@ -556,12 +566,41 @@ pub fn ensure_none_pending(conn: &Connection, session: &Session) -> Result<()> {
     if pending.is_empty() {
         return Ok(());
     }
-    Err(pending_error(session, &pending, "write again"))
+    Err(pending_error(session, &pending, what))
+}
+
+/// The close instructions that apply to a session and have no
+/// acknowledgement since its latest start, resume, or reopen, ordered by
+/// layer then ID. They are computed on each close attempt, never stored as
+/// pending (ADR 0006).
+pub fn close_due(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+) -> Result<Vec<Instruction>> {
+    let since: Option<String> = conn.query_row(
+        "SELECT MAX(at) FROM session_events
+          WHERE session_id = ?1 AND kind IN ('started', 'resumed', 'reopened')",
+        [session.id],
+        |row| row.get(0),
+    )?;
+    let mut acknowledged = conn.prepare(
+        "SELECT 1 FROM instruction_acks
+          WHERE session_id = ?1 AND instruction_id = ?2 AND moment = 'close'
+            AND (?3 IS NULL OR acked_at >= ?3)",
+    )?;
+    let mut due = Vec::new();
+    for instruction in self::due(conn, workspace, &session.harness, Moment::Close)? {
+        if !acknowledged.exists(params![session.id, instruction.row_id, since])? {
+            due.push(instruction);
+        }
+    }
+    Ok(due)
 }
 
 /// The `INSTRUCTIONS_PENDING` refusal for `instructions`, which the session
 /// must acknowledge before it can do `what`.
-fn pending_error(session: &Session, instructions: &[Instruction], what: &str) -> Error {
+pub(crate) fn pending_error(session: &Session, instructions: &[Instruction], what: &str) -> Error {
     let ids: Vec<&str> = instructions
         .iter()
         .map(|instruction| instruction.id.as_str())
@@ -592,9 +631,11 @@ pub struct Acknowledgement {
 }
 
 /// Acknowledges instruction `id` in `session`, moving it from the session's
-/// pending instructions to its acknowledgements. It isn't counted as a
-/// write, so it never makes another instruction due. An instruction that
-/// isn't pending is refused with `INSTRUCTION_NOT_PENDING`.
+/// pending instructions to its acknowledgements, or recording a close
+/// instruction that applies to the session and has no acknowledgement since
+/// its latest start. It isn't counted as a write, so it never makes another
+/// instruction due. Any other instruction is refused with
+/// `INSTRUCTION_NOT_PENDING`.
 pub fn ack(
     conn: &Connection,
     workspace: &Workspace,
@@ -618,6 +659,13 @@ pub fn ack(
                 params![session.id, instruction.row_id],
             )?;
             (moment, Some(due_at))
+        }
+        None if instruction.cadence == Cadence::Close
+            && close_due(conn, workspace, session)?
+                .iter()
+                .any(|due| due.row_id == instruction.row_id) =>
+        {
+            (Moment::Close.as_str().to_owned(), None)
         }
         None => return Err(not_pending(&instruction, session)),
     };
@@ -649,7 +697,7 @@ fn not_pending(instruction: &Instruction, session: &Session) -> Error {
     Error::new(
         ErrorCode::InstructionNotPending,
         format!(
-            "{} isn't pending in the session '{}', so there is nothing to acknowledge; run `ornotes instructions pending --session {}` to see what is",
+            "{} isn't pending in the session '{}', and isn't a close instruction it has yet to acknowledge, so there is nothing to acknowledge; run `ornotes instructions pending --session {}` to see what is",
             instruction.id, session.name, session.name
         ),
     )

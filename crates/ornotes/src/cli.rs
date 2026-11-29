@@ -202,7 +202,8 @@ pub enum SessionCommand {
         #[arg(long)]
         all: bool,
     },
-    /// Close a session that holds no unfinished entries or fog items.
+    /// Close a session that holds no unfinished entries or fog items, once
+    /// its pending and close instructions are acknowledged.
     Close { name: String },
     /// Reopen a closed session.
     Reopen {

@@ -3,7 +3,6 @@ mod support;
 use support::{Env, instruction_texts, internal_fields_in};
 
 const START_INSTRUCTION: &str = "Record every commitment as an entry before you act on it: work, a question you owe the user, or something to check, test, research, or prototype.";
-const CLOSE_INSTRUCTION: &str = "Before you close the session, move or abandon every unfinished entry and resolve every fog item.";
 
 mod given_a_repository_without_a_workspace {
     use super::*;
@@ -199,6 +198,7 @@ mod given_a_started_session {
 
         fn act() -> (Env, serde_json::Value) {
             let env = Env::with_session();
+            env.ack_close("s1");
             let envelope = env.json(&["session", "close", "s1"]);
             (env, envelope)
         }
@@ -210,9 +210,9 @@ mod given_a_started_session {
         }
 
         #[test]
-        fn then_the_close_instructions_are_due() {
+        fn then_no_instruction_is_printed() {
             let (_, envelope) = act();
-            assert!(instruction_texts(&envelope).contains(&CLOSE_INSTRUCTION.to_owned()));
+            assert!(instruction_texts(&envelope).is_empty());
         }
 
         #[test]
@@ -251,6 +251,7 @@ mod given_a_started_session {
 
         fn act() -> (Env, serde_json::Value) {
             let env = Env::with_session();
+            env.ack_close("s1");
             env.ok(&["session", "close", "s1"]);
             env.ok(&["session", "delete", "s1", "--reason", "tidying up"]);
             let listed = env.json(&["session", "list", "--all"]);

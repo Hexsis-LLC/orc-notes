@@ -363,6 +363,7 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
             let env = setup_session();
             env.write(&["entry", "status", "e1", "dropped"]);
             env.write(&["fog", "remove", "f1"]);
+            env.ack_close("s1");
             let closed = env.json(&["session", "close", "s1"]);
             (env, closed)
         }

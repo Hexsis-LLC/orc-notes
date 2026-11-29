@@ -9,6 +9,9 @@ const START: &str = "i1";
 /// The baseline's every:10 instruction.
 const EVERY_10: &str = "i2";
 
+/// The baseline's close instruction.
+const CLOSE: &str = "i3";
+
 const ADD: &[&str] = &[
     "entry",
     "add",
@@ -310,6 +313,91 @@ mod given_a_closed_session_with_a_start_instruction {
             let pending = env.json(&["--session", "s1", "instructions", "pending"]);
             assert_eq!(pending["data"]["pending_instructions"][0]["id"], START);
         }
+    }
+}
+
+mod given_an_empty_session_and_a_close_instruction {
+    use super::*;
+
+    mod when_it_is_closed {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = Env::with_session();
+            let envelope = env.json(&["session", "close", "s1"]);
+            (env, envelope)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_instructions_pending() {
+            assert_eq!(act().1["error"]["code"], "INSTRUCTIONS_PENDING");
+        }
+
+        #[test]
+        fn then_the_refusal_lists_the_close_instruction() {
+            assert_eq!(act().1["error"]["details"]["instructions"][0]["id"], CLOSE);
+        }
+
+        #[test]
+        fn then_it_prints_the_close_instruction() {
+            assert_eq!(act().1["instructions"][0]["id"], CLOSE);
+        }
+
+        #[test]
+        fn then_the_session_stays_open() {
+            let (env, _) = act();
+            let listed = env.json(&["session", "list"]);
+            assert_eq!(listed["data"]["sessions"][0]["state"], "open");
+        }
+    }
+
+    mod when_the_close_instruction_is_acknowledged_and_the_session_closed {
+        use super::*;
+
+        fn act() -> Value {
+            let env = Env::with_session();
+            env.ok(&["--session", "s1", "instructions", "ack", CLOSE]);
+            env.json(&["session", "close", "s1"])
+        }
+
+        #[test]
+        fn then_the_session_closes() {
+            assert_eq!(act()["data"]["session"]["state"], "closed");
+        }
+
+        #[test]
+        fn then_no_instruction_is_printed() {
+            assert!(act()["instructions"].as_array().unwrap().is_empty());
+        }
+    }
+}
+
+mod given_a_session_with_an_unfinished_entry_and_its_close_instruction_acknowledged {
+    use super::*;
+
+    #[test]
+    fn when_it_is_closed_in_text_mode_then_the_refusal_prints_no_close_instruction() {
+        let env = Env::with_session();
+        env.write(ADD);
+        env.ok(&["--session", "s1", "instructions", "ack", CLOSE]);
+
+        let run = env.run(&["session", "close", "s1"]);
+
+        assert!(!run.stdout.contains("Instructions due:"), "{}", run.stdout);
+    }
+}
+
+mod given_a_session_with_an_unfinished_entry_and_its_close_instruction_unacknowledged {
+    use super::*;
+
+    #[test]
+    fn when_it_is_closed_in_text_mode_then_the_refusal_prints_the_close_instruction() {
+        let env = Env::with_session();
+        env.write(ADD);
+
+        let run = env.run(&["session", "close", "s1"]);
+
+        assert!(run.stdout.contains(&format!("({CLOSE})")), "{}", run.stdout);
     }
 }
 
