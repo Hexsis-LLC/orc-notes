@@ -432,12 +432,12 @@ The human verifies the complete track, with PR review round 1's remediation and 
 
 The Low finding of review cycle 3 (`bugs/review-3.md`) is fixed with a test that fails before the fix. Manual verification: `task check` passes, and the diff changes only what the finding names.
 
-- [ ] T22.1 Record the acting session's write count as the count after the adding or editing write in `cadence_start`, so an `every:<N>/<duration>` instruction added or edited with `--session` comes due only after N further writes; a CLI test with `--session` (BUG-020, `adding-write-counts-toward-cadence`).
+- [x] T22.1 Record the acting session's write count as the count after the adding or editing write in `cadence_start`, so an `every:<N>/<duration>` instruction added or edited with `--session` comes due only after N further writes; a CLI test with `--session` (BUG-020, `adding-write-counts-toward-cadence`). <!-- commit: e5b8fa2b4abaa4aea15c47880600eda1716c2aca -->
   - Task dependencies: none
   - Commit group: adding-write
-- [ ] T22.2 User Manual Verification
+- [x] T22.2 User Manual Verification <!-- commit: e5b8fa2b4abaa4aea15c47880600eda1716c2aca -->
 
-- Phase completion commit: pending
+- Phase completion commit: `e5b8fa2b4abaa4aea15c47880600eda1716c2aca`
 
 ## Phase 23: Track-level User Manual Verification
 
@@ -445,9 +445,9 @@ The Low finding of review cycle 3 (`bugs/review-3.md`) is fixed with a test that
 
 The human verifies the complete track, with every review cycle's remediation and spec revision 2, against the approved specification and acceptance criteria.
 
-- [ ] T23.1 User Manual Verification
+- [x] T23.1 User Manual Verification <!-- commit: e5b8fa2b4abaa4aea15c47880600eda1716c2aca -->
 
-- Phase completion commit: pending
+- Phase completion commit: `e5b8fa2b4abaa4aea15c47880600eda1716c2aca`
 
 ## Approval
 

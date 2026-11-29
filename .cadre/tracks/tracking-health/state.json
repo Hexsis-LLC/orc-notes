@@ -3,8 +3,8 @@
   "trackId": "tracking-health",
   "title": "Tracking health",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "ready",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 2,
   "dependencies": [],
   "commits": {
@@ -15,14 +15,14 @@
   "artifactProgress": [],
   "operation": null,
   "lastExecution": {
-    "executionId": "2026-11-29T15-57-14-404Z",
-    "journal": "executions/execution-2026-11-29T15-57-14-404Z.json",
+    "executionId": "2026-11-29T16-58-39-799Z",
+    "journal": "executions/execution-2026-11-29T16-58-39-799Z.json",
     "approvalMode": "autonomous",
     "approvalPolicyVersion": 2,
-    "planRevision": 4,
-    "graphDigest": "f9f600ea67af0a657288703a71668faa43e51cd4fbd057c7f53005bc560db795",
-    "headCommit": "f8527f39f4da03686a98376dfd1cbdb8aa98c3a1",
-    "completedAt": "2026-11-29T16:48:12.823Z"
+    "planRevision": 5,
+    "graphDigest": "b05e600627acdc34a7c89ee7aae1e87d3d25ec06becc7769fd59da17676d6a6b",
+    "headCommit": "e5b8fa2b4abaa4aea15c47880600eda1716c2aca",
+    "completedAt": "2026-11-29T17:02:45.734Z"
   },
   "reviewCycles": [
     {
@@ -289,6 +289,10 @@
     {
       "action": "review",
       "commit": "op:review-4b7b9542599ee5bd277d9880fc14b61b"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-445100447926b49084ad10b61a23fba9"
     }
   ],
   "autonomousReview": {
@@ -297,7 +301,7 @@
     "authorizedAt": "2026-11-29T08:28:47.929Z",
     "initialBaseCommit": "fec87d03e1650acbba10352982db5c767f317762",
     "specCommit": "op:revise-974ec4272a5b0b606d15fe492c5f7207",
-    "checkpoint": "remediating",
+    "checkpoint": "reviewing",
     "reviewedExecutionId": "2026-11-29T15-57-14-404Z",
     "reviewedHead": "f8527f39f4da03686a98376dfd1cbdb8aa98c3a1",
     "findings": [
