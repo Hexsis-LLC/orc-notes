@@ -143,6 +143,8 @@ A failed command rejects with `{ code: string, message: string, details: object 
 
 The app follows treatment A, "quiet neutral", which the owner picked on 2026-11-29 ([decision](../product-decisions.md#design-the-desktop-app-with-treatment-a-quiet-neutral)), within [Design the desktop app functionally, with strict alignment](../product-decisions.md#design-the-desktop-app-functionally-with-strict-alignment). Its prototypes, in light and dark, are the reference for every screen: [prototypes/quiet-neutral](prototypes/quiet-neutral/README.md). The `impeccable` skill's design rules and craft floor apply to every UI change.
 
+The owner approved the built look on 2026-11-29, in a review of screenshots of the workspace list, the workspace shell, the Sessions menu, a session's Log tab, and the design system, in light and dark. The approval covers three departures from the prototypes: the standard macOS title bar, the sessions in a menu at the header's right, and 16/24 card padding on the spacing scale.
+
 The tokens live in `apps/desktop/src/lib/styles/tokens.css`. Change a value there, never in a component, and keep this section in step.
 
 ### Colour
