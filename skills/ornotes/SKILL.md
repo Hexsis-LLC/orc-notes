@@ -76,6 +76,8 @@ Finishing an entry means moving it into a done-group status, `dropped` included,
 
 So drop or finish a map from the leaves up.
 
+The rule holds both ways: a finished entry never has an unfinished blocker or child. `entry link <finished> --blocked-by <unfinished>` is refused with `ENTRY_BLOCKED`, and an unfinished entry put under a finished one (`entry link --part-of`, `--replace`, `entry add --part-of`, `fog promote`) with `ENTRY_HAS_UNFINISHED_CHILDREN`. Reopening, restoring, or moving to another workflow a child or a blocker of a finished entry is refused the same way, naming the finished entry: reopen from the top down, the finished entry first (`entry status <entry> <status> --reason <text>`), or unlink first.
+
 ## Human notes
 
 A human note is Markdown on an entry, beside your body, written for a person who may know little about the project. Your body stays complete on its own and never relies on the note.

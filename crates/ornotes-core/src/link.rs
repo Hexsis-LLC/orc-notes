@@ -43,7 +43,14 @@ impl LinkKind {
 /// Links `entry_row` to `target_row` without writing versions, returning the
 /// rows whose snapshots changed. Refuses self-links, loops, duplicates, and
 /// a "part of" link on an entry that already has another parent, which only
-/// [`replace_parent`] changes (spec FR-027).
+/// [`replace_parent`] changes (spec FR-027). It also holds the rule that a
+/// finished entry has no unfinished child or blocker: a live unfinished
+/// entry made part of a live finished one is refused with
+/// `ENTRY_HAS_UNFINISHED_CHILDREN`, and a live finished entry made blocked
+/// by a live unfinished one with `ENTRY_BLOCKED`, each naming the finished
+/// entry. Every way to link (`entry link`, `--replace`, `entry add`, and
+/// `fog promote`) runs through here, before any change, since the rule
+/// reads only statuses, which linking doesn't touch.
 pub(crate) fn apply(
     conn: &Connection,
     entry_row: i64,
@@ -98,6 +105,17 @@ pub(crate) fn apply(
                 )
                 .with_details(json!({"entry": id, "parent": parent, "target": target})));
             }
+            if entry::is_live_unfinished(conn, entry_row)?
+                && let Some(status) = entry::finished_status(conn, target_row)?
+            {
+                return Err(Error::new(
+                    ErrorCode::EntryHasUnfinishedChildren,
+                    format!(
+                        "{target} is finished in '{status}', and a finished entry can't have an unfinished child; reopen {target} first with `ornotes entry status {target} <status> --reason <text>`, then add or link the child"
+                    ),
+                )
+                .with_details(json!({"entry": target, "status": status})));
+            }
             conn.execute(
                 "UPDATE entries SET parent_id = ?2 WHERE id = ?1",
                 params![entry_row, target_row],
@@ -113,6 +131,17 @@ pub(crate) fn apply(
                     ErrorCode::LinkExists,
                     format!("{id} is already blocked by {target}"),
                 ));
+            }
+            if let Some(status) = entry::finished_status(conn, entry_row)?
+                && entry::is_live_unfinished(conn, target_row)?
+            {
+                return Err(Error::new(
+                    ErrorCode::EntryBlocked,
+                    format!(
+                        "{id} is finished in '{status}', and a finished entry can't be blocked by an entry that isn't finished, as {target} is; reopen {id} first with `ornotes entry status {id} <status> --reason <text>`, or finish {target} before linking"
+                    ),
+                )
+                .with_details(json!({"entry": id, "status": status, "blocked_by": target})));
             }
             insert(conn, entry_row, kind, target_row)?;
             Ok(vec![entry_row])

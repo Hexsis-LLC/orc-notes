@@ -927,6 +927,209 @@ fn ensure_finished_entry_children_finished(conn: &Connection, row: i64) -> Resul
         .with_details(json!({"entry": id, "children": listed})))
 }
 
+/// The status of an entry when it is live and finished (in a done-group
+/// status), or `None` when it is deleted or unfinished.
+pub(crate) fn finished_status(conn: &Connection, row: i64) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT st.name FROM entries e JOIN statuses st ON st.id = e.status_id
+              WHERE e.id = ?1 AND e.deleted_at IS NULL AND st.status_group = 'done'",
+            [row],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Whether an entry is live and unfinished.
+pub(crate) fn is_live_unfinished(conn: &Connection, row: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT e.deleted_at IS NULL AND st.status_group != 'done'
+           FROM entries e JOIN statuses st ON st.id = e.status_id
+          WHERE e.id = ?1",
+        [row],
+        |r| r.get(0),
+    )?)
+}
+
+/// The live finished entries among `rows`, read before a change that may
+/// reopen them, so [`ensure_reopened_not_under_finished`] checks only the
+/// entries the change reopens.
+pub(crate) fn finished_rows(conn: &Connection, rows: &[i64]) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT e.id FROM entries e JOIN statuses st ON st.id = e.status_id
+          WHERE e.id IN (SELECT value FROM json_each(?1))
+            AND e.deleted_at IS NULL AND st.status_group = 'done'
+          ORDER BY e.id",
+    )?;
+    Ok(stmt
+        .query_map([serde_json::to_string(rows)?], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// What to run to reopen a finished entry.
+fn reopen_advice(id: &str) -> String {
+    format!("`ornotes entry status {id} <status> --reason <text>`")
+}
+
+/// Refuses a change that left any of `rows` live and unfinished while it is
+/// a live child of a live finished entry, or a blocker of one: a finished
+/// entry has no unfinished child and no unfinished blocker, so finished work
+/// reopens top-down, the finished entry first. `rows` are the entries the
+/// change reopened or restored: each was finished or deleted before it, so
+/// an older violation can't block an unrelated change. Called after the
+/// change and before its versions, so a refusal rolls the change back. A
+/// child is refused with `ENTRY_HAS_UNFINISHED_CHILDREN` before a blocker
+/// with `ENTRY_BLOCKED`, each naming the finished entry.
+pub(crate) fn ensure_reopened_not_under_finished(conn: &Connection, rows: &[i64]) -> Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let rows = serde_json::to_string(rows)?;
+    let children = held_by_finished(
+        conn,
+        "SELECT p.number, p.title, pst.name, c.number, c.title
+           FROM entries c
+           JOIN statuses cst ON cst.id = c.status_id
+           JOIN entries p ON p.id = c.parent_id
+           JOIN statuses pst ON pst.id = p.status_id
+          WHERE c.id IN (SELECT value FROM json_each(?1))
+            AND c.deleted_at IS NULL AND cst.status_group != 'done'
+            AND p.deleted_at IS NULL AND pst.status_group = 'done'
+          ORDER BY p.number, c.number",
+        &rows,
+    )?;
+    if let Some(error) = refuse_held(
+        children,
+        ErrorCode::EntryHasUnfinishedChildren,
+        "children",
+        |finished, status, child| {
+            format!(
+                "{child} is part of {finished}, which is finished in '{status}', and a finished entry can't have an unfinished child; reopen {finished} first with {}, then {child}, or remove {child} from {finished} with `ornotes entry unlink {child} --part-of {finished} --reason <text>`",
+                reopen_advice(finished)
+            )
+        },
+        |held, pairs| {
+            format!(
+                "this change would reopen {held}, which are children of finished entries ({pairs}), and a finished entry can't have an unfinished child; reopen each finished entry first with {}, or remove each child from it with `ornotes entry unlink <child> --part-of <entry> --reason <text>`",
+                reopen_advice("<entry>")
+            )
+        },
+    ) {
+        return Err(error);
+    }
+    let blockers = held_by_finished(
+        conn,
+        "SELECT d.number, d.title, dst.name, b.number, b.title
+           FROM links l
+           JOIN entries b ON b.id = l.target_id
+           JOIN statuses bst ON bst.id = b.status_id
+           JOIN entries d ON d.id = l.entry_id
+           JOIN statuses dst ON dst.id = d.status_id
+          WHERE l.kind = 'blocked_by' AND b.id IN (SELECT value FROM json_each(?1))
+            AND b.deleted_at IS NULL AND bst.status_group != 'done'
+            AND d.deleted_at IS NULL AND dst.status_group = 'done'
+          ORDER BY d.number, b.number",
+        &rows,
+    )?;
+    match refuse_held(
+        blockers,
+        ErrorCode::EntryBlocked,
+        "blocked_by",
+        |finished, status, blocker| {
+            format!(
+                "{blocker} blocks {finished}, which is finished in '{status}', and a finished entry can't be blocked by an entry that isn't finished; reopen {finished} first with {}, then {blocker}, or remove the link with `ornotes entry unlink {finished} --blocked-by {blocker} --reason <text>`",
+                reopen_advice(finished)
+            )
+        },
+        |held, pairs| {
+            format!(
+                "this change would reopen {held}, which block finished entries ({pairs}), and a finished entry can't be blocked by an entry that isn't finished; reopen each finished entry first with {}, or remove each link with `ornotes entry unlink <entry> --blocked-by <blocker> --reason <text>`",
+                reopen_advice("<entry>")
+            )
+        },
+    ) {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+/// A finished entry's ID, title, and status, with the reopened entries it
+/// holds as `(id, title)` pairs.
+type Held = (String, String, String, Vec<(String, String)>);
+
+/// The finished entries `sql` selects for the JSON list of rows `rows`, each
+/// with the reopened entries it holds; `sql` returns the finished entry's
+/// number, title, and status, then the held entry's number and title,
+/// ordered by the finished entry.
+fn held_by_finished(conn: &Connection, sql: &str, rows: &str) -> Result<Vec<Held>> {
+    let mut stmt = conn.prepare(sql)?;
+    let pairs = stmt
+        .query_map([rows], |r| {
+            Ok((
+                entry_id(r.get(0)?),
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                entry_id(r.get(3)?),
+                r.get::<_, String>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut held: Vec<Held> = Vec::new();
+    for (finished, title, status, id, held_title) in pairs {
+        match held.last_mut() {
+            Some(last) if last.0 == finished => last.3.push((id, held_title)),
+            _ => held.push((finished, title, status, vec![(id, held_title)])),
+        }
+    }
+    Ok(held)
+}
+
+/// The refusal for `held`, or `None` when it is empty: `single` words one
+/// finished entry holding one reopened entry, given the finished entry, its
+/// status, and the held entry; `several` words any other case, given the
+/// held entries' IDs and `e1: e2, e3; e4: e5`. The details list each
+/// finished entry with what it holds under `key`.
+fn refuse_held(
+    held: Vec<Held>,
+    code: ErrorCode,
+    key: &str,
+    single: impl Fn(&str, &str, &str) -> String,
+    several: impl Fn(&str, &str) -> String,
+) -> Option<Error> {
+    let listed = |items: &[(String, String)]| -> Vec<Value> {
+        items
+            .iter()
+            .map(|(id, title)| json!({"id": id, "title": title}))
+            .collect()
+    };
+    match held.as_slice() {
+        [] => None,
+        [(finished, _, status, items)] if items.len() == 1 => Some(
+            Error::new(code, single(finished, status, &items[0].0))
+                .with_details(json!({"entry": finished, key: listed(items)})),
+        ),
+        _ => {
+            let mut ids: Vec<&str> = Vec::new();
+            let mut parts = Vec::new();
+            let mut entries = Vec::new();
+            for (finished, title, _, items) in &held {
+                for (id, _) in items {
+                    if !ids.contains(&id.as_str()) {
+                        ids.push(id);
+                    }
+                }
+                let names: Vec<&str> = items.iter().map(|(id, _)| id.as_str()).collect();
+                parts.push(format!("{finished}: {}", names.join(", ")));
+                entries.push(json!({"id": finished, "title": title, key: listed(items)}));
+            }
+            Some(
+                Error::new(code, several(&ids.join(", "), &parts.join("; ")))
+                    .with_details(json!({"entries": entries})),
+            )
+        }
+    }
+}
+
 /// Moves an entry to another status of its workflow, refusing a change that
 /// no transition allows. A move that needs a reason is refused; see
 /// [`set_status_with`].
@@ -1023,6 +1226,9 @@ pub fn set_status_with(
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
+    if entry.status_group == StatusGroup::Done {
+        ensure_reopened_not_under_finished(conn, &[entry.row])?;
+    }
     version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }
@@ -1138,6 +1344,9 @@ pub fn set_workflow_with(
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
+    if entry.status_group == StatusGroup::Done {
+        ensure_reopened_not_under_finished(conn, &[entry.row])?;
+    }
     version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }
@@ -1832,6 +2041,7 @@ pub fn restore_with(
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
+    ensure_reopened_not_under_finished(conn, &[entry.row])?;
     version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }

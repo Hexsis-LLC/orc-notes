@@ -4,6 +4,8 @@ status: accepted
 
 # Store reasons, events, rules, and acknowledgements in schema version 3
 
+> Amended on 2026-11-29: a finished entry (live, in a done-group status) has no live unfinished blocker and no live unfinished child, on every path, not only when it finishes. Linking a finished entry as blocked by an unfinished one is refused with `ENTRY_BLOCKED`, and an unfinished child under a finished entry (`entry link --part-of`, `--replace`, `entry add --part-of`, `fog promote`) with `ENTRY_HAS_UNFINISHED_CHILDREN`. Reopening, restoring, or moving to another workflow (one by one or by a workflow change) an entry into an unfinished status while it is a child or a blocker of a finished entry is refused the same way, naming the finished entry: finished work reopens top-down, the finished entry first ([decision](../product-decisions.md#make-the-cli-as-strict-as-possible-for-agents)).
+
 The strict CLI records why every consequential change happened, keeps fog and instructions in history instead of deleting them, enforces the staleness rules agents declare, holds writes until instructions and the skill are acknowledged, and keeps a human note on entries ([decisions](../product-decisions.md#make-the-cli-as-strict-as-possible-for-agents)). Schema version 3 adds what that needs to the database ADR 0002 describes, in one forward-only migration after version 2's session log. As with every migration, the core backs up an existing database first (`ornotes.db.backup-v2-<time>`) and keeps every row.
 
 ## Columns

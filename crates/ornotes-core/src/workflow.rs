@@ -5,7 +5,7 @@
 //! workflow's history, and writes a new version for every entry it affects.
 
 use crate::clock;
-use crate::entry::ensure_finish_checks_all;
+use crate::entry::{ensure_finish_checks_all, ensure_reopened_not_under_finished, finished_rows};
 use crate::error::{Error, ErrorCode, Result};
 use crate::session::Session;
 use crate::types::{HumanNote, Reason, StalenessRule, StatusGroup, validate_name};
@@ -983,6 +983,7 @@ fn move_rows(
     reason: Option<&Reason>,
 ) -> Result<Vec<AffectedEntry>> {
     let rows = entry_rows(conn, column, value)?;
+    let finished = finished_rows(conn, &rows)?;
     for row in &rows {
         conn.execute(
             "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
@@ -991,6 +992,7 @@ fn move_rows(
     }
     ensure_closed_sessions_stay_done(conn, target.id)?;
     ensure_finish_checks_all(conn, &rows)?;
+    ensure_reopened_not_under_finished(conn, &finished)?;
     let note = version::VersionNote {
         reason: reason.map(Reason::as_str),
         also_changed: &[],
@@ -1419,6 +1421,7 @@ pub fn merge_status_with(
     }
     let reason = options.required_reason("status merge")?;
     let merged = entry_rows(conn, "status_id", source.id)?;
+    let finished = finished_rows(conn, &merged)?;
     write_human_notes(conn, &merged, &target.name, target.needs_human, options)?;
     conn.execute(
         "UPDATE entries SET status_id = ?2 WHERE status_id = ?1",
@@ -1461,6 +1464,7 @@ pub fn merge_status_with(
     ensure_path_to_done(conn, &workflow)?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
     ensure_finish_checks_all(conn, &merged)?;
+    ensure_reopened_not_under_finished(conn, &finished)?;
     let affected = affected_entries(conn, &merged)?;
     let workflow = finish(
         conn,
@@ -1515,6 +1519,7 @@ pub fn remove_status_with(
         options.required_reason("status remove --move-to")?;
     }
     let moved = entry_rows(conn, "status_id", status.id)?;
+    let finished = finished_rows(conn, &moved)?;
     if !moved.is_empty() {
         let entries = moved.len();
         let Some(move_to) = move_to else {
@@ -1556,6 +1561,7 @@ pub fn remove_status_with(
     ensure_path_to_done(conn, &workflow)?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
     ensure_finish_checks_all(conn, &moved)?;
+    ensure_reopened_not_under_finished(conn, &finished)?;
     let affected = affected_entries(conn, &moved)?;
     let workflow = finish(
         conn,

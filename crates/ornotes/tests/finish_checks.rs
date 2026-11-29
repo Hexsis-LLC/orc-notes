@@ -75,6 +75,65 @@ mod given_an_entry_with_an_unfinished_child {
     }
 }
 
+mod given_a_finished_entry_and_an_unfinished_one {
+    use super::*;
+
+    /// e1 finished in `done`; e2 in `doing`.
+    fn setup_finished() -> Env {
+        let env = setup();
+        env.write(&["entry", "status", "e1", "done"]);
+        env
+    }
+
+    #[test]
+    fn when_the_finished_entry_is_linked_as_blocked_by_it_then_it_exits_1_as_blocked() {
+        let env = setup_finished();
+
+        let run = attempt(&env, &["entry", "link", "e1", "--blocked-by", "e2"]);
+
+        assert_eq!(refusal(&run), (1, "ENTRY_BLOCKED".to_owned()));
+    }
+
+    #[test]
+    fn when_it_is_linked_as_part_of_the_finished_entry_then_it_exits_1_as_having_unfinished_children()
+     {
+        let env = setup_finished();
+
+        let run = attempt(&env, &["entry", "link", "e2", "--part-of", "e1"]);
+
+        assert_eq!(
+            refusal(&run),
+            (1, "ENTRY_HAS_UNFINISHED_CHILDREN".to_owned())
+        );
+    }
+
+    #[test]
+    fn when_a_child_is_added_under_the_finished_entry_then_it_exits_1_as_having_unfinished_children()
+     {
+        let env = setup_finished();
+
+        let run = attempt(
+            &env,
+            &[
+                "entry",
+                "add",
+                "Child",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+                "--part-of",
+                "e1",
+            ],
+        );
+
+        assert_eq!(
+            refusal(&run),
+            (1, "ENTRY_HAS_UNFINISHED_CHILDREN".to_owned())
+        );
+    }
+}
+
 mod given_a_baseline_workspace {
     use super::*;
 
