@@ -53,6 +53,7 @@ tasks:
       - pnpm format
 
   bench:
-    desc: Measure CLI response times against the NFR-004 targets
+    desc: Measure CLI response times against the NFR-004 targets, then the desktop app's read commands against NFR-005's
     cmds:
       - ./scripts/bench-cli.sh
+      - ./scripts/bench-desktop.sh
