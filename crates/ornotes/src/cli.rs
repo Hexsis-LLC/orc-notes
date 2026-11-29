@@ -24,6 +24,12 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "NAME")]
     pub session: Option<String>,
 
+    /// A pending instruction this session write carries out, acknowledged
+    /// with what the write did once it succeeds; repeat for several. The
+    /// write needs every pending start and write instruction named.
+    #[arg(long = "for", global = true, value_name = "INSTRUCTION")]
+    pub carry_out: Vec<String>,
+
     /// Write diagnostic logging to standard error.
     #[arg(long, global = true)]
     pub verbose: bool,
@@ -285,6 +291,100 @@ impl Command {
     }
 }
 
+/// Why a command can't take `--for` (spec FR-052).
+const NOT_A_SESSION_WRITE: &str =
+    "only a session write carries out instructions, and this command isn't one";
+const ACKS_BY_ITSELF: &str = "`instructions ack` acknowledges the instructions it names itself";
+
+impl Command {
+    /// Why the command refuses the global `--for` flag, or `None` when it
+    /// takes it: every session write takes it, which is every command that
+    /// runs through `session_work::session_write`, and nothing else does.
+    /// Every subcommand is listed, so a new one must be classified.
+    pub fn refuses_carry_out(&self) -> Option<&'static str> {
+        let takes = |takes: bool| {
+            if takes {
+                None
+            } else {
+                Some(NOT_A_SESSION_WRITE)
+            }
+        };
+        match self {
+            Command::Init(_) => takes(false),
+            Command::Workspace(command) => match command {
+                WorkspaceCommand::List | WorkspaceCommand::Show => takes(false),
+                WorkspaceCommand::Set { .. } => takes(true),
+            },
+            Command::Session(command) => match command {
+                SessionCommand::Start { .. }
+                | SessionCommand::Resume { .. }
+                | SessionCommand::List { .. }
+                | SessionCommand::Close { .. }
+                | SessionCommand::Reopen { .. }
+                | SessionCommand::Delete { .. }
+                | SessionCommand::Restore { .. }
+                | SessionCommand::Keep { .. } => takes(false),
+            },
+            Command::Instructions(args) => match &args.command {
+                None | Some(InstructionsCommand::List { .. } | InstructionsCommand::Pending) => {
+                    takes(false)
+                }
+                Some(InstructionsCommand::Ack { .. }) => Some(ACKS_BY_ITSELF),
+                Some(
+                    InstructionsCommand::Add { .. }
+                    | InstructionsCommand::Edit { .. }
+                    | InstructionsCommand::Remove { .. },
+                ) => takes(true),
+            },
+            Command::Workflow(command) => match command {
+                WorkflowCommand::List | WorkflowCommand::Show { .. } => takes(false),
+                WorkflowCommand::Create { .. }
+                | WorkflowCommand::Rename { .. }
+                | WorkflowCommand::Delete { .. }
+                | WorkflowCommand::Status(_)
+                | WorkflowCommand::Transition(_)
+                | WorkflowCommand::MoveEntries { .. } => takes(true),
+            },
+            Command::Entry(command) => match command {
+                EntryCommand::Show { .. }
+                | EntryCommand::List(_)
+                | EntryCommand::Transitions { .. }
+                | EntryCommand::History { .. }
+                | EntryCommand::Diff { .. } => takes(false),
+                EntryCommand::HumanNote(args) => takes(args.command.is_some()),
+                EntryCommand::Add { .. }
+                | EntryCommand::Edit { .. }
+                | EntryCommand::Status { .. }
+                | EntryCommand::Workflow { .. }
+                | EntryCommand::Move { .. }
+                | EntryCommand::Touch { .. }
+                | EntryCommand::Delete { .. }
+                | EntryCommand::Restore { .. }
+                | EntryCommand::Link(_)
+                | EntryCommand::Unlink(_) => takes(true),
+            },
+            Command::Fog(command) => match command {
+                FogCommand::List { .. } | FogCommand::History { .. } => takes(false),
+                FogCommand::Add { .. }
+                | FogCommand::Edit { .. }
+                | FogCommand::Promote { .. }
+                | FogCommand::Move { .. }
+                | FogCommand::Dismiss { .. } => takes(true),
+            },
+            Command::Map(_) | Command::Changes(_) | Command::Link(_) | Command::Show(_) => {
+                takes(false)
+            }
+            Command::Log(args) => match &args.command {
+                None => takes(false),
+                Some(LogCommand::Add { .. }) => takes(true),
+            },
+            Command::Skills(command) => match command {
+                SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => takes(false),
+            },
+        }
+    }
+}
+
 #[derive(Debug, Args)]
 pub struct InitArgs {
     /// Start with no workflows or instructions.
@@ -490,7 +590,7 @@ pub enum InstructionsCommand {
         /// The harness, for the harness layer.
         #[arg(long)]
         harness: Option<String>,
-        /// start, close, or every:<N>.
+        /// start, close, every:<N>, or every:<N>/<duration> (such as every:10/30m).
         #[arg(long, value_parser = parse_cadence)]
         cadence: Cadence,
     },
@@ -519,11 +619,13 @@ pub enum InstructionsCommand {
         #[arg(long)]
         removed: bool,
     },
-    /// Acknowledge an instruction pending in the acting session, once you
-    /// have done what it says.
+    /// Acknowledge instructions pending in the acting session, once you
+    /// have done what each says.
     Ack {
-        id: String,
-        /// What you did, kept with the acknowledgement.
+        /// Each instruction to acknowledge; if any isn't pending, none is.
+        #[arg(id = "id", value_name = "ID", required = true)]
+        ids: Vec<String>,
+        /// What you did, kept with each acknowledgement.
         #[arg(long)]
         note: Option<String>,
     },
@@ -1275,4 +1377,16 @@ fn parse_layer(text: &str) -> Result<Layer, String> {
 fn parse_group(text: &str) -> Result<StatusGroup, String> {
     text.parse()
         .map_err(|error: ornotes_core::Error| error.message)
+}
+
+/// The subcommand path `matches` names, such as `log add` or `workflow
+/// status add`: the command a `--for` acknowledgement's evidence names.
+pub fn command_name(matches: &clap::ArgMatches) -> String {
+    let mut names = Vec::new();
+    let mut current = matches;
+    while let Some((name, sub)) = current.subcommand() {
+        names.push(name);
+        current = sub;
+    }
+    names.join(" ")
 }

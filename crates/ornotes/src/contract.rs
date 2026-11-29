@@ -55,7 +55,7 @@ mod tests {
     }
 
     const PINNED: &[&str] = &[
-        "ornotes --json --workspace --session --verbose",
+        "ornotes --json --workspace --session --for --verbose",
         "ornotes init --empty --from --name",
         "ornotes workspace",
         "ornotes workspace list",

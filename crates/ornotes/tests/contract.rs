@@ -819,7 +819,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "instructions ack",
-        "{acknowledgement:{acked_at:_,due_at:_,instruction:{cadence:_,harness:_,id:_,layer:_,text:_},moment:_,note:_,session:_},pending_instructions:[]}",
+        "{acknowledgement:{acked_at:_,due_at:_,instruction:{cadence:_,harness:_,id:_,layer:_,text:_},moment:_,note:_,session:_},acknowledgements:[{acked_at:_,due_at:_,instruction:{cadence:_,harness:_,id:_,layer:_,text:_},moment:_,note:_,session:_}],pending_instructions:[]}",
     ),
     (
         "workspace list",

@@ -240,7 +240,7 @@ pub fn start(
         params![workspace.id, name, harness, now],
     )?;
     let id = conn.last_insert_rowid();
-    record_event(conn, id, EventKind::Started, None, None)?;
+    record_event(conn, id, EventKind::Started, None, start_details(0))?;
     started(conn, workspace, id)
 }
 
@@ -318,7 +318,13 @@ pub fn resume(
             Some(json!({"from": change.from, "to": change.to})),
         )?;
     }
-    record_event(conn, session.id, EventKind::Resumed, None, None)?;
+    record_event(
+        conn,
+        session.id,
+        EventKind::Resumed,
+        None,
+        start_details(session.write_count),
+    )?;
     Ok((started(conn, workspace, session.id)?, change))
 }
 
@@ -366,7 +372,7 @@ pub fn reopen(
         session.id,
         EventKind::Reopened,
         Some(reason.as_str()),
-        None,
+        start_details(session.write_count),
     )?;
     started(conn, workspace, session.id)
 }
@@ -794,14 +800,33 @@ const EVENT_SELECT: &str = "SELECT s.name, ev.kind, ev.reason, ev.details, a.nam
    JOIN sessions s ON s.id = ev.session_id
    LEFT JOIN sessions a ON a.id = ev.acting_session_id";
 
+/// The key of a `started`, `resumed`, or `reopened` event's stored details
+/// that keeps the session's write count at that moment, which an
+/// `every:<N>/<duration>` instruction counts from the first time
+/// (`instruction::make_pending`). It is bookkeeping, so reads leave it out.
+pub(crate) const START_WRITE_COUNT: &str = "write_count";
+
+/// The details a start, resume, or reopen event stores: the session's write
+/// count then.
+fn start_details(write_count: i64) -> Option<Value> {
+    Some(json!({ START_WRITE_COUNT: write_count }))
+}
+
 fn event_from_row(row: &Row<'_>) -> rusqlite::Result<SessionEvent> {
     let kind: String = row.get(1)?;
     let details: Option<String> = row.get(3)?;
+    let mut details: Option<Value> = details.and_then(|text| serde_json::from_str(&text).ok());
+    if let Some(Value::Object(map)) = &mut details {
+        map.remove(START_WRITE_COUNT);
+        if map.is_empty() {
+            details = None;
+        }
+    }
     Ok(SessionEvent {
         session: row.get(0)?,
         kind: EventKind::parse(&kind),
         reason: row.get(2)?,
-        details: details.and_then(|text| serde_json::from_str(&text).ok()),
+        details,
         acting_session: row.get(4)?,
         at: row.get(5)?,
     })
