@@ -2,7 +2,7 @@
 
 - Track: `desktop-app`
 - Spec revision: 4
-- Plan revision: 4
+- Plan revision: 5
 - Status: proposed
 
 Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phase 2, then Phase 3) and the front-end foundation (Phase 4), which builds against the command contract that Phase 1 writes in `docs/design/desktop-app.md`, with Tauri's IPC mocked.
@@ -11,7 +11,7 @@ Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phas
 - **The front-end line waits for the design pick:** Phase 4 starts only after the orchestrator sends the owner's pick among the three prototype treatments (NFR-012), including in Autonomous mode, where this is a pause for an external prerequisite. Phase 4 ends with the owner's first look at the visual design (T4.7): the views in Phases 5 to 8 wait until the owner approves the look.
 - **`task app:dev`** exists from Phase 1 and opens the owner's real database read-only once Phase 3's commands exist; Phase 4's verification barrier waits for Phase 3 to be integrated, so the command works on the real database by the end of Phase 4 (NFR-013).
 
-Once both lines finish, Phases 5, 6, 7, and 8 run in parallel. Each of them owns its own routes and components, and they share only the API client, the navigation model, the view preferences, and the workspace shell from Phase 4. Phase 9 hardens and hands off.
+Once Phase 4 finishes, Phases 5, 6, 7, and 8 run in parallel, built and tested against the command contract through the typed API client and the dev-only fixture backend, whose data keeps the contract's shapes exactly, so swapping in the real commands in Phase 3 changes no view code. Each of them owns its own routes and components, and they share only the API client, the navigation model, the view preferences, and the workspace shell from Phase 4. Each phase's User Manual Verification runs in `task app:dev` against the read-only database, so, like T4.8, it waits for Phase 3 to be integrated. Phase 9 hardens and hands off.
 
 Rules for every phase:
 
@@ -201,7 +201,7 @@ When this phase is done:
 
 This phase starts only after the orchestrator sends the owner's design pick. Manual verification: the owner approves the screenshots of the workspace list, the workspace shell, and the design system in both themes (T4.7), and Vitest passes with the IPC mocked. The barrier also waits for Phase 3 to be integrated, then `task app:dev` opens the owner's real database read-only (NFR-013, AC-041).
 
-- [ ] T4.1 Set the visual design from the owner's pick among the three prototype treatments, with the owner's comments, loading the `impeccable` skill and following its design rules and craft floor but not its direction interview:
+- [x] T4.1 Set the visual design from the owner's pick among the three prototype treatments, with the owner's comments, loading the `impeccable` skill and following its design rules and craft floor but not its direction interview: <!-- commit: dc28719 -->
   - colour, type, spacing, and focus tokens for light and dark, following the system, with one spacing scale;
   - bundled font files under a licence that allows it, loaded with `@font-face` from local assets;
   - tabular numerals for counts, IDs, versions, and times, and shared edges, baselines, and columns;
@@ -211,26 +211,26 @@ This phase starts only after the orchestrator sends the owner's design pick. Man
   Record the pick, the tokens, and the alignment rules in `docs/design/desktop-app.md`, and record two owner decisions of 2026-11-29 in `docs/product-decisions.md` under the `docs-governance` skill: the pick of treatment A, quiet neutral, and showing each session's log in a Log tab. Add unit tests that every declared text and background pair reaches 4.5:1, and that every `@font-face` source is a bundled relative URL and no stylesheet names a remote origin (NFR-006, NFR-012, FR-031, AC-028, AC-040).
   - Task dependencies: none
   - Commit group: design-foundation
-- [ ] T4.2 Write the typed API client in `src/lib/api`: one function per command in the design doc, the events (`data-changed`, `open-reference`, `refresh`), and the error type. Add shared test utilities built on `@tauri-apps/api/mocks` (`mockIPC`) and a live-query helper that fetches again on `data-changed` and on a manual refresh and keeps the component's state. Add the `session_log` command and the session Log tab's route to the design doc's contract first. Add a test pinning the command names to the same list the Rust test pins (FR-019, FR-027, FR-031, AC-023).
+- [x] T4.2 Write the typed API client in `src/lib/api`: one function per command in the design doc, the events (`data-changed`, `open-reference`, `refresh`), and the error type. Add shared test utilities built on `@tauri-apps/api/mocks` (`mockIPC`) and a live-query helper that fetches again on `data-changed` and on a manual refresh and keeps the component's state. Add the `session_log` command and the session Log tab's route to the design doc's contract first. Add a test pinning the command names to the same list the Rust test pins (FR-019, FR-027, FR-031, AC-023). <!-- commit: 6c43551 -->
   - Task dependencies: none
   - Commit group: api-client
-- [ ] T4.3 Build navigation:
+- [x] T4.3 Build navigation: <!-- commit: 8a02ff3 -->
   - SvelteKit routes per ADR 0009, including the human-note and instruction routes;
   - a filter model that converts one-to-one between URL search parameters and ADR 0003 filtered-view references;
   - the Open reference field (`Cmd+L`) with clear errors;
   - a copy-link component using the clipboard plugin, with an announced confirmation, and `Cmd+Shift+C` for the current view (FR-009, FR-016, FR-018, AC-014, AC-021, AC-022).
   - Task dependencies: T4.1, T4.2
   - Commit group: navigation
-- [ ] T4.4 Build the workspace list: cards in FR-004's order with every field and copy link, plus the screens for no database, an older schema, and a newer schema, each telling the person what to do (FR-002, FR-004, AC-007).
+- [x] T4.4 Build the workspace list: cards in FR-004's order with every field and copy link, plus the screens for no database, an older schema, and a newer schema, each telling the person what to do (FR-002, FR-004, AC-007). <!-- commit: 81d4cde -->
   - Task dependencies: T4.3
   - Commit group: workspace-list
-- [ ] T4.5 Build the workspace shell: the header with copy link, the sessions panel (open sessions by default, closed ones on request, each with its open fog count, selecting one sets the session filter), the view switcher, the Instructions tab's place beside the views, and each session's Log tab place, reached from the sessions panel and from a workspace filtered to one session. Add the view preferences in the webview's storage, wrapped so a storage failure falls back to the defaults: the last view per workspace (list, map, or Kanban, never the Instructions tab) and the dismissed-fog toggle, off by default (FR-008, FR-010, FR-026, FR-029, FR-031, AC-013, AC-016).
+- [x] T4.5 Build the workspace shell: the header with copy link, the sessions panel (open sessions by default, closed ones on request, each with its open fog count, selecting one sets the session filter), the view switcher, the Instructions tab's place beside the views, and each session's Log tab place, reached from the sessions panel and from a workspace filtered to one session. Add the view preferences in the webview's storage, wrapped so a storage failure falls back to the defaults: the last view per workspace (list, map, or Kanban, never the Instructions tab) and the dismissed-fog toggle, off by default (FR-008, FR-010, FR-026, FR-029, FR-031, AC-013, AC-016). <!-- commit: 17e271a -->
   - Task dependencies: T4.3
   - Commit group: workspace-shell
-- [ ] T4.6 Build the manual refresh: the toolbar's refresh button, `Cmd+R` (through the menu's `refresh` event and a key handler that stops the webview reloading), re-running every live query the current view holds while keeping filters, scroll position, and focus, and a brief, quiet confirmation announced politely. Live updates keep running before, during, and after it (FR-027, AC-036).
+- [x] T4.6 Build the manual refresh: the toolbar's refresh button, `Cmd+R` (through the menu's `refresh` event and a key handler that stops the webview reloading), re-running every live query the current view holds while keeping filters, scroll position, and focus, and a brief, quiet confirmation announced politely. Live updates keep running before, during, and after it (FR-027, AC-036). <!-- commit: 0401264 -->
   - Task dependencies: T4.1, T4.2
   - Commit group: manual-refresh
-- [ ] T4.7 Owner's first look at the visual design, a manual verification by the owner:
+- [x] T4.7 Owner's first look at the visual design, a manual verification by the owner: <!-- commit: 89d49e3 -->
   - The orchestrator brings the owner screenshots, in light and dark, of the workspace list, the workspace shell, and the design system (tokens, type, focus, alignment, and motion).
   - Phases 5 to 8 don't start until the owner approves the look, including in Autonomous mode, where this is a pause for an external prerequisite.
   - The task applies any changes the owner asks for to the design foundation, takes new screenshots, and asks again.
@@ -243,11 +243,11 @@ This phase starts only after the orchestrator sends the owner's design pick. Man
 
 ## Phase 5: List, Kanban, and filters
 
-- Phase dependencies: P3, P4
+- Phase dependencies: P4
 
 ### Outcome
 
-When this phase is done, a workspace shows its entries in the grouped list and the Kanban view, narrowed by every filter, and the filters round-trip through references. Manual verification: in `task app:dev` against a temporary seeded data folder, apply each filter, switch between list and Kanban, copy the filtered view's link, and open it again through Open reference.
+When this phase is done, a workspace shows its entries in the grouped list and the Kanban view, narrowed by every filter, and the filters round-trip through references. The build tasks need only Phase 4; this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a temporary seeded data folder, apply each filter, switch between list and Kanban, copy the filtered view's link, and open it again through Open reference.
 
 - [ ] T5.1 Build the filter bar for session, workflow, status group, status, needing the human, text, include done, and deleted. It reads and writes the Phase 4 filter model, so the URL always matches the reference (FR-009, AC-014).
   - Task dependencies: none
@@ -264,11 +264,11 @@ When this phase is done, a workspace shows its entries in the grouped list and t
 
 ## Phase 6: Map
 
-- Phase dependencies: P3, P4
+- Phase dependencies: P4
 
 ### Outcome
 
-When this phase is done, the map shows the workspace, a session, or an entry in wayfinder-pane's layout, with chains, open fog, the dismissed-fog toggle, drill-down, and filter dimming. Manual verification: in `task app:dev` against a seeded data folder with blocked-by chains, nested entries, and open and dismissed fog, highlight a chain by mouse and by keyboard, show and hide dismissed fog, drill into an entry's map and back, and turn on reduced motion.
+When this phase is done, the map shows the workspace, a session, or an entry in wayfinder-pane's layout, with chains, open fog, the dismissed-fog toggle, drill-down, and filter dimming. The build tasks need only Phase 4; this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder with blocked-by chains, nested entries, and open and dismissed fog, highlight a chain by mouse and by keyboard, show and hide dismissed fog, drill into an entry's map and back, and turn on reduced motion.
 
 - [ ] T6.1 Write the map's layout model as pure TypeScript over the map command's result: depth columns from "blocked by" links within the map, lanes per session, card states in FR-006's order, chains upstream and downstream, where fog sits, open fog only unless dismissed fog is asked for, blockers outside the map, and child and open fog counts. Unit tests cover each rule (FR-006, FR-026, AC-009, AC-011).
   - Task dependencies: none
@@ -291,11 +291,11 @@ When this phase is done, the map shows the workspace, a session, or an entry in 
 
 ## Phase 7: Entry detail, human notes, versions, activity, session logs, and Waiting on you
 
-- Phase dependencies: P3, P4
+- Phase dependencies: P4
 
 ### Outcome
 
-When this phase is done, people can read any entry with its human note first, its agent's notes, links, versions, and comparisons; follow the activity feed and each session's log; and see everything waiting on them, led by human notes. Manual verification: in `task app:dev` against a seeded data folder, open an entry with hostile Markdown in its body and its human note, expand its "Agent notes", open an entry's human-note reference with and without a note, step through its versions and a comparison, scroll the activity feed past 100 items, read a session's Log tab past 100 lines and follow an entry ID from it, and open Waiting on you.
+When this phase is done, people can read any entry with its human note first, its agent's notes, links, versions, and comparisons; follow the activity feed and each session's log; and see everything waiting on them, led by human notes. The build tasks need only Phase 4; this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder, open an entry with hostile Markdown in its body and its human note, expand its "Agent notes", open an entry's human-note reference with and without a note, step through its versions and a comparison, scroll the activity feed past 100 items, read a session's Log tab past 100 lines and follow an entry ID from it, and open Waiting on you.
 
 - [ ] T7.1 Build the Markdown renderer: parse with `mdast-util-from-markdown` and the GFM extensions, and render each node with Svelte components. Raw HTML nodes show as text, images as links, `ornotes://` links route in the app, `http`, `https`, and `mailto` links go to the opener, and other links show as text. Tests use AC-018's hostile body, as a body and as a human note (FR-013, NFR-003, AC-018).
   - Task dependencies: none
@@ -321,11 +321,11 @@ When this phase is done, people can read any entry with its human note first, it
 
 ## Phase 8: About, settings, and instructions
 
-- Phase dependencies: P3, P4
+- Phase dependencies: P4
 
 ### Outcome
 
-When this phase is done, the About and settings screen shows the app, CLI, and skill versions, and installs, updates, and removes the skill; the Instructions screen and each workspace's Instructions tab show instructions, read-only. Manual verification: launch the dev app with `CLAUDE_CONFIG_DIR` set to a temporary folder, then install, update (after editing the marker to an older version), and remove the skill, and see the versions and any mismatch reported; against a seeded data folder, read global, harness, and workspace instructions and a workspace's workflow reference, and copy an instruction's link and open it again.
+When this phase is done, the About and settings screen shows the app, CLI, and skill versions, and installs, updates, and removes the skill; the Instructions screen and each workspace's Instructions tab show instructions, read-only. The build tasks need only Phase 4; this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: launch the dev app with `CLAUDE_CONFIG_DIR` set to a temporary folder, then install, update (after editing the marker to an older version), and remove the skill, and see the versions and any mismatch reported; against a seeded data folder, read global, harness, and workspace instructions and a workspace's workflow reference, and copy an instruction's link and open it again.
 
 - [ ] T8.1 Build the versions section: the app's version, the CLI's version and path or that none was found, the skill's path and installed version per harness (Claude Code for now), and the mismatches pointed out (FR-021, AC-024).
   - Task dependencies: none

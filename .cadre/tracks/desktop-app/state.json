@@ -4,41 +4,23 @@
   "title": "Desktop app (read-only)",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 4,
+  "checkpoint": "ready",
+  "revision": 5,
   "dependencies": [],
   "commits": {
     "spec": "op:revise-b6320b7c6214bc76f3717373be222aee",
-    "plan": "op:revise-b6320b7c6214bc76f3717373be222aee",
-    "dependencyContext": "op:revise-b6320b7c6214bc76f3717373be222aee"
+    "plan": "op:revise-774b68a84faa97abf15c479e62faddac",
+    "dependencyContext": "op:revise-774b68a84faa97abf15c479e62faddac"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "9cb8881ca8a91b0b1f188cd9b878c0cec834d3ac",
-    "expectedCommit": "cadre(implement): start desktop-app",
-    "approvedArtifacts": [
-      "executions/execution-2026-11-29T00-16-14-382Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-11-29T00:16:14.382Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-11-29T00-16-14-382Z",
     "journal": "executions/execution-2026-11-29T00-16-14-382Z.json",
-    "mode": "parallel",
     "approvalMode": "autonomous",
     "approvalPolicyVersion": 2,
-    "graphDigest": "5fa400bd37cd34edef95da5b519f1a982e75eb7fd76e3de80413b3e8473cfe20",
-    "planRevision": 4
-  },
-  "lastExecution": {
-    "executionId": "2026-11-29T00-07-38-351Z",
-    "journal": "executions/execution-2026-11-29T00-07-38-351Z.json",
-    "approvalMode": "autonomous",
-    "approvalPolicyVersion": 2,
-    "planRevision": 3,
-    "graphDigest": "a34d4e976020faa0bf2234fa4ea56831008deced0d20057a87334322f41e1b6c"
+    "planRevision": 4,
+    "graphDigest": "5fa400bd37cd34edef95da5b519f1a982e75eb7fd76e3de80413b3e8473cfe20"
   },
   "reviewCycles": [],
   "history": [
@@ -121,6 +103,46 @@
         "planRevision": 2,
         "graphDigest": "cc5b038eb79297eff8e375bed92220845ae435830c3b02ecba60d906038232f0"
       }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-774b68a84faa97abf15c479e62faddac",
+      "previousAutonomousReview": {
+        "policyVersion": 2,
+        "originExecutionId": "2026-11-28T23-43-24-319Z",
+        "authorizedAt": "2026-11-28T23:43:24.319Z",
+        "initialBaseCommit": "1e9a4273e14d9061ee639efb2148a650232dede2",
+        "specCommit": "op:revise-b6320b7c6214bc76f3717373be222aee",
+        "checkpoint": "implementing",
+        "findings": []
+      },
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "9cb8881ca8a91b0b1f188cd9b878c0cec834d3ac",
+        "expectedCommit": "cadre(implement): start desktop-app",
+        "approvedArtifacts": [
+          "executions/execution-2026-11-29T00-16-14-382Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-11-29T00:16:14.382Z",
+        "executionId": "2026-11-29T00-16-14-382Z",
+        "journal": "executions/execution-2026-11-29T00-16-14-382Z.json",
+        "mode": "parallel",
+        "approvalMode": "autonomous",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "5fa400bd37cd34edef95da5b519f1a982e75eb7fd76e3de80413b3e8473cfe20",
+        "planRevision": 4
+      },
+      "previousLastExecution": {
+        "executionId": "2026-11-29T00-07-38-351Z",
+        "journal": "executions/execution-2026-11-29T00-07-38-351Z.json",
+        "approvalMode": "autonomous",
+        "approvalPolicyVersion": 2,
+        "planRevision": 3,
+        "graphDigest": "a34d4e976020faa0bf2234fa4ea56831008deced0d20057a87334322f41e1b6c"
+      }
     }
   ],
   "autonomousReview": {
@@ -129,7 +151,7 @@
     "authorizedAt": "2026-11-28T23:43:24.319Z",
     "initialBaseCommit": "1e9a4273e14d9061ee639efb2148a650232dede2",
     "specCommit": "op:revise-b6320b7c6214bc76f3717373be222aee",
-    "checkpoint": "implementing",
+    "checkpoint": "remediating",
     "findings": []
   }
 }
