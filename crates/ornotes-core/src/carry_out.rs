@@ -34,10 +34,12 @@ impl<'a> CarryOut<'a> {
 /// `session_write`. Otherwise it first takes the named instructions off the
 /// session's pending instructions, refusing an ID that isn't pending with
 /// `INSTRUCTION_NOT_PENDING`, and, with `INSTRUCTIONS_PENDING`, a write that
-/// leaves any pending start or write instruction unnamed; then it runs the
-/// write, and acknowledges each named instruction with the command and the
-/// rows the write added as evidence. Any refusal or error returns before
-/// the transaction commits, so a refused write acknowledges nothing.
+/// leaves any pending start or write instruction unnamed, and acknowledges
+/// each named instruction as last due at this write, so the write's count
+/// doesn't bring an `every:<N>/<duration>` one due again at once; then it
+/// runs the write, and records the command and the rows the write added as
+/// each acknowledgement's evidence. Any refusal or error returns before the
+/// transaction commits, so a refused write acknowledges nothing.
 pub fn session_write_for<T>(
     conn: &Connection,
     workspace: &Workspace,
@@ -49,11 +51,11 @@ pub fn session_write_for<T>(
     if carry_out.instructions.is_empty() {
         return session_work::session_write(conn, workspace, acting, options, work);
     }
-    let taken = instruction::take_carried_out(conn, workspace, acting, carry_out.instructions)?;
+    let carried = instruction::take_carried_out(conn, workspace, acting, carry_out.instructions)?;
     let mark = Mark::read(conn)?;
     let written = session_work::session_write(conn, workspace, acting, options, work)?;
     let evidence = mark.evidence(conn, acting, carry_out.command)?;
-    instruction::record_carried_out(conn, acting, taken, &evidence)?;
+    instruction::record_carried_out(conn, carried, &evidence)?;
     Ok(written)
 }
 

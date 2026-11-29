@@ -1082,19 +1082,31 @@ pub(crate) struct Named {
     write_count: i64,
 }
 
+/// The acknowledgements [`take_carried_out`] recorded for the instructions
+/// a session write carries out, which [`record_carried_out`] gives their
+/// evidence once the write is done.
+pub(crate) struct CarriedOut {
+    acks: Vec<i64>,
+}
+
 /// Takes the instructions `ids` that a session write carries out (`--for`)
 /// off the session's pending instructions, so the write passes the pending
-/// check, and returns them for [`record_carried_out`] to acknowledge once
-/// the write is done, in the same transaction. Refuses as [`ack_many`] does
-/// an ID that names nothing, one named twice, or one that isn't pending, and
-/// with `INSTRUCTIONS_PENDING`, listing each, while any start or write
-/// instruction pending in the session isn't named (spec FR-052).
+/// check, and acknowledges each before the write's work, in the same
+/// transaction. Each acknowledgement counts the instruction as last due at
+/// the write that carries it out: its `write_count` is the count that write
+/// brings the session to, and its `due_at` is now, so an `every:<N>/<duration>`
+/// instruction doesn't come due again until N more writes and the duration
+/// have passed (spec FR-052, FR-053). [`record_carried_out`] fills in the
+/// evidence once the write is done. Refuses as [`ack_many`] does an ID that
+/// names nothing, one named twice, or one that isn't pending, and with
+/// `INSTRUCTIONS_PENDING`, listing each, while any start or write
+/// instruction pending in the session isn't named.
 pub(crate) fn take_carried_out(
     conn: &Connection,
     workspace: &Workspace,
     session: &Session,
     ids: &[&str],
-) -> Result<Vec<Named>> {
+) -> Result<CarriedOut> {
     let named = pending_named(conn, workspace, session, ids)?;
     let unnamed: Vec<Instruction> = pending(conn, session)?
         .into_iter()
@@ -1109,22 +1121,39 @@ pub(crate) fn take_carried_out(
     if !unnamed.is_empty() {
         return Err(pending_error(session, &unnamed, "write again"));
     }
-    for pending in &named {
-        remove_pending(conn, session, pending)?;
+    let this_write: i64 = conn.query_row(
+        "SELECT write_count + 1 FROM sessions WHERE id = ?1",
+        [session.id],
+        |row| row.get(0),
+    )?;
+    let now = clock::now();
+    let mut acks = Vec::new();
+    for pending in named {
+        remove_pending(conn, session, &pending)?;
+        let due_at_this_write = Named {
+            write_count: this_write,
+            due_at: now.clone(),
+            ..pending
+        };
+        record_ack(conn, session, due_at_this_write, None, None)?;
+        acks.push(conn.last_insert_rowid());
     }
-    Ok(named)
+    Ok(CarriedOut { acks })
 }
 
-/// Acknowledges each instruction [`take_carried_out`] took, with `evidence`,
-/// what the write that carried it out did.
+/// Gives each acknowledgement [`take_carried_out`] recorded `evidence`, what
+/// the write that carried it out did.
 pub(crate) fn record_carried_out(
     conn: &Connection,
-    session: &Session,
-    named: Vec<Named>,
+    carried: CarriedOut,
     evidence: &serde_json::Value,
 ) -> Result<()> {
-    for pending in named {
-        record_ack(conn, session, pending, None, Some(evidence))?;
+    let evidence = evidence.to_string();
+    for ack in carried.acks {
+        conn.execute(
+            "UPDATE instruction_acks SET evidence = ?2 WHERE id = ?1",
+            params![ack, evidence],
+        )?;
     }
     Ok(())
 }
