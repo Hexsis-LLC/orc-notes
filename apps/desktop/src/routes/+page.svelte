@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { api, live } from '$lib/api';
 	import CopyLink from '$lib/components/CopyLink.svelte';
+	import Icon from '$lib/components/Icon.svelte';
 	import WorkspaceCard from '$lib/components/WorkspaceCard.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
@@ -30,6 +31,7 @@
 				{count === 1 ? 'workspace' : 'workspaces'}, most recently active first
 			</p>
 		{/if}
+		<a class="add" href={resolve('/add-project')}><Icon name="plus" />Add a project</a>
 	</header>
 
 	<section class="cards" aria-label="Workspaces">
@@ -42,6 +44,7 @@
 					An agent creates one when it runs <code>ornotes init</code> in a repository, and it shows here
 					straight away.
 				</p>
+				<a class="add first" href={resolve('/add-project')}><Icon name="plus" />Add a project</a>
 			</div>
 		{:else if cards.value}
 			<ol>
@@ -215,6 +218,33 @@
 	}
 	.empty p {
 		margin: 0;
+	}
+	/* Opens the setup prompt (FR-046): a quiet bordered control, as in Settings. */
+	.add {
+		margin-left: auto;
+		align-self: center;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: var(--control);
+		padding: 0 10px 0 8px;
+		border: 1px solid var(--line-2);
+		border-radius: var(--radius-control);
+		background: var(--bg);
+		color: var(--text);
+		font: 500 13px/20px var(--font-ui);
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	.add:hover {
+		background: var(--hover);
+	}
+	.add:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
+	}
+	.add.first {
+		margin: var(--space-4) 0 0;
 	}
 	.hint {
 		margin: var(--space-1) 0 0;

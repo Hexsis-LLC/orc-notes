@@ -2,7 +2,7 @@
 //! gives it and calls the plain function in `commands.rs`. They're async so
 //! a read never blocks the window's main thread.
 
-use crate::commands::{self, FilterArgs, ScopeArgs, TargetArgs};
+use crate::commands::{self, FilterArgs, ScopeArgs, SetupArgs, TargetArgs};
 use crate::error::CommandResult;
 use crate::state::AppState;
 use tauri::State;
@@ -10,7 +10,7 @@ use tauri::State;
 /// Every command the app registers, in the contract's order. The front end
 /// pins the same list (ADR 0007): adding one needs review against the
 /// read-only boundary.
-pub const COMMANDS: [&str; 25] = [
+pub const COMMANDS: [&str; 26] = [
     "database_status",
     "workspaces",
     "waiting_on_you",
@@ -28,6 +28,7 @@ pub const COMMANDS: [&str; 25] = [
     "workspace_instructions",
     "build_reference",
     "resolve_reference",
+    "setup_prompt",
     "app_versions",
     "skill_install",
     "skill_update",
@@ -165,6 +166,11 @@ pub async fn resolve_reference(state: State<'_, AppState>, reference: String) ->
 }
 
 #[tauri::command(rename_all = "snake_case")]
+pub async fn setup_prompt(options: SetupArgs) -> CommandResult {
+    commands::setup_prompt(&options)
+}
+
+#[tauri::command(rename_all = "snake_case")]
 pub async fn app_versions(state: State<'_, AppState>) -> CommandResult {
     commands::app_versions(&state)
 }
@@ -244,6 +250,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         workspace_instructions,
         build_reference,
         resolve_reference,
+        setup_prompt,
         app_versions,
         skill_install,
         skill_update,

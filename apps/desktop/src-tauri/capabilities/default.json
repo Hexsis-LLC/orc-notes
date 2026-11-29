@@ -43,6 +43,7 @@
 		"allow-workspace-instructions",
 		"allow-build-reference",
 		"allow-resolve-reference",
+		"allow-setup-prompt",
 		"allow-app-versions",
 		"allow-skill-install",
 		"allow-skill-update",

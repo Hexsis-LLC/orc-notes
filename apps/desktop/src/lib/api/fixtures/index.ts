@@ -16,9 +16,11 @@ import type {
 	Rollup,
 	MapResult,
 	ReferenceTarget,
+	SetupOptions,
 	SkillStatus,
 	Version
 } from '../types';
+import setupPrompts from './setup-prompts.json';
 import {
 	entries,
 	fog,
@@ -533,6 +535,17 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	},
 	build_reference: ({ target }) => ({ reference: buildReference(target as ReferenceTarget) }),
 	resolve_reference: ({ reference }) => resolveReference(String(reference)),
+	// The core's own text for the default repository and session, which a
+	// Rust test keeps equal to the core (FR-046).
+	setup_prompt: ({ options }) => {
+		const o = options as SetupOptions;
+		const prompt = (setupPrompts as Record<string, string>)[
+			o.repository_rule ? `${o.harness}+rule` : o.harness
+		];
+		if (!prompt)
+			throw new Refusal('HARNESS_UNKNOWN', `'${o.harness}' isn't a harness OR Notes knows`);
+		return { prompt };
+	},
 	app_versions: () => ({
 		app: { version: APP_VERSION },
 		cli: { found: true, version: APP_VERSION, path: '~/.local/bin/ornotes', matches: true },

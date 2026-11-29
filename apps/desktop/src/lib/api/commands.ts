@@ -14,6 +14,7 @@ import type {
 	MapScope,
 	ReferenceTarget,
 	Session,
+	SetupOptions,
 	AppVersions,
 	SkillStatus,
 	UpdateCheck,
@@ -47,6 +48,7 @@ export const commandNames = [
 	'workspace_instructions',
 	'build_reference',
 	'resolve_reference',
+	'setup_prompt',
 	'app_versions',
 	'skill_install',
 	'skill_update',
@@ -134,6 +136,7 @@ export const api = {
 		call<{ reference: string }>('build_reference', { target }),
 	resolveReference: (reference: string) =>
 		call<{ route: string }>('resolve_reference', { reference }),
+	setupPrompt: (options: SetupOptions) => call<{ prompt: string }>('setup_prompt', { options }),
 	appVersions: () => call<AppVersions>('app_versions'),
 	skillInstall: (harness: string) => call<SkillStatus>('skill_install', { harness }),
 	skillUpdate: (harness: string) => call<SkillStatus>('skill_update', { harness }),

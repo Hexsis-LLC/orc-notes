@@ -331,6 +331,10 @@ Accepted on 2026-11-29. The project moves to the Hexsis-LLC GitHub organisation,
 
 Accepted on 2026-11-29. Of three branding concepts for Orc Notes, the owner picked concept C, Lookout: "Oh, definitely this one." Its mark, an orc peering over the note it holds with one vermilion dot on it, is the mascot and the macOS app icon, with the "Orc Notes" wordmark in Hanken Grotesk ([brand](design/brand/README.md)). It replaces the blank placeholder icon. The app keeps the name "OR Notes" until the rename track.
 
+## Add a project by copying a setup prompt to an agent
+
+Accepted on 2026-11-29. The owner said: "I want the app to have a section where I can add a new project. Essentially, what that is is literally just a prompt I can copy-paste to any agent. That prompt will have all the information that the agent needs in order to set up Orc Notes in that repository for that machine." So an Add a project page, from a `+` beside the sidebar's Workspaces heading, a button on the Workspaces page, and the empty state, shows that prompt with Copy prompt. Its choices (the harness, the repository, the session, and whether the agent adds a short rule to the repository's `AGENTS.md` or `CLAUDE.md`) only tailor the text, which the core writes so the CLI can print the same one later. The app stays read-only for work: it writes nothing and runs nothing ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [design](design/desktop-app.md#routes)).
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.

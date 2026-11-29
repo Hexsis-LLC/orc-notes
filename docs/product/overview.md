@@ -97,6 +97,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - On the map and in entry detail it shows open fog; fog an agent has dismissed stays hidden unless the person turns on "Show dismissed fog". The CLI always shows agents every fog item.
 - Each session has a Log tab showing its session log, newest first, with the entries each line names linked.
 - An Instructions screen shows the machine's global and harness instructions, grouped by harness, and each workspace has an Instructions tab with its own instructions and the reference generated from its live workflows. Each instruction shows its text, cadence, and ID, with copy-link.
+- An Add a project page gives a prompt to copy to any agent, tailored by harness, repository, and session, that walks the agent through setting OR Notes up in a repository on this machine; the app itself writes nothing ([decision](../product-decisions.md#add-a-project-by-copying-a-setup-prompt-to-an-agent)).
 - It shows each entry's next step and whether it is drifting, a session's open checkpoint, and friction keys, policies, and settlements, with the user's words behind each policy and threshold.
 - It filters by session, workflow, status group, status, needing the human, and text. Every filter can be part of a reference.
 - It updates live as agents write: every new entry and every change shows with no refresh. A refresh button in the toolbar and `⌘R` re-read the current view as a fallback. Copy-link is everywhere, and opening a reference takes the app straight to it.

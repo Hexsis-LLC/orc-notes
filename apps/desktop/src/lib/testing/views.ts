@@ -38,6 +38,13 @@ export const views: View[] = [
 		load: () => import('../../routes/instructions/+page.svelte')
 	},
 	{
+		name: 'Add a project',
+		route: '/add-project',
+		url: '/add-project',
+		params: {},
+		load: () => import('../../routes/add-project/+page.svelte')
+	},
+	{
 		name: 'Settings',
 		route: '/about',
 		url: '/about',

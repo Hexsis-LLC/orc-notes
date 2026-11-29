@@ -59,8 +59,20 @@
 		{/each}
 	</nav>
 
+	<div class="heading">
+		<h2>Workspaces</h2>
+		<!-- Opens the setup prompt for a new project (FR-046). -->
+		<a
+			class={['add', { on: current(resolve('/add-project')) }]}
+			href={resolve('/add-project')}
+			aria-label="Add a project"
+			title="Add a project"
+			aria-current={current(resolve('/add-project')) ? 'page' : undefined}
+		>
+			<Icon name="plus" />
+		</a>
+	</div>
 	{#if workspaces.length > 0}
-		<h2 class="heading">Workspaces</h2>
 		<nav class="nav" aria-label="Workspaces">
 			{#each workspaces as workspace (workspace.name)}
 				{@const href = resolve('/w/[workspace]', { workspace: workspace.name })}
@@ -111,9 +123,35 @@
 		margin-top: var(--space-3);
 	}
 	.heading {
-		margin: var(--space-5) var(--space-2) 0;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin: var(--space-5) 0 0 var(--space-2);
+	}
+	.heading h2 {
+		margin: 0;
 		font: 500 12px/16px var(--font-ui);
 		color: var(--text-3);
+	}
+	/* Its glyph ends on the items' right padding, where their counts end. */
+	.add {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 20px;
+		height: 20px;
+		margin-right: 6px;
+		border-radius: 4px;
+		color: var(--text-3);
+	}
+	.add:hover,
+	.add.on {
+		background: var(--hover);
+		color: var(--text);
+	}
+	.add:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
 	}
 	.heading + .nav {
 		margin-top: var(--space-2);

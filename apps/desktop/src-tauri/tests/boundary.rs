@@ -4,7 +4,7 @@
 
 mod support;
 
-use ornotes_desktop::commands::{self, FilterArgs, ScopeArgs, TargetArgs};
+use ornotes_desktop::commands::{self, FilterArgs, ScopeArgs, SetupArgs, TargetArgs};
 use ornotes_desktop::ipc::COMMANDS;
 use ornotes_desktop::state::AppState;
 use serde_json::{Value, json};
@@ -42,7 +42,7 @@ mod given_the_registered_commands {
 
     // Pinned: every command is a door through the read-only boundary.
     #[test]
-    fn then_they_are_exactly_the_contracts_25() {
+    fn then_they_are_exactly_the_contracts_26() {
         assert_eq!(
             COMMANDS,
             [
@@ -63,6 +63,7 @@ mod given_the_registered_commands {
                 "workspace_instructions",
                 "build_reference",
                 "resolve_reference",
+                "setup_prompt",
                 "app_versions",
                 "skill_install",
                 "skill_update",
@@ -224,6 +225,10 @@ fn run_every_read(state: &AppState) {
         serde_json::from_value(json!({"kind": "workspace", "workspace": "ws"})).unwrap();
     let _ = commands::build_reference(&target);
     let _ = commands::resolve_reference(state, "ornotes://ws/entry/e1");
+    let _ = commands::setup_prompt(&SetupArgs {
+        harness: "claude-code".to_owned(),
+        ..Default::default()
+    });
     let _ = commands::app_versions(state);
     let _ = commands::update_status(state);
     let _ = commands::check_for_updates(state);

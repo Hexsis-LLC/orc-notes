@@ -45,6 +45,7 @@ Every route is a SvelteKit path. Filtered views carry [ADR 0003](../adr/0003-ref
 | `/waiting` | Waiting on you, across every workspace. |
 | `/instructions` | The machine's instructions; `?focus=<instruction>` brings one into view. |
 | `/about` | Settings: updates, versions with their update actions, and About. The sidebar names it Settings. |
+| `/add-project` | Add a project: the setup prompt to copy to an agent, tailored by harness, repository, session, and the repository rule. |
 | `/w/<workspace>` | Redirects to the workspace's remembered view. |
 | `/w/<workspace>/list` | The grouped list, with filters as search parameters. |
 | `/w/<workspace>/kanban` | The Kanban view, with filters as search parameters. |
@@ -199,6 +200,7 @@ type Instruction = {
 | `workspace_instructions` | `{ workspace }` | `{ instructions: Instruction[], workflows: Workflow[] }`, the workflows as the generated reference shows them |
 | `build_reference` | `{ target }` | `{ reference: string }`; `target` names a workspace, session, entry, human note, version, comparison, filtered view, or instruction |
 | `resolve_reference` | `{ reference }` | `{ route: string }`, the app path from the table above, after checking that what it names exists |
+| `setup_prompt` | `{ options: { harness, repository: string \| null, session: string \| null, repository_rule: boolean } }` | `{ prompt: string }`, the core's setup prompt (`ornotes_core::setup_prompt`); it reads and writes nothing, and refuses an unknown harness with `HARNESS_UNKNOWN` and an invalid session name with `INVALID_NAME` |
 | `app_versions` | none | `{ app: { version }, cli: { found: boolean; version: string \| null; path: string \| null; matches: boolean }, skills: { harness; path; installed: boolean; version: string \| null; content: string \| null; copy: 'missing' \| 'current' \| 'newer' \| 'outdated' \| 'unreadable' }[], skill: { version; content; acknowledged: boolean \| null }, project_copies: { workspace; path; copy }[], about: { license; repository; data_dir }, mismatch: boolean }`. `project_copies` lists each workspace repository's `.claude/skills/ornotes/SKILL.md` that isn't the app's; `acknowledged` is null when the database can't be read. |
 | `skill_install` | `{ harness }` | The `skills` entry for that harness after the install. |
 | `skill_update` | `{ harness }` | The `skills` entry after the update. |

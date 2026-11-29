@@ -240,3 +240,12 @@ export type DatabaseStatus = {
 	schema_version: number | null;
 	app_schema_version: number;
 };
+
+/** What tailors the setup prompt (FR-046): the harness, and optionally the
+ * repository's path, the session's name, and the repository rule. */
+export type SetupOptions = {
+	harness: string;
+	repository: string | null;
+	session: string | null;
+	repository_rule: boolean;
+};

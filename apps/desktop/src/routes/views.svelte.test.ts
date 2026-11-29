@@ -147,8 +147,9 @@ describe.each(views)('Given $name with the sample data', (view) => {
 		beforeEach(async () => {
 			await show(View);
 			// A closed dialog's buttons aren't on screen until it opens.
+			// Tab stops once in a radio group, on its checked radio; arrow keys move within it.
 			controls = [...document.body.querySelectorAll(CONTROLS)].filter(
-				(c) => !c.closest('dialog:not([open])')
+				(c) => !c.closest('dialog:not([open])') && !c.matches('input[type="radio"]:not(:checked)')
 			);
 			reached = new Set();
 			const user = userEvent.setup();
@@ -162,12 +163,12 @@ describe.each(views)('Given $name with the sample data', (view) => {
 			expect(controls.filter((c) => !reached.has(c)).map(describeElement)).toEqual([]);
 		});
 
-		it("Then every control but the map's canvas is native, so Enter or Space uses it", () => {
+		it("Then every control but the map's canvas and a scrolling region is native, so Enter or Space uses it", () => {
 			// The canvas pans with the arrow keys and zooms with Cmd+= and Cmd+-,
-			// which MapView's canvas tests cover.
+			// which MapView's canvas tests cover; a region takes focus only to scroll.
 			expect(
 				controls
-					.filter((c) => !c.matches(`${NATIVE}, [aria-roledescription="canvas"]`))
+					.filter((c) => !c.matches(`${NATIVE}, [aria-roledescription="canvas"], [role="region"]`))
 					.map(describeElement)
 			).toEqual([]);
 		});
@@ -197,6 +198,7 @@ const ALLOWED_COMMANDS = new Set([
 	'workspace_instructions',
 	'build_reference',
 	'resolve_reference',
+	'setup_prompt',
 	'app_versions',
 	'skill_install',
 	'skill_update',

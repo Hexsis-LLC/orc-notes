@@ -21,6 +21,7 @@ const COMMANDS: &[&str] = &[
     "workspace_instructions",
     "build_reference",
     "resolve_reference",
+    "setup_prompt",
     "app_versions",
     "skill_install",
     "skill_update",

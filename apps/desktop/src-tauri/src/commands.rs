@@ -71,6 +71,17 @@ impl FilterArgs {
     }
 }
 
+/// What tailors the setup prompt, as the front end sends it (FR-046).
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SetupArgs {
+    pub harness: String,
+    pub repository: Option<String>,
+    pub session: Option<String>,
+    #[serde(default)]
+    pub repository_rule: bool,
+}
+
 /// What a map covers, as the front end sends it.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -353,6 +364,19 @@ pub fn machine_instructions(state: &AppState) -> CommandResult {
 /// A workspace's instructions and workflow reference (FR-029).
 pub fn workspace_instructions(state: &AppState, name: &str) -> CommandResult {
     value(state.read(|tx| instruction_read::workspace_instructions(tx, &find(tx, name)?))?)
+}
+
+/// The setup prompt a person copies to an agent (FR-046), written by the
+/// core. It only builds text: nothing is read, written, or run.
+pub fn setup_prompt(options: &SetupArgs) -> CommandResult {
+    let prompt =
+        ornotes_core::setup_prompt::setup_prompt(&ornotes_core::setup_prompt::SetupOptions {
+            harness: options.harness.clone(),
+            repository: options.repository.clone(),
+            session: options.session.clone(),
+            repository_rule: options.repository_rule,
+        })?;
+    Ok(json!({ "prompt": prompt }))
 }
 
 /// The reference for a target (FR-016), built by the core.
