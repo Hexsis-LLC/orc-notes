@@ -24,8 +24,8 @@ pub struct OverdueEntry {
     #[serde(flatten)]
     pub entry: EntrySummary,
     pub check_within: StalenessRule,
-    /// Whole seconds past the rule: the time since the entry's latest
-    /// version, less the rule.
+    /// Whole seconds past the rule: the time since the entry was last
+    /// checked (its latest entry-level change or touch), less the rule.
     pub overdue_by: i64,
 }
 
@@ -40,11 +40,14 @@ struct Overdue {
 
 /// The overdue entries of the workspace, or of the session `session_id`
 /// when given: live entries outside the done group, in a status with a
-/// check-within rule, whose latest version is older than the rule. Most
+/// check-within rule, last checked longer ago than the rule allows: its
+/// staleness clock, `checked_at`, moves only on an entry-level change to it
+/// or a touch, not on workflow-wide changes or links made from other
+/// entries (ADR 0005, amended). Most
 /// overdue first, then by entry number.
 fn overdue(conn: &Connection, workspace_id: i64, session_id: Option<i64>) -> Result<Vec<Overdue>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT e.number, e.title, st.name, e.updated_at, st.check_within_secs
+        "SELECT e.number, e.title, st.name, e.checked_at, st.check_within_secs
            FROM entries e
            JOIN statuses st ON st.id = e.status_id
            JOIN sessions s ON s.id = e.session_id
@@ -63,8 +66,8 @@ fn overdue(conn: &Connection, workspace_id: i64, session_id: Option<i64>) -> Res
     })?;
     let mut found = Vec::new();
     for row in rows {
-        let (number, title, status, updated_at, secs) = row?;
-        let (Some(rule), Some(age)) = (stored_rule(secs), clock::seconds_since(&updated_at)) else {
+        let (number, title, status, checked_at, secs) = row?;
+        let (Some(rule), Some(age)) = (stored_rule(secs), clock::seconds_since(&checked_at)) else {
             continue;
         };
         let overdue_by = age - rule.secs();

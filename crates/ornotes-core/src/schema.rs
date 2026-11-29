@@ -3,7 +3,7 @@
 use crate::error::{Error, ErrorCode, Result};
 use rusqlite::{Connection, TransactionBehavior};
 
-const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_3];
+const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4];
 
 /// Builds the schema only up to `target`, on a database that has none, so
 /// tests can create a database as an older version of OR Notes left it. It
@@ -290,4 +290,16 @@ CREATE TABLE skill_acks (
     acked_at TEXT NOT NULL,
     UNIQUE (version, content_hash)
 );
+"#;
+
+/// The staleness clock (ADR 0005, amended): `entries.checked_at` is when an
+/// entry last had an entry-level change or was touched, and overdue is
+/// measured from it, so workflow-wide changes and links made from other
+/// entries, which write versions and move `updated_at`, don't restart it.
+/// Each existing entry starts from its `updated_at`. SQLite can't give an
+/// added column a default read from another column, so the core sets it on
+/// every insert; the empty default only satisfies `NOT NULL`.
+const MIGRATION_4: &str = r#"
+ALTER TABLE entries ADD COLUMN checked_at TEXT NOT NULL DEFAULT '';
+UPDATE entries SET checked_at = updated_at;
 "#;

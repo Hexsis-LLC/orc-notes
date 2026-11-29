@@ -117,8 +117,8 @@ pub fn insert_entry(
         |row| row.get(0),
     )?;
     tx.execute(
-        "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, version, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 'now', 'now')",
+        "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, version, created_at, updated_at, checked_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 'now', 'now', 'now')",
         rusqlite::params![workspace.id, number, session.id, workflow.id, status, title],
     )?;
     let row = tx.last_insert_rowid();

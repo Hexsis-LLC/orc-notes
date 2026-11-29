@@ -33,7 +33,7 @@ Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002
 
 ## Upgrade an existing install to 0.2.0
 
-0.2.0 is the strict CLI. It migrates the database to schema version 3 and refuses what 0.1.x let through. To move a machine from 0.1.x:
+0.2.0 is the strict CLI. It migrates the database to schema version 4 and refuses what 0.1.x let through. To move a machine from 0.1.x:
 
 1. With no `ornotes` command running, back up the database. On macOS:
 
@@ -42,13 +42,15 @@ Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002
    ```
 
 2. From this checkout, run `task install`.
-3. Run any command, such as `ornotes session list`. It backs the database up beside itself as `ornotes.db.backup-v2-<time>`, migrates it to version 3 (`sqlite3 <that folder>/ornotes.db 'PRAGMA user_version;'` prints `3`), and refreshes the skill.
+3. Run any command, such as `ornotes session list`. It backs the database up beside itself as `ornotes.db.backup-v2-<time>`, migrates it to version 4 (`sqlite3 <that folder>/ornotes.db 'PRAGMA user_version;'` prints `4`), and refreshes the skill.
 4. Reread the skill, then run `ornotes skills ack`. Until then every write is refused with `SKILL_ACK_REQUIRED`. Replace or remove any per-project copy in a repository's `.claude/skills/ornotes/`, or writes there are refused with `SKILL_PROJECT_COPY_OUTDATED`.
 5. Resume each open session with `ornotes session resume <name>`, then acknowledge each start instruction it lists with `ornotes instructions ack <id> --session <name>`. A session whose harness isn't `claude-code`, `codex`, or `t3-code` resumes only with `--harness` naming one of them.
 6. Pass `--session <name>` on every write. `ORNOTES_SESSION` is removed and never read, so take it out of shell profiles and harness settings.
 7. Optionally, add the baseline's reason marks and your staleness rules to each workspace created before 0.2.0, as the skill's [Workspaces from before 0.2.0](../../skills/ornotes/SKILL.md#workspaces-from-before-020) describes.
 
 A 0.1.x CLI refuses the migrated database. To go back, reinstall 0.1.x and copy the backup over `ornotes.db`.
+
+A database that an earlier build of 0.2.0 already moved to version 3 migrates to version 4 the same way on the first command, with an `ornotes.db.backup-v3-<time>` file beside it; each entry's staleness clock starts from when it last changed. That earlier build then refuses the database with `DATABASE_TOO_NEW`, so replace it too.
 
 ## Change the contract
 

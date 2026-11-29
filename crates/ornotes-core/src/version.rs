@@ -220,6 +220,30 @@ pub fn write_version_with(
     Ok(Some(version))
 }
 
+/// [`write_version_with`] for an entry-level change to the entry: its title,
+/// body, status, workflow, human note, session, deletion, or a touch. When a
+/// version is written, it also restarts the entry's staleness clock
+/// (`entries.checked_at`), which overdue is measured from. Workflow-wide
+/// changes ([`sweep_workflow_with`], and workflow changes that move entries)
+/// and the versions a link writes, on either entry, use
+/// [`write_version_with`] and leave the clock as it is, so no change made
+/// around an entry can clear it of being overdue (ADR 0005, amended).
+pub fn write_entry_version(
+    conn: &Connection,
+    entry_row: i64,
+    session_id: i64,
+    note: VersionNote<'_>,
+) -> Result<Option<i64>> {
+    let written = write_version_with(conn, entry_row, session_id, note)?;
+    if written.is_some() {
+        conn.execute(
+            "UPDATE entries SET checked_at = updated_at WHERE id = ?1",
+            [entry_row],
+        )?;
+    }
+    Ok(written)
+}
+
 /// The changed-field name a version reports when the entry's human note
 /// changed. The note itself never enters a snapshot.
 pub const HUMAN_NOTE_FIELD: &str = "human_note";

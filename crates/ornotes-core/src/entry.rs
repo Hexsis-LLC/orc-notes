@@ -288,8 +288,8 @@ pub(crate) fn insert(
     let now = clock::now();
     conn.execute(
         "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, body,
-                              human_note, version, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?9)",
+                              human_note, version, created_at, updated_at, checked_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?9, ?9)",
         params![
             workspace.id,
             number,
@@ -447,7 +447,7 @@ pub fn edit(
         params![entry.row, body],
     )?;
     write_human_note(conn, entry.row, edit.human_note.as_ref())?;
-    if version::write_version(conn, entry.row, acting.id)?.is_none() {
+    if version::write_entry_version(conn, entry.row, acting.id, Default::default())?.is_none() {
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
@@ -524,7 +524,7 @@ pub fn set_human_note(
         ));
     }
     write_human_note(conn, entry.row, Some(note))?;
-    version::write_version(conn, entry.row, acting.id)?;
+    version::write_entry_version(conn, entry.row, acting.id, Default::default())?;
     load(conn, entry.row)
 }
 
@@ -1229,7 +1229,7 @@ pub fn set_status_with(
     if entry.status_group == StatusGroup::Done {
         ensure_reopened_not_under_finished(conn, &[entry.row])?;
     }
-    version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
+    version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }
 
@@ -1347,7 +1347,7 @@ pub fn set_workflow_with(
     if entry.status_group == StatusGroup::Done {
         ensure_reopened_not_under_finished(conn, &[entry.row])?;
     }
-    version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
+    version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }
 
@@ -1915,7 +1915,7 @@ pub fn delete(
         reason: Some(reason.as_str()),
         also_changed: &[],
     };
-    version::write_version_with(conn, entry.row, acting.id, note)?;
+    version::write_entry_version(conn, entry.row, acting.id, note)?;
     load(conn, entry.row)
 }
 
@@ -2042,7 +2042,7 @@ pub fn restore_with(
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
     ensure_reopened_not_under_finished(conn, &[entry.row])?;
-    version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
+    version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }
 
@@ -2090,7 +2090,7 @@ pub fn move_to_session(
         params![entry.row, target.id],
     )?;
     crate::fog::move_with_entry(conn, entry.row, target.id, acting.id, Some(reason.as_str()))?;
-    version::write_version_with(
+    version::write_entry_version(
         conn,
         entry.row,
         acting.id,
@@ -2128,7 +2128,7 @@ pub fn touch(
         )
         .with_details(json!({"entry": entry.id, "status": entry.status})));
     }
-    version::write_version_with(
+    version::write_entry_version(
         conn,
         entry.row,
         acting.id,

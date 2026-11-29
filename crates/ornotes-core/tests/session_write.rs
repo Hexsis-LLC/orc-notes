@@ -83,7 +83,7 @@ mod given_s1_holding_e1_overdue_and_e2_in_todo {
         add_entry(&mut test, &session, "other", "work", "todo");
         test.write(|tx| {
             tx.execute(
-                "UPDATE entries SET updated_at = ?1 WHERE number = 1",
+                "UPDATE entries SET updated_at = ?1, checked_at = ?1 WHERE number = 1",
                 [clock::seconds_ago(2 * DAY)],
             )?;
             Ok(())
