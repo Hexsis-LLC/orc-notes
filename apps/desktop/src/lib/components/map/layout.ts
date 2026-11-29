@@ -1,6 +1,6 @@
 // The map's layout model (FR-006, FR-026): pure functions over the map
 // command's result, so every rule is unit-tested apart from rendering.
-import type { FogItem, Group, MapNode, MapResult } from '$lib/api';
+import type { Filter, FogItem, Group, MapNode, MapResult } from '$lib/api';
 
 /** A card's state, FR-006's order: the first that matches wins. */
 export type CardState = 'done' | 'you' | 'in_progress' | 'waiting' | 'ready' | 'blocked';
@@ -310,4 +310,22 @@ export function chainOf(layout: MapLayout, id: string): Set<string> {
 	walk(id, (current) => layout.cards[current]?.blockedBy ?? []);
 	walk(id, (current) => layout.edges.filter((e) => e.from === current).map((e) => e.to));
 	return chain;
+}
+
+/** How many dismissed fog items the map would show with the toggle on. */
+export function dismissedFog(result: MapResult): number {
+	const lanes = lanesOf(result);
+	const items = lanes.flatMap((lane) => [...lane.fog, ...lane.nodes.flatMap((n) => n.fog)]);
+	return items.filter((item) => item.resolution === 'dismissed').length;
+}
+
+/**
+ * Whether a filter narrows the entries, so the map dims what doesn't match
+ * (FR-009). Done entries always show on the map, and deleted ones never do,
+ * so `all` and `deleted` don't count.
+ */
+export function narrows(filter: Filter): boolean {
+	return Object.entries(filter).some(
+		([key, value]) => key !== 'all' && key !== 'deleted' && value !== undefined && value !== false
+	);
 }

@@ -1,14 +1,23 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { ReferenceTarget } from '$lib/api';
-	import Placeholder from '$lib/components/Placeholder.svelte';
+	import MapScreen from '$lib/components/map/MapScreen.svelte';
 	import { setCurrentTarget } from '$lib/nav/current.svelte';
+	import { filterFromParams } from '$lib/nav/filter';
 
-	setCurrentTarget((): ReferenceTarget => ({
-		kind: 'session',
-		workspace: page.params.workspace!,
-		session: page.params.session!
-	}));
+	let workspace = $derived(page.params.workspace ?? '');
+	let session = $derived(page.params.session ?? '');
+	let filter = $derived(filterFromParams(page.url.searchParams));
+
+	setCurrentTarget((): ReferenceTarget => ({ kind: 'session', workspace, session }));
 </script>
 
-<Placeholder title="Session map" about="A session's top-level entries and fog." />
+{#key `${workspace}/${session}`}
+	<MapScreen
+		{workspace}
+		scope={{ session }}
+		{filter}
+		path={resolve('/w/[workspace]/map/session/[session]', { workspace, session })}
+	/>
+{/key}

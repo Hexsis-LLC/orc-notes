@@ -24,6 +24,8 @@
 	// A session's Log tab adds the session's log to it (FR-031).
 	setCrumbs(() => {
 		if (!tab) return null;
+		// A session's or an entry's map sets its own.
+		if (page.route.id?.startsWith('/w/[workspace]/map/')) return null;
 		const crumbs = [{ label: 'Workspaces', href: resolve('/') }, { label: name }];
 		if (tab !== 'log') return crumbs;
 		const workspace = { ...crumbs[1], href: resolve('/w/[workspace]', { workspace: name }) };

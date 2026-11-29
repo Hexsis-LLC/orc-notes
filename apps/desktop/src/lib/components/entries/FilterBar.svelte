@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import type { Snippet } from 'svelte';
 	import type { Filter, Group, Session, Workflow } from '$lib/api';
 	import { filterToSearch } from '$lib/nav/filter';
 	import Icon from '../Icon.svelte';
@@ -15,8 +16,16 @@
 		filter,
 		path,
 		sessions,
-		workflows
-	}: { filter: Filter; path: string; sessions: Session[]; workflows: Workflow[] } = $props();
+		workflows,
+		end
+	}: {
+		filter: Filter;
+		path: string;
+		sessions: Session[];
+		workflows: Workflow[];
+		/** Replaces the done and deleted toggles, as the map does. */
+		end?: Snippet;
+	} = $props();
 
 	let statuses = $derived.by(() => {
 		const chosen = workflows.filter((w) => !filter.workflow || w.name === filter.workflow);
@@ -114,22 +123,26 @@
 		/>
 	</label>
 	<span class="grow"></span>
-	<button
-		class="toggle"
-		type="button"
-		aria-pressed={filter.all === true}
-		onclick={() => set('all', !filter.all)}
-	>
-		<span class={['switch', { on: filter.all }]} aria-hidden="true"></span>Show done
-	</button>
-	<button
-		class="toggle"
-		type="button"
-		aria-pressed={filter.deleted === true}
-		onclick={() => set('deleted', !filter.deleted)}
-	>
-		<span class={['switch', { on: filter.deleted }]} aria-hidden="true"></span>Show deleted
-	</button>
+	{#if end}
+		{@render end()}
+	{:else}
+		<button
+			class="toggle"
+			type="button"
+			aria-pressed={filter.all === true}
+			onclick={() => set('all', !filter.all)}
+		>
+			<span class={['switch', { on: filter.all }]} aria-hidden="true"></span>Show done
+		</button>
+		<button
+			class="toggle"
+			type="button"
+			aria-pressed={filter.deleted === true}
+			onclick={() => set('deleted', !filter.deleted)}
+		>
+			<span class={['switch', { on: filter.deleted }]} aria-hidden="true"></span>Show deleted
+		</button>
+	{/if}
 </div>
 
 <style>

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Group, MapResult } from '$lib/api';
 import { chainSession, fog, node, sessionMap } from '$lib/testing/map';
-import { cardState, chainOf, geometry, layoutMap } from './layout';
+import { cardState, chainOf, dismissedFog, geometry, layoutMap, narrows } from './layout';
 
 const unknown = () => undefined;
 
@@ -218,6 +218,34 @@ describe('Given a column with a done, a waiting-on-you, and an in-progress card'
 				['e2', geometry.cardHeight],
 				['e1', geometry.doneHeight]
 			]);
+		});
+	});
+});
+
+describe('Given filters', () => {
+	describe('When the map checks whether they narrow the entries', () => {
+		it.each([
+			[{}, false],
+			[{ all: true }, false],
+			[{ deleted: true }, false],
+			[{ needs_human: false }, false],
+			[{ text: 'deploy' }, true],
+			[{ session: 's1', all: true }, true]
+		])('Then %o narrows: %s', (filter, expected) => {
+			expect(narrows(filter)).toBe(expected);
+		});
+	});
+});
+
+describe('Given a map with dismissed fog on its lane and on a card', () => {
+	const map = sessionMap(
+		[node('e1', { fog: [fog('f2', { entry: 'e1', resolution: 'dismissed' })] })],
+		[fog('f1', { resolution: 'dismissed' }), fog('f3')]
+	);
+
+	describe('When its dismissed fog is counted', () => {
+		it('Then both count', () => {
+			expect(dismissedFog(map)).toBe(2);
 		});
 	});
 });
