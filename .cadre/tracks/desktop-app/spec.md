@@ -37,6 +37,8 @@ Revision 9 folds in two more owner decisions of 2026-11-29: apply the map's gett
 
 Revision 10 folds in a fix the owner asked for on 2026-11-29: no thick scroll bar under the filter row (FR-043, AC-060).
 
+Revision 13 moves the track-level check, AC-030, to the first Homebrew release: the owner said on 2026-11-29 that all testing will be done through a release in Brew, not local builds.
+
 Revision 12 folds in the owner's request of 2026-11-29 for an Add a project page with a setup prompt to copy to an agent (FR-046, AC-063).
 
 Revision 11 folds in the owner's request of 2026-11-29 to configure the bundle's metadata and its icon (FR-044, FR-045, AC-061, AC-062), and points FR-037 at the updater's ADR, renumbered 0011 when tracking-health's ADR took 0010.
@@ -261,7 +263,7 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 - AC-027 (NFR-005): Given a release build and the reference workspace of NFR-005, when `task bench` times the app's read commands, then each averages under 50 ms.
 - AC-028 (NFR-006): Given each view rendered with seeded data, when axe-core runs, then it reports no violations. Every interactive element can be reached with Tab and used with Enter or Space. Every declared text and background token pair has a contrast ratio of at least 4.5:1 in both themes.
 - AC-029 (NFR-011, fresh machine): Given a fresh clone on a Mac with only asdf, Git, and Xcode's command line tools, when the person runs `scripts/bootstrap.sh`, `task setup`, and `task check`, then every step succeeds and `task check` runs the app's checks. No tool is installed globally outside asdf and pnpm.
-- AC-030 (all, final, manual): Given a release `.app` built from the track's branch with `pnpm tauri build --bundles app` and copied into `/Applications`, when the orchestrator opens it on its own real dogfood workspace, then it uses every view:
+- AC-030 (all, final, manual): Given the first Homebrew release of OR Notes, which the owner installs with Brew and track `release-homebrew`'s clean-install test covers, when it's opened on the owner's real dogfood workspace, then it uses every view:
   - the workspace cards;
   - the list, map (with a drill-down and a chain highlight), and Kanban views;
   - every filter, and a copied filtered-view link opened again;
@@ -277,7 +279,6 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
   - `open ornotes://<workspace>/entry/<entry>` lands on the entry, and `open ornotes://<workspace>/entry/<entry>/human-note` lands on its human note;
   - an `ornotes` write appears within a second, with no refresh;
   - spacing, edges, baselines, and numeric columns line up as NFR-012 says;
-  - `task app:dev` opens the same real database read-only;
   - closing the window keeps the app running and the Dock icon brings it back;
   - Settings reports the real versions. Install and remove are exercised by launching the app's binary with `CLAUDE_CONFIG_DIR` set to a temporary folder, so the real skill copy isn't touched.
 

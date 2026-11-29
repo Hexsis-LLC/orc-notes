@@ -4,41 +4,23 @@
   "title": "Desktop app (read-only)",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 14,
+  "checkpoint": "ready",
+  "revision": 15,
   "dependencies": [],
   "commits": {
-    "spec": "op:revise-f6fbc4b7b4c97454802d2377909711a7",
-    "plan": "op:revise-f6fbc4b7b4c97454802d2377909711a7",
-    "dependencyContext": "op:revise-f6fbc4b7b4c97454802d2377909711a7"
+    "spec": "op:revise-0b243dcce57d2d968cc53e8969d4d985",
+    "plan": "op:revise-0b243dcce57d2d968cc53e8969d4d985",
+    "dependencyContext": "op:revise-0b243dcce57d2d968cc53e8969d4d985"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "6843fe2a12f3dcb4aa719bf5eb2ed06c872db16e",
-    "expectedCommit": "cadre(implement): start desktop-app",
-    "approvedArtifacts": [
-      "executions/execution-2026-11-29T14-40-13-698Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-11-29T14:40:13.698Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-11-29T14-40-13-698Z",
     "journal": "executions/execution-2026-11-29T14-40-13-698Z.json",
-    "mode": "parallel",
     "approvalMode": "autonomous",
     "approvalPolicyVersion": 2,
-    "graphDigest": "1055b804ae540113c04e79cc59c63efe3c0ff3c3f61c6b02af342413c5c51c35",
-    "planRevision": 14
-  },
-  "lastExecution": {
-    "executionId": "2026-11-29T13-55-18-184Z",
-    "journal": "executions/execution-2026-11-29T13-55-18-184Z.json",
-    "approvalMode": "autonomous",
-    "approvalPolicyVersion": 2,
-    "planRevision": 13,
-    "graphDigest": "9bdbe46404524108bec08ba725b08e247e462a3f24fc2873a60d4e1e46ede13a"
+    "planRevision": 14,
+    "graphDigest": "1055b804ae540113c04e79cc59c63efe3c0ff3c3f61c6b02af342413c5c51c35"
   },
   "reviewCycles": [],
   "history": [
@@ -521,6 +503,46 @@
         "planRevision": 12,
         "graphDigest": "4a62bd235ae15a7699e6b71e6dd8efd1cd06d148924cbf575da05ea4089aa60d"
       }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-0b243dcce57d2d968cc53e8969d4d985",
+      "previousAutonomousReview": {
+        "policyVersion": 2,
+        "originExecutionId": "2026-11-28T23-43-24-319Z",
+        "authorizedAt": "2026-11-28T23:43:24.319Z",
+        "initialBaseCommit": "1e9a4273e14d9061ee639efb2148a650232dede2",
+        "specCommit": "op:revise-f6fbc4b7b4c97454802d2377909711a7",
+        "checkpoint": "implementing",
+        "findings": []
+      },
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "6843fe2a12f3dcb4aa719bf5eb2ed06c872db16e",
+        "expectedCommit": "cadre(implement): start desktop-app",
+        "approvedArtifacts": [
+          "executions/execution-2026-11-29T14-40-13-698Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-11-29T14:40:13.698Z",
+        "executionId": "2026-11-29T14-40-13-698Z",
+        "journal": "executions/execution-2026-11-29T14-40-13-698Z.json",
+        "mode": "parallel",
+        "approvalMode": "autonomous",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "1055b804ae540113c04e79cc59c63efe3c0ff3c3f61c6b02af342413c5c51c35",
+        "planRevision": 14
+      },
+      "previousLastExecution": {
+        "executionId": "2026-11-29T13-55-18-184Z",
+        "journal": "executions/execution-2026-11-29T13-55-18-184Z.json",
+        "approvalMode": "autonomous",
+        "approvalPolicyVersion": 2,
+        "planRevision": 13,
+        "graphDigest": "9bdbe46404524108bec08ba725b08e247e462a3f24fc2873a60d4e1e46ede13a"
+      }
     }
   ],
   "autonomousReview": {
@@ -528,8 +550,8 @@
     "originExecutionId": "2026-11-28T23-43-24-319Z",
     "authorizedAt": "2026-11-28T23:43:24.319Z",
     "initialBaseCommit": "1e9a4273e14d9061ee639efb2148a650232dede2",
-    "specCommit": "op:revise-f6fbc4b7b4c97454802d2377909711a7",
-    "checkpoint": "implementing",
+    "specCommit": "op:revise-0b243dcce57d2d968cc53e8969d4d985",
+    "checkpoint": "remediating",
     "findings": []
   }
 }

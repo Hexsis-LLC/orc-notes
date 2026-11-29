@@ -1,8 +1,8 @@
 # Plan: Desktop app (read-only)
 
 - Track: `desktop-app`
-- Spec revision: 12
-- Plan revision: 14
+- Spec revision: 13
+- Plan revision: 15
 - Status: proposed
 
 Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phase 2, then Phase 3) and the front-end foundation (Phase 4), which builds against the command contract that Phase 1 writes in `docs/design/desktop-app.md`, with Tauri's IPC mocked.
@@ -182,9 +182,9 @@ Manual verification: Rust tests pass against temporary data folders. In `task ap
 - [x] T3.5 Implement the window lifecycle: a close request hides the window, `RunEvent::Reopen` shows it, and Quit exits. Add the app menu (About, Open reference, Copy link, Refresh with `Cmd+R`, Quit), where Refresh emits a `refresh` event instead of reloading the webview, and a local log file in the app-data folder (FR-020, FR-027, NFR-007). <!-- commit: ba7453b -->
   - Task dependencies: T3.1
   - Commit group: window
-- [ ] T3.6 User Manual Verification
+- [x] T3.6 User Manual Verification <!-- commit: e631b7d -->
 
-- Phase completion commit: pending
+- Phase completion commit: `e631b7d`
 
 ## Phase 4: Front-end foundation: design, API client, navigation, workspace list, and manual refresh
 
@@ -237,9 +237,9 @@ This phase starts only after the orchestrator sends the owner's design pick. Man
   - It records the approval date in `docs/design/desktop-app.md`.
   - Task dependencies: T4.4, T4.5, T4.6
   - Commit group: design-first-look
-- [ ] T4.8 User Manual Verification
+- [x] T4.8 User Manual Verification <!-- commit: e631b7d -->
 
-- Phase completion commit: pending
+- Phase completion commit: `e631b7d`
 
 ## Phase 5: List, Kanban, and filters
 
@@ -258,9 +258,9 @@ When this phase is done, a workspace shows its entries in the grouped list and t
 - [x] T5.3 Build the Kanban view: status-group columns across workflows, or one workflow's statuses when that workflow is filtered, with read-only cards (FR-007, AC-012). <!-- commit: ac7096f -->
   - Task dependencies: T5.1
   - Commit group: kanban-view
-- [ ] T5.4 User Manual Verification
+- [x] T5.4 User Manual Verification <!-- commit: e631b7d -->
 
-- Phase completion commit: pending
+- Phase completion commit: `e631b7d`
 
 ## Phase 6: Map
 
@@ -317,9 +317,9 @@ When this phase is done, the map shows the workspace, a session, or an entry in 
 - [x] T6.11 Wrap the filter row instead of scrolling: the text filter shrinks, then the row wraps with its toggles at the right; the list drops Workflow and Session below 760 px; the custom scroll bar styles go, so macOS's overlay bars show; screenshots of the map, list, and Kanban at 1440, 1100, and 900 px (FR-043, AC-060). <!-- commit: 9a0c267 -->
   - Task dependencies: T6.10
   - Commit group: filter-row
-- [ ] T6.12 User Manual Verification
+- [x] T6.12 User Manual Verification <!-- commit: e631b7d -->
 
-- Phase completion commit: pending
+- Phase completion commit: `e631b7d`
 
 ## Phase 7: Entry detail, human notes, versions, activity, session logs, and Waiting on you
 
@@ -347,9 +347,9 @@ When this phase is done, people can read any entry with its human note first, it
 - [x] T7.6 Build each session's Log tab: its lines newest first with text and time, each named entry as a link to its detail, more loaded on scroll in pages of 100, copy link for the session's reference, read-only, and live updates (FR-031, FR-019, AC-042). <!-- commit: 971ead7 -->
   - Task dependencies: none
   - Commit group: session-log
-- [ ] T7.7 User Manual Verification
+- [x] T7.7 User Manual Verification <!-- commit: e631b7d -->
 
-- Phase completion commit: pending
+- Phase completion commit: `e631b7d`
 
 ## Phase 8: About, settings, and instructions
 
@@ -389,18 +389,20 @@ Revision 8 adds the owner's decisions of 2026-11-29 to rename About and settings
 - [x] T8.9 Build the app icon from the owner's pick of three branding concepts: the 1024 px SVG master in the repository, the `.icns` and PNG set from `pnpm tauri icon`, and an Icon Composer file for macOS 26's light and dark icons, checked in a built bundle in the Dock and Finder (FR-045, AC-062). <!-- commit: 0d3e4bd -->
   - Task dependencies: T8.8
   - Commit group: app-icon
-- [ ] T8.10 Add a project: `ornotes-core`'s `names` and `setup_prompt` with unit tests per harness; a `setup_prompt` command, pinned with the others; the Add a project page from the sidebar's `+`, the Workspaces page, and the empty state, with live options, Copy prompt, and its toast; DOM tests, the view checks, and light and dark screenshots (FR-046, AC-063).
+- [x] T8.10 Add a project: `ornotes-core`'s `names` and `setup_prompt` with unit tests per harness; a `setup_prompt` command, pinned with the others; the Add a project page from the sidebar's `+`, the Workspaces page, and the empty state, with live options, Copy prompt, and its toast; DOM tests, the view checks, and light and dark screenshots (FR-046, AC-063). <!-- commit: 4b3755d -->
   - Task dependencies: T8.9
   - Commit group: add-project
-- [ ] T8.11 User Manual Verification
+- [x] T8.11 User Manual Verification <!-- commit: e631b7d -->
 
-- Phase completion commit: pending
+- Phase completion commit: `e631b7d`
 
 ## Phase 9: Accessibility, read-only and offline checks, performance, and handoff
 
 - Phase dependencies: P3, P4, P5, P6, P7, P8
 
 ### Outcome
+
+Revision 15 adds two fixes found during the phase as T9.5 and T9.6: structured human notes shown well, and the list's preview of a structured note.
 
 When this phase is done:
 
@@ -412,19 +414,25 @@ When this phase is done:
 
 Manual verification: `task check` and `task bench` pass. A hand check of contrast, focus, and alignment in both themes, and of the seeded 1,000-entry workspace against NFR-005's interaction targets, is recorded in the handoff.
 
-- [ ] T9.1 Accessibility: run axe-core in a component test for every view with seeded data, including the Instructions screen and tab, a session's Log tab, and the "Agent notes" section, add keyboard tests for every interactive path, and fix what they find. Check rendered contrast, focus visibility, and reduced motion by hand in both themes (NFR-006, AC-028).
+- [x] T9.1 Accessibility: run axe-core in a component test for every view with seeded data, including the Instructions screen and tab, a session's Log tab, and the "Agent notes" section, add keyboard tests for every interactive path, and fix what they find. Check rendered contrast, focus visibility, and reduced motion by hand in both themes (NFR-006, AC-028). <!-- commit: 7b3db93 -->
   - Task dependencies: none
   - Commit group: accessibility
-- [ ] T9.2 Add the cross-view tests: no view holds a control that changes a session, an entry, a fog item, or an instruction, its only actions being navigating, filtering, switching views, expanding or collapsing sections, toggling dismissed fog, refreshing, copying links, and opening references; and ESLint rejects a planted `fetch` and `{@html}` (NFR-001, NFR-002, NFR-003, AC-006, AC-026).
+- [x] T9.2 Add the cross-view tests: no view holds a control that changes a session, an entry, a fog item, or an instruction, its only actions being navigating, filtering, switching views, expanding or collapsing sections, toggling dismissed fog, refreshing, copying links, and opening references; and ESLint rejects a planted `fetch` and `{@html}` (NFR-001, NFR-002, NFR-003, AC-006, AC-026). <!-- commit: e3034bc -->
   - Task dependencies: none
   - Commit group: boundary-ui
-- [ ] T9.3 Extend `scripts/bench-cli.sh` or add a script beside it, run by `task bench`, that seeds NFR-005's reference workspace and times each read command of `ornotes-desktop` with a release build, failing at an average of 50 ms. Run it, and check the list, filter, and map interaction targets by hand (NFR-005, AC-027).
+- [x] T9.3 Extend `scripts/bench-cli.sh` or add a script beside it, run by `task bench`, that seeds NFR-005's reference workspace and times each read command of `ornotes-desktop` with a release build, failing at an average of 50 ms. Run it, and check the list, filter, and map interaction targets by hand (NFR-005, AC-027). <!-- commit: b9c207f -->
   - Task dependencies: none
   - Commit group: performance
-- [ ] T9.4 Finish `docs/design/desktop-app.md` and `docs/development/desktop-app.md` to match the built app. Record in the phase handoff, without editing `.cadre/`, the refresh changes: `guidelines.md`'s commands for the new `task check`, `task fmt`, and `task app:dev`, `tech-stack.md`'s added libraries and bundled fonts, and `product.md`'s NFR-005 rendering target. Run `scripts/bootstrap.sh`, `task setup`, and `task check` from a fresh clone and record the result (NFR-008, NFR-011, NFR-013, AC-001, AC-029).
+- [x] T9.4 Finish `docs/design/desktop-app.md` and `docs/development/desktop-app.md` to match the built app. Record in the phase handoff, without editing `.cadre/`, the refresh changes: `guidelines.md`'s commands for the new `task check`, `task fmt`, and `task app:dev`, `tech-stack.md`'s added libraries and bundled fonts, and `product.md`'s NFR-005 rendering target. Run `scripts/bootstrap.sh`, `task setup`, and `task check` from a fresh clone and record the result (NFR-008, NFR-011, NFR-013, AC-001, AC-029). <!-- commit: 6343547 -->
   - Task dependencies: T9.1, T9.2, T9.3
   - Commit group: handoff
-- [ ] T9.5 User Manual Verification
+- [ ] T9.5 Show structured human notes well: the app's sample notes in the six-section shape, and a note's `##` sections as labels one heading level under "Note for you", with the answer to "What I need from you" as the lead, with tests of the heading levels (FR-023).
+  - Task dependencies: T9.4
+  - Commit group: human-note-shape
+- [ ] T9.6 Preview a structured human note in the list by its ask: `leadOf` takes the first line under `## What I need from you`, keeping the first line for other notes, with tests of both (FR-023).
+  - Task dependencies: T9.5
+  - Commit group: list-excerpt
+- [ ] T9.7 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -432,18 +440,18 @@ Manual verification: `task check` and `task bench` pass. A hand check of contras
 
 ### Outcome
 
-The orchestrator verifies the complete track against the approved specification and acceptance criteria. The deciding step is AC-030:
+The track is verified on the first Homebrew release, not on a local build: the owner said on 2026-11-29, "I will use the app once the brew install version comes in. … After that, all testing will be done through a release in brew. I will not be testing the local dev versions." The deciding step is AC-030:
 
-1. Build the release `.app` from the track's branch with `pnpm tauri build --bundles app`, copy it into `/Applications`, and open it on the orchestrator's own real dogfood workspace.
-2. Use every view: the workspace cards; the list, map (drill-down, chain highlight, and dismissed fog hidden then shown), and Kanban views; every filter, with a copied filtered-view link opened again; the activity feed; an entry's detail with its human note first and its collapsed "Agent notes", a past version, and a comparison; Waiting on you, led by human notes; the Instructions screen and a workspace's Instructions tab; a session's Log tab; and the refresh button and `Cmd+R`.
+1. The owner installs the first Homebrew release with Brew, and track `release-homebrew`'s clean-install test covers the install.
+2. On the owner's real dogfood workspace, use every view: the workspace cards; the list, map (drill-down, chain highlight, and dismissed fog hidden then shown), and Kanban views; every filter, with a copied filtered-view link opened again; the activity feed; an entry's detail with its human note first and its collapsed "Agent notes", a past version, and a comparison; Waiting on you, led by human notes; the Instructions screen and a workspace's Instructions tab; a session's Log tab; Add a project; and the refresh button and `Cmd+R`.
 3. Run `open ornotes://<workspace>/entry/<entry>` and `open ornotes://<workspace>/entry/<entry>/human-note`, and check that each lands where it should.
 4. Make an `ornotes` write and see it appear within a second, with no refresh.
 5. Close the window and bring it back from the Dock.
-6. Read the real versions on the About screen.
+6. Read the real versions in Settings.
 7. Exercise install and remove by launching the app's binary with `CLAUDE_CONFIG_DIR` set to a temporary folder.
-8. Check spacing, edges, baselines, and numeric columns against NFR-012, and run `task app:dev` on the same real database.
+8. Check spacing, edges, baselines, and numeric columns against NFR-012.
 
-The track passes when every step works and nothing in the real database or the real skill copy changes.
+The track passes when every step works and nothing in the real database or the real skill copy changes. Issues the owner finds in use are reported against the release.
 
 - [ ] T10.1 User Manual Verification
 
