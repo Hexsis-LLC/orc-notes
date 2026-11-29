@@ -245,6 +245,100 @@ mod given_a_session_with_an_entry {
         }
     }
 
+    mod when_the_follow_up_status_needs_the_human {
+        use super::*;
+
+        /// The flags of one follow-up "Ask about X" in `work`/`needs-human`.
+        const ASK: &[&str] = &[
+            "--follow-up",
+            "Ask about X",
+            "--follow-up-next",
+            "Ask the user",
+            "--follow-up-by",
+            "human",
+            "--follow-up-workflow",
+            "work",
+            "--follow-up-status",
+            "needs-human",
+        ];
+
+        /// The setup with next steps left as the commands give them, so the
+        /// advice is run as written.
+        fn act() -> (Env, Run) {
+            let mut env = setup();
+            env.fill_next_steps = false;
+            let mut args = vec!["--json", "--session", "s1"];
+            args.extend(log_add("Will ask the user about X", ASK));
+            let run = env.run(&args);
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_invalid_input() {
+            let (_, run) = act();
+            assert_eq!(
+                (run.code, run.json()["error"]["code"].clone()),
+                (1, Value::from("INVALID_INPUT"))
+            );
+        }
+
+        #[test]
+        fn then_no_line_is_written() {
+            let (env, _) = act();
+            assert_eq!(line_count(&env), 0);
+        }
+
+        #[test]
+        fn then_no_entry_is_written() {
+            let (env, _) = act();
+            assert_eq!(entry_count(&env), 1);
+        }
+
+        #[test]
+        fn then_following_the_advice_puts_the_follow_up_in_needs_human() {
+            let (env, run) = act();
+            let refusal = run.json();
+            let status = refusal["error"]["details"]["statuses"][0]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let mut flags = ASK.to_vec();
+            *flags.last_mut().unwrap() = &status;
+            let mut args = vec!["--json", "--session", "s1"];
+            args.extend(log_add("Will ask the user about X", &flags));
+            let logged = env.run(&args);
+            assert_eq!(logged.code, 0, "{}", logged.stdout);
+            let follow_up = logged.json()["data"]["log_line"]["follow_ups"][0]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let note = env.outside().join("r13-follow-up-note.md");
+            std::fs::write(&note, support::noted("Ask the user about X.")).unwrap();
+            let note = note.to_str().unwrap().to_owned();
+
+            for command in advised(&refusal) {
+                let words: Vec<&str> = command
+                    .split_whitespace()
+                    .skip(1)
+                    .map(|word| match word {
+                        "<id>" => follow_up.as_str(),
+                        "<path>" => note.as_str(),
+                        "<text>" => "Ask the user",
+                        "<owner>" => "human",
+                        word => word,
+                    })
+                    .collect();
+                let mut all = vec!["--json"];
+                all.extend(words);
+                let followed = env.run(&all);
+                assert_eq!(followed.code, 0, "{command} failed: {}", followed.stdout);
+            }
+
+            let shown = env.json(&["entry", "show", &follow_up]);
+            assert_eq!(shown["data"]["entry"]["status"], "needs-human");
+        }
+    }
+
     #[test]
     fn when_a_follow_up_has_an_owner_outside_the_set_then_it_is_refused_as_invalid_input() {
         let env = setup();
@@ -304,6 +398,19 @@ fn without<'a>(flags: &[&'a str], name: &str) -> Vec<&'a str> {
     let mut rest = flags.to_vec();
     rest.drain(at..at + 2);
     rest
+}
+
+/// The `ornotes …` commands a refusal's envelope gives in backticks.
+fn advised(refusal: &Value) -> Vec<String> {
+    refusal["error"]["message"]
+        .as_str()
+        .unwrap()
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|quoted| quoted.starts_with("ornotes "))
+        .map(str::to_owned)
+        .collect()
 }
 
 fn json_ids(ids: &[&str]) -> Value {
