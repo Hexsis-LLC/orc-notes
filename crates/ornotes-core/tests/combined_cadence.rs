@@ -377,6 +377,63 @@ mod given_a_session_with_5_writes_and_an_every_3_per_10m_instruction_never_due {
     }
 }
 
+// A session started before schema version 3 has no session events.
+mod given_a_session_with_no_start_event_and_an_every_2_per_10m_instruction {
+    use super::*;
+
+    fn setup() -> (TestWorkspace, Workspace, Session, Instruction) {
+        let mut test = TestWorkspace::new();
+        let combined = test.write(|tx| {
+            instruction::add(
+                tx,
+                Layer::Global,
+                None,
+                None,
+                "every:2/10m".parse().unwrap(),
+                "Say hi.",
+                None,
+            )
+        });
+        let started = start_session(&mut test, "s1");
+        ack_all(&mut test, "s1");
+        test.write(|tx| {
+            tx.execute(
+                "DELETE FROM session_events WHERE session_id = ?1",
+                [started.id],
+            )?;
+            Ok(())
+        });
+        let workspace = test.workspace.clone();
+        (test, workspace, started, combined)
+    }
+
+    #[test]
+    fn when_two_writes_are_counted_within_10_minutes_of_its_creation_then_it_is_not_pending() {
+        let (mut test, workspace, started, combined) = setup();
+
+        count_writes(&mut test, &workspace, &started, 2);
+
+        assert!(!pending_ids(&mut test, &started).contains(&combined.id));
+    }
+
+    #[test]
+    fn when_two_writes_are_counted_11_minutes_after_its_creation_then_it_is_pending_at_write_2() {
+        let (mut test, workspace, started, combined) = setup();
+        test.write(|tx| {
+            tx.execute(
+                "UPDATE sessions SET created_at = ?2 WHERE id = ?1",
+                rusqlite::params![started.id, clock::seconds_ago(ELEVEN_MINUTES)],
+            )?;
+            Ok(())
+        });
+        let aged = test.read(|tx| session::get(tx, started.id));
+
+        count_writes(&mut test, &workspace, &aged, 2);
+
+        assert_eq!(pending_write_count(&mut test, &aged, &combined), Some(2));
+    }
+}
+
 mod given_a_session_with_5_writes {
     use super::*;
 

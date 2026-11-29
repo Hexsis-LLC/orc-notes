@@ -761,8 +761,9 @@ pub fn make_pending(
 /// from its latest acknowledgement in the session, its `write_count` and
 /// `due_at`; with none, or one from before schema version 5 without a
 /// `write_count`, it counts from the session's latest start, resume, or
-/// reopen, whose event keeps the write count it happened at (spec FR-053,
-/// ADR 0010).
+/// reopen, whose event keeps the write count it happened at, or, with no
+/// such event, from the session's first write and creation time (spec
+/// FR-053, ADR 0010).
 fn due_within(
     conn: &Connection,
     workspace: &Workspace,
@@ -809,15 +810,22 @@ fn due_within(
 
 /// The write count and time of the session's latest start, resume, or
 /// reopen. An event from before its write count was recorded counts from
-/// the session's first write.
+/// the session's first write. A session with no such event, one started
+/// before schema version 3 and never resumed since, counts from its first
+/// write and its creation time.
 fn latest_start(conn: &Connection, session: &Session) -> Result<(i64, String)> {
-    let (at, details): (String, Option<String>) = conn.query_row(
-        "SELECT at, details FROM session_events
-          WHERE session_id = ?1 AND kind IN ('started', 'resumed', 'reopened')
-          ORDER BY id DESC LIMIT 1",
-        [session.id],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
+    let latest: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT at, details FROM session_events
+              WHERE session_id = ?1 AND kind IN ('started', 'resumed', 'reopened')
+              ORDER BY id DESC LIMIT 1",
+            [session.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((at, details)) = latest else {
+        return Ok((0, session.created_at.clone()));
+    };
     let write_count = details
         .and_then(|details| serde_json::from_str::<serde_json::Value>(&details).ok())
         .and_then(|details| {
