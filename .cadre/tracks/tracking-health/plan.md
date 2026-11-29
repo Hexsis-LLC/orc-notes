@@ -389,30 +389,30 @@ The human verifies the complete track, with review cycles 1 and 2's remediation,
 
 The ten findings of PR #38's separate review round 1 at `f6aca4a` (reviews 6103597672, 6103602668, 6103619541: 1 Medium, 9 Low) are fixed, each with a test that fails before its fix, in one `fix:` commit per finding or small group, and the two FR-053 and FR-043 amendments of spec revision 2 are built. Manual verification: `task check` passes, the Medium's state is followed to success by a test, and each fix commit changes only what its finding names.
 
-- [ ] T20.1 Let `entry next`, and any write that gives its subject a new next step, through the checkpoint hold for that entry (FR-043 as revised), and drop `next_step::ensure_current` from `log::follow_up` unless a stated reason requires it; a test from the review's exact state (a pending `log_line` item naming an entry that then drifts or loses its next step) that follows the advice to a settled item (AC-058; review 6103602668, `log.rs:218`, Medium).
+- [x] T20.1 Let `entry next`, and any write that gives its subject a new next step, through the checkpoint hold for that entry (FR-043 as revised), and drop `next_step::ensure_current` from `log::follow_up` unless a stated reason requires it; a test from the review's exact state (a pending `log_line` item naming an entry that then drifts or loses its next step) that follows the advice to a settled item (AC-058; review 6103602668, `log.rs:218`, Medium). <!-- commit: 388785c19ef4c3ceb0fdba61f4db35a6ffb0b681 -->
   - Task dependencies: none
   - Commit group: follow-up-settle-deadlock
-- [ ] T20.2 Give `NEXT_STEP_REQUIRED` one details shape (`entry`, `title`, `session` at the top level for one entry, `entries` for several), as `ENTRY_DRIFTING` has; pin both shapes of both codes, and document `ENTRY_DRIFTING`'s `details.entries[]` in the skill and ADR 0010 (reviews 6103602668 `next_step.rs:276`, 6103597672 `SKILL.md:77`/`:335`, ADR 0010 line 56).
+- [x] T20.2 Give `NEXT_STEP_REQUIRED` one details shape (`entry`, `title`, `session` at the top level for one entry, `entries` for several), as `ENTRY_DRIFTING` has; pin both shapes of both codes, and document `ENTRY_DRIFTING`'s `details.entries[]` in the skill and ADR 0010 (reviews 6103602668 `next_step.rs:276`, 6103597672 `SKILL.md:77`/`:335`, ADR 0010 line 56). <!-- commit: e8e8008ae95201184ecaf32c522c56db3a19a528 -->
   - Task dependencies: T20.1
   - Commit group: refusal-detail-shapes
-- [ ] T20.3 Refuse a threshold flag of `workspace set` given its current value with `NO_CHANGE`, naming it, and refuse a combined `workspace set` as a whole when any flag changes nothing; print a "Set …" line only for a value that changed; make the skill and ADR 0010 match (review 6103597672 `SKILL.md:41`, `workspace.rs:124`).
+- [x] T20.3 Refuse a threshold flag of `workspace set` given its current value with `NO_CHANGE`, naming it, and refuse a combined `workspace set` as a whole when any flag changes nothing; print a "Set …" line only for a value that changed; make the skill and ADR 0010 match (review 6103597672 `SKILL.md:41`, `workspace.rs:124`). <!-- commit: 67f27eecc4f2a68f038222c964bb541923078a58 -->
   - Task dependencies: T20.2
   - Commit group: workspace-set-no-op
-- [ ] T20.4 Make the backup and rollback steps in `docs/development/cli.md` say to quit every `ornotes` process and the desktop app first, and to back up with `sqlite3 <db> '.backup <file>'` (or delete the `-wal` and `-shm` files before restoring) (review 6103597672, `cli.md:41`, `:53`).
+- [x] T20.4 Make the backup and rollback steps in `docs/development/cli.md` say to quit every `ornotes` process and the desktop app first, and to back up with `sqlite3 <db> '.backup <file>'` (or delete the `-wal` and `-shm` files before restoring) (review 6103597672, `cli.md:41`, `:53`). <!-- commit: 2088f300328a29139a3fca435107f977f8ebaf63 -->
   - Task dependencies: T20.3
   - Commit group: backup-steps
-- [ ] T20.5 Settle as `resolved` every kind of checkpoint item about an entry moved out of the checkpoint's session, as `overdue` is (review 6103619541, `checkpoint.rs:1386`).
+- [x] T20.5 Settle as `resolved` every kind of checkpoint item about an entry moved out of the checkpoint's session, as `overdue` is (review 6103619541, `checkpoint.rs:1386`). <!-- commit: efda3e5d40419c6c8f80679086873b2d21628335 -->
   - Task dependencies: T20.4
   - Commit group: moved-entry-items
-- [ ] T20.6 Build FR-053 as revised: an `every:<N>/<duration>` instruction's first due counts from the later of the session's latest start and the instruction's addition or cadence edit, with the session's write count then; after a plain `instructions ack`, the duration counts from the acknowledgement; ADR 0010 says so (AC-054, AC-056, AC-057; review 6103619541, `instruction.rs:867`, `:868`).
+- [x] T20.6 Build FR-053 as revised: an `every:<N>/<duration>` instruction's first due counts from the later of the session's latest start and the instruction's addition or cadence edit, with the session's write count then; after a plain `instructions ack`, the duration counts from the acknowledgement; ADR 0010 says so (AC-054, AC-056, AC-057; review 6103619541, `instruction.rs:867`, `:868`). <!-- commit: 7666b54501251062fc6dde6474db438dbb1faffd -->
   - Task dependencies: T20.5
   - Commit group: cadence-timing
-- [ ] T20.7 Make the `--for` evidence of `friction add` and `friction policy set|clear` name the occurrence or policy event written; update ADR 0010 and the contract test (review 6103619541, `carry_out.rs:101`).
+- [x] T20.7 Make the `--for` evidence of `friction add` and `friction policy set|clear` name the occurrence or policy event written; update ADR 0010 and the contract test (review 6103619541, `carry_out.rs:101`). <!-- commit: fc27a78ec0e1af7814a0b3db4555fc40f33d0841 -->
   - Task dependencies: T20.6
   - Commit group: for-friction-evidence
-- [ ] T20.8 User Manual Verification
+- [x] T20.8 User Manual Verification <!-- commit: 7666b54501251062fc6dde6474db438dbb1faffd -->
 
-- Phase completion commit: pending
+- Phase completion commit: `7666b54501251062fc6dde6474db438dbb1faffd`
 
 ## Phase 21: Track-level User Manual Verification
 
@@ -420,9 +420,9 @@ The ten findings of PR #38's separate review round 1 at `f6aca4a` (reviews 61035
 
 The human verifies the complete track, with PR review round 1's remediation and spec revision 2, against the approved specification and acceptance criteria.
 
-- [ ] T21.1 User Manual Verification
+- [x] T21.1 User Manual Verification <!-- commit: 7666b54501251062fc6dde6474db438dbb1faffd -->
 
-- Phase completion commit: pending
+- Phase completion commit: `7666b54501251062fc6dde6474db438dbb1faffd`
 
 ## Approval
 

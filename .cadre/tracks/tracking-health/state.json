@@ -3,8 +3,8 @@
   "trackId": "tracking-health",
   "title": "Tracking health",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "ready",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 2,
   "dependencies": [],
   "commits": {
@@ -15,14 +15,14 @@
   "artifactProgress": [],
   "operation": null,
   "lastExecution": {
-    "executionId": "2026-11-29T15-27-25-662Z",
-    "journal": "executions/execution-2026-11-29T15-27-25-662Z.json",
+    "executionId": "2026-11-29T15-57-14-404Z",
+    "journal": "executions/execution-2026-11-29T15-57-14-404Z.json",
     "approvalMode": "autonomous",
     "approvalPolicyVersion": 2,
-    "planRevision": 3,
-    "graphDigest": "032dfe76e9d47f105f21e7fdc8ab537d62dd4f38f1f2f0e05b3db767644f9f8e",
-    "headCommit": "8296beb500ee67d064a47600605d8b1d350bee7a",
-    "completedAt": "2026-11-29T15:34:49.466Z"
+    "planRevision": 4,
+    "graphDigest": "f9f600ea67af0a657288703a71668faa43e51cd4fbd057c7f53005bc560db795",
+    "headCommit": "f8527f39f4da03686a98376dfd1cbdb8aa98c3a1",
+    "completedAt": "2026-11-29T16:48:12.823Z"
   },
   "reviewCycles": [
     {
@@ -261,6 +261,10 @@
           }
         ]
       }
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-25faeac4751e4f7c05d2b333ff671cce"
     }
   ],
   "autonomousReview": {
@@ -269,7 +273,7 @@
     "authorizedAt": "2026-11-29T08:28:47.929Z",
     "initialBaseCommit": "fec87d03e1650acbba10352982db5c767f317762",
     "specCommit": "op:revise-974ec4272a5b0b606d15fe492c5f7207",
-    "checkpoint": "remediating",
+    "checkpoint": "reviewing",
     "findings": [
       {
         "id": "drift-bypass-same-next-step",
