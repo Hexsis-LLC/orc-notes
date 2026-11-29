@@ -9,45 +9,125 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use tempfile::TempDir;
 
-mod given_an_asdf_shim_for_ornotes_ahead_of_local_bin {
+/// An asdf Rust older than the one `.tool-versions` pins, so its cargo isn't
+/// the one a plain `asdf exec cargo` runs from this checkout.
+const UNPINNED_RUST: &str = "1.99.0";
+
+mod given_an_asdf_shim_for_an_ornotes_under_a_rust_that_isnt_pinned {
     use super::*;
 
-    mod when_the_cli_is_installed {
-        use super::*;
-
-        fn act() -> Output {
-            let home = Home::new();
-            home.put_ornotes(&home.shims());
-            home.install(&[home.shims(), home.local_bin()])
-        }
-
-        #[test]
-        fn then_it_exits_1() {
-            assert_eq!(act().code, 1);
-        }
-
-        #[test]
-        fn then_it_says_to_uninstall_the_asdf_install_and_reshim() {
-            let stderr = act().stderr;
-            assert!(
-                stderr.contains("`asdf exec cargo uninstall ornotes`, then `asdf reshim rust`"),
-                "{stderr}"
-            );
-        }
+    fn setup() -> Home {
+        let home = Home::new();
+        home.put_asdf_ornotes(&[UNPINNED_RUST]);
+        home
     }
-}
-
-mod given_another_ornotes_ahead_of_local_bin {
-    use super::*;
 
     mod when_the_cli_is_installed {
         use super::*;
 
         fn act() -> (Home, Output) {
-            let home = Home::new();
-            let other = home.root.path().join("other-bin");
-            home.put_ornotes(&other);
-            let output = home.install(&[other, home.local_bin()]);
+            let home = setup();
+            let output = home.install(&[home.shims(), home.local_bin()]);
+            (home, output)
+        }
+
+        #[test]
+        fn then_it_exits_1() {
+            assert_eq!(act().1.code, 1);
+        }
+
+        #[test]
+        fn then_it_says_to_uninstall_from_that_rusts_install_folder() {
+            let (home, output) = act();
+            let step = home.uninstall_step(UNPINNED_RUST);
+            assert!(output.stderr.contains(&step), "{}", output.stderr);
+        }
+
+        #[test]
+        fn then_it_says_to_run_the_uninstall_from_this_checkout() {
+            let (home, output) = act();
+            let steps = format!(
+                "from this checkout, run {}",
+                home.uninstall_step(UNPINNED_RUST)
+            );
+            assert!(output.stderr.contains(&steps), "{}", output.stderr);
+        }
+
+        #[test]
+        fn then_it_says_to_reshim_rust_after_the_uninstall() {
+            let (home, output) = act();
+            let steps = format!(
+                "{}, then `asdf reshim rust`",
+                home.uninstall_step(UNPINNED_RUST)
+            );
+            assert!(output.stderr.contains(&steps), "{}", output.stderr);
+        }
+    }
+}
+
+mod given_an_asdf_shim_for_ornotes_under_two_rusts {
+    use super::*;
+
+    const RUSTS: [&str; 2] = [UNPINNED_RUST, "1.100.1"];
+
+    fn setup() -> Home {
+        let home = Home::new();
+        home.put_asdf_ornotes(&RUSTS);
+        home
+    }
+
+    #[test]
+    fn when_the_cli_is_installed_then_it_says_to_uninstall_from_each_install_folder() {
+        let home = setup();
+
+        let output = home.install(&[home.shims(), home.local_bin()]);
+
+        for rust in RUSTS {
+            let step = home.uninstall_step(rust);
+            assert!(output.stderr.contains(&step), "{}", output.stderr);
+        }
+    }
+}
+
+mod given_an_asdf_shim_for_ornotes_in_the_default_asdf_data_folder {
+    use super::*;
+
+    fn setup() -> Home {
+        let home = Home::without_asdf_data_dir();
+        home.put_asdf_ornotes(&[UNPINNED_RUST]);
+        home
+    }
+
+    #[test]
+    fn when_the_cli_is_installed_then_it_says_to_uninstall_from_that_folders_rust() {
+        let home = setup();
+
+        let output = home.install(&[home.shims(), home.local_bin()]);
+
+        let step = home.uninstall_step(UNPINNED_RUST);
+        assert!(output.stderr.contains(&step), "{}", output.stderr);
+    }
+}
+
+mod given_an_asdf_shim_for_an_ornotes_another_plugin_installed {
+    use super::*;
+
+    const PLUGIN: &str = "nodejs";
+    const VERSION: &str = "26.13.1";
+
+    fn setup() -> Home {
+        let home = Home::new();
+        home.put_ornotes(&home.plugin_install(PLUGIN, VERSION).join("bin"));
+        home.put_ornotes(&home.shims());
+        home
+    }
+
+    mod when_the_cli_is_installed {
+        use super::*;
+
+        fn act() -> (Home, Output) {
+            let home = setup();
+            let output = home.install(&[home.shims(), home.local_bin()]);
             (home, output)
         }
 
@@ -59,7 +139,98 @@ mod given_another_ornotes_ahead_of_local_bin {
         #[test]
         fn then_it_names_that_ornotes() {
             let (home, output) = act();
-            let other = home.root.path().join("other-bin/ornotes");
+            let ornotes = home.plugin_install(PLUGIN, VERSION).join("bin/ornotes");
+            assert!(
+                output
+                    .stderr
+                    .contains(&format!("remove {}", ornotes.display())),
+                "{}",
+                output.stderr
+            );
+        }
+
+        #[test]
+        fn then_it_says_to_reshim_that_plugin() {
+            let stderr = act().1.stderr;
+            assert!(
+                stderr.contains(&format!("`asdf reshim {PLUGIN}`")),
+                "{stderr}"
+            );
+        }
+    }
+}
+
+mod given_an_asdf_shim_for_ornotes_with_no_asdf_install_holding_one {
+    use super::*;
+
+    fn setup() -> Home {
+        let home = Home::new();
+        home.put_ornotes(&home.shims());
+        home
+    }
+
+    mod when_the_cli_is_installed {
+        use super::*;
+
+        fn act() -> Output {
+            let home = setup();
+            home.install(&[home.shims(), home.local_bin()])
+        }
+
+        #[test]
+        fn then_it_exits_1() {
+            assert_eq!(act().code, 1);
+        }
+
+        #[test]
+        fn then_it_says_to_reshim_rust() {
+            let stderr = act().stderr;
+            assert!(stderr.contains("`asdf reshim rust`"), "{stderr}");
+        }
+
+        #[test]
+        fn then_it_says_to_find_the_ornotes_with_asdf_which_if_the_shim_stays() {
+            let stderr = act().stderr;
+            assert!(
+                stderr.contains("`asdf which ornotes` from this checkout"),
+                "{stderr}"
+            );
+        }
+
+        #[test]
+        fn then_it_gives_no_cargo_uninstall_advice() {
+            assert!(!act().stderr.contains("cargo uninstall"));
+        }
+    }
+}
+
+mod given_another_ornotes_ahead_of_local_bin {
+    use super::*;
+
+    fn setup() -> Home {
+        let home = Home::new();
+        home.put_ornotes(&home.other_bin());
+        home
+    }
+
+    mod when_the_cli_is_installed {
+        use super::*;
+
+        fn act() -> (Home, Output) {
+            let home = setup();
+            let output = home.install(&[home.other_bin(), home.local_bin()]);
+            (home, output)
+        }
+
+        #[test]
+        fn then_it_exits_1() {
+            assert_eq!(act().1.code, 1);
+        }
+
+        #[test]
+        fn then_it_names_that_ornotes() {
+            let (home, output) = act();
+            let other = home.other_bin().join("ornotes");
             assert!(output.stderr.contains(&other.display().to_string()));
         }
 
@@ -73,9 +244,13 @@ mod given_another_ornotes_ahead_of_local_bin {
 mod given_local_bin_off_path {
     use super::*;
 
+    fn setup() -> Home {
+        Home::new()
+    }
+
     #[test]
     fn when_the_cli_is_installed_then_it_says_local_bin_isnt_on_path() {
-        let home = Home::new();
+        let home = setup();
 
         let output = home.install(&[home.shims()]);
 
@@ -95,15 +270,26 @@ struct Output {
     stderr: String,
 }
 
-/// A temporary HOME whose asdf data folder is `home/.asdf`.
+/// A temporary HOME and asdf data folder.
 struct Home {
     root: TempDir,
+    /// Whether the script runs with `ASDF_DATA_DIR` set, to a folder outside
+    /// HOME; without it, asdf's data folder is its default, `HOME/.asdf`.
+    asdf_data_dir_set: bool,
 }
 
 impl Home {
     fn new() -> Self {
         Home {
             root: TempDir::new().unwrap(),
+            asdf_data_dir_set: true,
+        }
+    }
+
+    fn without_asdf_data_dir() -> Self {
+        Home {
+            asdf_data_dir_set: false,
+            ..Home::new()
         }
     }
 
@@ -111,12 +297,42 @@ impl Home {
         self.root.path().join("home")
     }
 
+    fn asdf_data(&self) -> PathBuf {
+        if self.asdf_data_dir_set {
+            self.root.path().join("asdf-data")
+        } else {
+            self.home().join(".asdf")
+        }
+    }
+
     fn shims(&self) -> PathBuf {
-        self.home().join(".asdf/shims")
+        self.asdf_data().join("shims")
+    }
+
+    /// The install folder of asdf's `plugin` at `version`.
+    fn plugin_install(&self, plugin: &str, version: &str) -> PathBuf {
+        self.asdf_data().join("installs").join(plugin).join(version)
+    }
+
+    /// The install folder of asdf's Rust `version`, where its cargo installs.
+    fn rust_install(&self, version: &str) -> PathBuf {
+        self.plugin_install("rust", version)
     }
 
     fn local_bin(&self) -> PathBuf {
         self.home().join(".local/bin")
+    }
+
+    fn other_bin(&self) -> PathBuf {
+        self.root.path().join("other-bin")
+    }
+
+    /// The advice that removes the ornotes under asdf's Rust `version`.
+    fn uninstall_step(&self, version: &str) -> String {
+        format!(
+            "`asdf exec cargo uninstall --root {} ornotes`",
+            self.rust_install(version).display()
+        )
     }
 
     /// Puts an executable `ornotes` in `folder`.
@@ -127,18 +343,29 @@ impl Home {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
+    /// Puts an `ornotes` where `cargo install` under each of asdf's Rust
+    /// `versions` puts it, and the shim `asdf reshim rust` then makes.
+    fn put_asdf_ornotes(&self, versions: &[&str]) {
+        for version in versions {
+            self.put_ornotes(&self.rust_install(version).join("bin"));
+        }
+        self.put_ornotes(&self.shims());
+    }
+
     /// Runs the script with `folders`, then the system folders, as PATH.
     fn install(&self, folders: &[PathBuf]) -> Output {
         let mut path: Vec<PathBuf> = folders.to_vec();
         path.extend([PathBuf::from("/usr/bin"), PathBuf::from("/bin")]);
-        let output = Command::new("/bin/bash")
+        let mut command = Command::new("/bin/bash");
+        command
             .arg(SCRIPT)
             .env_clear()
             .env("HOME", self.home())
-            .env("ASDF_DATA_DIR", self.home().join(".asdf"))
-            .env("PATH", std::env::join_paths(path).unwrap())
-            .output()
-            .unwrap();
+            .env("PATH", std::env::join_paths(path).unwrap());
+        if self.asdf_data_dir_set {
+            command.env("ASDF_DATA_DIR", self.asdf_data());
+        }
+        let output = command.output().unwrap();
         Output {
             code: output.status.code().unwrap_or(-1),
             stderr: String::from_utf8_lossy(&output.stderr).into_owned(),

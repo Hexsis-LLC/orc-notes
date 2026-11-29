@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-b6ccc65b7c900130ca7304f3c91fe4f5",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "3bd0f3c2696273d1112f64cb01f94b77765ef1b42ce60883578869c7b07a075d",
+  "baseCommit": "17e73eae2731515ecba5f6bcdfba19a8fe9823eb",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/install-old-ornotes-any-rust.json",
+      "sha256": "b1ca69083e4e017127ad8a20607b2eaca10da1e04c34eddf9b0902db0d51c8fe"
+    }
+  ]
+}
