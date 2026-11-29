@@ -4,7 +4,7 @@
   "executionId": "2026-11-29T00-16-14-382Z",
   "trackId": "desktop-app",
   "status": "in_progress",
-  "checkpoint": "T4.7:blocked",
+  "checkpoint": "T4.8:blocked",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "autonomous",
@@ -1058,52 +1058,28 @@
         "T4.5",
         "T4.6"
       ],
-      "status": "blocked",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "89d49e3",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": "Owner's first look at the visual design (T4.7): an external prerequisite in Autonomous mode. Screenshots in light and dark of the workspace list, the workspace shell, and the design system (tokens, type, glyphs, icons, spacing, focus, column alignment) are ready in the worktree's .scratch/design-first-look/ for the orchestrator to bring to the owner. Phase 4 continues only after the owner approves the look or asks for changes; the approval date then goes in docs/design/desktop-app.md. Separately, T4.8 waits for Phase 3 to be integrated so task app:dev opens the real database (NFR-013).",
+      "verification": "The owner approved the first look on 2026-11-29 with an approving review and no comments on https://glasspage.ai/p/2ya7qe4g43rzbgdh3s0q, which showed ten screenshots in light and dark: the workspace list, the workspace shell, the Sessions menu open, a session's Log tab (a mock in the approved prototype's style), and the design system. The approval covers the standard title bar, the sessions menu, and 16/24 card padding. docs/design/desktop-app.md records the date and those departures at 89d49e3; link checker 0 broken.",
+      "approval": "The owner's approval of the look, relayed by the orchestrator on 2026-11-29.",
+      "blocker": null,
       "handoff": {
         "decisions": [
-          "Screenshots come from the dev fixtures (invented data shaped like the owner's workspace) through impeccable shot at 1440x900; ?theme=light renders the light tokens on this dark Mac.",
-          "The design-system sheet is a standalone page built from the app's real tokens.css, fonts, icons, and glyphs, not part of the app.",
-          "impeccable detect over every changed Svelte and CSS file reported no findings.",
-          "Not shown in a screenshot: the Sessions menu open, and the focus ring in context; the sheet shows the focus ring."
+          "The approval date and the three approved departures are in docs/design/desktop-app.md's Visual design section.",
+          "T7.6's Log tab uses the built screens' time format (relative times, with the toolbar's locale clock), not the mock's 24-hour '23:34'."
         ],
         "failedApproaches": [],
-        "openQuestions": [
-          "Does the owner approve treatment A as built, or want changes to the foundation before Phases 5 to 8?"
-        ],
-        "nextAction": "On approval: record the approval date in docs/design/desktop-app.md and complete T4.7 with that commit. On changes: apply them to the design foundation, take new screenshots, and ask again.",
+        "openQuestions": [],
+        "nextAction": "T4.8 waits for Phase 3 to be integrated so task app:dev opens the real database read-only.",
         "sources": [
           {
-            "path": ".scratch/design-first-look/workspaces-light/1440x900.png",
-            "sha256": "fc67d92e8a535c19f38248e00986423c316b0ade775667cfef0c9ae5b32e66cf"
-          },
-          {
-            "path": ".scratch/design-first-look/workspaces-dark/1440x900.png",
-            "sha256": "7a74d40fed951275159a472cb030e14959ca21505731f782a50a2a3d816c9094"
-          },
-          {
-            "path": ".scratch/design-first-look/shell-light/1440x900.png",
-            "sha256": "1b29f19b0420a33a2cb40b515d616682f6af80dbad156a5d5b3215e763bc0c3c"
-          },
-          {
-            "path": ".scratch/design-first-look/shell-dark/1440x900.png",
-            "sha256": "736bb42b512f00967aeb0d4a2f446ac3edff2baffcc3b7b3f899c9407040c0b3"
-          },
-          {
-            "path": ".scratch/design-first-look/ds-light/1440x1000-full.png",
-            "sha256": "2e5cde2e84e688677efbde27c29bfb3bc73af72a4a2acbcafcd2e3dc6d49657b"
-          },
-          {
-            "path": ".scratch/design-first-look/ds-dark/1440x1000-full.png",
-            "sha256": "1e7c8db246b93941fc697d5e3899b7505029ec8d8a0b9548d802258e54a5d709"
+            "path": "docs/design/desktop-app.md",
+            "sha256": "39c7626fb37fa487732fa6c425ef500cef48f6394cff5fb0bbbc43ba21f98388"
           }
         ]
       }
@@ -1122,7 +1098,7 @@
         "T4.6",
         "T4.7"
       ],
-      "status": "pending",
+      "status": "blocked",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -1131,7 +1107,7 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": null
+      "blocker": "Phase 4's User Manual Verification waits for Phase 3 to be integrated, so task app:dev opens the owner's real database read-only (NFR-013, AC-041). Phase 3 depends on Phase 2, which starts only after track strict-cli (#26, PR #27) merges into main. Every other Phase 4 task is complete (T4.1 to T4.7)."
     },
     "P5": {
       "id": "P5",
