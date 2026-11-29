@@ -6,6 +6,7 @@ import { api, listenForMenuRefresh, live } from '$lib/api';
 import { clearMocks, emitMenuRefresh, mockBackend, type Backend } from '$lib/api/testing';
 import { announcements } from '$lib/nav/announce.svelte';
 import { manualRefresh } from '$lib/nav/refresh.svelte';
+import { toasts } from '$lib/nav/toasts.svelte';
 import RefreshControl from './RefreshControl.svelte';
 
 async function settle(): Promise<void> {
@@ -37,6 +38,7 @@ describe('Given a view reading the workspaces and Waiting on you', () => {
 		stop();
 		await settle();
 		clearMocks();
+		toasts.clear();
 	});
 
 	describe('When the refresh button is pressed', () => {
@@ -53,8 +55,11 @@ describe('Given a view reading the workspaces and Waiting on you', () => {
 			expect(reads(backend, 'waiting_on_you')).toBe(2);
 		});
 
-		it('Then the refresh is announced politely', () => {
-			expect(announcements.message).toBe('Refreshed');
+		it('Then a toast says the view is up to date, announced politely', () => {
+			expect([toasts.items.map((t) => t.text), announcements.message]).toEqual([
+				['Up to date'],
+				'Up to date'
+			]);
 		});
 
 		it('Then the refresh has finished', () => {

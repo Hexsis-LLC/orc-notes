@@ -261,6 +261,12 @@ Accepted on 2026-11-29. The owner said: "Anything that I'm talking about maps ri
 
 So the list, and Kanban where it fits, gets what the map gets for getting around: Waiting on you and roll-up links go through the view the workspace opens in, landing on the entry's row; back and forward restore the list's scroll and filters; a parent's children are a level of the list you can step into and back out of, with a lineage breadcrumb; rows grow into what they open and take the return highlight; and parent rows show their roll-up. What belongs to a canvas stays on the map: pan and zoom, the zoom control, Fit, the key, and the dot grid ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
 
+## Confirm actions that show nothing with a small toast
+
+Accepted on 2026-11-29. The owner said: "When doing an action like copying a link, either using the keyboard shortcut or clicking the button, there should be a small toast message in the corner (bottom corner, probably), saying 'Link copied' or something like that, so that the user has feedback that something has happened. This applies to any action where there's no feedback. We should have feedback, and if there's no natural feedback, then it should have a small toast message."
+
+So one toast system confirms every action with no result of its own on screen: copying a link, refreshing ("Up to date"), the skill and update actions in Settings, and any failure, such as a reference that can't open. Actions whose result is plain, such as navigating or toggling a filter, get none ([design](design/desktop-app.md#toasts), [track](https://github.com/exaby73/or-notes/issues/17)).
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.

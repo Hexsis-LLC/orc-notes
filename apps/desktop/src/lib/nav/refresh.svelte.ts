@@ -1,10 +1,11 @@
 import { refreshAll } from '$lib/api';
-import { announce } from './announce.svelte';
+import { ApiError } from '$lib/api';
+import { toasts } from './toasts.svelte';
 
 /**
  * The manual refresh (FR-027): re-reads everything the current view shows,
- * then says so quietly. A fallback only: live updates keep running
- * throughout (ADR 0008).
+ * then says it's up to date in a toast (FR-042), or why it couldn't. A
+ * fallback only: live updates keep running throughout (ADR 0008).
  */
 class ManualRefresh {
 	running = $state(false);
@@ -14,7 +15,9 @@ class ManualRefresh {
 		this.running = true;
 		try {
 			await refreshAll();
-			announce('Refreshed');
+			toasts.show('Up to date', { glyph: 'refresh' });
+		} catch (reason) {
+			toasts.error(`Couldn't refresh: ${ApiError.from(reason).message}`);
 		} finally {
 			this.running = false;
 		}

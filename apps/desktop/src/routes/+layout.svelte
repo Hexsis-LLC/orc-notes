@@ -8,6 +8,7 @@
 	import { resolve } from '$app/paths';
 	import { api, live } from '$lib/api';
 	import Announcer from '$lib/components/Announcer.svelte';
+	import Toaster from '$lib/components/shell/Toaster.svelte';
 	import DatabaseState from '$lib/components/DatabaseState.svelte';
 	import CopyLink from '$lib/components/CopyLink.svelte';
 	import AppShell from '$lib/components/shell/AppShell.svelte';
@@ -126,3 +127,4 @@
 </AppShell>
 
 <Announcer />
+<Toaster />

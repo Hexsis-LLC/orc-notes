@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMocks, mockBackend } from '$lib/api/testing';
+import { toasts } from '$lib/nav/toasts.svelte';
 import OpenReference from './OpenReference.svelte';
 
 const goto = vi.hoisted(() => vi.fn());
@@ -37,7 +38,10 @@ describe('Given the Open reference field', () => {
 		render(OpenReference);
 	});
 
-	afterEach(() => clearMocks());
+	afterEach(() => {
+		clearMocks();
+		toasts.clear();
+	});
 
 	describe('When a valid reference is opened', () => {
 		beforeEach(() => open('ornotes://or-notes/entry/e12'));
@@ -52,6 +56,15 @@ describe('Given the Open reference field', () => {
 
 		it("Then a message says why it can't open", () => {
 			expect(screen.getByRole('alert').textContent).toContain("isn't a valid reference");
+		});
+
+		it('Then a toast says it in the error style too', () => {
+			expect(toasts.items.map((t) => [t.tone, t.text])).toEqual([
+				[
+					'error',
+					"Couldn't open https://example.com: 'https://example.com' isn't a valid reference: it must start with ornotes://"
+				]
+			]);
 		});
 
 		it('Then the current view stays', () => {

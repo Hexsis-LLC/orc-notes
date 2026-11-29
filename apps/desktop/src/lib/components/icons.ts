@@ -99,6 +99,12 @@ export const icons = {
 		['path', { d: 'M8 6h12M8 12h12M8 18h8' }],
 		['path', { d: 'M4 6h.01M4 12h.01M4 18h.01' }]
 	],
+	check: [['path', { d: 'm5 12.5 4.5 4.5L19 7.5' }]],
+	close: [['path', { d: 'M6.5 6.5l11 11M17.5 6.5l-11 11' }]],
+	alert: [
+		['circle', { cx: '12', cy: '12', r: '8.5' }],
+		['path', { d: 'M12 7.5v5.5M12 16.5h.01' }]
+	],
 	minus: [['path', { d: 'M5 12h14' }]],
 	plus: [['path', { d: 'M12 5v14M5 12h14' }]],
 	fit: [

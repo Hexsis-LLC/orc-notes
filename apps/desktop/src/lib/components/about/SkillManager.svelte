@@ -7,7 +7,7 @@
 <script lang="ts">
 	import { api, ApiError, type SkillStatus } from '$lib/api';
 	import { harnessName } from '$lib/format/harness';
-	import { announce } from '$lib/nav/announce.svelte';
+	import { toasts } from '$lib/nav/toasts.svelte';
 	import ActionButton from '../settings/ActionButton.svelte';
 
 	let {
@@ -46,14 +46,16 @@
 					text: 'Agents reread the skill and run ornotes skills ack before their next write; the CLI holds writes until then.'
 				});
 			}
-			announce(
+			toasts.show(
 				action === 'remove'
 					? `Removed the ${name} skill`
-					: `The ${name} skill is now at ${appVersion}. Agents reread it and run ornotes skills ack before their next write.`
+					: `${action === 'install' ? 'Installed' : 'Updated'} the ${name} skill to ${appVersion}`
 			);
 			onchange();
 		} catch (reason) {
-			onmessage({ kind: 'error', text: ApiError.from(reason).message });
+			const message = ApiError.from(reason).message;
+			onmessage({ kind: 'error', text: message });
+			toasts.error(`Couldn't ${action} the ${name} skill: ${message}`);
 		} finally {
 			busy = false;
 		}

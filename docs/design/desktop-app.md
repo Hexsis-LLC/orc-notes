@@ -95,6 +95,19 @@ Every card, row, and item that opens an entry is a place, `data-place="<workspac
 - **The transition:** opening grows the new screen out of the place's rectangle into the whole screen by `clip-path`, over a frozen copy of the page left behind; going back shrinks a frozen copy of the page into the place, fading at the end. 220 ms, eased, no bounce. It clips a copy with the Web Animations API rather than using the View Transitions API, which needs Safari 18's WebKit and so isn't on every Mac at the app's macOS 13 floor. With reduced motion, nothing animates and pages switch at once.
 - **The highlight:** `data-returned` draws an accent ring and a soft accent tint inside the place for 1.5 s, fading after the first 40%. With reduced motion it shows still and goes when the time is up, so it never depends on motion.
 
+### Toasts
+
+A toast confirms an action that has no result of its own on screen ([decision](../product-decisions.md#confirm-actions-that-show-nothing-with-a-small-toast); `src/lib/nav/toasts.svelte.ts`, `Toaster.svelte`).
+
+- **Where and how:** in the window's bottom right corner, on the gutter, clear of the map's zoom control and Key on the left. One line on the raised surface with a hairline border, a glyph before it, and a dismiss button. At most two show; a newer one pushes out the oldest. Each goes after 2 s, waiting while the pointer rests on the toasts. An error has the accent's border, tint, and alert glyph, gives the reason, and stays until it's dismissed.
+- **Heard too:** every toast is announced through the app's one polite live region. With reduced motion it appears and goes with no fade.
+- **What gets one:**
+  - copy link from any button (the toolbar's, a card's, a row's, a workspace card's, a Waiting on you item's, a human note's, an instruction's), ⌘⇧C, and the app menu: "Link copied";
+  - refresh by its button, ⌘R, or the app menu: "Up to date", in place of the spoken-only "Refreshed";
+  - in Settings: installing, updating, or removing the skill; turning the update check on or off; and Check now, which says why updates aren't available;
+  - every failure with nothing else to show it: a link that can't be copied, a refresh that fails, a reference that can't open (from Open reference, which also shows it inline, a link in a note, or macOS), a skill action the core refuses (also inline), the update switch, Check now, Reveal in Finder, and a web link the browser can't open.
+- **What doesn't:** navigating, opening a map, a filter or toggle, the key, zooming, Reveal in Finder and web links that work (Finder and the browser show them), and Back's return, which has its own highlight and announcement.
+
 ### Settings
 
 Settings lays out like a macOS settings pane: a heading over each group, a bordered box of rows, the label on the left in one 200 px column, the value in the next, and the control on the right ([decision](../product-decisions.md#show-every-update-setting-built-and-switched-off)).

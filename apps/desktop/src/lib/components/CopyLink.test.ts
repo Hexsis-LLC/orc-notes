@@ -4,6 +4,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
 import { announcements } from '$lib/nav/announce.svelte';
+import { toasts } from '$lib/nav/toasts.svelte';
 import CopyLink from './CopyLink.svelte';
 
 async function settle(): Promise<void> {
@@ -23,7 +24,10 @@ describe('Given a copy link for an entry', () => {
 		await settle();
 	});
 
-	afterEach(() => clearMocks());
+	afterEach(() => {
+		clearMocks();
+		toasts.clear();
+	});
 
 	it('Then the core builds the reference for that entry', () => {
 		expect(backend.calls).toContainEqual({
@@ -36,8 +40,11 @@ describe('Given a copy link for an entry', () => {
 		expect(backend.clipboard).toEqual(['ornotes://or-notes/entry/e12']);
 	});
 
-	it('Then the copy is announced', () => {
-		expect(announcements.message).toBe('Link copied');
+	it('Then a toast says "Link copied", announced politely', () => {
+		expect([toasts.items.map((t) => t.text), announcements.message]).toEqual([
+			['Link copied'],
+			'Link copied'
+		]);
 	});
 
 	it('Then the button confirms the copy', () => {

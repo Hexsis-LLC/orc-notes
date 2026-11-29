@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { SkillStatus } from '$lib/api';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
 import { settle } from '$lib/testing/entries';
+import { toasts } from '$lib/nav/toasts.svelte';
 import Page from './+page.svelte';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
@@ -162,10 +163,17 @@ describe('Given no installed skill', () => {
 		await userEvent.click(screen.getByRole('button', { name: 'Install' }));
 	});
 
-	afterEach(() => clearMocks());
+	afterEach(() => {
+		clearMocks();
+		toasts.clear();
+	});
 
 	it('When install is pressed, then the app installs it', () => {
 		expect(calls.calls.map((c) => c.command)).toContain('skill_install');
+	});
+
+	it('When install is pressed, then a toast says it', () => {
+		expect(toasts.items.map((t) => t.text)).toEqual(['Installed the Claude Code skill to 0.2.0']);
 	});
 });
 
@@ -273,6 +281,11 @@ describe('Given this build, with updates switched off until OR Notes is publishe
 		beforeEach(() =>
 			userEvent.click(screen.getByRole('switch', { name: 'Check for updates automatically' }))
 		);
+
+		it('Then a toast says update checks are off', async () => {
+			await settle();
+			expect(toasts.items.map((t) => t.text)).toContain('Update checks turned off');
+		});
 
 		it('Then the shared setting is written off', () => {
 			expect(calls.calls.find((c) => c.command === 'set_update_check')?.args).toEqual({

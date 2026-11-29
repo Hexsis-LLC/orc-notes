@@ -1,4 +1,5 @@
 import { goto } from '$app/navigation';
+import { toasts } from './toasts.svelte';
 import { api, ApiError } from '$lib/api';
 
 /**
@@ -24,6 +25,9 @@ export async function openReference(
 		await goto(route);
 		return { ok: true };
 	} catch (reason) {
-		return { ok: false, error: ApiError.from(reason) };
+		const error = ApiError.from(reason);
+		// The field shows it inline too; a link from macOS or a note has only this.
+		toasts.error(`Couldn't open ${reference}: ${error.message}`);
+		return { ok: false, error };
 	}
 }

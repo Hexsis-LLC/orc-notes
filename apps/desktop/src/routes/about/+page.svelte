@@ -17,7 +17,7 @@
 	import Switch from '$lib/components/settings/Switch.svelte';
 	import { harnessName } from '$lib/format/harness';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
-	import { announce } from '$lib/nav/announce.svelte';
+	import { toasts } from '$lib/nav/toasts.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 
 	const versions = live(() => api.appVersions());
@@ -49,10 +49,11 @@
 		updateError = null;
 		try {
 			await api.setUpdateCheck(enabled);
-			announce(enabled ? 'Update checks turned on' : 'Update checks turned off');
+			toasts.show(enabled ? 'Update checks turned on' : 'Update checks turned off');
 			void updates.refetch();
 		} catch (reason) {
 			updateError = ApiError.from(reason).message;
+			toasts.error(`Couldn't change the update check: ${updateError}`);
 		}
 	}
 
@@ -60,10 +61,11 @@
 		updateError = null;
 		try {
 			const { check } = await api.checkForUpdates();
-			announce(check.outcome === 'disabled' ? check.reason : 'Checked for updates');
+			toasts.show(check.outcome === 'disabled' ? check.reason : 'Checked for updates');
 			void updates.refetch();
 		} catch (reason) {
 			updateError = ApiError.from(reason).message;
+			toasts.error(`Couldn't check for updates: ${updateError}`);
 		}
 	}
 
@@ -71,7 +73,7 @@
 		try {
 			await api.revealDataFolder();
 		} catch (reason) {
-			announce(ApiError.from(reason).message);
+			toasts.error(`Couldn't show the data folder: ${ApiError.from(reason).message}`);
 		}
 	}
 </script>
@@ -254,7 +256,9 @@
 								href={about.repository}
 								onclick={(event) => {
 									event.preventDefault();
-									void openUrl(about.repository);
+									openUrl(about.repository).catch(() =>
+										toasts.error(`Couldn't open ${about.repository}`)
+									);
 								}}
 							>
 								{about.repository.replace(/^https:\/\//, '')}

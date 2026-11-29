@@ -8,6 +8,7 @@
 	import { openUrl } from '@tauri-apps/plugin-opener';
 	import type { Nodes, RootContent } from 'mdast';
 	import { openReference } from '$lib/nav/open';
+	import { toasts } from '$lib/nav/toasts.svelte';
 	import Self from './MarkdownNode.svelte';
 	import { linkKind } from './parse';
 
@@ -18,7 +19,7 @@
 	function activate(event: MouseEvent, url: string) {
 		event.preventDefault();
 		if (linkKind(url) === 'app') void openReference(url);
-		else void openUrl(url);
+		else openUrl(url).catch(() => toasts.error(`Couldn't open ${url}`));
 	}
 </script>
 
