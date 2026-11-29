@@ -253,6 +253,38 @@ mod given_an_entry_the_log_named_three_times_since_its_next_step_changed {
         }
     }
 
+    mod when_a_fog_item_moves_onto_it {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, Error) {
+            let (mut test, workspace, session) = setup_drifting();
+            test.write(|tx| fog::add(tx, &workspace, &session, "Which API?", None));
+            let error = test.write_err(|tx| {
+                fog::move_to(
+                    tx,
+                    &workspace,
+                    &session,
+                    "f1",
+                    "s1",
+                    Some("e1"),
+                    &reason("it belongs to e1"),
+                )
+            });
+            (test, workspace, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_entry_drifting() {
+            assert_eq!(act().2.code, ErrorCode::EntryDrifting);
+        }
+
+        #[test]
+        fn then_the_fog_item_stays_at_the_top_level() {
+            let (mut test, workspace, _) = act();
+            assert_eq!(test.read(|tx| fog::get(tx, &workspace, "f1")).entry, None);
+        }
+    }
+
     mod when_its_human_note_is_set {
         use super::*;
 
@@ -890,6 +922,26 @@ mod given_an_unfinished_entry_with_no_next_step_the_log_named_three_times {
     fn then_it_is_not_drifting() {
         let (mut test, workspace, _) = setup_migrated();
         assert!(!get(&mut test, &workspace, "e1").drifting);
+    }
+
+    #[test]
+    fn when_a_fog_item_moves_onto_it_then_it_is_refused_as_next_step_required() {
+        let (mut test, workspace, session) = setup_migrated();
+        test.write(|tx| fog::add(tx, &workspace, &session, "Which API?", None));
+
+        let error = test.write_err(|tx| {
+            fog::move_to(
+                tx,
+                &workspace,
+                &session,
+                "f1",
+                "s1",
+                Some("e1"),
+                &reason("it belongs to e1"),
+            )
+        });
+
+        assert_eq!(error.code, ErrorCode::NextStepRequired);
     }
 
     #[test]
