@@ -56,6 +56,16 @@ fn with_notes(notes: &HumanNotes) -> ChangeOptions<'_> {
     }
 }
 
+/// The required headings, as `## <heading>` lines, that a refusal's
+/// message doesn't name, so following it can't lead to `HUMAN_NOTE_INVALID`.
+fn headings_missing_from(message: &str) -> Vec<String> {
+    ornotes_core::note_shape::HEADINGS
+        .iter()
+        .map(|heading| format!("## {heading}"))
+        .filter(|line| !message.contains(line.as_str()))
+        .collect()
+}
+
 mod given_an_entry_in_doing {
     use super::*;
 
@@ -77,6 +87,12 @@ mod given_an_entry_in_doing {
         #[test]
         fn then_the_refusal_says_how_to_write_the_note() {
             assert!(act().2.message.contains("--human-note <text>"));
+        }
+
+        #[test]
+        fn then_the_refusal_names_every_required_heading() {
+            let missing = headings_missing_from(&act().2.message);
+            assert!(missing.is_empty(), "{missing:?}");
         }
 
         #[test]
@@ -185,6 +201,12 @@ mod given_an_entry_waiting_on_the_human {
         #[test]
         fn then_it_is_refused_as_human_note_required() {
             assert_eq!(act().2.code, ErrorCode::HumanNoteRequired);
+        }
+
+        #[test]
+        fn then_the_refusal_names_every_required_heading() {
+            let missing = headings_missing_from(&act().2.message);
+            assert!(missing.is_empty(), "{missing:?}");
         }
 
         #[test]
@@ -513,6 +535,12 @@ mod given_entries_in_waiting {
         #[test]
         fn then_it_is_refused_as_human_note_required() {
             assert_eq!(act().2.code, ErrorCode::HumanNoteRequired);
+        }
+
+        #[test]
+        fn then_the_refusal_names_every_required_heading() {
+            let missing = headings_missing_from(&act().2.message);
+            assert!(missing.is_empty(), "{missing:?}");
         }
 
         #[test]

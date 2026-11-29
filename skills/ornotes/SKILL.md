@@ -94,7 +94,7 @@ A human note is Markdown on an entry, beside your body, written for a person who
 5. `## My recommendation`: the option you recommend, and why.
 6. `## How to answer`: the exact commands, links, or words the person uses to answer.
 
-Give each section its own heading and paragraphs. Every command that writes a note refuses one that doesn't follow this shape with `HUMAN_NOTE_INVALID` and writes nothing. The refusal names the missing, out-of-order, repeated, or empty headings and shows the template. Notes written before this rule stay as they are.
+Give each section its own heading and paragraphs. An HTML comment, a thematic break (`---`), a code block with nothing in it, or whitespace alone isn't text under a heading, and a `##` line inside a code block or a comment isn't a heading. Every command that writes a note refuses one that doesn't follow this shape with `HUMAN_NOTE_INVALID` and writes nothing. The refusal names the missing, out-of-order, repeated, or empty headings and shows the template. Notes written before this rule stay as they are.
 
 For anything longer than a sentence, write the note in a file and pass `--human-note-file <path>` (or `entry human-note set --file <path>`) rather than `--human-note <text>`: a file keeps the headings and blank lines, where shell quoting easily runs them into one line.
 
@@ -235,7 +235,7 @@ What to do for each code the strict CLI added:
 | `ENTRY_HAS_CHILDREN` | Delete or unlink each live child first. |
 | `ENTRY_HAS_DEPENDENTS` | Finish the entries blocked by it, or unlink them with a reason. |
 | `REASON_REQUIRED` | Run the command again with `--reason <text>`. |
-| `HUMAN_NOTE_REQUIRED` | Run it again with `--human-note`, `--human-note-file`, or `--human-notes <path>` covering every entry listed. |
+| `HUMAN_NOTE_REQUIRED` | Run it again with `--human-note-file`, `--human-note`, or `--human-notes <path>` covering every entry listed, each note in the [required shape](#human-notes). |
 | `HUMAN_NOTE_INVALID` | Nothing was written. Rewrite the note in the [required shape](#human-notes), fixing each heading the message names, then run the command again. |
 | `NO_CHANGE` | It already is that way and nothing was written: check the current state and move on. |
 | `REGROUP_CHANGES_DONE` | Move the listed entries with `entry status` first, or add a new status instead. |

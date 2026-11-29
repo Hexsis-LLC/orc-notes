@@ -308,6 +308,25 @@ mod given_a_note_in_the_required_shape {
     }
 }
 
+mod given_a_note_file_that_starts_with_a_byte_order_mark {
+    use super::*;
+
+    #[test]
+    fn when_it_is_set_then_the_stored_note_has_no_byte_order_mark() {
+        let env = setup();
+        let path = file(
+            &env,
+            "note.md",
+            &format!("\u{FEFF}{}", noted("Pick a channel.")),
+        );
+
+        env.write(&["entry", "human-note", "set", "e1", "--file", &path]);
+
+        let stored = env.json(&["entry", "human-note", "e1"])["data"]["human_note"].clone();
+        assert_eq!(stored, noted("Pick a channel."));
+    }
+}
+
 mod given_the_template_a_refusal_shows {
     use super::*;
 

@@ -185,7 +185,10 @@ pub struct HumanNote(String);
 impl HumanNote {
     /// Accepts `text`, refusing blank text with `INVALID_INPUT` and text
     /// that doesn't follow the shape with `HUMAN_NOTE_INVALID`.
+    /// A leading byte-order mark is dropped before the check and isn't
+    /// stored.
     pub fn new(text: &str) -> Result<HumanNote> {
+        let text = note_shape::without_bom(text);
         if text.trim().is_empty() {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
@@ -212,13 +215,9 @@ impl HumanNote {
 /// The refusal of a blank note, such as "a human note" or "the human note
 /// for e12": it names the headings to write.
 pub(crate) fn blank_note_message(subject: &str) -> String {
-    let headings: Vec<String> = note_shape::HEADINGS
-        .iter()
-        .map(|heading| format!("`## {heading}`"))
-        .collect();
     format!(
-        "{subject} can't be blank; write it as Markdown with these level-2 headings, in this order, each with text under it: {}",
-        headings.join(", ")
+        "{subject} can't be blank; write it as {}",
+        note_shape::rule()
     )
 }
 

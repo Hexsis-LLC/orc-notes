@@ -244,3 +244,251 @@ mod given_human_notes_where_one_isnt_in_the_required_shape {
         }
     }
 }
+
+/// The required sections with `text` in place of the text under `heading`.
+fn with_text(heading: &str, text: &'static str) -> Vec<(&'static str, &'static str)> {
+    SECTIONS
+        .iter()
+        .map(|(name, body)| {
+            if *name == heading {
+                (*name, text)
+            } else {
+                (*name, *body)
+            }
+        })
+        .collect()
+}
+
+/// The six sections with `inserted` as a paragraph after `## What this is`'s
+/// text, so every later heading must still be found.
+fn with_block_after_first(inserted: &str) -> String {
+    let first = format!("{}\n\n{inserted}", SECTIONS[0].1);
+    let mut sections: Vec<(&str, &str)> = SECTIONS.to_vec();
+    sections[0] = ("What this is", &first);
+    note_of(&sections)
+}
+
+mod given_a_line_that_starts_with_an_inline_code_span {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        let note = with_block_after_first("```ornotes entry show e12``` shows it.");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_a_fence_opened_after_a_list_marker {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        let note = with_block_after_first(
+            "- Run this:\n- ```sh\n  ornotes entry show e1\n  ```\n- Then tell me.",
+        );
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_a_fence_opened_after_a_numbered_list_marker {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        let note = with_block_after_first("1. ```sh\n   ornotes entry show e1\n   ```");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_a_fence_opened_in_a_blockquote {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        let note = with_block_after_first("> ```sh\n> ornotes entry show e1\n> ```");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_a_section_that_renders_as_nothing {
+    use super::*;
+
+    /// The heading lines `check` names empty when `## Options` holds only
+    /// `text`.
+    fn empty_with(text: &'static str) -> Vec<String> {
+        let error = HumanNote::new(&note_of(&with_text("Options", text))).unwrap_err();
+        listed(&error.details, "empty")
+    }
+
+    #[test]
+    fn when_it_holds_only_an_html_comment_then_it_is_named_empty() {
+        assert_eq!(empty_with("<!-- TODO -->"), ["## Options"]);
+    }
+
+    #[test]
+    fn when_it_holds_only_a_multi_line_html_comment_then_it_is_named_empty() {
+        assert_eq!(empty_with("<!--\nTODO\nlater\n-->"), ["## Options"]);
+    }
+
+    #[test]
+    fn when_it_holds_only_a_dash_thematic_break_then_it_is_named_empty() {
+        assert_eq!(empty_with("---"), ["## Options"]);
+    }
+
+    #[test]
+    fn when_it_holds_only_a_star_thematic_break_then_it_is_named_empty() {
+        assert_eq!(empty_with("* * *"), ["## Options"]);
+    }
+
+    #[test]
+    fn when_it_holds_only_an_underscore_thematic_break_then_it_is_named_empty() {
+        assert_eq!(empty_with("___"), ["## Options"]);
+    }
+
+    #[test]
+    fn when_it_holds_only_an_empty_fenced_block_then_it_is_named_empty() {
+        assert_eq!(empty_with("```\n\n```"), ["## Options"]);
+    }
+
+    #[test]
+    fn when_it_holds_only_zero_width_spaces_then_it_is_named_empty() {
+        assert_eq!(empty_with("\u{200B}\u{200B}"), ["## Options"]);
+    }
+
+    #[test]
+    fn when_it_holds_only_non_breaking_spaces_then_it_is_named_empty() {
+        assert_eq!(empty_with("\u{00A0}\u{3000}"), ["## Options"]);
+    }
+}
+
+mod given_all_six_headings_inside_one_html_comment {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_details_name_every_heading_missing() {
+        let note = format!("<!--\n{}-->\n", note_of(&SECTIONS));
+
+        let error = HumanNote::new(&note).unwrap_err();
+
+        assert_eq!(listed(&error.details, "missing").len(), 6);
+    }
+}
+
+mod given_a_note_that_starts_with_a_byte_order_mark {
+    use super::*;
+
+    fn note() -> String {
+        format!("\u{FEFF}{}", note_of(&SECTIONS))
+    }
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        assert!(HumanNote::new(&note()).is_ok());
+    }
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_stored_text_has_no_byte_order_mark() {
+        assert!(
+            !HumanNote::new(&note())
+                .unwrap()
+                .as_str()
+                .starts_with('\u{FEFF}')
+        );
+    }
+
+    #[test]
+    fn when_it_is_one_of_the_human_notes_then_they_are_accepted() {
+        let json = serde_json::json!({ "e1": note() }).to_string();
+
+        assert!(HumanNotes::parse(&json).is_ok());
+    }
+}
+
+mod given_a_heading_inside_a_tilde_fence {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_details_name_that_heading_missing() {
+        let mut note = note_of(&SECTIONS[..5]);
+        note.push_str("\n~~~markdown\n## How to answer\n\nTell me.\n~~~\n");
+
+        let error = HumanNote::new(&note).unwrap_err();
+
+        assert_eq!(listed(&error.details, "missing"), ["## How to answer"]);
+    }
+}
+
+mod given_a_tilde_fence_that_closes {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_headings_after_it_are_found() {
+        let note = with_block_after_first("~~~\n## Not a heading\n~~~");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_a_fence_indented_three_spaces {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_a_heading_inside_it_isnt_counted() {
+        let mut note = note_of(&SECTIONS[..5]);
+        note.push_str("\n   ```\n## How to answer\n\nTell me.\n   ```\n");
+
+        let error = HumanNote::new(&note).unwrap_err();
+
+        assert_eq!(listed(&error.details, "missing"), ["## How to answer"]);
+    }
+}
+
+mod given_backticks_indented_four_spaces {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_they_dont_open_a_fence() {
+        let note = with_block_after_first("    ```\n    indented code");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_headings_with_closing_hashes {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        let note = note_of(&SECTIONS).replace("## Options\n", "## Options ##\n");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_a_note_with_crlf_line_endings {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        let note = note_of(&SECTIONS).replace('\n', "\r\n");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_a_heading_indented_four_spaces {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_details_name_that_heading_missing() {
+        let note = note_of(&SECTIONS).replace("## Options\n", "    ## Options\n");
+
+        let error = HumanNote::new(&note).unwrap_err();
+
+        assert_eq!(listed(&error.details, "missing"), ["## Options"]);
+    }
+}

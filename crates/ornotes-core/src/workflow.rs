@@ -896,7 +896,8 @@ fn write_human_notes(
         return Err(Error::new(
             ErrorCode::HumanNoteRequired,
             format!(
-                "this change puts {named} in '{status}', which needs the human, so each needs its human note for the person; pass --human-notes <path>, a JSON object mapping each of {named} to its note"
+                "this change puts {named} in '{status}', which needs the human, so each needs its human note for the person; pass --human-notes <path>, a JSON object mapping each of {named} to its note, each in {}",
+                note_shape::rule()
             ),
         )
         .with_details(json!({"status": status, "entries": listed})));
