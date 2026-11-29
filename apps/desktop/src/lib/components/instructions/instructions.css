@@ -1,0 +1,54 @@
+/* Shared by the Instructions screen and a workspace's Instructions tab. */
+.instructions {
+	--instruction-cols: 48px minmax(0, 1fr) 168px var(--control);
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding-bottom: var(--space-6);
+}
+.instructions .head {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	display: grid;
+	grid-template-columns: var(--instruction-cols);
+	column-gap: var(--space-4);
+	align-items: center;
+	height: 32px;
+	padding: 0 var(--gutter);
+	background: var(--bg);
+	border-bottom: 1px solid var(--line);
+	font: 500 12px/16px var(--font-ui);
+	color: var(--text-3);
+}
+.instructions .group {
+	display: flex;
+	align-items: center;
+	gap: var(--space-2);
+	height: var(--row);
+	margin: var(--space-4) 0 0;
+	padding: 0 var(--gutter);
+	font: 600 13px/20px var(--font-ui);
+	border-bottom: 1px solid var(--line);
+}
+.instructions .group .icon {
+	color: var(--text-3);
+}
+.instructions .n {
+	color: var(--text-3);
+	font-weight: 400;
+}
+.instructions .sub {
+	margin-left: var(--space-1);
+	font: var(--type-meta);
+	color: var(--text-3);
+}
+.instructions .mono {
+	font: 400 13px/20px var(--font-mono);
+}
+.instructions .none {
+	margin: 0;
+	padding: 10px var(--gutter);
+	color: var(--text-3);
+	border-bottom: 1px solid var(--line);
+}

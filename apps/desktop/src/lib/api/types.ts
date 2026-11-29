@@ -34,7 +34,8 @@ export type Status = { name: string; group: Group; needs_human: boolean };
 export type Workflow = {
 	name: string;
 	statuses: Status[];
-	transitions: { from: string; to: string }[];
+	/** A `from` of null means from any status. */
+	transitions: { from: string | null; to: string }[];
 };
 
 /** One row in a list, a card, or a Waiting on you item. Never a body or a human note's text. */
@@ -79,6 +80,7 @@ export type Instruction = {
 	id: string;
 	layer: 'global' | 'harness' | 'workspace';
 	harness: string | null;
+	/** As the core prints it: "start", "close", or "every:<N>". */
 	cadence: string;
 	text: string;
 	reference: string;

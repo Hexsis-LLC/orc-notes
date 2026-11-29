@@ -72,7 +72,7 @@ type Session = {
 type Workflow = {
 	name: string;
 	statuses: { name: string; group: Group; needs_human: boolean }[];
-	transitions: { from: string; to: string }[];
+	transitions: { from: string | null; to: string }[]; // from null: from any status
 };
 
 // One row in a list, a card, or a Waiting on you item. Never carries a body or a human note's text.
@@ -93,7 +93,7 @@ type FogItem = {
 
 type Instruction = {
 	id: string; layer: 'global' | 'harness' | 'workspace'; harness: string | null;
-	cadence: string; // as the CLI prints it, such as "start" or "every 10 writes"
+	cadence: string; // as the core prints it: "start", "close", or "every:<N>"
 	text: string;
 	reference: string; // the ADR 0009 instruction reference
 };

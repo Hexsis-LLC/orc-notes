@@ -84,7 +84,7 @@ export const workflows: Workflow[] = [
 			{ from: 'doing', to: 'needs-human' },
 			{ from: 'review', to: 'done' },
 			{ from: 'needs-human', to: 'doing' },
-			{ from: '*', to: 'dropped' }
+			{ from: null, to: 'dropped' }
 		]
 	},
 	{
@@ -579,7 +579,7 @@ export const instructions: Instruction[] = [
 		id: 'i3',
 		layer: 'harness',
 		harness: 't3-code',
-		cadence: 'every 10 writes',
+		cadence: 'every:10',
 		text: 'Unlink merged pull requests from the thread.',
 		reference: 'ornotes:///instruction/i3'
 	},
@@ -603,7 +603,7 @@ export const instructions: Instruction[] = [
 		id: 'i7',
 		layer: 'workspace',
 		harness: null,
-		cadence: 'every 20 writes',
+		cadence: 'every:20',
 		text: 'Run task check before you push.',
 		reference: 'ornotes://or-notes/instruction/i7'
 	}
