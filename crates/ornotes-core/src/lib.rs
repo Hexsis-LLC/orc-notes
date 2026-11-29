@@ -1,6 +1,6 @@
 //! The domain and storage of OR Notes: workspaces, sessions, entries, versions,
-//! workflows, links, fog items, session logs, and instructions, kept in one
-//! SQLite database.
+//! workflows, links, fog items, session logs, instructions, and friction,
+//! kept in one SQLite database.
 //!
 //! The CLI and the desktop app are thin adapters over this crate, so every rule
 //! lives here once.
@@ -11,6 +11,7 @@ pub mod detect;
 pub mod entry;
 pub mod error;
 pub mod fog;
+pub mod friction;
 pub mod link;
 pub mod log;
 pub mod map;
