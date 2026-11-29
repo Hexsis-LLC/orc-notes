@@ -3,14 +3,14 @@
   "trackId": "tracking-health",
   "title": "Tracking health",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "in_progress",
+  "checkpoint": "ready",
   "revision": 2,
   "dependencies": [],
   "commits": {
     "spec": "op:revise-974ec4272a5b0b606d15fe492c5f7207",
-    "plan": "op:revise-974ec4272a5b0b606d15fe492c5f7207",
-    "dependencyContext": "op:revise-974ec4272a5b0b606d15fe492c5f7207"
+    "plan": "op:review-4b7b9542599ee5bd277d9880fc14b61b",
+    "dependencyContext": "op:review-4b7b9542599ee5bd277d9880fc14b61b"
   },
   "artifactProgress": [],
   "operation": null,
@@ -80,6 +80,26 @@
         "kind": "persisted-mode",
         "originExecutionId": "2026-11-29T08-28-47-929Z",
         "operation": "op:review-b9b505d6213f6b4d5a2ce9c30f190a16"
+      }
+    },
+    {
+      "cycle": 3,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-29T15-57-14-404Z",
+      "planRevision": 4,
+      "graphDigest": "f9f600ea67af0a657288703a71668faa43e51cd4fbd057c7f53005bc560db795",
+      "reviewedHead": "f8527f39f4da03686a98376dfd1cbdb8aa98c3a1",
+      "commitRange": "fec87d03e1650acbba10352982db5c767f317762..f8527f39f4da03686a98376dfd1cbdb8aa98c3a1",
+      "bugs": [
+        "tracks/tracking-health/bugs/review-3.md"
+      ],
+      "attemptedFindingIds": [
+        "adding-write-counts-toward-cadence"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-29T08-28-47-929Z",
+        "operation": "op:review-4b7b9542599ee5bd277d9880fc14b61b"
       }
     }
   ],
@@ -265,6 +285,10 @@
     {
       "action": "implement",
       "commit": "op:implement-25faeac4751e4f7c05d2b333ff671cce"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-4b7b9542599ee5bd277d9880fc14b61b"
     }
   ],
   "autonomousReview": {
@@ -273,7 +297,9 @@
     "authorizedAt": "2026-11-29T08:28:47.929Z",
     "initialBaseCommit": "fec87d03e1650acbba10352982db5c767f317762",
     "specCommit": "op:revise-974ec4272a5b0b606d15fe492c5f7207",
-    "checkpoint": "reviewing",
+    "checkpoint": "remediating",
+    "reviewedExecutionId": "2026-11-29T15-57-14-404Z",
+    "reviewedHead": "f8527f39f4da03686a98376dfd1cbdb8aa98c3a1",
     "findings": [
       {
         "id": "drift-bypass-same-next-step",
@@ -286,7 +312,7 @@
       {
         "id": "follow-up-needs-human-advice-unfollowable",
         "summary": "A follow-up into a status that needs the human gets advice that can't be followed as written: first HUMAN_NOTE_REQUIRED flags log add can't take (fixed), then a missing --reason when the target status requires one, against the actionable-refusals rule.",
-        "status": "open",
+        "status": "resolved",
         "attemptExecutionIds": [
           "2026-11-29T13-47-01-144Z"
         ]
@@ -398,18 +424,24 @@
       {
         "id": "next-step-required-advice-no-session",
         "summary": "NEXT_STEP_REQUIRED advice on entry status, workflow, and restore leaves out --session, so it fails with SESSION_REQUIRED as written.",
-        "status": "open",
+        "status": "resolved",
         "attemptExecutionIds": []
       },
       {
         "id": "entries-overdue-advice-omits-entry-next",
         "summary": "ENTRIES_OVERDUE advice doesn't name entry next for an overdue entry with no next step or one that drifts, whose advised touch is refused.",
-        "status": "open",
+        "status": "resolved",
         "attemptExecutionIds": []
       },
       {
         "id": "skill-settle-text-gaps",
         "summary": "The skill and docs omit that fog move to another session settles open_fog, and say a missing next step raises next_step_missing where an overdue entry raises overdue.",
+        "status": "resolved",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "adding-write-counts-toward-cadence",
+        "summary": "An every:N/duration instruction added or edited with --session counts the adding write toward its N writes, so it comes due one write early, against AC-056.",
         "status": "open",
         "attemptExecutionIds": []
       }

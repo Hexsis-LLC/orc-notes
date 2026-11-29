@@ -2,7 +2,7 @@
 
 - Track: `tracking-health`
 - Spec revision: 2
-- Plan revision: 4
+- Plan revision: 5
 - Status: proposed
 
 Phase 1 records the owner's decisions and the ADRs, and Phase 2 lands schema version 5, every new error code, and the workspace settings, so no later phase adds a migration or an error code. After Phase 2, three lanes run in parallel, split by the area of code they change:
@@ -423,6 +423,31 @@ The human verifies the complete track, with PR review round 1's remediation and 
 - [x] T21.1 User Manual Verification <!-- commit: 7666b54501251062fc6dde6474db438dbb1faffd -->
 
 - Phase completion commit: `7666b54501251062fc6dde6474db438dbb1faffd`
+
+## Phase 22: Review remediation 3, the adding write
+
+- Phase dependencies: P21
+
+### Outcome
+
+The Low finding of review cycle 3 (`bugs/review-3.md`) is fixed with a test that fails before the fix. Manual verification: `task check` passes, and the diff changes only what the finding names.
+
+- [ ] T22.1 Record the acting session's write count as the count after the adding or editing write in `cadence_start`, so an `every:<N>/<duration>` instruction added or edited with `--session` comes due only after N further writes; a CLI test with `--session` (BUG-020, `adding-write-counts-toward-cadence`).
+  - Task dependencies: none
+  - Commit group: adding-write
+- [ ] T22.2 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 23: Track-level User Manual Verification
+
+### Outcome
+
+The human verifies the complete track, with every review cycle's remediation and spec revision 2, against the approved specification and acceptance criteria.
+
+- [ ] T23.1 User Manual Verification
+
+- Phase completion commit: pending
 
 ## Approval
 
