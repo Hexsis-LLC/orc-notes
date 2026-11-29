@@ -16,7 +16,7 @@ use ornotes_core::{Error, ErrorCode};
 use std::sync::LazyLock;
 use support::{
     MOVE_REASON, TestWorkspace, add_entry, delete_moving, human_note, human_notes, mark_deleted,
-    reason, remove_status_moving, set_status_noted, start_session,
+    noted, reason, remove_status_moving, set_status_noted, start_session,
 };
 
 /// Session s1 holding e1 in `work`/`doing`.
@@ -56,6 +56,16 @@ fn with_notes(notes: &HumanNotes) -> ChangeOptions<'_> {
     }
 }
 
+/// The required headings, as `## <heading>` lines, that a refusal's
+/// message doesn't name, so following it can't lead to `HUMAN_NOTE_INVALID`.
+fn headings_missing_from(message: &str) -> Vec<String> {
+    ornotes_core::note_shape::HEADINGS
+        .iter()
+        .map(|heading| format!("## {heading}"))
+        .filter(|line| !message.contains(line.as_str()))
+        .collect()
+}
+
 mod given_an_entry_in_doing {
     use super::*;
 
@@ -77,6 +87,12 @@ mod given_an_entry_in_doing {
         #[test]
         fn then_the_refusal_says_how_to_write_the_note() {
             assert!(act().2.message.contains("--human-note <text>"));
+        }
+
+        #[test]
+        fn then_the_refusal_names_every_required_heading() {
+            let missing = headings_missing_from(&act().2.message);
+            assert!(missing.is_empty(), "{missing:?}");
         }
 
         #[test]
@@ -114,8 +130,8 @@ mod given_an_entry_in_doing {
         fn then_it_has_the_note() {
             let (mut test, workspace) = act();
             assert_eq!(
-                note_of(&mut test, &workspace, "e1").as_deref(),
-                Some("Please decide.")
+                note_of(&mut test, &workspace, "e1"),
+                Some(noted("Please decide."))
             );
         }
     }
@@ -185,6 +201,12 @@ mod given_an_entry_waiting_on_the_human {
         #[test]
         fn then_it_is_refused_as_human_note_required() {
             assert_eq!(act().2.code, ErrorCode::HumanNoteRequired);
+        }
+
+        #[test]
+        fn then_the_refusal_names_every_required_heading() {
+            let missing = headings_missing_from(&act().2.message);
+            assert!(missing.is_empty(), "{missing:?}");
         }
 
         #[test]
@@ -289,10 +311,7 @@ mod given_the_baseline {
 
         test.write(|tx| entry::add(tx, &workspace, &session, &new_entry(Some("Decide."))));
 
-        assert_eq!(
-            note_of(&mut test, &workspace, "e1").as_deref(),
-            Some("Decide.")
-        );
+        assert_eq!(note_of(&mut test, &workspace, "e1"), Some(noted("Decide.")));
     }
 }
 
@@ -519,6 +538,12 @@ mod given_entries_in_waiting {
         }
 
         #[test]
+        fn then_the_refusal_names_every_required_heading() {
+            let missing = headings_missing_from(&act().2.message);
+            assert!(missing.is_empty(), "{missing:?}");
+        }
+
+        #[test]
         fn then_the_details_list_every_affected_entry() {
             let details = act().2.details.unwrap();
             let ids: Vec<&str> = details["entries"]
@@ -612,14 +637,14 @@ mod given_entries_in_waiting {
                 note_of(&mut test, &workspace, "e1"),
                 note_of(&mut test, &workspace, "e2"),
             );
-            assert_eq!(notes, (Some("One.".into()), Some("Two.".into())));
+            assert_eq!(notes, (Some(noted("One.")), Some(noted("Two."))));
         }
 
         #[test]
         fn then_each_entrys_new_version_carries_its_note() {
             let (mut test, workspace) = act();
             let view = test.read(|tx| entry::human_note(tx, &workspace, "e2", Some(2)));
-            assert_eq!(view.human_note.as_deref(), Some("Two."));
+            assert_eq!(view.human_note, Some(noted("Two.")));
         }
     }
 
@@ -790,10 +815,7 @@ mod given_entries_in_doing {
             )
         });
 
-        assert_eq!(
-            note_of(&mut test, &workspace, "e2").as_deref(),
-            Some("Two.")
-        );
+        assert_eq!(note_of(&mut test, &workspace, "e2"), Some(noted("Two.")));
     }
 
     #[test]

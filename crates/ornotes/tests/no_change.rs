@@ -4,7 +4,7 @@
 mod support;
 
 use serde_json::Value;
-use support::Env;
+use support::{Env, noted};
 
 /// The session s1 holding e1 "Ship it" in `work`/`todo` with the body
 /// "Notes." and the human note "For you.", and the fog item f1 "Which API?"
@@ -22,7 +22,7 @@ fn setup() -> Env {
         "--body",
         "Notes.",
         "--human-note",
-        "For you.",
+        &noted("For you."),
     ]);
     env.write(&["fog", "add", "Which API?", "--entry", "e1"]);
     env
@@ -78,7 +78,10 @@ mod given_an_entry_and_a_fog_item {
     fn when_the_entry_is_edited_with_only_its_own_human_note_then_it_is_refused_with_no_change() {
         let env = setup();
 
-        let refused = refusal(&env, &["entry", "edit", "e1", "--human-note", "For you."]);
+        let refused = refusal(
+            &env,
+            &["entry", "edit", "e1", "--human-note", &noted("For you.")],
+        );
 
         assert_eq!(refused["error"]["code"], "NO_CHANGE");
     }

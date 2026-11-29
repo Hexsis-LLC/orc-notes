@@ -12,7 +12,7 @@ use ornotes_core::session::Session;
 use ornotes_core::types::HumanNote;
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode};
-use support::{TestWorkspace, add_entry, reason, start_session};
+use support::{TestWorkspace, add_entry, noted, reason, start_session};
 
 /// Session s1 holding e1 in `work`/`doing`.
 fn setup() -> (TestWorkspace, Workspace, Session) {
@@ -23,8 +23,8 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     (test, workspace, session)
 }
 
-fn note(text: &str) -> HumanNote {
-    HumanNote::new(text).unwrap()
+fn note(summary: &str) -> HumanNote {
+    support::human_note(summary)
 }
 
 /// e1's human note now, or at `version`.
@@ -64,18 +64,15 @@ mod given_an_entry_without_a_human_note {
         #[test]
         fn then_the_note_is_the_second() {
             let (mut test, workspace, _) = act();
-            assert_eq!(
-                note_of(&mut test, &workspace, None).as_deref(),
-                Some("second")
-            );
+            assert_eq!(note_of(&mut test, &workspace, None), Some(noted("second")));
         }
 
         #[test]
         fn then_the_first_notes_version_keeps_the_first() {
             let (mut test, workspace, _) = act();
             assert_eq!(
-                note_of(&mut test, &workspace, Some(2)).as_deref(),
-                Some("first")
+                note_of(&mut test, &workspace, Some(2)),
+                Some(noted("first"))
             );
         }
 
@@ -202,7 +199,7 @@ mod given_an_entry_added_with_a_human_note {
 
         let view = test.read(|tx| entry::human_note(tx, &workspace, "e2", Some(1)));
 
-        assert_eq!(view.human_note.as_deref(), Some("SECRET-NOTE-TEXT"));
+        assert_eq!(view.human_note, Some(noted("SECRET-NOTE-TEXT")));
     }
 
     #[test]
@@ -281,8 +278,8 @@ mod given_a_deleted_entry {
         });
 
         assert_eq!(
-            note_of(&mut test, &workspace, None).as_deref(),
-            Some("restored for a person")
+            note_of(&mut test, &workspace, None),
+            Some(noted("restored for a person"))
         );
     }
 }

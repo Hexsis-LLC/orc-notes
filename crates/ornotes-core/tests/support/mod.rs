@@ -240,15 +240,36 @@ pub fn set_status_because(
     )
 }
 
-/// A human note, for commands that write one.
-pub fn human_note(text: &str) -> ornotes_core::types::HumanNote {
-    ornotes_core::types::HumanNote::new(text).unwrap()
+/// A human note in the required shape, with `summary` under `## What this
+/// is`, so notes written from different summaries differ.
+pub fn noted(summary: &str) -> String {
+    format!(
+        "## What this is\n\n{summary}\n\n## What I need from you\n\nAn answer.\n\n## Why it needs you\n\nOnly a person can give it.\n\n## Options\n\n1. Yes.\n2. No.\n\n## My recommendation\n\nOption 1.\n\n## How to answer\n\nTell me in the chat.\n"
+    )
+}
+
+/// A human note in the required shape around `summary`, for commands that
+/// write one.
+pub fn human_note(summary: &str) -> ornotes_core::types::HumanNote {
+    ornotes_core::types::HumanNote::new(&noted(summary)).unwrap()
 }
 
 /// The human notes of a workflow-level change, from JSON such as
-/// `{"e1": "..."}`.
+/// `{"e1": "..."}` mapping each entry to a summary, each note in the
+/// required shape around its summary.
 pub fn human_notes(json: &str) -> ornotes_core::workflow::HumanNotes {
-    ornotes_core::workflow::HumanNotes::parse(json).unwrap()
+    ornotes_core::workflow::HumanNotes::parse(&noted_json(json)).unwrap()
+}
+
+/// `--human-notes` JSON such as `{"e1": "..."}` with each summary made a
+/// note in the required shape.
+pub fn noted_json(json: &str) -> String {
+    let summaries: serde_json::Map<String, serde_json::Value> = serde_json::from_str(json).unwrap();
+    let notes: serde_json::Map<String, serde_json::Value> = summaries
+        .into_iter()
+        .map(|(id, summary)| (id, noted(summary.as_str().unwrap()).into()))
+        .collect();
+    serde_json::Value::Object(notes).to_string()
 }
 
 /// Moves an entry to `status` writing the human note `note`, for a move into

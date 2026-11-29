@@ -7,8 +7,11 @@
 use crate::clock;
 use crate::entry::{ensure_finish_checks_all, ensure_reopened_not_under_finished, finished_rows};
 use crate::error::{Error, ErrorCode, Result};
+use crate::note_shape;
 use crate::session::Session;
-use crate::types::{HumanNote, Reason, StalenessRule, StatusGroup, validate_name};
+use crate::types::{
+    HumanNote, Reason, StalenessRule, StatusGroup, blank_note_message, validate_name,
+};
 use crate::version;
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -703,7 +706,9 @@ impl HumanNotes {
     /// Parses `--human-notes`: a JSON object mapping each entry ID, such as
     /// `"e12"`, to its note. Anything else, an empty object, an ID that
     /// isn't one, a key given twice, a note that isn't text, or a blank note
-    /// is refused with `INVALID_INPUT`.
+    /// is refused with `INVALID_INPUT`, and notes that don't follow the shape
+    /// [`note_shape`] checks are refused with `HUMAN_NOTE_INVALID`, naming
+    /// every such note.
     pub fn parse(text: &str) -> Result<HumanNotes> {
         let invalid = |message: String| Error::new(ErrorCode::InvalidInput, message);
         let value: Value = serde_json::from_str(text).map_err(|error| {
@@ -733,20 +738,29 @@ impl HumanNotes {
             }
         }
         let mut notes = Vec::with_capacity(members.len());
+        // Every note that doesn't follow the shape, so one refusal names
+        // them all.
+        let mut misshapen: Vec<(String, note_shape::ShapeProblems)> = Vec::new();
         for (id, note) in members {
             let number = crate::entry::parse_id(&id)?;
             let Value::String(note) = note else {
                 return Err(invalid(format!("the human note for {id} must be text")));
             };
-            let note = HumanNote::new(&note).map_err(|_| {
-                invalid(format!(
-                    "the human note for {id} is blank; write one for the person"
-                ))
-            })?;
+            if note.trim().is_empty() {
+                return Err(invalid(blank_note_message(&format!(
+                    "the human note for {id}"
+                ))));
+            }
             if notes.iter().any(|(seen, _)| *seen == number) {
                 return Err(invalid(format!("the human notes name {id} more than once")));
             }
-            notes.push((number, note));
+            match note_shape::check(&note) {
+                Some(problems) => misshapen.push((id, problems)),
+                None => notes.push((number, HumanNote::new(&note)?)),
+            }
+        }
+        if !misshapen.is_empty() {
+            return Err(misshapen_notes_refusal(&misshapen));
         }
         Ok(HumanNotes(notes))
     }
@@ -762,6 +776,37 @@ impl HumanNotes {
             .find(|(named, _)| *named == number)
             .map(|(_, note)| note)
     }
+}
+
+/// The `HUMAN_NOTE_INVALID` refusal of `--human-notes` whose notes for the
+/// listed entries don't follow the shape, naming each entry's problems in
+/// the message and `details.entries`.
+fn misshapen_notes_refusal(misshapen: &[(String, note_shape::ShapeProblems)]) -> Error {
+    let ids: Vec<&str> = misshapen.iter().map(|(id, _)| id.as_str()).collect();
+    let problems: Vec<String> = misshapen
+        .iter()
+        .map(|(id, problems)| format!("for {id}, {}", problems.describe()))
+        .collect();
+    let entries: Vec<Value> = misshapen
+        .iter()
+        .map(|(id, problems)| {
+            let mut item = problems.details();
+            item.insert("id".to_owned(), json!(id));
+            Value::Object(item)
+        })
+        .collect();
+    let subject = if ids.len() == 1 {
+        format!("the human note for {} doesn't", ids[0])
+    } else {
+        format!("the human notes for {} don't", ids.join(", "))
+    };
+    note_shape::refusal(
+        format!(
+            "{subject} follow the required shape: {}",
+            problems.join("; ")
+        ),
+        json!({ "entries": entries }),
+    )
 }
 
 /// What a workflow-level change that moves or regroups entries takes beside
@@ -851,7 +896,8 @@ fn write_human_notes(
         return Err(Error::new(
             ErrorCode::HumanNoteRequired,
             format!(
-                "this change puts {named} in '{status}', which needs the human, so each needs its human note for the person; pass --human-notes <path>, a JSON object mapping each of {named} to its note"
+                "this change puts {named} in '{status}', which needs the human, so each needs its human note for the person; pass --human-notes <path>, a JSON object mapping each of {named} to its note, each in {}",
+                note_shape::rule()
             ),
         )
         .with_details(json!({"status": status, "entries": listed})));

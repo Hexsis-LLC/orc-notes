@@ -5,6 +5,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::link::{self, LinkKind};
+use crate::note_shape;
 use crate::session::Session;
 use crate::types::{HumanNote, Reason, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
@@ -417,8 +418,9 @@ pub fn edit(
         return Err(Error::new(
             ErrorCode::HumanNoteRequired,
             format!(
-                "{id} is in '{}', which needs the human, so a change to its body must also rewrite its human note; add --human-note <text> or --human-note-file <path> to this edit",
-                entry.status
+                "{id} is in '{}', which needs the human, so a change to its body must also rewrite its human note; add --human-note-file <path> or --human-note <text> to this edit, with a note in {}",
+                entry.status,
+                note_shape::rule()
             ),
         )
         .with_details(json!({"entry": entry.id, "status": entry.status})));
@@ -494,7 +496,8 @@ pub(crate) fn ensure_human_note_written(conn: &Connection, row: i64, wrote: bool
     Err(Error::new(
         ErrorCode::HumanNoteRequired,
         format!(
-            "this puts {id} in '{status}', which needs the human, so the same command must write its human note for the person: what the entry is, why it needs them, the options, and your recommendation; add --human-note <text> or --human-note-file <path>"
+            "this puts {id} in '{status}', which needs the human, so the same command must write its human note for the person; add --human-note-file <path> or --human-note <text>, with a note in {}",
+            note_shape::rule()
         ),
     )
     .with_details(json!({"entry": id, "status": status})))

@@ -4,7 +4,7 @@
 
 mod support;
 
-use support::{Env, Run};
+use support::{Env, Run, noted_json};
 
 /// Session s1 with e1 in `work`/`todo` and e2 in `check`/`todo`, so `work`'s
 /// `waiting` and `needs-human` hold no entries.
@@ -244,6 +244,6 @@ fn refusal(run: &Run) -> (i32, String) {
 /// Writes `json` to a notes file in the environment and returns its path.
 fn notes_file(env: &Env, json: &str) -> String {
     let path = env.root.path().join("notes.json");
-    std::fs::write(&path, json).unwrap();
+    std::fs::write(&path, noted_json(json)).unwrap();
     path.to_string_lossy().into_owned()
 }
