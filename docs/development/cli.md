@@ -52,6 +52,34 @@ From 0.1.x, one install migrates straight to version 5: follow the 0.2.0 steps b
 
 A 0.2.x CLI refuses the migrated database with `DATABASE_TOO_NEW`, and so does a desktop app that doesn't yet accept schema version 5. To go back, reinstall 0.2.x and copy the backup over `ornotes.db`.
 
+## Run the 0.3.0 dogfood check
+
+Track `tracking-health` ends with a manual check on the orchestrator's real database (its AC-050). The orchestrator runs it, not the agent that builds the track, and records each step in its session log with `ornotes log add <text> --session <name>`.
+
+1. Upgrade the machine as [Upgrade an existing install to 0.3.0](#upgrade-an-existing-install-to-030) says, backing up `ornotes.db` before `task install`, so the installed 0.3.0 migrates the real database. Remove the every-10 instruction in each workspace from before 0.3.0, as its step 7 says.
+2. Work one ordinary session until each of these has happened at least once, and log each as it happens:
+   - **A drift refusal.** A write to an entry is refused with `ENTRY_DRIFTING` after the log named it as many times as the drift threshold (3 by default) since its next step changed. Clear it with the advised `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, then log the refusal and the fix, naming the entry with `--entry`. A refusal changes nothing, so this line and the next-step change in `ornotes entry history <entry>` are its only record.
+   - **A follow-up.** A line that defers or promises something creates its entry with `ornotes log add <text> --follow-up <title> --follow-up-next <text> --follow-up-by <owner> --follow-up-workflow <workflow> --follow-up-status <status> --session <name>`.
+   - **A fully settled checkpoint.** A checkpoint opens on the cadence or with `ornotes checkpoint run --session <name>`, and every item is settled, by the write that resolves it or with `ornotes checkpoint settle <item>... --outcome <outcome> --session <name>`.
+   - **A friction settlement.** A key reaches its threshold through `ornotes friction add <kind> --key <key> --session <name>`, and is settled with the outcome its policy allows: `ornotes friction settle <key> --outcome <outcome> --session <name>`.
+3. Show from the database that each happened, and log what you found:
+
+   | Mechanism | Read |
+   | --- | --- |
+   | Drift refusal | `ornotes log --session <name>` for the logged refusal, and `ornotes entry history <entry>` for the next-step change after it |
+   | Follow-up | `ornotes log --session <name>`, where the line shows `→ follow-ups: <entries>` |
+   | Settled checkpoint | `ornotes checkpoint list --session <name>`, where it shows `settled`, and `ornotes checkpoint show <checkpoint> --session <name>` for each item's outcome |
+   | Friction settlement | `ornotes friction list` for the key's last outcome, and `ornotes friction show <key>` for the settlement |
+
+   `ornotes changes --since <point>` lists checkpoint openings, settled items, and friction occurrences and settlements for the whole session in one place.
+4. Retire the interim instructions (the D6 decision, FR-047 of the track's spec). The orchestrator holds four that stand in for this track: global i12, i13, and i15, and workspace i16. Read each with `ornotes instructions list --layer global` and `ornotes instructions list --layer workspace`, then for each:
+   1. Name the mechanism of 0.3.0 that replaces it: next steps and drift for keeping entries current, follow-ups for promises left in the log, the checkpoint for checking that nothing slipped, or friction for repeated errors and workarounds.
+   2. Point to that mechanism's evidence from step 3. A mechanism that hasn't fired yet doesn't replace anything yet.
+   3. Show the user the instruction, the mechanism, and the evidence, and ask whether to remove it. Remove it only when the user agrees.
+   4. If it is pending in an open session, acknowledge it there first with `ornotes instructions ack <id> --session <name>`. Then run `ornotes instructions remove <id> --reason "Replaced by <mechanism> in OR Notes 0.3.0" --session <name>`.
+   5. Log the outcome. An instruction with no replacing mechanism, or one the user wants to keep, stays, and the line says why.
+5. Log the result of the whole check: which of the four instructions were removed and which stayed, with the reason for each.
+
 ## Upgrade an existing install to 0.2.0
 
 0.2.0 is the strict CLI. It migrates the database to schema version 4 and refuses what 0.1.x let through. To move a machine from 0.1.x:
