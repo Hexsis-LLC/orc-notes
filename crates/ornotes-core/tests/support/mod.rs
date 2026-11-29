@@ -635,3 +635,66 @@ pub fn friction_tables(test: &mut TestWorkspace) -> [i64; 6] {
         )?)
     })
 }
+
+/// The baseline with the session `name`, its start instructions
+/// acknowledged and no checkpoint, so its first session write opens one,
+/// and no `every:<N>` instruction, so no instruction holds its writes. For
+/// the tests of checkpoints.
+pub fn session_without_checkpoint(name: &str) -> (TestWorkspace, ornotes_core::session::Session) {
+    let mut test = TestWorkspace::new();
+    let workspace = test.workspace.clone();
+    test.write(|tx| {
+        tx.execute(
+            "UPDATE instructions SET removed_at = 'now' WHERE cadence LIKE 'every:%'",
+            [],
+        )?;
+        Ok(())
+    });
+    let session =
+        test.write(|tx| ornotes_core::session::start(tx, &workspace, name, "claude-code"));
+    ack_all(&mut test, name);
+    (test, session)
+}
+
+/// Writes a log line naming `entries` in `session`, a session write.
+pub fn log_write(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    text: &str,
+    entries: &[&str],
+) -> ornotes_core::session_work::Written<()> {
+    let workspace = test.workspace.clone();
+    let entries: Vec<String> = entries.iter().map(|id| (*id).to_owned()).collect();
+    test.write(|tx| {
+        ornotes_core::session_work::session_write(
+            tx,
+            &workspace,
+            session,
+            &ornotes_core::session_work::WriteOptions::default(),
+            || ornotes_core::log::add(tx, &workspace, session, text, &entries).map(|_| ()),
+        )
+    })
+}
+
+/// Settles every pending item of `session`'s checkpoints directly in the
+/// tables, `ago` seconds ago, as the settle commands would.
+pub fn settle_checkpoints_by_sql(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    ago: i64,
+) {
+    let at = ornotes_core::clock::seconds_ago(ago);
+    test.write(|tx| {
+        tx.execute(
+            "UPDATE checkpoint_items SET outcome = 'none', settled_at = ?2
+              WHERE outcome IS NULL
+                AND checkpoint_id IN (SELECT id FROM checkpoints WHERE session_id = ?1)",
+            rusqlite::params![session.id, at],
+        )?;
+        tx.execute(
+            "UPDATE checkpoints SET settled_at = ?2 WHERE session_id = ?1 AND settled_at IS NULL",
+            rusqlite::params![session.id, at],
+        )?;
+        Ok(())
+    });
+}

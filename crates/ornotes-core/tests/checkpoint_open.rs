@@ -10,11 +10,13 @@ mod support;
 use ornotes_core::checkpoint::{self, Checkpoint, CheckpointDue, ItemKind, OpenedBy};
 use ornotes_core::entry::{self, EntryEdit};
 use ornotes_core::session::Session;
-use ornotes_core::session_work::{self, WriteOptions, Written};
+use ornotes_core::session_work::Written;
 use ornotes_core::types::StalenessRule;
 use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::{ErrorCode, clock, fog, log};
-use support::{TestWorkspace, ack_all, add_entry};
+use support::{
+    TestWorkspace, add_entry, log_write, session_without_checkpoint, settle_checkpoints_by_sql,
+};
 
 const MINUTE: i64 = 60;
 
@@ -482,39 +484,17 @@ mod given_a_session_from_before_schema_version_5 {
 
 const DAY: i64 = 86_400;
 
-/// The baseline with the session `name`, its start instructions
-/// acknowledged and no checkpoint, so its first session write opens one,
-/// and no `every:<N>` instruction, so no instruction holds its writes.
 fn fresh(name: &str) -> (TestWorkspace, Session) {
-    let mut test = TestWorkspace::new();
-    let workspace = test.workspace.clone();
-    test.write(|tx| {
-        tx.execute(
-            "UPDATE instructions SET removed_at = 'now' WHERE cadence LIKE 'every:%'",
-            [],
-        )?;
-        Ok(())
-    });
-    let session =
-        test.write(|tx| ornotes_core::session::start(tx, &workspace, name, "claude-code"));
-    ack_all(&mut test, name);
-    (test, session)
+    session_without_checkpoint(name)
 }
 
-/// Writes a log line naming `entries` in `session`, a session write.
 fn log_line(
     test: &mut TestWorkspace,
     session: &Session,
     text: &str,
     entries: &[&str],
 ) -> Written<()> {
-    let workspace = test.workspace.clone();
-    let entries: Vec<String> = entries.iter().map(|id| (*id).to_owned()).collect();
-    test.write(|tx| {
-        session_work::session_write(tx, &workspace, session, &WriteOptions::default(), || {
-            log::add(tx, &workspace, session, text, &entries).map(|_| ())
-        })
-    })
+    log_write(test, session, text, entries)
 }
 
 /// Makes `count` session writes in `session`, each a log line, returning
@@ -525,23 +505,8 @@ fn writes(test: &mut TestWorkspace, session: &Session, count: usize) -> Vec<Opti
         .collect()
 }
 
-/// Settles every pending item of `session`'s checkpoints directly in the
-/// tables, `ago` seconds ago, as the settle commands would.
 fn settle_all_by_sql(test: &mut TestWorkspace, session: &Session, ago: i64) {
-    let at = clock::seconds_ago(ago);
-    test.write(|tx| {
-        tx.execute(
-            "UPDATE checkpoint_items SET outcome = 'none', settled_at = ?2
-              WHERE outcome IS NULL
-                AND checkpoint_id IN (SELECT id FROM checkpoints WHERE session_id = ?1)",
-            rusqlite::params![session.id, at],
-        )?;
-        tx.execute(
-            "UPDATE checkpoints SET settled_at = ?2 WHERE session_id = ?1 AND settled_at IS NULL",
-            rusqlite::params![session.id, at],
-        )?;
-        Ok(())
-    });
+    settle_checkpoints_by_sql(test, session, ago);
 }
 
 /// Moves the settlement of `session`'s latest checkpoint `ago` seconds back.

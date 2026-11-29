@@ -15,10 +15,12 @@
 
 use crate::clock;
 use crate::drift::{self, Drift};
+use crate::entry::Entry;
 use crate::error::{Error, ErrorCode, Result};
+use crate::log::FollowUps;
 use crate::next_step;
 use crate::session::Session;
-use crate::types::StalenessRule;
+use crate::types::{Reason, StalenessRule};
 use crate::version::entry_id;
 use crate::workflow::stored_rule;
 use crate::workspace::{self, Workspace};
@@ -879,5 +881,473 @@ pub(crate) fn pending_error(acting: &Session, open: &Checkpoint, what: &str) -> 
         "session": acting.name,
         "checkpoint": open.id,
         "items": items,
+    }))
+}
+
+/// The highest row of the tables a write that resolves items adds to, read
+/// before the write's work, so the rows above it are the ones it added: the
+/// command's transaction holds the database's write lock.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct WriteMarks {
+    version: i64,
+    fog_event: i64,
+}
+
+impl WriteMarks {
+    pub(crate) fn read(conn: &Connection) -> Result<WriteMarks> {
+        Ok(conn.query_row(
+            "SELECT (SELECT COALESCE(MAX(id), 0) FROM entry_versions),
+                    (SELECT COALESCE(MAX(id), 0) FROM fog_events)",
+            [],
+            |row| {
+                Ok(WriteMarks {
+                    version: row.get(0)?,
+                    fog_event: row.get(1)?,
+                })
+            },
+        )?)
+    }
+}
+
+/// Settles, as `resolved`, every pending item of an open checkpoint whose
+/// condition the write just made cleared, with the version or fog event
+/// that did it (spec FR-035): an item about an entry the write wrote a
+/// version of, once the entry no longer qualifies for the item's kind (an
+/// `entry_not_updated` item by any entry-level change), and an `open_fog`
+/// item about a fog item the write promoted, dismissed, or moved to another
+/// session. Finishing an entry clears every entry kind. A checkpoint whose
+/// last item this settles is fully settled. Called by the session write
+/// after its work, in its transaction.
+pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<()> {
+    let now = clock::now();
+    let sql = format!(
+        "SELECT i.id, i.kind, c.id, MAX(v.id), MIN(v.written_at),
+                e.deleted_at IS NULL AND st.status_group != 'done', e.session_id = c.session_id,
+                e.next_step IS NULL, e.checked_at, st.check_within_secs, {}, {}
+           FROM checkpoints c
+           JOIN checkpoint_items i ON i.checkpoint_id = c.id
+           JOIN entries e ON e.id = i.entry_id
+           JOIN statuses st ON st.id = e.status_id
+           JOIN entry_versions v ON v.entry_id = e.id AND v.id > ?1
+          WHERE c.settled_at IS NULL AND i.outcome IS NULL
+          GROUP BY i.id",
+        *drift::COLUMNS,
+        *STALE_SQL
+    );
+    let mut resolved: Vec<(i64, i64, Option<i64>, Option<i64>)> = Vec::new();
+    {
+        let mut stmt = conn.prepare_cached(&sql)?;
+        let rows = stmt.query_map([marks.version], |row| {
+            let kind: String = row.get(1)?;
+            let live: bool = row.get(5)?;
+            let first_written: String = row.get(4)?;
+            let checked_at: String = row.get(8)?;
+            let rule = stored_rule(row.get(9)?);
+            let overdue = rule.is_some_and(|rule| {
+                clock::seconds_since(&checked_at).is_some_and(|age| age > rule.secs())
+            });
+            let still = live
+                && match ItemKind::parse(&kind) {
+                    Some(ItemKind::Overdue) => row.get::<_, bool>(6)? && overdue,
+                    Some(ItemKind::Drifting) => {
+                        Drift::new(row.get(10)?, row.get(11)?).is_drifting()
+                    }
+                    Some(ItemKind::NextStepMissing) => row.get(7)?,
+                    Some(ItemKind::EntryNotUpdated) => checked_at < first_written,
+                    Some(ItemKind::NextStepStale) => row.get(12)?,
+                    _ => true,
+                };
+            Ok((row.get(0)?, row.get(2)?, still, row.get::<_, i64>(3)?))
+        })?;
+        for row in rows {
+            let (item, checkpoint, still, version) = row?;
+            if !still {
+                resolved.push((item, checkpoint, Some(version), None));
+            }
+        }
+    }
+    {
+        let mut stmt = conn.prepare_cached(
+            "SELECT i.id, c.id, MAX(ev.id)
+               FROM checkpoints c
+               JOIN checkpoint_items i ON i.checkpoint_id = c.id
+               JOIN fog_items f ON f.id = i.fog_id
+               JOIN fog_events ev ON ev.fog_id = f.id AND ev.id > ?1
+              WHERE c.settled_at IS NULL AND i.outcome IS NULL
+                AND (f.resolution IS NOT NULL OR f.session_id != c.session_id)
+              GROUP BY i.id",
+        )?;
+        let rows = stmt.query_map([marks.fog_event], |row| {
+            Ok((row.get(0)?, row.get(1)?, None, Some(row.get(2)?)))
+        })?;
+        for row in rows {
+            resolved.push(row?);
+        }
+    }
+    let mut checkpoints = Vec::new();
+    for (item, checkpoint, version, fog_event) in resolved {
+        conn.execute(
+            "UPDATE checkpoint_items SET outcome = 'resolved', settled_version_id = ?2,
+                    settled_fog_event_id = ?3, settled_at = ?4
+              WHERE id = ?1",
+            params![item, version, fog_event, now],
+        )?;
+        if !checkpoints.contains(&checkpoint) {
+            checkpoints.push(checkpoint);
+        }
+    }
+    for checkpoint in checkpoints {
+        settle_if_done(conn, checkpoint, &now)?;
+    }
+    Ok(())
+}
+
+/// Marks the checkpoint of row `row` fully settled at `now` once none of
+/// its items is pending.
+fn settle_if_done(conn: &Connection, row: i64, now: &str) -> Result<()> {
+    conn.execute(
+        "UPDATE checkpoints SET settled_at = ?2
+          WHERE id = ?1 AND settled_at IS NULL
+            AND NOT EXISTS (SELECT 1 FROM checkpoint_items
+                             WHERE checkpoint_id = ?1 AND outcome IS NULL)",
+        params![row, now],
+    )?;
+    Ok(())
+}
+
+/// The outcome `checkpoint settle` gives every item it names, with what it
+/// records: a note, and for `follow-up` the follow-ups to create.
+#[derive(Debug, Clone, Copy)]
+pub struct Settle<'a> {
+    pub outcome: Outcome,
+    pub note: Option<&'a Reason>,
+    pub follow_ups: Option<&'a FollowUps>,
+}
+
+/// What [`settle`] recorded: the items it settled, as they now stand, the
+/// follow-up entries a `follow-up` outcome created, and the checkpoint.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settled {
+    pub items: Vec<Item>,
+    pub follow_ups: Vec<Entry>,
+    pub checkpoint: Checkpoint,
+}
+
+/// One item `checkpoint settle` named, as stored.
+struct Named {
+    id: ItemId,
+    row: Option<i64>,
+    kind: Option<ItemKind>,
+    outcome: Option<Outcome>,
+    log_line: Option<i64>,
+    checkpoint: i64,
+    opened_at: String,
+}
+
+/// Settles each item `ids` names, of `acting`'s checkpoints, with
+/// `settle.outcome` (`checkpoint settle`, which the caller runs through
+/// `session_work::settle_checkpoint`, so it isn't counted as a write;
+/// spec FR-035, FR-036). Every named item must be pending and take the
+/// outcome, or the whole call records nothing: an item that isn't pending
+/// (settled, or no such item) is refused with `CHECKPOINT_ITEM_NOT_PENDING`,
+/// and an outcome an item's kind doesn't take with `INVALID_INPUT`, each
+/// naming every offending item and the outcomes its kind takes. A
+/// `no-update-needed` or `still-open` outcome needs a note; `follow-up`
+/// settles one log line, creating its follow-ups as `log add` would and
+/// recording them on the line and the item; `recorded` needs a friction
+/// occurrence the session recorded after the checkpoint opened, and records
+/// those occurrences on the item.
+pub fn settle(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    ids: &[ItemId],
+    settle: &Settle<'_>,
+) -> Result<Settled> {
+    if ids.is_empty() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "name at least one checkpoint item to settle, such as c3.2".to_owned(),
+        ));
+    }
+    if let Some(twice) = ids
+        .iter()
+        .enumerate()
+        .find(|(index, id)| ids[..*index].contains(id))
+    {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!("{} is named twice; name each item once", twice.1),
+        ));
+    }
+    let outcome = settle.outcome;
+    if settle.follow_ups.is_some() != (outcome == Outcome::FollowUp) {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "the follow-up flags go with --outcome follow-up, and only with it".to_owned(),
+        ));
+    }
+    let named = ids
+        .iter()
+        .map(|id| named(conn, acting, *id))
+        .collect::<Result<Vec<_>>>()?;
+    let not_pending: Vec<&Named> = named
+        .iter()
+        .filter(|item| item.row.is_none() || item.outcome.is_some())
+        .collect();
+    let wrong: Vec<&Named> = named
+        .iter()
+        .filter(|item| {
+            item.kind
+                .is_some_and(|kind| item.outcome.is_none() && !kind.outcomes().contains(&outcome))
+        })
+        .collect();
+    if !not_pending.is_empty() {
+        return Err(not_pending_error(
+            acting,
+            &named,
+            &not_pending,
+            &wrong,
+            outcome,
+        ));
+    }
+    if !wrong.is_empty() {
+        return Err(wrong_outcome_error(acting, &wrong, outcome));
+    }
+    if outcome.needs_note() && settle.note.is_none() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "--outcome {outcome} needs --note <text> saying why; run the command again with it"
+            ),
+        ));
+    }
+    if outcome == Outcome::FollowUp && named.len() > 1 {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "--outcome follow-up settles one log line at a time, since its follow-ups belong to that line; name one item".to_owned(),
+        ));
+    }
+    let now = clock::now();
+    let mut follow_ups = Vec::new();
+    for item in &named {
+        let details = match (outcome, settle.follow_ups) {
+            (Outcome::FollowUp, Some(given)) => {
+                let line = item.log_line.expect("a log_line item names its line");
+                let created = crate::log::follow_up(conn, workspace, acting, line, given)?;
+                let ids: Vec<&str> = created.iter().map(|entry| entry.id.as_str()).collect();
+                let details = json!({"follow_ups": ids});
+                follow_ups.extend(created);
+                Some(details)
+            }
+            (Outcome::Recorded, _) => Some(json!({
+                "friction": recorded_since(conn, acting, item)?,
+            })),
+            _ => None,
+        };
+        conn.execute(
+            "UPDATE checkpoint_items SET outcome = ?2, note = ?3, details = ?4, settled_at = ?5
+              WHERE id = ?1",
+            params![
+                item.row,
+                outcome.as_str(),
+                settle.note.map(Reason::as_str),
+                details.map(|details| details.to_string()),
+                now
+            ],
+        )?;
+    }
+    let mut touched: Vec<i64> = named.iter().map(|item| item.checkpoint).collect();
+    touched.dedup();
+    for checkpoint in &touched {
+        settle_if_done(conn, *checkpoint, &now)?;
+    }
+    let checkpoint = load(conn, named[0].checkpoint)?;
+    let items = checkpoint
+        .items
+        .iter()
+        .filter(|item| ids.iter().any(|id| id.to_string() == item.id))
+        .cloned()
+        .collect();
+    Ok(Settled {
+        items,
+        follow_ups,
+        checkpoint,
+    })
+}
+
+/// The item `id` of `acting`'s checkpoints, with `row` `None` when there is
+/// no such item.
+fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
+    let found = conn
+        .query_row(
+            "SELECT i.id, i.kind, i.outcome, i.log_line_id, c.id, c.opened_at
+               FROM checkpoints c JOIN checkpoint_items i ON i.checkpoint_id = c.id
+              WHERE c.session_id = ?1 AND c.number = ?2 AND i.number = ?3",
+            params![acting.id, id.checkpoint, id.item],
+            |row| {
+                Ok(Named {
+                    id,
+                    row: Some(row.get(0)?),
+                    kind: ItemKind::parse(&row.get::<_, String>(1)?),
+                    outcome: row
+                        .get::<_, Option<String>>(2)?
+                        .and_then(|text| text.parse().ok()),
+                    log_line: row.get(3)?,
+                    checkpoint: row.get(4)?,
+                    opened_at: row.get(5)?,
+                })
+            },
+        )
+        .optional()?;
+    Ok(found.unwrap_or(Named {
+        id,
+        row: None,
+        kind: None,
+        outcome: None,
+        log_line: None,
+        checkpoint: 0,
+        opened_at: String::new(),
+    }))
+}
+
+/// The friction occurrences `acting` recorded after the checkpoint of
+/// `item` opened, refusing a `recorded` outcome with `INVALID_INPUT` when
+/// there are none.
+fn recorded_since(conn: &Connection, acting: &Session, item: &Named) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT k.key, o.recorded_at FROM friction_occurrences o
+           JOIN friction_keys k ON k.id = o.key_id
+          WHERE o.session_id = ?1 AND o.recorded_at > ?2 ORDER BY o.id",
+    )?;
+    let found: Vec<Value> = stmt
+        .query_map(params![acting.id, item.opened_at], |row| {
+            Ok(json!({"key": row.get::<_, String>(0)?, "recorded_at": row.get::<_, String>(1)?}))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    if found.is_empty() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{} can't be settled as recorded: the session '{}' has recorded no friction since the checkpoint opened; record each friction first with `ornotes friction add <kind> --key <key> --session {}`, then settle it as recorded again, or, if there was none, settle it with `ornotes checkpoint settle {} --outcome none --session {}`",
+                item.id, acting.name, acting.name, item.id, acting.name
+            ),
+        )
+        .with_details(json!({"item": item.id.to_string()})));
+    }
+    Ok(found)
+}
+
+/// The outcomes an item's kind takes, as refusals list them.
+fn outcome_names(kind: Option<ItemKind>) -> Vec<&'static str> {
+    kind.map(|kind| {
+        kind.outcomes()
+            .iter()
+            .map(|outcome| outcome.as_str())
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+/// One offending item, as a refusal's details list it.
+fn offender(item: &Named) -> Value {
+    let state = match (item.row, item.outcome) {
+        (None, _) => "unknown",
+        (Some(_), Some(_)) => "settled",
+        (Some(_), None) => "pending",
+    };
+    json!({
+        "id": item.id.to_string(),
+        "kind": item.kind,
+        "state": state,
+        "outcome": item.outcome,
+        "outcomes": outcome_names(item.kind),
+    })
+}
+
+/// How a refusal describes one offending item.
+fn offender_text(item: &Named, outcome: Outcome) -> String {
+    match (item.row, item.outcome, item.kind) {
+        (None, _, _) => format!("{} isn't an item of this session", item.id),
+        (Some(_), Some(settled), _) => format!("{} is already settled ({settled})", item.id),
+        (Some(_), None, Some(kind)) if kind.outcomes().is_empty() => format!(
+            "{} is a {kind} item, which only the write that clears it settles, not --outcome {outcome}",
+            item.id
+        ),
+        (Some(_), None, kind) => format!(
+            "{} is a {} item, which takes {}, not {outcome}",
+            item.id,
+            kind.map_or("checkpoint", ItemKind::as_str),
+            outcome_names(kind).join(" or ")
+        ),
+    }
+}
+
+/// The `CHECKPOINT_ITEM_NOT_PENDING` refusal: names each item that isn't
+/// pending, and each that doesn't take the outcome, and gives the same
+/// command for the items left, if any.
+fn not_pending_error(
+    acting: &Session,
+    named: &[Named],
+    not_pending: &[&Named],
+    wrong: &[&Named],
+    outcome: Outcome,
+) -> Error {
+    let offenders: Vec<&Named> = not_pending.iter().chain(wrong.iter()).copied().collect();
+    let listed: Vec<String> = offenders
+        .iter()
+        .map(|item| offender_text(item, outcome))
+        .collect();
+    let left: Vec<String> = named
+        .iter()
+        .filter(|item| !offenders.iter().any(|offender| offender.id == item.id))
+        .map(|item| item.id.to_string())
+        .collect();
+    let way_on = if left.is_empty() || outcome == Outcome::FollowUp {
+        format!(
+            "see what is still pending with `ornotes checkpoint show --session {}`",
+            acting.name
+        )
+    } else {
+        let note = if outcome.needs_note() {
+            " --note <text>"
+        } else {
+            ""
+        };
+        format!(
+            "settle the others without them: `ornotes checkpoint settle {} --outcome {outcome}{note} --session {}`",
+            left.join(" "),
+            acting.name
+        )
+    };
+    Error::new(
+        ErrorCode::CheckpointItemNotPending,
+        format!(
+            "only pending items can be settled, and {}, so nothing was settled; {way_on}",
+            listed.join(", ")
+        ),
+    )
+    .with_details(json!({
+        "items": offenders.iter().map(|item| offender(item)).collect::<Vec<_>>(),
+    }))
+}
+
+/// The `INVALID_INPUT` refusal of an outcome some named items' kinds don't
+/// take, naming each with the outcomes it takes.
+fn wrong_outcome_error(acting: &Session, wrong: &[&Named], outcome: Outcome) -> Error {
+    let listed: Vec<String> = wrong
+        .iter()
+        .map(|item| offender_text(item, outcome))
+        .collect();
+    Error::new(
+        ErrorCode::InvalidInput,
+        format!(
+            "one outcome must suit every item named, and {}, so nothing was settled; settle each with an outcome its kind takes, as `ornotes checkpoint show --session {}` lists",
+            listed.join(", "),
+            acting.name
+        ),
+    )
+    .with_details(json!({
+        "items": wrong.iter().map(|item| offender(item)).collect::<Vec<_>>(),
     }))
 }

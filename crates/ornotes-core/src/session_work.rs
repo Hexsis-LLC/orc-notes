@@ -80,8 +80,10 @@ pub fn session_write<T>(
         conn.query_row("SELECT COALESCE(MAX(id), 0) FROM log_lines", [], |row| {
             row.get(0)
         })?;
+    let marks = checkpoint::WriteMarks::read(conn)?;
     let value = work()?;
     let due = instruction::count_write(conn, workspace, acting)?;
+    checkpoint::resolve_by_write(conn, &marks)?;
     let checkpoint = checkpoint::open_if_due(conn, workspace, acting, first_mark)?;
     Ok(Written {
         value,
@@ -101,6 +103,22 @@ pub fn settle_friction<T>(
     work: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
     instruction::ensure_none_pending(conn, acting)?;
+    work()
+}
+
+/// Runs `checkpoint settle` in the caller's transaction: it meets the
+/// first two of the session write protocol's holds, `INSTRUCTIONS_PENDING`
+/// and `FRICTION_PENDING`, and skips the checkpoint and overdue holds,
+/// since it is the command that clears a checkpoint, and it isn't counted
+/// as a write (ADR 0006).
+pub fn settle_checkpoint<T>(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    work: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    instruction::ensure_none_pending(conn, acting)?;
+    friction::ensure_none_pending(conn, workspace, acting, "settle a checkpoint item")?;
     work()
 }
 
