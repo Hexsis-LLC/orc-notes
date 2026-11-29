@@ -147,3 +147,31 @@ Pattern Seed, Phase 2 learning, spec FR-011 to FR-015, `context.rs`, `output.rs`
 ### Phase completion
 
 - Commit: `f122a1f7c6769cc67ba8fbbb2ff1aadc3b9521dc`, integrated as `e892305`; task check on the merged tree passed (816).
+
+## Phase 7: Instruction acknowledgement
+
+### Inputs read
+
+Phase 6 learning, ADR 0006, spec FR-016 to FR-019, `instruction.rs`, `session.rs`, `session_work.rs`, `context.rs`, `commands/instructions.rs`, `commands/session.rs`.
+
+### Task observations
+
+- T7.1 (`566e6dd`): core `instruction::{make_pending, count_write, pending, ensure_none_pending, ack}`; start instructions become pending in `session::start/resume/reopen`; `Context::session_write` and `instructions::change` call `ensure_none_pending` before the work and `count_write` after; `Context::session_ack` runs `instructions ack` with neither.
+- T7.2 (`ce86886`): `session_work::close` order `SESSION_CLOSED`, stored pending, `SESSION_NOT_EMPTY`, `instruction::close_due`; a refused close rolls back but still prints close instructions.
+- T7.3 (`0850de3`): bare `ornotes instructions` refused `SESSION_REQUIRED` in the CLI view.
+- T7.4 (`7cf797c`): soft-deleted instructions (flattened `Option<Removal>`), `instruction_events`, `instructions list --removed`, `init` records `added` events and skips removed ones in `--from`.
+
+### Decisions and corrections
+
+- Test support: `Env::with_session` acknowledges its start instructions; `Env::ack_pending(session)` and `Env::ack_close(session)`; core `support::ack_all`. `Env::write` never acknowledges, so refusal tests stay honest.
+- P10 adds `ENTRIES_OVERDUE` after `ensure_none_pending` in both wrappers; `session_ack` skips it.
+- Re-acknowledging an acknowledged close instruction gives `INSTRUCTION_NOT_PENDING`.
+- Lane A (P4) merges on top of this and will need `ack_pending` in tests that start sessions or make 10+ writes.
+
+### Reusable pattern candidates
+
+- One core helper per write-protocol step (check, work, count), called from every write wrapper, with a separate wrapper for the exempt command.
+
+### Phase completion
+
+- Commit: `7cf797c0c8b80d88ff5c6cdd56dc5380c83f95b5`, integrated by fast-forward; task check passed (899).
