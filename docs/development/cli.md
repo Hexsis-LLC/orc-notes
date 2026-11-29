@@ -48,6 +48,8 @@ Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002
 6. Pass `--session <name>` on every write. `ORNOTES_SESSION` is removed and never read, so take it out of shell profiles and harness settings.
 7. Optionally, add the baseline's reason marks and your staleness rules to each workspace created before 0.2.0, as the skill's [Workspaces from before 0.2.0](../../skills/ornotes/SKILL.md#workspaces-from-before-020) describes.
 
+0.1.x let a new session take a deleted session's name, so a migrated database can hold several deleted sessions of one name, and a live session can hold a deleted one's name. `ornotes session restore <name> --reason <text>` refuses the first case with `INVALID_INPUT`, listing each deletion time in `details.deleted`; pick one with `--deleted-at <time>`. In the second case it says to close and delete the live session, then restore with `--deleted-at`.
+
 A 0.1.x CLI refuses the migrated database. To go back, reinstall 0.1.x and copy the backup over `ornotes.db`.
 
 A database that an earlier build of 0.2.0 already moved to version 3 migrates to version 4 the same way on the first command, with an `ornotes.db.backup-v3-<time>` file beside it; each entry's staleness clock starts from when it last changed. That earlier build then refuses the database with `DATABASE_TOO_NEW`, so replace it too.

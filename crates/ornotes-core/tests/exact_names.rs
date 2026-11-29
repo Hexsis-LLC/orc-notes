@@ -173,7 +173,8 @@ mod given_a_deleted_session_s2 {
         support::close_session(&mut test, "s2").unwrap();
         test.write(|tx| session::delete(tx, &workspace, "s2", &reason("tidying up")));
 
-        let error = test.write_err(|tx| session::restore(tx, &workspace, "S2", &reason("back")));
+        let error =
+            test.write_err(|tx| session::restore(tx, &workspace, "S2", None, &reason("back")));
 
         assert_eq!(error.details.unwrap()["did_you_mean"], "s2");
     }

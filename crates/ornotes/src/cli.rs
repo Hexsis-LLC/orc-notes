@@ -339,6 +339,10 @@ pub enum SessionCommand {
     /// Restore a deleted session.
     Restore {
         name: String,
+        /// Pick, by its deletion time, one of several deleted sessions of
+        /// this name.
+        #[arg(long)]
+        deleted_at: Option<String>,
         /// Why it is restored, kept on its events.
         #[arg(long)]
         reason: String,
