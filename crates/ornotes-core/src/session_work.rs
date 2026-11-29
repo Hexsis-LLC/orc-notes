@@ -39,6 +39,20 @@ pub fn session_write<T>(
     Ok((value, due))
 }
 
+/// Runs `friction settle` in the caller's transaction: it meets only the
+/// first of the session write protocol's holds, `INSTRUCTIONS_PENDING`,
+/// and skips the friction, checkpoint, and overdue holds, since it is the
+/// command that clears pending friction, and it isn't counted as a write,
+/// so it never makes an instruction due (ADR 0006).
+pub fn settle_friction<T>(
+    conn: &Connection,
+    acting: &Session,
+    work: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    instruction::ensure_none_pending(conn, acting)?;
+    work()
+}
+
 /// A `session close` attempt that met no refusal before the close
 /// instructions, for the caller to commit before it reports the outcome:
 /// both outcomes change the database.

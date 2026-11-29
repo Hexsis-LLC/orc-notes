@@ -7,8 +7,9 @@
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
+use crate::instruction::{self, Cadence, Instruction, Layer};
 use crate::session::Session;
-use crate::types::Reason;
+use crate::types::{Reason, UserSaid};
 use crate::workspace::{self, Workspace};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Serialize, Serializer};
@@ -489,4 +490,528 @@ fn due(
         policy,
         settle: settle_command(&key.key, policy.mode, session),
     })
+}
+
+/// How a pending key is settled (spec FR-025).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutcomeKind {
+    /// The agent brought it to the user; `surface` allows it.
+    Surfaced,
+    /// The agent fixed it or filed it; `fix` allows it.
+    Filed,
+    /// The agent added an instruction for itself; `instruct` allows it.
+    Instruction,
+    /// Not worth acting on; every policy allows it.
+    Dismissed,
+}
+
+impl OutcomeKind {
+    pub const ALL: [OutcomeKind; 4] = [
+        OutcomeKind::Surfaced,
+        OutcomeKind::Filed,
+        OutcomeKind::Instruction,
+        OutcomeKind::Dismissed,
+    ];
+
+    /// The stored and typed form, such as `surfaced`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OutcomeKind::Surfaced => "surfaced",
+            OutcomeKind::Filed => "filed",
+            OutcomeKind::Instruction => "instruction",
+            OutcomeKind::Dismissed => "dismissed",
+        }
+    }
+
+    /// The outcome `mode` allows besides `dismissed`.
+    pub fn allowed_by(mode: Mode) -> OutcomeKind {
+        match mode {
+            Mode::Surface => OutcomeKind::Surfaced,
+            Mode::Fix => OutcomeKind::Filed,
+            Mode::Instruct => OutcomeKind::Instruction,
+        }
+    }
+}
+
+impl fmt::Display for OutcomeKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for OutcomeKind {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self> {
+        OutcomeKind::ALL
+            .into_iter()
+            .find(|outcome| outcome.as_str() == text)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidInput,
+                    format!(
+                        "'{text}' isn't a friction outcome; use surfaced, filed, instruction, or dismissed"
+                    ),
+                )
+            })
+    }
+}
+
+/// The instruction an `instruction` outcome adds, as `instructions add`
+/// takes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewInstruction {
+    pub text: String,
+    pub layer: Layer,
+    pub harness: Option<String>,
+    pub cadence: Cadence,
+}
+
+/// An outcome with what it records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// The proposal made to the user (fix it in a tool, or add an
+    /// instruction).
+    Surfaced { note: Reason },
+    /// The issue, pull request, or commit that fixed or filed it.
+    Filed { link: Reason },
+    /// The instruction to add for the agent itself.
+    Instruction(NewInstruction),
+    /// Why it isn't worth acting on.
+    Dismissed { reason: Reason },
+}
+
+impl Outcome {
+    pub fn kind(&self) -> OutcomeKind {
+        match self {
+            Outcome::Surfaced { .. } => OutcomeKind::Surfaced,
+            Outcome::Filed { .. } => OutcomeKind::Filed,
+            Outcome::Instruction(_) => OutcomeKind::Instruction,
+            Outcome::Dismissed { .. } => OutcomeKind::Dismissed,
+        }
+    }
+}
+
+/// One settlement of a key.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Settlement {
+    pub key: String,
+    pub kind: FrictionKind,
+    pub session: String,
+    pub outcome: OutcomeKind,
+    pub note: Option<String>,
+    pub link: Option<String>,
+    /// The ID of the instruction an `instruction` outcome added, such as
+    /// `i7`.
+    pub instruction: Option<String>,
+    pub reason: Option<String>,
+    /// How many occurrences it settled: the key's count when it was
+    /// settled.
+    pub count: i64,
+    pub settled_at: String,
+}
+
+/// What [`settle`] recorded: the settlement and, for an `instruction`
+/// outcome, the instruction it added.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Settled {
+    pub settlement: Settlement,
+    pub instruction: Option<Instruction>,
+}
+
+/// Settles `key`, pending in `acting`, with `outcome` (`friction settle`,
+/// which the caller runs through `session_work::settle_friction`, so it
+/// isn't counted as a write). Refuses, changing nothing: a key not pending
+/// with `FRICTION_NOT_PENDING`, giving its count and threshold; a key
+/// pending in another session with `NOT_IN_ACTING_SESSION`; and an outcome
+/// its effective policy doesn't allow with `FRICTION_OUTCOME_NOT_ALLOWED`,
+/// naming the mode, where it comes from, and the allowed command. The
+/// `instruction` outcome adds its instruction as `instructions add` would,
+/// in the same transaction, and records its ID. The settlement covers every
+/// occurrence so far, so the key's count restarts, and the key stops being
+/// pending (spec FR-025, FR-026).
+pub fn settle(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    key: &FrictionKey,
+    outcome: &Outcome,
+) -> Result<Settled> {
+    let threshold = workspace::settings(conn, workspace)?.friction_after();
+    let row: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM friction_keys WHERE workspace_id = ?1 AND key = ?2",
+            params![workspace.id, key.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(row) = row else {
+        return Err(not_pending(key.as_str(), None, 0, threshold, &acting.name));
+    };
+    let current = summary(conn, workspace, row)?;
+    match &current.pending_session {
+        None => {
+            return Err(not_pending(
+                &current.key,
+                Some(current.kind),
+                current.count,
+                threshold,
+                &acting.name,
+            ));
+        }
+        Some(session) if *session != acting.name => {
+            return Err(Error::new(
+                ErrorCode::NotInActingSession,
+                format!(
+                    "the friction key {} is pending in the session '{session}', not the acting session '{}'; settle it with --session {session}",
+                    current.key, acting.name
+                ),
+            )
+            .with_details(serde_json::json!({"key": current.key, "session": session})));
+        }
+        Some(_) => {}
+    }
+    let policy = effective_policy(conn, workspace, current.kind)?;
+    let allowed = OutcomeKind::allowed_by(policy.mode);
+    let kind = outcome.kind();
+    if kind != allowed && kind != OutcomeKind::Dismissed {
+        let settle = settle_command(&current.key, policy.mode, &acting.name);
+        let dismiss = dismiss_command(&current.key, &acting.name);
+        return Err(Error::new(
+            ErrorCode::FrictionOutcomeNotAllowed,
+            format!(
+                "the friction key {} can't be settled as {kind}: its policy is `{}`, from {}, which allows {allowed} or dismissed; settle it with `{settle}`, or dismiss it with `{dismiss}`; only the user's words change a policy",
+                current.key,
+                policy.mode,
+                policy.source.label(current.kind),
+            ),
+        )
+        .with_details(serde_json::json!({
+            "key": current.key,
+            "kind": current.kind,
+            "outcome": kind,
+            "policy": policy,
+            "allowed": [allowed, OutcomeKind::Dismissed],
+            "settle": settle,
+            "dismiss": dismiss,
+        })));
+    }
+    let instruction = match outcome {
+        Outcome::Instruction(new) => Some(instruction::add(
+            conn,
+            new.layer,
+            new.harness.as_deref(),
+            Some(workspace),
+            new.cadence,
+            &new.text,
+            Some(acting),
+        )?),
+        _ => None,
+    };
+    let (note, link, reason) = match outcome {
+        Outcome::Surfaced { note } => (Some(note.as_str()), None, None),
+        Outcome::Filed { link } => (None, Some(link.as_str()), None),
+        Outcome::Dismissed { reason } => (None, None, Some(reason.as_str())),
+        Outcome::Instruction(_) => (None, None, None),
+    };
+    let now = clock::now();
+    conn.execute(
+        "INSERT INTO friction_settlements
+             (key_id, session_id, outcome, note, link, instruction_id, reason,
+              covers_occurrence_id, settled_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                 (SELECT MAX(id) FROM friction_occurrences WHERE key_id = ?1), ?8)",
+        params![
+            row,
+            acting.id,
+            kind.as_str(),
+            note,
+            link,
+            instruction.as_ref().map(|added| added.row_id),
+            reason,
+            now
+        ],
+    )?;
+    conn.execute(
+        "UPDATE friction_keys SET pending_session_id = NULL WHERE id = ?1",
+        [row],
+    )?;
+    Ok(Settled {
+        settlement: Settlement {
+            key: current.key,
+            kind: current.kind,
+            session: acting.name.clone(),
+            outcome: kind,
+            note: note.map(str::to_owned),
+            link: link.map(str::to_owned),
+            instruction: instruction.as_ref().map(|added| added.id.clone()),
+            reason: reason.map(str::to_owned),
+            count: current.count,
+            settled_at: now,
+        },
+        instruction,
+    })
+}
+
+/// The `FRICTION_NOT_PENDING` refusal for `key`, of `kind` when it has been
+/// recorded, with `count` occurrences since its last settlement.
+fn not_pending(
+    key: &str,
+    kind: Option<FrictionKind>,
+    count: i64,
+    threshold: i64,
+    session: &str,
+) -> Error {
+    let kind_text = kind.map_or("<kind>".to_owned(), |kind| kind.to_string());
+    Error::new(
+        ErrorCode::FrictionNotPending,
+        format!(
+            "the friction key {key} isn't pending, so there is nothing to settle: it has {count} of {threshold} occurrences since its last settlement; when it happens again, record it with `ornotes friction add {kind_text} --key {key} --session {session}`"
+        ),
+    )
+    .with_details(serde_json::json!({
+        "key": key,
+        "kind": kind,
+        "count": count,
+        "threshold": threshold,
+    }))
+}
+
+/// The scope of a friction policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    /// Every workspace on the machine.
+    Global,
+    /// One workspace.
+    Workspace,
+}
+
+impl Scope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Scope::Global => "global",
+            Scope::Workspace => "workspace",
+        }
+    }
+}
+
+impl fmt::Display for Scope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Scope {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self> {
+        match text {
+            "global" => Ok(Scope::Global),
+            "workspace" => Ok(Scope::Workspace),
+            _ => Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!("'{text}' isn't a policy scope; use global or workspace"),
+            )),
+        }
+    }
+}
+
+/// Parses the kind a policy names: a friction kind, or `all` (`None`) for
+/// every kind.
+pub fn parse_kind_or_all(text: &str) -> Result<Option<FrictionKind>> {
+    if text == "all" {
+        return Ok(None);
+    }
+    text.parse().map(Some)
+}
+
+/// One change of a friction policy.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PolicyEvent {
+    pub scope: Scope,
+    /// The workspace, for the workspace scope.
+    pub workspace: Option<String>,
+    /// The kind, or null for every kind.
+    pub kind: Option<FrictionKind>,
+    pub old_mode: Option<Mode>,
+    pub new_mode: Option<Mode>,
+    pub user_said: String,
+    /// The acting session, or null for a global change that named none.
+    pub session: Option<String>,
+    pub at: String,
+}
+
+/// Sets the policy of `scope` for `kind` (`None` for every kind) to `mode`,
+/// or clears it with `None`, recording a policy event with the old and new
+/// mode, the user's words, and `acting`. The workspace scope needs
+/// `workspace`. Setting the mode the policy has, or clearing a policy that
+/// doesn't exist, is refused with `NO_CHANGE` (spec FR-027).
+pub fn set_policy(
+    conn: &Connection,
+    scope: Scope,
+    workspace: Option<&Workspace>,
+    kind: Option<FrictionKind>,
+    mode: Option<Mode>,
+    user_said: &UserSaid,
+    acting: Option<&Session>,
+) -> Result<PolicyEvent> {
+    let workspace = match scope {
+        Scope::Global => None,
+        Scope::Workspace => Some(workspace.ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                "a workspace policy needs a workspace; run it in a repository or give --workspace",
+            )
+        })?),
+    };
+    let workspace_id = workspace.map(|workspace| workspace.id);
+    let kind_name = kind.map(FrictionKind::as_str);
+    let old: Option<Mode> = conn
+        .query_row(
+            "SELECT mode FROM friction_policies
+              WHERE scope = ?1 AND IFNULL(workspace_id, 0) = IFNULL(?2, 0)
+                AND IFNULL(kind, '') = IFNULL(?3, '')",
+            params![scope.as_str(), workspace_id, kind_name],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .map(|mode| mode.parse())
+        .transpose()?;
+    let subject = format!(
+        "the {scope} policy for {}",
+        kind.map_or("every kind".to_owned(), |kind| kind.to_string())
+    );
+    if old == mode {
+        let message = match mode {
+            Some(mode) => format!("{subject} is already `{mode}`; nothing changed"),
+            None => format!("there is no {subject} to clear; nothing changed"),
+        };
+        return Err(Error::new(ErrorCode::NoChange, message)
+            .with_details(serde_json::json!({"scope": scope, "kind": kind, "mode": mode})));
+    }
+    let now = clock::now();
+    let session_id = acting.map(|acting| acting.id);
+    conn.execute(
+        "DELETE FROM friction_policies
+          WHERE scope = ?1 AND IFNULL(workspace_id, 0) = IFNULL(?2, 0)
+            AND IFNULL(kind, '') = IFNULL(?3, '')",
+        params![scope.as_str(), workspace_id, kind_name],
+    )?;
+    if let Some(mode) = mode {
+        conn.execute(
+            "INSERT INTO friction_policies
+                 (scope, workspace_id, kind, mode, user_said, session_id, set_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                scope.as_str(),
+                workspace_id,
+                kind_name,
+                mode.as_str(),
+                user_said.as_str(),
+                session_id,
+                now
+            ],
+        )?;
+    }
+    conn.execute(
+        "INSERT INTO friction_policy_events
+             (scope, workspace_id, kind, old_mode, new_mode, user_said, session_id, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            scope.as_str(),
+            workspace_id,
+            kind_name,
+            old.map(Mode::as_str),
+            mode.map(Mode::as_str),
+            user_said.as_str(),
+            session_id,
+            now
+        ],
+    )?;
+    Ok(PolicyEvent {
+        scope,
+        workspace: workspace.map(|workspace| workspace.name.clone()),
+        kind,
+        old_mode: old,
+        new_mode: mode,
+        user_said: user_said.as_str().to_owned(),
+        session: acting.map(|acting| acting.name.clone()),
+        at: now,
+    })
+}
+
+const EVENT_SELECT: &str = "SELECT ev.scope, w.name, ev.kind, ev.old_mode, ev.new_mode,
+        ev.user_said, s.name, ev.at
+     FROM friction_policy_events ev
+     LEFT JOIN workspaces w ON w.id = ev.workspace_id
+     LEFT JOIN sessions s ON s.id = ev.session_id";
+
+fn event_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PolicyEvent> {
+    let parse = |index: usize, error: Error| {
+        rusqlite::Error::FromSqlConversionFailure(
+            index,
+            rusqlite::types::Type::Text,
+            Box::new(error),
+        )
+    };
+    let scope: String = row.get(0)?;
+    let kind: Option<String> = row.get(2)?;
+    let old_mode: Option<String> = row.get(3)?;
+    let new_mode: Option<String> = row.get(4)?;
+    Ok(PolicyEvent {
+        scope: scope.parse().map_err(|error| parse(0, error))?,
+        workspace: row.get(1)?,
+        kind: kind
+            .map(|kind| kind.parse())
+            .transpose()
+            .map_err(|error| parse(2, error))?,
+        old_mode: old_mode
+            .map(|mode| mode.parse())
+            .transpose()
+            .map_err(|error| parse(3, error))?,
+        new_mode: new_mode
+            .map(|mode| mode.parse())
+            .transpose()
+            .map_err(|error| parse(4, error))?,
+        user_said: row.get(5)?,
+        session: row.get(6)?,
+        at: row.get(7)?,
+    })
+}
+
+/// The policy events that bear on `workspace`: every global one and the
+/// workspace's own, oldest first; only the global ones without a workspace.
+pub fn policy_history(
+    conn: &Connection,
+    workspace: Option<&Workspace>,
+) -> Result<Vec<PolicyEvent>> {
+    let mut stmt = conn.prepare(&format!(
+        "{EVENT_SELECT} WHERE ev.scope = 'global' OR ev.workspace_id = ?1 ORDER BY ev.id"
+    ))?;
+    let rows = stmt.query_map([workspace.map(|workspace| workspace.id)], event_from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A kind's effective policy, as `friction policy` lists it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct KindPolicy {
+    pub kind: FrictionKind,
+    #[serde(flatten)]
+    pub policy: Policy,
+}
+
+/// The effective policy of every kind in `workspace`, in
+/// [`FrictionKind::ALL`]'s order (spec FR-028).
+pub fn policies(conn: &Connection, workspace: &Workspace) -> Result<Vec<KindPolicy>> {
+    FrictionKind::ALL
+        .into_iter()
+        .map(|kind| {
+            Ok(KindPolicy {
+                kind,
+                policy: effective_policy(conn, workspace, kind)?,
+            })
+        })
+        .collect()
 }

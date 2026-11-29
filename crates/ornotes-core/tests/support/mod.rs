@@ -414,3 +414,86 @@ pub fn delete_moving(
     )
     .map(|changed| changed.workflow)
 }
+
+/// Records one occurrence of `kind` under `key` in `session` as `friction
+/// add` does, a session write, requiring success.
+pub fn record_friction(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    kind: &str,
+    key: &str,
+) -> ornotes_core::friction::Recorded {
+    let workspace = test.workspace.clone();
+    test.write(|tx| {
+        let kind = kind.parse()?;
+        let key = ornotes_core::friction::FrictionKey::new(key)?;
+        let (recorded, _) =
+            ornotes_core::session_work::session_write(tx, &workspace, session, None, || {
+                ornotes_core::friction::add(tx, &workspace, session, kind, &key, None)
+            })?;
+        Ok(recorded)
+    })
+}
+
+/// Settles `key` in `session` with `outcome` as `friction settle` does,
+/// returning the settlement or the refusal.
+pub fn settle_friction(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    key: &str,
+    outcome: &ornotes_core::friction::Outcome,
+) -> Result<ornotes_core::friction::Settled> {
+    let workspace = test.workspace.clone();
+    test.test.store.write(|tx| {
+        let key = ornotes_core::friction::FrictionKey::new(key)?;
+        ornotes_core::session_work::settle_friction(tx, session, || {
+            ornotes_core::friction::settle(tx, &workspace, session, &key, outcome)
+        })
+    })
+}
+
+/// Sets, or with `None` clears, a friction policy for `kind` (`None` for
+/// every kind) in `scope`, with the user's words `words`, returning the
+/// policy event or the refusal.
+pub fn set_friction_policy(
+    test: &mut TestWorkspace,
+    scope: ornotes_core::friction::Scope,
+    kind: Option<&str>,
+    mode: Option<&str>,
+    words: &str,
+) -> Result<ornotes_core::friction::PolicyEvent> {
+    let workspace = test.workspace.clone();
+    test.test.store.write(|tx| {
+        let kind = kind.map(str::parse).transpose()?;
+        let mode = mode.map(str::parse).transpose()?;
+        let words = ornotes_core::types::UserSaid::new(words)?;
+        ornotes_core::friction::set_policy(tx, scope, Some(&workspace), kind, mode, &words, None)
+    })
+}
+
+/// The number of rows in each friction table, in the order keys,
+/// occurrences, settlements, policies, policy events, plus the number of
+/// instructions.
+pub fn friction_tables(test: &mut TestWorkspace) -> [i64; 6] {
+    test.read(|tx| {
+        Ok(tx.query_row(
+            "SELECT (SELECT COUNT(*) FROM friction_keys),
+                    (SELECT COUNT(*) FROM friction_occurrences),
+                    (SELECT COUNT(*) FROM friction_settlements),
+                    (SELECT COUNT(*) FROM friction_policies),
+                    (SELECT COUNT(*) FROM friction_policy_events),
+                    (SELECT COUNT(*) FROM instructions)",
+            [],
+            |row| {
+                Ok([
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ])
+            },
+        )?)
+    })
+}
