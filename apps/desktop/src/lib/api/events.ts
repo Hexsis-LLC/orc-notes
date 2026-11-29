@@ -7,8 +7,13 @@ export const eventNames = {
 	/** The person chose Refresh from the app menu (Cmd+R). */
 	refresh: 'refresh',
 	/** macOS opened an ornotes:// reference. */
-	openReference: 'open-reference'
+	openReference: 'open-reference',
+	/** The person chose About, Open Reference, or Copy Link from the app menu. */
+	menu: 'menu'
 } as const;
+
+/** The app menu's items the front end acts on, besides Refresh. */
+export type MenuItem = 'about' | 'open-reference' | 'copy-link';
 
 export function onDataChanged(handler: () => void): Promise<UnlistenFn> {
 	return listen(eventNames.dataChanged, () => handler());
@@ -22,4 +27,8 @@ export function onOpenReference(handler: (reference: string) => void): Promise<U
 	return listen<{ reference: string }>(eventNames.openReference, (event) =>
 		handler(event.payload.reference)
 	);
+}
+
+export function onMenu(handler: (item: MenuItem) => void): Promise<UnlistenFn> {
+	return listen<{ item: MenuItem }>(eventNames.menu, (event) => handler(event.payload.item));
 }

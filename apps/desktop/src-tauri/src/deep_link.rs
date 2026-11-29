@@ -40,6 +40,7 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, urls: &[Url]) {
         return;
     }
     show_main(app);
+    crate::applog::line(format!("opened {} deep link(s)", references.len()));
     for reference in references {
         let _ = app.emit(EVENT, OpenReference { reference });
     }

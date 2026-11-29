@@ -167,17 +167,29 @@ pub async fn app_versions() -> CommandResult {
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn skill_install(harness: String) -> CommandResult {
-    commands::skill_install(&harness)
+    let result = commands::skill_install(&harness);
+    if result.is_ok() {
+        crate::applog::line(format!("installed the {harness} skill"));
+    }
+    result
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn skill_update(harness: String) -> CommandResult {
-    commands::skill_update(&harness)
+    let result = commands::skill_update(&harness);
+    if result.is_ok() {
+        crate::applog::line(format!("updated the {harness} skill"));
+    }
+    result
 }
 
 #[tauri::command(rename_all = "snake_case")]
 pub async fn skill_remove(harness: String) -> CommandResult {
-    commands::skill_remove(&harness)
+    let result = commands::skill_remove(&harness);
+    if result.is_ok() {
+        crate::applog::line(format!("removed the {harness} skill"));
+    }
+    result
 }
 
 /// The invoke handler for every command in [`COMMANDS`].

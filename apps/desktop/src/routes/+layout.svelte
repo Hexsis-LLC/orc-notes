@@ -3,6 +3,8 @@
 	import '$lib/styles/tokens.css';
 	import '$lib/styles/base.css';
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { api, live } from '$lib/api';
 	import Announcer from '$lib/components/Announcer.svelte';
 	import DatabaseState from '$lib/components/DatabaseState.svelte';
@@ -18,6 +20,7 @@
 	import { currentView } from '$lib/nav/current.svelte';
 	import { listenForMenuRefresh } from '$lib/api';
 	import { listenForDeepLinks } from '$lib/nav/deep-links';
+	import { listenForMenu } from '$lib/nav/menu';
 	import { manualRefresh } from '$lib/nav/refresh.svelte';
 	import { shortcutFor } from '$lib/nav/shortcuts';
 
@@ -45,6 +48,17 @@
 	onMount(listenForDeepLinks);
 	// The app menu's Refresh (Cmd+R) runs the same manual refresh.
 	onMount(() => listenForMenuRefresh(() => void manualRefresh.run()));
+	// About, Open Reference, and Copy Link from the app menu do what their
+	// shortcuts do in the window.
+	onMount(() =>
+		listenForMenu({
+			about: () => void goto(resolve('/about')),
+			'open-reference': () => (focusOpenReference += 1),
+			'copy-link': () => {
+				if (currentView.target) void copyReference(currentView.target).catch(() => {});
+			}
+		})
+	);
 
 	function onkeydown(event: KeyboardEvent) {
 		const shortcut = shortcutFor(event);
