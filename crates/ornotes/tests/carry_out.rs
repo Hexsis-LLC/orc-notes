@@ -109,6 +109,53 @@ mod given_a_session_with_its_start_instruction_pending {
     }
 
     #[test]
+    fn when_a_workspace_friction_policy_is_set_for_it_then_its_acknowledgement_names_the_policy_set()
+     {
+        let env = started();
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "policy",
+            "set",
+            "shell",
+            "fix",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "Fix shell issues yourself",
+            "--for",
+            START,
+        ]);
+
+        assert_eq!(
+            evidence(&env)["friction_policies"],
+            serde_json::json!([{"scope": "workspace", "kind": "shell", "mode": "fix"}])
+        );
+    }
+
+    #[test]
+    fn when_friction_is_recorded_for_it_then_its_acknowledgement_names_the_occurrence() {
+        let env = started();
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "add",
+            "shell",
+            "--key",
+            "shell:quote",
+            "--for",
+            START,
+        ]);
+
+        assert_eq!(
+            evidence(&env)["friction"],
+            serde_json::json!([{"key": "shell:quote", "occurrence": 1}])
+        );
+    }
+
+    #[test]
     fn when_friction_settle_is_given_it_then_it_is_refused_as_invalid_input() {
         let env = started();
 

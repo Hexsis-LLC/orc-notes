@@ -11,7 +11,7 @@ How to build, check, and try the `ornotes` CLI and its skill. Read this before y
 ## Check your work
 
 - `task check` checks and builds the desktop app's front end first, which needs pnpm, as [desktop-app.md](desktop-app.md#check-and-format) says; then it runs `cargo fmt --check`, clippy with warnings denied, and every test. Run it before you push.
-- `task bench` builds a release binary and times reads and writes against a workspace of 1,000 entries and 5,000 log lines: `entry list` and `entry show`, `entry add` and `entry status`, a `log add` with two follow-ups, and a `log add` that opens a checkpoint. It fails when any read averages 50 ms or more, any write 100 ms or more, or a timed write didn't take effect. At 0.3.0 the slowest, the write that opens a checkpoint, averaged about 28 ms on an Apple silicon Mac. It then benchmarks the desktop app's read commands, as [desktop-app.md](desktop-app.md#measure-performance) says.
+- `task bench` builds a release binary and times reads and writes against a workspace of 1,000 entries and 5,000 log lines: `entry list` and `entry show`, `entry add` and `entry status`, a `log add` with two follow-ups, and a `log add` that opens a checkpoint. It seeds about 100,000 settled checkpoint items first, so a write's cost with a long checkpoint history shows. It fails when any read averages 50 ms or more, any write 100 ms or more, or a timed write didn't take effect. At 0.3.0, on an Apple silicon Mac, reads averaged about 9 ms and writes about 13 ms; the slowest, the write that opens a checkpoint, averaged about 22 ms. It then benchmarks the desktop app's read commands, as [desktop-app.md](desktop-app.md#measure-performance) says.
 
 ## Try it without touching real data
 
@@ -35,28 +35,42 @@ Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002
 
 0.3.0 adds next steps, drift, follow-ups, checkpoints, and friction. It migrates the database to schema version 5 and refuses what 0.2.x let through: `entry add`, `fog promote`, and every move into an unfinished status need `--next-step` and `--next-by`, and checkpoints and friction keys hold a session's writes until they are settled. To move a machine from 0.2.x:
 
-1. With no `ornotes` command running, back up the database. On macOS:
+1. Quit the desktop app and stop every `ornotes` command, so nothing holds the database open. Then back it up with SQLite's `.backup` command, which copies the changes still in the write-ahead log (`ornotes.db-wal`) too; a plain `cp` of `ornotes.db` can miss them. On macOS:
 
    ```sh
-   cp ~/Library/Application\ Support/com.exaby73.ornotes/ornotes.db ~/ornotes.db.before-0.3.0
+   sqlite3 "$HOME/Library/Application Support/com.exaby73.ornotes/ornotes.db" ".backup '$HOME/ornotes.db.before-0.3.0'"
    ```
 
 2. From this checkout, run `task install`.
 3. Run any command, such as `ornotes session list`. It backs the database up beside itself as `ornotes.db.backup-v4-<time>`, migrates it to version 5 (`sqlite3 <that folder>/ornotes.db 'PRAGMA user_version;'` prints `5`), and refreshes the skill. The migration keeps every row and invents nothing: no next step, checkpoint, or friction.
 4. Reread the skill, then run `ornotes skills ack`. Until then every write is refused with `SKILL_ACK_REQUIRED`. Replace or remove any per-project copy in a repository's `.claude/skills/ornotes/`.
-5. Resume each open session with `ornotes session resume <name>`, then acknowledge each start instruction it lists with `ornotes instructions ack <id>... --session <name>`.
-6. Settle the first checkpoint. The session's first write after the upgrade opens it, or open it at once with `ornotes checkpoint run --session <name>`. It raises a `next_step_missing` item for each unfinished entry of the session: give each a next step with `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, or finish it, then settle the rest of its items as the skill's [Checkpoints](../../skills/ornotes/SKILL.md#checkpoints) describes. Until an entry has a next step, every write whose subject it is is refused with `NEXT_STEP_REQUIRED`.
-7. In each workspace created before 0.3.0, remove the baseline's every-10 instruction ("List the unfinished entries and the open fog, and pick up anything that has slipped."), which the checkpoint replaces: find its ID with `ornotes instructions list --layer workspace`, acknowledge it first if it is pending, then run `ornotes instructions remove <id> --reason "Replaced by the checkpoint in 0.3.0" --session <name>`, as the skill's [Workspaces from before 0.3.0](../../skills/ornotes/SKILL.md#workspaces-from-before-030) says. CLI updates never change an existing workspace, so nothing removes it for you.
+5. Resume each open session with `ornotes session resume <name>`. Every pending start or write instruction holds the session's writes, not only the start instructions the resume makes pending: an `every:<N>` one left pending holds them too. In each open session where any is pending, do what it says, then acknowledge it with `ornotes instructions ack <id>... --session <name>`, taking the IDs from `ornotes instructions pending --session <name>`.
+6. Settle the first checkpoint. The session's first write after the upgrade opens it, or open it at once with `ornotes checkpoint run --session <name>`. It raises a `next_step_missing` item for each unfinished entry of the session with no next step, or an `overdue` item when that entry is also overdue: give each a next step with `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, or finish it, then settle the rest of its items as the skill's [Checkpoints](../../skills/ornotes/SKILL.md#checkpoints) describes. Until an entry has a next step, every write whose subject it is is refused with `NEXT_STEP_REQUIRED`.
+7. In each workspace created before 0.3.0, remove the baseline's every-10 instruction ("List the unfinished entries and the open fog, and pick up anything that has slipped."), which the checkpoint replaces: find its ID with `ornotes instructions list --layer workspace`, acknowledge it first if it is pending, then run `ornotes instructions remove <id> --reason "Replaced by the checkpoint in 0.3.0" --session <name>`, as the skill's [Workspaces from before 0.3.0](../../skills/ornotes/SKILL.md#workspaces-from-before-030) says. CLI updates never change an existing workspace's workflows or instructions, so nothing removes it for you.
 
 From 0.1.x, one install migrates straight to version 5: follow the 0.2.0 steps below as well.
 
-A 0.2.x CLI refuses the migrated database with `DATABASE_TOO_NEW`, and so does a desktop app that doesn't yet accept schema version 5. To go back, reinstall 0.2.x and copy the backup over `ornotes.db`.
+A 0.2.x CLI refuses the migrated database with `DATABASE_TOO_NEW`, and so does a desktop app that doesn't yet accept schema version 5.
+
+To go back:
+
+1. Quit the desktop app and stop every `ornotes` command.
+2. Reinstall 0.2.x.
+3. Delete `ornotes.db-wal` and `ornotes.db-shm` beside the database, then copy the backup over `ornotes.db`. The write-ahead log can hold changes made after the upgrade, and SQLite would replay them onto the restored file at its next open, mixing the two. On macOS:
+
+   ```sh
+   cd "$HOME/Library/Application Support/com.exaby73.ornotes"
+   rm -f ornotes.db-wal ornotes.db-shm
+   cp "$HOME/ornotes.db.before-0.3.0" ornotes.db
+   ```
+
+   The backup the migration made beside the database, `ornotes.db.backup-v4-<time>`, restores the same way.
 
 ## Run the 0.3.0 dogfood check
 
 Track `tracking-health` ends with a manual check on the orchestrator's real database (its AC-050). The orchestrator runs it, not the agent that builds the track, and records each step in its session log with `ornotes log add <text> --session <name>`.
 
-1. Upgrade the machine as [Upgrade an existing install to 0.3.0](#upgrade-an-existing-install-to-030) says, backing up `ornotes.db` before `task install`, so the installed 0.3.0 migrates the real database. Remove the every-10 instruction in each workspace from before 0.3.0, as its step 7 says.
+1. Upgrade the machine as [Upgrade an existing install to 0.3.0](#upgrade-an-existing-install-to-030) says, backing up `ornotes.db` with its step 1 before `task install`, so the installed 0.3.0 migrates the real database. Remove the every-10 instruction in each workspace from before 0.3.0, as its step 7 says.
 2. Work one ordinary session until each of these has happened at least once, and log each as it happens:
    - **A drift refusal.** A write to an entry is refused with `ENTRY_DRIFTING` after the log named it as many times as the drift threshold (3 by default) since its next step changed. Clear it with the advised `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, then log the refusal and the fix, naming the entry with `--entry`. A refusal changes nothing, so this line and the next-step change in `ornotes entry history <entry>` are its only record.
    - **A follow-up.** A line that defers or promises something creates its entry with `ornotes log add <text> --follow-up <title> --follow-up-next <text> --follow-up-by <owner> --follow-up-workflow <workflow> --follow-up-status <status> --session <name>`.
@@ -84,10 +98,10 @@ Track `tracking-health` ends with a manual check on the orchestrator's real data
 
 0.2.0 is the strict CLI. It migrates the database to schema version 4 and refuses what 0.1.x let through. To move a machine from 0.1.x:
 
-1. With no `ornotes` command running, back up the database. On macOS:
+1. Quit the desktop app and stop every `ornotes` command, so nothing holds the database open. Then back it up with SQLite's `.backup` command, which copies the changes still in the write-ahead log (`ornotes.db-wal`) too; a plain `cp` of `ornotes.db` can miss them. On macOS:
 
    ```sh
-   cp ~/Library/Application\ Support/com.exaby73.ornotes/ornotes.db ~/ornotes.db.before-0.2.0
+   sqlite3 "$HOME/Library/Application Support/com.exaby73.ornotes/ornotes.db" ".backup '$HOME/ornotes.db.before-0.2.0'"
    ```
 
 2. From this checkout, run `task install`.
@@ -99,13 +113,27 @@ Track `tracking-health` ends with a manual check on the orchestrator's real data
 
 0.1.x let a new session take a deleted session's name, so a migrated database can hold several deleted sessions of one name, and a live session can hold a deleted one's name. `ornotes session restore <name> --reason <text>` refuses the first case with `INVALID_INPUT`, listing each deletion time in `details.deleted`; pick one with `--deleted-at <time>`. `ornotes session start <name>` under that name, matching ignoring case, lists each deleted session with its stored spelling and quotes one `session restore <stored name> --deleted-at <time>` per session that time picks out; sessions of one spelling deleted at the same time get a sentence saying they need the user instead. A `--deleted-at` that matches several deleted sessions of the name, deleted in the same millisecond, is refused with `INVALID_INPUT` listing them in `details.tied_sessions`, and needs the user. In the second case it says to close and delete the live session, then restore with `--deleted-at`.
 
-A 0.1.x CLI refuses the migrated database. To go back, reinstall 0.1.x and copy the backup over `ornotes.db`.
+A 0.1.x CLI refuses the migrated database.
+
+To go back:
+
+1. Quit the desktop app and stop every `ornotes` command.
+2. Reinstall 0.1.x.
+3. Delete `ornotes.db-wal` and `ornotes.db-shm` beside the database, then copy the backup over `ornotes.db`. The write-ahead log can hold changes made after the upgrade, and SQLite would replay them onto the restored file at its next open, mixing the two. On macOS:
+
+   ```sh
+   cd "$HOME/Library/Application Support/com.exaby73.ornotes"
+   rm -f ornotes.db-wal ornotes.db-shm
+   cp "$HOME/ornotes.db.before-0.2.0" ornotes.db
+   ```
+
+   The backup the migration made beside the database, `ornotes.db.backup-v2-<time>`, restores the same way.
 
 A database that an earlier build of 0.2.0 already moved to version 3 migrates to version 4 the same way on the first command, with an `ornotes.db.backup-v3-<time>` file beside it; each entry's staleness clock starts from when it last changed. That earlier build then refuses the database with `DATABASE_TOO_NEW`, so replace it too.
 
 ## Change the contract
 
-The commands, flags, JSON fields, and error codes are pinned by `crates/ornotes/src/contract.rs` and `crates/ornotes/tests/contract.rs`. A failing contract test means the change alters what agents depend on: update the pinned list only when that's intended, update the skill, and get the owner's approval for a breaking change. `crates/ornotes/tests/skill_text.rs` checks that the skill names every top-level command, every error code from `NOT_INSTALLED_CLI` to `STALE_SESSIONS` in `ErrorCode::ALL` (the strict CLI's and 0.3.0's), `ornotes checkpoint run` for checking that nothing slipped, and the command that removes the every-10 instruction.
+The commands, flags, JSON fields, and error codes are pinned by `crates/ornotes/src/contract.rs` and `crates/ornotes/tests/contract.rs`. A failing contract test means the change alters what agents depend on: update the pinned list only when that's intended, update the skill, and get the owner's approval for a breaking change. `crates/ornotes/tests/skill_text.rs` checks that the skill names every top-level command, the subcommands 0.3.0 added, no fixed instruction ID, every error code from `NOT_INSTALLED_CLI` to `STALE_SESSIONS` in `ErrorCode::ALL` (the strict CLI's and 0.3.0's), `ornotes checkpoint run` for checking that nothing slipped, and the command that removes the every-10 instruction.
 
 ## References
 

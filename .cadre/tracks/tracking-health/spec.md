@@ -2,7 +2,7 @@
 
 - Track: `tracking-health`
 - Type: `feature`
-- Revision: 1
+- Revision: 3
 - Status: proposed
 
 ## Goal and scope
@@ -157,7 +157,8 @@ Conventions used below:
   - `friction settle` skips checks 4 to 6, and `friction add` skips check 5;
   - `checkpoint settle` skips checks 5 and 6;
   - a write whose subject is a pending checkpoint item's entry or fog item skips check 5;
-  - `entry next`, and any write that sets the next step of its subject, skips `ENTRY_DRIFTING` and `NEXT_STEP_REQUIRED` for that entry and skips check 6 for it, as `entry touch` does;
+  - `entry next`, and any write that gives its subject a new next step, skips `ENTRY_DRIFTING` and `NEXT_STEP_REQUIRED` for that entry and skips check 6 for it, as `entry touch` does;
+  - `entry next` itself also skips check 5 for its entry, so an entry that started drifting or lost its next step while a checkpoint is open can always be given one; every other write that carries a next step (`entry edit`, `entry status`, `entry workflow`, `entry restore`, a follow-up) stays held unless its subject is a pending item's entry;
   - finishing a drifting entry, or one with no next step, skips `ENTRY_DRIFTING` and `NEXT_STEP_REQUIRED`;
   - `instructions ack` keeps skipping checks 3 to 6.
 
@@ -182,7 +183,7 @@ Conventions used below:
 - FR-050 (Optional O1): `ornotes instructions ack <id>... [--note <text>] --session <name>` acknowledges several named pending instructions in one call, recording one acknowledgement per ID with the shared note. If any named ID isn't pending, the whole call is refused with `INSTRUCTION_NOT_PENDING`, listing each such ID, and records nothing. No `--all` form exists.
 - FR-051 (Optional O2): `ornotes session show <name>` is a read that prints what `session resume` prints (unfinished entries with next steps, waiting on the human, fog, recent log lines with follow-ups, recent versions, recent events, pending instructions, the open checkpoint, and pending friction) without recording a resume event, changing the harness, or making any instruction pending. The skill says `resume` starts each agent conversation and follows compaction, and `show` is for re-reading.
 - FR-052 (Optional O3): every session write accepts `--for <instruction>` (repeatable), naming pending instructions the command carries out. The write passes `INSTRUCTIONS_PENDING` only when every pending start or write instruction of the session is named; it then acknowledges each named one in the same transaction, recording the command and its result (the log line, version, or entry it wrote) as the acknowledgement's evidence. Naming an instruction that isn't pending is refused with `INSTRUCTION_NOT_PENDING`. A refused command acknowledges nothing.
-- FR-053 (Optional O4): an instruction cadence `every:<N>/<duration>` (for example `every:10/30m`) is due at the first session write at which both hold: at least N writes since it last came due in the session and at least the duration since then; the first time in a session counts from the session's latest start. `instructions add` and `instructions edit` accept it, the cadence is shown as written, and `every:<N>` keeps its current meaning.
+- FR-053 (Optional O4): an instruction cadence `every:<N>/<duration>` (for example `every:10/30m`) is due at the first session write at which both hold: at least N writes since it last came due in the session, and at least the duration since it was last acknowledged there, whether by `instructions ack` or by a write carrying it out with `--for`. Before it first comes due in a session, both count from the later of the session's latest start and the time the instruction was added or its cadence last edited, with the session's write count at that moment. `instructions add` and `instructions edit` accept it, the cadence is shown as written, and `every:<N>` keeps its current meaning.
 - FR-054 (Optional O5): `ornotes map` (workspace, session, and entry forms) gives each entry with children a roll-up over its live descendants: the number waiting on the human, the open fog on it and its descendants, and progress as finished over total. Text prints it after the parent's title (`2 waiting on you · 1 fog · 3/7 done`); JSON nodes carry `rollup: {waiting_on_human, open_fog, done, total}`, and an entry without children carries `rollup: null`. Deleted entries and dismissed fog don't count.
 
 ## Non-Functional Requirements
@@ -274,6 +275,10 @@ Conventions used below:
 - AC-052 (Optional O2): `session show <name>` prints the resume summary, records no session event, and leaves `instructions pending` unchanged; `session show` is classified as a read in `Command::kind()`.
 - AC-053 (Optional O3): with instruction i9 pending and asking for a log line, `log add "DB is 4 MB" --for i9` writes the line and acknowledges i9 with the line as evidence; with i9 and i4 pending, `log add … --for i9` is refused with `INSTRUCTIONS_PENDING` and writes nothing.
 - AC-054 (Optional O4): an instruction with cadence `every:3/10m` doesn't come due on the third write when less than 10 minutes have passed, and comes due on the first write after both hold; `every:3` behaves as before.
+- AC-056 (Optional O4): with five session writes made, an instruction added with cadence `every:3/10m` doesn't come due until three more writes and ten minutes after it was added; editing its cadence restarts both from the edit.
+- AC-057 (Optional O4): after `instructions ack` of an `every:3/10m` instruction, it doesn't come due again until ten minutes after the acknowledgement, however many writes follow.
+- AC-058: with a checkpoint open whose `log_line` item names e1, and e1 then drifting or left without a next step, `ornotes entry next e1 …` goes through the checkpoint hold, and following the refusals' advice from that state settles the item with `--outcome follow-up`.
+- AC-059: with a checkpoint open and no pending item about e1, `entry edit e1 --next-step <text> --next-by <owner>` is refused with `CHECKPOINT_PENDING` and changes nothing, while `entry next e1 --next-step <text> --next-by <owner>` goes through.
 - AC-055 (Optional O5): for a parent with three children, one waiting on the human, one done, and one holding open fog, `map --json` gives the parent `rollup: {waiting_on_human: 1, open_fog: 1, done: 1, total: 3}`, and an entry without children `rollup: null`.
 
 ## Dependencies

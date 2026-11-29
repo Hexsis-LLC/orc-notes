@@ -9,6 +9,7 @@ use crate::fog::{self, FogItem};
 use crate::friction;
 use crate::instruction::{self, Instruction, PendingInstruction};
 use crate::log::{self, LogLine};
+use crate::next_step::NextStep;
 use crate::session::{self, EventKind, HarnessChange, Session, SessionEvent, SessionState};
 use crate::version::{Snapshot, entry_id};
 use crate::workspace::Workspace;
@@ -32,6 +33,56 @@ pub struct WriteOptions<'a> {
     /// agent can record the friction a checkpoint's `friction` item asks
     /// about.
     pub skips_checkpoint: bool,
+    /// The next step the write gives its subject entry, if any: when it
+    /// differs from the entry's current one, the checkpoint doesn't hold the
+    /// write, so an entry that started drifting or lost its next step while
+    /// a checkpoint is open can always be given one (spec FR-043).
+    pub next_step: Option<&'a NextStep>,
+    /// The pending instructions the write carries out with `--for`, already
+    /// taken off the session's pending instructions: when pending friction
+    /// or a checkpoint holds the write, its refusal says to acknowledge them
+    /// first, since they hold the commands that settle it.
+    pub carrying_out: &'a [&'a str],
+}
+
+/// What a hold's refusal says to do once the hold is settled, and what to
+/// do before settling it (ADR 0006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Retry<'a> {
+    /// Run the refused command again.
+    Command,
+    /// Close the session again.
+    Close,
+    /// Acknowledge the instructions the refused write names with `--for`
+    /// first, since pending instructions hold the settle commands, then
+    /// settle, then run the write again without `--for`.
+    CarryOut(&'a [&'a str]),
+}
+
+impl Retry<'_> {
+    /// What to do before settling, as a clause that follows the hold's
+    /// description, or nothing.
+    pub(crate) fn first(self, session: &str) -> String {
+        match self {
+            Retry::CarryOut(ids) => format!(
+                ", and until the instructions this write names with --for ({}) are acknowledged they hold the commands that settle it, so first acknowledge each with `ornotes instructions ack {} --session {session}`, then settle",
+                ids.join(", "),
+                ids.join(" ")
+            ),
+            Retry::Command | Retry::Close => String::new(),
+        }
+    }
+
+    /// What to do once the hold is settled.
+    pub(crate) fn then(self, session: &str) -> String {
+        match self {
+            Retry::Command => "then run the command again".to_owned(),
+            Retry::Close => format!("then run `ornotes session close {session}` again"),
+            Retry::CarryOut(_) => {
+                "then run the command again without --for, doing what each says".to_owned()
+            }
+        }
+    }
 }
 
 /// What a write acts on, for the checkpoint hold's exemption.
@@ -50,7 +101,7 @@ impl<'a> WriteOptions<'a> {
         WriteOptions {
             resolving: Some(entry),
             subject: Some(Subject::Entry(entry)),
-            skips_checkpoint: false,
+            ..Default::default()
         }
     }
 
@@ -75,6 +126,24 @@ impl<'a> WriteOptions<'a> {
         WriteOptions {
             skips_checkpoint: true,
             ..Default::default()
+        }
+    }
+
+    /// These options for `entry next`, which gives its subject entry
+    /// `next_step`: the one write that passes an open checkpoint for an entry
+    /// no pending item is about, when the next step is new, so an entry that
+    /// started drifting or lost its next step can always be given one (spec
+    /// FR-043). No other write uses it.
+    pub fn giving_next_step(self, next_step: Option<&'a NextStep>) -> WriteOptions<'a> {
+        WriteOptions { next_step, ..self }
+    }
+
+    /// These options for a write that carries out the pending instructions
+    /// `ids` with `--for`.
+    pub fn carrying_out(self, ids: &'a [&'a str]) -> WriteOptions<'a> {
+        WriteOptions {
+            carrying_out: ids,
+            ..self
         }
     }
 }
@@ -102,10 +171,11 @@ impl<T> Written<T> {
 /// pending in the acting session (close instructions a refused close stored
 /// hold only its close; check 3), then while a friction key is pending in it
 /// (check 4), then while a checkpoint of it has pending items, unless the
-/// write's subject is a pending item's entry or fog item or it skips the
-/// checkpoint or resolves an overdue entry of the session (check 5), then
-/// while it holds an overdue entry other than `options.resolving` (check 6), then does `work`, settles the items the
-/// write resolved, counts the write,
+/// write's subject is a pending item's entry or fog item, it is `entry next`
+/// giving its entry a new next step, it skips the checkpoint, or it resolves an
+/// overdue entry of the session (check 5), then while it holds an overdue
+/// entry other than `options.resolving` (check 6), then does `work`, settles
+/// the items the write resolved, counts the write,
 /// makes the `every:<N>` instructions it brings due pending, and opens a
 /// checkpoint when the write brings one due (spec FR-032). A refusal, or an
 /// error from `work`, returns before the write is counted, so the caller's
@@ -121,27 +191,53 @@ pub fn session_write<T>(
     work: impl FnOnce() -> Result<T>,
 ) -> Result<Written<T>> {
     instruction::ensure_none_pending(conn, acting)?;
-    friction::ensure_none_pending(conn, workspace, acting, "write again")?;
+    let retry = if options.carrying_out.is_empty() {
+        Retry::Command
+    } else {
+        Retry::CarryOut(options.carrying_out)
+    };
+    friction::ensure_none_pending(conn, workspace, acting, "write again", retry)?;
     if !options.skips_checkpoint
+        && !gives_new_next_step(conn, workspace, options)?
         && !crate::staleness::resolves_overdue(conn, workspace, acting, options.resolving)?
     {
-        checkpoint::ensure_none_pending(conn, workspace, acting, options.subject, "write again")?;
+        checkpoint::ensure_none_pending(
+            conn,
+            workspace,
+            acting,
+            options.subject,
+            "write again",
+            retry,
+        )?;
     }
     crate::staleness::ensure_none_overdue(conn, workspace, acting, options.resolving)?;
-    let first_mark: i64 =
-        conn.query_row("SELECT COALESCE(MAX(id), 0) FROM log_lines", [], |row| {
-            row.get(0)
-        })?;
     let marks = checkpoint::WriteMarks::read(conn)?;
     let value = work()?;
     let due = instruction::count_write(conn, workspace, acting)?;
     checkpoint::resolve_by_write(conn, &marks)?;
-    let checkpoint = checkpoint::open_if_due(conn, workspace, acting, first_mark)?;
+    let checkpoint = checkpoint::open_if_due(conn, workspace, acting, &marks)?;
     Ok(Written {
         value,
         due,
         checkpoint,
     })
+}
+
+/// Whether the write gives its subject entry a next step other than the
+/// one it has. An entry that doesn't exist gives no exemption; the write's
+/// own rules refuse it.
+fn gives_new_next_step(
+    conn: &Connection,
+    workspace: &Workspace,
+    options: &WriteOptions<'_>,
+) -> Result<bool> {
+    let (Some(Subject::Entry(id)), Some(next)) = (options.subject, options.next_step) else {
+        return Ok(false);
+    };
+    let Ok(found) = entry::get(conn, workspace, id) else {
+        return Ok(false);
+    };
+    Ok(!crate::next_step::is_current(conn, found.row, next)?)
 }
 
 /// Runs `friction settle` in the caller's transaction: it meets only the
@@ -154,7 +250,7 @@ pub fn settle_friction<T>(
     acting: &Session,
     work: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
-    instruction::ensure_none_pending(conn, acting)?;
+    instruction::ensure_none_pending_to_settle(conn, acting, instruction::Settling::Friction)?;
     work()
 }
 
@@ -169,8 +265,18 @@ pub fn settle_checkpoint<T>(
     acting: &Session,
     work: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
-    instruction::ensure_none_pending(conn, acting)?;
-    friction::ensure_none_pending(conn, workspace, acting, "settle a checkpoint item")?;
+    instruction::ensure_none_pending_to_settle(
+        conn,
+        acting,
+        instruction::Settling::CheckpointItem,
+    )?;
+    friction::ensure_none_pending(
+        conn,
+        workspace,
+        acting,
+        "settle a checkpoint item",
+        Retry::Command,
+    )?;
     work()
 }
 
@@ -183,8 +289,8 @@ pub fn run_checkpoint(
     workspace: &Workspace,
     acting: &Session,
 ) -> Result<checkpoint::Checkpoint> {
-    instruction::ensure_none_pending(conn, acting)?;
-    friction::ensure_none_pending(conn, workspace, acting, "open a checkpoint")?;
+    instruction::ensure_none_pending_to_settle(conn, acting, instruction::Settling::CheckpointRun)?;
+    friction::ensure_none_pending(conn, workspace, acting, "open a checkpoint", Retry::Command)?;
     checkpoint::run(conn, workspace, acting)
 }
 
@@ -238,8 +344,8 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Clo
         ));
     }
     instruction::ensure_none_pending_before_close(conn, &found)?;
-    friction::ensure_none_pending(conn, workspace, &found, "close")?;
-    checkpoint::ensure_none_pending(conn, workspace, &found, None, "close")?;
+    friction::ensure_none_pending(conn, workspace, &found, "close", Retry::Close)?;
+    checkpoint::ensure_none_pending(conn, workspace, &found, None, "close", Retry::Close)?;
     let unfinished = unfinished(conn, workspace, &found)?;
     let fog = fog::list_open(conn, workspace, Some(&found.name), None)?;
     if !unfinished.is_empty() || !fog.is_empty() {

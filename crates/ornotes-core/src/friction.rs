@@ -288,9 +288,12 @@ pub struct Occurrence {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KeyState {
-    /// Not pending: its count is below the threshold, or no occurrence has
-    /// reached it since it was last settled.
+    /// Not pending: its count is below the threshold.
     BelowThreshold,
+    /// Not pending, with its count at or over the threshold, which was
+    /// lowered after its latest occurrence: a key becomes pending only when
+    /// an occurrence is recorded, so the next occurrence makes it pending.
+    ThresholdReached,
     /// Pending in `pending_session`, holding that session's writes.
     Pending,
 }
@@ -399,7 +402,7 @@ pub fn add(
         recorded_at: now,
     };
     let current = summary(conn, workspace, row)?;
-    let due = if current.state == KeyState::BelowThreshold && current.count >= current.threshold {
+    let due = if current.state != KeyState::Pending && current.count >= current.threshold {
         conn.execute(
             "UPDATE friction_keys SET pending_session_id = ?2 WHERE id = ?1",
             params![row, acting.id],
@@ -427,6 +430,7 @@ const SUMMARY_SELECT: &str = "SELECT k.id, k.key, k.kind,
 
 fn summary_from_row(row: &rusqlite::Row<'_>, threshold: i64) -> rusqlite::Result<KeySummary> {
     let kind: String = row.get(2)?;
+    let count: i64 = row.get(3)?;
     let pending_session: Option<String> = row.get(5)?;
     Ok(KeySummary {
         row: row.get(0)?,
@@ -438,11 +442,13 @@ fn summary_from_row(row: &rusqlite::Row<'_>, threshold: i64) -> rusqlite::Result
                 Box::new(error),
             )
         })?,
-        count: row.get(3)?,
+        count,
         total: row.get(4)?,
         threshold,
         state: if pending_session.is_some() {
             KeyState::Pending
+        } else if count >= threshold {
+            KeyState::ThresholdReached
         } else {
             KeyState::BelowThreshold
         },
@@ -764,10 +770,17 @@ fn not_pending(
     session: &str,
 ) -> Error {
     let kind_text = kind.map_or("<kind>".to_owned(), |kind| kind.to_string());
+    let standing = if count >= threshold {
+        format!(
+            "it has {count} occurrences since its last settlement, at or over the threshold of {threshold}, which was lowered after its latest one, and a key becomes pending only when an occurrence is recorded, so the next occurrence makes it pending"
+        )
+    } else {
+        format!("it has {count} of {threshold} occurrences since its last settlement")
+    };
     Error::new(
         ErrorCode::FrictionNotPending,
         format!(
-            "the friction key {key} isn't pending, so there is nothing to settle: it has {count} of {threshold} occurrences since its last settlement; when it happens again, record it with `ornotes friction add {kind_text} --key {key} --session {session}`"
+            "the friction key {key} isn't pending, so there is nothing to settle: {standing}; when it happens again, record it with `ornotes friction add {kind_text} --key {key} --session {session}`"
         ),
     )
     .with_details(serde_json::json!({
@@ -1043,11 +1056,12 @@ pub fn pending(
 /// `ENTRIES_OVERDUE`, and `session close` before its emptiness check;
 /// `friction settle` and `instructions ack` skip it (spec FR-024, FR-040,
 /// ADR 0006).
-pub fn ensure_none_pending(
+pub(crate) fn ensure_none_pending(
     conn: &Connection,
     workspace: &Workspace,
     session: &Session,
     what: &str,
+    retry: crate::session_work::Retry<'_>,
 ) -> Result<()> {
     let pending = pending(conn, workspace, session)?;
     if pending.is_empty() {
@@ -1069,16 +1083,13 @@ pub fn ensure_none_pending(
             )
         })
         .collect();
-    let again = if what == "close" {
-        format!("then run `ornotes session close {name}` again")
-    } else {
-        "then run the command again".to_owned()
-    };
     Err(Error::new(
         ErrorCode::FrictionPending,
         format!(
-            "the session '{name}' has friction to settle before it can {what}; settle each key with the command its policy allows: {}; {again} (any key can instead be settled with --outcome dismissed --reason <text>; reads still work)",
-            listed.join("; ")
+            "the session '{name}' has friction to settle before it can {what}{}; settle each key with the command its policy allows: {}; {} (any key can instead be settled with --outcome dismissed --reason <text>; reads still work)",
+            retry.first(name),
+            listed.join("; "),
+            retry.then(name)
         ),
     )
     .with_details(serde_json::json!({ "friction": pending })))

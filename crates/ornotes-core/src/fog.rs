@@ -422,7 +422,9 @@ pub fn promote_with(
 }
 
 /// Moves one of the acting session's open fog items to an open session's top
-/// level, or to an entry in that session, keeping `reason` on the event.
+/// level, or to an entry in that session, keeping `reason` on the event. An
+/// entry with no next step, or a drifting one, is refused as the target, as
+/// [`add`] refuses it.
 pub fn move_to(
     conn: &Connection,
     workspace: &Workspace,
@@ -448,6 +450,9 @@ pub fn move_to(
                 ));
             }
             refuse_finished(&entry)?;
+            // The entry the item moves onto is the write's subject, as with
+            // `fog add --entry` (spec FR-012, FR-015).
+            next_step::ensure_current(conn, &[entry.row])?;
             Some(entry.row)
         }
         None => None,

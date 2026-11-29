@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-54059b817d2f866f18c45a4af5c9cef3",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "cdeddfbdabe39c1e74834075587d437ff8b972d51cf2f8e15de8c9be623e0178",
+  "baseCommit": "a43acbee5e69bfc71fe99abd2cc44a162fd6507c",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "d87869c3635de47ccec4008a6ae5978b71ad9122300221fda87c41a9897363c9"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/bugs/review-1.md",
+      "sha256": "048affb1327a86b801422bdcd759be5ddd98ddce5c04515d5dd960324fffd3a3"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/dependency-context.json",
+      "sha256": "2ef8aed07fe925298a056ccb43bdd3ecce35e80fded285fd27994411bfa333dc"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/learning.md",
+      "sha256": "73d52bbe3c7de26504b179a52c7fc1cc300a373edd2fb27f6c9f37baefa5b798"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/plan.md",
+      "sha256": "ecd04b840292492b37f57946b886006cb9ca49cb22743263d29516ac9aadbd6d"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/reviews/loop-1.json",
+      "sha256": "001ddfb993a1ba44351e5f90c0411554b964e1ae7ac66d434c1c8a242bdd01bd"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "14bc8eab7c54c6d1200eefceffd7414ed5f5644799ba6da75bcaabcc2ee83d79"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 mod support;
 
 use ornotes_core::ErrorCode;
+use ornotes_core::friction::KeyState;
 use serde_json::Value;
 use support::{Env, noted};
 
@@ -682,6 +683,56 @@ mod given_a_friction_key_recorded_twice_in_s1 {
     }
 }
 
+/// Session s1 with three keys and friction after lowered from 3 to 2:
+/// `shell:b` recorded twice before the change, `shell:a` once after it, and
+/// `shell:c` twice after it, which makes it pending.
+mod given_a_friction_key_in_each_state {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        let add = |key: &str| env.write(&["friction", "add", "shell", "--key", key]);
+        add("shell:b");
+        add("shell:b");
+        env.write(&[
+            "workspace",
+            "set",
+            "--friction-after",
+            "2",
+            "--user-said",
+            "bring friction back after two",
+        ]);
+        add("shell:a");
+        add("shell:c");
+        add("shell:c");
+        env
+    }
+
+    // Agents branch on a key's `state` (ADR 0010), so its values are
+    // pinned exactly; `contract_state` fails to compile on a new state, so
+    // the addition is reviewed.
+    #[test]
+    fn then_friction_list_gives_their_states_as_the_contract_names() {
+        let env = setup();
+
+        let listed = env.json(&["friction", "list"]);
+
+        let states: Vec<&str> = listed["data"]["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|key| key["state"].as_str().unwrap())
+            .collect();
+        let expected = [
+            KeyState::BelowThreshold,
+            KeyState::ThresholdReached,
+            KeyState::Pending,
+        ]
+        .map(contract_state);
+        assert_eq!(states, expected);
+    }
+}
+
 /// Session s1 holding e1 and e2 in `work`/`doing`, each named by three log
 /// lines since its next step changed, so each is drifting.
 mod given_two_drifting_entries {
@@ -741,6 +792,75 @@ mod given_two_drifting_entries {
         assert_eq!(
             shape(&envelope["error"]["details"]),
             "{entries:[{drift_count:_,id:_,lines:[{row:_,text:_,written_at:_}],next_by:_,next_step:_,session:_,threshold:_,title:_}],owners:[_]}"
+        );
+    }
+}
+
+/// Session s1 holding e1 and e2 in `work`/`doing`, each with its next step
+/// cleared, as data from before schema version 5 leaves it.
+mod given_two_entries_with_no_next_step {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        for title in ["ship", "test"] {
+            env.write(&[
+                "entry",
+                "add",
+                title,
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+            ]);
+        }
+        env.sql("UPDATE entries SET next_step = NULL, next_by = NULL");
+        env
+    }
+
+    // Agents read the entry or entries, and who can take a next step, from
+    // `NEXT_STEP_REQUIRED` as they do from `ENTRY_DRIFTING` (FR-012, ADR
+    // 0010), so the details' shape is pinned exactly for one entry and for
+    // several.
+    #[test]
+    fn when_one_is_edited_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let env = setup();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "entry",
+            "edit",
+            "e1",
+            "--title",
+            "Ship it",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{entry:_,owners:[_],session:_,title:_}"
+        );
+    }
+
+    #[test]
+    fn when_a_log_line_names_both_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let env = setup();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "log",
+            "add",
+            "Both.",
+            "--entry",
+            "e1",
+            "--entry",
+            "e2",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{entries:[{id:_,session:_,title:_}],owners:[_]}"
         );
     }
 }
@@ -880,7 +1000,7 @@ mod given_the_tracking_health_refusals {
 
         assert_eq!(
             shape(&envelope["error"]["details"]),
-            "{entry:_,owners:[_],status:_}"
+            "{entry:_,owners:[_],session:_,status:_,title:_}"
         );
     }
 
@@ -1033,6 +1153,106 @@ mod given_the_tracking_health_settlements {
             shape(&settled["data"]["instruction"]),
             "{cadence:_,harness:_,id:_,layer:_,text:_}"
         );
+    }
+}
+
+/// A baseline workspace with the session s1 just started, so its start
+/// instruction i1 is pending, and the global `every:1` instruction i3.
+mod given_a_pending_start_instruction_and_an_every_write_instruction {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&[
+            "instructions",
+            "add",
+            "Say where you are.",
+            "--layer",
+            "global",
+            "--cadence",
+            "every:1",
+        ]);
+        env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        env
+    }
+
+    // Agents and the app read what a `--for` write did from its
+    // acknowledgement's evidence (FR-052, ADR 0010), so the evidence of
+    // each friction write is pinned exactly.
+    #[test]
+    fn when_friction_is_recorded_for_i1_then_the_evidence_has_exactly_the_contract_fields() {
+        let env = setup();
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "add",
+            "shell",
+            "--key",
+            "shell:quote",
+            "--for",
+            "i1",
+        ]);
+
+        assert_eq!(
+            shape(&latest_evidence(&env)),
+            "{command:_,friction:[{key:_,occurrence:_}]}"
+        );
+    }
+
+    #[test]
+    fn when_a_policy_is_set_for_i1_and_cleared_for_i3_then_each_evidence_has_exactly_the_contract_fields()
+     {
+        let env = setup();
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "policy",
+            "set",
+            "shell",
+            "fix",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "fix shell friction",
+            "--for",
+            "i1",
+        ]);
+        let set = shape(&latest_evidence(&env));
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "policy",
+            "clear",
+            "shell",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "surface it again",
+            "--for",
+            "i3",
+        ]);
+        let cleared = shape(&latest_evidence(&env));
+
+        let expected = "{command:_,friction_policies:[{kind:_,mode:_,scope:_}]}";
+        assert_eq!((set.as_str(), cleared.as_str()), (expected, expected));
+    }
+
+    /// The evidence of the latest acknowledgement, from the database, since
+    /// no command prints it.
+    fn latest_evidence(env: &Env) -> Value {
+        let conn = rusqlite::Connection::open(env.data.join("ornotes.db")).unwrap();
+        let evidence: String = conn
+            .query_row(
+                "SELECT evidence FROM instruction_acks WHERE evidence IS NOT NULL ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        serde_json::from_str(&evidence).unwrap()
     }
 }
 
@@ -1545,3 +1765,13 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_}",
     ),
 ];
+
+/// The name the contract gives each friction key state, in a match with no
+/// wildcard.
+fn contract_state(state: KeyState) -> &'static str {
+    match state {
+        KeyState::BelowThreshold => "below_threshold",
+        KeyState::ThresholdReached => "threshold_reached",
+        KeyState::Pending => "pending",
+    }
+}

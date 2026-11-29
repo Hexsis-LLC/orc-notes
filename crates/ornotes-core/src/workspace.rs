@@ -367,11 +367,12 @@ pub struct SettingsChange {
     pub user_said: Option<UserSaid>,
 }
 
-/// The workspace after [`set_settings`], with one event per threshold it
-/// changed.
+/// The workspace after [`set_settings`], whether its idle-after rule
+/// changed, and one event per threshold it changed.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SettingsChanged {
     pub workspace: Workspace,
+    pub idle_changed: bool,
     pub settings: TrackingSettings,
     pub events: Vec<SettingEvent>,
 }
@@ -379,9 +380,12 @@ pub struct SettingsChanged {
 /// Changes the workspace's idle-after rule and thresholds in the acting
 /// session. A threshold change without the user's words, or with a value
 /// below 1, is refused with `INVALID_INPUT`. Each threshold that changes
-/// records a setting event with the user's words; a threshold given its
-/// current value, or cleared while at its default, records none. A change
-/// that alters nothing at all is refused with `NO_CHANGE` (ADR 0010).
+/// records a setting event with the user's words. A call is refused as a
+/// whole with `NO_CHANGE`, writing nothing, when any value it gives would
+/// change nothing: the idle-after rule the workspace already has, a
+/// threshold given its current effective value (the default while it has
+/// never been set included), or cleared while at its default. The refusal
+/// names each such flag (ADR 0010).
 pub fn set_settings(
     conn: &Connection,
     workspace: &Workspace,
@@ -412,13 +416,30 @@ pub fn set_settings(
         None => false,
     };
     let before = settings(conn, workspace)?;
+    let unchanged: Vec<&ThresholdChange> = change
+        .thresholds
+        .iter()
+        .filter(|threshold| match threshold.value {
+            Some(value) => before.get(threshold.threshold) == value,
+            None => before.stored(threshold.threshold).is_none(),
+        })
+        .collect();
+    let idle_unchanged = change.idle_after.filter(|_| !idle_changed);
+    if idle_unchanged.is_some() || !unchanged.is_empty() {
+        let given = usize::from(change.idle_after.is_some()) + change.thresholds.len();
+        let named = usize::from(idle_unchanged.is_some()) + unchanged.len();
+        return Err(nothing_changed(
+            workspace,
+            idle_unchanged,
+            &unchanged,
+            &before,
+            named < given,
+        ));
+    }
     let now = clock::now();
     let mut events = Vec::new();
     for threshold in &change.thresholds {
         let old = before.stored(threshold.threshold);
-        if old == threshold.value {
-            continue;
-        }
         let words = user_said.expect("checked above").as_str();
         conn.execute(
             &format!(
@@ -451,40 +472,61 @@ pub fn set_settings(
         });
     }
 
-    if !idle_changed && events.is_empty() {
-        return Err(nothing_changed(workspace, change, &before));
-    }
     Ok(SettingsChanged {
         workspace: reread(conn, workspace)?,
+        idle_changed,
         settings: settings(conn, workspace)?,
         events,
     })
 }
 
-/// The `NO_CHANGE` refusal for a `workspace set` that alters nothing, naming
-/// each value it asked for, which the workspace already has.
+/// The `NO_CHANGE` refusal of a `workspace set` that gives values the
+/// workspace already has: `idle_after` (`Some(None)` for no rule) and
+/// `thresholds`. It names each such value and its flag, in `details.flags`
+/// too, and, when the call gave `others` that would change, says to run it
+/// again without the flags named.
 fn nothing_changed(
     workspace: &Workspace,
-    change: &SettingsChange,
+    idle_after: Option<Option<StalenessRule>>,
+    thresholds: &[&ThresholdChange],
     current: &TrackingSettings,
+    others: bool,
 ) -> Error {
     let mut parts = Vec::new();
-    if let Some(rule) = change.idle_after {
-        parts.push(match rule {
-            Some(rule) => format!("the idle-after rule {rule}"),
-            None => "no idle-after rule".to_owned(),
-        });
+    let mut flags = Vec::new();
+    if let Some(rule) = idle_after {
+        let (part, flag) = match rule {
+            Some(rule) => (
+                format!("the idle-after rule {rule}"),
+                "--idle-after".to_owned(),
+            ),
+            None => (
+                "no idle-after rule".to_owned(),
+                "--clear-idle-after".to_owned(),
+            ),
+        };
+        parts.push(format!("{part} ({flag})"));
+        flags.push(flag);
     }
     let mut unchanged = serde_json::Map::new();
-    for threshold in &change.thresholds {
+    for threshold in thresholds {
         let name = threshold.threshold.as_str();
-        parts.push(match threshold.value {
-            Some(value) => format!("{name} {value}"),
-            None => format!(
-                "the default {name} ({})",
-                threshold.threshold.default_value()
+        let flag = threshold.threshold.flag();
+        let (part, flag) = match threshold.value {
+            Some(value) if current.is_default(threshold.threshold) => {
+                (format!("{name} {value} (the default)"), flag.to_owned())
+            }
+            Some(value) => (format!("{name} {value}"), flag.to_owned()),
+            None => (
+                format!(
+                    "the default {name} ({})",
+                    threshold.threshold.default_value()
+                ),
+                format!("--clear-{}", flag.trim_start_matches("--")),
             ),
-        });
+        };
+        parts.push(format!("{part} ({flag})"));
+        flags.push(flag);
         unchanged.insert(
             name.to_owned(),
             serde_json::json!({
@@ -493,18 +535,27 @@ fn nothing_changed(
             }),
         );
     }
+    let advice = if others {
+        format!(
+            "; nothing was written, so run the command again without {}",
+            flags.join(", ")
+        )
+    } else {
+        "; nothing changed".to_owned()
+    };
     Error::new(
         ErrorCode::NoChange,
         format!(
-            "the workspace '{}' already has {}; nothing changed",
+            "the workspace '{}' already has {}{advice}",
             workspace.name,
             parts.join(", ")
         ),
     )
     .with_details(serde_json::json!({
         "workspace": workspace.name,
-        "idle_after": change.idle_after.flatten(),
+        "idle_after": idle_after.flatten(),
         "thresholds": unchanged,
+        "flags": flags,
     }))
 }
 

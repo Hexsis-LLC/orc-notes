@@ -237,6 +237,65 @@ mod given_a_session_with_an_entry {
         }
     }
 
+    mod when_the_follow_up_status_needs_the_human {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, Error) {
+            let mut follow_ups = check_ci(&[("Ask about X", "Ask the user")]);
+            follow_ups.workflow = "work".to_owned();
+            follow_ups.status = "needs-human".to_owned();
+            refused_with(follow_ups)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_invalid_input() {
+            assert_eq!(act().2.code, ErrorCode::InvalidInput);
+        }
+
+        #[test]
+        fn then_the_refusal_names_the_unfinished_status_without_the_human_that_leads_there() {
+            let details = act().2.details.unwrap();
+            assert_eq!(details["statuses"], serde_json::json!(["doing"]));
+        }
+
+        #[test]
+        fn then_the_advice_moves_the_follow_up_with_a_human_note() {
+            let message = act().2.message;
+            assert!(
+                message.contains(
+                    "`ornotes entry status <id> needs-human --human-note-file <path> --next-step <text> --next-by <owner> --session s1`"
+                ),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_no_line_is_written() {
+            let (mut test, workspace, _) = act();
+            assert!(no_lines(&mut test, &workspace));
+        }
+
+        #[test]
+        fn then_no_entry_is_written() {
+            let (mut test, workspace, _) = act();
+            assert_eq!(entry_count(&mut test, &workspace), 1);
+        }
+    }
+
+    #[test]
+    fn when_the_follow_up_status_is_asked_then_the_refusal_names_open() {
+        let mut follow_ups = check_ci(&[("Ask about X", "Ask the user")]);
+        follow_ups.workflow = "question".to_owned();
+        follow_ups.status = "asked".to_owned();
+
+        let (_, _, error) = refused_with(follow_ups);
+
+        assert_eq!(
+            error.details.unwrap()["statuses"],
+            serde_json::json!(["open"])
+        );
+    }
+
     mod when_the_follow_up_status_is_unknown {
         use super::*;
 
@@ -441,6 +500,31 @@ mod given_a_written_line_without_a_follow_up {
         fn then_the_follow_up_is_related_to_the_entry_the_line_names() {
             let (_, _, created) = act();
             assert_eq!(created[0].related_to, ["e1"]);
+        }
+    }
+
+    mod when_a_follow_up_that_needs_the_human_is_created_for_it {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, Error) {
+            let (mut test, workspace, session, line) = setup_line_without_follow_up();
+            let mut follow_ups = check_ci(&[("Ask about X", "Ask the user")]);
+            follow_ups.workflow = "work".to_owned();
+            follow_ups.status = "needs-human".to_owned();
+            let error = test
+                .write_err(|tx| log::follow_up(tx, &workspace, &session, line.row, &follow_ups));
+            (test, workspace, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_invalid_input() {
+            assert_eq!(act().2.code, ErrorCode::InvalidInput);
+        }
+
+        #[test]
+        fn then_no_entry_is_written() {
+            let (mut test, workspace, _) = act();
+            assert_eq!(entry_count(&mut test, &workspace), 1);
         }
     }
 

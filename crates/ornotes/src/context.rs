@@ -154,9 +154,10 @@ impl Context {
     }
 
     /// [`Context::session_write`] for a write that can resolve an overdue
-    /// entry, the `entry` it acts on: `entry status`, `entry workflow`,
-    /// `entry move`, `entry next`, `entry touch`, and `entry edit` with a next
-    /// step. When that entry is overdue, the session's overdue entries don't
+    /// entry, the `entry` it acts on: `entry move` and `entry touch`; the
+    /// commands that can give a next step pass [`WriteOptions`] themselves,
+    /// so a new next step also goes through the checkpoint. When that entry
+    /// is overdue, the session's overdue entries don't
     /// hold the write, and when a pending checkpoint item is about it, the
     /// checkpoint doesn't (ADR 0006).
     pub fn session_write_resolving<T>(

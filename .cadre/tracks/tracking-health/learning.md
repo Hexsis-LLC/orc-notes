@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"},{"path":"patterns/core-invariant-guards.md","sha256":"7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":3,"planRevision":7,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"},{"path":"patterns/core-invariant-guards.md","sha256":"7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 3
+- Plan revision: 7
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -276,4 +276,141 @@ Every earlier phase's learning; the three patterns; ADR 0006, 0010; `scripts/ben
 ### Phase completion
 
 - Commit: `66cc155fe0e801def414e29e1a9977a83578c45b`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 13: Review remediation 1, next steps, drift, and follow-ups
+
+### Inputs read
+
+`bugs/review-1.md`; learning of Phases 3 to 5 and 11.
+
+### Task observations
+
+- T13.1 (`f950c7d`): `ChangeNotes::write_next_step` writes only a changed pair; a repeated pair runs `next_step::ensure_current` after the status, workflow, or undelete update, so restore counts drift and a refusal rolls back.
+- T13.2 (`cfb16be`): `check_follow_ups` refuses a follow-up status that needs the human with `INVALID_INPUT`, naming the statuses to use and the `entry status … --human-note-file …` step after.
+- T13.3 (`0ebb3d0`): `fog move --entry` guards its target; ADR 0010 says link targets aren't subjects.
+
+### Decisions and corrections
+
+- Reverses two earlier notes: `fog move --entry` is now a subject (Phase 3), and status, workflow, and restore no longer always reset the mark (Phase 4).
+- A check on a derived property that excludes deleted rows must run after an undelete, or restore escapes it.
+
+### Phase completion
+
+- Commit: `0ebb3d018277137221679a05af8dcebf7d8a8a8b`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 14: Review remediation 1, checkpoints and holds
+
+### Inputs read
+
+`bugs/review-1.md`; learning of Phases 6 to 8 and 11.
+
+### Task observations
+
+- T14.1 (`d88ca80`): `instruction::ensure_none_pending_to_settle` advises acknowledging first for the settle commands; `WriteOptions.carrying_out` gives the holds the same order for `--for` writes, which still meet every hold.
+- T14.2 (`56d5465`): the friction item stores `{occurrence_mark}` in `details`, hidden while pending.
+- T14.3 (`090b43f`): `entry delete` passes its entry as subject; `checkpoint::GOES_THROUGH` names what passes; `fog add --entry` stays held.
+- T14.4 (`79bb102`): compact `CHECKPOINT_PENDING` text (header, one line per item, tail), no duplicate detail lines for the two hold refusals; `checkpoint::opened_label` in the core; `entry next` first for overdue items needing a next step; `--for` refusals carry `--session`.
+- T14.5 (`6e22c38`): resolution starts from each session's latest open checkpoint; bench seeds about 106,000 settled items (writes 12.5 ms, reads 9.2 ms average).
+
+### Decisions and corrections
+
+- Through commands, a pending item's entry is always unfinished, so `entry delete` there meets `ENTRY_UNFINISHED` after passing the hold.
+
+### Phase completion
+
+- Commit: `6e22c3819687270558409acfb71e9eafb53f60a8` (integrated as `2c57a9a`)
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 15: Review remediation 1, instructions, friction, and settings
+
+### Inputs read
+
+`bugs/review-1.md`; learning of Phases 2, 6, and 8.
+
+### Task observations
+
+- T15.1 (`cc421d5`): a `--for` acknowledgement is recorded before the work with this write's count and time (fixes issue #43 too).
+- T15.2 (`f4f5e80`): no start event falls back to the session's first write and creation time.
+- T15.3 (`bf61f54`): combined cadences keep their duration unit; friction state `threshold_reached`; unchanged thresholds are refused with `NO_CHANGE` (reverses Phase 2's "setting the default value explicitly is a change"); help names the combined cadence.
+
+### Decisions and corrections
+
+- Issue #42 (a `tracked` outcome for `log_line` items) changes FR-034 or FR-035, so it waits for a revise or follow-up work after the merge.
+
+### Phase completion
+
+- Commit: `bf61f54b34f1b79871f6df08887d7c8cf43bb880` (integrated as `de86042`)
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 16: Review remediation 1, skill, docs, and coverage
+
+### Inputs read
+
+`bugs/review-1.md`; learning of Phases 13 to 15; the skill, ADRs 0004, 0006, 0010, the overview, and `docs/development/cli.md`.
+
+### Task observations
+
+- T16.1 (`0223477`): the skill names no instruction ID; `NEXT_STEP_REQUIRED` advice adds the pair only on the six commands that take it.
+- T16.2 (`26e6622`, `4968e84`): the skill, ADRs 0004, 0006, 0010, the overview, and the upgrade steps match the remediated CLI; `checkpoint::GOES_THROUGH` also names the overdue-resolving write; bench with 106,102 settled items: reads 9.2 ms, writes 13.0 ms, checkpoint-opening write 22.0 ms.
+- T16.3 (`ba39f91`): AC-011 and AC-027 tests; `skill_text.rs` checks the 14 new subcommands; the contract pins `instructions ack <id>...`, `checkpoint settle <items>...`, and the friction states.
+
+### Decisions and corrections
+
+- The skill is 61.7 KB. Progressive disclosure is a later choice.
+
+### Agreement-search record (AC-001, from Phase 1's T1.2)
+
+Searched every tracked Markdown file outside `.cadre/` for: threshold, checkpoint, friction, drift, follow-up, next step, every 10, list unfinished, never change an existing, routine check, roll-up, session show, instructions ack, refusal order, resume.
+
+| Doc | Topic | Result |
+| --- | --- | --- |
+| `docs/product-decisions.md`, Let agents define and evolve their own workflows | no built-in threshold; CLI updates never change a workspace | Changed note (both narrowings) |
+| same, Enforce the staleness rules agents declare | built-in thresholds rejected; overdue order | Changed note |
+| same, Keep the orchestrator's log in OR Notes | resume summary; follow-ups; "checkpoint file" | Changed notes (O2, summary) |
+| same, Organise work into resumable orchestration sessions | close refusals | Changed note |
+| same, Give each session harness-aware instructions | D6; cadence | Changed notes (D6, O4) |
+| same, Have agents acknowledge due instructions | acknowledgement | Changed notes (O1, O3) |
+| same, Borrow wayfinder's map and fog | map | Changed note (O5) |
+| same, Version every change to an entry; Make the CLI as strict as possible; Build a CLI proof of concept and dogfood it; Let the orchestrator approve routine changes; Keep the desktop app read-only; Require a reason; Make every write explicit; Add human notes | related | Agree |
+| `docs/product/overview.md` | Sessions, Entries, Workflows, Instructions, Maps and fog, The CLI, desktop app, Out of scope | Amended, plus "Checkpoints and friction" |
+| `GLOSSARY.md` | Session log, Cadence, Staleness rule, six new terms | Amended |
+| `docs/README.md` | overview description | Amended |
+| ADR 0002 | snapshot fields | Note |
+| ADR 0004 | codes, JSON fields | Note |
+| ADR 0005 | entry-level change list; "CLI updates never change…" | Note |
+| ADR 0006 | refusal order, exemptions, acknowledgement, cadence | Notes; order and exemptions rewritten |
+| ADRs 0001, 0003; `docs/agents/*`; `docs/development/setup.md`, `writing-tests.md`, `manage-agent-skills.md`; `AGENTS.md` | none | Agree |
+| `skills/ornotes/SKILL.md` | baseline, thresholds, resume, acknowledgement | Rewritten in Phase 10, corrected in Phase 16 |
+| `docs/development/cli.md` | upgrade steps, bench | Changed in Phases 10, 11, and 16 |
+
+### Phase completion
+
+- Commit: `4968e840630fadf29f7ff5ef6c2e64dde82989b2`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 20: PR review remediation 1
+
+### Inputs read
+
+Revision 2; PR #38 reviews 6103597672, 6103602668, 6103619541; learning of Phases 13 to 16.
+
+### Task observations
+
+- T20.1 (`388785c`): `WriteOptions.next_step` lets a write that gives its subject a new next step skip the checkpoint hold for it; `log::follow_up` no longer checks the line's entries (they are link targets).
+- T20.2 (`e8e8008`): `NEXT_STEP_REQUIRED` details use one entry at the top level, several under `entries`, like `ENTRY_DRIFTING`; both pinned.
+- T20.3 (`67f27ee`): any `workspace set` flag that changes nothing refuses the whole call with `NO_CHANGE`, naming it in `details.flags`.
+- T20.4 (`2088f30`): backup with `sqlite3 ".backup"` after quitting every `ornotes` process and the desktop app; rollback deletes `-wal` and `-shm` first.
+- T20.5 (`efda3e5`): an entry moved out of the checkpoint's session settles its item of any kind.
+- T20.6 (`a3baf86`, `7666b54`): FR-053 revision 2, with each open session's write count stored in the instruction's add and edit events; the register's Changed note records it.
+- T20.7 (`fc27a78`): `--for` evidence names friction occurrences and policy events.
+
+### Decisions and corrections
+
+- Spec revision 2 (FR-043, FR-053) went through `cadre:revise`, approved by the orchestrator under standing rules 2 and 5; the seven defect fixes rode in the same revision.
+
+### Phase completion
+
+- Commit: `7666b54501251062fc6dde6474db438dbb1faffd`
 - Human verification: automated verification under persisted Autonomous mode; not a human approval.

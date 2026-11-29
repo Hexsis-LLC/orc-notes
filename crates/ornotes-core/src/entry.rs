@@ -334,8 +334,16 @@ pub(crate) fn insert(
             status.name
         )
     })?;
+    let session: String =
+        conn.query_row("SELECT name FROM sessions WHERE id = ?1", [owner], |r| {
+            r.get(0)
+        })?;
     next_step::check_for_target(
-        "the new entry",
+        next_step::Changing {
+            id: None,
+            title: &new.title,
+            session: &session,
+        },
         &status.name,
         false,
         new.next_step.as_ref(),
@@ -842,9 +850,18 @@ impl<'a> ChangeNotes<'a> {
         flags
     }
 
-    /// Writes the next step these notes carry, if any, onto the entry.
+    /// Writes the next step these notes carry, if any, onto the entry. One
+    /// that repeats the pair the entry has changes nothing, so it writes
+    /// neither `next_step_changed_at` nor `next_step_log_mark`, and clears no
+    /// drift: the change is then refused like any other write to a drifting
+    /// entry, with `ENTRY_DRIFTING` (spec FR-015). Called after the change of
+    /// status, deletion, or workflow, so a restored entry's drift counts, and
+    /// a refusal rolls the change back.
     fn write_next_step(&self, conn: &Connection, row: i64) -> Result<()> {
         match self.next_step {
+            Some(next) if next_step::is_current(conn, row, next)? => {
+                next_step::ensure_current(conn, &[row])
+            }
             Some(next) => next_step::write(conn, row, Some(next)),
             None => Ok(()),
         }
@@ -1644,16 +1661,21 @@ pub fn set_status_with(
         })));
     }
     next_step::check_for_target(
-        &entry.id,
+        next_step::Changing {
+            id: Some(&entry.id),
+            title: &entry.title,
+            session: &entry.session,
+        },
         &target.name,
         target.group == StatusGroup::Done,
         notes.next_step,
         || {
             format!(
-                "ornotes entry status {} {}{}",
+                "ornotes entry status {} {}{} --session {}",
                 entry.id,
                 target.name,
-                notes.advice_flags()
+                notes.advice_flags(),
+                acting.name
             )
         },
     )?;
@@ -1790,17 +1812,22 @@ pub fn set_workflow_with(
         })));
     }
     next_step::check_for_target(
-        &entry.id,
+        next_step::Changing {
+            id: Some(&entry.id),
+            title: &entry.title,
+            session: &entry.session,
+        },
         &target_status.name,
         false,
         notes.next_step,
         || {
             format!(
-                "ornotes entry workflow {} {} --status {}{}",
+                "ornotes entry workflow {} {} --status {}{} --session {}",
                 entry.id,
                 target.name,
                 target_status.name,
-                notes.advice_flags()
+                notes.advice_flags(),
+                acting.name
             )
         },
     )?;
@@ -2596,11 +2623,22 @@ pub fn restore_with(
         ));
     }
     next_step::check_for_target(
-        &entry.id,
+        next_step::Changing {
+            id: Some(&entry.id),
+            title: &entry.title,
+            session: &entry.session,
+        },
         &entry.status,
         entry.status_group == StatusGroup::Done,
         notes.next_step,
-        || format!("ornotes entry restore {}{}", entry.id, notes.advice_flags()),
+        || {
+            format!(
+                "ornotes entry restore {}{} --session {}",
+                entry.id,
+                notes.advice_flags(),
+                acting.name
+            )
+        },
     )?;
     conn.execute(
         "UPDATE entries SET deleted_at = NULL WHERE id = ?1",

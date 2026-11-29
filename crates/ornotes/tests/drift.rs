@@ -252,6 +252,60 @@ mod given_a_drifting_entry {
         );
     }
 
+    mod when_it_moves_to_waiting_with_the_next_step_it_has {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup_drifting();
+            let run = s1(
+                &env,
+                &[
+                    "entry",
+                    "status",
+                    "e1",
+                    "waiting",
+                    "--next-step",
+                    support::NEXT_STEP,
+                    "--next-by",
+                    "agent",
+                ],
+            );
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_entry_drifting() {
+            assert_eq!(refusal(&act().1), (1, "ENTRY_DRIFTING".to_owned()));
+        }
+
+        #[test]
+        fn then_no_version_is_written() {
+            let (env, _) = act();
+            assert_eq!(version(&env, "e1"), 1);
+        }
+    }
+
+    #[test]
+    fn when_it_moves_to_waiting_with_a_new_next_step_then_it_is_no_longer_drifting() {
+        let env = setup_drifting();
+
+        let run = s1(
+            &env,
+            &[
+                "entry",
+                "status",
+                "e1",
+                "waiting",
+                "--next-step",
+                "Wait for review.",
+                "--next-by",
+                "agent",
+            ],
+        );
+
+        assert_eq!(run.json()["data"]["entry"]["drifting"], false);
+    }
+
     #[test]
     fn when_it_finishes_then_it_is_finished() {
         let env = setup_drifting();

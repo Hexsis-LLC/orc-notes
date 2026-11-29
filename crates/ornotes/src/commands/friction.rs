@@ -348,6 +348,9 @@ fn change_policy(
 fn key_line(key: &KeySummary) -> String {
     let state = match (key.state, &key.pending_session) {
         (KeyState::Pending, Some(session)) => format!("pending in {session}"),
+        (KeyState::ThresholdReached, _) => {
+            "threshold reached; the next occurrence makes it pending".to_owned()
+        }
         _ => "below threshold".to_owned(),
     };
     let last = key

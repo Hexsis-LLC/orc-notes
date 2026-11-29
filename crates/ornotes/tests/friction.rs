@@ -228,6 +228,15 @@ mod given_a_session_s1 {
     }
 
     #[test]
+    fn when_friction_settle_help_runs_then_cadence_names_the_combined_cadence() {
+        let env = setup();
+
+        let help = env.ok(&["friction", "settle", "--help"]).stdout;
+
+        assert!(help.contains("every:<N>/<duration>"), "{help}");
+    }
+
+    #[test]
     fn when_the_list_filters_an_unknown_kind_then_it_is_refused_as_friction_kind_unknown() {
         let env = setup();
 
@@ -273,6 +282,76 @@ mod given_a_shell_key_recorded_twice_in_s1 {
         let advice = advised(&attempt(&env, SETTLE));
 
         let run = after(&env, &advice, SETTLE);
+
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+}
+
+mod given_a_shell_key_recorded_twice_in_s1_and_friction_after_lowered_to_1 {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        record(&env);
+        record(&env);
+        env.write(&[
+            "workspace",
+            "set",
+            "--friction-after",
+            "1",
+            "--user-said",
+            "one is enough",
+        ]);
+        env
+    }
+
+    mod when_friction_list_runs {
+        use super::*;
+
+        fn act() -> Run {
+            setup().ok(&["friction", "list"])
+        }
+
+        #[test]
+        fn then_it_doesnt_label_the_key_below_threshold() {
+            let stdout = act().stdout;
+            assert!(!stdout.contains("below threshold"), "{stdout}");
+        }
+
+        #[test]
+        fn then_it_says_the_next_occurrence_makes_it_pending() {
+            let stdout = act().stdout;
+            assert!(
+                stdout.contains("the next occurrence makes it pending"),
+                "{stdout}"
+            );
+        }
+    }
+
+    #[test]
+    fn when_friction_list_runs_as_json_then_its_state_is_threshold_reached() {
+        let env = setup();
+
+        let listed = env.json(&["friction", "list"]);
+
+        assert_eq!(listed["data"]["keys"][0]["state"], "threshold_reached");
+    }
+
+    #[test]
+    fn when_it_is_settled_after_the_advised_occurrence_then_it_succeeds() {
+        let env = setup();
+        let settle = &[
+            "friction",
+            "settle",
+            KEY,
+            "--outcome",
+            "surfaced",
+            "--note",
+            "told",
+        ];
+        let advice = advised(&attempt(&env, settle));
+
+        let run = after(&env, &advice, settle);
 
         assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     }

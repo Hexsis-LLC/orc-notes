@@ -159,7 +159,7 @@ pub(crate) fn ensure_none_drifting(conn: &Connection, rows: &[i64]) -> Result<()
     let message = match drifting.as_slice() {
         [] => return Ok(()),
         [one] => format!(
-            "{id} is drifting: the session log has named it {count} times since its next step last changed, and an entry drifts once {threshold} lines name it; {rule}. Decide what comes next for it and run `{command}`, then run this command again. A change that gives `--next-step` and `--next-by` or finishes the entry also goes through",
+            "{id} is drifting: the session log has named it {count} times since its next step last changed, and an entry drifts once {threshold} lines name it; {rule}. Decide what comes next for it and run `{command}`, then run this command again. A change that gives a new `--next-step` and `--next-by`, or finishes the entry, also goes through",
             id = one.id,
             count = one.drift.count,
             threshold = one.drift.threshold,

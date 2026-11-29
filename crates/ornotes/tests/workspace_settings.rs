@@ -244,6 +244,15 @@ mod given_a_workspace_with_the_session_s1 {
     }
 
     #[test]
+    fn when_friction_after_is_set_to_its_default_of_3_then_it_is_refused_as_no_change() {
+        let env = setup();
+
+        let run = set_json(&env, &["--friction-after", "3", "--user-said", WORDS]);
+
+        assert_eq!(refusal(&run), (1, "NO_CHANGE".to_owned()));
+    }
+
+    #[test]
     fn when_the_idle_after_rule_is_set_without_the_users_words_then_it_exits_0() {
         let env = setup();
 
@@ -306,6 +315,60 @@ mod given_drift_after_set_to_5 {
         let run = set_json(&env, &["--drift-after", "5", "--user-said", WORDS]);
 
         assert_eq!(refusal(&run), (1, "NO_CHANGE".to_owned()));
+    }
+}
+
+mod given_an_idle_after_rule_of_3_days {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&["workspace", "set", "--idle-after", "3d"]);
+        env
+    }
+
+    mod when_it_is_set_to_3d_again_with_a_checkpoint_every_change {
+        use super::*;
+
+        fn act() -> (Env, Run) {
+            let env = setup();
+            let run = set_json(
+                &env,
+                &[
+                    "--idle-after",
+                    "3d",
+                    "--checkpoint-every",
+                    "20",
+                    "--user-said",
+                    WORDS,
+                ],
+            );
+            (env, run)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_no_change() {
+            assert_eq!(refusal(&act().1), (1, "NO_CHANGE".to_owned()));
+        }
+
+        #[test]
+        fn then_the_refusal_names_the_idle_after_flag() {
+            let (_, run) = act();
+            assert_eq!(
+                run.json()["error"]["details"]["flags"],
+                serde_json::json!(["--idle-after"])
+            );
+        }
+
+        #[test]
+        fn then_checkpoint_every_stays_the_default() {
+            let (env, _) = act();
+            let shown = env.json(&["workspace", "show"]);
+            assert_eq!(
+                shown["data"]["settings"]["checkpoint_every"]["default"],
+                true
+            );
+        }
     }
 }
 

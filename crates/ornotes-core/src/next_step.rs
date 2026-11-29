@@ -170,18 +170,32 @@ pub(crate) fn clear_if_finished(conn: &Connection, row: i64) -> Result<()> {
     Ok(())
 }
 
+/// The entry a change into a status is about, as [`check_for_target`]'s
+/// refusals name it: its ID (`None` for an entry not yet added), title, and
+/// session.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Changing<'a> {
+    pub id: Option<&'a str>,
+    pub title: &'a str,
+    pub session: &'a str,
+}
+
 /// Checks the next step a change of one entry into `status` gives: into an
 /// unfinished status it is required, refused with `NEXT_STEP_REQUIRED` and
 /// `command`, the same command with both flags, as advice; into a done-group
 /// status it is refused with `INVALID_INPUT`, since finishing clears it
-/// (spec FR-008). Checked before the change, from its input alone.
+/// (spec FR-008). Checked before the change, from its input alone. The
+/// `NEXT_STEP_REQUIRED` details give the one entry at the top level, as
+/// every refusal about one entry does: `entry`, `title`, `session`,
+/// `status`, and `owners`.
 pub(crate) fn check_for_target(
-    entry: &str,
+    changing: Changing<'_>,
     status: &str,
     finishes: bool,
     next: Option<&NextStep>,
     command: impl FnOnce() -> String,
 ) -> Result<()> {
+    let entry = changing.id.unwrap_or("the new entry");
     match (finishes, next) {
         (false, Some(_)) | (true, None) => Ok(()),
         (true, Some(_)) => Err(Error::new(
@@ -200,7 +214,9 @@ pub(crate) fn check_for_target(
             ),
         )
         .with_details(json!({
-            "entry": entry,
+            "entry": changing.id,
+            "title": changing.title,
+            "session": changing.session,
             "status": status,
             "owners": NextBy::names(),
         }))),
@@ -228,6 +244,9 @@ pub(crate) fn ensure_current(conn: &Connection, rows: &[i64]) -> Result<()> {
 /// next step, such as one from before schema version 5 or one a
 /// workflow-level change reopened, with `NEXT_STEP_REQUIRED`, naming each
 /// such entry and the `entry next` command that gives it one (spec FR-012).
+/// Its details give one entry at the top level (`entry`, `title`,
+/// `session`) and several under `entries` (`id`, `title`, `session`), as
+/// `ENTRY_DRIFTING`'s do, both with `owners`.
 fn ensure_present(conn: &Connection, rows: &[i64]) -> Result<()> {
     if rows.is_empty() {
         return Ok(());
@@ -268,14 +287,20 @@ fn ensure_present(conn: &Connection, rows: &[i64]) -> Result<()> {
                 .join(", ")
         ),
     };
-    let entries: Vec<_> = missing
-        .iter()
-        .map(|(id, title, session)| json!({"id": id, "title": title, "session": session}))
-        .collect();
-    Err(
-        Error::new(ErrorCode::NextStepRequired, message).with_details(json!({
-            "entries": entries,
+    let details = match missing.as_slice() {
+        [(id, title, session)] => json!({
+            "entry": id,
+            "title": title,
+            "session": session,
             "owners": NextBy::names(),
-        })),
-    )
+        }),
+        _ => {
+            let entries: Vec<_> = missing
+                .iter()
+                .map(|(id, title, session)| json!({"id": id, "title": title, "session": session}))
+                .collect();
+            json!({"entries": entries, "owners": NextBy::names()})
+        }
+    };
+    Err(Error::new(ErrorCode::NextStepRequired, message).with_details(details))
 }

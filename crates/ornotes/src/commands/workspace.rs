@@ -121,7 +121,7 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                 Ok((changed, views))
             })?;
             let mut lines = Vec::new();
-            if let Some(rule) = change.idle_after {
+            if let Some(rule) = change.idle_after.filter(|_| changed.idle_changed) {
                 lines.push(match rule {
                     Some(rule) => format!(
                         "Set the idle-after rule of {} to {rule}: an open session idle longer than that is stale.",

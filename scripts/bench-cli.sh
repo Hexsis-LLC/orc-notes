@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Measure the ornotes CLI against the response-time targets of NFR-001 of
 # track tracking-health: with a release build and a workspace of 1,000
-# entries and 5,000 log lines, reads average under 50 ms and writes under
-# 100 ms, including a write that opens a checkpoint and a `log add` with two
-# follow-ups. Uses a temporary data folder, Claude Code folder, and
+# entries, 5,000 log lines, and about 100,000 settled checkpoint items,
+# reads average under 50 ms and writes under 100 ms, including a write that
+# opens a checkpoint and a `log add` with two follow-ups. Uses a temporary data folder, Claude Code folder, and
 # repository, so it never touches real OR Notes data or the installed skill.
 # Builds into CARGO_TARGET_DIR when set. The project's `bench` task runs
 # this. Exits 1 when a target is missed or a timed write didn't take effect.
@@ -80,6 +80,18 @@ done
 # it.
 s checkpoint run >/dev/null
 settle_all
+# Seed settled checkpoint history, as a long-lived database holds: each
+# `checkpoint run` raises a next_step_stale item for every seeded entry,
+# each named by a line since its next step changed, and the friction
+# question, and each is settled, so every timed write below runs against
+# about 100,000 settled items.
+echo "Seeding settled checkpoint history..."
+for n in $(seq 1 100); do
+  s checkpoint run >/dev/null
+  settle_all
+done
+settled_items=$(s --json checkpoint list | grep -o '"items":[0-9]*' | awk -F: '{ total += $2 } END { print total }')
+echo "Settled checkpoint items: $settled_items"
 
 TIMEFORMAT=%R
 

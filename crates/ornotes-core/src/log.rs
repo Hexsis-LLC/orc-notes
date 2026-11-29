@@ -11,7 +11,9 @@ use crate::clock;
 use crate::entry::{self, Entry, NewEntry, Since};
 use crate::error::{Error, ErrorCode, Result};
 use crate::next_step::{self, NextStep};
+use crate::note_shape;
 use crate::session::{self, Session};
+use crate::types::StatusGroup;
 use crate::version::entry_id;
 use crate::workflow;
 use crate::workspace::Workspace;
@@ -135,7 +137,7 @@ pub fn add_with_follow_ups(
     let rows: Vec<i64> = named.iter().map(|found| found.row).collect();
     next_step::ensure_current(conn, &rows)?;
     if let Some(follow_ups) = follow_ups {
-        check_follow_ups(conn, workspace, follow_ups)?;
+        check_follow_ups(conn, workspace, acting, follow_ups)?;
     }
     conn.execute(
         "INSERT INTO log_lines (session_id, text, written_at) VALUES (?1, ?2, ?3)",
@@ -166,9 +168,13 @@ pub fn add_with_follow_ups(
 /// line's text as its body, related to each live entry the line names (a
 /// named entry deleted since is left out), and recorded on the line. For
 /// settling a checkpoint's `log_line` item with a follow-up (spec FR-035).
-/// A line of another session is refused with `NOT_IN_ACTING_SESSION`, and a
-/// named entry with no next step or drifting with `NEXT_STEP_REQUIRED` or
-/// `ENTRY_DRIFTING`, since each follow-up links to it.
+/// A line of another session is refused with `NOT_IN_ACTING_SESSION`. The
+/// line's entries aren't subjects of this write: the line is already
+/// written and counted toward their drift, and each follow-up only links to
+/// them, as `entry link` does to its target (ADR 0010). So a named entry with
+/// no next step, or one that started drifting after the line, doesn't
+/// refuse it, and a checkpoint's `log_line` item can always be settled with
+/// a follow-up (spec FR-043).
 pub fn follow_up(
     conn: &Connection,
     workspace: &Workspace,
@@ -212,9 +218,7 @@ pub fn follow_up(
         stmt.query_map([line], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?
     };
-    let rows: Vec<i64> = live.iter().map(|(row, _)| *row).collect();
-    next_step::ensure_current(conn, &rows)?;
-    check_follow_ups(conn, workspace, follow_ups)?;
+    check_follow_ups(conn, workspace, acting, follow_ups)?;
     let ids: Vec<String> = live
         .into_iter()
         .map(|(_, number)| entry_id(number))
@@ -224,10 +228,12 @@ pub fn follow_up(
 
 /// Refuses follow-ups that couldn't all be created before anything is
 /// written: none given, an unknown workflow or status, a done-group status,
-/// which no entry starts in, or an invalid title.
+/// which no entry starts in, a status that needs the human, whose entries
+/// need a human note a follow-up can't take, or an invalid title.
 fn check_follow_ups(
     conn: &Connection,
     workspace: &Workspace,
+    acting: &Session,
     follow_ups: &FollowUps,
 ) -> Result<()> {
     if follow_ups.items.is_empty() {
@@ -244,10 +250,87 @@ fn check_follow_ups(
             workflow.name
         )
     })?;
+    if status.needs_human {
+        return Err(needs_human(&workflow, status, &acting.name));
+    }
     for item in &follow_ups.items {
         entry::validate_title(&item.title)?;
     }
     Ok(())
+}
+
+/// The refusal of follow-ups in `status`, which needs the human: an entry
+/// there needs a human note, and neither `log add` nor `checkpoint settle`
+/// takes one. The advice creates them in an unfinished status that doesn't
+/// need the human, preferring those with a transition into `status`, then
+/// moves each there with `entry status`, which takes the note. The statuses
+/// it names are in `details.statuses`.
+fn needs_human(workflow: &workflow::Workflow, status: &workflow::Status, session: &str) -> Error {
+    let without_human: Vec<&str> = workflow
+        .statuses
+        .iter()
+        .filter(|other| other.group != StatusGroup::Done && !other.needs_human)
+        .map(|other| other.name.as_str())
+        .collect();
+    let leading_in: Vec<&str> = without_human
+        .iter()
+        .copied()
+        .filter(|from| workflow.allowed_from(from).contains(&status.name))
+        .collect();
+    let opening = format!(
+        "'{}' of '{}' needs the human, so an entry in it needs a human note, which a follow-up can't take",
+        status.name, workflow.name
+    );
+    let reason = if status.requires_reason
+        || leading_in
+            .iter()
+            .any(|from| workflow.move_requires_reason(from, &status.name))
+    {
+        " --reason <text>"
+    } else {
+        ""
+    };
+    let command = format!(
+        "ornotes entry status <id> {} --human-note-file <path>{reason} {} --session {session}",
+        status.name,
+        next_step::FLAGS
+    );
+    let note = format!(
+        "where <id> is the follow-up's ID and the file at <path> holds its human note, in {}",
+        note_shape::rule()
+    );
+    let (named, message) = match (leading_in.is_empty(), without_human.is_empty()) {
+        (false, _) => (
+            leading_in.clone(),
+            format!(
+                "{opening}; run this command again with `--follow-up-status` set to a status of '{}' that doesn't need the human and leads to '{}' ({}), then move each follow-up there with `{command}`, {note}",
+                workflow.name,
+                status.name,
+                leading_in.join(", ")
+            ),
+        ),
+        (true, false) => (
+            without_human.clone(),
+            format!(
+                "{opening}; run this command again with `--follow-up-status` set to an unfinished status of '{}' that doesn't need the human ({}), then move each follow-up along the workflow's transitions to '{}', the last move with `{command}`, {note}",
+                workflow.name,
+                without_human.join(", "),
+                status.name
+            ),
+        ),
+        (true, true) => (
+            Vec::new(),
+            format!(
+                "{opening}, and every unfinished status of '{}' needs the human; run this command again with `--follow-up-workflow` and `--follow-up-status` naming a workflow and an unfinished status of it that doesn't need the human",
+                workflow.name
+            ),
+        ),
+    };
+    Error::new(ErrorCode::InvalidInput, message).with_details(json!({
+        "workflow": workflow.name,
+        "status": status.name,
+        "statuses": named,
+    }))
 }
 
 /// Creates each follow-up of the line `line` in the acting session, with
