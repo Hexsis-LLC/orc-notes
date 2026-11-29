@@ -44,6 +44,11 @@ impl Output {
 pub struct Failure {
     pub error: Error,
     pub instructions: Vec<Instruction>,
+    /// Whether `instructions` are close instructions that no refused close
+    /// has stored, so they can't be acknowledged yet: the text then says to
+    /// close again first ([`close_first_hint`]) instead of how to
+    /// acknowledge them.
+    pub unstored_close: bool,
     /// The session the refused command acted in, once it was known.
     pub session: Option<String>,
 }
@@ -53,6 +58,7 @@ impl From<Error> for Failure {
         Failure {
             error,
             instructions: Vec::new(),
+            unstored_close: false,
             session: None,
         }
     }
@@ -61,9 +67,9 @@ impl From<Error> for Failure {
 pub type CommandResult = Result<Output, Failure>;
 
 /// Prints a result and returns the exit code: 0 on success, 1 on failure.
-/// When standard output can't be written, such as a closed pipe, it exits 1
-/// and says so on standard error, even when the command already committed
-/// (FR-010).
+/// When standard output can't be written, such as a pipe whose reader has
+/// gone, it exits 1 and says so on standard error, even when the command
+/// already committed (FR-010).
 pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
     match print_result(result, json, notices) {
         Ok(code) => code,
@@ -89,7 +95,11 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                 if !output.text.is_empty() {
                     push_line(&mut out, output.text.trim_end());
                 }
-                push_instructions(&mut out, &output.instructions, output.session.as_deref());
+                push_instructions(
+                    &mut out,
+                    &output.instructions,
+                    &ack_hint(output.session.as_deref()),
+                );
                 if let Some(session) = &output.session {
                     if !output.instructions.is_empty() {
                         push_line(&mut out, "");
@@ -112,20 +122,26 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
             } else {
                 let mut before = String::new();
                 push_notices(&mut before, notices);
-                write_stdout(&before)?;
+                let notices_written = write_stdout(&before);
                 let mut error = format!("error: {}\n", failure.error.message);
                 if let Some(details) = &failure.error.details {
                     for line in detail_lines(details) {
                         push_line(&mut error, &format!("  {line}"));
                     }
                 }
+                // The refusal reaches standard error even when its notices
+                // couldn't be written; the output failure is reported after
+                // it (FR-010).
                 write_stderr(&error);
+                notices_written?;
                 let mut after = String::new();
-                push_instructions(
-                    &mut after,
-                    &failure.instructions,
-                    failure.session.as_deref(),
-                );
+                let session = failure.session.as_deref();
+                let hint = if failure.unstored_close {
+                    close_first_hint(session)
+                } else {
+                    ack_hint(session)
+                };
+                push_instructions(&mut after, &failure.instructions, &hint);
                 write_stdout(&after)?;
             }
             Ok(ExitCode::from(1))
@@ -144,9 +160,12 @@ fn write_stdout(text: &str) -> io::Result<()> {
     out.flush()
 }
 
-/// Standard output as a file of its own, so a write it refuses because it is
-/// closed or not open for writing (`EBADF`) fails and is reported (FR-010):
-/// `io::stdout()` treats `EBADF` as a write that succeeded.
+/// Standard output as a file of its own, so a write it refuses because it
+/// isn't open for writing (`EBADF`) fails and is reported (FR-010):
+/// `io::stdout()` treats `EBADF` as a write that succeeded. A closed
+/// standard output can't be detected: before `main`, the Rust runtime
+/// reopens a closed descriptor 1 on `/dev/null`, so the command succeeds
+/// and its output is lost.
 #[cfg(unix)]
 fn stdout_handle() -> io::Result<std::fs::File> {
     use std::os::fd::AsFd;
@@ -226,8 +245,8 @@ fn push_notices(out: &mut String, notices: &[String]) {
 }
 
 /// Prints due instructions, each of which the session acknowledges before it
-/// writes again or closes, and how to acknowledge them (ADR 0006).
-fn push_instructions(out: &mut String, instructions: &[Instruction], session: Option<&str>) {
+/// writes again or closes, and `hint`, what to do with them (ADR 0006).
+fn push_instructions(out: &mut String, instructions: &[Instruction], hint: &str) {
     if instructions.is_empty() {
         return;
     }
@@ -235,13 +254,23 @@ fn push_instructions(out: &mut String, instructions: &[Instruction], session: Op
     for instruction in instructions {
         push_line(out, &instruction_line(instruction));
     }
-    push_line(out, &ack_hint(session));
+    push_line(out, hint);
 }
 
 /// How to acknowledge each due or pending instruction in `session`.
 pub fn ack_hint(session: Option<&str>) -> String {
     format!(
         "Do what each says, then acknowledge it with `ornotes instructions ack <id> --session {}` (add --note <text> to say what you did).",
+        session.unwrap_or("<name>")
+    )
+}
+
+/// What to do with close instructions in `session` that no refused close
+/// has stored: a close instruction can be acknowledged only once a close is
+/// refused over it (spec FR-016, FR-017).
+fn close_first_hint(session: Option<&str>) -> String {
+    format!(
+        "Do what each says. A close instruction can be acknowledged only once `ornotes session close {}` is refused over it, so settle the refusal above, then close again.",
         session.unwrap_or("<name>")
     )
 }

@@ -351,11 +351,40 @@ mod given_an_empty_session_and_a_close_instruction {
         }
     }
 
-    mod when_the_close_instruction_is_acknowledged_and_the_session_closed {
+    mod when_the_close_instruction_is_acknowledged_before_any_close {
+        use super::*;
+
+        fn act() -> Run {
+            let env = Env::with_session();
+            env.run(&["--json", "--session", "s1", "instructions", "ack", CLOSE])
+        }
+
+        #[test]
+        fn then_it_exits_1_as_not_pending() {
+            let run = act();
+            assert_eq!(
+                (run.code, run.json()["error"]["code"].clone()),
+                (1, "INSTRUCTION_NOT_PENDING".into())
+            );
+        }
+
+        #[test]
+        fn then_the_refusal_says_to_close_the_session_first() {
+            let refused = act().json();
+            let message = refused["error"]["message"].as_str().unwrap();
+            assert!(
+                message.contains("run `ornotes session close s1` first"),
+                "{message}"
+            );
+        }
+    }
+
+    mod when_a_close_is_refused_over_it_then_it_is_acknowledged_and_the_session_closed {
         use super::*;
 
         fn act() -> Value {
             let env = Env::with_session();
+            assert_eq!(env.run(&["session", "close", "s1"]).code, 1);
             env.ok(&["--session", "s1", "instructions", "ack", CLOSE]);
             env.json(&["session", "close", "s1"])
         }
@@ -378,8 +407,8 @@ mod given_a_session_with_an_unfinished_entry_and_its_close_instruction_acknowled
     #[test]
     fn when_it_is_closed_in_text_mode_then_the_refusal_prints_no_close_instruction() {
         let env = Env::with_session();
+        env.ack_close("s1");
         env.write(ADD);
-        env.ok(&["--session", "s1", "instructions", "ack", CLOSE]);
 
         let run = env.run(&["session", "close", "s1"]);
 
@@ -398,6 +427,64 @@ mod given_a_session_with_an_unfinished_entry_and_its_close_instruction_unacknowl
         let run = env.run(&["session", "close", "s1"]);
 
         assert!(run.stdout.contains(&format!("({CLOSE})")), "{}", run.stdout);
+    }
+
+    #[test]
+    fn when_it_is_closed_in_text_mode_then_the_refusal_doesnt_say_to_acknowledge_the_close_instruction()
+     {
+        let env = Env::with_session();
+        env.write(ADD);
+
+        let run = env.run(&["session", "close", "s1"]);
+
+        assert!(!run.stdout.contains("instructions ack"), "{}", run.stdout);
+    }
+
+    #[test]
+    fn when_the_close_instruction_is_acknowledged_after_a_close_refused_as_not_empty_then_it_exits_1_as_not_pending()
+     {
+        let env = Env::with_session();
+        env.write(ADD);
+        env.run(&["session", "close", "s1"]);
+
+        let refused = env.json(&["--session", "s1", "instructions", "ack", CLOSE]);
+
+        assert_eq!(refused["error"]["code"], "INSTRUCTION_NOT_PENDING");
+    }
+
+    mod when_it_is_emptied_after_a_close_refused_as_not_empty_and_closed_again {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = Env::with_session();
+            env.write(&[
+                "entry",
+                "add",
+                "Ship it",
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+            ]);
+            env.run(&["session", "close", "s1"]);
+            env.write(&["entry", "status", "e1", "done"]);
+            let refused = env.json(&["session", "close", "s1"]);
+            (env, refused)
+        }
+
+        #[test]
+        fn then_it_is_refused_over_the_close_instruction() {
+            let (_, refused) = act();
+            assert_eq!(refused["error"]["details"]["instructions"][0]["id"], CLOSE);
+        }
+
+        #[test]
+        fn then_acknowledging_the_close_instruction_lets_the_next_close_succeed() {
+            let (env, _) = act();
+            env.ok(&["--session", "s1", "instructions", "ack", CLOSE]);
+            let closed = env.json(&["session", "close", "s1"]);
+            assert_eq!(closed["data"]["session"]["state"], "closed");
+        }
     }
 }
 

@@ -937,12 +937,11 @@ pub struct Acknowledgement {
 
 /// Acknowledges instruction `id` in `session`, moving it from the session's
 /// pending instructions to its acknowledgements, a close instruction a
-/// refused close stored among them. A close instruction that applies to the
-/// session and has no acknowledgement since its latest start can also be
-/// acknowledged before any close stored it, such as after a close refused
-/// as not empty printed it. It isn't counted as a write, so it never makes
-/// another instruction due. Any other instruction is refused with
-/// `INSTRUCTION_NOT_PENDING`.
+/// refused close stored among them. It isn't counted as a write, so it never
+/// makes another instruction due. An instruction that isn't pending is
+/// refused with `INSTRUCTION_NOT_PENDING`: a close instruction is pending
+/// only once a `session close` refused over it stored it, so before then
+/// the refusal says to run `session close` (spec FR-016, FR-017).
 pub fn ack(
     conn: &Connection,
     workspace: &Workspace,
@@ -959,23 +958,14 @@ pub fn ack(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    let (moment, due_at) = match pending {
-        Some((moment, due_at)) => {
-            conn.execute(
-                "DELETE FROM pending_instructions WHERE session_id = ?1 AND instruction_id = ?2",
-                params![session.id, instruction.row_id],
-            )?;
-            (moment, Some(due_at))
-        }
-        None if instruction.cadence == Cadence::Close
-            && close_due(conn, workspace, session)?
-                .iter()
-                .any(|due| due.row_id == instruction.row_id) =>
-        {
-            (Moment::Close.as_str().to_owned(), None)
-        }
-        None => return Err(not_pending(&instruction, session)),
+    let Some((moment, due_at)) = pending else {
+        return Err(not_pending(conn, workspace, &instruction, session)?);
     };
+    conn.execute(
+        "DELETE FROM pending_instructions WHERE session_id = ?1 AND instruction_id = ?2",
+        params![session.id, instruction.row_id],
+    )?;
+    let due_at = Some(due_at);
     let acked_at = clock::now();
     let note = note.map(|note| note.as_str().to_owned());
     conn.execute(
@@ -1000,12 +990,29 @@ pub fn ack(
     })
 }
 
-fn not_pending(instruction: &Instruction, session: &Session) -> Error {
-    Error::new(
-        ErrorCode::InstructionNotPending,
+/// The `INSTRUCTION_NOT_PENDING` refusal for `instruction`. A close
+/// instruction the session has yet to acknowledge becomes pending only when
+/// a close is refused over it, so the refusal says to run `session close`.
+fn not_pending(
+    conn: &Connection,
+    workspace: &Workspace,
+    instruction: &Instruction,
+    session: &Session,
+) -> Result<Error> {
+    let name = &session.name;
+    let id = &instruction.id;
+    let close_to_come = instruction.cadence == Cadence::Close
+        && close_due(conn, workspace, session)?
+            .iter()
+            .any(|due| due.row_id == instruction.row_id);
+    let message = if close_to_come {
         format!(
-            "{} isn't pending in the session '{}', and isn't a close instruction it has yet to acknowledge, so there is nothing to acknowledge; run `ornotes instructions pending --session {}` to see what is",
-            instruction.id, session.name, session.name
-        ),
-    )
+            "{id} is a close instruction that isn't pending in the session '{name}' yet: it becomes pending only when `ornotes session close {name}` is refused over it; run `ornotes session close {name}` first, do what that refusal asks, and once a close is refused over {id}, acknowledge it"
+        )
+    } else {
+        format!(
+            "{id} isn't pending in the session '{name}', so there is nothing to acknowledge; run `ornotes instructions pending --session {name}` to see what is"
+        )
+    };
+    Ok(Error::new(ErrorCode::InstructionNotPending, message))
 }

@@ -1,5 +1,6 @@
 mod support;
 
+use ornotes_core::entry;
 use ornotes_core::instruction::{self, Cadence, Layer};
 use ornotes_core::session::{self, Session, SessionState};
 use ornotes_core::workspace::Workspace;
@@ -45,14 +46,57 @@ mod given_a_session_with_its_start_instruction_pending_and_an_unfinished_entry {
 mod given_a_started_session_with_an_unfinished_entry_and_its_close_instruction_unacknowledged {
     use super::*;
 
+    /// [`setup_started`] with the entry `e1` in `doing`.
+    fn setup() -> (TestWorkspace, Workspace, Session) {
+        let (mut test, workspace, started) = setup_started();
+        add_entry(&mut test, &started, "unfinished", "work", "doing");
+        (test, workspace, started)
+    }
+
     #[test]
     fn when_it_is_closed_then_it_is_refused_as_not_empty_before_the_close_instruction() {
-        let (mut test, _, started) = setup_started();
-        add_entry(&mut test, &started, "unfinished", "work", "todo");
+        let (mut test, _, _) = setup();
 
         let error = close_err(&mut test);
 
         assert_eq!(error.code, ErrorCode::SessionNotEmpty);
+    }
+
+    #[test]
+    fn when_the_close_instruction_is_acknowledged_after_a_close_refused_as_not_empty_then_it_is_refused_as_not_pending()
+     {
+        let (mut test, workspace, started) = setup();
+        close_err(&mut test);
+
+        let error = test.write_err(|tx| instruction::ack(tx, &workspace, &started, CLOSE, None));
+
+        assert_eq!(error.code, ErrorCode::InstructionNotPending);
+    }
+
+    mod when_it_is_emptied_after_a_close_refused_as_not_empty_and_closed_again {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, Session, Error) {
+            let (mut test, workspace, started) = setup();
+            close_err(&mut test);
+            test.write(|tx| entry::set_status(tx, &workspace, &started, "e1", "done"));
+            let error = close_err(&mut test);
+            (test, workspace, started, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_over_the_close_instruction() {
+            let (_, _, _, error) = act();
+            assert_eq!(error.details.unwrap()["instructions"][0]["id"], CLOSE);
+        }
+
+        #[test]
+        fn then_acknowledging_the_close_instruction_lets_the_next_close_succeed() {
+            let (mut test, workspace, started, _) = act();
+            ack(&mut test, &workspace, &started, CLOSE);
+            let closed = support::close_session(&mut test, "s1").unwrap();
+            assert_eq!(closed.state, SessionState::Closed);
+        }
     }
 }
 
@@ -101,11 +145,38 @@ mod given_an_empty_started_session_with_its_close_instruction_unacknowledged {
         }
     }
 
-    mod when_the_close_instruction_is_acknowledged {
+    mod when_the_close_instruction_is_acknowledged_before_any_close {
+        use super::*;
+
+        fn act() -> Error {
+            let (mut test, workspace, started) = setup_started();
+            test.write_err(|tx| instruction::ack(tx, &workspace, &started, CLOSE, None))
+        }
+
+        #[test]
+        fn then_it_is_refused_as_not_pending() {
+            assert_eq!(act().code, ErrorCode::InstructionNotPending);
+        }
+
+        #[test]
+        fn then_the_refusal_says_to_close_the_session_first() {
+            let error = act();
+            assert!(
+                error
+                    .message
+                    .contains("run `ornotes session close s1` first"),
+                "{}",
+                error.message
+            );
+        }
+    }
+
+    mod when_a_close_is_refused_over_the_close_instruction_and_it_is_acknowledged {
         use super::*;
 
         fn act() -> (TestWorkspace, Workspace, Session, String) {
             let (mut test, workspace, started) = setup_started();
+            close_err(&mut test);
             let moment = ack(&mut test, &workspace, &started, CLOSE);
             (test, workspace, started, moment)
         }
@@ -160,6 +231,7 @@ mod given_a_close_instruction_acknowledged_before_the_session_resumed {
 
     fn setup() -> (TestWorkspace, Workspace, Session) {
         let (mut test, workspace, started) = setup_started();
+        close_err(&mut test);
         ack(&mut test, &workspace, &started, CLOSE);
         // The acknowledgement came well before the resume.
         test.write(|tx| {

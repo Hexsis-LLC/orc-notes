@@ -68,7 +68,7 @@ mod tests {
         "ornotes session close <name>",
         "ornotes session reopen <name> --reason",
         "ornotes session delete <name> --reason",
-        "ornotes session restore <name> --reason",
+        "ornotes session restore <name> --deleted-at --reason",
         "ornotes session keep <name> --reason",
         "ornotes instructions --harness",
         "ornotes instructions add <text> --layer --harness --cadence",

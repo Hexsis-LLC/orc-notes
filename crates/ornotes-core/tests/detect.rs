@@ -137,6 +137,40 @@ fn given_a_git_file_with_no_gitdir_line_when_located_then_it_is_refused_as_an_in
     assert_eq!(error.code, ErrorCode::GitLayoutInvalid);
 }
 
+mod given_a_folder_whose_git_is_a_symlink_that_doesnt_resolve {
+    use super::*;
+
+    /// A folder `inner` inside the repository `outer`, whose `.git` links to
+    /// a folder that doesn't exist.
+    fn setup() -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let outer = dir.path().join("outer");
+        let inner = outer.join("inner");
+        std::fs::create_dir_all(outer.join(".git")).unwrap();
+        std::fs::create_dir_all(&inner).unwrap();
+        std::os::unix::fs::symlink(dir.path().join("missing"), inner.join(".git")).unwrap();
+        (dir, inner)
+    }
+
+    #[test]
+    fn when_located_then_it_is_refused_as_an_invalid_git_layout() {
+        let (_dir, inner) = setup();
+
+        let error = locate(&inner, None).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::GitLayoutInvalid);
+    }
+
+    #[test]
+    fn when_located_with_a_workspace_name_then_it_is_refused_as_an_invalid_git_layout() {
+        let (_dir, inner) = setup();
+
+        let error = locate(&inner, Some("notes")).unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::GitLayoutInvalid);
+    }
+}
+
 mod given_a_linked_worktree_whose_git_folder_was_removed {
     use super::*;
 
