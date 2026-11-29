@@ -33,3 +33,14 @@ export function exactTime(iso: string): string {
 		timeZoneName: 'short'
 	}).format(Date.parse(iso));
 }
+
+/** A compact relative time for table columns: "now", "5m", "3h", "2d", or a short date. */
+export function shortTime(iso: string, now: number): string {
+	const then = Date.parse(iso);
+	const elapsed = Math.max(0, now - then);
+	if (elapsed < MINUTE) return 'now';
+	if (elapsed < HOUR) return `${Math.floor(elapsed / MINUTE)}m`;
+	if (elapsed < DAY) return `${Math.floor(elapsed / HOUR)}h`;
+	if (elapsed < 30 * DAY) return `${Math.floor(elapsed / DAY)}d`;
+	return new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(then);
+}
