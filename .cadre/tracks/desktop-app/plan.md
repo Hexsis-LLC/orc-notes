@@ -1,8 +1,8 @@
 # Plan: Desktop app (read-only)
 
 - Track: `desktop-app`
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 - Status: proposed
 
 Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phase 2, then Phase 3) and the front-end foundation (Phase 4), which builds against the command contract that Phase 1 writes in `docs/design/desktop-app.md`, with Tauri's IPC mocked.
@@ -43,7 +43,8 @@ Manual verification: on this branch, `scripts/bootstrap.sh`, `task setup`, and `
   - `@tauri-apps/cli` as a devDependency, run as `pnpm tauri`;
   - `task app:dev`, which installs the front end from the frozen lockfile and runs `pnpm tauri dev` without setting `ORNOTES_DATA_DIR`;
   - a committed `pnpm-lock.yaml`, with `node_modules`, `.svelte-kit`, and `build` ignored;
-  - one smoke test each in Vitest and Rust (FR-001, NFR-010, NFR-011, NFR-013).
+  - one smoke test each in Vitest and Rust;
+  - the removal of the CLI's test that `Cargo.lock` names no HTTP client crate, which Tauri's mobile dependencies fail, and a Changed note on "Keep OR Notes offline-only and open source" in `docs/product-decisions.md` that an HTTP library among the dependencies is allowed and only network requests are forbidden (owner decision of 2026-11-29) (FR-001, NFR-001, NFR-010, NFR-011, NFR-013).
   - Task dependencies: none
   - Commit group: scaffold
 - [ ] T1.2 Add the front end's checks:
@@ -55,10 +56,10 @@ Manual verification: on this branch, `scripts/bootstrap.sh`, `task setup`, and `
   Extend `task check` to run `pnpm install --frozen-lockfile`, Prettier's check, ESLint, `svelte-check`, Vitest, and the front-end build before the cargo steps, and `task fmt` to run Prettier. Update `AGENTS.md`'s "Check your work" section and check that `readlink CLAUDE.md` still prints `AGENTS.md` (NFR-001, NFR-003, NFR-008, AC-001).
   - Task dependencies: T1.1
   - Commit group: checks
-- [ ] T1.3 Read the sources of `svelte-code-writer` and `svelte-core-bestpractices` in `sveltejs/ai-tools`, install them for Claude Code and Codex as `docs/development/manage-agent-skills.md` says, and commit `skills-lock.json`.
+- [x] T1.3 Read the sources of `svelte-code-writer` and `svelte-core-bestpractices` in `sveltejs/ai-tools`, install them for Claude Code and Codex as `docs/development/manage-agent-skills.md` says, and commit `skills-lock.json`. <!-- commit: 788517a -->
   - Task dependencies: none
   - Commit group: svelte-skills
-- [ ] T1.4 Write ADR 0007, the app's read-only boundary:
+- [x] T1.4 Write ADR 0007, the app's read-only boundary: <!-- commit: 5ff4e07 -->
   - the connection opened with `SQLITE_OPEN_READ_ONLY` and `PRAGMA query_only`, never creating, migrating, or backing up the database;
   - the command allow-list through `tauri_build`'s `AppManifest::commands`, and the capability file;
   - the exact plugin permissions;
@@ -66,10 +67,10 @@ Manual verification: on this branch, `scripts/bootstrap.sh`, `task setup`, and `
   - why the skill commands are the only writing commands, and why instructions stay read-only (NFR-001, NFR-002, FR-030).
   - Task dependencies: none
   - Commit group: adrs
-- [ ] T1.5 Write ADR 0008, live-update detection: a background thread polls `PRAGMA data_version` on a dedicated read-only connection every 250 ms and notices when the database appears, and the app emits one `data-changed` event that makes the visible view fetch again. Record FSEvents file watching and polling the newest version ID as the options considered, and the manual refresh as a fallback that re-reads the view without replacing live updates (NFR-004, FR-027).
+- [x] T1.5 Write ADR 0008, live-update detection: a background thread polls `PRAGMA data_version` on a dedicated read-only connection every 250 ms and notices when the database appears, and the app emits one `data-changed` event that makes the visible view fetch again. Record FSEvents file watching and polling the newest version ID as the options considered, and the manual refresh as a fallback that re-reads the view without replacing live updates (NFR-004, FR-027). <!-- commit: 5ff4e07 -->
   - Task dependencies: none
   - Commit group: adrs
-- [ ] T1.6 Write ADR 0009, deep links and app routes:
+- [x] T1.6 Write ADR 0009, deep links and app routes: <!-- commit: 5ff4e07 -->
   - the `ornotes` scheme in `plugins.deep-link.desktop.schemes`, which macOS reads from the bundle's `Info.plist`;
   - `get_current` at launch and `on_open_url` while running;
   - parsing with the core's `reference::parse`;
@@ -80,10 +81,10 @@ Manual verification: on this branch, `scripts/bootstrap.sh`, `task setup`, and `
   List ADRs 0007 to 0009 in `docs/adr/README.md` (FR-017, FR-018, FR-025, FR-030).
   - Task dependencies: T1.4, T1.5
   - Commit group: adrs
-- [ ] T1.7 Write `docs/design/desktop-app.md`: the app's structure, routes, each command's name, arguments, and result shape (including the human-note, instruction, and workflow-reference reads, and fog with its resolution, following `strict-cli`'s approved specification), the error shape, and the events, as the contract the backend and the front end build to. Write `docs/development/desktop-app.md`: the asdf prerequisites plus Xcode's command line tools, `task app:dev` on the real database and running against a temporary `ORNOTES_DATA_DIR`, checking, building a bundle, and testing deep links from `/Applications`. Add a Vitest and Tauri-command section to `docs/development/writing-tests.md`, and list the new docs in `docs/README.md` (NFR-013).
+- [x] T1.7 Write `docs/design/desktop-app.md`: the app's structure, routes, each command's name, arguments, and result shape (including the human-note, instruction, and workflow-reference reads, and fog with its resolution, following `strict-cli`'s approved specification), the error shape, and the events, as the contract the backend and the front end build to. Write `docs/development/desktop-app.md`: the asdf prerequisites plus Xcode's command line tools, `task app:dev` on the real database and running against a temporary `ORNOTES_DATA_DIR`, checking, building a bundle, and testing deep links from `/Applications`. Add a Vitest and Tauri-command section to `docs/development/writing-tests.md`, and list the new docs in `docs/README.md` (NFR-013). <!-- commit: 9dcf2d7 -->
   - Task dependencies: T1.6
   - Commit group: app-docs
-- [ ] T1.8 Following the `docs-governance` skill, record three owner decisions in `docs/product-decisions.md`, each accepted on 2026-11-29:
+- [x] T1.8 Following the `docs-governance` skill, record three owner decisions in `docs/product-decisions.md`, each accepted on 2026-11-29: <!-- commit: 182adbf -->
   - "Show instructions in the desktop app, read-only": the machine-level Instructions screen and the workspace's Instructions tab, each instruction with its text, cadence, ID, and copy link; the app changes no instruction, and a person asks an agent to.
   - "Keep the desktop app live, with a manual refresh": every new entry and every change shows with no refresh, which is the owner's own requirement, confirmed on 2026-11-29; a toolbar refresh button and `Cmd+R` re-read the current view as a fallback, with brief, quiet feedback, and never replace live updates.
   - "Design the desktop app functionally, with strict alignment": functional, clean, and uncluttered, minimal but not stark; the owner is pedantic about alignment and UI principles; the `impeccable` skill's design rules guide it, without its direction interview; prototypes come first, and the owner's pick becomes the brief.

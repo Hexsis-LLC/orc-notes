@@ -2,7 +2,7 @@
 
 - Track: `desktop-app`
 - Type: `feature`
-- Revision: 2
+- Revision: 3
 - Status: proposed
 
 ## Goal and scope
@@ -20,6 +20,8 @@ Revision 2 folds in the owner's decisions of 2026-11-29 made after the plan was 
 - **One local run command,** `task app:dev`, opens the owner's real database read-only (NFR-013).
 - **The design brief:** the visual design follows the owner's pick among three prototype treatments, with the `impeccable` skill's rules, pedantic alignment, and bundled fonts (NFR-012).
 - **The session log** stays out of scope until the owner answers whether the app shows it, at the design pause (Out of scope).
+
+Revision 3 folds in the owner's decision of 2026-11-29 on the offline check: an HTTP library may be among the dependencies, and what's forbidden is a network request (NFR-001, AC-026).
 
 In scope:
 
@@ -118,7 +120,7 @@ The app reads data that track `strict-cli` adds: human notes, fog resolutions, a
   - Its capabilities grant no plugin that reaches the network.
   - The front end's code calls no `fetch`, `XMLHttpRequest`, `WebSocket`, or `EventSource`, which ESLint enforces.
   - A test pins the CSP's origins and fails on any remote origin, per `docs/development/writing-tests.md`.
-  - The CLI's existing check that `Cargo.lock` names no HTTP client crate still passes with the app in the workspace.
+  - An HTTP library may be among the dependencies, as Tauri's mobile targets bring one into `Cargo.lock`; what's forbidden is a network request. The CLI's test that `Cargo.lock` names no HTTP client crate is removed (owner decision of 2026-11-29).
 - NFR-002 (read-only, enforced in three layers):
   1. The app's connection opens SQLite with `SQLITE_OPEN_READ_ONLY` and `PRAGMA query_only`.
   2. `tauri_build`'s app manifest limits the app's commands to an allow-list, and the capability file grants exactly those commands. The only plugin permissions are event listening, deep links' `get-current`, the clipboard's `write-text`, and the opener's URL opening for `http`, `https`, and `mailto`. A test pins both lists exactly, so any addition needs review.
@@ -193,7 +195,7 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 - AC-023 (FR-019, NFR-004): Given the watcher running against a temporary database, when another connection commits an entry, then the data-changed event fires within 1 second. Given a view on screen, when that event arrives, then the view fetches its data again and keeps its filters and scroll position.
 - AC-024 (FR-021): Given `CLAUDE_CONFIG_DIR` naming a folder with the skill installed at an older version, and an `ornotes` executable that reports a version, when the About command runs, then it reports the app's version, the CLI's version and path, and the skill's path and installed version, and it marks the versions as different. Given no CLI, it reports none found.
 - AC-025 (FR-022): Given no installed skill, when install runs, then the copy holds the embedded skill with the app's version marker. When update runs on an older copy, then the marker shows the app's version. When remove runs, then the copy is gone. When the skill folder is a symbolic link, then install and remove refuse and leave the link alone. `ornotes skills remove` behaves the same, and the CLI's pinned contract lists it.
-- AC-026 (NFR-001): Given `tauri.conf.json` and the capability files, then the CSP names no remote origin and no granted permission reaches the network. ESLint fails on a `fetch` call in the front end. `Cargo.lock` names no HTTP client crate.
+- AC-026 (NFR-001): Given `tauri.conf.json` and the capability files, then the CSP names no remote origin and no granted permission reaches the network. ESLint fails on a `fetch` call, a `WebSocket`, and `{@html}` in the front end.
 - AC-027 (NFR-005): Given a release build and the reference workspace of NFR-005, when `task bench` times the app's read commands, then each averages under 50 ms.
 - AC-028 (NFR-006): Given each view rendered with seeded data, when axe-core runs, then it reports no violations. Every interactive element can be reached with Tab and used with Enter or Space. Every declared text and background token pair has a contrast ratio of at least 4.5:1 in both themes.
 - AC-029 (NFR-011, fresh machine): Given a fresh clone on a Mac with only asdf, Git, and Xcode's command line tools, when the person runs `scripts/bootstrap.sh`, `task setup`, and `task check`, then every step succeeds and `task check` runs the app's checks. No tool is installed globally outside asdf and pnpm.
@@ -256,7 +258,7 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 - **Cadre context to refresh.** `.cadre/` changes only through Cadre. The track records these in a handoff for the refresh that follows it: `guidelines.md`'s commands for the new `task check` and `task fmt`; `tech-stack.md`'s added libraries; and `product.md`'s rendering target from NFR-005 in place of its open question. `AGENTS.md`'s "Check your work" section changes in the track itself.
 - **Risks.**
   - `tauri::generate_context!` needs the built front end, so `task check` builds the front end before any cargo step.
-  - If Tauri's crates bring an HTTP client crate into `Cargo.lock`, the offline check fails. The track then brings it to the owner, and doesn't weaken the check.
+  - Tauri's crates bring an HTTP client crate into `Cargo.lock` for Android and iOS. The owner decided on 2026-11-29 that this is allowed, because the rule is that OR Notes makes no network requests, not that no HTTP library is among its dependencies.
   - macOS opens deep links only for an installed bundle, so deep-link launch is checked by hand. Routing has tests through Open reference, which uses the same router.
   - A GUI app doesn't get the shell's `PATH` or `CLAUDE_CONFIG_DIR`, so the app finds the CLI with the login shell and uses `~/.claude` unless launched with the variable set.
   - Until the bundle ships, a CLI and an app at different versions each refresh the skill to their own version. Build both from the same commit.
