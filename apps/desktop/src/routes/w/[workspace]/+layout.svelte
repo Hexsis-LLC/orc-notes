@@ -21,7 +21,14 @@
 	);
 
 	// The tabs' breadcrumb; an entry page inside the workspace sets its own.
-	setCrumbs(() => (tab ? [{ label: 'Workspaces', href: resolve('/') }, { label: name }] : null));
+	// A session's Log tab adds the session's log to it (FR-031).
+	setCrumbs(() => {
+		if (!tab) return null;
+		const crumbs = [{ label: 'Workspaces', href: resolve('/') }, { label: name }];
+		if (tab !== 'log') return crumbs;
+		const workspace = { ...crumbs[1], href: resolve('/w/[workspace]', { workspace: name }) };
+		return [crumbs[0], workspace, { label: `${page.params.session} log` }];
+	});
 
 	// The workspace opens in the view last used here (FR-008).
 	afterNavigate(({ to }) => {
