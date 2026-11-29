@@ -223,3 +223,31 @@ Phase 7 learning; `session_work.rs`, `map.rs`, CLI session and map commands.
 
 - Commit: `82cce8f95a507e735a89d9aa76a5225237307b0c`
 - Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 10: App reads, skill, contract, and 0.3.0
+
+### Inputs read
+
+Every earlier phase's learning; ADR 0010, 0004, 0006; `SKILL.md`; `skill_text.rs`; `docs/development/cli.md`.
+
+### Task observations
+
+- T10.1 (`c1442cf`): `friction::overview` returns `{keys, policies}`; `checkpoint::for_session` returns `{checkpoint, checkpoints}` (renamed from `open` to match the CLI); a CLI test compares the CLI's JSON names with the core reads through `ornotes_core::Store`.
+- T10.2 (`b17a317`): the skill rewritten for 0.3.0 (57 KB, up from 39 KB); tests tie "nothing slipped" to `ornotes checkpoint run` and check the FR-045 removal command.
+- T10.3 (`5f023cc`): version 0.3.0; 10 new contract pins (session summary checkpoint/pending friction, eight refusal detail shapes); upgrade steps in `docs/development/cli.md`; ADR 0004's 0.3.0 note complete. Main filed the desktop-app issue as #40.
+
+### Decisions and corrections
+
+- Still unpinned (Phase 11): the `follow_ups` item shape in `checkpoint settle --outcome follow-up`, and `friction settle --outcome instruction`'s `instruction` object.
+- `.cadre/` refresh handoff (FR-004), for the next Cadre refresh:
+  - `guidelines.md` line 7 (domain list): add next steps, drift, follow-ups, checkpoints, friction keys, and friction policies.
+  - `guidelines.md` line 8 (refusal list): add `NEXT_STEP_REQUIRED`, `ENTRY_DRIFTING`, writes while friction or a checkpoint is pending, and closing a session while either is pending.
+  - `guidelines.md` line 11 (session-write protocol): `session_work::session_write` refuses while a start or write instruction is pending, then a friction key, then a checkpoint item, then an overdue entry; it then does the work, settles the items the write resolved, opens a checkpoint when one is due, and counts the write. Exemptions as ADR 0006 lists them.
+  - `guidelines.md` line 43: a refused command also leaves no log line, follow-up, item settlement, friction occurrence, settlement, or policy change.
+  - `guidelines.md` line 52: "and 0.3.0 for tracking health".
+  - `product.md`: evidence line (0.3.0, schema 5); outcomes (checkpoints settled item by item replace "checking often"); scope list (next step per entry; drift, follow-ups, checkpoints, friction with policies; `every:<N>/<duration>`, multi-ID ack, `--for`; a two-instruction baseline); domain language (Next step, Drift, Follow-up, Checkpoint, Friction, Friction policy); settled targets (Phase 11's bench numbers).
+
+### Phase completion
+
+- Commit: `5f023cc982221ddec67465fd2a560cdac2e46eef`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
