@@ -115,6 +115,27 @@ pub fn list_overdue(
         .collect())
 }
 
+/// Whether `resolving`, the entry a resolving command acts on, is one of
+/// the acting session's overdue entries. Such a write skips the checkpoint
+/// hold as well as the overdue one: the overdue hold stops every other
+/// write, the write that resolves an overdue entry no checkpoint item is
+/// about would otherwise meet `CHECKPOINT_PENDING`, and an item only a write
+/// settles, such as `next_step_missing`, would then hold the session for
+/// good (ADR 0006).
+pub(crate) fn resolves_overdue(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    resolving: Option<&str>,
+) -> Result<bool> {
+    let Some(number) = resolving.and_then(|id| entry::parse_id(id).ok()) else {
+        return Ok(false);
+    };
+    Ok(overdue(conn, workspace.id, Some(acting.id))?
+        .iter()
+        .any(|item| item.number == number))
+}
+
 /// Refuses a session write with `ENTRIES_OVERDUE` while the acting session
 /// holds an overdue entry, listing each (spec FR-040). `resolving` is the
 /// entry an `entry status`, `entry workflow`, `entry move`, `entry next`, or

@@ -57,7 +57,7 @@ A refusal must never block the only command that clears it:
 - `friction settle` skips checks 4 to 6, and isn't counted as a write. `friction add` skips check 5, so the agent can record the friction a checkpoint's `friction` item asks about.
 - `checkpoint settle` skips checks 5 and 6, and isn't counted as a write.
 - A write whose subject is the entry or fog item of a pending checkpoint item skips check 5, so the write that resolves the item can run.
-- `entry status`, `entry workflow`, `entry move`, and `entry touch` on an overdue entry skip check 6.
+- `entry status`, `entry workflow`, `entry move`, and `entry touch` on an overdue entry skip check 6, and check 5 too: an entry that went overdue after a checkpoint opened has no item, so without it the overdue hold would refuse every write, including the one that settles an item only a write settles, and the checkpoint hold would refuse the write that resolves the overdue entry.
 - `entry next`, and any write that sets its subject's next step, skips `ENTRY_DRIFTING` and `NEXT_STEP_REQUIRED` for that entry and skips check 6 for it, as `entry touch` does.
 - Finishing a drifting entry, or one with no next step, skips `ENTRY_DRIFTING` and `NEXT_STEP_REQUIRED`.
 - `session keep` and `session close` clear `STALE_SESSIONS`, which only `session start` and `session resume` meet, and the session being resumed doesn't count as stale.

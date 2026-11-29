@@ -296,7 +296,7 @@ A refusal never blocks the only command that clears it:
 - `instructions ack` skips checks 3 to 6; `friction settle` skips checks 4 to 6; `checkpoint settle` and `checkpoint run` skip check 6, and `checkpoint settle` check 5 too. None is counted as a write.
 - `friction add` skips check 5, so you can record the friction a checkpoint asks about, but not check 4: settle a pending key before recording more.
 - A write whose subject is a pending checkpoint item's entry or fog item skips check 5.
-- `entry status`, `entry workflow`, `entry move`, `entry touch`, and `entry next` (or `entry edit` with a new next step) on an overdue entry skip check 6 for it.
+- `entry status`, `entry workflow`, `entry move`, `entry touch`, and `entry next` (or `entry edit` with a new next step) on an overdue entry skip check 6 for it, and check 5 too, so an entry that went overdue after the checkpoint opened can be resolved.
 - `entry next`, and any write that sets its subject's next step, skips `NEXT_STEP_REQUIRED` and `ENTRY_DRIFTING` for that entry; so does finishing it.
 - `skills install` and `skills status` skip the skill gate, and `skills ack` skips `SKILL_ACK_REQUIRED`. Reads are never held.
 

@@ -246,6 +246,69 @@ mod given_a_pending_checkpoint_and_an_overdue_entry {
     }
 }
 
+mod given_a_pending_checkpoint_and_an_overdue_entry_no_item_is_about {
+    use super::*;
+
+    /// [`with`] no hold, then e2's next step cleared, as a migrated entry
+    /// has none, a checkpoint opened, which raises a `next_step_missing`
+    /// item for e2 that only a write settles, and e3 made overdue after it
+    /// opened, so no item is about e3.
+    fn setup() -> (TestWorkspace, Session) {
+        let (mut test, s1) = with(&[]);
+        let workspace = test.workspace.clone();
+        test.write(|tx| {
+            tx.execute(
+                "UPDATE entries SET next_step = NULL, next_by = NULL WHERE number = 2",
+                [],
+            )?;
+            Ok(())
+        });
+        test.write(|tx| checkpoint::run(tx, &workspace, &s1));
+        test.write(|tx| {
+            tx.execute(
+                "UPDATE entries SET checked_at = ?1 WHERE number = 3",
+                [clock::seconds_ago(2 * DAY)],
+            )?;
+            Ok(())
+        });
+        (test, s1)
+    }
+
+    #[test]
+    fn when_s1_touches_the_overdue_entry_then_it_succeeds() {
+        let (mut test, s1) = setup();
+
+        let touched = touch(&mut test, &s1, "e3");
+
+        assert_eq!(touched.map(|entry| entry.id), Ok("e3".to_owned()));
+    }
+
+    #[test]
+    fn when_s1_gives_e2_a_next_step_after_touching_the_overdue_entry_then_it_succeeds() {
+        let (mut test, s1) = setup();
+        touch(&mut test, &s1, "e3").unwrap();
+        let workspace = test.workspace.clone();
+
+        let given = test.test.store.write(|tx| {
+            session_work::session_write(tx, &workspace, &s1, &WriteOptions::resolving("e2"), || {
+                entry::set_next_step(tx, &workspace, &s1, "e2", &next_step())
+            })
+            .map(|written| written.value.id)
+        });
+
+        assert_eq!(given.map_err(|error| error.code), Ok("e2".to_owned()));
+    }
+
+    #[test]
+    fn when_s1_adds_an_entry_then_it_is_still_refused_as_checkpoint_pending() {
+        let (mut test, s1) = setup();
+
+        let refused = add_plain(&mut test, &s1).unwrap_err();
+
+        assert_eq!(refused.code, ErrorCode::CheckpointPending);
+    }
+}
+
 mod given_pending_friction_and_a_pending_checkpoint {
     use super::*;
 
@@ -493,6 +556,37 @@ fn edit(test: &mut TestWorkspace, session: &Session, id: &str) -> Result<i64> {
         })
         .map(|written| written.value.version)
     })
+}
+
+/// Touches `id` in `session` as `entry touch` does, a write that resolves
+/// it when it is overdue, returning the entry or the refusal's code.
+fn touch(
+    test: &mut TestWorkspace,
+    session: &Session,
+    id: &str,
+) -> std::result::Result<entry::Entry, ErrorCode> {
+    let workspace = test.workspace.clone();
+    test.test
+        .store
+        .write(|tx| {
+            session_work::session_write(
+                tx,
+                &workspace,
+                session,
+                &WriteOptions::resolving(id),
+                || {
+                    entry::touch(
+                        tx,
+                        &workspace,
+                        session,
+                        id,
+                        &Reason::new("Still on it.", "note")?,
+                    )
+                },
+            )
+            .map(|written| written.value)
+        })
+        .map_err(|error| error.code)
 }
 
 /// Runs `checkpoint run` in `session`.

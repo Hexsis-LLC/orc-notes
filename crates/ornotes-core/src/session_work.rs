@@ -103,8 +103,8 @@ impl<T> Written<T> {
 /// hold only its close; check 3), then while a friction key is pending in it
 /// (check 4), then while a checkpoint of it has pending items, unless the
 /// write's subject is a pending item's entry or fog item or it skips the
-/// checkpoint (check 5), then while it holds an overdue entry other than
-/// `options.resolving` (check 6), then does `work`, settles the items the
+/// checkpoint or resolves an overdue entry of the session (check 5), then
+/// while it holds an overdue entry other than `options.resolving` (check 6), then does `work`, settles the items the
 /// write resolved, counts the write,
 /// makes the `every:<N>` instructions it brings due pending, and opens a
 /// checkpoint when the write brings one due (spec FR-032). A refusal, or an
@@ -122,7 +122,9 @@ pub fn session_write<T>(
 ) -> Result<Written<T>> {
     instruction::ensure_none_pending(conn, acting)?;
     friction::ensure_none_pending(conn, workspace, acting, "write again")?;
-    if !options.skips_checkpoint {
+    if !options.skips_checkpoint
+        && !crate::staleness::resolves_overdue(conn, workspace, acting, options.resolving)?
+    {
         checkpoint::ensure_none_pending(conn, workspace, acting, options.subject, "write again")?;
     }
     crate::staleness::ensure_none_overdue(conn, workspace, acting, options.resolving)?;
