@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Put a rendered cask into the Homebrew tap (docs/development/release.md).
+# Put a rendered cask into the Homebrew tap (docs/operations/release.md).
 #
 #   scripts/release/update-tap.sh <cask file>           show what would change
 #   scripts/release/update-tap.sh <cask file> --push    commit and push it
@@ -34,7 +34,7 @@ version=$(sed -n 's/^  version "\(.*\)"$/\1/p' "$cask_file")
 grep -q '{{' "$cask_file" && fail "$cask_file still holds a placeholder; render it with \`release-tools cask\`"
 
 if [ -z "${HOMEBREW_TAP_TOKEN:-}" ]; then
-  $push && fail "HOMEBREW_TAP_TOKEN isn't set; pushing to $TAP_REPOSITORY needs a token that can write its contents (docs/development/release.md#secrets)"
+  $push && fail "HOMEBREW_TAP_TOKEN isn't set; pushing to $TAP_REPOSITORY needs a token that can write its contents (docs/operations/release.md#secrets)"
   echo "HOMEBREW_TAP_TOKEN isn't set, so the tap wasn't read. Casks/$token.rb would be:"
   cat "$cask_file"
   exit 0

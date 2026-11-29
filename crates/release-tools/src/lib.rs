@@ -1,5 +1,5 @@
 //! Release helpers for the macOS bundle, run by `.github/workflows/release.yml`
-//! and `scripts/release/` (docs/development/release.md).
+//! and `scripts/release/` (docs/operations/release.md).
 //!
 //! Each helper refuses an input it can't vouch for, naming the input and
 //! what's wrong, so a release never publishes a manifest, cask, or update the

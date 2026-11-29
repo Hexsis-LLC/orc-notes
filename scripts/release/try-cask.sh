@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install a dry run's cask from a throwaway local tap, check what Homebrew put
-# where, then uninstall it (docs/development/release.md#dry-runs).
+# where, then uninstall it (docs/operations/release.md#dry-runs).
 #
 #   scripts/release/try-cask.sh <release out dir>
 #
@@ -46,7 +46,7 @@ target=$(readlink "$link")
   || fail "$link points at $target, not into the app bundle"
 
 # Report, without failing, what Gatekeeper says about the quarantined app and
-# whether the quarantined CLI runs, for docs/product/install.md.
+# whether the quarantined CLI runs, for docs/operations/install.md.
 echo "Gatekeeper's assessment of the installed app (an unsigned app is expected to be rejected):"
 spctl --assess --type execute -vv "$app" 2>&1 || true
 echo "Quarantine on the CLI: $(xattr -p com.apple.quarantine "$app/Contents/MacOS/$RELEASE_CLI_BIN" 2>&1 || true)"
