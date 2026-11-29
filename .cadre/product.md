@@ -3,7 +3,7 @@
 ## Project context
 
 - Classification: `greenfield`
-- Evidence: Cadre was set up before any source code existed: the agent-workflow setup (`0d69015`), the Cadre harness (`3eb43e0`), the recorded product definition (`2b796ad`), and the 2026-11-29 decisions on the front end, issue tracker, licence, instructions, and the first build (`ce5b6b2`). The first source code is the CLI proof of concept, merged in PR #4 (`b566bba`): the Cargo workspace with `crates/ornotes-core` and `crates/ornotes`, and the skill in `skills/ornotes/`. The desktop app doesn't exist yet.
+- Evidence: Cadre was set up before any source code existed: the agent-workflow setup (`0d69015`), the Cadre harness (`3eb43e0`), the recorded product definition (`2b796ad`), and the 2026-11-29 decisions on the front end, issue tracker, licence, instructions, and the first build (`ce5b6b2`). The first source code is the CLI proof of concept, merged in PR #4 (`b566bba`): the Cargo workspace with `crates/ornotes-core` and `crates/ornotes`, and the skill in `skills/ornotes/`. The strict CLI (version 0.2.0) followed in PR #27 (`b8e2837`). The desktop app doesn't exist yet.
 
 ## Name and summary
 
@@ -29,16 +29,16 @@ The full v1 definition is in [docs/product/overview.md](../docs/product/overview
 In scope for v1:
 
 - **Workspaces** (one per Git repository, shared by its worktrees, or named for work outside any repository), all in one SQLite database in the user's app-data folder.
-- **Sessions** that any agent can resume, closed only deliberately; stale-session cleanup the agent proposes to the user.
-- **Entries** with a Markdown body, a workflow and status, "part of", "blocked by", and "related to" links, and a full version history; restorable deletion.
-- Agent-defined **Workflows** with enforced transitions, four status groups, a "needs the human" flag, safe workflow migrations, a CLI-created baseline (or none, or a copy), and instructions stored in the database.
-- **Instructions** in three layers: global, for every session on the machine; harness, for every session in one **Harness**, which each session records; and workspace. Each has a cadence (session start or resume, every N writes, or session close), and the CLI adds the instructions that are due to its normal output.
-- **Maps** (an entry's children and fog, or a session's top-level entries and fog, combined into the workspace map) and **Fog items**, each belonging to one session and attached to any entry or to the session's top level, borrowed from wayfinder's idea without its process.
-- The `ornotes` CLI: readable text by default, `--json` everywhere, references, skill install and refresh for Claude Code and Codex, daily update check.
+- **Sessions** that any agent can resume, each with a **Session log** and a record of its events, closed only deliberately. An idle-after **Staleness rule** the agent declares marks a session stale, and starting or resuming another waits until each stale one is closed or kept with a reason; the agent proposes the cleanup to the user.
+- **Entries** with a Markdown body, a **Human note** for people, a workflow and status, "part of", "blocked by", and "related to" links, and a full version history that keeps the reason for each consequential change; restorable deletion of finished entries only. An entry can't finish while it holds open fog, is blocked by an unfinished entry, or has unfinished children.
+- Agent-defined **Workflows** with enforced transitions, four status groups, a "needs the human" flag, statuses and transitions that can require a reason, check-within **Staleness rules** on statuses, safe workflow migrations, a CLI-created baseline (or none, or a copy), and instructions stored in the database.
+- **Instructions** in three layers: global, for every session on the machine; harness, for every session in one **Harness**, which each session records; and workspace. Each has a cadence (session start, resume, or reopen, every N writes, or session close). The CLI adds the instructions that come due to its normal output, and each stays pending until the agent acknowledges it; a pending start or every-N instruction holds the session's writes.
+- **Maps** (an entry's children and fog, or a session's top-level entries and fog, combined into the workspace map) and **Fog items**, each belonging to one session and attached to any entry or to the session's top level, and each ending by promotion into an entry or by dismissal with a reason, borrowed from wayfinder's idea without its process.
+- The `ornotes` CLI, strict for agents: every write names its session, and the CLI refuses ambiguous, silent, or unchecked changes and waits for a current, acknowledged skill. Readable text by default, `--json` everywhere, references, skill install and refresh for Claude Code and Codex, daily update check.
 - The desktop app: workspace cards, a grouped list (default), map and optional Kanban views, activity feed, entry detail with versions and comparisons, a Waiting on you section, filters, live updates, and management of skills, versions, and updates.
 - One bundle (app, CLI, skill) from GitHub Releases, macOS first.
 
-The first build was a proof of concept: the `ornotes` CLI and its skill for Claude Code, completed in the `cli-proof-of-concept` track. The orchestrator now dogfoods it, tracking its own work on OR Notes in OR Notes and filing each finding as a GitHub issue labelled `dogfood`. The desktop app follows in the next track. The proof of concept isn't a release.
+The first build was a proof of concept: the `ornotes` CLI and its skill for Claude Code, completed in the `cli-proof-of-concept` track. The `strict-cli` track then made the CLI as strict as possible for agents (version 0.2.0, database schema version 4). The orchestrator now dogfoods it, tracking its own work on OR Notes in OR Notes and filing each finding as a GitHub issue labelled `dogfood`. The desktop app follows in the next track. The proof of concept isn't a release.
 
 Out of scope for v1:
 
@@ -51,11 +51,11 @@ Out of scope for v1:
 
 ## Domain language
 
-[GLOSSARY.md](../GLOSSARY.md) is authoritative: Orchestrator, Subagent, Harness, Workspace, Session, Entry, Version, Workflow, Status, Status group, Transition, Baseline, Instructions, Cadence, Link, Map, Fog item, and Reference. Avoid "board", "task", "ticket", and "kind" for these concepts.
+[GLOSSARY.md](../GLOSSARY.md) is authoritative: Orchestrator, Subagent, Harness, Workspace, Session, Entry, Version, Workflow, Status, Status group, Transition, Baseline, Instructions, Cadence, Acknowledgement, Staleness rule, Human note, Session log, Link, Map, Fog item, and Reference. Avoid "board", "task", "ticket", and "kind" for these concepts.
 
 ## Settled targets
 
-- **CLI response time:** with a release build and a workspace of 1,000 entries, a read (`entry list`, `entry show`) averages under 50 ms and a write (`entry add`, `entry status`) under 100 ms. The `cli-proof-of-concept` track set them, and `task bench` checks them; it measured 5.7 ms per read and 5.3 ms per write on 2026-11-29.
+- **CLI response time:** with a release build and a workspace of 1,000 entries, a read (`entry list`, `entry show`) averages under 50 ms and a write (`entry add`, `entry status`) under 100 ms. The `cli-proof-of-concept` track set them, and `task bench` checks them; it measured 5.7 ms per read and 5.3 ms per write on 2026-11-29, and 7.7 ms per read and 6.7 ms per write with the strict checks of 0.2.0 the same day.
 
 ## Open questions
 
