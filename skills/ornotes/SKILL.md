@@ -196,7 +196,7 @@ What to do for each code the strict CLI added:
 | `HARNESS_UNKNOWN` | Use `claude-code`, `codex`, or `t3-code`. |
 | `NOT_IN_ACTING_SESSION` | Write from the owning session the message names, or take the entry over with `entry move <entry> --to-session <acting session> --reason <text>`. |
 | `WORKSPACE_MISMATCH` | Drop `--workspace` inside a repository. |
-| `GIT_LAYOUT_INVALID` | The `.git` file points nowhere: tell the user the worktree needs repair. |
+| `GIT_LAYOUT_INVALID` | The `.git` file or symlink points nowhere: tell the user the worktree needs repair. |
 | `WORKSPACE_NAME_TAKEN` | Run `ornotes init --name <name>` with a name of your choice. |
 | `INSTRUCTIONS_PENDING` | Do what each instruction in `details.instructions` says, then `ornotes instructions ack <id> --session <name>`. |
 | `INSTRUCTION_NOT_PENDING` | Nothing to acknowledge: check `ornotes instructions pending --session <name>`. |

@@ -141,6 +141,24 @@ mod given_a_repository_whose_workspace_is_repo {
     }
 }
 
+mod given_a_folder_whose_git_is_a_symlink_that_doesnt_resolve {
+    use super::*;
+
+    #[test]
+    fn when_a_command_runs_in_it_then_it_is_refused_as_an_invalid_git_layout() {
+        let env = Env::new();
+        let broken = env.root.path().join("broken");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::os::unix::fs::symlink(env.root.path().join("nowhere"), broken.join(".git")).unwrap();
+
+        let envelope = env
+            .run_with(&broken, &["--json", "session", "list"], &[])
+            .json();
+
+        assert_eq!(envelope["error"]["code"], "GIT_LAYOUT_INVALID");
+    }
+}
+
 mod given_a_folder_whose_git_file_points_nowhere {
     use super::*;
 
