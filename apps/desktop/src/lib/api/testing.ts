@@ -33,6 +33,7 @@ export function mockBackend(handlers: Handlers): Backend {
 				return null;
 			}
 			backend.calls.push({ command, args });
+			if (command === 'plugin:opener|open_url') return null;
 			const handler = current[command as CommandName];
 			if (!handler) {
 				throw { code: 'UNMOCKED', message: `no mock for ${command}`, details: null };

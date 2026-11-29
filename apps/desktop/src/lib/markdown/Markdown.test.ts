@@ -1,0 +1,114 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
+import Markdown from './Markdown.svelte';
+import { linkKind } from './parse';
+
+const goto = vi.hoisted(() => vi.fn());
+vi.mock('$app/navigation', () => ({ goto }));
+
+// AC-018's hostile body.
+const body = [
+	'# Plan',
+	'',
+	'| A | B |',
+	'| --- | --- |',
+	'| 1 | 2 |',
+	'',
+	'- [x] shipped',
+	'- [ ] next',
+	'',
+	'<script>alert(1)</script>',
+	'',
+	'<img src=x onerror=alert(1)>',
+	'',
+	'<iframe src="https://evil.example"></iframe>',
+	'',
+	'![diagram](https://example.com/diagram.png)',
+	'',
+	'[the entry](ornotes://or-notes/entry/e12) and [the docs](https://example.com/docs) and [a trap](javascript:alert(1))'
+].join('\n');
+
+describe('Given an entry body with hostile Markdown', () => {
+	let container: HTMLElement;
+	let backend: Backend;
+
+	beforeEach(() => {
+		goto.mockReset();
+		backend = mockBackend({ resolve_reference: () => ({ route: '/w/or-notes/entry/e12' }) });
+		container = render(Markdown, { source: body }).container;
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the heading renders as a heading', () => {
+		expect(screen.getByRole('heading', { name: 'Plan' })).toBeTruthy();
+	});
+
+	it('Then the table renders as a table', () => {
+		expect(screen.getByRole('table')).toBeTruthy();
+	});
+
+	it('Then the task list renders checkboxes that cannot be ticked', () => {
+		const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[];
+
+		expect(boxes.map((box) => [box.checked, box.disabled])).toEqual([
+			[true, true],
+			[false, true]
+		]);
+	});
+
+	it('Then the raw HTML shows as literal text', () => {
+		expect(container.textContent).toContain('<script>alert(1)</script>');
+	});
+
+	it('Then no script, img, or iframe element is created', () => {
+		expect(container.querySelectorAll('script, img, iframe')).toHaveLength(0);
+	});
+
+	it('Then the image shows as a link with its alt text', () => {
+		expect(screen.getByRole('link', { name: 'diagram' }).getAttribute('href')).toBe(
+			'https://example.com/diagram.png'
+		);
+	});
+
+	it('Then the javascript: link shows as text', () => {
+		expect(screen.queryByRole('link', { name: 'a trap' })).toBeNull();
+	});
+
+	describe('When the ornotes:// link is activated', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByRole('link', { name: 'the entry' }));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+
+		it('Then the app routes it', () => {
+			expect(goto).toHaveBeenCalledWith('/w/or-notes/entry/e12');
+		});
+	});
+
+	describe('When the https link is activated', () => {
+		beforeEach(() => userEvent.click(screen.getByRole('link', { name: 'the docs' })));
+
+		it('Then the opener opens it', () => {
+			expect(backend.calls).toContainEqual(
+				expect.objectContaining({ command: 'plugin:opener|open_url' })
+			);
+		});
+	});
+});
+
+describe('Given link URLs', () => {
+	it('When one is ornotes://, then it routes in the app', () => {
+		expect(linkKind('ornotes://or-notes/entry/e1')).toBe('app');
+	});
+
+	it('When one is mailto:, then it opens externally', () => {
+		expect(linkKind('mailto:owner@example.com')).toBe('external');
+	});
+
+	it('When one is file:, then it stays text', () => {
+		expect(linkKind('file:///etc/passwd')).toBe('text');
+	});
+});
