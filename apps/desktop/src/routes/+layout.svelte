@@ -11,7 +11,7 @@
 	import DatabaseState from '$lib/components/DatabaseState.svelte';
 	import CopyLink from '$lib/components/CopyLink.svelte';
 	import AppShell from '$lib/components/shell/AppShell.svelte';
-	import BackControl from '$lib/components/shell/BackControl.svelte';
+	import HistoryControls from '$lib/components/shell/HistoryControls.svelte';
 	import Crumbs from '$lib/components/shell/Crumbs.svelte';
 	import OpenReference from '$lib/components/shell/OpenReference.svelte';
 	import RefreshControl from '$lib/components/shell/RefreshControl.svelte';
@@ -100,7 +100,7 @@
 	{#snippet toolbar()}
 		<Toolbar>
 			{#snippet back()}
-				<BackControl />
+				<HistoryControls />
 			{/snippet}
 			{#snippet crumbs()}
 				<Crumbs crumbs={currentView.crumbs} />

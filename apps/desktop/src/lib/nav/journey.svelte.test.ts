@@ -212,3 +212,37 @@ describe('Given the first page the app showed', () => {
 		expect([journey.depth, back.mock.calls.length]).toEqual([0, 0]);
 	});
 });
+
+/** Arrives at history index `index` by `type`. */
+function arriveAt(index: number, type: 'enter' | 'link' | 'goto' | 'popstate') {
+	history.replaceState({ 'sveltekit:history': index }, '');
+	journey.arrived({ type });
+}
+
+describe('Given two pages visited, then Back to the first', () => {
+	beforeEach(() => {
+		arriveAt(3, 'enter');
+		arriveAt(4, 'link');
+		arriveAt(3, 'popstate');
+	});
+
+	it('When the toolbar renders, then Forward is available and Back is not', () => {
+		expect([journey.canForward, journey.depth]).toEqual([true, 0]);
+	});
+
+	describe('When a filter replaces the page', () => {
+		beforeEach(() => arriveAt(3, 'goto'));
+
+		it('Then Forward is still available', () => {
+			expect(journey.canForward).toBe(true);
+		});
+	});
+
+	describe('When a link opens another page', () => {
+		beforeEach(() => arriveAt(4, 'link'));
+
+		it('Then Forward is gone, and Back is available', () => {
+			expect([journey.canForward, journey.depth]).toEqual([false, 1]);
+		});
+	});
+});

@@ -19,7 +19,13 @@ function historyIndex(): number | null {
 class Journey {
 	/** How many pages back the app can go. */
 	depth = $state(0);
+	/** Whether there's a page to go forward to, after going back. */
+	canForward = $state(false);
 	#start: number | null = null;
+	/** The furthest history index reached since the app started. */
+	#furthest: number | null = null;
+	/** The index of the page before this one. */
+	#last: number | null = null;
 	#returning: { key: string; label: string; frozen: Frozen | null } | null = null;
 
 	readonly steps: Trail;
@@ -34,7 +40,7 @@ class Journey {
 	}
 
 	forward(): void {
-		history.forward();
+		if (this.canForward) history.forward();
 	}
 
 	/**
@@ -124,8 +130,19 @@ class Journey {
 	/** After a page changes: a return lands on its place. */
 	arrived = (navigation: Pick<AfterNavigate, 'type'>): void => {
 		const index = historyIndex();
-		if (navigation.type === 'enter' || this.#start === null) this.#start = index;
+		if (navigation.type === 'enter' || this.#start === null) {
+			this.#start = index;
+			this.#furthest = index;
+		} else if (index !== null && navigation.type !== 'popstate') {
+			// A new page drops every page ahead of it; one that replaces this
+			// page, such as a filter's, keeps them.
+			if (this.#last === null || index > this.#last) this.#furthest = index;
+		} else if (index !== null && this.#furthest !== null) {
+			this.#furthest = Math.max(this.#furthest, index);
+		}
+		this.#last = index;
 		this.depth = index !== null && this.#start !== null ? Math.max(0, index - this.#start) : 0;
+		this.canForward = index !== null && this.#furthest !== null && index < this.#furthest;
 		const returning = this.#returning;
 		this.#returning = null;
 		if (returning) void this.#land(returning.key, `Back to ${returning.label}`, returning.frozen);
