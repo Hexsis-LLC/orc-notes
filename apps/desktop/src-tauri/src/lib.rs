@@ -8,8 +8,10 @@ pub mod error;
 pub mod ipc;
 pub mod state;
 pub mod versions;
+pub mod watcher;
 
 use state::AppState;
+use tauri::{Emitter, Manager};
 
 /// Starts the app and blocks until it quits.
 pub fn run() {
@@ -22,6 +24,15 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            // Every commit, from the CLI or anywhere, reaches the views (ADR 0008).
+            let handle = app.handle().clone();
+            let dir = app.state::<AppState>().dir().to_path_buf();
+            watcher::spawn(dir, move || {
+                let _ = handle.emit("data-changed", ());
+            });
+            Ok(())
+        })
         .manage(state)
         .invoke_handler(ipc::handler())
         .run(tauri::generate_context!())
