@@ -83,14 +83,15 @@ pub fn get(conn: &Connection, id: i64) -> Result<Session> {
     Ok(conn.query_row(&format!("{SELECT} WHERE s.id = ?1"), [id], from_row)?)
 }
 
-/// Finds a session that isn't deleted, by name (ignoring case). A deleted
-/// session's name isn't found, and the refusal says to restore it.
+/// Finds a session that isn't deleted, by its exact name, including case
+/// (spec FR-034). A name that differs only in case is refused with
+/// `SESSION_NOT_FOUND`, naming the stored spelling in the message and
+/// `details.did_you_mean`. A deleted session's name isn't found, and the
+/// refusal says to restore it.
 pub fn find(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Session> {
     if let Some(found) = conn
         .query_row(
-            &format!(
-                "{SELECT} WHERE s.workspace_id = ?1 AND s.name = ?2 COLLATE NOCASE AND s.deleted_at IS NULL"
-            ),
+            &format!("{SELECT} WHERE s.workspace_id = ?1 AND s.name = ?2 AND s.deleted_at IS NULL"),
             params![workspace.id, name],
             from_row,
         )
@@ -98,9 +99,19 @@ pub fn find(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Sess
     {
         return Ok(found);
     }
+    if let Some(stored) = find_ignoring_case(conn, workspace, name)? {
+        return Err(Error::new(
+            ErrorCode::SessionNotFound,
+            format!(
+                "no session is named '{name}'; names match exactly, including case: did you mean '{}'?",
+                stored.name
+            ),
+        )
+        .with_details(json!({"session": name, "did_you_mean": stored.name})));
+    }
     let deleted: Option<String> = conn
         .query_row(
-            "SELECT name FROM sessions WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
+            "SELECT name FROM sessions WHERE workspace_id = ?1 AND name = ?2
                AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT 1",
             params![workspace.id, name],
             |row| row.get(0),
@@ -116,6 +127,25 @@ pub fn find(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Sess
         .with_details(json!({"session": deleted, "deleted": true})),
         None => not_found(name),
     })
+}
+
+/// The session that isn't deleted whose name matches `name` ignoring case,
+/// which a new or restored session may not share: live session names are
+/// unique regardless of case (ADR 0002).
+pub fn find_ignoring_case(
+    conn: &Connection,
+    workspace: &Workspace,
+    name: &str,
+) -> Result<Option<Session>> {
+    Ok(conn
+        .query_row(
+            &format!(
+                "{SELECT} WHERE s.workspace_id = ?1 AND s.name = ?2 COLLATE NOCASE AND s.deleted_at IS NULL"
+            ),
+            params![workspace.id, name],
+            from_row,
+        )
+        .optional()?)
 }
 
 /// The row ID of the session a filter names, or `None` for no filter: a
@@ -153,11 +183,12 @@ pub fn start(
 ) -> Result<Session> {
     validate_name(name, "session name")?;
     validate_harness(harness)?;
-    if find(conn, workspace, name).is_ok() {
+    if let Some(other) = find_ignoring_case(conn, workspace, name)? {
+        let other = other.name;
         return Err(Error::new(
             ErrorCode::SessionExists,
             format!(
-                "a session named '{name}' already exists; run `ornotes session resume {name}` to continue it"
+                "a session named '{other}' already exists, and names are unique regardless of case; run `ornotes session resume {other}` to continue it"
             ),
         ));
     }
@@ -335,29 +366,51 @@ pub fn restore(
 ) -> Result<Session> {
     let id: i64 = conn
         .query_row(
-            "SELECT id FROM sessions WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
+            "SELECT id FROM sessions WHERE workspace_id = ?1 AND name = ?2
                AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT 1",
             params![workspace.id, name],
             |row| row.get(0),
         )
         .optional()?
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::SessionNotFound,
-                format!("no deleted session is named '{name}'"),
-            )
-        })?;
-    if find(conn, workspace, name).is_ok() {
+        .ok_or_else(|| deleted_not_found(conn, workspace, name))?;
+    if let Some(other) = find_ignoring_case(conn, workspace, name)? {
         return Err(Error::new(
             ErrorCode::SessionExists,
             format!(
-                "another session named '{name}' exists; it must be deleted before this one can be restored"
+                "another session named '{}' exists, and names are unique regardless of case; it must be deleted before this one can be restored",
+                other.name
             ),
         ));
     }
     conn.execute("UPDATE sessions SET deleted_at = NULL WHERE id = ?1", [id])?;
     record_event(conn, id, EventKind::Restored, Some(reason.as_str()), None)?;
     get(conn, id)
+}
+
+/// The refusal for a restore that names no deleted session: one that
+/// differs only in case names the stored spelling (spec FR-034).
+fn deleted_not_found(conn: &Connection, workspace: &Workspace, name: &str) -> Error {
+    let stored: Option<String> = conn
+        .query_row(
+            "SELECT name FROM sessions WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
+               AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT 1",
+            params![workspace.id, name],
+            |row| row.get(0),
+        )
+        .ok();
+    match stored {
+        Some(stored) => Error::new(
+            ErrorCode::SessionNotFound,
+            format!(
+                "no deleted session is named '{name}'; names match exactly, including case: did you mean '{stored}'?"
+            ),
+        )
+        .with_details(json!({"session": name, "did_you_mean": stored})),
+        None => Error::new(
+            ErrorCode::SessionNotFound,
+            format!("no deleted session is named '{name}'"),
+        ),
+    }
 }
 
 /// Counts one write in a session and returns its new write count.

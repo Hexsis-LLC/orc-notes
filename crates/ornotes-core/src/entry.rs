@@ -1318,11 +1318,11 @@ pub fn list(
         args.push(session.into());
     }
     if let Some(workflow) = &filter.workflow {
-        sql.push_str(" AND w.name = ? COLLATE NOCASE");
+        sql.push_str(" AND w.name = ?");
         args.push(workflow.clone().into());
     }
     if let Some(status) = &filter.status {
-        sql.push_str(" AND st.name = ? COLLATE NOCASE");
+        sql.push_str(" AND st.name = ?");
         args.push(status.clone().into());
     }
     if let Some(group) = filter.group {

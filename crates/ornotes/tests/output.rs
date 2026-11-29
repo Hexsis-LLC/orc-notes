@@ -208,17 +208,6 @@ mod given_an_open_session_s1 {
     }
 
     #[test]
-    fn when_a_session_write_names_the_session_in_other_case_then_the_envelope_names_it_as_stored() {
-        let env = Env::with_session();
-        let mut args = vec!["--json", "--session", "S1"];
-        args.extend(ADD);
-
-        let envelope = env.run(&args).json();
-
-        assert_eq!(envelope["session"], "s1");
-    }
-
-    #[test]
     fn when_a_session_write_is_refused_by_a_rule_then_the_envelope_names_the_session() {
         let env = Env::with_session();
         env.write(&ADD);

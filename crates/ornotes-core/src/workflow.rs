@@ -49,21 +49,44 @@ pub struct Transition {
 }
 
 impl Workflow {
-    /// Finds a status by name, ignoring case.
+    /// Finds a status by its exact name, including case. A name that differs
+    /// only in case is refused with `STATUS_NOT_FOUND`, naming the stored
+    /// spelling in the message and `details.did_you_mean` (spec FR-034).
     pub fn status(&self, name: &str) -> Result<&Status> {
+        if let Some(found) = self.statuses.iter().find(|status| status.name == name) {
+            return Ok(found);
+        }
+        Err(match self.status_ignoring_case(name) {
+            Some(stored) => Error::new(
+                ErrorCode::StatusNotFound,
+                format!(
+                    "the workflow '{}' has no status '{name}'; names match exactly, including case: did you mean '{}'?",
+                    self.name, stored.name
+                ),
+            )
+            .with_details(json!({
+                "workflow": self.name,
+                "status": name,
+                "did_you_mean": stored.name,
+            })),
+            None => Error::new(
+                ErrorCode::StatusNotFound,
+                format!(
+                    "the workflow '{}' has no status '{name}'; its statuses are {}",
+                    self.name,
+                    self.status_names().join(", ")
+                ),
+            ),
+        })
+    }
+
+    /// The status whose name matches `name` ignoring case, which a new or
+    /// renamed status may not share: names are unique regardless of case
+    /// (ADR 0002).
+    pub fn status_ignoring_case(&self, name: &str) -> Option<&Status> {
         self.statuses
             .iter()
             .find(|status| status.name.eq_ignore_ascii_case(name))
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::StatusNotFound,
-                    format!(
-                        "the workflow '{}' has no status '{name}'; its statuses are {}",
-                        self.name,
-                        self.status_names().join(", ")
-                    ),
-                )
-            })
     }
 
     /// The workflow's first status.
@@ -91,14 +114,14 @@ impl Workflow {
     pub fn allowed_from(&self, from: &str) -> Vec<String> {
         self.statuses
             .iter()
-            .filter(|target| !target.name.eq_ignore_ascii_case(from))
+            .filter(|target| target.name != from)
             .filter(|target| {
                 self.transitions.iter().any(|transition| {
                     transition.to == target.name
                         && transition
                             .from
                             .as_deref()
-                            .is_none_or(|source| source.eq_ignore_ascii_case(from))
+                            .is_none_or(|source| source == from)
                 })
             })
             .map(|status| status.name.clone())
@@ -108,16 +131,11 @@ impl Workflow {
     /// The transition a move from `from` to `to` uses: the one from `from`
     /// itself when there is one, else the one from any status.
     pub fn transition_used(&self, from: &str, to: &str) -> Option<&Transition> {
-        let leads_to = |transition: &&Transition| transition.to.eq_ignore_ascii_case(to);
+        let leads_to = |transition: &&Transition| transition.to == to;
         self.transitions
             .iter()
             .filter(leads_to)
-            .find(|transition| {
-                transition
-                    .from
-                    .as_deref()
-                    .is_some_and(|source| source.eq_ignore_ascii_case(from))
-            })
+            .find(|transition| transition.from.as_deref() == Some(from))
             .or_else(|| {
                 self.transitions
                     .iter()
@@ -132,7 +150,7 @@ impl Workflow {
         let status = self
             .statuses
             .iter()
-            .find(|status| status.name.eq_ignore_ascii_case(to))
+            .find(|status| status.name == to)
             .is_some_and(|status| status.requires_reason);
         status
             || self
@@ -197,8 +215,44 @@ pub fn list(conn: &Connection, workspace: &Workspace) -> Result<Vec<Workflow>> {
         .collect()
 }
 
-/// Finds a workflow by name, ignoring case.
+/// Finds a workflow by its exact name, including case. A name that differs
+/// only in case is refused with `WORKFLOW_NOT_FOUND`, naming the stored
+/// spelling in the message and `details.did_you_mean` (spec FR-034).
 pub fn get(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Workflow> {
+    let row: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT id, name FROM workflows WHERE workspace_id = ?1 AND name = ?2",
+            params![workspace.id, name],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    if let Some((id, name)) = row {
+        return load(conn, id, name);
+    }
+    Err(match find_ignoring_case(conn, workspace, name)? {
+        Some(stored) => Error::new(
+            ErrorCode::WorkflowNotFound,
+            format!(
+                "no workflow is named '{name}'; names match exactly, including case: did you mean '{}'?",
+                stored.name
+            ),
+        )
+        .with_details(json!({"workflow": name, "did_you_mean": stored.name})),
+        None => Error::new(
+            ErrorCode::WorkflowNotFound,
+            format!("no workflow is named '{name}'; run `ornotes workflow list`"),
+        ),
+    })
+}
+
+/// The workflow whose name matches `name` ignoring case, which a new or
+/// renamed workflow may not share: names are unique regardless of case
+/// (ADR 0002).
+pub fn find_ignoring_case(
+    conn: &Connection,
+    workspace: &Workspace,
+    name: &str,
+) -> Result<Option<Workflow>> {
     let row: Option<(i64, String)> = conn
         .query_row(
             "SELECT id, name FROM workflows WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE",
@@ -206,17 +260,12 @@ pub fn get(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Workf
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    match row {
-        Some((id, name)) => load(conn, id, name),
-        None => Err(Error::new(
-            ErrorCode::WorkflowNotFound,
-            format!("no workflow is named '{name}'; run `ornotes workflow list`"),
-        )),
-    }
+    row.map(|(id, name)| load(conn, id, name)).transpose()
 }
 
-/// Refuses a status name no workflow of the workspace has, as a status
-/// filter without a workflow names (spec FR-031).
+/// Refuses a status name no workflow of the workspace has exactly, as a
+/// status filter without a workflow names (spec FR-031). A name that some
+/// workflow has in another case names the stored spelling (spec FR-034).
 pub fn ensure_status_exists(conn: &Connection, workspace: &Workspace, name: &str) -> Result<()> {
     let workflows = list(conn, workspace)?;
     if workflows
@@ -225,13 +274,26 @@ pub fn ensure_status_exists(conn: &Connection, workspace: &Workspace, name: &str
     {
         return Ok(());
     }
-    Err(Error::new(
-        ErrorCode::StatusNotFound,
-        format!(
-            "no workflow has a status named '{name}'; run `ornotes workflow list` to see each workflow's statuses"
-        ),
-    )
-    .with_details(json!({"status": name})))
+    let stored = workflows
+        .iter()
+        .find_map(|workflow| workflow.status_ignoring_case(name));
+    Err(match stored {
+        Some(stored) => Error::new(
+            ErrorCode::StatusNotFound,
+            format!(
+                "no workflow has a status named '{name}'; names match exactly, including case: did you mean '{}'?",
+                stored.name
+            ),
+        )
+        .with_details(json!({"status": name, "did_you_mean": stored.name})),
+        None => Error::new(
+            ErrorCode::StatusNotFound,
+            format!(
+                "no workflow has a status named '{name}'; run `ornotes workflow list` to see each workflow's statuses"
+            ),
+        )
+        .with_details(json!({"status": name})),
+    })
 }
 
 /// Loads a workflow by its row ID.
@@ -533,10 +595,13 @@ pub fn create(
     name: &str,
 ) -> Result<Workflow> {
     validate_name(name, "workflow name")?;
-    if get(conn, workspace, name).is_ok() {
+    if let Some(other) = find_ignoring_case(conn, workspace, name)? {
         return Err(Error::new(
             ErrorCode::WorkflowExists,
-            format!("a workflow named '{name}' already exists"),
+            format!(
+                "a workflow named '{}' already exists, and names are unique regardless of case",
+                other.name
+            ),
         ));
     }
     conn.execute(
@@ -563,12 +628,15 @@ pub fn rename(
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, name)?;
     validate_name(new_name, "workflow name")?;
-    if let Ok(other) = get(conn, workspace, new_name)
+    if let Some(other) = find_ignoring_case(conn, workspace, new_name)?
         && other.id != workflow.id
     {
         return Err(Error::new(
             ErrorCode::WorkflowExists,
-            format!("a workflow named '{new_name}' already exists"),
+            format!(
+                "a workflow named '{}' already exists, and names are unique regardless of case",
+                other.name
+            ),
         ));
     }
     conn.execute(
@@ -707,12 +775,12 @@ pub fn add_status(
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
     validate_name(new.name, "status name")?;
-    if workflow.status(new.name).is_ok() {
+    if let Some(other) = workflow.status_ignoring_case(new.name) {
         return Err(Error::new(
             ErrorCode::StatusExists,
             format!(
-                "the workflow '{}' already has a status '{}'",
-                workflow.name, new.name
+                "the workflow '{}' already has a status '{}', and names are unique regardless of case",
+                workflow.name, other.name
             ),
         ));
     }
@@ -785,14 +853,14 @@ pub fn rename_status(
     let workflow = get(conn, workspace, workflow)?;
     let status = workflow.status(name)?.clone();
     validate_name(new_name, "status name")?;
-    if let Ok(other) = workflow.status(new_name)
+    if let Some(other) = workflow.status_ignoring_case(new_name)
         && other.id != status.id
     {
         return Err(Error::new(
             ErrorCode::StatusExists,
             format!(
-                "the workflow '{}' already has a status '{new_name}'",
-                workflow.name
+                "the workflow '{}' already has a status '{}', and names are unique regardless of case",
+                workflow.name, other.name
             ),
         ));
     }
