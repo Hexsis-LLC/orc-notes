@@ -33,7 +33,7 @@ pub fn text(built: &Map) -> String {
         for entry in &session.entries {
             node(entry, 1, &mut lines);
         }
-        fog(&session.fog, 1, &mut lines);
+        fog(&session.fog, 1, true, &mut lines);
         if session.entries.is_empty() && session.fog.is_empty() {
             lines.push("  (empty)".to_owned());
         }
@@ -62,12 +62,17 @@ fn node(entry: &MapNode, depth: usize, lines: &mut Vec<String>) {
     for child in &entry.children {
         node(child, depth + 1, lines);
     }
-    fog(&entry.fog, depth + 1, lines);
+    fog(&entry.fog, depth + 1, false, lines);
 }
 
-fn fog(items: &[MapFog], depth: usize, lines: &mut Vec<String>) {
+/// Each fog item as a line; at a session's top level (`top_level`), an item
+/// that is on an entry the map doesn't show it under names that entry.
+fn fog(items: &[MapFog], depth: usize, top_level: bool, lines: &mut Vec<String>) {
     for item in items {
         let mut line = format!("{}? {} {}", "  ".repeat(depth), item.id, item.title);
+        if top_level && let Some(entry) = &item.entry {
+            line.push_str(&format!("  (on {entry})"));
+        }
         if item.resolution.is_some() {
             line.push_str(&format!(
                 "  (dismissed: {})",

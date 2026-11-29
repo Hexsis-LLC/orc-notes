@@ -695,7 +695,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "map",
-        "{entry:_,scope:_,sessions:[{entries:[{blocked_by:[],children:[{blocked_by:[_],children:[],fog:[],has_human_note:_,id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[],has_human_note:_,id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[{id:_,reason:_,resolution:_,title:_}],session:_}]}",
+        "{entry:_,scope:_,sessions:[{entries:[{blocked_by:[],children:[{blocked_by:[_],children:[],fog:[],has_human_note:_,id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[],has_human_note:_,id:_,needs_human:_,session:_,status:_,status_group:_,title:_}],fog:[{entry:_,id:_,reason:_,resolution:_,title:_}],session:_}]}",
     ),
     (
         "map --entry",

@@ -16,6 +16,10 @@ use std::collections::HashMap;
 pub struct MapFog {
     pub id: String,
     pub title: String,
+    /// The entry it is attached to, or `None` at the session's top level. A
+    /// fog item whose entry is deleted or belongs to another session shows
+    /// with its own session's top-level fog, still naming that entry.
+    pub entry: Option<String>,
     /// `None` while open; `dismissed` for a dismissed one.
     pub resolution: Option<Resolution>,
     /// The reason it was dismissed.
@@ -125,9 +129,11 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
     let mut session_fog: HashMap<String, Vec<MapFog>> = HashMap::new();
     {
         let mut stmt = conn.prepare(
-            "SELECT f.number, f.title, f.entry_id, s.name, f.reason, f.resolution IS NOT NULL
+            "SELECT f.number, f.title, f.entry_id, s.name, f.reason, f.resolution IS NOT NULL,
+                    fe.number
                FROM fog_items f
                JOIN sessions s ON s.id = f.session_id
+               LEFT JOIN entries fe ON fe.id = f.entry_id
               WHERE f.workspace_id = ?1 AND s.deleted_at IS NULL
                 AND (f.resolution IS NULL OR f.resolution = 'dismissed')
               ORDER BY f.resolution IS NOT NULL, f.number",
@@ -140,18 +146,27 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
                 r.get::<_, String>(3)?,
                 r.get::<_, Option<String>>(4)?,
                 r.get::<_, bool>(5)?,
+                r.get::<_, Option<i64>>(6)?,
             ))
         })? {
-            let (number, title, entry, session, reason, dismissed) = item?;
+            let (number, title, entry, session, reason, dismissed, entry_number) = item?;
             let fog = MapFog {
                 id: format!("f{number}"),
                 title,
+                entry: entry_number.map(entry_id),
                 resolution: dismissed.then_some(Resolution::Dismissed),
                 reason,
             };
+            // Only open fog moves with its entry, so a dismissed item can be
+            // on an entry that is deleted, which no map shows, or that has
+            // moved to another session, whose map isn't this item's. Either
+            // way it shows at its own session's top level, so every map of
+            // its session shows it (spec FR-028).
             match entry {
-                Some(entry) => entry_fog.entry(entry).or_default().push(fog),
-                None => session_fog.entry(session).or_default().push(fog),
+                Some(entry) if rows.get(&entry).is_some_and(|row| row.session == session) => {
+                    entry_fog.entry(entry).or_default().push(fog)
+                }
+                _ => session_fog.entry(session).or_default().push(fog),
             }
         }
     }
