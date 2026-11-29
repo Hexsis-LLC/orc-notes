@@ -1,8 +1,8 @@
 # Plan: Strict CLI for agents
 
 - Track: `strict-cli`
-- Spec revision: 1
-- Plan revision: 2
+- Spec revision: 2
+- Plan revision: 3
 - Status: proposed
 
 Phase 1 rebases onto `main` after PRs #21, #23, #24, and #25 merge, then lands the docs and ADRs. Phase 2 lands schema version 3, every new error code, and the shared plumbing, so no later phase adds a migration or an error code. After Phase 2, three lanes run in parallel, split by the area of code they change:
@@ -328,29 +328,44 @@ The orchestrator verifies the complete track against the approved specification 
 
 The four Medium findings of review cycle 1 (`bugs/review-1.md`, round 1 of the PR #27 review) are fixed, each in its own `fix:` commit with a test that fails before the fix: `entry workflow` follows transitions and reason marks, a finished entry never sits under unfinished work, only entry-level changes restart the staleness clock, and a pending instruction of any layer can't be removed instead of acknowledged. Manual verification: `task check` passes, and each finding's reproduction is refused.
 
-- [ ] T14.1 Refuse `entry workflow` to the entry's own workflow (`INVALID_INPUT`, pointing at `ornotes entry status`), and refuse a move to another workflow whose target status requires a reason with `REASON_REQUIRED` when `--reason` is missing; finished entries still need `--reason`; refused-and-unchanged tests (BUG-001, `entry-workflow-skips-transitions`).
+- [x] T14.1 Refuse `entry workflow` to the entry's own workflow (`INVALID_INPUT`, pointing at `ornotes entry status`), and refuse a move to another workflow whose target status requires a reason with `REASON_REQUIRED` when `--reason` is missing; finished entries still need `--reason`; refused-and-unchanged tests (BUG-001, `entry-workflow-skips-transitions`). <!-- commit: 0f483e6061cb20a0639e450244722d70f1fe481a -->
   - Task dependencies: none
   - Commit group: entry-workflow-transitions
-- [ ] T14.2 Hold the invariant "a finished entry has no unfinished blocker and no unfinished child" on every path: refuse a blocked-by link from a finished entry to an unfinished one (`ENTRY_BLOCKED`), an unfinished child under a finished entry by link, replace, add, or fog promote (`ENTRY_HAS_UNFINISHED_CHILDREN`), and reopening, restoring, or workflow-moving a child or blocker of a finished entry into an unfinished status (naming the finished entry, reopen it first); rebuild the `finish_checks.rs` fixture; state the invariant in an ADR amendment and the skill's Finish checks section; refused-and-unchanged tests (BUG-002, `finished-entry-under-unfinished-work`).
+- [x] T14.2 Hold the invariant "a finished entry has no unfinished blocker and no unfinished child" on every path: refuse a blocked-by link from a finished entry to an unfinished one (`ENTRY_BLOCKED`), an unfinished child under a finished entry by link, replace, add, or fog promote (`ENTRY_HAS_UNFINISHED_CHILDREN`), and reopening, restoring, or workflow-moving a child or blocker of a finished entry into an unfinished status (naming the finished entry, reopen it first); rebuild the `finish_checks.rs` fixture; state the invariant in an ADR amendment and the skill's Finish checks section; refused-and-unchanged tests (BUG-002, `finished-entry-under-unfinished-work`). <!-- commit: 79e504b9890836a323e150eee975a9d01d126ddf -->
   - Task dependencies: none
   - Commit group: finished-entry-invariant
-- [ ] T14.3 Measure overdue from a staleness clock that moves only on entry-level changes to the entry (status, workflow, body, title, human note, session move) or `entry touch`, not on workflow-wide sweeps or links made from other entries; if it needs a column, add it in its own forward migration with a backup that sets it sensibly for existing rows; amend ADR 0005; tests for a workflow rename and back, a status rename and back, and a related-to link from another entry (BUG-003, `overdue-clock-moves-on-unrelated-changes`).
+- [x] T14.3 Measure overdue from a staleness clock that moves only on entry-level changes to the entry (status, workflow, body, title, human note, session move) or `entry touch`, not on workflow-wide sweeps or links made from other entries; if it needs a column, add it in its own forward migration with a backup that sets it sensibly for existing rows; amend ADR 0005; tests for a workflow rename and back, a status rename and back, and a related-to link from another entry (BUG-003, `overdue-clock-moves-on-unrelated-changes`). <!-- commit: 198987955d889d7666fac4153b1ad9c1310cacd7 -->
   - Task dependencies: none
   - Commit group: overdue-clock
-- [ ] T14.4 Refuse `instructions remove` and `instructions edit` of an instruction pending in any open session with `INSTRUCTIONS_PENDING` naming the sessions, and run global and harness changes given `--session` through `session_work::session_write`, recording that session as the actor; tests (BUG-004, `pending-instruction-removable`).
+- [x] T14.4 Refuse `instructions remove` and `instructions edit` of an instruction pending in any open session with `INSTRUCTIONS_PENDING` naming the sessions, and run global and harness changes given `--session` through `session_work::session_write`, recording that session as the actor; tests (BUG-004, `pending-instruction-removable`). <!-- commit: 311e08b3979640db407042b8e02e7b0f09866b72 -->
   - Task dependencies: none
   - Commit group: pending-instruction-removal
-- [ ] T14.5 User Manual Verification
+- [x] T14.5 User Manual Verification <!-- commit: 311e08b3979640db407042b8e02e7b0f09866b72 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `311e08b3979640db407042b8e02e7b0f09866b72`
 
-## Phase 15: Track-level User Manual Verification
+## Phase 15: Review remediation 2
+
+- Phase dependencies: P14
 
 ### Outcome
 
-The complete track, including review remediation 1, is verified against the approved specification and acceptance criteria: `task check` passes on the final head, and the strict loop still works with the remediated rules.
+The Medium finding of round 2 of the PR #27 review (review 6101318575) is fixed: a refused `session close` stores the session's unacknowledged close instructions as pending, so they can't be removed or edited to dodge the close, and they block the session's writes until acknowledged. Manual verification: `task check` passes, and after a refused close, removing the close instruction or changing its cadence is refused with `INSTRUCTIONS_PENDING` naming the session.
 
-- [ ] T15.1 User Manual Verification
+- [ ] T15.1 Store the unacknowledged close instructions of a refused `session close` as pending (moment `close`; schema 4 lets `pending_instructions.moment` hold it), so the pending-instruction refusal of T14.4 covers them for `instructions remove` and edits of text or cadence; `instructions ack` clears them and the next close succeeds; with no close attempted, editing or removing a close instruction stays allowed; update ADR 0006 and the skill's Closing a session section; tests written first: the dodge (remove, edit to another cadence) refused after a refused close and nothing changed (no version, event, or write count), edit allowed with no close attempted, ack then close succeeds (FR-017, FR-019, AC-023).
+  - Task dependencies: none
+  - Commit group: close-instructions-pending
+- [ ] T15.2 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 16: Track-level User Manual Verification
+
+### Outcome
+
+The complete track, including review remediations 1 and 2, is verified against the approved specification and acceptance criteria: `task check` passes on the final head, and the strict loop still works with the remediated rules.
+
+- [ ] T16.1 User Manual Verification
 
 - Phase completion commit: pending
 
