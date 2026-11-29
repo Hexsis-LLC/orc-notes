@@ -3,8 +3,8 @@
   "trackId": "tracking-health",
   "title": "Tracking health",
   "type": "feature",
-  "status": "planned",
-  "checkpoint": "ready",
+  "status": "in_progress",
+  "checkpoint": "executing",
   "revision": 1,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,25 @@
     "dependencyContext": "op:track-2a0791292212c061b97546a7c6962cc3"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "fec87d03e1650acbba10352982db5c767f317762",
+    "expectedCommit": "cadre(implement): start tracking-health",
+    "approvedArtifacts": [
+      "executions/execution-2026-11-29T08-28-47-929Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-11-29T08:28:47.929Z",
+    "executionId": "2026-11-29T08-28-47-929Z",
+    "journal": "executions/execution-2026-11-29T08-28-47-929Z.json",
+    "mode": "parallel",
+    "approvalMode": "autonomous",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "a1d34ee9df1b25c4145107bc081485d6042d7d3796e9354ccffb598f6d248dc1",
+    "planRevision": 1
+  },
   "lastExecution": null,
   "reviewCycles": [],
   "history": [
@@ -21,5 +39,14 @@
       "action": "track",
       "commit": "op:track-2a0791292212c061b97546a7c6962cc3"
     }
-  ]
+  ],
+  "autonomousReview": {
+    "policyVersion": 2,
+    "originExecutionId": "2026-11-29T08-28-47-929Z",
+    "authorizedAt": "2026-11-29T08:28:47.929Z",
+    "initialBaseCommit": "fec87d03e1650acbba10352982db5c767f317762",
+    "specCommit": "op:track-2a0791292212c061b97546a7c6962cc3",
+    "checkpoint": "implementing",
+    "findings": []
+  }
 }

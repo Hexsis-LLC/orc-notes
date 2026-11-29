@@ -251,3 +251,29 @@ Every earlier phase's learning; ADR 0010, 0004, 0006; `SKILL.md`; `skill_text.rs
 
 - Commit: `5f023cc982221ddec67465fd2a560cdac2e46eef`
 - Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 11: Hardening and dogfood readiness
+
+### Inputs read
+
+Every earlier phase's learning; the three patterns; ADR 0006, 0010; `scripts/bench-cli.sh`; `offline.rs`.
+
+### Task observations
+
+- T11.1 (`cecdf37`): advice-running tests confirmed for all eight new codes; `refusals_change_nothing.rs` snapshots every table around each refusal; every advice that moves an entry into an unfinished status or promotes fog now carries `--next-step`/`--next-by` (the test helper's `fill_next_steps` had hidden the gap); the two unpinned shapes are pinned.
+- T11.2 (`c967c8d`): the guard audit found a deadlock (an entry that went overdue after a checkpoint opened: `ENTRIES_OVERDUE` and `CHECKPOINT_PENDING` blocked each other's way out); a write that resolves an overdue entry of the session now also skips the checkpoint hold, in ADR 0006 and the skill. Bench at 1,000 entries and 5,000 log lines (main's run): list 10.3 ms, show 5.1, add 7.1, status 7.3, `log add` with two follow-ups 8.1, `log add` opening a checkpoint 27.8; reads 7.7 ms, writes 12.6 ms average.
+- T11.3 (`66cc155`): "Run the 0.3.0 dogfood check" in `docs/development/cli.md`.
+
+### Decisions and corrections
+
+- Advice fixes for `REGROUP_CHANGES_DONE` and `ENTRY_DELETED` have no follow-the-advice test; the other fixes do.
+
+### Reusable pattern candidates
+
+- Tests that follow refusal advice must turn off helpers that fill in required flags, or the advice can be wrong and still pass.
+- When holds are checked in a fixed order, test states where an earlier hold became true after a later one was raised: a later hold can block the only way out of an earlier one.
+
+### Phase completion
+
+- Commit: `66cc155fe0e801def414e29e1a9977a83578c45b`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
