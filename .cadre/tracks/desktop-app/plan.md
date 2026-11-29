@@ -2,7 +2,7 @@
 
 - Track: `desktop-app`
 - Spec revision: 14
-- Plan revision: 16
+- Plan revision: 17
 - Status: approved
 
 Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phase 2, then Phase 3) and the front-end foundation (Phase 4), which builds against the command contract that Phase 1 writes in `docs/design/desktop-app.md`, with Tauri's IPC mocked.
@@ -414,7 +414,7 @@ When this phase is done:
 - the docs describe the finished app;
 - the Cadre refresh changes are handed off.
 
-Manual verification: `task check` and `task bench` pass. A hand check of contrast, focus, and alignment in both themes, and of the seeded 1,000-entry workspace against NFR-005's interaction targets, is recorded in the handoff.
+Manual verification: `task check` and `task bench` pass. A hand check of contrast, focus, and alignment in both themes, and of the seeded 1,000-entry workspace against NFR-005's interaction targets, is recorded in the handoff. Revision 16: of NFR-005's interaction targets, the hand check took only the debug-build launch timing, which doesn't count towards them; the three targets are timed in T10.1.
 
 - [x] T9.1 Accessibility: run axe-core in a component test for every view with seeded data, including the Instructions screen and tab, a session's Log tab, and the "Agent notes" section, add keyboard tests for every interactive path, and fix what they find. Check rendered contrast, focus visibility, and reduced motion by hand in both themes (NFR-006, AC-028). <!-- commit: 7b3db93 -->
   - Task dependencies: none
@@ -424,6 +424,7 @@ Manual verification: `task check` and `task bench` pass. A hand check of contras
   - Commit group: boundary-ui
 - [x] T9.3 Extend `scripts/bench-cli.sh` or add a script beside it, run by `task bench`, that seeds NFR-005's reference workspace and times each read command of `ornotes-desktop` with a release build, failing at an average of 50 ms. Run it, and check the list, filter, and map interaction targets by hand (NFR-005, AC-027). <!-- commit: b9c207f -->
   - Task dependencies: none
+  - Revision 16 note: of the interaction targets, only the debug-build launch timing was taken, which doesn't count towards them; the three are timed in T10.1.
   - Commit group: performance
 - [x] T9.4 Finish `docs/design/desktop-app.md` and `docs/development/desktop-app.md` to match the built app. Record in the phase handoff, without editing `.cadre/`, the refresh changes: `guidelines.md`'s commands for the new `task check`, `task fmt`, and `task app:dev`, `tech-stack.md`'s added libraries and bundled fonts, and `product.md`'s NFR-005 rendering target. Run `scripts/bootstrap.sh`, `task setup`, and `task check` from a fresh clone and record the result (NFR-008, NFR-011, NFR-013, AC-001, AC-029). <!-- commit: 6343547 -->
   - Task dependencies: T9.1, T9.2, T9.3
