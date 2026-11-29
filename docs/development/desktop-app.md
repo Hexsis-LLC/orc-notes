@@ -69,7 +69,7 @@ After the CLI's benchmark, `task bench` runs `scripts/bench-desktop.sh`: it buil
 The interaction targets are checked by hand on the same workspace. Seed it into a folder of your own, then open the app on it:
 
 ```sh
-cargo run --release -p ornotes-desktop --example bench_reads -- --seed /tmp/ornotes-reference
+scripts/bench-desktop.sh --seed /tmp/ornotes-reference
 ORNOTES_DATA_DIR=/tmp/ornotes-reference CLAUDE_CONFIG_DIR="$(mktemp -d)" task app:dev
 ```
 

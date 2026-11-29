@@ -124,8 +124,21 @@ fn seed(dir: &Path) {
                     )?;
                 }
             }
-            for session in &sessions {
-                log::add(tx, &ws, session, "Seeded the session.", &["e1".to_owned()])?;
+            // Each session's line names that session's first entry, so no entry
+            // is named often enough to drift.
+            for (n, session) in sessions.iter().enumerate() {
+                let first = if n == 0 {
+                    1
+                } else {
+                    BIG_SESSION_ENTRIES + 1 + (n - 1) * per_other
+                };
+                log::add(
+                    tx,
+                    &ws,
+                    session,
+                    "Seeded the session.",
+                    &[format!("e{first}")],
+                )?;
             }
             Ok(())
         })
