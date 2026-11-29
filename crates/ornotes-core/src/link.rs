@@ -4,7 +4,8 @@
 use crate::entry::{self, Entry};
 use crate::error::{Error, ErrorCode, Result};
 use crate::session::Session;
-use crate::version;
+use crate::types::Reason;
+use crate::version::{self, VersionNote};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -40,7 +41,16 @@ impl LinkKind {
 }
 
 /// Links `entry_row` to `target_row` without writing versions, returning the
-/// rows whose snapshots changed. Refuses self-links, loops, and duplicates.
+/// rows whose snapshots changed. Refuses self-links, loops, duplicates, and
+/// a "part of" link on an entry that already has another parent, which only
+/// [`replace_parent`] changes (spec FR-027). It also holds the rule that a
+/// finished entry has no unfinished child or blocker: a live unfinished
+/// entry made part of a live finished one is refused with
+/// `ENTRY_HAS_UNFINISHED_CHILDREN`, and a live finished entry made blocked
+/// by a live unfinished one with `ENTRY_BLOCKED`, each naming the finished
+/// entry. Every way to link (`entry link`, `--replace`, `entry add`, and
+/// `fog promote`) runs through here, before any change, since the rule
+/// reads only statuses, which linking doesn't touch.
 pub(crate) fn apply(
     conn: &Connection,
     entry_row: i64,
@@ -81,6 +91,31 @@ pub(crate) fn apply(
                     format!("{id} is already part of {target}"),
                 ));
             }
+            if let Some(parent_row) = current {
+                let parent = version::entry_id(conn.query_row(
+                    "SELECT number FROM entries WHERE id = ?1",
+                    [parent_row],
+                    |r| r.get(0),
+                )?);
+                return Err(Error::new(
+                    ErrorCode::LinkExists,
+                    format!(
+                        "{id} is already part of {parent}, and an entry has one parent; to move it under {target}, run `ornotes entry link {id} --part-of {target} --replace --reason <text>`"
+                    ),
+                )
+                .with_details(json!({"entry": id, "parent": parent, "target": target})));
+            }
+            if entry::is_live_unfinished(conn, entry_row)?
+                && let Some(status) = entry::finished_status(conn, target_row)?
+            {
+                return Err(Error::new(
+                    ErrorCode::EntryHasUnfinishedChildren,
+                    format!(
+                        "{target} is finished in '{status}', and a finished entry can't have an unfinished child; reopen {target} first with `ornotes entry status {target} <status> --reason <text>`, then add or link the child"
+                    ),
+                )
+                .with_details(json!({"entry": target, "status": status})));
+            }
             conn.execute(
                 "UPDATE entries SET parent_id = ?2 WHERE id = ?1",
                 params![entry_row, target_row],
@@ -96,6 +131,17 @@ pub(crate) fn apply(
                     ErrorCode::LinkExists,
                     format!("{id} is already blocked by {target}"),
                 ));
+            }
+            if let Some(status) = entry::finished_status(conn, entry_row)?
+                && entry::is_live_unfinished(conn, target_row)?
+            {
+                return Err(Error::new(
+                    ErrorCode::EntryBlocked,
+                    format!(
+                        "{id} is finished in '{status}', and a finished entry can't be blocked by an entry that isn't finished, as {target} is; reopen {id} first with `ornotes entry status {id} <status> --reason <text>`, or finish {target} before linking"
+                    ),
+                )
+                .with_details(json!({"entry": id, "status": status, "blocked_by": target})));
             }
             insert(conn, entry_row, kind, target_row)?;
             Ok(vec![entry_row])
@@ -178,6 +224,7 @@ pub fn link(
     target: &str,
 ) -> Result<Entry> {
     let entry = entry::get_live(conn, workspace, id)?;
+    entry::ensure_in_acting_session(conn, &entry, acting)?;
     let other = entry::get_live(conn, workspace, target)?;
     let changed = apply(conn, entry.row, kind, other.row, (&entry.id, &other.id))?;
     for row in changed {
@@ -186,8 +233,59 @@ pub fn link(
     entry::load(conn, entry.row)
 }
 
-/// Removes a link. For "part of" the target is optional and defaults to the
-/// entry's parent.
+/// Moves an entry that is part of one entry under `target` instead, keeping
+/// `reason` on the version it writes (spec FR-027). An entry with no parent
+/// is refused: link it without replacing.
+pub fn replace_parent(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    target: &str,
+    reason: &Reason,
+) -> Result<Entry> {
+    let entry = entry::get_live(conn, workspace, id)?;
+    entry::ensure_in_acting_session(conn, &entry, acting)?;
+    let other = entry::get_live(conn, workspace, target)?;
+    if entry.parent.is_none() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{} has no parent to replace; run `ornotes entry link {} --part-of {}` without --replace",
+                entry.id, entry.id, other.id
+            ),
+        ));
+    }
+    if entry.parent.as_deref() == Some(other.id.as_str()) {
+        return Err(Error::new(
+            ErrorCode::LinkExists,
+            format!("{} is already part of {}", entry.id, other.id),
+        ));
+    }
+    conn.execute(
+        "UPDATE entries SET parent_id = NULL WHERE id = ?1",
+        [entry.row],
+    )?;
+    apply(
+        conn,
+        entry.row,
+        LinkKind::PartOf,
+        other.row,
+        (&entry.id, &other.id),
+    )?;
+    let note = VersionNote {
+        reason: Some(reason.as_str()),
+        also_changed: &[],
+    };
+    version::write_version_with(conn, entry.row, acting.id, note)?;
+    entry::load(conn, entry.row)
+}
+
+/// Removes a link, keeping `reason` on each version it writes (spec FR-027).
+/// For "part of" the target is optional and defaults to the entry's parent.
+/// It also works on a deleted entry of the acting session, so a link that
+/// blocks restoring the entry, such as an unfinished blocker, can be removed
+/// first, as the restore's refusal advises; the change is kept in history.
 pub fn unlink(
     conn: &Connection,
     workspace: &Workspace,
@@ -195,8 +293,10 @@ pub fn unlink(
     id: &str,
     kind: LinkKind,
     target: Option<&str>,
+    reason: &Reason,
 ) -> Result<Entry> {
-    let entry = entry::get_live(conn, workspace, id)?;
+    let entry = entry::get(conn, workspace, id)?;
+    entry::ensure_in_acting_session(conn, &entry, acting)?;
     let missing = || {
         Error::new(
             ErrorCode::LinkNotFound,
@@ -238,8 +338,12 @@ pub fn unlink(
             }
         }
     }
+    let note = VersionNote {
+        reason: Some(reason.as_str()),
+        also_changed: &[],
+    };
     for row in changed {
-        version::write_version(conn, row, acting.id)?;
+        version::write_version_with(conn, row, acting.id, note)?;
     }
     entry::load(conn, entry.row)
 }

@@ -2,9 +2,7 @@ mod support;
 
 use ornotes_core::baseline;
 use ornotes_core::instruction::{self, Cadence, InstructionsView, Layer};
-use ornotes_core::workflow_reference::{
-    StatusReference, TransitionReference, WorkflowReference, workflow_reference,
-};
+use ornotes_core::workflow_reference::{StatusReference, WorkflowReference, workflow_reference};
 use support::TestWorkspace;
 
 mod given_a_workspace_with_the_baseline {
@@ -62,14 +60,15 @@ mod given_a_workspace_with_the_baseline {
         }
 
         #[test]
-        fn then_it_names_each_baseline_transition() {
+        fn then_it_names_each_baseline_transition_with_its_reason_mark() {
             let reference = act();
             assert!(baseline::WORKFLOWS.iter().all(|workflow| {
                 let found = find(&reference, workflow.name).unwrap();
-                workflow.transitions.iter().all(|(from, to)| {
-                    found.transitions.contains(&TransitionReference {
-                        from: from.map(str::to_owned),
-                        to: (*to).to_owned(),
+                workflow.transitions.iter().all(|expected| {
+                    found.transitions.iter().any(|transition| {
+                        transition.from.as_deref() == expected.from
+                            && transition.to == expected.to
+                            && transition.requires_reason == expected.requires_reason
                     })
                 })
             }));
@@ -100,6 +99,8 @@ mod given_a_workspace_with_the_baseline {
                     name: "review".to_owned(),
                     group: ornotes_core::types::StatusGroup::Waiting,
                     needs_human: true,
+                    requires_reason: false,
+                    check_within: None,
                 })
         );
     }
@@ -111,7 +112,15 @@ mod given_a_workspace_with_the_baseline {
             let mut test = setup();
             let workspace = test.workspace.clone();
             test.write(|tx| {
-                instruction::add(tx, Layer::Global, None, None, Cadence::Start, "Global one")?;
+                instruction::add(
+                    tx,
+                    Layer::Global,
+                    None,
+                    None,
+                    Cadence::Start,
+                    "Global one",
+                    None,
+                )?;
                 instruction::add(
                     tx,
                     Layer::Harness,
@@ -119,6 +128,7 @@ mod given_a_workspace_with_the_baseline {
                     None,
                     Cadence::Close,
                     "Claude Code one",
+                    None,
                 )?;
                 instruction::add(
                     tx,
@@ -127,6 +137,7 @@ mod given_a_workspace_with_the_baseline {
                     None,
                     Cadence::Close,
                     "Codex one",
+                    None,
                 )
             });
             test.read(|tx| instruction::view(tx, &workspace, Some("claude-code")))
@@ -175,6 +186,7 @@ mod given_a_workspace_with_the_baseline {
                 None,
                 Cadence::Start,
                 "Codex one",
+                None,
             )
         });
 

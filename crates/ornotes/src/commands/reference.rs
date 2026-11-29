@@ -2,11 +2,14 @@
 //! (ADR 0003).
 
 use crate::cli::{LinkCommand, ShowArgs};
-use crate::commands::entry::{diff_output, entry_output, filter, version_output};
+use crate::commands::entry::{
+    diff_output, entry_output, filter, human_note_output, version_output,
+};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{entry_line, fog_line, section, session_line};
 use ornotes_core::entry::{self, ListFilter};
+use ornotes_core::fog;
 use ornotes_core::reference::{self, Reference, Target, ViewFilter};
 use ornotes_core::session;
 use ornotes_core::session_work;
@@ -21,9 +24,14 @@ pub fn link(command: &LinkCommand, ctx: &mut Context) -> CommandResult {
             LinkCommand::Session { name } => {
                 Target::Session(session::find(tx, workspace, name)?.name)
             }
-            LinkCommand::Entry { entry: id, version } => {
+            LinkCommand::Entry {
+                entry: id,
+                version,
+                human_note,
+            } => {
                 let found = entry::get(tx, workspace, id)?;
                 match version {
+                    _ if *human_note => Target::HumanNote(found.id),
                     Some(version) => {
                         entry::show_version(tx, workspace, id, *version)?;
                         Target::Version {
@@ -50,6 +58,7 @@ pub fn link(command: &LinkCommand, ctx: &mut Context) -> CommandResult {
             }
             LinkCommand::View(args) => {
                 let list = filter(args, session_flag.clone());
+                entry::validate_filter(tx, workspace, &list)?;
                 Target::View(ViewFilter {
                     session: list.session,
                     workflow: list.workflow,
@@ -116,10 +125,22 @@ pub fn show(args: &ShowArgs, ctx: &mut Context) -> CommandResult {
                             deleted.push(linked.clone());
                         }
                     }
-                    entry_output(&shown, &deleted)
+                    let fog_items = fog::list(tx, &found, None, Some(&shown.id))?;
+                    entry_output(&shown, &deleted, &fog_items)
                 }
                 Target::Version { entry: id, version } => {
                     version_output(&entry::show_version(tx, &found, id, *version)?)
+                }
+                Target::HumanNote(id) => {
+                    let view = entry::human_note(tx, &found, id, None)?;
+                    let mut output = human_note_output(&view, false);
+                    if view.human_note.is_none() {
+                        output.text = format!(
+                            "The person asked for a human note on {}, and it has none; write one with `ornotes entry human-note set {} --text <text>` (or `--file <path>`).",
+                            view.entry, view.entry
+                        );
+                    }
+                    output
                 }
                 Target::Compare {
                     entry: id,

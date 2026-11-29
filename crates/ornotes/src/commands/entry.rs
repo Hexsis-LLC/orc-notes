@@ -1,13 +1,20 @@
 //! `ornotes entry`.
 
-use crate::cli::{BodyArgs, EntryCommand, LinkArgs, ListArgs};
+use crate::cli::{
+    BodyArgs, EntryCommand, EntryListArgs, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags,
+    LinkArgs, LinkTarget, ListArgs, UnlinkArgs,
+};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
-use crate::render::{EntryState, describe_changes, entry_line, fog_line, section};
+use crate::render::{EntryState, describe_changes, entry_line, fog_line, reason_text, section};
 use ornotes_core::clock;
-use ornotes_core::entry::{self, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail};
-use ornotes_core::fog;
+use ornotes_core::entry::{
+    self, ChangeNotes, Diff, Entry, EntryEdit, HumanNoteView, ListFilter, NewEntry, VersionDetail,
+};
+use ornotes_core::fog::{self, FogItem};
 use ornotes_core::link::{self, LinkKind};
+use ornotes_core::staleness;
+use ornotes_core::types::{HumanNote, Reason};
 use ornotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -19,10 +26,12 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             workflow,
             status,
             body,
+            human_note,
             part_of,
             blocked_by,
             related_to,
         } => {
+            refuse_two_stdin_reads(body, human_note)?;
             let new = NewEntry {
                 title: title.clone(),
                 workflow: workflow.clone(),
@@ -31,6 +40,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 parent: part_of.clone(),
                 blocked_by: blocked_by.clone(),
                 related_to: related_to.clone(),
+                human_note: read_human_note(human_note)?,
             };
             let (added, due) = ctx
                 .session_write(|tx, workspace, session| entry::add(tx, workspace, session, &new))?;
@@ -43,8 +53,9 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 Ok(version_output(&detail))
             }
             None => {
-                let (found, deleted_links) = ctx.read(|tx, workspace| {
+                let (found, deleted_links, fog_items) = ctx.read(|tx, workspace| {
                     let found = entry::get(tx, workspace, id)?;
+                    let fog_items = fog::list(tx, workspace, None, Some(&found.id))?;
                     let mut deleted = Vec::new();
                     for linked in found
                         .parent
@@ -56,9 +67,9 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                             deleted.push(linked.clone());
                         }
                     }
-                    Ok((found, deleted))
+                    Ok((found, deleted, fog_items))
                 })?;
-                Ok(entry_output(&found, &deleted_links))
+                Ok(entry_output(&found, &deleted_links, &fog_items))
             }
         },
         EntryCommand::List(args) => list(args, ctx),
@@ -67,28 +78,44 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             title,
             body,
             append,
+            clear_body,
+            human_note,
         } => {
+            refuse_two_stdin_reads(body, human_note)?;
             let edit = EntryEdit {
                 title: title.clone(),
                 body: read_body(body)?,
                 append: append.clone(),
+                human_note: read_human_note(human_note)?,
+                clear_body: *clear_body,
             };
             let (edited, due) = ctx.session_write(|tx, workspace, session| {
                 entry::edit(tx, workspace, session, id, &edit)
             })?;
             Ok(changed("Changed", &edited).with_instructions(due))
         }
-        EntryCommand::Status { entry: id, status } => {
-            let (moved, due) = ctx.session_write(|tx, workspace, session| {
-                entry::set_status(tx, workspace, session, id, status)
+        EntryCommand::Status {
+            entry: id,
+            status,
+            reason,
+            human_note,
+        } => {
+            let reason = optional_reason(reason)?;
+            let human_note = read_human_note(human_note)?;
+            let notes = ChangeNotes {
+                reason: reason.as_ref(),
+                human_note: human_note.as_ref(),
+            };
+            let (moved, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
+                entry::set_status_with(tx, workspace, session, id, status, notes)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
         }
         EntryCommand::Transitions { entry: id } => {
-            let (found, allowed) = ctx.read(|tx, workspace| {
+            let (found, moves) = ctx.read(|tx, workspace| {
                 Ok((
                     entry::get(tx, workspace, id)?,
-                    entry::transitions(tx, workspace, id)?,
+                    entry::allowed_moves(tx, workspace, id)?,
                 ))
             })?;
             let text = format!(
@@ -96,14 +123,35 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 found.id,
                 found.workflow,
                 found.status,
-                if allowed.is_empty() {
+                if moves.is_empty() {
                     "no other status".to_owned()
                 } else {
-                    allowed.join(", ")
+                    moves
+                        .iter()
+                        .map(|allowed| {
+                            if allowed.requires_reason {
+                                format!("{} (requires a reason)", allowed.status)
+                            } else {
+                                allowed.status.clone()
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 }
             );
+            let allowed: Vec<&str> = moves.iter().map(|m| m.status.as_str()).collect();
+            let requires_reason: Vec<&str> = moves
+                .iter()
+                .filter(|m| m.requires_reason)
+                .map(|m| m.status.as_str())
+                .collect();
             Ok(Output::new(
-                json!({"entry": found.id, "status": found.status, "allowed": allowed}),
+                json!({
+                    "entry": found.id,
+                    "status": found.status,
+                    "allowed": allowed,
+                    "requires_reason": requires_reason,
+                }),
                 text,
             ))
         }
@@ -111,20 +159,37 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             entry: id,
             workflow,
             status,
+            reason,
+            human_note,
         } => {
-            let (moved, due) = ctx.session_write(|tx, workspace, session| {
-                entry::set_workflow(tx, workspace, session, id, workflow, status)
+            let reason = optional_reason(reason)?;
+            let human_note = read_human_note(human_note)?;
+            let notes = ChangeNotes {
+                reason: reason.as_ref(),
+                human_note: human_note.as_ref(),
+            };
+            let (moved, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
+                entry::set_workflow_with(tx, workspace, session, id, workflow, status, notes)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
         }
         EntryCommand::Move {
             entry: id,
             to_session,
+            reason,
         } => {
-            let (moved, due) = ctx.session_write(|tx, workspace, session| {
-                entry::move_to_session(tx, workspace, session, id, to_session)
+            let reason = Reason::new(reason, "reason")?;
+            let (moved, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
+                entry::move_to_session(tx, workspace, session, id, to_session, &reason)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
+        }
+        EntryCommand::Touch { entry: id, note } => {
+            let note = Reason::new(note, "note")?;
+            let (touched, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
+                entry::touch(tx, workspace, session, id, &note)
+            })?;
+            Ok(changed("Touched", &touched).with_instructions(due))
         }
         EntryCommand::History { entry: id } => {
             let history = ctx.read(|tx, workspace| entry::history(tx, workspace, id))?;
@@ -132,12 +197,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 .iter()
                 .map(|version| {
                     format!(
-                        "v{}  {}  by {}  {}",
+                        "v{}  {}  by {}  {}  ({})",
                         version.version,
                         clock::age(&version.written_at),
                         version.session,
                         describe_changes(&version.changed, &EntryState::from(&version.snapshot))
-                            .join("; ")
+                            .join("; "),
+                        reason_text(version.reason.as_deref())
                     )
                 })
                 .collect::<Vec<_>>()
@@ -155,72 +221,174 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             let diff = ctx.read(|tx, workspace| entry::diff(tx, workspace, id, *from, *to))?;
             Ok(diff_output(&diff))
         }
-        EntryCommand::Delete { entry: id } => {
+        EntryCommand::Delete { entry: id, reason } => {
+            let reason = Reason::new(reason, "reason")?;
             let (deleted, due) = ctx.session_write(|tx, workspace, session| {
-                entry::delete(tx, workspace, session, id)
+                entry::delete(tx, workspace, session, id, &reason)
             })?;
-            let mut output = changed("Deleted", &deleted.entry);
-            if !deleted.moved_fog.is_empty() {
-                let noun = if deleted.moved_fog.len() == 1 {
-                    "fog item"
-                } else {
-                    "fog items"
-                };
-                output.text.push_str(&format!(
-                    "\nMoved its {noun} {} to the session's top level.",
-                    deleted.moved_fog.join(", ")
-                ));
-            }
-            Ok(output.with_instructions(due))
+            Ok(changed("Deleted", &deleted).with_instructions(due))
         }
-        EntryCommand::Restore { entry: id } => {
+        EntryCommand::Restore {
+            entry: id,
+            reason,
+            human_note,
+        } => {
+            let reason = Reason::new(reason, "reason")?;
+            let human_note = read_human_note(human_note)?;
+            let notes = ChangeNotes {
+                reason: Some(&reason),
+                human_note: human_note.as_ref(),
+            };
             let (restored, due) = ctx.session_write(|tx, workspace, session| {
-                entry::restore(tx, workspace, session, id)
+                entry::restore_with(tx, workspace, session, id, notes)
             })?;
             Ok(changed("Restored", &restored).with_instructions(due))
         }
-        EntryCommand::Link(args) => link(args, ctx, false),
-        EntryCommand::Unlink(args) => link(args, ctx, true),
+        EntryCommand::HumanNote(args) => human_note(args, ctx),
+        EntryCommand::Link(args) => link(args, ctx),
+        EntryCommand::Unlink(args) => unlink(args, ctx),
     }
 }
 
-/// `entry link` and `entry unlink`.
-fn link(args: &LinkArgs, ctx: &mut Context, unlink: bool) -> CommandResult {
-    let (kind, target) = match (
-        &args.target.part_of,
-        &args.target.blocked_by,
-        &args.target.related_to,
-    ) {
-        (Some(target), _, _) => (LinkKind::PartOf, target),
-        (_, Some(target), _) => (LinkKind::BlockedBy, target),
-        (_, _, Some(target)) => (LinkKind::RelatedTo, target),
-        _ => {
-            return Err(Error::new(
-                ErrorCode::Usage,
-                "give --part-of, --blocked-by, or --related-to",
-            )
-            .into());
+/// The link kind and target entry the `--part-of`, `--blocked-by`, or
+/// `--related-to` flag names.
+fn link_target(target: &LinkTarget) -> Result<(LinkKind, &String), Error> {
+    match (&target.part_of, &target.blocked_by, &target.related_to) {
+        (Some(target), _, _) => Ok((LinkKind::PartOf, target)),
+        (_, Some(target), _) => Ok((LinkKind::BlockedBy, target)),
+        (_, _, Some(target)) => Ok((LinkKind::RelatedTo, target)),
+        _ => Err(Error::new(
+            ErrorCode::Usage,
+            "give --part-of, --blocked-by, or --related-to",
+        )),
+    }
+}
+
+/// `entry link`, which replaces the parent with `--replace --reason`.
+fn link(args: &LinkArgs, ctx: &mut Context) -> CommandResult {
+    let (kind, target) = link_target(&args.target)?;
+    let reason = optional_reason(&args.reason)?;
+    let (linked, due) = ctx.session_write(|tx, workspace, session| match &reason {
+        Some(reason) if args.replace => {
+            link::replace_parent(tx, workspace, session, &args.entry, target, reason)
         }
-    };
-    let (linked, due) = ctx.session_write(|tx, workspace, session| {
-        if unlink {
-            link::unlink(tx, workspace, session, &args.entry, kind, Some(target))
-        } else {
-            link::link(tx, workspace, session, &args.entry, kind, target)
-        }
+        _ => link::link(tx, workspace, session, &args.entry, kind, target),
     })?;
-    let verb = if unlink { "Unlinked" } else { "Linked" };
-    let mut output = changed(verb, &linked);
-    output.text = format!(
-        "{verb} {} {} {target}.",
-        linked.id,
-        if unlink {
-            format!("from {}", kind.label())
-        } else {
-            kind.label().to_owned()
-        }
-    );
+    let mut output = changed("Linked", &linked);
+    output.text = format!("Linked {} {} {target}.", linked.id, kind.label());
     Ok(output.with_instructions(due))
+}
+
+/// `entry unlink`, which always takes a reason.
+fn unlink(args: &UnlinkArgs, ctx: &mut Context) -> CommandResult {
+    let (kind, target) = link_target(&args.target)?;
+    let reason = Reason::new(&args.reason, "reason")?;
+    let (linked, due) = ctx.session_write(|tx, workspace, session| {
+        link::unlink(
+            tx,
+            workspace,
+            session,
+            &args.entry,
+            kind,
+            Some(target),
+            &reason,
+        )
+    })?;
+    let mut output = changed("Unlinked", &linked);
+    output.text = format!("Unlinked {} from {} {target}.", linked.id, kind.label());
+    Ok(output.with_instructions(due))
+}
+
+/// `entry human-note <entry> [--version <n>]`, which shows the note, and
+/// `entry human-note set`, which writes it.
+fn human_note(args: &HumanNoteArgs, ctx: &mut Context) -> CommandResult {
+    match &args.command {
+        Some(HumanNoteCommand::Set {
+            entry: id,
+            text,
+            file,
+        }) => {
+            let text = match (text, file) {
+                (Some(text), _) => text.clone(),
+                (_, Some(path)) => read_text(path)?,
+                _ => {
+                    return Err(Error::new(ErrorCode::Usage, "give --text or --file").into());
+                }
+            };
+            let note = HumanNote::new(&text)?;
+            let (set, due) = ctx.session_write(|tx, workspace, session| {
+                entry::set_human_note(tx, workspace, session, id, &note)
+            })?;
+            let mut output = changed("Set the human note of", &set);
+            output.text = format!(
+                "Set the human note of {} (version {}).",
+                set.id, set.version
+            );
+            Ok(output.with_instructions(due))
+        }
+        None => {
+            let id = args.entry.as_deref().unwrap_or_default();
+            let view =
+                ctx.read(|tx, workspace| entry::human_note(tx, workspace, id, args.version))?;
+            Ok(human_note_output(&view, args.version.is_some()))
+        }
+    }
+}
+
+/// An entry's human note as `entry human-note` prints it: the note, or a
+/// line saying there is none.
+pub fn human_note_output(view: &HumanNoteView, at_version: bool) -> Output {
+    let text = match &view.human_note {
+        Some(note) => note.trim_end().to_owned(),
+        None if at_version => format!(
+            "{} had no human note at version {}.",
+            view.entry, view.version
+        ),
+        None => format!("{} has no human note.", view.entry),
+    };
+    Output::new(to_value(view), text)
+}
+
+/// Reads `--human-note`, or `--human-note-file` (`-` for standard input),
+/// refusing a blank note.
+pub fn read_human_note(flags: &HumanNoteFlags) -> Result<Option<HumanNote>, Error> {
+    let text = match (&flags.human_note, &flags.human_note_file) {
+        (Some(text), _) => text.clone(),
+        (_, Some(path)) => read_text(path)?,
+        _ => return Ok(None),
+    };
+    HumanNote::new(&text).map(Some)
+}
+
+/// Refuses `--body-file -` with `--human-note-file -`: standard input can be
+/// read only once.
+fn refuse_two_stdin_reads(body: &BodyArgs, flags: &HumanNoteFlags) -> Result<(), Error> {
+    if body.body_file.as_deref() == Some("-") && flags.human_note_file.as_deref() == Some("-") {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "--body-file - and --human-note-file - both read standard input; read one of them from a file",
+        ));
+    }
+    Ok(())
+}
+
+/// Reads a file's text, or standard input for `-`.
+pub fn read_text(path: &str) -> Result<String, Error> {
+    if path == "-" {
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text)?;
+        return Ok(text);
+    }
+    std::fs::read_to_string(path)
+        .map_err(|error| Error::new(ErrorCode::Io, format!("couldn't read {path}: {error}")))
+}
+
+/// An optional `--reason`, refused when blank.
+fn optional_reason(reason: &Option<String>) -> Result<Option<Reason>, Error> {
+    reason
+        .as_deref()
+        .map(|text| Reason::new(text, "reason"))
+        .transpose()
 }
 
 /// Reads `--body`, or `--body-file` (`-` for standard input).
@@ -228,17 +396,7 @@ pub fn read_body(args: &BodyArgs) -> Result<Option<String>, Error> {
     if let Some(body) = &args.body {
         return Ok(Some(body.clone()));
     }
-    match args.body_file.as_deref() {
-        None => Ok(None),
-        Some("-") => {
-            let mut body = String::new();
-            std::io::stdin().read_to_string(&mut body)?;
-            Ok(Some(body))
-        }
-        Some(path) => std::fs::read_to_string(path)
-            .map(Some)
-            .map_err(|error| Error::new(ErrorCode::Io, format!("couldn't read {path}: {error}"))),
-    }
+    args.body_file.as_deref().map(read_text).transpose()
 }
 
 /// The entry-list filter from `entry list` flags and the `--session` flag.
@@ -258,12 +416,17 @@ pub fn filter(args: &ListArgs, session: Option<String>) -> ListFilter {
 
 /// `entry list`: the entries that match, then the open fog items of the
 /// workspace or the `--session` session, so the routine check sees fog too.
-pub fn list(args: &ListArgs, ctx: &mut Context) -> CommandResult {
-    let filter = filter(args, ctx.session_flag.clone());
+/// With `--overdue`, only the overdue entries, each with how long it is
+/// overdue.
+pub fn list(args: &EntryListArgs, ctx: &mut Context) -> CommandResult {
+    if args.overdue {
+        return list_overdue(&args.filter, ctx);
+    }
+    let filter = filter(&args.filter, ctx.session_flag.clone());
     let (entries, open_fog) = ctx.read(|tx, workspace| {
         Ok((
             entry::list(tx, workspace, &filter)?,
-            fog::list(tx, workspace, filter.session.as_deref(), None)?,
+            fog::list_open(tx, workspace, filter.session.as_deref(), None)?,
         ))
     })?;
     let mut text = if entries.is_empty() {
@@ -285,6 +448,30 @@ pub fn list(args: &ListArgs, ctx: &mut Context) -> CommandResult {
     ))
 }
 
+/// `entry list --overdue`: the overdue entries that match, most overdue
+/// first, each with its status's rule and how long past it the entry is.
+fn list_overdue(args: &ListArgs, ctx: &mut Context) -> CommandResult {
+    let filter = filter(args, ctx.session_flag.clone());
+    let overdue = ctx.read(|tx, workspace| staleness::list_overdue(tx, workspace, &filter))?;
+    let text = if overdue.is_empty() {
+        "No entries are overdue.".to_owned()
+    } else {
+        overdue
+            .iter()
+            .map(|item| {
+                format!(
+                    "{}  overdue by {} (check within {})",
+                    entry_line(&item.entry),
+                    clock::span(item.overdue_by),
+                    item.check_within
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    Ok(Output::new(json!({"entries": to_value(&overdue)}), text))
+}
+
 fn changed(verb: &str, entry: &Entry) -> Output {
     let text = format!(
         "{verb} {}  [{}/{}]  {} (version {}).",
@@ -293,7 +480,9 @@ fn changed(verb: &str, entry: &Entry) -> Output {
     Output::new(json!({"entry": to_value(entry)}), text)
 }
 
-pub fn entry_output(entry: &Entry, deleted_links: &[String]) -> Output {
+/// An entry as `entry show` prints it, with its fog items: the open ones,
+/// then the dismissed ones with their reasons.
+pub fn entry_output(entry: &Entry, deleted_links: &[String], fog_items: &[FogItem]) -> Output {
     let mark = |id: &String| {
         if deleted_links.contains(id) {
             format!("{id} (deleted)")
@@ -344,12 +533,22 @@ pub fn entry_output(entry: &Entry, deleted_links: &[String]) -> Output {
             clock::age(&entry.created_at)
         ),
     ];
+    if !fog_items.is_empty() {
+        lines.push(format!(
+            "  {}",
+            section("fog", fog_items.iter().map(fog_line)).replace('\n', "\n  ")
+        ));
+    }
     if !entry.body.is_empty() {
         lines.push(String::new());
         lines.push(entry.body.trim_end().to_owned());
     }
     Output::new(
-        json!({"entry": to_value(entry), "deleted_links": deleted_links}),
+        json!({
+            "entry": to_value(entry),
+            "deleted_links": deleted_links,
+            "fog": to_value(fog_items),
+        }),
         lines.join("\n"),
     )
 }
@@ -367,6 +566,7 @@ pub fn version_output(detail: &VersionDetail) -> Output {
             detail.session,
             detail.changed.join(", ")
         ),
+        format!("  {}", reason_text(detail.reason.as_deref())),
         format!(
             "  workflow {}, status {}, session {}",
             snapshot.workflow, snapshot.status, snapshot.session
@@ -388,6 +588,13 @@ pub fn diff_output(diff: &Diff) -> Output {
         "{} version {} -> {}",
         diff.entry, diff.from, diff.to
     )];
+    for item in &diff.reasons {
+        lines.push(format!(
+            "  v{}: {}",
+            item.version,
+            reason_text(item.reason.as_deref())
+        ));
+    }
     for change in &diff.fields {
         lines.push(format!(
             "  {}: {} -> {}",
@@ -396,12 +603,17 @@ pub fn diff_output(diff: &Diff) -> Output {
             show(&change.after)
         ));
     }
+    if diff.human_note_changed {
+        lines.push("  human note changed".to_owned());
+    }
     match &diff.body_diff {
         Some(body) => {
             lines.push(String::new());
             lines.push(body.trim_end().to_owned());
         }
-        None if diff.fields.is_empty() => lines.push("  no changes".to_owned()),
+        None if diff.fields.is_empty() && !diff.human_note_changed => {
+            lines.push("  no changes".to_owned())
+        }
         None => {}
     }
     Output::new(json!({"diff": to_value(diff)}), lines.join("\n"))

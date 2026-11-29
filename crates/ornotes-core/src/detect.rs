@@ -1,6 +1,7 @@
 //! Finds the workspace a command runs in: the main worktree of the Git
 //! repository around the current folder, read from the filesystem with no
-//! `git` binary, or a workspace named with `--workspace`.
+//! `git` binary, or, outside any repository, a workspace named with
+//! `--workspace` (FR-015).
 
 use crate::error::{Error, ErrorCode, Result};
 use std::path::{Path, PathBuf};
@@ -11,19 +12,26 @@ pub enum Locator {
     /// The workspace of the repository whose main worktree is at this
     /// canonical path.
     Repository(PathBuf),
-    /// The workspace with this name, chosen with `--workspace`.
+    /// The workspace with this name, chosen with `--workspace` outside any
+    /// repository.
     Named(String),
+    /// The workspace of the repository at `root`, which `--workspace` also
+    /// named: valid only when the name is the repository's own workspace's.
+    RepositoryNamed { root: PathBuf, name: String },
 }
 
-/// Works out the workspace locator for a command run in `cwd`, preferring the
-/// `--workspace` override when given.
+/// Works out the workspace locator for a command run in `cwd`. Inside a
+/// repository the workspace is the repository's, and a `--workspace` name
+/// must match it; outside any repository `--workspace` names it.
 pub fn locate(cwd: &Path, workspace: Option<&str>) -> Result<Locator> {
-    if let Some(name) = workspace {
-        return Ok(Locator::Named(name.to_owned()));
-    }
-    match main_worktree_root(cwd)? {
-        Some(root) => Ok(Locator::Repository(root)),
-        None => Err(Error::new(
+    match (main_worktree_root(cwd)?, workspace) {
+        (Some(root), Some(name)) => Ok(Locator::RepositoryNamed {
+            root,
+            name: name.to_owned(),
+        }),
+        (Some(root), None) => Ok(Locator::Repository(root)),
+        (None, Some(name)) => Ok(Locator::Named(name.to_owned())),
+        (None, None) => Err(Error::new(
             ErrorCode::NotInWorkspace,
             "this folder isn't inside a Git repository; pass --workspace <name> to name a workspace, \
              or run `ornotes init --workspace <name>` to create one",
@@ -33,13 +41,21 @@ pub fn locate(cwd: &Path, workspace: Option<&str>) -> Result<Locator> {
 
 /// The canonical root of the main worktree of the repository that contains
 /// `start`, or `None` outside any repository. Every linked worktree of one
-/// repository resolves to the same root.
+/// repository resolves to the same root. A `.git` that exists but is a
+/// symlink that doesn't resolve, or is neither a folder nor a file, is
+/// refused with `GIT_LAYOUT_INVALID`, never skipped for an outer folder.
 pub fn main_worktree_root(start: &Path) -> Result<Option<PathBuf>> {
     let start = start.canonicalize()?;
     for dir in start.ancestors() {
         let dot_git = dir.join(".git");
-        let Ok(meta) = std::fs::metadata(&dot_git) else {
+        if std::fs::symlink_metadata(&dot_git).is_err() {
             continue;
+        }
+        let Ok(meta) = std::fs::metadata(&dot_git) else {
+            return Err(invalid_layout(
+                &dot_git,
+                "it is a symbolic link whose target doesn't exist",
+            ));
         };
         if meta.is_dir() {
             return Ok(Some(dir.to_path_buf()));
@@ -47,6 +63,10 @@ pub fn main_worktree_root(start: &Path) -> Result<Option<PathBuf>> {
         if meta.is_file() {
             return resolve_git_file(dir, &dot_git).map(Some);
         }
+        return Err(invalid_layout(
+            &dot_git,
+            "it is neither a folder nor a file",
+        ));
     }
     Ok(None)
 }
@@ -54,22 +74,37 @@ pub fn main_worktree_root(start: &Path) -> Result<Option<PathBuf>> {
 /// Resolves a `.git` file (`gitdir: <path>`): a linked worktree points at
 /// `<common>/worktrees/<name>`, whose `commondir` names the shared Git folder;
 /// a separate-git-dir checkout or a submodule points at the shared Git folder
-/// itself.
+/// itself. A `.git` file that doesn't resolve to a Git folder is refused with
+/// `GIT_LAYOUT_INVALID`, never taken for a folder outside any repository.
 fn resolve_git_file(dir: &Path, dot_git: &Path) -> Result<PathBuf> {
     let contents = std::fs::read_to_string(dot_git)?;
     let Some(target) = contents.trim().strip_prefix("gitdir:") else {
-        return Ok(dir.to_path_buf());
+        return Err(invalid_layout(dot_git, "it has no `gitdir:` line"));
     };
     let git_dir = dir.join(target.trim());
+    if !git_dir.join("HEAD").is_file() {
+        return Err(invalid_layout(
+            dot_git,
+            &format!("its gitdir {} isn't a Git folder", git_dir.display()),
+        ));
+    }
     // A gitdir with a `commondir` is a linked worktree's; one without is the
     // common Git folder itself (a `--separate-git-dir` checkout, or a
     // submodule), so both forms resolve to the same key.
     let common_dir = match std::fs::read_to_string(git_dir.join("commondir")) {
-        Ok(common) => git_dir.join(common.trim()).canonicalize()?,
-        Err(_) => match git_dir.canonicalize() {
-            Ok(common) => common,
-            Err(_) => return Ok(dir.to_path_buf()),
-        },
+        Ok(common) => {
+            let common_dir = git_dir.join(common.trim());
+            common_dir.canonicalize().map_err(|_| {
+                invalid_layout(
+                    dot_git,
+                    &format!(
+                        "the commondir of its gitdir, {}, isn't a folder",
+                        common_dir.display()
+                    ),
+                )
+            })?
+        }
+        Err(_) => git_dir.canonicalize()?,
     };
     if common_dir.file_name().is_some_and(|name| name == ".git")
         && let Some(root) = common_dir.parent()
@@ -79,4 +114,15 @@ fn resolve_git_file(dir: &Path, dot_git: &Path) -> Result<PathBuf> {
     // A bare repository, a separate Git folder, or a submodule's folder has
     // no `.git`-named parent; the shared Git folder identifies the repository.
     Ok(common_dir)
+}
+
+fn invalid_layout(dot_git: &Path, why: &str) -> Error {
+    Error::new(
+        ErrorCode::GitLayoutInvalid,
+        format!(
+            "the .git at {} doesn't resolve to a Git folder: {why}; repair it (`git worktree repair` fixes a moved worktree) or remove it",
+            dot_git.display()
+        ),
+    )
+    .with_details(serde_json::json!({"path": dot_git.to_string_lossy()}))
 }

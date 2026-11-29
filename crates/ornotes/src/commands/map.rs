@@ -4,10 +4,14 @@ use crate::cli::MapArgs;
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use ornotes_core::map::{self, Map, MapFog, MapNode, MapScope};
+use ornotes_core::session;
 
 pub fn run(args: &MapArgs, ctx: &mut Context) -> CommandResult {
     let session = ctx.session_flag.clone();
     let built = ctx.read(|tx, workspace| {
+        // A session filter must name a session that exists; `--entry` never
+        // comes with one (`Command::refuses_session`).
+        session::filter_row(tx, workspace, session.as_deref())?;
         let scope = match (&args.entry, &session) {
             (Some(entry), _) => MapScope::Entry(entry),
             (None, Some(session)) => MapScope::Session(session),
@@ -29,7 +33,7 @@ pub fn text(built: &Map) -> String {
         for entry in &session.entries {
             node(entry, 1, &mut lines);
         }
-        fog(&session.fog, 1, &mut lines);
+        fog(&session.fog, 1, true, &mut lines);
         if session.entries.is_empty() && session.fog.is_empty() {
             lines.push("  (empty)".to_owned());
         }
@@ -58,16 +62,23 @@ fn node(entry: &MapNode, depth: usize, lines: &mut Vec<String>) {
     for child in &entry.children {
         node(child, depth + 1, lines);
     }
-    fog(&entry.fog, depth + 1, lines);
+    fog(&entry.fog, depth + 1, false, lines);
 }
 
-fn fog(items: &[MapFog], depth: usize, lines: &mut Vec<String>) {
+/// Each fog item as a line; at a session's top level (`top_level`), an item
+/// that is on an entry the map doesn't show it under names that entry.
+fn fog(items: &[MapFog], depth: usize, top_level: bool, lines: &mut Vec<String>) {
     for item in items {
-        lines.push(format!(
-            "{}? {} {}",
-            "  ".repeat(depth),
-            item.id,
-            item.title
-        ));
+        let mut line = format!("{}? {} {}", "  ".repeat(depth), item.id, item.title);
+        if top_level && let Some(entry) = &item.entry {
+            line.push_str(&format!("  (on {entry})"));
+        }
+        if item.resolution.is_some() {
+            line.push_str(&format!(
+                "  (dismissed: {})",
+                item.reason.as_deref().unwrap_or("no reason recorded")
+            ));
+        }
+        lines.push(line);
     }
 }

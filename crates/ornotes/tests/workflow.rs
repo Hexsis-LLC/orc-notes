@@ -169,6 +169,8 @@ mod given_the_baseline {
                 "work",
                 "--to",
                 "check:todo",
+                "--reason",
+                "reshaping the workflow",
             ])
             .json();
 

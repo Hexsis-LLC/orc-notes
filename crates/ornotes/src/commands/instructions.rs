@@ -4,9 +4,11 @@ use crate::cli::{InstructionsArgs, InstructionsCommand};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, instruction_line, to_value};
 use crate::render::section;
+use ornotes_core::clock;
 use ornotes_core::detect::Locator;
-use ornotes_core::instruction::{self, Instruction, InstructionsView, Layer, Moment};
-use ornotes_core::session;
+use ornotes_core::instruction::{self, Instruction, InstructionsView, Layer, PendingInstruction};
+use ornotes_core::session::{self, Session};
+use ornotes_core::types::{self, Reason};
 use ornotes_core::workflow_reference::WorkflowReference;
 use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{Error, ErrorCode};
@@ -25,8 +27,16 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             let (added, due) = change(
                 ctx,
                 |_, _| Ok(*layer),
-                |tx, workspace| {
-                    instruction::add(tx, *layer, harness.as_deref(), workspace, *cadence, text)
+                |tx, workspace, acting| {
+                    instruction::add(
+                        tx,
+                        *layer,
+                        harness.as_deref(),
+                        workspace,
+                        *cadence,
+                        text,
+                        acting,
+                    )
                 },
             )?;
             Ok(Output::new(
@@ -39,7 +49,9 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             let (edited, due) = change(
                 ctx,
                 |tx, workspace| Ok(instruction::get(tx, id, workspace)?.layer),
-                |tx, workspace| instruction::edit(tx, id, workspace, text.as_deref(), *cadence),
+                |tx, workspace, acting| {
+                    instruction::edit(tx, id, workspace, text.as_deref(), *cadence, acting)
+                },
             )?;
             Ok(Output::new(
                 json!({"instruction": to_value(&edited)}),
@@ -47,32 +59,43 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             )
             .with_instructions(due))
         }
-        Some(InstructionsCommand::Remove { id }) => {
+        Some(InstructionsCommand::Remove { id, reason }) => {
+            let reason = Reason::new(reason, "reason")?;
             let (removed, due) = change(
                 ctx,
                 |tx, workspace| Ok(instruction::get(tx, id, workspace)?.layer),
-                |tx, workspace| instruction::remove(tx, id, workspace),
+                |tx, workspace, acting| instruction::remove(tx, id, workspace, &reason, acting),
             )?;
             Ok(Output::new(
                 json!({"instruction": to_value(&removed)}),
-                format!("Removed {}", instruction_summary(&removed)),
+                format!(
+                    "Removed {} (reason: {})",
+                    instruction_summary(&removed),
+                    reason.as_str()
+                ),
             )
             .with_instructions(due))
         }
-        Some(InstructionsCommand::List { layer, harness }) => {
+        Some(InstructionsCommand::Ack { id, note }) => ack(id, note.as_deref(), ctx),
+        Some(InstructionsCommand::Pending) => pending(ctx),
+        Some(InstructionsCommand::List {
+            layer,
+            harness,
+            removed,
+        }) => {
             let locator = ctx.locator();
             let listed = ctx.store()?.read(|tx| {
                 let workspace = optional_workspace(tx, &locator)?.ok();
-                instruction::list(tx, workspace.as_ref(), *layer, harness.as_deref())
+                instruction::list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)
             })?;
-            let text = if listed.is_empty() {
-                "No instructions.".to_owned()
-            } else {
-                listed
+            let text = match (listed.is_empty(), removed) {
+                (true, false) => "No instructions.".to_owned(),
+                (true, true) => "No removed instructions.".to_owned(),
+                (false, _) => listed
                     .iter()
-                    .map(instruction_line)
+                    .map(listed_line)
                     .collect::<Vec<_>>()
-                    .join("\n")
+                    .join("\n"),
             };
             Ok(Output::new(
                 json!({"instructions": to_value(&listed)}),
@@ -102,32 +125,141 @@ fn optional_workspace(
     }
 }
 
+/// One listed instruction as text; a removed one also says when, why, and
+/// by which session.
+fn listed_line(instruction: &Instruction) -> String {
+    let line = instruction_line(instruction);
+    match &instruction.removal {
+        Some(removal) => format!(
+            "{line}  removed {}{}: {}",
+            clock::age(&removal.removed_at),
+            removal
+                .removed_session
+                .as_deref()
+                .map(|session| format!(" by {session}"))
+                .unwrap_or_default(),
+            removal.removed_reason
+        ),
+        None => line,
+    }
+}
+
 /// Runs an instruction change in one transaction. `layer_of` names the layer
-/// the change touches; a workspace-layer change is a write in the acting
-/// session, counted and checked for due instructions, while a global or harness
-/// change names no session.
+/// the change touches. A workspace-layer change is a write in the acting
+/// session, which `--session` names and `f` gets: held while instructions
+/// are pending in it or it holds an overdue entry, counted, and checked for
+/// due instructions (`session_work::session_write`). A global or harness
+/// change needs no session; given `--session`, it is a write in that session
+/// the same way, which it records as the actor.
 fn change<T>(
     ctx: &mut Context,
     layer_of: impl FnOnce(&Transaction<'_>, Option<&Workspace>) -> ornotes_core::Result<Layer>,
-    f: impl FnOnce(&Transaction<'_>, Option<&Workspace>) -> ornotes_core::Result<T>,
+    f: impl FnOnce(&Transaction<'_>, Option<&Workspace>, Option<&Session>) -> ornotes_core::Result<T>,
 ) -> Result<(T, Vec<Instruction>), Error> {
     let locator = ctx.locator();
     let acting = ctx.acting_name();
-    ctx.store()?.write(|tx| {
+    let named = ctx.session_flag.clone();
+    let mut known = None;
+    let result = ctx.store()?.write(|tx| {
         let workspace = optional_workspace(tx, &locator)?;
         let layer = layer_of(tx, workspace.as_ref().ok())?;
-        if layer != Layer::Workspace {
-            let value = f(tx, workspace.as_ref().ok())?;
-            return Ok((value, Vec::new()));
-        }
+        let name = match (layer, named) {
+            (Layer::Workspace, _) => acting?,
+            (_, Some(name)) => name,
+            (_, None) => {
+                let value = f(tx, workspace.as_ref().ok(), None)?;
+                return Ok((value, Vec::new()));
+            }
+        };
         let workspace = workspace?;
-        let name = acting?;
         let acting = session::acting(tx, &workspace, &name)?;
-        let value = f(tx, Some(&workspace))?;
-        let count = session::record_write(tx, acting.id)?;
-        let due = instruction::due(tx, &workspace, &acting.harness, Moment::Write { count })?;
-        Ok((value, due))
-    })
+        known = Some(acting.name.clone());
+        ornotes_core::session_work::session_write(tx, &workspace, &acting, None, || {
+            f(tx, Some(&workspace), Some(&acting))
+        })
+    });
+    if let Some(name) = known {
+        ctx.act_in(name);
+    }
+    result
+}
+
+/// Acknowledges an instruction in the acting session, and says what is still
+/// pending.
+fn ack(id: &str, note: Option<&str>, ctx: &mut Context) -> CommandResult {
+    let note = note.map(|note| Reason::new(note, "note")).transpose()?;
+    let (acknowledged, remaining) = ctx.session_ack(|tx, workspace, session| {
+        let acknowledged = instruction::ack(tx, workspace, session, id, note.as_ref())?;
+        Ok((acknowledged, instruction::pending(tx, session)?))
+    })?;
+    let rest = if remaining.is_empty() {
+        format!("Nothing else is pending in {}.", acknowledged.session)
+    } else {
+        let ids: Vec<&str> = remaining
+            .iter()
+            .map(|pending| pending.instruction.id.as_str())
+            .collect();
+        format!("Still pending: {}.", ids.join(", "))
+    };
+    Ok(Output::new(
+        json!({
+            "acknowledgement": to_value(&acknowledged),
+            "pending_instructions": to_value(&remaining),
+        }),
+        format!(
+            "Acknowledged {}\n{rest}",
+            instruction_summary(&acknowledged.instruction)
+        ),
+    ))
+}
+
+/// Lists the instructions pending in the session `--session` names.
+fn pending(ctx: &mut Context) -> CommandResult {
+    let name = ctx.session_flag.clone().ok_or_else(|| {
+        Error::new(
+            ErrorCode::SessionRequired,
+            "name the session whose pending instructions to list: pass --session <name>",
+        )
+    })?;
+    let (found, pending) = ctx.read(|tx, workspace| {
+        let found = session::find(tx, workspace, &name)?;
+        let pending = instruction::pending(tx, &found)?;
+        Ok((found, pending))
+    })?;
+    let text = if pending.is_empty() {
+        format!("No instructions are pending in {}.", found.name)
+    } else {
+        format!(
+            "Pending in {}:\n{}\n{}",
+            found.name,
+            pending_lines(&pending).join("\n"),
+            ack_hint(&found.name)
+        )
+    };
+    Ok(Output::new(
+        json!({"pending_instructions": to_value(&pending)}),
+        text,
+    ))
+}
+
+/// Pending instructions as text lines, each saying when it came due.
+pub fn pending_lines(pending: &[PendingInstruction]) -> Vec<String> {
+    pending
+        .iter()
+        .map(|pending| {
+            let due = match pending.moment.as_str() {
+                "write" => format!("due at write {}", pending.write_count),
+                "close" => "due at the close".to_owned(),
+                _ => "due at the start".to_owned(),
+            };
+            format!("{}  ({due})", instruction_line(&pending.instruction))
+        })
+        .collect()
+}
+
+/// How to acknowledge each instruction in the session `session`.
+pub fn ack_hint(session: &str) -> String {
+    crate::output::ack_hint(Some(session))
 }
 
 /// One changed instruction as text, as the other commands name what they
@@ -142,12 +274,21 @@ fn instruction_summary(instruction: &Instruction) -> String {
     )
 }
 
+/// The instructions view for `--session`, or for `--harness` without a
+/// session. With neither, it is refused, so no harness instruction is left
+/// out unnoticed (FR-018).
 fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {
-    let session_name = ctx.session_flag.clone().or_else(|| {
-        std::env::var(crate::context::SESSION_ENV)
-            .ok()
-            .filter(|s| !s.is_empty())
-    });
+    if let Some(harness) = harness {
+        types::validate_harness(harness)?;
+    }
+    let session_name = ctx.session_flag.clone();
+    if session_name.is_none() && harness.is_none() {
+        return Err(Error::new(
+            ErrorCode::SessionRequired,
+            "name whose instructions to print: pass --session <name> for a session's, or --harness <harness> for a harness's without a session",
+        )
+        .into());
+    }
     let view = ctx.read(|tx, workspace| {
         let harness = match (&session_name, harness) {
             (Some(name), _) => Some(session::find(tx, workspace, name)?.harness),
@@ -181,21 +322,30 @@ fn view_text(view: &InstructionsView) -> String {
     parts.join("\n")
 }
 
-/// A workflow's statuses and transitions as text.
+/// A workflow's statuses, transitions, and any stranded statuses as text.
 pub fn workflow_text(workflow: &WorkflowReference) -> String {
     let statuses: Vec<String> = workflow
         .statuses
         .iter()
         .map(|status| {
             format!(
-                "{} ({}{})",
+                "{} ({}{}{}{})",
                 status.name,
                 status.group.label(),
                 if status.needs_human {
                     ", needs the human"
                 } else {
                     ""
-                }
+                },
+                if status.requires_reason {
+                    ", requires a reason"
+                } else {
+                    ""
+                },
+                status
+                    .check_within
+                    .map(|rule| format!(", check within {rule}"))
+                    .unwrap_or_default()
             )
         })
         .collect();
@@ -204,13 +354,18 @@ pub fn workflow_text(workflow: &WorkflowReference) -> String {
         .iter()
         .map(|transition| {
             format!(
-                "{} -> {}",
+                "{} -> {}{}",
                 transition.from.as_deref().unwrap_or("any"),
-                transition.to
+                transition.to,
+                if transition.requires_reason {
+                    " (requires a reason)"
+                } else {
+                    ""
+                }
             )
         })
         .collect();
-    format!(
+    let mut text = format!(
         "  {}\n    statuses: {}\n    transitions: {}",
         workflow.name,
         statuses.join(", "),
@@ -219,5 +374,12 @@ pub fn workflow_text(workflow: &WorkflowReference) -> String {
         } else {
             transitions.join(", ")
         }
-    )
+    );
+    if !workflow.stranded.is_empty() {
+        text.push_str(&format!(
+            "\n    stranded (no path to a done status): {}",
+            workflow.stranded.join(", ")
+        ));
+    }
+    text
 }

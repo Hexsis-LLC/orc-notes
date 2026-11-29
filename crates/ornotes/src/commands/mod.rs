@@ -14,10 +14,19 @@ pub mod workspace;
 
 use crate::cli::Command;
 use crate::context::Context;
-use crate::output::CommandResult;
+use crate::output::{CommandResult, Failure, Output};
 
-/// Runs a parsed command.
+/// Runs a parsed command, naming the session it acted in on its result.
 pub fn run(command: &Command, ctx: &mut Context) -> CommandResult {
+    let result = dispatch(command, ctx);
+    let session = ctx.acting_session();
+    match result {
+        Ok(output) => Ok(Output { session, ..output }),
+        Err(failure) => Err(Failure { session, ..failure }),
+    }
+}
+
+fn dispatch(command: &Command, ctx: &mut Context) -> CommandResult {
     match command {
         Command::Init(args) => workspace::init(args, ctx),
         Command::Workspace(command) => workspace::run(command, ctx),

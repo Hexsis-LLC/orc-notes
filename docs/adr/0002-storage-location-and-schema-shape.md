@@ -6,6 +6,12 @@ status: accepted
 
 > Amended on 2026-11-29: schema version 2 adds the **Session log** in two tables: `log_lines`, one row per line with its session, text, and time, and `log_line_entries`, the entries each line names as `(log_line_id, entry_id)`. Lines are only ever inserted. The core now takes the backup inside the migration's `BEGIN IMMEDIATE` transaction, after re-reading `user_version`, so processes opening an older database at once write one backup between them; a backup name already taken gets `-2`, `-3`, and so on ([decision](../product-decisions.md#keep-the-orchestrators-log-in-or-notes)).
 
+> Amended on 2026-11-29: schema version 3 adds reasons, session, fog, and instruction events, staleness rules, human notes, soft resolution of fog and instructions, and the tables that hold pending instructions and acknowledgements; [ADR 0005](0005-schema-version-3-reasons-events-and-rules.md) records them ([decision](../product-decisions.md#make-the-cli-as-strict-as-possible-for-agents)).
+
+> Amended on 2026-11-29: schema version 4 adds `entries.checked_at`, the staleness clock an entry's check-within rule is measured from; [ADR 0005](0005-schema-version-3-reasons-events-and-rules.md)'s amendment records it ([decision](../product-decisions.md#enforce-the-staleness-rules-agents-declare)).
+
+> Amended on 2026-11-29: `session start` also refuses a name a deleted session holds, ignoring case, so a new session never hides a deleted one from `session restore`. The `sessions` index still covers only sessions that aren't deleted, because data from before this rule can hold several deleted sessions of one name; `session restore --deleted-at <time>` picks one of them ([decision](../product-decisions.md#make-the-cli-as-strict-as-possible-for-agents)).
+
 OR Notes keeps every workspace in one SQLite database ([ADR 0001](0001-sqlite-for-workspace-data-and-history.md)). This records where that database lives and the shape of its schema, which the CLI, the core, and the future desktop app all depend on.
 
 ## Location

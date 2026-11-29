@@ -11,7 +11,7 @@ mod given_an_empty_claude_config_folder {
         use super::*;
 
         fn act() -> (Env, Value) {
-            let env = Env::new();
+            let env = Env::without_skill();
             let envelope = env.json(&["skills", "install"]);
             (env, envelope)
         }
@@ -72,7 +72,7 @@ mod given_an_empty_claude_config_folder {
 
     #[test]
     fn when_the_skill_is_installed_in_text_mode_then_it_prints_the_path() {
-        let env = Env::new();
+        let env = Env::without_skill();
 
         let run = env.ok(&["skills", "install"]);
 
@@ -84,7 +84,7 @@ mod given_an_empty_claude_config_folder {
 
     #[test]
     fn when_the_skill_is_installed_outside_a_repository_then_the_file_is_written() {
-        let env = Env::new();
+        let env = Env::without_skill();
 
         let run = env.run_with(&env.outside(), &["skills", "install"], &[]);
 
@@ -98,7 +98,7 @@ mod given_an_empty_claude_config_folder {
 
     #[test]
     fn when_any_command_runs_then_no_skill_folder_is_created() {
-        let env = Env::new();
+        let env = Env::without_skill();
 
         env.ok(&["workspace", "list"]);
 
@@ -109,7 +109,7 @@ mod given_an_empty_claude_config_folder {
         use super::*;
 
         fn act() -> Value {
-            Env::new().json(&["skills", "status"])
+            Env::without_skill().json(&["skills", "status"])
         }
 
         #[test]
@@ -133,7 +133,7 @@ mod given_an_installed_skill {
     use super::*;
 
     fn setup() -> Env {
-        let env = Env::new();
+        let env = Env::without_skill();
         env.ok(&["skills", "install"]);
         env
     }
@@ -181,7 +181,7 @@ mod given_an_older_copy_of_the_skill {
     use super::*;
 
     fn setup() -> Env {
-        let env = Env::new();
+        let env = Env::without_skill();
         place(&env, &old_copy("0.0.0-old"));
         env
     }
@@ -219,25 +219,56 @@ mod given_an_older_copy_of_the_skill {
         #[test]
         fn then_a_notice_reports_the_refresh() {
             let (env, envelope) = act();
-            let notice = format!(
+            let refreshed = format!(
                 "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {}).",
                 installed_path(&env).display(),
                 marker_hash(&installed(&env)).unwrap()
             );
-            assert!(notices(&envelope).contains(&notice));
+            assert!(
+                notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.starts_with(&refreshed)),
+                "{envelope}"
+            );
+        }
+
+        #[test]
+        fn then_the_notice_says_to_reread_it_and_run_skills_ack() {
+            let (_, envelope) = act();
+            assert!(
+                notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.contains("Reread it")
+                        && notice.contains("`ornotes skills ack`")),
+                "{envelope}"
+            );
         }
     }
 
-    #[test]
-    fn when_a_command_runs_in_text_mode_then_the_notice_goes_to_standard_error() {
-        let env = setup();
+    // A notice prints on standard output, before the output, so an agent
+    // reading only standard output sees it (FR-009, AC-012).
+    mod when_a_read_runs_in_text_mode {
+        use super::*;
 
-        let run = env.ok(&["workspace", "list"]);
+        fn act() -> support::Run {
+            setup().ok(&["workspace", "list"])
+        }
 
-        assert!(
-            run.stderr
-                .contains("notice: Refreshed the OR Notes skill at ")
-        );
+        #[test]
+        fn then_standard_output_starts_with_a_notice_line() {
+            let run = act();
+            assert!(
+                run.stdout
+                    .starts_with("notice: Refreshed the OR Notes skill at "),
+                "{}",
+                run.stdout
+            );
+        }
+
+        #[test]
+        fn then_standard_error_is_empty() {
+            assert_eq!(act().stderr, "");
+        }
     }
 
     #[test]
@@ -256,7 +287,7 @@ mod given_a_copy_at_the_cli_version_with_other_content {
     use super::*;
 
     fn setup() -> Env {
-        let env = Env::new();
+        let env = Env::without_skill();
         place(
             &env,
             &old_copy(&format!("{CLI_VERSION} content: 0000000000000000")),
@@ -282,12 +313,17 @@ mod given_a_copy_at_the_cli_version_with_other_content {
         #[test]
         fn then_a_notice_reports_the_refresh() {
             let (env, envelope) = act();
-            let notice = format!(
+            let refreshed = format!(
                 "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {}).",
                 installed_path(&env).display(),
                 marker_hash(&installed(&env)).unwrap()
             );
-            assert!(notices(&envelope).contains(&notice));
+            assert!(
+                notices(&envelope)
+                    .iter()
+                    .any(|notice| notice.starts_with(&refreshed)),
+                "{envelope}"
+            );
         }
     }
 
@@ -307,7 +343,7 @@ mod given_a_copy_at_the_cli_version_without_a_content_hash {
 
     #[test]
     fn when_any_command_runs_then_the_copy_holds_the_repository_skill() {
-        let env = Env::new();
+        let env = Env::without_skill();
         place(&env, &old_copy(CLI_VERSION));
 
         env.ok(&["workspace", "list"]);
@@ -320,7 +356,7 @@ mod given_a_copy_without_a_marker {
     use super::*;
 
     fn setup() -> Env {
-        let env = Env::new();
+        let env = Env::without_skill();
         place(&env, "---\nname: ornotes\n---\nA copy without a marker.\n");
         env
     }
@@ -349,7 +385,7 @@ mod given_a_copy_that_cannot_be_read {
 
     /// The installed path is a folder, so reading it as a file fails.
     fn setup() -> Env {
-        let env = Env::new();
+        let env = Env::without_skill();
         std::fs::create_dir_all(installed_path(&env)).unwrap();
         env
     }
@@ -369,18 +405,12 @@ mod given_a_copy_that_cannot_be_read {
             assert_eq!(run.code, 0, "{}", run.stdout);
         }
 
+        // A failed refresh refuses writes with SKILL_REFRESH_FAILED instead
+        // of printing a notice (FR-009).
         #[test]
-        fn then_a_notice_reports_the_failed_refresh() {
-            let (env, run) = act();
-            let prefix = format!(
-                "Couldn't refresh the OR Notes skill at {}: ",
-                installed_path(&env).display()
-            );
-            assert!(
-                notices(&run.json())
-                    .iter()
-                    .any(|notice| notice.starts_with(&prefix))
-            );
+        fn then_no_notice_is_reported() {
+            let (_, run) = act();
+            assert!(notices(&run.json()).is_empty(), "{}", run.stdout);
         }
     }
 }
@@ -390,7 +420,7 @@ mod given_an_empty_claude_config_dir_variable {
 
     #[test]
     fn when_the_skill_is_installed_then_it_is_written_under_home() {
-        let env = Env::new();
+        let env = Env::without_skill();
         let home = home(&env);
 
         env.run_with(
@@ -408,7 +438,7 @@ mod given_no_claude_config_dir_variable {
 
     #[test]
     fn when_the_skill_is_installed_then_it_is_written_under_home() {
-        let env = Env::new();
+        let env = Env::without_skill();
         let home = home(&env);
 
         env.command(&env.repo)
@@ -422,13 +452,170 @@ mod given_no_claude_config_dir_variable {
     }
 }
 
-// Only the installed CLI refreshes the copy on its own, so a build run from a
-// checkout can't flip the skill back and forth with it (issue #15).
+// Only the installed CLI runs against the real folders, so a build run from a
+// checkout can't touch real data or flip the skill back and forth with the
+// installed CLI (FR-005, issue #15).
+mod given_another_ornotes_on_path {
+    use super::*;
+
+    /// An initialised repository, and a PATH whose `ornotes` isn't the build
+    /// under test.
+    fn setup() -> (Env, PathBuf) {
+        let env = Env::new();
+        env.ok(&["init"]);
+        let path = other_install(&env);
+        (env, path)
+    }
+
+    mod when_entry_list_runs_without_ornotes_data_dir {
+        use super::*;
+
+        fn act() -> (PathBuf, support::Run) {
+            let (env, path) = setup();
+            let run = run_unisolated(
+                &env,
+                &path,
+                &[("ORNOTES_DATA_DIR", None)],
+                &["--json", "entry", "list"],
+            );
+            (path, run)
+        }
+
+        #[test]
+        fn then_it_exits_1() {
+            assert_eq!(act().1.code, 1);
+        }
+
+        #[test]
+        fn then_it_is_refused_with_not_installed_cli() {
+            assert_eq!(act().1.json()["error"]["code"], "NOT_INSTALLED_CLI");
+        }
+
+        #[test]
+        fn then_the_message_names_both_variables_and_task_install() {
+            let message = error_message(&act().1);
+            assert!(
+                message.contains("ORNOTES_DATA_DIR")
+                    && message.contains("CLAUDE_CONFIG_DIR")
+                    && message.contains("`task install`"),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_the_message_names_the_ornotes_on_path() {
+            let (path, run) = act();
+            let named = format!(
+                "the `ornotes` on PATH is {}",
+                path.join(support::binary_name()).display()
+            );
+            assert!(error_message(&run).contains(&named), "{}", run.stdout);
+        }
+    }
+
+    #[test]
+    fn when_entry_list_runs_without_claude_config_dir_then_it_is_refused_with_not_installed_cli() {
+        let (env, path) = setup();
+
+        let run = run_unisolated(
+            &env,
+            &path,
+            &[("CLAUDE_CONFIG_DIR", None)],
+            &["--json", "entry", "list"],
+        );
+
+        assert_eq!(run.json()["error"]["code"], "NOT_INSTALLED_CLI");
+    }
+
+    #[test]
+    fn when_entry_list_runs_with_an_empty_claude_config_dir_then_it_is_refused_with_not_installed_cli()
+     {
+        let (env, path) = setup();
+
+        let run = run_unisolated(
+            &env,
+            &path,
+            &[("CLAUDE_CONFIG_DIR", Some(""))],
+            &["--json", "entry", "list"],
+        );
+
+        assert_eq!(run.json()["error"]["code"], "NOT_INSTALLED_CLI");
+    }
+
+    #[test]
+    fn when_the_skill_is_installed_without_claude_config_dir_then_no_copy_is_written() {
+        let (env, path) = setup();
+        let home = home(&env);
+
+        run_unisolated(
+            &env,
+            &path,
+            &[("CLAUDE_CONFIG_DIR", None)],
+            &["skills", "install"],
+        );
+
+        assert!(!home_skill(&home).exists());
+    }
+
+    #[test]
+    fn when_entry_list_runs_with_both_variables_set_then_it_succeeds() {
+        let (env, path) = setup();
+
+        let run = env.run_with(
+            &env.repo,
+            &["entry", "list"],
+            &[("PATH", path.to_str().unwrap())],
+        );
+
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+
+    #[test]
+    fn when_the_version_is_printed_without_the_variables_then_it_succeeds() {
+        let (env, path) = setup();
+
+        let run = run_unisolated(
+            &env,
+            &path,
+            &[("ORNOTES_DATA_DIR", None), ("CLAUDE_CONFIG_DIR", None)],
+            &["--version"],
+        );
+
+        assert_eq!(run.code, 0, "{}", run.stderr);
+    }
+}
+
+mod given_no_ornotes_on_path {
+    use super::*;
+
+    #[test]
+    fn when_entry_list_runs_without_ornotes_data_dir_then_the_message_says_no_ornotes_is_on_path() {
+        let env = Env::without_skill();
+        let empty = env.root.path().join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+
+        let run = run_unisolated(
+            &env,
+            &empty,
+            &[("ORNOTES_DATA_DIR", None)],
+            &["--json", "entry", "list"],
+        );
+
+        assert!(
+            error_message(&run).contains("no `ornotes` is on PATH"),
+            "{}",
+            run.stdout
+        );
+    }
+}
+
+// With both folders set, a build that isn't the installed CLI refreshes the
+// copy in them like the installed CLI (FR-005).
 mod given_an_older_copy_and_another_ornotes_on_path {
     use super::*;
 
     fn setup() -> (Env, PathBuf) {
-        let env = Env::new();
+        let env = Env::without_skill();
         place(&env, &old_copy("0.0.0-old"));
         let path = other_install(&env);
         (env, path)
@@ -437,61 +624,33 @@ mod given_an_older_copy_and_another_ornotes_on_path {
     mod when_any_command_runs {
         use super::*;
 
-        fn act() -> (Env, PathBuf, Value) {
+        fn act() -> (Env, Value) {
             let (env, path) = setup();
             let run = env.run_with(
                 &env.repo,
                 &["--json", "workspace", "list"],
                 &[("PATH", path.to_str().unwrap())],
             );
-            (env, path, run.json())
+            (env, run.json())
         }
 
         #[test]
-        fn then_the_copy_is_unchanged() {
-            let (env, _, _) = act();
-            assert_eq!(installed(&env), old_copy("0.0.0-old"));
+        fn then_the_copy_holds_the_repository_skill() {
+            let (env, _) = act();
+            assert!(installed(&env).starts_with(SKILL.trim_end()));
         }
 
         #[test]
-        fn then_a_notice_says_the_skill_was_not_refreshed_because_this_is_not_the_installed_cli() {
-            let (env, _, envelope) = act();
+        fn then_a_notice_reports_the_refresh() {
+            let (env, envelope) = act();
             let prefix = format!(
-                "Didn't refresh the OR Notes skill at {}: this ornotes isn't the installed CLI",
+                "Refreshed the OR Notes skill at {}",
                 installed_path(&env).display()
             );
             assert!(
                 notices(&envelope)
                     .iter()
-                    .any(|notice| notice.starts_with(&prefix))
-            );
-        }
-
-        #[test]
-        fn then_the_notice_names_the_ornotes_on_path() {
-            let (_env, path, envelope) = act();
-            let named = format!(
-                "the `ornotes` on PATH is {}",
-                path.join(support::binary_name()).display()
-            );
-            assert!(
-                notices(&envelope)
-                    .iter()
-                    .any(|notice| notice.contains(&named)),
-                "{envelope}"
-            );
-        }
-
-        // Typed as written, `ornotes skills install` runs the installed CLI,
-        // and this build's own install would flip the global skill back and
-        // forth with it, so the notice must not advise it.
-        #[test]
-        fn then_the_notice_does_not_advise_running_ornotes_skills_install() {
-            let (_env, _, envelope) = act();
-            assert!(
-                !notices(&envelope)
-                    .iter()
-                    .any(|notice| notice.contains("ornotes skills install")),
+                    .any(|notice| notice.starts_with(&prefix)),
                 "{envelope}"
             );
         }
@@ -511,50 +670,12 @@ mod given_an_older_copy_and_another_ornotes_on_path {
     }
 }
 
-mod given_an_older_copy_and_no_ornotes_on_path {
-    use super::*;
-
-    mod when_any_command_runs {
-        use super::*;
-
-        fn act() -> (Env, Value) {
-            let env = Env::new();
-            place(&env, &old_copy("0.0.0-old"));
-            let empty = env.root.path().join("empty");
-            std::fs::create_dir_all(&empty).unwrap();
-            let run = env.run_with(
-                &env.repo,
-                &["--json", "workspace", "list"],
-                &[("PATH", empty.to_str().unwrap())],
-            );
-            (env, run.json())
-        }
-
-        #[test]
-        fn then_the_copy_is_unchanged() {
-            let (env, _) = act();
-            assert_eq!(installed(&env), old_copy("0.0.0-old"));
-        }
-
-        #[test]
-        fn then_the_notice_says_no_ornotes_is_on_path() {
-            let (_env, envelope) = act();
-            assert!(
-                notices(&envelope)
-                    .iter()
-                    .any(|notice| notice.contains("no `ornotes` is on PATH")),
-                "{envelope}"
-            );
-        }
-    }
-}
-
 mod given_an_installed_skill_and_another_ornotes_on_path {
     use super::*;
 
     #[test]
     fn when_any_command_runs_then_no_notice_is_reported() {
-        let env = Env::new();
+        let env = Env::without_skill();
         env.ok(&["skills", "install"]);
         let path = other_install(&env);
 
@@ -576,7 +697,7 @@ mod given_a_skill_folder_symlinked_into_a_repository {
     /// `<claude>/skills/ornotes` links to a repository's `skills/ornotes`,
     /// which holds an older copy.
     fn setup() -> (Env, PathBuf) {
-        let env = Env::new();
+        let env = Env::without_skill();
         let target = env
             .root
             .path()
@@ -603,16 +724,6 @@ mod given_a_skill_folder_symlinked_into_a_repository {
         fn then_the_file_in_the_repository_is_unchanged() {
             let (_env, target, _) = act();
             assert_eq!(std::fs::read_to_string(target).unwrap(), old_copy("0.0.1"));
-        }
-
-        #[test]
-        fn then_a_notice_says_the_skill_is_behind_a_symbolic_link() {
-            let (_env, _, envelope) = act();
-            assert!(
-                notices(&envelope)
-                    .iter()
-                    .any(|notice| notice.contains("symbolic link"))
-            );
         }
     }
 
@@ -645,7 +756,7 @@ mod given_a_skill_file_symlinked_into_a_repository {
 
     #[test]
     fn when_any_command_runs_then_the_file_in_the_repository_is_unchanged() {
-        let env = Env::new();
+        let env = Env::without_skill();
         let target = env.root.path().join("checkout").join("SKILL.md");
         std::fs::create_dir_all(target.parent().unwrap()).unwrap();
         std::fs::write(&target, old_copy("0.0.1")).unwrap();
@@ -747,4 +858,42 @@ fn notices(envelope: &Value) -> Vec<String> {
         .iter()
         .map(|notice| notice.as_str().unwrap().to_owned())
         .collect()
+}
+
+/// Runs the CLI in the repository with `path` as the whole PATH, removing
+/// each variable paired with `None` and setting each paired with a value.
+/// HOME points at a temporary folder, so a run that wrongly got past the
+/// installed-CLI check still can't reach real data.
+fn run_unisolated(
+    env: &Env,
+    path: &Path,
+    vars: &[(&str, Option<&str>)],
+    args: &[&str],
+) -> support::Run {
+    let mut command = env.command(&env.repo);
+    command
+        .env("PATH", path)
+        .env("HOME", home(env))
+        .env_remove("XDG_DATA_HOME")
+        .args(args);
+    for (name, value) in vars {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    let output = command.output().unwrap();
+    support::Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+/// The error message of a JSON run.
+fn error_message(run: &support::Run) -> String {
+    run.json()["error"]["message"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned()
 }

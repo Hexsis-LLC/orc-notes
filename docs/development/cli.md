@@ -15,18 +15,45 @@ How to build, check, and try the `ornotes` CLI and its skill. Read this before y
 
 ## Try it without touching real data
 
-Point the CLI at temporary folders:
+A build that isn't the installed CLI, the first `ornotes` on PATH, refuses every command with `NOT_INSTALLED_CLI` unless both `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` are set and non-empty. Point both at temporary folders, then install and acknowledge that build's skill there before its first write:
 
 ```sh
 export ORNOTES_DATA_DIR="$(mktemp -d)"   # the database
-export CLAUDE_CONFIG_DIR="$(mktemp -d)"  # where `ornotes skills install` writes
+export CLAUDE_CONFIG_DIR="$(mktemp -d)"  # where the skill copy lives
+cargo run -p ornotes -- skills install
+cargo run -p ornotes -- skills ack
 cargo run -p ornotes -- init
 ```
 
-Only the installed CLI, the `ornotes` on PATH, refreshes an out-of-date skill on its own; a build run from a checkout prints a notice instead, naming the `ornotes` that PATH finds. `skills install` writes the skill from any build, so point `CLAUDE_CONFIG_DIR` at a temporary folder before you run it from a branch build. `task install` puts the binary itself on PATH at `~/.local/bin/ornotes`, so it refreshes the skill whether you run it as `ornotes` or by that path.
+With both set, the build acts like the installed CLI against those folders: it refreshes the skill copy in `CLAUDE_CONFIG_DIR` when its version or skill text differs from the copy's marker. The skill gate refuses every write while the copy isn't in order (`SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`), and after each install or refresh until `skills ack` runs (`SKILL_ACK_REQUIRED`); reads, `skills install`, and `skills status` always pass the skill gate, and `skills ack` needs a current copy. So after you change `skills/ornotes/SKILL.md` and rebuild, run `skills ack` again. A per-project copy at `<repository>/.claude/skills/ornotes/SKILL.md` must also be current, or writes in that repository are refused. The CLI's integration tests set both folders through `crates/ornotes/tests/support/mod.rs`, and their `Env::new` installs and acknowledges the skill.
 
-Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use into `~/.local/bin`, which must come before any other `ornotes` on your PATH ([setup.md](setup.md#install-the-cli)).
+A notice, such as the one after a refresh, prints on standard output as a `notice: <text>` line before the command's output, never on standard error, and in the JSON `notices` array.
+
+Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use into `~/.local/bin`, which must come before any other `ornotes` on your PATH ([setup.md](setup.md#install-the-cli)), so it is the installed CLI whether you run it as `ornotes` or by that path.
+
+## Upgrade an existing install to 0.2.0
+
+0.2.0 is the strict CLI. It migrates the database to schema version 4 and refuses what 0.1.x let through. To move a machine from 0.1.x:
+
+1. With no `ornotes` command running, back up the database. On macOS:
+
+   ```sh
+   cp ~/Library/Application\ Support/com.exaby73.ornotes/ornotes.db ~/ornotes.db.before-0.2.0
+   ```
+
+2. From this checkout, run `task install`.
+3. Run any command, such as `ornotes session list`. It backs the database up beside itself as `ornotes.db.backup-v2-<time>`, migrates it to version 4 (`sqlite3 <that folder>/ornotes.db 'PRAGMA user_version;'` prints `4`), and refreshes the skill.
+4. Reread the skill, then run `ornotes skills ack`. Until then every write is refused with `SKILL_ACK_REQUIRED`. Replace or remove any per-project copy in a repository's `.claude/skills/ornotes/`, or writes there are refused with `SKILL_PROJECT_COPY_OUTDATED`.
+5. Resume each open session with `ornotes session resume <name>`, then acknowledge each start instruction it lists with `ornotes instructions ack <id> --session <name>`. A session whose harness isn't `claude-code`, `codex`, or `t3-code` resumes only with `--harness` naming one of them.
+6. Pass `--session <name>` on every write. `ORNOTES_SESSION` is removed and never read, so take it out of shell profiles and harness settings.
+7. Optionally, add the baseline's reason marks and your staleness rules to each workspace created before 0.2.0, as the skill's [Workspaces from before 0.2.0](../../skills/ornotes/SKILL.md#workspaces-from-before-020) describes.
+
+0.1.x let a new session take a deleted session's name, so a migrated database can hold several deleted sessions of one name, and a live session can hold a deleted one's name. `ornotes session restore <name> --reason <text>` refuses the first case with `INVALID_INPUT`, listing each deletion time in `details.deleted`; pick one with `--deleted-at <time>`. In the second case it says to close and delete the live session, then restore with `--deleted-at`.
+
+A 0.1.x CLI refuses the migrated database. To go back, reinstall 0.1.x and copy the backup over `ornotes.db`.
+
+A database that an earlier build of 0.2.0 already moved to version 3 migrates to version 4 the same way on the first command, with an `ornotes.db.backup-v3-<time>` file beside it; each entry's staleness clock starts from when it last changed. That earlier build then refuses the database with `DATABASE_TOO_NEW`, so replace it too.
 
 ## Change the contract
 
-The commands, flags, JSON fields, and error codes are pinned by `crates/ornotes/src/contract.rs` and `crates/ornotes/tests/contract.rs`. A failing contract test means the change alters what agents depend on: update the pinned list only when that's intended, update the skill, and get the owner's approval for a breaking change.
+The commands, flags, JSON fields, and error codes are pinned by `crates/ornotes/src/contract.rs` and `crates/ornotes/tests/contract.rs`. A failing contract test means the change alters what agents depend on: update the pinned list only when that's intended, update the skill, and get the owner's approval for a breaking change. `crates/ornotes/tests/skill_text.rs` checks that the skill names every top-level command and every error code the strict CLI added.

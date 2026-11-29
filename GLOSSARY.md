@@ -15,7 +15,7 @@ An agent the **Orchestrator** starts to do part of the work. It never writes to 
 _Avoid_: Worker, child agent
 
 **Harness**:
-The agent tool an **Orchestrator** runs in, such as T3 Code, Claude Code, or Codex. Each **Session** records its harness.
+The agent tool an **Orchestrator** runs in, named from a closed set that grows on purpose: `claude-code` (Claude Code), `codex` (Codex), and `t3-code` (T3 Code). Each **Session** records its harness.
 _Avoid_: Client, host, agent app
 
 ### Where work lives
@@ -29,15 +29,19 @@ One **Orchestrator**'s body of work within a **Workspace**, owning its **Entries
 _Avoid_: Thread, conversation, run
 
 **Entry**:
-One thing an **Orchestrator** has committed to or is keeping track of, such as work, a question for the user, something to check, test, research, or prototype. It has a title, a Markdown body, a **Workflow** and **Status**, and **Links**.
+One thing an **Orchestrator** has committed to or is keeping track of, such as work, a question for the user, something to check, test, research, or prototype. It has a title, a Markdown body, a **Workflow** and **Status**, and **Links**, and can carry a **Human note**.
 _Avoid_: Task, ticket, card, item
+
+**Human note**:
+A versioned note on an **Entry**, beside the agent's body, written for a person who may know little about the project: what the entry is, why it needs the human, the options, and the agent's recommendation, in ASD-STE100 Simplified Technical English. Agents see it only when they ask for it.
+_Avoid_: Summary, comment, description
 
 **Session log**:
 A **Session**'s chronological, append-only journal: lines that each have their text, time, and session, and can name related **Entries**. It holds decisions, approvals, merges, and other events that aren't one entry's state.
 _Avoid_: Checkpoint, activity feed, changelog
 
 **Version**:
-The state of an **Entry** after one change. Every change makes a new version, and past versions can be read and compared.
+The state of an **Entry** after one change. Every change makes a new version, which can carry the reason for the change, and past versions can be read and compared.
 _Avoid_: Revision, snapshot
 
 ### How work moves
@@ -67,8 +71,16 @@ What agents should know and do as they work, in three layers: global, per **Harn
 _Avoid_: Guide, playbook, rules
 
 **Cadence**:
-When one of the **Instructions** applies: when a **Session** starts or resumes, every N writes, or when it closes.
+When one of the **Instructions** applies: when a **Session** starts, resumes, or reopens, every N writes, or when it closes. An instruction that comes due is pending until it gets an **Acknowledgement**.
 _Avoid_: Schedule, frequency, trigger
+
+**Acknowledgement**:
+An agent's record that it has read and acted on something the CLI held its writes for: a due instruction (`ornotes instructions ack`) or a refreshed skill (`ornotes skills ack`).
+_Avoid_: Confirmation, receipt
+
+**Staleness rule**:
+A rule an agent declares for when its work goes stale: a check-within rule on a **Status**, after which an **Entry** in it is overdue, or an idle-after rule on a **Workspace**, after which an open **Session** is stale. The CLI enforces it; OR Notes has no built-in threshold.
+_Avoid_: Timeout, deadline, threshold
 
 ### Maps
 
@@ -81,7 +93,7 @@ A graph of **Entries**, their **Links**, and **Fog items**: either an entry with
 _Avoid_: Plan, roadmap, tree
 
 **Fog item**:
-A known unknown on a **Map**, belonging to one **Session** and attached to any **Entry** or to its session's top level: just a title, until an agent turns it into an **Entry**, a child of the entry it was attached to.
+A known unknown on a **Map**, belonging to one **Session** and attached to any **Entry** or to its session's top level: just a title. It ends in one of two ways: promoted into an **Entry**, a child of the entry it was attached to, or dismissed with a reason, which keeps it in history.
 _Avoid_: Placeholder, stub, todo
 
 ### Referencing

@@ -50,6 +50,7 @@ mod given_global_and_harness_instructions {
         fn act() -> [serde_json::Value; 3] {
             let env = setup();
             let start = env.json(&["session", "start", "s1", "--harness", "claude-code"]);
+            env.ack_pending("s1");
             let first = env.write(&["instructions", "edit", "i1", "--text", "First."]);
             let second = env.write(&["instructions", "edit", "i1", "--text", "Second."]);
             [start, first, second]
@@ -111,6 +112,39 @@ mod given_global_and_harness_instructions {
                     && text.contains("any -> dropped")
             );
         }
+    }
+}
+
+mod given_a_workspace {
+    use super::*;
+
+    mod when_the_instructions_are_printed_with_neither_a_session_nor_a_harness {
+        use super::*;
+
+        fn act() -> serde_json::Value {
+            let env = Env::new();
+            env.ok(&["init"]);
+            env.json(&["instructions"])
+        }
+
+        #[test]
+        fn then_it_is_refused_as_session_required() {
+            assert_eq!(act()["error"]["code"], "SESSION_REQUIRED");
+        }
+
+        #[test]
+        fn then_the_refusal_names_both_flags() {
+            let message = act()["error"]["message"].as_str().unwrap().to_owned();
+            assert!(message.contains("--session") && message.contains("--harness"));
+        }
+    }
+
+    #[test]
+    fn when_the_instructions_are_printed_for_a_harness_then_it_succeeds() {
+        let env = Env::new();
+        env.ok(&["init"]);
+
+        assert_eq!(env.run(&["instructions", "--harness", "codex"]).code, 0);
     }
 }
 
@@ -204,12 +238,13 @@ mod given_a_repository_without_instructions {
     }
 }
 
-mod given_a_global_instruction {
+mod given_a_global_start_instruction {
     use super::*;
 
-    #[test]
-    fn when_it_is_removed_then_it_is_no_longer_listed() {
+    /// An empty workspace with one global start instruction, i1.
+    fn setup() -> Env {
         let env = Env::new();
+        env.ok(&["init", "--empty"]);
         env.ok(&[
             "instructions",
             "add",
@@ -219,17 +254,62 @@ mod given_a_global_instruction {
             "--cadence",
             "start",
         ]);
-        env.ok(&["instructions", "remove", "i1"]);
+        env
+    }
 
-        let listed = env
-            .run_with(&env.outside(), &["--json", "instructions", "list"], &[])
-            .json();
+    #[test]
+    fn when_it_is_removed_without_a_reason_then_it_is_a_usage_error() {
+        let env = setup();
 
-        assert!(
-            listed["data"]["instructions"]
-                .as_array()
-                .unwrap()
-                .is_empty()
-        );
+        assert_eq!(env.run(&["instructions", "remove", "i1"]).code, 2);
+    }
+
+    mod when_it_is_removed_with_a_reason {
+        use super::*;
+
+        fn act() -> Env {
+            let env = setup();
+            env.ok(&["instructions", "remove", "i1", "--reason", "Outdated."]);
+            env
+        }
+
+        #[test]
+        fn then_it_is_no_longer_listed() {
+            let listed = act().json(&["instructions", "list"]);
+            assert!(
+                listed["data"]["instructions"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[test]
+        fn then_the_removed_list_shows_it_with_its_reason() {
+            let listed = act().json(&["instructions", "list", "--removed"]);
+            let found = &listed["data"]["instructions"][0];
+            assert_eq!(
+                (found["id"].clone(), found["removed_reason"].clone()),
+                ("i1".into(), "Outdated.".into())
+            );
+        }
+
+        #[test]
+        fn then_the_removed_list_in_text_mode_shows_its_reason() {
+            let text = act().ok(&["instructions", "list", "--removed"]).stdout;
+            assert!(text.contains("Outdated."), "{text}");
+        }
+
+        #[test]
+        fn then_it_is_never_due_again() {
+            let started = act().json(&["session", "start", "s1", "--harness", "claude-code"]);
+            assert!(instruction_texts(&started).is_empty());
+        }
+
+        #[test]
+        fn then_editing_it_is_refused_as_not_found() {
+            let envelope = act().json(&["instructions", "edit", "i1", "--text", "Back."]);
+            assert_eq!(envelope["error"]["code"], "INSTRUCTION_NOT_FOUND");
+        }
     }
 }

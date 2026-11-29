@@ -2,9 +2,9 @@
 
 use ornotes_core::clock;
 use ornotes_core::entry::EntrySummary;
-use ornotes_core::fog::FogItem;
+use ornotes_core::fog::{FogEvent, FogItem, Resolution};
 use ornotes_core::log::LogLine;
-use ornotes_core::session::Session;
+use ornotes_core::session::{EventKind, Session, SessionEvent};
 use ornotes_core::version::Snapshot;
 
 /// One entry as a list line.
@@ -27,9 +27,9 @@ pub fn entry_line(entry: &EntrySummary) -> String {
     line
 }
 
-/// One fog item as a list line.
+/// One fog item as a list line; a dismissed one says so, with its reason.
 pub fn fog_line(fog: &FogItem) -> String {
-    match &fog.entry {
+    let mut line = match &fog.entry {
         Some(entry) => format!(
             "{}  {}  (session {}, on {entry})",
             fog.id, fog.title, fog.session
@@ -38,7 +38,62 @@ pub fn fog_line(fog: &FogItem) -> String {
             "{}  {}  (session {}, top level)",
             fog.id, fog.title, fog.session
         ),
+    };
+    match fog.resolution {
+        Some(Resolution::Dismissed) => line.push_str(&format!(
+            "  dismissed: {}",
+            fog.reason.as_deref().unwrap_or("no reason recorded")
+        )),
+        Some(Resolution::Promoted) => line.push_str("  promoted"),
+        None => {}
     }
+    line
+}
+
+/// One fog event as a line: the fog item, what happened, who did it and
+/// when, and the reason when one was given.
+pub fn fog_event_line(event: &FogEvent) -> String {
+    let field = |value: &serde_json::Value, key: &str| {
+        value.get(key).and_then(|v| v.as_str()).map(str::to_owned)
+    };
+    let what = match event.kind.as_str() {
+        "added" => "added".to_owned(),
+        "retitled" => format!(
+            "retitled from \"{}\"",
+            field(&event.details, "from").unwrap_or_default()
+        ),
+        "moved" => {
+            let to = &event.details["to"];
+            let place = match field(to, "entry") {
+                Some(entry) => format!(
+                    "{entry} in session {}",
+                    field(to, "session").unwrap_or_default()
+                ),
+                None => format!(
+                    "the top level of session {}",
+                    field(to, "session").unwrap_or_default()
+                ),
+            };
+            format!("moved to {place}")
+        }
+        "promoted" => format!(
+            "promoted to {}",
+            field(&event.details, "entry").unwrap_or_default()
+        ),
+        other => other.to_owned(),
+    };
+    let mut line = format!(
+        "{}  {}  {}  ({} by {})",
+        event.fog,
+        event.title,
+        what,
+        clock::age(&event.at),
+        event.session
+    );
+    if let Some(reason) = &event.reason {
+        line.push_str(&format!("  reason: {reason}"));
+    }
+    line
 }
 
 /// One log line: its age, session, text, and the entries it names. Further
@@ -54,6 +109,34 @@ pub fn log_line(line: &LogLine) -> String {
         rendered.push_str(&format!("  ({})", line.entries.join(", ")));
     }
     rendered
+}
+
+/// One session event: its age, session, and kind, with a harness change's
+/// harnesses, its reason, and the acting session when another session made it.
+pub fn session_event_line(event: &SessionEvent) -> String {
+    let mut line = format!(
+        "{}  {}  {}",
+        clock::age(&event.at),
+        event.session,
+        event.kind.label()
+    );
+    if event.kind == EventKind::HarnessChanged
+        && let Some(details) = &event.details
+    {
+        let harness = |key: &str| details.get(key).and_then(|value| value.as_str());
+        if let (Some(from), Some(to)) = (harness("from"), harness("to")) {
+            line.push_str(&format!(" from {from} to {to}"));
+        }
+    }
+    if let Some(reason) = &event.reason {
+        line.push_str(&format!(": {}", reason.trim_end().replace('\n', "\n    ")));
+    }
+    if let Some(acting) = &event.acting_session
+        && *acting != event.session
+    {
+        line.push_str(&format!("  (by {acting})"));
+    }
+    line
 }
 
 /// One session as a list line.
@@ -126,7 +209,39 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "related_to" => Some("related-to links changed".to_owned()),
             "deleted" if state.deleted => Some("deleted".to_owned()),
             "deleted" => Some("restored".to_owned()),
+            "human_note" => Some("human note changed".to_owned()),
+            "touched" => Some("touched".to_owned()),
             other => Some(format!("{other} changed")),
         })
         .collect()
+}
+
+/// A version's reason as text: `reason: <text>`, or `no reason recorded`.
+pub fn reason_text(reason: Option<&str>) -> String {
+    match reason {
+        Some(reason) => format!("reason: {reason}"),
+        None => "no reason recorded".to_owned(),
+    }
+}
+
+/// The reasons recorded on several versions, such as `reason: <text>` for
+/// one or `reasons: v2 <text>; v3 <text>` for several, or `None` when none
+/// of them has one.
+pub fn recorded_reasons(reasons: &[ornotes_core::entry::VersionReason]) -> Option<String> {
+    let recorded: Vec<(i64, &str)> = reasons
+        .iter()
+        .filter_map(|item| item.reason.as_deref().map(|reason| (item.version, reason)))
+        .collect();
+    match recorded.as_slice() {
+        [] => None,
+        [(_, reason)] => Some(format!("reason: {reason}")),
+        _ => Some(format!(
+            "reasons: {}",
+            recorded
+                .iter()
+                .map(|(version, reason)| format!("v{version} {reason}"))
+                .collect::<Vec<_>>()
+                .join("; ")
+        )),
+    }
 }

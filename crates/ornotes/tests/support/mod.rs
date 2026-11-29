@@ -29,7 +29,8 @@ impl Run {
 /// A temporary environment: data folder, Claude Code folder, a `bin` folder
 /// that is the whole PATH, and a repository (a folder with a `.git`
 /// directory). The `bin` folder's `ornotes` links to the built binary, so
-/// every run is the installed CLI unless a test sets PATH itself.
+/// every run is the installed CLI unless a test sets PATH itself. Both
+/// folders are always set, so every run also passes the installed-CLI check.
 pub struct Env {
     pub root: TempDir,
     pub data: PathBuf,
@@ -39,7 +40,18 @@ pub struct Env {
 }
 
 impl Env {
+    /// A new environment with the skill installed and acknowledged, so writes
+    /// pass the skill gate.
     pub fn new() -> Env {
+        let env = Env::without_skill();
+        env.ok(&["skills", "install"]);
+        env.ok(&["skills", "ack"]);
+        env
+    }
+
+    /// A new environment with no copy of the skill installed, for the tests
+    /// of the skill itself.
+    pub fn without_skill() -> Env {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().join("data");
         let claude = root.path().join("claude");
@@ -59,12 +71,25 @@ impl Env {
     }
 
     /// A new environment whose repository is initialised from the baseline
-    /// and has the session `s1` in `claude-code`.
+    /// and has the session `s1` in `claude-code`, whose start instructions
+    /// are acknowledged so it can write.
     pub fn with_session() -> Env {
         let env = Env::new();
         env.ok(&["init"]);
         env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        env.ack_pending("s1");
         env
+    }
+
+    /// Acknowledges every instruction pending in `session`, such as the start
+    /// instructions of a session a test started or the `every:<N>` ones a
+    /// long test brings due, so its writes go on.
+    pub fn ack_pending(&self, session: &str) {
+        let listed = self.json(&["--session", session, "instructions", "pending"]);
+        for pending in listed["data"]["pending_instructions"].as_array().unwrap() {
+            let id = pending["id"].as_str().unwrap();
+            self.ok(&["--session", session, "instructions", "ack", id]);
+        }
     }
 
     pub fn command(&self, dir: &Path) -> Command {
@@ -76,6 +101,31 @@ impl Env {
             .env("PATH", &self.bin)
             .env_remove("ORNOTES_SESSION");
         command
+    }
+
+    /// Acknowledges every close instruction that applies to `session`, so
+    /// its next close succeeds. A close instruction is pending only once a
+    /// close is refused over it, so when any applies this runs `session
+    /// close`, which `session`, empty by then, must refuse over them, then
+    /// acknowledges each.
+    pub fn ack_close(&self, session: &str) {
+        let view = self.json(&["--session", session, "instructions"]);
+        let any_close = ["global", "harness", "workspace"].iter().any(|layer| {
+            view["data"][layer]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|instruction| instruction["cadence"] == "close")
+        });
+        if !any_close {
+            return;
+        }
+        let refused = self.json(&["session", "close", session]);
+        assert_eq!(
+            refused["error"]["code"], "INSTRUCTIONS_PENDING",
+            "the close of {session} wasn't refused over its close instructions: {refused}"
+        );
+        self.ack_pending(session);
     }
 
     /// Runs the CLI in `dir` with extra environment variables.
@@ -127,6 +177,13 @@ impl Env {
             run.stdout, run.stderr
         );
         run.json()
+    }
+
+    /// Runs SQL directly on the environment's database, such as to age rows
+    /// for a staleness rule. Opens the database the CLI already created.
+    pub fn sql(&self, sql: &str) {
+        let conn = rusqlite::Connection::open(self.data.join("ornotes.db")).unwrap();
+        conn.execute_batch(sql).unwrap();
     }
 
     /// A folder outside any repository.

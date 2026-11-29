@@ -5,17 +5,80 @@
 use crate::entry::{self, EntrySummary, ListFilter};
 use crate::error::{Error, ErrorCode, Result};
 use crate::fog::{self, FogItem};
+use crate::instruction::{self, Instruction, PendingInstruction};
 use crate::log::{self, LogLine};
-use crate::session::{self, Session, SessionState};
+use crate::session::{self, EventKind, HarnessChange, Session, SessionEvent, SessionState};
 use crate::version::{Snapshot, entry_id};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::json;
 
-/// Closes a session, refusing while it holds any fog item or unfinished
-/// entry, and listing each one in the refusal.
-pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Session> {
+/// Runs one session write in the caller's transaction, following the write
+/// protocol of ADR 0006: refuses while any start or write instruction is
+/// pending in the acting session (close instructions a refused close stored
+/// hold only its close), then while it holds an overdue entry other than
+/// `resolving` (the entry an `entry status`, `entry workflow`, `entry move`,
+/// or `entry touch` acts on), then does `work`, counts the write, and returns
+/// the `every:<N>` instructions it makes pending. A refusal, or an error from
+/// `work`, returns before the write is counted, so the caller's transaction
+/// rolls the whole command back. Every session write goes through it, so
+/// every adapter enforces the protocol the same way; `instructions ack` is
+/// the one exemption and doesn't.
+pub fn session_write<T>(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    resolving: Option<&str>,
+    work: impl FnOnce() -> Result<T>,
+) -> Result<(T, Vec<Instruction>)> {
+    instruction::ensure_none_pending(conn, acting)?;
+    crate::staleness::ensure_none_overdue(conn, workspace, acting, resolving)?;
+    let value = work()?;
+    let due = instruction::count_write(conn, workspace, acting)?;
+    Ok((value, due))
+}
+
+/// A `session close` attempt that met no refusal before the close
+/// instructions, for the caller to commit before it reports the outcome:
+/// both outcomes change the database.
+#[derive(Debug)]
+#[must_use = "commit the transaction, then report the outcome with `into_result`"]
+pub enum CloseAttempt {
+    /// The session closed.
+    Closed(Session),
+    /// Refused with `INSTRUCTIONS_PENDING` over the close instructions the
+    /// session has yet to acknowledge, which the attempt stored as pending.
+    Refused(Error),
+}
+
+impl CloseAttempt {
+    /// The closed session, or the refusal as an error. Call it after the
+    /// transaction committed, so a refusal keeps the pending rows it stored.
+    pub fn into_result(self) -> Result<Session> {
+        match self {
+            CloseAttempt::Closed(session) => Ok(session),
+            CloseAttempt::Refused(error) => Err(error),
+        }
+    }
+}
+
+/// Closes a session, refusing, in this order (FR-017): with
+/// `INSTRUCTIONS_PENDING` while any instruction is pending (start, write,
+/// or close instructions an earlier attempt stored), with
+/// `SESSION_NOT_EMPTY` while it holds any open fog item or unfinished entry,
+/// listing each one, and with `INSTRUCTIONS_PENDING` while any close
+/// instruction that applies has no acknowledgement since its latest start
+/// (see [`instruction::close_due`]).
+///
+/// The first two refusals return an error, so the caller's transaction
+/// rolls the attempt back. The last stores those close instructions as
+/// pending in the session (moment `close`) and returns
+/// [`CloseAttempt::Refused`] as a value, so the caller commits the pending
+/// rows, and nothing else, before it reports the refusal: from then on they
+/// hold the session's next close, though not its other writes, and can't be
+/// removed or edited until each is acknowledged (ADR 0006).
+pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<CloseAttempt> {
     let found = session::find(conn, workspace, name)?;
     if found.state == SessionState::Closed {
         return Err(Error::new(
@@ -23,8 +86,9 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Ses
             format!("the session '{}' is already closed", found.name),
         ));
     }
+    instruction::ensure_none_pending_before_close(conn, &found)?;
     let unfinished = unfinished(conn, workspace, &found)?;
-    let fog = fog::list(conn, workspace, Some(&found.name), None)?;
+    let fog = fog::list_open(conn, workspace, Some(&found.name), None)?;
     if !unfinished.is_empty() || !fog.is_empty() {
         let mut parts = Vec::new();
         if !unfinished.is_empty() {
@@ -33,24 +97,32 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Ses
         }
         if !fog.is_empty() {
             let ids: Vec<&str> = fog.iter().map(|item| item.id.as_str()).collect();
-            parts.push(format!("fog items {}", ids.join(", ")));
+            parts.push(format!("open fog items {}", ids.join(", ")));
         }
         return Err(Error::new(
             ErrorCode::SessionNotEmpty,
             format!(
-                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and turn each fog item into an entry, move it, or remove it",
+                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> --reason <text>`), or dismiss it (`ornotes fog dismiss <fog> --reason <text>`)",
                 found.name,
                 parts.join(" and ")
             ),
         )
         .with_details(json!({"unfinished": unfinished, "fog": fog})));
     }
+    let close = instruction::close_due(conn, workspace, &found)?;
+    if !close.is_empty() {
+        instruction::make_close_pending(conn, &found, &close)?;
+        return Ok(CloseAttempt::Refused(instruction::close_pending_error(
+            &found, &close, true,
+        )));
+    }
     let now = crate::clock::now();
     conn.execute(
         "UPDATE sessions SET closed_at = ?2, last_activity_at = ?2 WHERE id = ?1",
         params![found.id, now],
     )?;
-    session::get(conn, found.id)
+    session::record_event(conn, found.id, EventKind::Closed, None, None)?;
+    Ok(CloseAttempt::Closed(session::get(conn, found.id)?))
 }
 
 fn unfinished(
@@ -101,7 +173,7 @@ pub const RECENT_VERSIONS: i64 = 10;
 pub const RECENT_LOG_LINES: usize = 10;
 
 /// A session's unfinished entries, the entries among them waiting on the
-/// human, its fog items, its most recent log lines (oldest first), and its
+/// human, its fog items (open, then dismissed), its most recent log lines (oldest first), and its
 /// most recent versions.
 pub fn summary(
     conn: &Connection,
@@ -153,5 +225,34 @@ pub fn summary(
         fog: fog::list(conn, workspace, Some(&session.name), None)?,
         log_lines: log::recent(conn, session, RECENT_LOG_LINES)?,
         recent,
+    })
+}
+
+/// What an agent reads when it resumes a session: the summary, the harness
+/// change the resume recorded, if any, the session's most recent events,
+/// newest first, this resume's among them, and the instructions pending in
+/// it, this resume's start instructions among them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Resumption {
+    #[serde(flatten)]
+    pub summary: SessionSummary,
+    pub harness_changed: Option<HarnessChange>,
+    pub events: Vec<SessionEvent>,
+    pub pending_instructions: Vec<PendingInstruction>,
+}
+
+/// Resumes a session (see [`session::resume`]) and reads where it stands.
+pub fn resume(
+    conn: &Connection,
+    workspace: &Workspace,
+    name: &str,
+    harness: Option<&str>,
+) -> Result<Resumption> {
+    let (resumed, harness_changed) = session::resume(conn, workspace, name, harness)?;
+    Ok(Resumption {
+        summary: summary(conn, workspace, &resumed)?,
+        harness_changed,
+        events: session::recent_events(conn, &resumed, session::RECENT_EVENTS)?,
+        pending_instructions: instruction::pending(conn, &resumed)?,
     })
 }

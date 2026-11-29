@@ -6,7 +6,7 @@ use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::link::{self, LinkKind};
 use crate::session::Session;
-use crate::types::StatusGroup;
+use crate::types::{HumanNote, Reason, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
 use crate::workflow;
 use crate::workspace::Workspace;
@@ -46,6 +46,9 @@ pub struct Entry {
     pub blocked_by: Vec<String>,
     pub related_to: Vec<String>,
     pub deleted: bool,
+    /// Whether it has a human note; the note itself shows only through
+    /// `entry human-note` (spec FR-049).
+    pub has_human_note: bool,
     pub version: i64,
     pub created_at: String,
     pub updated_at: String,
@@ -63,6 +66,7 @@ pub struct EntrySummary {
     pub session: String,
     pub parent: Option<String>,
     pub deleted: bool,
+    pub has_human_note: bool,
     pub version: i64,
     pub updated_at: String,
 }
@@ -89,10 +93,17 @@ pub fn find_row(conn: &Connection, workspace: &Workspace, id: &str) -> Result<i6
 /// Loads an entry by its row ID.
 pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
     let snapshot = version::snapshot(conn, row)?;
-    let (number, version, created_at, updated_at): (i64, i64, String, String) = conn.query_row(
-        "SELECT number, version, created_at, updated_at FROM entries WHERE id = ?1",
+    let (number, version, created_at, updated_at, has_human_note): (
+        i64,
+        i64,
+        String,
+        String,
+        bool,
+    ) = conn.query_row(
+        "SELECT number, version, created_at, updated_at, human_note IS NOT NULL
+               FROM entries WHERE id = ?1",
         [row],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
     Ok(Entry {
         row,
@@ -108,6 +119,7 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         blocked_by: snapshot.blocked_by,
         related_to: snapshot.related_to,
         deleted: snapshot.deleted,
+        has_human_note,
         version,
         created_at,
         updated_at,
@@ -125,17 +137,69 @@ pub fn get_live(conn: &Connection, workspace: &Workspace, id: &str) -> Result<En
     if entry.deleted {
         return Err(Error::new(
             ErrorCode::EntryDeleted,
-            format!("{id} is deleted; run `ornotes entry restore {id}` first"),
+            format!("{id} is deleted; run `ornotes entry restore {id} --reason <text>` first"),
         ));
     }
     Ok(entry)
 }
 
+/// Refuses a write to an entry another session owns: a session writes only
+/// to its own work, and takes another session's entry over only with
+/// `entry move` (FR-013). Checked before the change, which doesn't touch the
+/// entry's session.
+pub(crate) fn ensure_in_acting_session(
+    conn: &Connection,
+    entry: &Entry,
+    acting: &Session,
+) -> Result<()> {
+    let owner: i64 = conn.query_row(
+        "SELECT session_id FROM entries WHERE id = ?1",
+        [entry.row],
+        |row| row.get(0),
+    )?;
+    if owner == acting.id {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::NotInActingSession,
+        format!(
+            "{} belongs to the session '{}', not the acting session '{}'; write to it with --session {}, or take it over with `ornotes entry move {} --to-session {} --reason <text>`",
+            entry.id, entry.session, acting.name, entry.session, entry.id, acting.name
+        ),
+    )
+    .with_details(json!({"session": entry.session})))
+}
+
+/// Refuses an entry or fog item title that is blank, longer than 300
+/// characters, has surrounding whitespace, or holds any control character,
+/// such as a line break or a tab (spec FR-032).
 pub(crate) fn validate_title(title: &str) -> Result<()> {
-    if title.trim().is_empty() || title.contains('\n') || title.chars().count() > 300 {
+    let valid = !title.trim().is_empty()
+        && title.chars().count() <= 300
+        && title.trim() == title
+        && !title.chars().any(char::is_control);
+    if !valid {
         return Err(Error::new(
             ErrorCode::InvalidInput,
-            "a title needs 1 to 300 characters on one line",
+            format!(
+                "{title:?} isn't a valid title: use 1 to 300 characters on one line, with no surrounding whitespace or control characters"
+            ),
+        )
+        .with_details(json!({"title": title})));
+    }
+    Ok(())
+}
+
+/// Refuses a body, or text to append to one, that is empty or only
+/// whitespace: an empty body is written only with `--clear-body` (spec
+/// FR-030). `what` names the flag, such as `--body`.
+fn validate_body_text(text: &str, what: &str) -> Result<()> {
+    if text.trim().is_empty() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{what} is empty or only whitespace; give the text, or to empty an entry's body run `ornotes entry edit <entry> --clear-body`"
+            ),
         ));
     }
     Ok(())
@@ -146,8 +210,9 @@ pub(crate) fn validate_title(title: &str) -> Result<()> {
 pub struct NewEntry {
     pub title: String,
     pub workflow: String,
-    /// Its status; the workflow's first status when `None`.
-    pub status: Option<String>,
+    /// Its status, which must not be in the done group: an entry finishes
+    /// only along a transition (spec FR-022).
+    pub status: String,
     pub body: Option<String>,
     /// The entry it is part of.
     pub parent: Option<String>,
@@ -155,10 +220,47 @@ pub struct NewEntry {
     pub blocked_by: Vec<String>,
     /// The entries it is related to.
     pub related_to: Vec<String>,
+    /// Its human note, written in the same command.
+    pub human_note: Option<HumanNote>,
+}
+
+/// Refuses a done-group `status` of `workflow` as where an entry starts or
+/// lands without a transition: an entry finishes only along a transition
+/// with `ornotes entry status` (spec FR-021, FR-022). `advice` says what to
+/// do with the unfinished statuses, which it names.
+fn refuse_done_target(
+    workflow: &workflow::Workflow,
+    status: &workflow::Status,
+    advice: impl FnOnce(&str) -> String,
+) -> Result<()> {
+    if status.group != StatusGroup::Done {
+        return Ok(());
+    }
+    let unfinished: Vec<&str> = workflow
+        .statuses
+        .iter()
+        .filter(|other| other.group != StatusGroup::Done)
+        .map(|other| other.name.as_str())
+        .collect();
+    Err(Error::new(
+        ErrorCode::StatusDoneNotAllowed,
+        format!(
+            "'{}' is a done-group status of '{}', and an entry finishes only along a transition with `ornotes entry status`; {}",
+            status.name,
+            workflow.name,
+            advice(&unfinished.join(", "))
+        ),
+    )
+    .with_details(json!({
+        "workflow": workflow.name,
+        "status": status.name,
+        "unfinished": unfinished,
+    })))
 }
 
 /// Creates an entry in `owner` (its session), written by `acting`, without
-/// writing its first version, and returns its row ID.
+/// writing its first version, and returns its row ID. A done-group status is
+/// refused before anything is written.
 pub(crate) fn insert(
     conn: &Connection,
     workspace: &Workspace,
@@ -166,11 +268,17 @@ pub(crate) fn insert(
     new: &NewEntry,
 ) -> Result<i64> {
     validate_title(&new.title)?;
+    if let Some(body) = &new.body {
+        validate_body_text(body, "the body")?;
+    }
     let workflow = workflow::get(conn, workspace, &new.workflow)?;
-    let status = match &new.status {
-        Some(status) => workflow.status(status)?,
-        None => workflow.first_status()?,
-    };
+    let status = workflow.status(&new.status)?;
+    refuse_done_target(&workflow, status, |unfinished| {
+        format!(
+            "start the entry in one of its unfinished statuses ({unfinished}), then finish it with `ornotes entry status <entry> {}`",
+            status.name
+        )
+    })?;
     let number: i64 = conn.query_row(
         "UPDATE workspaces SET next_entry_number = next_entry_number + 1 WHERE id = ?1
          RETURNING next_entry_number - 1",
@@ -180,8 +288,8 @@ pub(crate) fn insert(
     let now = clock::now();
     conn.execute(
         "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, body,
-                              version, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?8)",
+                              human_note, version, created_at, updated_at, checked_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?9, ?9)",
         params![
             workspace.id,
             number,
@@ -190,6 +298,7 @@ pub(crate) fn insert(
             status.id,
             new.title,
             new.body.clone().unwrap_or_default(),
+            new.human_note.as_ref().map(HumanNote::as_str),
             now
         ],
     )?;
@@ -244,6 +353,7 @@ pub(crate) fn add_in(
             }
         }
     }
+    ensure_human_note_written(conn, row, new.human_note.is_some())?;
     version::write_version(conn, row, acting.id)?;
     for other in others {
         version::write_version(conn, other, acting.id)?;
@@ -259,6 +369,20 @@ pub struct EntryEdit {
     pub body: Option<String>,
     /// Appends text to the body, after a blank line.
     pub append: Option<String>,
+    /// Rewrites the human note.
+    pub human_note: Option<HumanNote>,
+    /// Empties the body; it can't go with `body` or `append`.
+    pub clear_body: bool,
+}
+
+impl EntryEdit {
+    /// Whether the edit changes the body. This is the one place that lists
+    /// the body changes, so a new one (such as clearing the body) joins the
+    /// human-note guard on an entry that needs the human by being added
+    /// here (spec FR-048).
+    pub fn changes_body(&self) -> bool {
+        self.body.is_some() || self.append.is_some() || self.clear_body
+    }
 }
 
 /// Edits an entry's title or body.
@@ -270,11 +394,34 @@ pub fn edit(
     edit: &EntryEdit,
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
-    if edit.title.is_none() && edit.body.is_none() && edit.append.is_none() {
+    ensure_in_acting_session(conn, &entry, acting)?;
+    if edit.title.is_none() && !edit.changes_body() && edit.human_note.is_none() {
         return Err(Error::new(
             ErrorCode::InvalidInput,
-            "give at least one of --title, --body, --body-file, or --append",
+            "give at least one of --title, --body, --body-file, --append, --clear-body, --human-note, or --human-note-file",
         ));
+    }
+    if edit.clear_body && (edit.body.is_some() || edit.append.is_some()) {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "--clear-body empties the body, so it can't go with --body, --body-file, or --append",
+        ));
+    }
+    if let Some(body) = &edit.body {
+        validate_body_text(body, "the body")?;
+    }
+    if let Some(append) = &edit.append {
+        validate_body_text(append, "the text to append")?;
+    }
+    if entry.needs_human && edit.changes_body() && edit.human_note.is_none() {
+        return Err(Error::new(
+            ErrorCode::HumanNoteRequired,
+            format!(
+                "{id} is in '{}', which needs the human, so a change to its body must also rewrite its human note; add --human-note <text> or --human-note-file <path> to this edit",
+                entry.status
+            ),
+        )
+        .with_details(json!({"entry": entry.id, "status": entry.status})));
     }
     if let Some(title) = &edit.title {
         validate_title(title)?;
@@ -283,7 +430,11 @@ pub fn edit(
             params![entry.row, title],
         )?;
     }
-    let mut body = edit.body.clone().unwrap_or(entry.body.clone());
+    let mut body = if edit.clear_body {
+        String::new()
+    } else {
+        edit.body.clone().unwrap_or(entry.body.clone())
+    };
     if let Some(append) = &edit.append {
         body = if body.trim().is_empty() {
             append.clone()
@@ -295,8 +446,134 @@ pub fn edit(
         "UPDATE entries SET body = ?2 WHERE id = ?1",
         params![entry.row, body],
     )?;
-    version::write_version(conn, entry.row, acting.id)?;
+    write_human_note(conn, entry.row, edit.human_note.as_ref())?;
+    if version::write_entry_version(conn, entry.row, acting.id, Default::default())?.is_none() {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "this edit leaves {} as it is: its title, body, and human note already read so; nothing changed",
+                entry.id
+            ),
+        )
+        .with_details(json!({"entry": entry.id})));
+    }
     load(conn, entry.row)
+}
+
+/// Writes `note`, when given, as the entry's human note, so the version the
+/// command writes next carries it.
+fn write_human_note(conn: &Connection, row: i64, note: Option<&HumanNote>) -> Result<()> {
+    if let Some(note) = note {
+        conn.execute(
+            "UPDATE entries SET human_note = ?2 WHERE id = ?1",
+            params![row, note.as_str()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Refuses a change that leaves a live entry in a status that needs the
+/// human unless the same command wrote its human note, even when the entry
+/// already had one (spec FR-047). Called after the change and before its
+/// version, so a refusal rolls the change back.
+pub(crate) fn ensure_human_note_written(conn: &Connection, row: i64, wrote: bool) -> Result<()> {
+    if wrote {
+        return Ok(());
+    }
+    let (number, status, needs_human): (i64, String, bool) = conn.query_row(
+        "SELECT e.number, st.name, e.deleted_at IS NULL AND st.needs_human = 1
+           FROM entries e JOIN statuses st ON st.id = e.status_id
+          WHERE e.id = ?1",
+        [row],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    if !needs_human {
+        return Ok(());
+    }
+    let id = entry_id(number);
+    Err(Error::new(
+        ErrorCode::HumanNoteRequired,
+        format!(
+            "this puts {id} in '{status}', which needs the human, so the same command must write its human note for the person: what the entry is, why it needs them, the options, and your recommendation; add --human-note <text> or --human-note-file <path>"
+        ),
+    )
+    .with_details(json!({"entry": id, "status": status})))
+}
+
+/// Sets an entry's human note, writing a version whose changed fields
+/// include `human_note`. Setting the note it already has is refused with
+/// `NO_CHANGE` (spec FR-046).
+pub fn set_human_note(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    note: &HumanNote,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
+    let current: Option<String> = conn.query_row(
+        "SELECT human_note FROM entries WHERE id = ?1",
+        [entry.row],
+        |r| r.get(0),
+    )?;
+    if current.as_deref() == Some(note.as_str()) {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!("{} already has this human note; nothing changed", entry.id),
+        ));
+    }
+    write_human_note(conn, entry.row, Some(note))?;
+    version::write_entry_version(conn, entry.row, acting.id, Default::default())?;
+    load(conn, entry.row)
+}
+
+/// An entry's human note, now or as of one version.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HumanNoteView {
+    pub entry: String,
+    pub version: i64,
+    /// The note, or `None` when the entry had none.
+    pub human_note: Option<String>,
+}
+
+/// Reads an entry's human note: the current one, or the one a version kept.
+/// This and the human-note reference are the only reads that return a
+/// note's text (spec FR-049).
+pub fn human_note(
+    conn: &Connection,
+    workspace: &Workspace,
+    id: &str,
+    version: Option<i64>,
+) -> Result<HumanNoteView> {
+    let row = find_row(conn, workspace, id)?;
+    let entry = canonical_id(conn, row)?;
+    let (version, human_note) = match version {
+        None => conn.query_row(
+            "SELECT version, human_note FROM entries WHERE id = ?1",
+            [row],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?,
+        Some(version) => conn
+            .query_row(
+                "SELECT version, human_note FROM entry_versions
+                  WHERE entry_id = ?1 AND version = ?2",
+                params![row, version],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::VersionNotFound,
+                    format!("{entry} has no version {version}"),
+                )
+            })?,
+    };
+    Ok(HumanNoteView {
+        entry,
+        version,
+        human_note,
+    })
 }
 
 /// The statuses an entry may move to.
@@ -304,6 +581,65 @@ pub fn transitions(conn: &Connection, workspace: &Workspace, id: &str) -> Result
     let entry = get(conn, workspace, id)?;
     let workflow = workflow::get(conn, workspace, &entry.workflow)?;
     Ok(workflow.allowed_from(&entry.status))
+}
+
+/// One status an entry may move to, and whether the move needs a reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AllowedMove {
+    pub status: String,
+    pub requires_reason: bool,
+}
+
+/// The statuses an entry may move to, each saying whether the move needs a
+/// reason because the status or the transition it uses requires one.
+pub fn allowed_moves(
+    conn: &Connection,
+    workspace: &Workspace,
+    id: &str,
+) -> Result<Vec<AllowedMove>> {
+    let entry = get(conn, workspace, id)?;
+    let workflow = workflow::get(conn, workspace, &entry.workflow)?;
+    Ok(workflow
+        .allowed_from(&entry.status)
+        .into_iter()
+        .map(|status| AllowedMove {
+            requires_reason: workflow.move_requires_reason(&entry.status, &status),
+            status,
+        })
+        .collect())
+}
+
+/// What a change records beside itself: the reason the agent gave, kept on
+/// the version it writes, and a human note written in the same command.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChangeNotes<'a> {
+    pub reason: Option<&'a Reason>,
+    pub human_note: Option<&'a HumanNote>,
+}
+
+impl<'a> ChangeNotes<'a> {
+    /// Notes that carry only `reason`.
+    pub fn reason(reason: &'a Reason) -> ChangeNotes<'a> {
+        ChangeNotes {
+            reason: Some(reason),
+            human_note: None,
+        }
+    }
+
+    /// Notes that carry only `human_note`.
+    pub fn human_note(human_note: &'a HumanNote) -> ChangeNotes<'a> {
+        ChangeNotes {
+            reason: None,
+            human_note: Some(human_note),
+        }
+    }
+
+    fn version_note(&self) -> version::VersionNote<'a> {
+        version::VersionNote {
+            reason: self.reason.map(Reason::as_str),
+            also_changed: &[],
+        }
+    }
 }
 
 /// Refuses a change that leaves an entry of a closed session unfinished: a
@@ -331,6 +667,10 @@ pub(crate) fn ensure_closed_session_stays_done(conn: &Connection, row: i64) -> R
     Ok(())
 }
 
+/// What to do with an open fog item that blocks a change: each way it can
+/// end or leave.
+pub(crate) const FOG_RESOLUTION_ADVICE: &str = "promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>] --reason <text>`), or dismiss it (`ornotes fog dismiss <fog> --reason <text>`) first";
+
 /// Refuses a change that leaves any of `rows` in the done group while it
 /// holds open fog items: an entry can't be finished while it holds fog.
 /// Called after the change and before its versions, so a refusal rolls the
@@ -344,7 +684,7 @@ pub(crate) fn ensure_finished_entries_hold_no_fog(conn: &Connection, rows: &[i64
         let mut stmt = conn.prepare(
             "SELECT e.number, e.title, f.number, f.title FROM entries e
                JOIN statuses st ON st.id = e.status_id
-               JOIN fog_items f ON f.entry_id = e.id
+               JOIN fog_items f ON f.entry_id = e.id AND f.resolution IS NULL
               WHERE e.id IN (SELECT value FROM json_each(?1))
                 AND e.deleted_at IS NULL AND st.status_group = 'done'
               ORDER BY e.number, f.number",
@@ -373,7 +713,7 @@ pub(crate) fn ensure_finished_entries_hold_no_fog(conn: &Connection, rows: &[i64
         }
         fog.push(json!({"id": fog_id, "title": fog_title, "entry": entry}));
     }
-    let resolve = "promote each fog item (`ornotes fog promote <fog> --workflow <workflow>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>]`), or remove it (`ornotes fog remove <fog>`) first";
+    let resolve = FOG_RESOLUTION_ADVICE;
     let message = match blocked.as_slice() {
         [(entry, items)] => format!(
             "{entry} holds the open fog {} {}, and an entry can't be finished while it holds fog; {resolve}",
@@ -398,8 +738,590 @@ pub(crate) fn ensure_finished_entries_hold_no_fog(conn: &Connection, rows: &[i64
         .with_details(json!({"entries": entries, "fog": fog})))
 }
 
+/// Runs every finish check on an entry after a change to its status,
+/// workflow, or deletion, and before its version, so a refusal rolls the
+/// change back (spec FR-020). The closed-session rule always applies; while
+/// the entry is live and in a done-group status (`dropped` included), it
+/// also may not hold open fog, be blocked by a live unfinished entry, or have
+/// a live unfinished child. It reads only the one entry, so any path that
+/// can finish entries calls it once per entry row.
+pub(crate) fn ensure_finish_checks(conn: &Connection, row: i64) -> Result<()> {
+    ensure_closed_session_stays_done(conn, row)?;
+    let finished: bool = conn.query_row(
+        "SELECT e.deleted_at IS NULL AND st.status_group = 'done'
+           FROM entries e JOIN statuses st ON st.id = e.status_id
+          WHERE e.id = ?1",
+        [row],
+        |r| r.get(0),
+    )?;
+    if !finished {
+        return Ok(());
+    }
+    ensure_finished_entries_hold_no_fog(conn, &[row])?;
+    ensure_finished_entry_not_blocked(conn, row)?;
+    ensure_finished_entry_children_finished(conn, row)
+}
+
+/// Runs every finish check on each of `rows` after a workflow-level change
+/// that moves entries, and before any version, so a refusal rolls the whole
+/// change back (spec FR-020, FR-035). It runs the same checks as
+/// [`ensure_finish_checks`] on every row, but a refusal that covers several
+/// entries lists each blocking entry in its message and details.
+pub(crate) fn ensure_finish_checks_all(conn: &Connection, rows: &[i64]) -> Result<()> {
+    for row in rows {
+        ensure_closed_session_stays_done(conn, *row)?;
+    }
+    let finished: Vec<i64> = {
+        let mut stmt = conn.prepare(
+            "SELECT e.id FROM entries e JOIN statuses st ON st.id = e.status_id
+              WHERE e.id IN (SELECT value FROM json_each(?1))
+                AND e.deleted_at IS NULL AND st.status_group = 'done'
+              ORDER BY e.number",
+        )?;
+        stmt.query_map([serde_json::to_string(rows)?], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    ensure_finished_entries_hold_no_fog(conn, &finished)?;
+    ensure_none_held_back(
+        conn,
+        &finished,
+        UNFINISHED_BLOCKERS,
+        ensure_finished_entry_not_blocked,
+        |entries, held| {
+            Error::new(
+                ErrorCode::EntryBlocked,
+                format!(
+                    "this change would finish {entries}, which are blocked by entries that aren't finished ({held}); finish each blocker first, or remove each link with `ornotes entry unlink <entry> --blocked-by <blocker> --reason <text>`"
+                ),
+            )
+        },
+        "blocked_by",
+    )?;
+    ensure_none_held_back(
+        conn,
+        &finished,
+        UNFINISHED_CHILDREN,
+        ensure_finished_entry_children_finished,
+        |entries, held| {
+            Error::new(
+                ErrorCode::EntryHasUnfinishedChildren,
+                format!(
+                    "this change would finish {entries}, which have unfinished children ({held}); finish or drop each child first, or remove each from its parent with `ornotes entry unlink <child> --part-of <entry> --reason <text>`"
+                ),
+            )
+        },
+        "children",
+    )
+}
+
+/// Refuses when any of `finished` has an entry `sql` selects for it, such as
+/// an unfinished blocker or child. One such entry gets the refusal `single`
+/// gives it; several get `several`'s, given the held entries' IDs and
+/// `e1: e2, e3; e4: e5`, with each
+/// entry and what holds it back under `key` in `details.entries`.
+fn ensure_none_held_back(
+    conn: &Connection,
+    finished: &[i64],
+    sql: &str,
+    single: fn(&Connection, i64) -> Result<()>,
+    several: impl Fn(&str, &str) -> Error,
+    key: &str,
+) -> Result<()> {
+    let mut held: Vec<(i64, Vec<String>, Vec<Value>)> = Vec::new();
+    for row in finished {
+        let (ids, listed) = listed_entries(conn, sql, *row)?;
+        if !ids.is_empty() {
+            held.push((*row, ids, listed));
+        }
+    }
+    match held.as_slice() {
+        [] => Ok(()),
+        [(row, _, _)] => single(conn, *row),
+        _ => {
+            let mut ids_held = Vec::new();
+            let mut parts = Vec::new();
+            let mut entries = Vec::new();
+            for (row, ids, listed) in held {
+                let (id, title): (String, String) = conn.query_row(
+                    "SELECT number, title FROM entries WHERE id = ?1",
+                    [row],
+                    |r| Ok((entry_id(r.get(0)?), r.get(1)?)),
+                )?;
+                parts.push(format!("{id}: {}", ids.join(", ")));
+                ids_held.push(id.clone());
+                entries.push(json!({"id": id, "title": title, key: listed}));
+            }
+            Err(several(&ids_held.join(", "), &parts.join("; "))
+                .with_details(json!({"entries": entries})))
+        }
+    }
+}
+
+/// The live unfinished entries an entry is "blocked by".
+const UNFINISHED_BLOCKERS: &str = "SELECT t.number, t.title FROM links l
+       JOIN entries t ON t.id = l.target_id
+       JOIN statuses st ON st.id = t.status_id
+      WHERE l.entry_id = ?1 AND l.kind = 'blocked_by'
+        AND t.deleted_at IS NULL AND st.status_group != 'done'
+      ORDER BY t.number";
+
+/// The live unfinished children of an entry.
+const UNFINISHED_CHILDREN: &str = "SELECT c.number, c.title FROM entries c
+       JOIN statuses st ON st.id = c.status_id
+      WHERE c.parent_id = ?1 AND c.deleted_at IS NULL AND st.status_group != 'done'
+      ORDER BY c.number";
+
+/// The ID and title of each entry `sql` selects for `row`, as `(id, title)`
+/// pairs and as the JSON objects a refusal's details list.
+fn listed_entries(conn: &Connection, sql: &str, row: i64) -> Result<(Vec<String>, Vec<Value>)> {
+    let mut stmt = conn.prepare_cached(sql)?;
+    let pairs = stmt
+        .query_map([row], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let ids = pairs.iter().map(|(number, _)| entry_id(*number)).collect();
+    let listed = pairs
+        .into_iter()
+        .map(|(number, title)| json!({"id": entry_id(number), "title": title}))
+        .collect();
+    Ok((ids, listed))
+}
+
+/// Refuses a finished entry that is "blocked by" a live entry that isn't
+/// finished. A deleted blocker doesn't block.
+fn ensure_finished_entry_not_blocked(conn: &Connection, row: i64) -> Result<()> {
+    let (blockers, listed) = listed_entries(conn, UNFINISHED_BLOCKERS, row)?;
+    if blockers.is_empty() {
+        return Ok(());
+    }
+    let id = canonical_id(conn, row)?;
+    let message = match blockers.as_slice() {
+        [blocker] => format!(
+            "{id} is blocked by {blocker}, which isn't finished; finish {blocker} first, or remove the link with `ornotes entry unlink {id} --blocked-by {blocker} --reason <text>`"
+        ),
+        _ => format!(
+            "{id} is blocked by {}, which aren't finished; finish each of them first, or remove each link with `ornotes entry unlink {id} --blocked-by <entry> --reason <text>`",
+            blockers.join(", ")
+        ),
+    };
+    Err(Error::new(ErrorCode::EntryBlocked, message)
+        .with_details(json!({"entry": id, "blocked_by": listed})))
+}
+
+/// Refuses a finished entry with a live child that isn't finished.
+fn ensure_finished_entry_children_finished(conn: &Connection, row: i64) -> Result<()> {
+    let (children, listed) = listed_entries(conn, UNFINISHED_CHILDREN, row)?;
+    if children.is_empty() {
+        return Ok(());
+    }
+    let id = canonical_id(conn, row)?;
+    let message = match children.as_slice() {
+        [child] => format!(
+            "{id} has the unfinished child {child}; finish or drop {child} first, or remove it from {id} with `ornotes entry unlink {child} --part-of {id} --reason <text>`"
+        ),
+        _ => format!(
+            "{id} has the unfinished children {}; finish or drop each of them first, or remove each from {id} with `ornotes entry unlink <child> --part-of {id} --reason <text>`",
+            children.join(", ")
+        ),
+    };
+    Err(Error::new(ErrorCode::EntryHasUnfinishedChildren, message)
+        .with_details(json!({"entry": id, "children": listed})))
+}
+
+/// The status of an entry when it is live and finished (in a done-group
+/// status), or `None` when it is deleted or unfinished.
+pub(crate) fn finished_status(conn: &Connection, row: i64) -> Result<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT st.name FROM entries e JOIN statuses st ON st.id = e.status_id
+              WHERE e.id = ?1 AND e.deleted_at IS NULL AND st.status_group = 'done'",
+            [row],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+/// Whether an entry is live and unfinished.
+pub(crate) fn is_live_unfinished(conn: &Connection, row: i64) -> Result<bool> {
+    Ok(conn.query_row(
+        "SELECT e.deleted_at IS NULL AND st.status_group != 'done'
+           FROM entries e JOIN statuses st ON st.id = e.status_id
+          WHERE e.id = ?1",
+        [row],
+        |r| r.get(0),
+    )?)
+}
+
+/// The live finished entries among `rows`, read before a change that may
+/// reopen them, so [`ensure_reopened_not_under_finished`] checks only the
+/// entries the change reopens.
+pub(crate) fn finished_rows(conn: &Connection, rows: &[i64]) -> Result<Vec<i64>> {
+    let mut stmt = conn.prepare(
+        "SELECT e.id FROM entries e JOIN statuses st ON st.id = e.status_id
+          WHERE e.id IN (SELECT value FROM json_each(?1))
+            AND e.deleted_at IS NULL AND st.status_group = 'done'
+          ORDER BY e.id",
+    )?;
+    Ok(stmt
+        .query_map([serde_json::to_string(rows)?], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// What to run to reopen a finished entry.
+fn reopen_advice(id: &str) -> String {
+    format!("`ornotes entry status {id} <status> --reason <text>`")
+}
+
+/// Refuses a change that left any of `rows` live and unfinished while it is
+/// a live child of a live finished entry, or a blocker of one: a finished
+/// entry has no unfinished child and no unfinished blocker, so finished work
+/// reopens top-down, the finished entry first. `rows` are the entries the
+/// change reopened or restored: each was finished or deleted before it, so
+/// an older violation can't block an unrelated change. Called after the
+/// change and before its versions, so a refusal rolls the change back. A
+/// child is refused with `ENTRY_HAS_UNFINISHED_CHILDREN` before a blocker
+/// with `ENTRY_BLOCKED`, each naming the finished entry. A finished entry of
+/// a deleted session still counts, but it is hidden, so the refusal names
+/// its session in the message and `details.deleted_sessions`, and says to
+/// restore the session and take the entry over into `acting` first (spec
+/// FR-020).
+pub(crate) fn ensure_reopened_not_under_finished(
+    conn: &Connection,
+    rows: &[i64],
+    acting: &Session,
+) -> Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let rows = serde_json::to_string(rows)?;
+    let acting = acting.name.as_str();
+    let children = held_by_finished(
+        conn,
+        "SELECT p.number, p.title, pst.name,
+                CASE WHEN ps.deleted_at IS NOT NULL THEN ps.id END,
+                c.number, c.title
+           FROM entries c
+           JOIN statuses cst ON cst.id = c.status_id
+           JOIN entries p ON p.id = c.parent_id
+           JOIN statuses pst ON pst.id = p.status_id
+           JOIN sessions ps ON ps.id = p.session_id
+          WHERE c.id IN (SELECT value FROM json_each(?1))
+            AND c.deleted_at IS NULL AND cst.status_group != 'done'
+            AND p.deleted_at IS NULL AND pst.status_group = 'done'
+          ORDER BY p.number, c.number",
+        &rows,
+    )?;
+    if let Some(error) = refuse_held(
+        children,
+        ErrorCode::EntryHasUnfinishedChildren,
+        "children",
+        acting,
+        |finished, status, deleted, child| {
+            let rule = format!(
+                "{child} is part of {finished}, which is finished in '{status}', and a finished entry can't have an unfinished child"
+            );
+            let unlink =
+                format!("`ornotes entry unlink {child} --part-of {finished} --reason <text>`");
+            match deleted {
+                None => format!(
+                    "{rule}; reopen {finished} first with {}, then {child}, or remove {child} from {finished} with {unlink}",
+                    reopen_advice(finished)
+                ),
+                Some(session) => format!(
+                    "{rule}; {finished} belongs to the deleted session '{}', so to reopen it first, {}, reopen it with {}, then {child}; or remove {child} from {finished} with {unlink}; if you restored '{}', then hide it again with {}",
+                    session.name,
+                    take_over_advice(session, finished, acting),
+                    reopen_advice(finished),
+                    session.name,
+                    session.delete_command()
+                ),
+            }
+        },
+        |held, pairs| {
+            format!(
+                "this change would reopen {held}, which are children of finished entries ({pairs}), and a finished entry can't have an unfinished child; reopen each finished entry first with {}, or remove each child from it with `ornotes entry unlink <child> --part-of <entry> --reason <text>`",
+                reopen_advice("<entry>")
+            )
+        },
+    ) {
+        return Err(error);
+    }
+    let blockers = held_by_finished(
+        conn,
+        "SELECT d.number, d.title, dst.name,
+                CASE WHEN ds.deleted_at IS NOT NULL THEN ds.id END,
+                b.number, b.title
+           FROM links l
+           JOIN entries b ON b.id = l.target_id
+           JOIN statuses bst ON bst.id = b.status_id
+           JOIN entries d ON d.id = l.entry_id
+           JOIN statuses dst ON dst.id = d.status_id
+           JOIN sessions ds ON ds.id = d.session_id
+          WHERE l.kind = 'blocked_by' AND b.id IN (SELECT value FROM json_each(?1))
+            AND b.deleted_at IS NULL AND bst.status_group != 'done'
+            AND d.deleted_at IS NULL AND dst.status_group = 'done'
+          ORDER BY d.number, b.number",
+        &rows,
+    )?;
+    match refuse_held(
+        blockers,
+        ErrorCode::EntryBlocked,
+        "blocked_by",
+        acting,
+        |finished, status, deleted, blocker| {
+            let rule = format!(
+                "{blocker} blocks {finished}, which is finished in '{status}', and a finished entry can't be blocked by an entry that isn't finished"
+            );
+            let unlink =
+                format!("`ornotes entry unlink {finished} --blocked-by {blocker} --reason <text>`");
+            match deleted {
+                None => format!(
+                    "{rule}; reopen {finished} first with {}, then {blocker}, or remove the link with {unlink}",
+                    reopen_advice(finished)
+                ),
+                Some(session) => format!(
+                    "{rule}; {finished} belongs to the deleted session '{}', so {}, then reopen it first with {} or remove the link with {unlink}, then reopen {blocker}, then hide '{}' again with {}",
+                    session.name,
+                    take_over_advice(session, finished, acting),
+                    reopen_advice(finished),
+                    session.name,
+                    session.delete_command()
+                ),
+            }
+        },
+        |held, pairs| {
+            format!(
+                "this change would reopen {held}, which block finished entries ({pairs}), and a finished entry can't be blocked by an entry that isn't finished; reopen each finished entry first with {}, or remove each link with `ornotes entry unlink <entry> --blocked-by <blocker> --reason <text>`",
+                reopen_advice("<entry>")
+            )
+        },
+    ) {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+/// A deleted session that holds an entry a refusal names. Its entries are
+/// hidden until it is restored, and when another deleted session of the
+/// workspace shares its name, `session restore` needs its deletion time to
+/// pick it (spec FR-014).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DeletedSession {
+    pub name: String,
+    pub deleted_at: String,
+    /// Whether another deleted session of the workspace has the same name.
+    pub shared: bool,
+}
+
+impl DeletedSession {
+    /// Loads the deleted session with row ID `id`.
+    pub(crate) fn load(conn: &Connection, id: i64) -> Result<Self> {
+        Ok(conn.query_row(
+            "SELECT s.name, s.deleted_at,
+                    (SELECT COUNT(*) FROM sessions o
+                      WHERE o.workspace_id = s.workspace_id AND o.name = s.name
+                        AND o.deleted_at IS NOT NULL)
+               FROM sessions s WHERE s.id = ?1",
+            [id],
+            |r| {
+                Ok(Self {
+                    name: r.get(0)?,
+                    deleted_at: r.get(1)?,
+                    shared: r.get::<_, i64>(2)? > 1,
+                })
+            },
+        )?)
+    }
+
+    /// The command that restores it, picking it by its deletion time when
+    /// another deleted session shares its name.
+    pub(crate) fn restore_command(&self) -> String {
+        if self.shared {
+            format!(
+                "`ornotes session restore {} --deleted-at {} --reason <text>`",
+                self.name, self.deleted_at
+            )
+        } else {
+            format!("`ornotes session restore {} --reason <text>`", self.name)
+        }
+    }
+
+    /// The command that hides it again once its entry is taken over, so that
+    /// following the advice doesn't undo another session's delete. It is
+    /// restored closed, so it can be deleted at once.
+    pub(crate) fn delete_command(&self) -> String {
+        format!("`ornotes session delete {} --reason <text>`", self.name)
+    }
+
+    /// Its item in a refusal's `details.deleted_sessions`.
+    pub(crate) fn detail(&self) -> Value {
+        json!({"session": self.name, "deleted_at": self.deleted_at})
+    }
+}
+
+/// The deleted session with row ID `id`, if any.
+fn deleted_session(conn: &Connection, id: Option<i64>) -> Result<Option<DeletedSession>> {
+    id.map(|id| DeletedSession::load(conn, id)).transpose()
+}
+
+/// The items of `details.deleted_sessions` for `sessions`, sorted by name
+/// and deletion time, each once.
+pub(crate) fn deleted_session_details<'a>(
+    sessions: impl IntoIterator<Item = &'a DeletedSession>,
+) -> Vec<Value> {
+    let mut sessions: Vec<&DeletedSession> = sessions.into_iter().collect();
+    sessions.sort_by(|a, b| (&a.name, &a.deleted_at).cmp(&(&b.name, &b.deleted_at)));
+    sessions.dedup();
+    sessions.into_iter().map(DeletedSession::detail).collect()
+}
+
+/// What to run to bring back `entry` of the deleted session `session` and
+/// take it over into the acting session `acting`: a deleted session's
+/// entries are hidden, so no command finds them until it is restored, and a
+/// session writes only to its own entries.
+fn take_over_advice(session: &DeletedSession, entry: &str, acting: &str) -> String {
+    format!(
+        "run {}, take {entry} over with `ornotes entry move {entry} --to-session {acting} --reason <text>`",
+        session.restore_command()
+    )
+}
+
+/// What to add to a refusal that lists several entries when some of them
+/// belong to deleted sessions, as `(entry, session)` pairs: restore each
+/// session, take each entry over into `acting`, then hide each session
+/// again. Empty when none does.
+fn deleted_sessions_advice(deleted: &[(String, DeletedSession)], acting: &str) -> String {
+    if deleted.is_empty() {
+        return String::new();
+    }
+    let listed: Vec<String> = deleted
+        .iter()
+        .map(|(entry, session)| {
+            format!(
+                "{entry} in '{}', restored with {}",
+                session.name,
+                session.restore_command()
+            )
+        })
+        .collect();
+    format!(
+        "; for each entry of a deleted session ({}), first restore its session and take the entry over with `ornotes entry move <entry> --to-session {acting} --reason <text>`, then hide each session again with `ornotes session delete <session> --reason <text>`",
+        listed.join("; ")
+    )
+}
+
+/// A finished entry's ID, title, status, and its session when that session
+/// is deleted, with the reopened entries it holds as `(id, title)` pairs.
+type Held = (
+    String,
+    String,
+    String,
+    Option<DeletedSession>,
+    Vec<(String, String)>,
+);
+
+/// The finished entries `sql` selects for the JSON list of rows `rows`, each
+/// with the reopened entries it holds; `sql` returns the finished entry's
+/// number, title, status, and its session's row ID when that session is
+/// deleted (or NULL), then the held entry's number and title, ordered by the
+/// finished entry.
+fn held_by_finished(conn: &Connection, sql: &str, rows: &str) -> Result<Vec<Held>> {
+    let mut stmt = conn.prepare(sql)?;
+    let pairs = stmt
+        .query_map([rows], |r| {
+            Ok((
+                entry_id(r.get(0)?),
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<i64>>(3)?,
+                entry_id(r.get(4)?),
+                r.get::<_, String>(5)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut held: Vec<Held> = Vec::new();
+    for (finished, title, status, deleted, id, held_title) in pairs {
+        match held.last_mut() {
+            Some(last) if last.0 == finished => last.4.push((id, held_title)),
+            _ => {
+                let deleted = deleted_session(conn, deleted)?;
+                held.push((finished, title, status, deleted, vec![(id, held_title)]))
+            }
+        }
+    }
+    Ok(held)
+}
+
+/// The refusal for `held`, or `None` when it is empty: `single` words one
+/// finished entry holding one reopened entry, given the finished entry, its
+/// status, its deleted session if any, and the held entry; `several` words
+/// any other case, given the held entries' IDs and `e1: e2, e3; e4: e5`, and
+/// gets advice added for the finished entries of deleted sessions, which
+/// `acting` takes over. The details list each finished entry with what it
+/// holds under `key`, and the deleted sessions under `deleted_sessions`.
+fn refuse_held(
+    held: Vec<Held>,
+    code: ErrorCode,
+    key: &str,
+    acting: &str,
+    single: impl Fn(&str, &str, Option<&DeletedSession>, &str) -> String,
+    several: impl Fn(&str, &str) -> String,
+) -> Option<Error> {
+    let listed = |items: &[(String, String)]| -> Vec<Value> {
+        items
+            .iter()
+            .map(|(id, title)| json!({"id": id, "title": title}))
+            .collect()
+    };
+    let deleted: Vec<(String, DeletedSession)> = held
+        .iter()
+        .filter_map(|(finished, _, _, session, _)| {
+            session.clone().map(|session| (finished.clone(), session))
+        })
+        .collect();
+    let deleted_sessions = deleted_session_details(deleted.iter().map(|(_, session)| session));
+    match held.as_slice() {
+        [] => None,
+        [(finished, _, status, session, items)] if items.len() == 1 => Some(
+            Error::new(
+                code,
+                single(finished, status, session.as_ref(), &items[0].0),
+            )
+            .with_details(json!({
+                "entry": finished,
+                key: listed(items),
+                "deleted_sessions": deleted_sessions,
+            })),
+        ),
+        _ => {
+            let mut ids: Vec<&str> = Vec::new();
+            let mut parts = Vec::new();
+            let mut entries = Vec::new();
+            for (finished, title, _, _, items) in &held {
+                for (id, _) in items {
+                    if !ids.contains(&id.as_str()) {
+                        ids.push(id);
+                    }
+                }
+                let names: Vec<&str> = items.iter().map(|(id, _)| id.as_str()).collect();
+                parts.push(format!("{finished}: {}", names.join(", ")));
+                entries.push(json!({"id": finished, "title": title, key: listed(items)}));
+            }
+            let message = format!(
+                "{}{}",
+                several(&ids.join(", "), &parts.join("; ")),
+                deleted_sessions_advice(&deleted, acting)
+            );
+            Some(Error::new(code, message).with_details(json!({
+                "entries": entries,
+                "deleted_sessions": deleted_sessions,
+            })))
+        }
+    }
+}
+
 /// Moves an entry to another status of its workflow, refusing a change that
-/// no transition allows.
+/// no transition allows. A move that needs a reason is refused; see
+/// [`set_status_with`].
 pub fn set_status(
     conn: &Connection,
     workspace: &Workspace,
@@ -407,25 +1329,54 @@ pub fn set_status(
     id: &str,
     status: &str,
 ) -> Result<Entry> {
+    set_status_with(conn, workspace, acting, id, status, ChangeNotes::default())
+}
+
+/// [`set_status`] with the notes the change records. A move into a status
+/// that requires a reason, or along a transition that does, is refused with
+/// `REASON_REQUIRED` unless `notes` carries one (spec FR-024).
+pub fn set_status_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    status: &str,
+    notes: ChangeNotes<'_>,
+) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
     let workflow = workflow::get(conn, workspace, &entry.workflow)?;
     let target = workflow.status(status)?.clone();
+    if target.name == entry.status {
+        let advice = if notes.human_note.is_some() {
+            format!(
+                "; to rewrite its human note, run `ornotes entry human-note set {} --text <text>`",
+                entry.id
+            )
+        } else {
+            String::new()
+        };
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{} is already in '{}'; nothing changed{advice}",
+                entry.id, entry.status
+            ),
+        )
+        .with_details(json!({"entry": entry.id, "status": entry.status})));
+    }
     let allowed = workflow.allowed_from(&entry.status);
     if !allowed.contains(&target.name) {
-        let message = if target.name == entry.status {
-            format!("{id} is already in '{}'", entry.status)
-        } else {
-            format!(
-                "{id} can't move from '{}' to '{}'; it can move to {}",
-                entry.status,
-                target.name,
-                if allowed.is_empty() {
-                    "no other status".to_owned()
-                } else {
-                    allowed.join(", ")
-                }
-            )
-        };
+        let message = format!(
+            "{id} can't move from '{}' to '{}'; it can move to {}",
+            entry.status,
+            target.name,
+            if allowed.is_empty() {
+                "no other status".to_owned()
+            } else {
+                allowed.join(", ")
+            }
+        );
         return Err(
             Error::new(ErrorCode::TransitionNotAllowed, message).with_details(json!({
                 "entry": id,
@@ -435,17 +1386,48 @@ pub fn set_status(
             })),
         );
     }
+    if notes.reason.is_none() && workflow.move_requires_reason(&entry.status, &target.name) {
+        let by_status = target.requires_reason;
+        return Err(Error::new(
+            ErrorCode::ReasonRequired,
+            format!(
+                "moving {id} from '{}' to '{}' needs a reason, because {}; run `ornotes entry status {id} {} --reason <text>`",
+                entry.status,
+                target.name,
+                if by_status {
+                    format!("the status '{}' requires one", target.name)
+                } else {
+                    "the transition requires one".to_owned()
+                },
+                target.name
+            ),
+        )
+        .with_details(json!({
+            "entry": id,
+            "from": entry.status,
+            "to": target.name,
+        })));
+    }
     conn.execute(
         "UPDATE entries SET status_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
     )?;
-    ensure_closed_session_stays_done(conn, entry.row)?;
-    ensure_finished_entries_hold_no_fog(conn, &[entry.row])?;
-    version::write_version(conn, entry.row, acting.id)?;
+    write_human_note(conn, entry.row, notes.human_note)?;
+    ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
+    ensure_finish_checks(conn, entry.row)?;
+    if entry.status_group == StatusGroup::Done {
+        ensure_reopened_not_under_finished(conn, &[entry.row], acting)?;
+    }
+    version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }
 
-/// Moves an entry to another workflow, in the status named.
+/// Moves an entry to another workflow, in the status named, which must not
+/// be in the done group (spec FR-021). A move within the entry's own
+/// workflow is refused with `INVALID_INPUT`, since `entry status` moves it
+/// there along the workflow's transitions. Reopening a finished entry, or
+/// landing in a status that requires a reason, is refused without one; see
+/// [`set_workflow_with`].
 pub fn set_workflow(
     conn: &Connection,
     workspace: &Workspace,
@@ -454,16 +1436,107 @@ pub fn set_workflow(
     workflow: &str,
     status: &str,
 ) -> Result<Entry> {
+    set_workflow_with(
+        conn,
+        workspace,
+        acting,
+        id,
+        workflow,
+        status,
+        ChangeNotes::default(),
+    )
+}
+
+/// [`set_workflow`] with the notes the change records. Moving a finished
+/// entry reopens it, and landing in a status that requires a reason needs
+/// one: each is refused with `REASON_REQUIRED` unless `notes` carries a
+/// reason (spec FR-021, FR-024). Both are refused before the change.
+pub fn set_workflow_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    workflow: &str,
+    status: &str,
+    notes: ChangeNotes<'_>,
+) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
     let target = workflow::get(conn, workspace, workflow)?;
     let target_status = target.status(status)?;
+    if target.name == entry.workflow && target_status.name == entry.status {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{} is already in '{}' of '{}'; nothing changed",
+                entry.id, entry.status, entry.workflow
+            ),
+        )
+        .with_details(json!({
+            "entry": entry.id,
+            "workflow": entry.workflow,
+            "status": entry.status,
+        })));
+    }
+    if target.name == entry.workflow {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{id} is already in the workflow '{}', and `ornotes entry workflow` moves an entry only to another workflow; to move it within '{}', run `ornotes entry status {id} {}`, which follows the workflow's transitions",
+                entry.workflow, entry.workflow, target_status.name
+            ),
+        )
+        .with_details(json!({
+            "entry": id,
+            "workflow": entry.workflow,
+            "status": target_status.name,
+        })));
+    }
+    refuse_done_target(&target, target_status, |unfinished| {
+        format!(
+            "move {} into one of its unfinished statuses ({unfinished}), then run `ornotes entry status {} {}`",
+            entry.id, entry.id, target_status.name
+        )
+    })?;
+    if notes.reason.is_none() && entry.status_group == StatusGroup::Done {
+        return Err(Error::new(
+            ErrorCode::ReasonRequired,
+            format!(
+                "{id} is finished in '{}', and moving it to another workflow reopens it, which needs a reason; run `ornotes entry workflow {id} {} --status {} --reason <text>`",
+                entry.status, target.name, target_status.name
+            ),
+        )
+        .with_details(json!({
+            "entry": id,
+            "from": {"workflow": entry.workflow, "status": entry.status},
+            "to": {"workflow": target.name, "status": target_status.name},
+        })));
+    }
+    if notes.reason.is_none() && target_status.requires_reason {
+        return Err(Error::new(
+            ErrorCode::ReasonRequired,
+            format!(
+                "moving {id} into '{}' of '{}' needs a reason, because the status '{}' requires one; run `ornotes entry workflow {id} {} --status {} --reason <text>`",
+                target_status.name, target.name, target_status.name, target.name, target_status.name
+            ),
+        )
+        .with_details(json!({
+            "entry": id,
+            "from": {"workflow": entry.workflow, "status": entry.status},
+            "to": {"workflow": target.name, "status": target_status.name},
+        })));
+    }
     conn.execute(
         "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
         params![entry.row, target.id, target_status.id],
     )?;
-    ensure_closed_session_stays_done(conn, entry.row)?;
-    ensure_finished_entries_hold_no_fog(conn, &[entry.row])?;
-    version::write_version(conn, entry.row, acting.id)?;
+    write_human_note(conn, entry.row, notes.human_note)?;
+    ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
+    ensure_finish_checks(conn, entry.row)?;
+    if entry.status_group == StatusGroup::Done {
+        ensure_reopened_not_under_finished(conn, &[entry.row], acting)?;
+    }
+    version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }
 
@@ -474,6 +1547,10 @@ pub struct VersionInfo {
     pub written_at: String,
     pub session: String,
     pub changed: Vec<String>,
+    /// Why the version was written, or `None` when no reason was recorded.
+    pub reason: Option<String>,
+    /// Whether the entry had a human note at this version.
+    pub has_human_note: bool,
     /// The entry as this version left it, for text output only: `--json`
     /// leaves it out so the output contract stays as it was.
     #[serde(skip_serializing)]
@@ -488,12 +1565,18 @@ pub struct VersionDetail {
     pub written_at: String,
     pub session: String,
     pub changed: Vec<String>,
+    /// Why the version was written, or `None` when no reason was recorded.
+    pub reason: Option<String>,
+    /// Whether the entry had a human note at this version.
+    pub has_human_note: bool,
     pub snapshot: Snapshot,
 }
 
 fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<VersionInfo>> {
     let mut stmt = conn.prepare(
-        "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot FROM entry_versions v
+        "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot, v.reason,
+                v.human_note IS NOT NULL
+           FROM entry_versions v
            JOIN sessions s ON s.id = v.session_id
           WHERE v.entry_id = ?1 AND (?2 IS NULL OR v.version = ?2) ORDER BY v.version",
     )?;
@@ -504,16 +1587,20 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
             r.get::<_, String>(2)?,
             r.get::<_, String>(3)?,
             r.get::<_, String>(4)?,
+            r.get::<_, Option<String>>(5)?,
+            r.get::<_, bool>(6)?,
         ))
     })?;
     let mut versions = Vec::new();
     for item in rows {
-        let (version, written_at, session, changed, snapshot) = item?;
+        let (version, written_at, session, changed, snapshot, reason, has_human_note) = item?;
         versions.push(VersionInfo {
             version,
             written_at,
             session,
             changed: serde_json::from_str(&changed)?,
+            reason,
+            has_human_note,
             snapshot: serde_json::from_str(&snapshot)?,
         });
     }
@@ -549,8 +1636,17 @@ pub fn show_version(
         written_at: info.written_at,
         session: info.session,
         changed: info.changed,
+        reason: info.reason,
+        has_human_note: info.has_human_note,
         snapshot: info.snapshot,
     })
+}
+
+/// The reason one version was written, or `None` when none was recorded.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VersionReason {
+    pub version: i64,
+    pub reason: Option<String>,
 }
 
 fn canonical_id(conn: &Connection, row: i64) -> Result<String> {
@@ -579,6 +1675,13 @@ pub struct Diff {
     pub fields: Vec<FieldChange>,
     /// A unified line diff of the body, or `None` when it didn't change.
     pub body_diff: Option<String>,
+    /// The reason for each version after the older one, up to the newer one.
+    pub reasons: Vec<VersionReason>,
+    /// Whether the entry had a human note at the `to` version.
+    pub has_human_note: bool,
+    /// Whether the human note differs between the two versions; its text
+    /// never shows here.
+    pub human_note_changed: bool,
 }
 
 /// Compares two versions of an entry; `to` defaults to the latest.
@@ -612,12 +1715,36 @@ pub fn diff(
             .header(&format!("version {from}"), &format!("version {to}"))
             .to_string()
     });
+    let reasons = {
+        let mut stmt = conn.prepare(
+            "SELECT version, reason FROM entry_versions
+              WHERE entry_id = ?1 AND version > ?2 AND version <= ?3 ORDER BY version",
+        )?;
+        stmt.query_map(params![row, from.min(to), from.max(to)], |r| {
+            Ok(VersionReason {
+                version: r.get(0)?,
+                reason: r.get(1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?
+    };
+    let note_at = |version: i64| -> Result<Option<String>> {
+        Ok(conn.query_row(
+            "SELECT human_note FROM entry_versions WHERE entry_id = ?1 AND version = ?2",
+            params![row, version],
+            |r| r.get(0),
+        )?)
+    };
+    let (note_before, note_after) = (note_at(from)?, note_at(to)?);
     Ok(Diff {
         entry: canonical_id(conn, row)?,
         from,
         to,
         fields,
         body_diff,
+        reasons,
+        has_human_note: note_after.is_some(),
+        human_note_changed: note_before != note_after,
     })
 }
 
@@ -639,7 +1766,7 @@ pub struct ListFilter {
 
 const SUMMARY_SELECT: &str =
     "SELECT e.number, e.title, w.name, st.name, st.status_group, st.needs_human, s.name,
-        p.number, e.deleted_at IS NOT NULL, e.version, e.updated_at
+        p.number, e.deleted_at IS NOT NULL, e.version, e.updated_at, e.human_note IS NOT NULL
    FROM entries e
    JOIN workflows w ON w.id = e.workflow_id
    JOIN statuses st ON st.id = e.status_id
@@ -658,17 +1785,47 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
         session: row.get(6)?,
         parent: row.get::<_, Option<i64>>(7)?.map(entry_id),
         deleted: row.get(8)?,
+        has_human_note: row.get(11)?,
         version: row.get(9)?,
         updated_at: row.get(10)?,
     })
 }
 
+/// Refuses a filter value that names nothing: a session that isn't found
+/// (`SESSION_NOT_FOUND`), a workflow (`WORKFLOW_NOT_FOUND`), a status of the
+/// filter's workflow, or of any workflow without one (`STATUS_NOT_FOUND`),
+/// and a parent entry (`ENTRY_NOT_FOUND`) (spec FR-031).
+pub fn validate_filter(
+    conn: &Connection,
+    workspace: &Workspace,
+    filter: &ListFilter,
+) -> Result<()> {
+    crate::session::filter_row(conn, workspace, filter.session.as_deref())?;
+    match (&filter.workflow, &filter.status) {
+        (Some(name), status) => {
+            let found = workflow::get(conn, workspace, name)?;
+            if let Some(status) = status {
+                found.status(status)?;
+            }
+        }
+        (None, Some(status)) => workflow::ensure_status_exists(conn, workspace, status)?,
+        (None, None) => {}
+    }
+    if let Some(parent) = &filter.parent {
+        find_row(conn, workspace, parent)?;
+    }
+    Ok(())
+}
+
 /// Lists entries, most recently changed first: unfinished ones by default.
+/// Every filter value must name something that exists; see
+/// [`validate_filter`].
 pub fn list(
     conn: &Connection,
     workspace: &Workspace,
     filter: &ListFilter,
 ) -> Result<Vec<EntrySummary>> {
+    validate_filter(conn, workspace, filter)?;
     let mut sql = format!("{SUMMARY_SELECT} WHERE e.workspace_id = ? AND s.deleted_at IS NULL");
     let mut args: Vec<SqlValue> = vec![workspace.id.into()];
     if filter.deleted {
@@ -679,16 +1836,16 @@ pub fn list(
             sql.push_str(" AND st.status_group != 'done'");
         }
     }
-    if let Some(session) = &filter.session {
-        sql.push_str(" AND s.name = ? COLLATE NOCASE");
-        args.push(session.clone().into());
+    if let Some(session) = crate::session::filter_row(conn, workspace, filter.session.as_deref())? {
+        sql.push_str(" AND s.id = ?");
+        args.push(session.into());
     }
     if let Some(workflow) = &filter.workflow {
-        sql.push_str(" AND w.name = ? COLLATE NOCASE");
+        sql.push_str(" AND w.name = ?");
         args.push(workflow.clone().into());
     }
     if let Some(status) = &filter.status {
-        sql.push_str(" AND st.name = ? COLLATE NOCASE");
+        sql.push_str(" AND st.name = ?");
         args.push(status.clone().into());
     }
     if let Some(group) = filter.group {
@@ -756,13 +1913,51 @@ pub fn parse_since(text: &str) -> Result<Since> {
         )
     };
     if let Some(duration) = clock::parse_duration(text) {
+        if duration.is_zero() {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "'{text}' is a zero duration, which covers no time; use one of at least 1s, such as 30m, 2h, or 3d"
+                ),
+            ));
+        }
         return clock::ago(duration)
             .map(Since::Time)
             .ok_or_else(not_a_point);
     }
-    clock::parse_rfc3339(text)
-        .map(Since::Time)
-        .map_err(|_| not_a_point())
+    let time = clock::parse_rfc3339(text).map_err(|_| not_a_point())?;
+    if time > clock::now() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "'{text}' is in the future, so nothing has changed since it; use a time in the past, a duration such as 2h, or a version such as e12@3"
+            ),
+        ));
+    }
+    Ok(Since::Time(time))
+}
+
+/// The time a point in history stands for: the time itself, or the time a
+/// version was written.
+pub fn since_time(conn: &Connection, workspace: &Workspace, since: &Since) -> Result<String> {
+    match since {
+        Since::Time(time) => Ok(time.clone()),
+        Since::Version { entry, version } => {
+            let row = find_row(conn, workspace, entry)?;
+            conn.query_row(
+                "SELECT written_at FROM entry_versions WHERE entry_id = ?1 AND version = ?2",
+                params![row, version],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::VersionNotFound,
+                    format!("{entry} has no version {version}"),
+                )
+            })
+        }
+    }
 }
 
 /// One entry that changed since a point.
@@ -777,19 +1972,24 @@ pub struct Change {
     pub workflow: String,
     pub session: String,
     pub deleted: bool,
+    pub has_human_note: bool,
     pub version: i64,
     pub written_at: String,
     pub changed: Vec<String>,
+    /// The reason for each version written since the point, oldest first.
+    pub reasons: Vec<VersionReason>,
 }
 
 /// Lists the entries changed since a point, in the workspace or one session,
-/// most recent first, with every field that changed since.
+/// most recent first, with every field that changed since. A session that
+/// isn't found is refused.
 pub fn changes_since(
     conn: &Connection,
     workspace: &Workspace,
     since: &Since,
     session: Option<&str>,
 ) -> Result<Vec<Change>> {
+    let session_row = crate::session::filter_row(conn, workspace, session)?;
     let (time_after, id_after): (Option<String>, Option<i64>) = match since {
         Since::Time(time) => (Some(time.clone()), None),
         Since::Version { entry, version } => {
@@ -811,42 +2011,51 @@ pub fn changes_since(
         }
     };
     let mut stmt = conn.prepare(
-        "SELECT e.id, v.id, v.changed FROM entry_versions v
+        "SELECT e.id, v.id, v.changed, v.version, v.reason FROM entry_versions v
            JOIN entries e ON e.id = v.entry_id
            JOIN sessions s ON s.id = e.session_id
           WHERE e.workspace_id = ?1 AND s.deleted_at IS NULL
             AND (?2 IS NULL OR v.written_at > ?2) AND (?3 IS NULL OR v.id > ?3)
-            AND (?4 IS NULL OR s.name = ?4 COLLATE NOCASE)
+            AND (?4 IS NULL OR s.id = ?4)
           ORDER BY v.id",
     )?;
-    let rows = stmt.query_map(params![workspace.id, time_after, id_after, session], |r| {
-        Ok((
-            r.get::<_, i64>(0)?,
-            r.get::<_, i64>(1)?,
-            r.get::<_, String>(2)?,
-        ))
-    })?;
-    // Per entry: the newest version id seen and every field changed since.
-    let mut seen: std::collections::HashMap<i64, (i64, Vec<String>)> =
-        std::collections::HashMap::new();
+    let rows = stmt.query_map(
+        params![workspace.id, time_after, id_after, session_row],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
+        },
+    )?;
+    // Per entry: the newest version id seen, every field changed since, and
+    // each version's reason.
+    type Seen = (i64, Vec<String>, Vec<VersionReason>);
+    let mut seen: std::collections::HashMap<i64, Seen> = std::collections::HashMap::new();
     for item in rows {
-        let (row, version_id, fields) = item?;
+        let (row, version_id, fields, version, reason) = item?;
         let fields: Vec<String> = serde_json::from_str(&fields)?;
-        let slot = seen.entry(row).or_insert_with(|| (version_id, Vec::new()));
+        let slot = seen
+            .entry(row)
+            .or_insert_with(|| (version_id, Vec::new(), Vec::new()));
         slot.0 = version_id;
         for field in fields {
             if !slot.1.contains(&field) {
                 slot.1.push(field);
             }
         }
+        slot.2.push(VersionReason { version, reason });
     }
-    let mut ordered: Vec<(i64, i64, Vec<String>)> = seen
+    let mut ordered: Vec<(i64, i64, Vec<String>, Vec<VersionReason>)> = seen
         .into_iter()
-        .map(|(row, (last, fields))| (row, last, fields))
+        .map(|(row, (last, fields, reasons))| (row, last, fields, reasons))
         .collect();
     ordered.sort_by_key(|item| std::cmp::Reverse(item.1));
     let mut changes = Vec::new();
-    for (row, _, fields) in ordered {
+    for (row, _, fields, reasons) in ordered {
         let entry = load(conn, row)?;
         let written_at: String = conn.query_row(
             "SELECT written_at FROM entry_versions WHERE entry_id = ?1 ORDER BY version DESC LIMIT 1",
@@ -860,53 +2069,215 @@ pub fn changes_since(
             workflow: entry.workflow,
             session: entry.session,
             deleted: entry.deleted,
+            has_human_note: entry.has_human_note,
             version: entry.version,
             written_at,
             changed: fields,
+            reasons,
         });
     }
     Ok(changes)
 }
 
-/// A deleted entry, with the fog items that moved off it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Deletion {
-    pub entry: Entry,
-    /// The IDs of the fog items that were attached to the entry and now sit
-    /// at its session's top level.
-    pub moved_fog: Vec<String>,
-}
-
-/// Deletes an entry: it leaves every list and unfinished count but keeps its
-/// history, and can be restored. Its fog items move to its session's top
-/// level, so they stay on a map; restoring the entry doesn't move them back.
+/// Deletes a finished entry: it leaves every list but keeps its history, and
+/// can be restored. The reason is kept on the version it writes. Refused,
+/// before anything changes, for an unfinished entry (`ENTRY_UNFINISHED`), an
+/// entry with a live child (`ENTRY_HAS_CHILDREN`), an entry that a live
+/// unfinished entry is "blocked by" (`ENTRY_HAS_DEPENDENTS`), and an entry
+/// holding open fog (`ENTRY_HOLDS_FOG`), so deleting can't get around the
+/// rule that a session closes only when its work is finished (spec FR-023).
 pub fn delete(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
-) -> Result<Deletion> {
+    reason: &Reason,
+) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
+    ensure_deletable(conn, workspace, acting, &entry)?;
     conn.execute(
         "UPDATE entries SET deleted_at = ?2 WHERE id = ?1",
         params![entry.row, clock::now()],
     )?;
-    let moved_fog = crate::fog::move_to_top_level(conn, entry.row)?;
-    version::write_version(conn, entry.row, acting.id)?;
-    Ok(Deletion {
-        entry: load(conn, entry.row)?,
-        moved_fog,
-    })
+    let note = version::VersionNote {
+        reason: Some(reason.as_str()),
+        also_changed: &[],
+    };
+    version::write_entry_version(conn, entry.row, acting.id, note)?;
+    load(conn, entry.row)
 }
 
-/// Restores a deleted entry.
+/// Refuses to delete `entry` while it is unfinished, has a live child, blocks
+/// a live unfinished entry, or holds open fog, listing what blocks it. A
+/// child of a deleted session still counts, but it is hidden, so the refusal
+/// names its session in the message and `details.deleted_sessions`, and says
+/// to restore the session and take the child over into `acting` first (spec
+/// FR-023).
+fn ensure_deletable(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    entry: &Entry,
+) -> Result<()> {
+    let id = &entry.id;
+    if entry.status_group != StatusGroup::Done {
+        let workflow = workflow::get(conn, workspace, &entry.workflow)?;
+        let done: Vec<&str> = workflow
+            .statuses
+            .iter()
+            .filter(|status| status.group == StatusGroup::Done)
+            .map(|status| status.name.as_str())
+            .collect();
+        return Err(Error::new(
+            ErrorCode::EntryUnfinished,
+            format!(
+                "{id} is in '{}', which isn't finished, and only a finished entry can be deleted; to abandon it, drop it first with `ornotes entry status {id} <status> --reason <text>` using one of {}'s done-group statuses ({}), then delete it",
+                entry.status,
+                entry.workflow,
+                done.join(", ")
+            ),
+        )
+        .with_details(json!({"entry": id, "status": entry.status})));
+    }
+    let children: Vec<(String, String, Option<i64>)> = {
+        let mut stmt = conn.prepare(
+            "SELECT c.number, c.title, CASE WHEN s.deleted_at IS NOT NULL THEN s.id END
+               FROM entries c JOIN sessions s ON s.id = c.session_id
+              WHERE c.parent_id = ?1 AND c.deleted_at IS NULL ORDER BY c.number",
+        )?;
+        stmt.query_map([entry.row], |r| {
+            Ok((entry_id(r.get(0)?), r.get(1)?, r.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?
+    };
+    if !children.is_empty() {
+        let ids: Vec<&str> = children
+            .iter()
+            .map(|(child, _, _)| child.as_str())
+            .collect();
+        let listed: Vec<Value> = children
+            .iter()
+            .map(|(child, title, _)| json!({"id": child, "title": title}))
+            .collect();
+        // A child of a deleted session is hidden, so deleting it or
+        // unlinking it fails until its session is restored and the acting
+        // session takes it over.
+        let mut deleted: Vec<(String, DeletedSession)> = Vec::new();
+        for (child, _, session) in &children {
+            if let Some(session) = deleted_session(conn, *session)? {
+                deleted.push((child.clone(), session));
+            }
+        }
+        let message = match (children.as_slice(), deleted.as_slice()) {
+            ([(child, _, _)], [(_, session)]) => format!(
+                "{id} has the live child {child}; {child} belongs to the deleted session '{}', so {}, then delete it with `ornotes entry delete {child} --reason <text>` or remove it from {id} with `ornotes entry unlink {child} --part-of {id} --reason <text>`, then hide '{}' again with {}",
+                session.name,
+                take_over_advice(session, child, &acting.name),
+                session.name,
+                session.delete_command()
+            ),
+            _ => format!(
+                "{id} has the live {} {}; delete each child first, or remove it from {id} with `ornotes entry unlink <child> --part-of {id} --reason <text>`{}",
+                if children.len() == 1 {
+                    "child"
+                } else {
+                    "children"
+                },
+                ids.join(", "),
+                deleted_sessions_advice(&deleted, &acting.name)
+            ),
+        };
+        return Err(
+            Error::new(ErrorCode::EntryHasChildren, message).with_details(json!({
+                "entry": id,
+                "children": listed,
+                "deleted_sessions": deleted_session_details(deleted.iter().map(|(_, session)| session)),
+            })),
+        );
+    }
+    let (dependents, listed) = listed_entries(
+        conn,
+        "SELECT d.number, d.title FROM links l
+           JOIN entries d ON d.id = l.entry_id
+           JOIN statuses st ON st.id = d.status_id
+          WHERE l.target_id = ?1 AND l.kind = 'blocked_by'
+            AND d.deleted_at IS NULL AND st.status_group != 'done'
+          ORDER BY d.number",
+        entry.row,
+    )?;
+    if !dependents.is_empty() {
+        return Err(Error::new(
+            ErrorCode::EntryHasDependents,
+            format!(
+                "{} {} blocked by {id} and {} finished; finish or drop each of them first, or remove each link with `ornotes entry unlink <entry> --blocked-by {id} --reason <text>`",
+                dependents.join(", "),
+                if dependents.len() == 1 { "is" } else { "are" },
+                if dependents.len() == 1 { "isn't" } else { "aren't" },
+            ),
+        )
+        .with_details(json!({"entry": id, "dependents": listed})));
+    }
+    let fog: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT number, title FROM fog_items
+              WHERE entry_id = ?1 AND resolution IS NULL ORDER BY number",
+        )?;
+        stmt.query_map([entry.row], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    if !fog.is_empty() {
+        let ids: Vec<String> = fog.iter().map(|(number, _)| format!("f{number}")).collect();
+        let listed: Vec<Value> = fog
+            .iter()
+            .map(|(number, title)| json!({"id": format!("f{number}"), "title": title}))
+            .collect();
+        return Err(Error::new(
+            ErrorCode::EntryHoldsFog,
+            format!(
+                "{id} holds the open fog {} {}, and an entry can't be deleted while it holds fog; {FOG_RESOLUTION_ADVICE}",
+                if ids.len() == 1 { "item" } else { "items" },
+                ids.join(", ")
+            ),
+        )
+        .with_details(json!({"entry": id, "fog": listed})));
+    }
+    Ok(())
+}
+
+/// Restores a deleted entry, keeping `reason` on the version it writes
+/// (spec FR-023).
 pub fn restore(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
+    reason: &Reason,
 ) -> Result<Entry> {
+    restore_with(conn, workspace, acting, id, ChangeNotes::reason(reason))
+}
+
+/// [`restore`] with the notes the change records. Restoring always needs a
+/// reason, as deleting does, so `notes` without one is refused with
+/// `REASON_REQUIRED` before anything changes.
+pub fn restore_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    notes: ChangeNotes<'_>,
+) -> Result<Entry> {
+    if notes.reason.is_none() {
+        return Err(Error::new(
+            ErrorCode::ReasonRequired,
+            format!(
+                "restoring {id} needs a reason, kept on the version it writes; run `ornotes entry restore {id} --reason <text>`"
+            ),
+        )
+        .with_details(json!({"entry": id})));
+    }
     let entry = get(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
     if !entry.deleted {
         return Err(Error::new(
             ErrorCode::EntryNotDeleted,
@@ -917,31 +2288,104 @@ pub fn restore(
         "UPDATE entries SET deleted_at = NULL WHERE id = ?1",
         [entry.row],
     )?;
-    ensure_closed_session_stays_done(conn, entry.row)?;
-    ensure_finished_entries_hold_no_fog(conn, &[entry.row])?;
-    version::write_version(conn, entry.row, acting.id)?;
+    write_human_note(conn, entry.row, notes.human_note)?;
+    ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
+    ensure_finish_checks(conn, entry.row)?;
+    ensure_reopened_not_under_finished(conn, &[entry.row], acting)?;
+    version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }
 
-/// Moves an entry to another open session, with the fog items attached to
-/// it, in the caller's one transaction.
+/// Moves an entry to another open session, with the open fog items attached
+/// to it, in the caller's one transaction, keeping `reason` on its version and
+/// on each moved fog item's `moved` event. The acting session may move its own
+/// entry to any open session, and another session's entry only to itself,
+/// which takes the entry over (FR-013).
 pub fn move_to_session(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
     to_session: &str,
+    reason: &Reason,
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     let target = crate::session::acting(conn, workspace, to_session)?;
+    if target.id != acting.id {
+        ensure_in_acting_session(conn, &entry, acting).map_err(|error| Error {
+            message: format!(
+                "{} belongs to the session '{}', and the acting session '{}' can move another session's entry only to itself; move it with --session {}, or take it over with `ornotes entry move {} --to-session {} --reason <text>`",
+                entry.id, entry.session, acting.name, entry.session, entry.id, acting.name
+            ),
+            ..error
+        })?;
+    }
+    let owner: i64 = conn.query_row(
+        "SELECT session_id FROM entries WHERE id = ?1",
+        [entry.row],
+        |r| r.get(0),
+    )?;
+    if owner == target.id {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{} is already in the session '{}'; nothing changed",
+                entry.id, entry.session
+            ),
+        )
+        .with_details(json!({"entry": entry.id, "session": entry.session})));
+    }
     conn.execute(
         "UPDATE entries SET session_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
     )?;
-    conn.execute(
-        "UPDATE fog_items SET session_id = ?2, updated_at = ?3 WHERE entry_id = ?1",
-        params![entry.row, target.id, clock::now()],
+    crate::fog::move_with_entry(conn, entry.row, target.id, acting.id, Some(reason.as_str()))?;
+    version::write_entry_version(
+        conn,
+        entry.row,
+        acting.id,
+        version::VersionNote {
+            reason: Some(reason.as_str()),
+            also_changed: &[],
+        },
     )?;
-    version::write_version(conn, entry.row, acting.id)?;
+    load(conn, entry.row)
+}
+
+/// The changed-field name of a version `entry touch` writes.
+pub const TOUCHED_FIELD: &str = "touched";
+
+/// Touches an entry of the acting session: writes a version whose changed
+/// field is `touched` and whose reason is `note`, which restarts the clock
+/// of its status's check-within rule (spec FR-039). A finished entry has no
+/// clock to restart, so touching one is refused with `INVALID_INPUT`.
+pub fn touch(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    note: &Reason,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
+    if entry.status_group == StatusGroup::Done {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{} is finished in '{}', so it can't go stale and there's nothing to touch; write a line in the session log instead (`ornotes log add <text> --entry {}`)",
+                entry.id, entry.status, entry.id
+            ),
+        )
+        .with_details(json!({"entry": entry.id, "status": entry.status})));
+    }
+    version::write_entry_version(
+        conn,
+        entry.row,
+        acting.id,
+        version::VersionNote {
+            reason: Some(note.as_str()),
+            also_changed: &[TOUCHED_FIELD],
+        },
+    )?;
     load(conn, entry.row)
 }

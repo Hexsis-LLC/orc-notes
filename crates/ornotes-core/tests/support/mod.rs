@@ -75,6 +75,60 @@ pub fn start_session(test: &mut TestWorkspace, name: &str) -> ornotes_core::sess
     test.write(|tx| ornotes_core::session::start(tx, &workspace, name, "claude-code"))
 }
 
+/// Runs `session close` on the session `name` in its own transaction, as
+/// the CLI does, keeping whatever the attempt commits, and returns the
+/// closed session or the refusal.
+pub fn close_session(
+    test: &mut TestWorkspace,
+    name: &str,
+) -> Result<ornotes_core::session::Session> {
+    let workspace = test.workspace.clone();
+    test.test
+        .store
+        .write(|tx| ornotes_core::session_work::close(tx, &workspace, name))?
+        .into_result()
+}
+
+/// Acknowledges every instruction pending in the session `name`, and every
+/// close instruction it has yet to acknowledge, so it can write and close.
+/// A close instruction is pending only once a close is refused over it, so
+/// when any is due this attempts a close, which the session, empty by then,
+/// refuses over them, then acknowledges each.
+pub fn ack_all(test: &mut TestWorkspace, name: &str) {
+    use ornotes_core::ErrorCode;
+    use ornotes_core::instruction;
+    ack_pending(test, name);
+    let workspace = test.workspace.clone();
+    let close_due = test.read(|tx| {
+        let found = ornotes_core::session::find(tx, &workspace, name)?;
+        instruction::close_due(tx, &workspace, &found)
+    });
+    if close_due.is_empty() {
+        return;
+    }
+    let refused = close_session(test, name).expect_err("the close wasn't refused");
+    assert_eq!(
+        refused.code,
+        ErrorCode::InstructionsPending,
+        "the close of {name} wasn't refused over its close instructions: {}",
+        refused.message
+    );
+    ack_pending(test, name);
+}
+
+/// Acknowledges every instruction pending in the session `name`.
+fn ack_pending(test: &mut TestWorkspace, name: &str) {
+    use ornotes_core::instruction;
+    let workspace = test.workspace.clone();
+    test.write(|tx| {
+        let found = ornotes_core::session::find(tx, &workspace, name)?;
+        for pending in instruction::pending(tx, &found)? {
+            instruction::ack(tx, &workspace, &found, &pending.instruction.id, None)?;
+        }
+        Ok(())
+    });
+}
+
 /// Inserts an entry directly into the tables, with its first version, and
 /// returns its row ID. For tests that predate the entry API.
 pub fn insert_entry(
@@ -94,8 +148,8 @@ pub fn insert_entry(
         |row| row.get(0),
     )?;
     tx.execute(
-        "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, version, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 'now', 'now')",
+        "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, version, created_at, updated_at, checked_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 'now', 'now', 'now')",
         rusqlite::params![workspace.id, number, session.id, workflow.id, status, title],
     )?;
     let row = tx.last_insert_rowid();
@@ -113,20 +167,229 @@ pub fn entry_state(conn: &rusqlite::Connection, row: i64) -> (String, i64) {
     .unwrap()
 }
 
-/// Adds an entry through the entry API in the acting session.
+/// Adds an entry through the entry API in the acting session, in `status`.
 pub fn add_entry(
     test: &mut TestWorkspace,
     session: &ornotes_core::session::Session,
     title: &str,
     workflow: &str,
-    status: Option<&str>,
+    status: &str,
 ) -> ornotes_core::entry::Entry {
     let workspace = test.workspace.clone();
     let new = ornotes_core::entry::NewEntry {
         title: title.to_owned(),
         workflow: workflow.to_owned(),
-        status: status.map(str::to_owned),
+        status: status.to_owned(),
         ..Default::default()
     };
     test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))
+}
+
+/// Adds an entry in `doing` of `workflow` (`work` or `check`) and finishes
+/// it along the transition to `done`, since no entry starts finished.
+pub fn add_done_entry(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    title: &str,
+    workflow: &str,
+) -> ornotes_core::entry::Entry {
+    let added = add_entry(test, session, title, workflow, "doing");
+    let workspace = test.workspace.clone();
+    test.write(|tx| ornotes_core::entry::set_status(tx, &workspace, session, &added.id, "done"))
+}
+
+/// A reason, for commands that require one.
+pub fn reason(text: &str) -> ornotes_core::types::Reason {
+    ornotes_core::types::Reason::new(text, "reason").unwrap()
+}
+
+/// Marks entry number `number` deleted directly in the tables, without a
+/// version, as data written before deletion was guarded may hold it.
+pub fn mark_deleted(test: &mut TestWorkspace, number: i64) {
+    test.write(|tx| {
+        tx.execute(
+            "UPDATE entries SET deleted_at = 'now' WHERE number = ?1",
+            [number],
+        )?;
+        Ok(())
+    });
+}
+/// A reason with this text, for the changes that require one.
+pub fn reason_of(text: &str) -> ornotes_core::types::Reason {
+    ornotes_core::types::Reason::new(text, "reason").unwrap()
+}
+
+/// Moves an entry to `status` with the reason `why`, for a move that needs
+/// one, such as into `dropped` or reopening `done`.
+pub fn set_status_because(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    status: &str,
+    why: &str,
+) -> Result<ornotes_core::entry::Entry> {
+    let reason = reason(why);
+    ornotes_core::entry::set_status_with(
+        tx,
+        workspace,
+        session,
+        id,
+        status,
+        ornotes_core::entry::ChangeNotes::reason(&reason),
+    )
+}
+
+/// A human note, for commands that write one.
+pub fn human_note(text: &str) -> ornotes_core::types::HumanNote {
+    ornotes_core::types::HumanNote::new(text).unwrap()
+}
+
+/// The human notes of a workflow-level change, from JSON such as
+/// `{"e1": "..."}`.
+pub fn human_notes(json: &str) -> ornotes_core::workflow::HumanNotes {
+    ornotes_core::workflow::HumanNotes::parse(json).unwrap()
+}
+
+/// Moves an entry to `status` writing the human note `note`, for a move into
+/// a status that needs the human.
+pub fn set_status_noted(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    status: &str,
+    note: &str,
+) -> Result<ornotes_core::entry::Entry> {
+    let note = human_note(note);
+    ornotes_core::entry::set_status_with(
+        tx,
+        workspace,
+        session,
+        id,
+        status,
+        ornotes_core::entry::ChangeNotes::human_note(&note),
+    )
+}
+
+/// Adds an entry in `status` with the human note `note`, for a status that
+/// needs the human.
+pub fn add_entry_noted(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    title: &str,
+    workflow: &str,
+    status: &str,
+    note: &str,
+) -> ornotes_core::entry::Entry {
+    let workspace = test.workspace.clone();
+    let new = ornotes_core::entry::NewEntry {
+        title: title.to_owned(),
+        workflow: workflow.to_owned(),
+        status: status.to_owned(),
+        human_note: Some(human_note(note)),
+        ..Default::default()
+    };
+    test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))
+}
+
+/// Creates the workflow `name` with `statuses`, in order, and
+/// `transitions` (a `from` of `None` means from any status), building it in
+/// the order a workflow must be built so no unfinished status is ever left
+/// without a path to done: its done statuses first, then a transition from
+/// any status to the first of them, then the other statuses and the
+/// transitions, then the statuses moved into order and the from-any
+/// transition removed unless `transitions` holds it.
+pub fn build_workflow(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    name: &str,
+    statuses: &[(&str, ornotes_core::types::StatusGroup)],
+    transitions: &[(Option<&str>, &str)],
+) -> Result<ornotes_core::workflow::Workflow> {
+    use ornotes_core::types::StatusGroup;
+    use ornotes_core::workflow::{self, NewStatus, StatusChange};
+    workflow::create(tx, workspace, session, name)?;
+    let (done, unfinished): (Vec<_>, Vec<_>) = statuses
+        .iter()
+        .partition(|(_, group)| *group == StatusGroup::Done);
+    for (status, group) in done.iter().chain(unfinished.iter()) {
+        let new = NewStatus {
+            name: status,
+            group: Some(*group),
+            ..Default::default()
+        };
+        workflow::add_status(tx, workspace, session, name, new)?;
+        if status == &done[0].0 {
+            workflow::add_transition(tx, workspace, session, name, None, done[0].0, false)?;
+        }
+    }
+    for (from, to) in transitions {
+        if (*from, *to) != (None, done[0].0) {
+            workflow::add_transition(tx, workspace, session, name, *from, to, false)?;
+        }
+    }
+    for (index, (status, _)) in statuses.iter().enumerate() {
+        let current = workflow::get(tx, workspace, name)?;
+        if current.status_names()[index] != *status {
+            let change = StatusChange {
+                position: Some(index + 1),
+                ..Default::default()
+            };
+            workflow::set_status(tx, workspace, session, name, status, change)?;
+        }
+    }
+    if !transitions.contains(&(None, done[0].0)) {
+        workflow::remove_transition(tx, workspace, session, name, None, done[0].0)?;
+    }
+    workflow::get(tx, workspace, name)
+}
+
+/// The reason the helpers below give for a workflow change that moves
+/// entries, which needs one.
+pub const MOVE_REASON: &str = "reshaping the workflow";
+
+/// Removes the status `status` of `workflow`, moving its entries to `to`
+/// with the reason [`MOVE_REASON`].
+pub fn remove_status_moving(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    workflow: &str,
+    status: &str,
+    to: &str,
+) -> Result<ornotes_core::workflow::Workflow> {
+    let why = reason(MOVE_REASON);
+    ornotes_core::workflow::remove_status_with(
+        tx,
+        workspace,
+        session,
+        workflow,
+        status,
+        Some(to),
+        ornotes_core::workflow::ChangeOptions::reason(&why),
+    )
+    .map(|changed| changed.workflow)
+}
+
+/// Deletes the workflow `workflow`, moving its entries to `to` with the
+/// reason [`MOVE_REASON`].
+pub fn delete_moving(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    workflow: &str,
+    to: (&str, &str),
+) -> Result<ornotes_core::workflow::Workflow> {
+    let why = reason(MOVE_REASON);
+    ornotes_core::workflow::delete_with(
+        tx,
+        workspace,
+        session,
+        workflow,
+        Some(to),
+        ornotes_core::workflow::ChangeOptions::reason(&why),
+    )
+    .map(|changed| changed.workflow)
 }

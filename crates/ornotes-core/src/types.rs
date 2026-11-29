@@ -55,8 +55,8 @@ impl FromStr for StatusGroup {
 
     fn from_str(text: &str) -> Result<Self> {
         match text {
-            "todo" | "to-do" | "to do" => Ok(StatusGroup::Todo),
-            "in_progress" | "in-progress" | "in progress" => Ok(StatusGroup::InProgress),
+            "todo" => Ok(StatusGroup::Todo),
+            "in_progress" => Ok(StatusGroup::InProgress),
             "waiting" => Ok(StatusGroup::Waiting),
             "done" => Ok(StatusGroup::Done),
             _ => Err(Error::new(
@@ -126,5 +126,140 @@ pub fn slugify(text: &str) -> String {
         "workspace".to_owned()
     } else {
         slug
+    }
+}
+
+/// The harnesses an orchestrator can run in. The set is closed and grows
+/// only by a change here (ADR 0006, issue #26).
+pub const HARNESSES: [&str; 3] = ["claude-code", "codex", "t3-code"];
+
+/// Checks that a harness name is one of [`HARNESSES`].
+pub fn validate_harness(text: &str) -> Result<()> {
+    if HARNESSES.contains(&text) {
+        Ok(())
+    } else {
+        Err(Error::new(
+            ErrorCode::HarnessUnknown,
+            format!(
+                "'{text}' isn't a harness OR Notes knows; use one of {}",
+                HARNESSES.join(", ")
+            ),
+        )
+        .with_details(serde_json::json!({ "harnesses": HARNESSES })))
+    }
+}
+
+/// A reason or note an agent gives for a change: text that isn't blank,
+/// kept in history as given.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reason(String);
+
+impl Reason {
+    /// Accepts `text` as the `what` (such as "reason" or "note"), refusing
+    /// blank text.
+    pub fn new(text: &str, what: &str) -> Result<Reason> {
+        if text.trim().is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!("the {what} can't be blank; say why in a few words"),
+            ));
+        }
+        Ok(Reason(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A human note: Markdown text on an entry, written for a person, that isn't
+/// blank (spec FR-045). It lives outside the version snapshot, so only the
+/// commands that ask for it ever read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HumanNote(String);
+
+impl HumanNote {
+    /// Accepts `text`, refusing blank text with `INVALID_INPUT`.
+    pub fn new(text: &str) -> Result<HumanNote> {
+        if text.trim().is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                "a human note can't be blank; write what the entry is, why it needs the human, the options, and your recommendation",
+            ));
+        }
+        Ok(HumanNote(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A staleness rule's length: a whole number of seconds above zero, declared
+/// by an agent as a duration such as `90s`, `30m`, `2h`, or `3d` (ADR 0005).
+/// It is the check-within rule of a status and the idle-after rule of a
+/// workspace, and shows as the shortest exact duration, such as `1d`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct StalenessRule(i64);
+
+impl StalenessRule {
+    /// Parses the duration given to `flag`, such as `--check-within`,
+    /// refusing text that isn't a duration and a zero duration with
+    /// `INVALID_INPUT` (spec FR-033).
+    pub fn parse(text: &str, flag: &str) -> Result<StalenessRule> {
+        let Some(duration) = crate::clock::parse_duration(text) else {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{flag} '{text}' isn't a duration; use a whole number with s, m, h, or d, such as 90s, 30m, 2h, or 3d"
+                ),
+            ));
+        };
+        StalenessRule::from_secs(duration.whole_seconds()).map_err(|_| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{flag} '{text}' is a zero duration, which no entry or session could keep to; use one of at least 1s, such as 30m, 2h, or 3d"
+                ),
+            )
+        })
+    }
+
+    /// A rule of `secs` seconds, refusing zero or less with `INVALID_INPUT`.
+    pub fn from_secs(secs: i64) -> Result<StalenessRule> {
+        if secs <= 0 {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!("a staleness rule must be at least 1s, not {secs}s"),
+            ));
+        }
+        Ok(StalenessRule(secs))
+    }
+
+    /// Its length in seconds, as stored.
+    pub fn secs(self) -> i64 {
+        self.0
+    }
+}
+
+impl fmt::Display for StalenessRule {
+    /// The shortest exact duration: `1d`, `36h`, `90m`, or `45s`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let units: [(&str, i64); 3] = [("d", 86_400), ("h", 3_600), ("m", 60)];
+        let (amount, unit) = units
+            .iter()
+            .find(|(_, size)| self.0 % size == 0)
+            .map_or((self.0, "s"), |(unit, size)| (self.0 / size, *unit));
+        write!(f, "{amount}{unit}")
+    }
+}
+
+impl Serialize for StalenessRule {
+    /// Serializes as the duration it shows as, such as `"1d"`.
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
     }
 }

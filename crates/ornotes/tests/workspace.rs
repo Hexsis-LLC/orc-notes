@@ -40,7 +40,7 @@ mod given_a_new_repository {
         #[test]
         fn then_it_has_the_baseline_workflows() {
             let (env, _) = act();
-            let view = env.json(&["instructions"]);
+            let view = env.json(&["instructions", "--harness", "claude-code"]);
             let names: Vec<&str> = view["data"]["workflows"]
                 .as_array()
                 .unwrap()
@@ -88,7 +88,7 @@ mod given_a_new_repository {
         let env = Env::new();
         env.ok(&["init", "--empty"]);
 
-        let view = env.json(&["instructions"]);
+        let view = env.json(&["instructions", "--harness", "claude-code"]);
 
         assert!(view["data"]["workflows"].as_array().unwrap().is_empty());
     }
@@ -136,7 +136,11 @@ mod given_a_workspace_with_a_custom_workflow_and_instruction {
         fn then_it_has_the_copied_instruction() {
             let (env, other) = act();
             let view = env
-                .run_with(&other, &["--json", "instructions"], &[])
+                .run_with(
+                    &other,
+                    &["--json", "instructions", "--harness", "claude-code"],
+                    &[],
+                )
                 .json();
             let texts: Vec<&str> = view["data"]["workspace"]
                 .as_array()

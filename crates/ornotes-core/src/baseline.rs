@@ -4,19 +4,28 @@
 
 use crate::types::StatusGroup;
 
-/// One baseline status: name, group, and whether it needs the human.
+/// One baseline status: name, group, whether it needs the human, and
+/// whether moving an entry into it needs a reason.
 pub struct BaselineStatus {
     pub name: &'static str,
     pub group: StatusGroup,
     pub needs_human: bool,
+    pub requires_reason: bool,
 }
 
-/// One baseline workflow. A transition's `from` of `None` means from any
-/// status.
+/// One baseline transition: a `from` of `None` means from any status.
+pub struct BaselineTransition {
+    pub from: Option<&'static str>,
+    pub to: &'static str,
+    /// Moving an entry along it needs a reason.
+    pub requires_reason: bool,
+}
+
+/// One baseline workflow.
 pub struct BaselineWorkflow {
     pub name: &'static str,
     pub statuses: &'static [BaselineStatus],
-    pub transitions: &'static [(Option<&'static str>, &'static str)],
+    pub transitions: &'static [BaselineTransition],
 }
 
 /// One baseline workspace instruction.
@@ -30,6 +39,35 @@ const fn status(name: &'static str, group: StatusGroup, needs_human: bool) -> Ba
         name,
         group,
         needs_human,
+        requires_reason: false,
+    }
+}
+
+/// A done-group status that drops an entry: moving into it needs a reason
+/// (spec FR-025).
+const fn dropped() -> BaselineStatus {
+    BaselineStatus {
+        name: "dropped",
+        group: StatusGroup::Done,
+        needs_human: false,
+        requires_reason: true,
+    }
+}
+
+const fn transition(from: Option<&'static str>, to: &'static str) -> BaselineTransition {
+    BaselineTransition {
+        from,
+        to,
+        requires_reason: false,
+    }
+}
+
+/// A transition that needs a reason, such as reopening a done entry.
+const fn reasoned(from: Option<&'static str>, to: &'static str) -> BaselineTransition {
+    BaselineTransition {
+        from,
+        to,
+        requires_reason: true,
     }
 }
 
@@ -43,17 +81,17 @@ pub const WORKFLOWS: &[BaselineWorkflow] = &[
             status("waiting", StatusGroup::Waiting, false),
             status("needs-human", StatusGroup::Waiting, true),
             status("done", StatusGroup::Done, false),
-            status("dropped", StatusGroup::Done, false),
+            dropped(),
         ],
         transitions: &[
-            (Some("todo"), "doing"),
-            (Some("doing"), "waiting"),
-            (Some("waiting"), "doing"),
-            (Some("doing"), "needs-human"),
-            (Some("needs-human"), "doing"),
-            (Some("doing"), "done"),
-            (Some("done"), "doing"),
-            (None, "dropped"),
+            transition(Some("todo"), "doing"),
+            transition(Some("doing"), "waiting"),
+            transition(Some("waiting"), "doing"),
+            transition(Some("doing"), "needs-human"),
+            transition(Some("needs-human"), "doing"),
+            transition(Some("doing"), "done"),
+            reasoned(Some("done"), "doing"),
+            transition(None, "dropped"),
         ],
     },
     BaselineWorkflow {
@@ -62,14 +100,14 @@ pub const WORKFLOWS: &[BaselineWorkflow] = &[
             status("open", StatusGroup::Todo, false),
             status("asked", StatusGroup::Waiting, true),
             status("answered", StatusGroup::Done, false),
-            status("dropped", StatusGroup::Done, false),
+            dropped(),
         ],
         transitions: &[
-            (Some("open"), "asked"),
-            (Some("asked"), "answered"),
-            (Some("open"), "answered"),
-            (Some("asked"), "open"),
-            (None, "dropped"),
+            transition(Some("open"), "asked"),
+            transition(Some("asked"), "answered"),
+            transition(Some("open"), "answered"),
+            transition(Some("asked"), "open"),
+            transition(None, "dropped"),
         ],
     },
     BaselineWorkflow {
@@ -78,13 +116,13 @@ pub const WORKFLOWS: &[BaselineWorkflow] = &[
             status("todo", StatusGroup::Todo, false),
             status("doing", StatusGroup::InProgress, false),
             status("done", StatusGroup::Done, false),
-            status("dropped", StatusGroup::Done, false),
+            dropped(),
         ],
         transitions: &[
-            (Some("todo"), "doing"),
-            (Some("doing"), "todo"),
-            (Some("doing"), "done"),
-            (None, "dropped"),
+            transition(Some("todo"), "doing"),
+            transition(Some("doing"), "todo"),
+            transition(Some("doing"), "done"),
+            transition(None, "dropped"),
         ],
     },
 ];

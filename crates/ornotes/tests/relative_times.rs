@@ -9,7 +9,15 @@ mod given_a_session_with_a_changed_entry {
 
     fn setup() -> Env {
         let env = Env::with_session();
-        env.write(&["entry", "add", "Ship it", "--workflow", "work"]);
+        env.write(&[
+            "entry",
+            "add",
+            "Ship it",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
         env.write(&["entry", "status", "e1", "doing"]);
         env
     }

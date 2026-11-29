@@ -3,7 +3,19 @@
 use crate::error::{Error, ErrorCode, Result};
 use rusqlite::{Connection, TransactionBehavior};
 
-const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2];
+const MIGRATIONS: &[&str] = &[MIGRATION_1, MIGRATION_2, MIGRATION_3, MIGRATION_4];
+
+/// Builds the schema only up to `target`, on a database that has none, so
+/// tests can create a database as an older version of OR Notes left it. It
+/// is never used to open a real database.
+#[doc(hidden)]
+pub fn create_at_version(conn: &Connection, target: i64) -> Result<()> {
+    for sql in &MIGRATIONS[..target as usize] {
+        conn.execute_batch(sql)?;
+    }
+    conn.pragma_update(None, "user_version", target)?;
+    Ok(())
+}
 
 /// The newest schema version this build knows.
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -185,4 +197,129 @@ CREATE TABLE log_line_entries (
     entry_id INTEGER NOT NULL REFERENCES entries(id),
     PRIMARY KEY (log_line_id, entry_id)
 );
+"#;
+
+/// Reasons, events, staleness rules, human notes, soft resolution of fog and
+/// instructions, pending instructions, and acknowledgements (ADR 0005).
+const MIGRATION_3: &str = r#"
+ALTER TABLE statuses ADD COLUMN requires_reason INTEGER NOT NULL DEFAULT 0
+    CHECK (requires_reason IN (0, 1));
+ALTER TABLE statuses ADD COLUMN check_within_secs INTEGER
+    CHECK (check_within_secs IS NULL OR check_within_secs > 0);
+ALTER TABLE transitions ADD COLUMN requires_reason INTEGER NOT NULL DEFAULT 0
+    CHECK (requires_reason IN (0, 1));
+ALTER TABLE workspaces ADD COLUMN session_idle_after_secs INTEGER
+    CHECK (session_idle_after_secs IS NULL OR session_idle_after_secs > 0);
+ALTER TABLE entries ADD COLUMN human_note TEXT;
+ALTER TABLE entry_versions ADD COLUMN reason TEXT;
+ALTER TABLE entry_versions ADD COLUMN human_note TEXT;
+ALTER TABLE workflow_changes ADD COLUMN reason TEXT;
+ALTER TABLE fog_items ADD COLUMN resolution TEXT
+    CHECK (resolution IS NULL OR resolution IN ('promoted', 'dismissed'));
+ALTER TABLE fog_items ADD COLUMN resolved_at TEXT;
+ALTER TABLE fog_items ADD COLUMN reason TEXT;
+ALTER TABLE fog_items ADD COLUMN promoted_entry_id INTEGER REFERENCES entries(id);
+ALTER TABLE instructions ADD COLUMN removed_at TEXT;
+ALTER TABLE instructions ADD COLUMN removed_reason TEXT;
+ALTER TABLE instructions ADD COLUMN removed_session_id INTEGER REFERENCES sessions(id);
+
+CREATE TABLE session_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    kind TEXT NOT NULL CHECK (kind IN (
+        'started', 'resumed', 'harness_changed', 'closed',
+        'reopened', 'deleted', 'restored', 'kept')),
+    reason TEXT,
+    details TEXT,
+    acting_session_id INTEGER REFERENCES sessions(id),
+    at TEXT NOT NULL
+);
+CREATE INDEX session_events_session ON session_events(session_id, id);
+
+CREATE TABLE fog_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    fog_id INTEGER NOT NULL REFERENCES fog_items(id),
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    kind TEXT NOT NULL CHECK (kind IN (
+        'added', 'retitled', 'moved', 'promoted', 'dismissed')),
+    reason TEXT,
+    details TEXT,
+    at TEXT NOT NULL
+);
+CREATE INDEX fog_events_fog ON fog_events(fog_id, id);
+
+CREATE TABLE instruction_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    instruction_id INTEGER NOT NULL REFERENCES instructions(id),
+    kind TEXT NOT NULL CHECK (kind IN ('added', 'edited', 'removed')),
+    old_text TEXT,
+    new_text TEXT,
+    old_cadence TEXT,
+    new_cadence TEXT,
+    reason TEXT,
+    details TEXT,
+    session_id INTEGER REFERENCES sessions(id),
+    at TEXT NOT NULL
+);
+CREATE INDEX instruction_events_instruction ON instruction_events(instruction_id, id);
+
+CREATE TABLE pending_instructions (
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    instruction_id INTEGER NOT NULL REFERENCES instructions(id),
+    moment TEXT NOT NULL CHECK (moment IN ('start', 'write')),
+    write_count INTEGER NOT NULL,
+    due_at TEXT NOT NULL,
+    PRIMARY KEY (session_id, instruction_id)
+);
+
+CREATE TABLE instruction_acks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    instruction_id INTEGER NOT NULL REFERENCES instructions(id),
+    moment TEXT NOT NULL CHECK (moment IN ('start', 'write', 'close')),
+    due_at TEXT,
+    acked_at TEXT NOT NULL,
+    note TEXT
+);
+CREATE INDEX instruction_acks_session ON instruction_acks(session_id, instruction_id, id);
+
+CREATE TABLE skill_acks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    version TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    acked_at TEXT NOT NULL,
+    UNIQUE (version, content_hash)
+);
+"#;
+
+/// The staleness clock and pending close instructions (ADR 0005, amended).
+///
+/// `entries.checked_at` is when an entry last had an entry-level change or
+/// was touched, and overdue is measured from it, so workflow-wide changes
+/// and links made from other entries, which write versions and move
+/// `updated_at`, don't restart it. Each existing entry starts from its
+/// `updated_at`. SQLite can't give an added column a default read from
+/// another column, so the core sets it on every insert; the empty default
+/// only satisfies `NOT NULL`.
+///
+/// `pending_instructions.moment` can also be `close`, which a refused
+/// `session close` stores (ADR 0006, amended). SQLite can't change a
+/// `CHECK`, so the table is rebuilt with the same columns and primary key
+/// and every row copied across; no index or table refers to it.
+const MIGRATION_4: &str = r#"
+ALTER TABLE entries ADD COLUMN checked_at TEXT NOT NULL DEFAULT '';
+UPDATE entries SET checked_at = updated_at;
+
+CREATE TABLE pending_instructions_v4 (
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    instruction_id INTEGER NOT NULL REFERENCES instructions(id),
+    moment TEXT NOT NULL CHECK (moment IN ('start', 'write', 'close')),
+    write_count INTEGER NOT NULL,
+    due_at TEXT NOT NULL,
+    PRIMARY KEY (session_id, instruction_id)
+);
+INSERT INTO pending_instructions_v4 (session_id, instruction_id, moment, write_count, due_at)
+    SELECT session_id, instruction_id, moment, write_count, due_at FROM pending_instructions;
+DROP TABLE pending_instructions;
+ALTER TABLE pending_instructions_v4 RENAME TO pending_instructions;
 "#;

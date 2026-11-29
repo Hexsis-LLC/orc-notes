@@ -4,6 +4,8 @@ status: accepted
 
 # Name entries `e<N>` and reference them as `ornotes://` URLs
 
+> Amended on 2026-11-29: a repository's default workspace name no longer gets a `-2` suffix; when it is taken, `ornotes init` is refused with `WORKSPACE_NAME_TAKEN` and needs `--name`. Workflow, status, and session names now match exactly, including case, while uniqueness still ignores case. A new reference form, `ornotes://<workspace>/entry/<entry>/human-note`, names an entry's **Human note** ([decisions](../product-decisions.md#make-the-cli-as-strict-as-possible-for-agents), [human notes](../product-decisions.md#add-human-notes-to-entries)).
+
 Agents type IDs into the CLI and paste **References** between the CLI, the desktop app, and the agent chat, so both formats are public interfaces that follow semantic versioning.
 
 ## IDs

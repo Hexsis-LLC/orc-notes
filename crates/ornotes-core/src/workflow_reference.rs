@@ -2,32 +2,70 @@
 //! workspace's live workflow tables (spec FR-027).
 
 use crate::error::Result;
-use crate::types::StatusGroup;
+use crate::types::{StalenessRule, StatusGroup};
 use crate::workspace::Workspace;
 use rusqlite::Connection;
 use serde::Serialize;
 
-/// One workflow: its statuses in order and its transitions.
+/// One workflow: its statuses in order, its transitions, and its stranded
+/// statuses: the unfinished ones with no path along transitions to a
+/// done-group status, which a workflow from before that rule can still hold
+/// (spec FR-036).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WorkflowReference {
     pub name: String,
     pub statuses: Vec<StatusReference>,
     pub transitions: Vec<TransitionReference>,
+    pub stranded: Vec<String>,
 }
 
-/// One status: its name, group, and whether it needs the human.
+impl WorkflowReference {
+    /// The reference for `statuses` and `transitions`, with the stranded
+    /// statuses computed from them.
+    pub fn new(
+        name: String,
+        statuses: Vec<StatusReference>,
+        transitions: Vec<TransitionReference>,
+    ) -> WorkflowReference {
+        let groups: Vec<(&str, StatusGroup)> = statuses
+            .iter()
+            .map(|status| (status.name.as_str(), status.group))
+            .collect();
+        let edges: Vec<(Option<&str>, &str)> = transitions
+            .iter()
+            .map(|transition| (transition.from.as_deref(), transition.to.as_str()))
+            .collect();
+        let stranded = crate::workflow::stranded(&groups, &edges)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        WorkflowReference {
+            name,
+            statuses,
+            transitions,
+            stranded,
+        }
+    }
+}
+
+/// One status: its name, group, whether it needs the human, whether moving
+/// an entry into it needs a reason, and its check-within staleness rule.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StatusReference {
     pub name: String,
     pub group: StatusGroup,
     pub needs_human: bool,
+    pub requires_reason: bool,
+    pub check_within: Option<StalenessRule>,
 }
 
-/// One allowed transition. A `from` of `None` means from any status.
+/// One allowed transition, and whether moving along it needs a reason. A
+/// `from` of `None` means from any status.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TransitionReference {
     pub from: Option<String>,
     pub to: String,
+    pub requires_reason: bool,
 }
 
 /// The workspace's workflows as they are now, in creation order, each with
@@ -43,11 +81,11 @@ pub fn workflow_reference(
             .collect::<rusqlite::Result<_>>()?
     };
     let mut statuses = conn.prepare(
-        "SELECT name, status_group, needs_human FROM statuses
-          WHERE workflow_id = ?1 ORDER BY position, id",
+        "SELECT name, status_group, needs_human, requires_reason, check_within_secs
+           FROM statuses WHERE workflow_id = ?1 ORDER BY position, id",
     )?;
     let mut transitions = conn.prepare(
-        "SELECT f.name, t.name FROM transitions tr
+        "SELECT f.name, t.name, tr.requires_reason FROM transitions tr
            LEFT JOIN statuses f ON f.id = tr.from_status_id
            JOIN statuses t ON t.id = tr.to_status_id
           WHERE tr.workflow_id = ?1 ORDER BY tr.id",
@@ -60,14 +98,18 @@ pub fn workflow_reference(
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
                 ))
             })?
             .map(|row| {
-                let (name, group, needs_human) = row?;
+                let (name, group, needs_human, requires_reason, check_within) = row?;
                 Ok(StatusReference {
                     name,
                     group: group.parse()?,
                     needs_human,
+                    requires_reason,
+                    check_within: crate::workflow::stored_rule(check_within),
                 })
             })
             .collect::<Result<_>>()?;
@@ -76,14 +118,11 @@ pub fn workflow_reference(
                 Ok(TransitionReference {
                     from: row.get(0)?,
                     to: row.get(1)?,
+                    requires_reason: row.get(2)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        references.push(WorkflowReference {
-            name,
-            statuses,
-            transitions,
-        });
+        references.push(WorkflowReference::new(name, statuses, transitions));
     }
     Ok(references)
 }
