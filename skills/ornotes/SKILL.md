@@ -1,6 +1,6 @@
 ---
 name: ornotes
-description: Track every commitment an orchestrator makes (work, questions owed to the user, checks, tests, research, prototypes) in OR Notes with the `ornotes` CLI, so nothing slips. Use at the start of every agent conversation where you coordinate work, after compaction, and whenever you commit to something.
+description: Track every commitment an orchestrator makes (work, questions owed to the user, checks, tests, research, prototypes) in OR Notes with the `ornotes` CLI, so nothing slips. Use at the start of every agent conversation where you coordinate work, after compaction, whenever you commit to something, and when the user asks you to check that nothing slipped.
 ---
 
 # OR Notes
@@ -9,33 +9,36 @@ OR Notes keeps track of everything you, the orchestrator, have committed to, so 
 
 OR Notes tracks commitments, not documentation. Only the orchestrator writes to it: record what your subagents did yourself.
 
+OR Notes doesn't rely on you remembering. It recognises what may have slipped and holds your writes until you deal with it: every unfinished entry carries a next step, an entry the log keeps naming without its next step changing is refused writes, promises in the log become follow-up entries, a checkpoint asks about each thing that changed, and repeated friction comes back to you to bring to the user.
+
 ## Strict by design
 
-The CLI is built for agents, so it refuses, requires, or records instead of guessing, warning, or forgiving. Every write names its session, required flags have no defaults, a write that would change nothing is refused, and every decision that loses information takes a reason. A refusal changes nothing (no version, event, or write count) and its message says what to do next from where you stand: read it, do that, then run the command again. With `--json`, branch on `error.code` and read `error.details`, which lists every entry, session, instruction, or fog item involved. [Error codes](#error-codes) lists what to do for each code this strictness added. Every flag of a command: `ornotes <command> --help`.
+The CLI is built for agents, so it refuses, requires, or records instead of guessing, warning, or forgiving. Every write names its session, required flags have no defaults, a write that would change nothing is refused, and every decision that loses information takes a reason. A refusal changes nothing (no version, event, or write count) and its message says what to do next from where you stand: read it, do that, then run the command again. With `--json`, branch on `error.code` and read `error.details`, which lists every entry, session, instruction, item, or key involved. [The order of refusals](#the-order-of-refusals) says which refusal comes first when several apply, and [Error codes](#error-codes) what to do for each. Every flag of a command: `ornotes <command> --help`.
 
 ## Start of every agent conversation
 
 1. Settle the skill when the CLI asks. A write refused with `SKILL_MISSING` needs `ornotes skills install`; a write refused with `SKILL_ACK_REQUIRED`, or a `notice:` saying the CLI refreshed the skill, means the text changed: reread this skill, then run `ornotes skills ack`. A notice saying the CLI restored a copy that is already acknowledged needs nothing.
 2. In a repository with no workspace yet, run `ornotes init` first. `ornotes session list` says so when there is none (`WORKSPACE_NOT_INITIALISED`), and then there's no session to resume.
 3. Run `ornotes session list` to see the open sessions, their last activity (an age such as `2h ago`), their unfinished entries and fog, and `stale` beside each session past the workspace's idle-after rule (JSON `stale`). Starting or resuming is refused with `STALE_SESSIONS` until each stale session is closed or kept with `ornotes session keep <name> --reason <text>`. Ask the user which stale sessions to close (a closed session stays readable).
-4. Resume your session with `ornotes session resume <name>`, or start one with `ornotes session start <name> --harness <harness>`. The harness is the one you run in: `claude-code`, `codex`, or `t3-code`; any other name is refused with `HARNESS_UNKNOWN`. Resuming prints where you stand: unfinished entries, those waiting on the human, fog, recent log lines, recent versions, recent session events, and pending instructions.
-5. Acknowledge each pending instruction: do what it says, then run `ornotes instructions ack <id> --session <name> [--note <text>]`. Starting, resuming, and reopening make the `start` instructions pending, and every session write is refused with `INSTRUCTIONS_PENDING` until each one is acknowledged. `ornotes instructions pending --session <name>` lists them.
+4. Resume your session with `ornotes session resume <name>`, or start one with `ornotes session start <name> --harness <harness>`. The harness is the one you run in: `claude-code`, `codex`, or `t3-code`; any other name is refused with `HARNESS_UNKNOWN`. Resume starts each agent conversation and follows each compaction: it records the resume and makes the `start` instructions pending again. It prints where you stand: unfinished entries with their next steps, those waiting on the human, fog, recent log lines with their follow-ups, recent versions, recent session events, pending instructions, the open checkpoint, and pending friction.
+5. Acknowledge each pending instruction: do what it says, then run `ornotes instructions ack <id>... --session <name> [--note <text>]`, naming one or more. Or carry it out and acknowledge it in one command by adding `--for <id>` to the session write that does what it says ([Instructions](#instructions)). Every session write is refused with `INSTRUCTIONS_PENDING` until each is acknowledged; `ornotes instructions pending --session <name>` lists them.
 6. Read `ornotes instructions --session <name>` and follow them.
-7. Pass `--session <name>` on every write. The `ORNOTES_SESSION` environment variable was removed and is never read.
-8. As you work, log each decision, approval, and merge with `ornotes log add <text> --session <name>` (see [Session log](#session-log)). OR Notes is your only log: keep no checkpoint file beside it.
+7. Settle what holds your writes: each pending friction key ([Friction](#friction)), then each pending item of the open checkpoint ([Checkpoints](#checkpoints)). Your first session write in a session opens its first checkpoint: the write succeeds and lists the items under `Checkpoint c<N> due:`; settle each before other work.
+8. Pass `--session <name>` on every write. The `ORNOTES_SESSION` environment variable was removed and is never read.
+9. As you work, keep each entry's next step current ([Next steps](#next-steps)) and log each decision, approval, and merge with `ornotes log add <text> --session <name>`; a line that defers, promises, or hands off something creates its follow-up with `--follow-up` ([Session log](#session-log)). OR Notes is your only log: keep no notes file beside it.
 
-After compaction, run `ornotes session resume <name>` again, acknowledge its start instructions, and read its summary before you act.
+To re-read where you stand mid-conversation, run `ornotes session show <name>`: a read that prints what resume prints, records nothing, and makes no instruction pending. It reads a closed session too.
 
 ## Sessions and workspaces
 
-A **session write** is a write that acts in a session: every entry, fog, workflow, and log write, workspace-instruction changes, and `ornotes workspace set`. Each requires `--session <name>` (otherwise `SESSION_REQUIRED`), and its output ends with the line `Session: <name>.` (JSON: the envelope's `session` field). The `session` subcommands name their session as an argument instead. `--session` is refused with `INVALID_INPUT` where it would be ignored: on the `session` subcommands, on `map --entry`, and on any command that neither acts in a session nor filters by one, such as `entry show` or `workflow list`.
+A **session write** is a write that acts in a session: every entry, fog, workflow, log, and `friction add` write, workspace-instruction changes, workspace friction policy changes, and `ornotes workspace set`. Each requires `--session <name>` (otherwise `SESSION_REQUIRED`), and its output ends with the line `Session: <name>.` (JSON: the envelope's `session` field). `ornotes checkpoint run`, `ornotes checkpoint settle`, `ornotes friction settle`, and `ornotes instructions ack` name their session with `--session` too, but aren't counted as writes. The `session` subcommands name their session as an argument instead. `--session` is refused with `INVALID_INPUT` where it would be ignored: on the `session` subcommands, on `map --entry`, and on any command that neither acts in a session nor filters by one, such as `entry show` or `workflow list`.
 
 - A session writes only its own entries and fog items. Writing to another session's is refused with `NOT_IN_ACTING_SESSION`, naming the owner. To take an entry over, move it to the acting session: `ornotes entry move <entry> --to-session <acting session> --reason <text>`.
 - `ornotes session resume <name> --harness <harness>` records a move to another harness (`Harness changed from <old> to <new>.`). A session whose stored harness is outside the set resumes only with `--harness`.
 - `ornotes session reopen`, `ornotes session delete`, and `ornotes session restore` take `--reason`. Every lifecycle change (started, resumed, harness changed, closed, reopened, deleted, restored, kept) is a session event; `ornotes changes --since <point>` lists them under `Session events`.
 - A session name stays taken while a deleted session holds it, ignoring case: `ornotes session start` under it is refused with `SESSION_EXISTS`, naming the deleted session. Restore it with `ornotes session restore <name> --reason <text>`, or pick another name. A database from before this rule can hold several deleted sessions whose names match ignoring case: `session start` under the name then lists each in `details.deleted_sessions` (`{session, deleted_at, entry_count}`, oldest first, `session` being its stored spelling) and quotes one `ornotes session restore <stored name> --deleted-at <time> --reason <text>` per session that `--deleted-at` can pick, so run the one you pick. Sessions of one stored name deleted at the same time can't be picked by time: the refusal says so instead of quoting a command, and restoring one of them needs the user. A restore of a name several deleted sessions hold without `--deleted-at` is refused with `INVALID_INPUT`, listing their deletion times. When `--deleted-at` matches more than one, it is refused with `INVALID_INPUT` too, listing them in `details.tied_sessions` with their harness, start time, and entry count: no command picks between them, so tell the user and ask how to go on. A restore refused because a live session holds the name says to close and delete that one, then restore with `--deleted-at`.
 - Every worktree of a repository shares its workspace; `ornotes workspace show` shows it and `ornotes workspace list` lists them all. `--workspace <name>` is for work outside any repository (`ornotes init --workspace <name>` creates one); inside a repository, naming another workspace is refused with `WORKSPACE_MISMATCH`.
-- The workspace's tracking thresholds are drift after (3 log lines), friction after (3 occurrences), checkpoint every (10 writes), and the checkpoint minimum interval (20m). `ornotes workspace show` prints each and whether it is the default. Only the user changes them: `ornotes workspace set --drift-after <n> | --friction-after <n> | --checkpoint-every <n> | --checkpoint-min-interval <duration> --user-said <the user's words> --session <name>`, or a `--clear-…` form to return one to its default. `--user-said` is required with every threshold flag and is recorded with the change.
+- The workspace's tracking thresholds are drift after (3 log lines), friction after (3 occurrences), checkpoint every (10 writes), and the checkpoint minimum interval (20m). `ornotes workspace show` prints each and whether it is the default. Only the user changes them: `ornotes workspace set --drift-after <n> | --friction-after <n> | --checkpoint-every <n> | --checkpoint-min-interval <duration> --user-said <the user's words> --session <name>`, or a `--clear-…` form to return one to its default. `--user-said` is required with every threshold flag and records the user's words, quoted, with the change: never change a threshold the user didn't ask you to change.
 
 ## The baseline
 
@@ -45,21 +48,35 @@ A **session write** is a write that acts in a session: every entry, fog, workflo
 - `question`, for a question you owe the user: `open` (to do), `asked` (waiting, needs the human), `answered` (done), `dropped` (done, requires a reason). Transitions: `open` to `asked`, `asked` to `answered`, `open` to `answered`, `asked` to `open`, and any status to `dropped`.
 - `check`, for something to check, test, research, or prototype: `todo` (to do), `doing` (in progress), `done` (done), `dropped` (done, requires a reason). Transitions: `todo` to `doing`, `doing` to `todo`, `doing` to `done`, and any status to `dropped`.
 
-The baseline also adds three workspace instructions: record every commitment first (at session start), list unfinished entries and open fog (every 10 writes), and empty the session before closing it (at close). It sets no staleness rules: each rule is yours to declare.
+The baseline also adds two workspace instructions: record every commitment first (at session start, `i1`), and empty the session before closing it (at close, `i2`). The routine check for anything that slipped is the [checkpoint](#checkpoints), which OR Notes runs itself. The baseline sets no staleness rules: each rule is yours to declare.
 
 This is only where a workspace starts. Agents reshape workflows as they learn how the user and the project work, so the live workflows can differ from this list: `ornotes instructions --session <name>` always prints the real ones.
 
 ## Entries
 
-- `ornotes entry add <title> --workflow <workflow> --status <status> --session <name>` adds an entry. `--status` is required and must be outside the done group (`STATUS_DONE_NOT_ALLOWED`): an entry finishes only along a transition. Give the body with `--body <text>` or `--body-file <path>` (`-` reads standard input), and links with `--part-of`, `--blocked-by`, and `--related-to`.
-- `ornotes entry status <entry> <status> [--reason <text>]` moves an entry along a transition. A move no transition allows is refused with `TRANSITION_NOT_ALLOWED`, listing the allowed statuses; `ornotes entry transitions <entry>` lists them too, marking those that require a reason.
-- `ornotes entry edit <entry> [--title <title>] [--body <text> | --body-file <path> | --append <text> | --clear-body]` rewrites the title or the Markdown body. A blank `--body` or `--append` is refused with `INVALID_INPUT`; `--clear-body` empties the body.
-- `ornotes entry workflow <entry> <workflow> --status <status>` moves an entry to another workflow, landing outside the done group; moving a finished entry reopens it and requires `--reason`. Within its own workflow, move it with `entry status`; `entry workflow` to the entry's own workflow is refused with `INVALID_INPUT`. `ornotes entry move <entry> --to-session <session> --reason <text>` moves it, with its fog items, to another session.
-- `ornotes entry show <entry>` shows one; `ornotes entry list` lists unfinished entries, most recently changed first, with filters `--session`, `--workflow`, `--status`, `--group`, `--needs-human`, `--parent`, `--text`, `--all` (include done), `--deleted`, and `--overdue`. Each filter must name something that exists, or the command is refused. After the entries it lists the open fog of the workspace, or of the `--session` session, under `Open fog:` (the `fog` array in JSON).
-- Every change writes a version, which carries its reason. `ornotes entry history <entry>` lists them, `ornotes entry show <entry> --version <n>` reads one, and `ornotes entry diff <entry> <from> [<to>]` compares two. `ornotes changes --since <point>` lists what changed since a time (`2026-11-29T10:00:00Z`), a duration (`30m`, `2h`, `3d`), or a version (`e12@3`), with fog events and session events; a future time or a zero duration is refused.
-- To abandon work, move it to `dropped` with a reason. `ornotes entry delete <entry> --reason <text>` hides a finished entry and keeps its history. It is refused for an unfinished entry (`ENTRY_UNFINISHED`: drop it first), an entry with a live child (`ENTRY_HAS_CHILDREN`; when the child belongs to a deleted session, `details.deleted_sessions` names it with its deletion time: restore the session with the command the refusal gives, take the child over with `entry move` before you delete or unlink it, then hide the session again with `session delete`), an entry an unfinished entry is blocked by (`ENTRY_HAS_DEPENDENTS`), and an entry holding open fog (`ENTRY_HOLDS_FOG`). `ornotes entry restore <entry> --reason <text>` brings one back.
+- `ornotes entry add <title> --workflow <workflow> --status <status> --next-step <text> --next-by <owner> --session <name>` adds an entry. `--status` is required and must be outside the done group (`STATUS_DONE_NOT_ALLOWED`): an entry finishes only along a transition. Give the body with `--body <text>` or `--body-file <path>` (`-` reads standard input), and links with `--part-of`, `--blocked-by`, and `--related-to`.
+- `ornotes entry status <entry> <status> [--reason <text>]` moves an entry along a transition; into an unfinished status it needs `--next-step` and `--next-by` too. A move no transition allows is refused with `TRANSITION_NOT_ALLOWED`, listing the allowed statuses; `ornotes entry transitions <entry>` lists them too, marking those that require a reason.
+- `ornotes entry edit <entry> [--title <title>] [--body <text> | --body-file <path> | --append <text> | --clear-body] [--next-step <text> --next-by <owner>]` rewrites the title, the Markdown body, or the next step. A blank `--body` or `--append` is refused with `INVALID_INPUT`; `--clear-body` empties the body.
+- `ornotes entry workflow <entry> <workflow> --status <status>` moves an entry to another workflow, landing outside the done group, so it needs `--next-step` and `--next-by`; moving a finished entry reopens it and requires `--reason`. Within its own workflow, move it with `entry status`; `entry workflow` to the entry's own workflow is refused with `INVALID_INPUT`. `ornotes entry move <entry> --to-session <session> --reason <text>` moves it, with its fog items, next step, and drift count, to another session.
+- `ornotes entry show <entry>` shows one, with its next step's age; `ornotes entry list` lists unfinished entries, most recently changed first, each with `next (<owner>): <text>` under it (`next: none` for one without) and `drifting (<n> log lines since the next step changed)` beside a drifting one. Its filters are `--session`, `--workflow`, `--status`, `--group`, `--needs-human`, `--parent`, `--text`, `--all` (include done), `--deleted`, and `--overdue`. Each filter must name something that exists, or the command is refused. After the entries it lists the open fog of the workspace, or of the `--session` session, under `Open fog:` (the `fog` array in JSON).
+- Every change writes a version, which carries its reason. `ornotes entry history <entry>` lists them, `ornotes entry show <entry> --version <n>` reads one, and `ornotes entry diff <entry> <from> [<to>]` compares two. `ornotes changes --since <point>` lists what changed since a time (`2026-11-29T10:00:00Z`), a duration (`30m`, `2h`, `3d`), or a version (`e12@3`), with fog events, session events, friction (`Friction`), and checkpoints (`Checkpoints`); a future time or a zero duration is refused.
+- To abandon work, move it to `dropped` with a reason. `ornotes entry delete <entry> --reason <text>` hides a finished entry and keeps its history. It is refused for an unfinished entry (`ENTRY_UNFINISHED`: drop it first), an entry with a live child (`ENTRY_HAS_CHILDREN`; when the child belongs to a deleted session, `details.deleted_sessions` names it with its deletion time: restore the session with the command the refusal gives, take the child over with `entry move` before you delete or unlink it, then hide the session again with `session delete`), an entry an unfinished entry is blocked by (`ENTRY_HAS_DEPENDENTS`), and an entry holding open fog (`ENTRY_HOLDS_FOG`). `ornotes entry restore <entry> --reason <text>` brings one back; into an unfinished status it needs `--next-step` and `--next-by`.
 
 Names match exactly, including case: a workflow, status, or session name that differs only in case is refused with the usual not-found code, and `details.did_you_mean` names the stored spelling. The transition keyword `any` (`--from any`) matches only in lowercase, and no status can be named `any` in any case (`INVALID_NAME`). Titles take no surrounding whitespace or control characters, and at most 300 characters.
+
+## Next steps
+
+Every unfinished entry carries one **next step**: the concrete action that moves it on, and who takes it. A next step is one line of 1 to 200 characters with no line break, given with `--next-step <text>`; its owner, given with `--next-by <owner>`, is `agent` (you), `subagent` (one you dispatch), or `human` (the user). Give both flags together, or neither.
+
+- **Required.** `entry add`, `fog promote`, and every `entry status`, `entry workflow`, and `entry restore` into an unfinished status take both (`entry add` and `fog promote` exit 2 without them; the others are refused with `NEXT_STEP_REQUIRED`, giving the same command with both flags). Into a done-group status they take neither: finishing clears the next step, and `--next-step` there is refused with `INVALID_INPUT`. Workflow-level changes that move entries keep each entry's next step as it is.
+- **Change it** with `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, or the same pair on `entry edit`, whenever the plan for the entry changes: you finished the step, you handed it to a subagent or the user, you are waiting on something else, or you learned the step was wrong. Restating the current pair is refused with `NO_CHANGE`; a finished entry is refused with `INVALID_INPUT` (reopen it with `entry status`). A change of the next step restarts the entry's staleness clock, so it also resolves an overdue entry.
+- **An entry with no next step**, from before 0.3.0 or reopened by a workflow-level change, refuses every write whose subject it is with `NEXT_STEP_REQUIRED` until the same command sets one or finishes it.
+
+## Drift
+
+An entry is **drifting** once the log has named it (`log add --entry`) drift-after times (3 by default) since its next step last changed: you keep talking about it, but its plan hasn't moved. While it drifts, every write whose subject it is, a `log add --entry` naming it included, is refused with `ENTRY_DRIFTING`, listing the lines that counted in `details.lines`.
+
+Clear it by deciding what comes next: `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, or the same pair on the `entry edit` that brings the entry up to date, then run the refused command again. Finishing a drifting entry also works. A follow-up isn't counted against itself by the line that created it.
 
 ## Reasons
 
@@ -146,11 +163,64 @@ While an entry is in such a status, `entry edit` that changes the body (`--body`
 
 ## Session log
 
-Each session keeps a log: a chronological, append-only journal whose lines each have their text, time, and session. Log what isn't one entry's state: decisions, approvals, merges, the user's answers, and handoffs. An entry's own progress belongs in the entry, its status and body.
+Each session keeps a log: a chronological, append-only journal whose lines each have their text, time, and session. Log what isn't one entry's state: decisions, approvals, merges, the user's answers, and handoffs. An entry's own progress belongs in the entry, its status, body, and next step.
 
 - `ornotes log add <text> [--entry <entry>]... --session <name>` writes a line in the acting session; repeat `--entry` for each entry the line is about, naming each once. A deleted entry is refused with `ENTRY_DELETED`, so log a deletion before you run `ornotes entry delete`. Lines can't be edited or removed: to correct one, log another.
-- `ornotes log` lists the log of the workspace, or of one session with `--session <name>`, newest last, with ages such as `3m ago` (`--json` gives each line's `written_at` time). `--since <point>` lists only lines after a time, duration, or version, as `ornotes changes` takes, and `--limit <n>` only the most recent n lines (50 by default); `omitted` in JSON says how many it left out.
-- `ornotes session resume <name>` shows the session's 10 most recent lines.
+- **Follow-ups.** Every line that defers, promises, or hands off something ("will check CI later", "the user will review it tomorrow", "a subagent picks this up") creates the follow-up in the same command, so the promise becomes an entry instead of a sentence: `ornotes log add <text> [--entry <entry>]... --follow-up <title> --follow-up-next <text> --follow-up-by <owner> --follow-up-workflow <workflow> --follow-up-status <status> --session <name>`. Repeat `--follow-up`, `--follow-up-next`, and `--follow-up-by` together for each follow-up (the n-th of each go together; differing counts exit 2); `--follow-up-workflow` and an unfinished `--follow-up-status` apply to them all. Each follow-up is an entry in the acting session, with the line's text as its body, related to each entry the line names. Any refusal refuses the whole command, and nothing is written. The checkpoint raises every new line without a follow-up, so a promise left in a line comes back to you.
+- `ornotes log` lists the log of the workspace, or of one session with `--session <name>`, newest last, with ages such as `3m ago` (`--json` gives each line's `written_at` time) and each line's follow-ups after it (`→ follow-ups: e14, e15`; JSON `follow_ups`). `--since <point>` lists only lines after a time, duration, or version, as `ornotes changes` takes, and `--limit <n>` only the most recent n lines (50 by default); `omitted` in JSON says how many it left out.
+- `ornotes session resume <name>` and `ornotes session show <name>` show the session's 10 most recent lines.
+
+## Checkpoints
+
+A **checkpoint** is OR Notes asking, item by item, about everything that changed in the session since the last one, so nothing slips without you deciding about it.
+
+- **When one opens.** At the first session write once the session has made checkpoint-every writes (10) since its last checkpoint opened and the minimum interval (20m) has passed since that one was fully settled, and at a session's first session write. The write succeeds, and its output lists the items under `Checkpoint c<N> due:` (the envelope's `checkpoint` in JSON).
+- **Check that nothing slipped.** When the user asks you to check that nothing slipped, or you want to yourself, run `ornotes checkpoint run --session <name>` and settle every item it lists, one by one, then report what each settled as. Never answer from memory or from a list you read: the answer is the settled checkpoint. `checkpoint run` is refused with `CHECKPOINT_PENDING` while a checkpoint is open: settle that one, which is the same check.
+- **Holds.** While any item is pending, the session's writes are refused with `CHECKPOINT_PENDING`, listing each item with the commands that settle it, except a write whose subject is a pending item's entry or fog item (so the write that resolves it runs) and `friction add`.
+
+Each item has an ID (`c<N>.<M>`), a kind, and a subject. Settle it with the action it asks for, or, where the kind allows, an outcome saying no action was needed:
+
+| Kind | What it means | Settled by |
+| --- | --- | --- |
+| `overdue` | An unfinished entry past its staleness rule. | Only resolving it: `entry touch --note`, a status change, or finishing it. |
+| `drifting` | A [drifting](#drift) entry. | Only `entry next`, or finishing it. |
+| `next_step_missing` | An unfinished entry with no next step. | Only `entry next`, or finishing it. |
+| `entry_not_updated` | An entry a new log line named, with no change to the entry since. | Any entry-level change, such as `entry edit --append`, or `--outcome no-update-needed --note <why>`. |
+| `next_step_stale` | An entry that changed or was logged about since its next step last changed. | `entry next`, or `--outcome still-current`. |
+| `open_fog` | An open fog item of the session. | `fog promote` or `fog dismiss`, or `--outcome still-open --note <why>`. |
+| `log_line` | A new log line with no follow-up. | `--outcome follow-up` with the follow-up flags of `log add`, which creates them, or `--outcome no-promise`. |
+| `friction` | "Any friction since the last check?" | `--outcome none`, or `--outcome recorded` once you have recorded it with `friction add` since the checkpoint opened. |
+
+An entry raises at most one item, the first kind in this order that applies. A write that resolves an item settles it as `resolved` in the same command. The rest settle with `ornotes checkpoint settle <item>... --outcome <outcome> [--note <text>] --session <name>`, naming each item; one outcome must suit every item named, or the whole call records nothing (`CHECKPOINT_ITEM_NOT_PENDING` or `INVALID_INPUT`, naming each offending item and the outcomes its kind takes). No command settles a whole checkpoint at once. Settling isn't counted as a write. Each item, in text and JSON, carries `settle`, the first way to settle it as one command (the action, where it asks for one), and `alternatives`, every other way: pick the one that is true, not the quickest.
+
+`ornotes checkpoint show [c<N>] --session <name>` prints the open checkpoint, or a named one, with each item's state, outcome, and note; `ornotes checkpoint list --session <name>` lists the session's checkpoints with when each opened, why, and when it was settled.
+
+## Friction
+
+**Friction** is anything that got in your way. Record each occurrence with `ornotes friction add <kind> --key <key> [--note <text>] --session <name>` when:
+
+- a command or tool failed and you retried it (`error`);
+- a command took far longer than expected (`slow-command`);
+- you left a warning unaddressed (`ignored-warning`);
+- a shell-quoting or escaping error broke a command (`shell`);
+- you worked around a step of the process (`process-gap`);
+- a tool or flag you needed didn't exist (`tool-gap`).
+
+Another kind is refused with `FRICTION_KIND_UNKNOWN`. The **key** names the cause, not the instance, so repeats count together: `shell:quote-in-log-text`, not `log-add-failed-at-3pm`. It is 1 to 120 characters of lowercase letters, digits, `-`, `.`, `:`, and `/`, starting with a letter or digit, and keeps the kind it was first recorded with. Reuse a key when the same cause recurs: `ornotes friction list` lists the workspace's keys, and `ornotes friction show <key>` one key's occurrences and settlements.
+
+A key's count runs across the workspace's sessions since its last settlement. The occurrence that brings it to friction-after (3) makes it pending in your session: the command succeeds and prints `Friction due:` with the occurrences, the effective policy, and the settle command (the envelope's `friction_due` in JSON). While a key is pending, your session's writes are refused with `FRICTION_PENDING`, `friction add` included: settle the key first, then record more.
+
+Settle it the way the user's **friction policy** for its kind says, with `ornotes friction settle <key> --outcome <outcome> --session <name>`:
+
+| Policy | What you do | Outcome |
+| --- | --- | --- |
+| `surface` (the default) | Tell the user what keeps happening and propose a fix in a tool or an instruction for yourself. | `--outcome surfaced --note <the proposal you made>` |
+| `fix` | Fix it yourself, or file an issue. | `--outcome filed --link <issue, pull request, or commit>` |
+| `instruct` | Add an instruction for yourself that prevents it; the same command adds it. | `--outcome instruction --add-instruction <text> --layer global\|harness\|workspace [--harness <harness>] --cadence <cadence>` |
+
+`--outcome dismissed --reason <text>` is accepted under every policy. Any other outcome is refused with `FRICTION_OUTCOME_NOT_ALLOWED`, naming the policy and where it comes from. Settling ends the pending state, restarts the count, and isn't counted as a write.
+
+`ornotes friction policy` prints each kind's effective policy and its source (the workspace's policy for the kind, the workspace's for every kind, the global one for the kind, the global one for every kind, or the default), and `ornotes friction policy history` lists every change. Only the user's words change a policy: `ornotes friction policy set <kind|all> <surface|fix|instruct> --scope global|workspace --user-said <the user's words> [--session <name>]`, or `ornotes friction policy clear <kind|all> --scope global|workspace --user-said <the user's words> [--session <name>]`. `--user-said` is always required and records the user's words, quoted: never change a policy the user didn't ask you to change. A workspace-scope change needs `--session`; setting the mode a scope already has is refused with `NO_CHANGE`.
 
 ## Workflows
 
@@ -162,12 +232,19 @@ Reshape workflows with `ornotes workflow`: `list`, `show`, `create`, `rename`, `
 
 ## Staleness rules
 
-You declare when work goes stale; OR Notes has no built-in threshold, and the CLI enforces the rules you set.
+You declare when work goes stale: OR Notes has no built-in threshold for overdue entries or stale sessions, and the CLI enforces the rules you set. (Drift, friction, and checkpoints come with defaults that only the user changes: see [Sessions and workspaces](#sessions-and-workspaces).)
 
-- **Overdue entries.** `ornotes workflow status set <workflow> <status> --check-within <duration> --session <name>` (such as `2d`) gives a status a rule; `--clear-check-within` clears it. A rule on a done-group status is refused. An entry is overdue when it is live, unfinished, and its status's rule has passed since it was last checked: its latest change to its own title, body, status, workflow, human note, or session, or `entry touch`. Workflow-wide changes (renames, regroups, moves of a status's entries) and links don't restart the clock. `ornotes entry list --overdue` lists them. While the acting session holds an overdue entry, every other session write is refused with `ENTRIES_OVERDUE`; resolve each with `entry status`, `entry workflow`, `entry move`, or `ornotes entry touch <entry> --note <text>`, which records where it stands and restarts its clock.
+- **Overdue entries.** `ornotes workflow status set <workflow> <status> --check-within <duration> --session <name>` (such as `2d`) gives a status a rule; `--clear-check-within` clears it. A rule on a done-group status is refused. An entry is overdue when it is live, unfinished, and its status's rule has passed since it was last checked: its latest change to its own title, body, status, workflow, human note, next step, or session, or `entry touch`. Workflow-wide changes (renames, regroups, moves of a status's entries) and links don't restart the clock. `ornotes entry list --overdue` lists them. While the acting session holds an overdue entry, every other session write is refused with `ENTRIES_OVERDUE`; resolve each with `entry status`, `entry workflow`, `entry move`, `entry next`, or `ornotes entry touch <entry> --note <text>`, which records where it stands and restarts its clock.
 - **Stale sessions.** `ornotes workspace set --idle-after <duration> --session <name>` (such as `7d`) gives the workspace a rule; `--clear-idle-after` clears it. An open session idle past it is stale, and `session start` and `session resume` are refused with `STALE_SESSIONS` until each stale session is closed or kept with `ornotes session keep <name> --reason <text>`, which restarts its idle clock. The session you resume doesn't count.
 
 Setting an idle-after rule makes every open session already idle past it stale at once, which holds every start and resume. Before you set one on a workspace with old sessions, check `ornotes session list`, then close or keep each old session with the user's agreement. A new check-within rule likewise makes old entries in that status overdue at once.
+
+## Workspaces from before 0.3.0
+
+CLI updates never change an existing workspace, so a workspace from before 0.3.0 has unfinished entries with no next step and may still have the baseline's every-10 instruction ("List the unfinished entries and the open fog, and pick up anything that has slipped."), which the checkpoint replaces.
+
+1. Give each unfinished entry a next step. Your first session write in each session opens its first checkpoint, which lists every unfinished entry of the session without one as a `next_step_missing` item: settle each with `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, or finish it.
+2. Find the every-10 instruction with `ornotes instructions list --layer workspace`, acknowledge it first if it is pending, then remove it: `ornotes instructions remove <id> --reason "Replaced by the checkpoint in 0.3.0" --session <name>`.
 
 ## Workspaces from before 0.2.0
 
@@ -185,20 +262,43 @@ Then declare the staleness rules that fit the work, such as `ornotes workflow st
 ## Links, maps, and fog
 
 - Link entries with `ornotes entry link <entry> --part-of <entry>` (one parent), `--blocked-by <entry>`, or `--related-to <entry>`, and remove a link with `ornotes entry unlink <entry> --reason <text>` and the same flag. `entry unlink` also works on a deleted entry of the acting session, so a link that blocks restoring it can be removed first; `entry link` refuses a deleted entry with `ENTRY_DELETED`. Self-links and "part of" or "blocked by" loops are refused.
-- Any entry with children or fog items is a map. `ornotes map` prints the workspace map, `ornotes map --session <name>` one session's map, and `ornotes map --entry <entry>` one entry's map.
-- A fog item is a known unknown on a map. `ornotes fog add <title> --session <name>` adds one at the acting session's top level, and `--entry <entry>` attaches it to one of the session's unfinished entries. It ends in one of two ways: `ornotes fog promote <fog> --workflow <workflow> --status <status>` turns it into an entry, a child of the entry it was attached to, or `ornotes fog dismiss <fog> --reason <text>` dismisses it. A dismissed fog item stays, marked as dismissed with its reason, in `fog list`, `map`, `entry show`, and `session resume`; in `map`, one whose entry is deleted or has moved to another session shows with its session's top-level fog, naming that entry (`entry` in JSON). Only open fog holds back finishing an entry or closing a session. `ornotes fog move <fog> --to-session <session> [--entry <entry>] --reason <text>` moves one, `ornotes fog edit <fog> --title <title>` retitles it, `ornotes fog list` lists them, and `ornotes fog history <fog>` lists its events.
+- Any entry with children or fog items is a map. `ornotes map` prints the workspace map, `ornotes map --session <name>` one session's map, and `ornotes map --entry <entry>` one entry's map. Each entry shows its next step, and each entry with children a roll-up over its live descendants after its title: `2 waiting on you · 1 fog · 3/7 done` (JSON `rollup: {waiting_on_human, open_fog, done, total}`, null for an entry without children). Read the roll-ups to see where a map is stuck on the user.
+- A fog item is a known unknown on a map. `ornotes fog add <title> --session <name>` adds one at the acting session's top level, and `--entry <entry>` attaches it to one of the session's unfinished entries. It ends in one of two ways: `ornotes fog promote <fog> --workflow <workflow> --status <status> --next-step <text> --next-by <owner>` turns it into an entry, a child of the entry it was attached to, or `ornotes fog dismiss <fog> --reason <text>` dismisses it. A dismissed fog item stays, marked as dismissed with its reason, in `fog list`, `map`, `entry show`, and `session resume`; in `map`, one whose entry is deleted or has moved to another session shows with its session's top-level fog, naming that entry (`entry` in JSON). Only open fog holds back finishing an entry or closing a session. `ornotes fog move <fog> --to-session <session> [--entry <entry>] --reason <text>` moves one, `ornotes fog edit <fog> --title <title>` retitles it, `ornotes fog list` lists them, and `ornotes fog history <fog>` lists its events.
 
 ## Closing a session
 
-`ornotes session close <name>` is refused, in this order: with `INSTRUCTIONS_PENDING` while any instruction is pending; with `SESSION_NOT_EMPTY` while the session holds unfinished entries or open fog, listing each (move each entry to another session or finish it, and promote, move, or dismiss each fog item); and with `INSTRUCTIONS_PENDING` while a `close` instruction isn't acknowledged. Each attempt prints the close instructions, but only that last refusal makes them pending in the session, and only a pending instruction can be acknowledged: `instructions ack` on a close instruction before then is refused with `INSTRUCTION_NOT_PENDING`, saying to run `ornotes session close <name>` first. So settle the earlier refusals, close again, and once the close is refused over the close instructions, do what each says, acknowledge it with `ornotes instructions ack <id> --session <name>`, then close again. Until you acknowledge each, the session's next close is refused and the instructions can't be edited or removed, but its other writes still work, so you can do what they ask first. `ornotes session reopen <name> --reason <text>` reopens a closed session (its start instructions become pending), and `ornotes session delete` and `ornotes session restore` hide and bring back a closed one.
+`ornotes session close <name>` is refused, in this order: with `INSTRUCTIONS_PENDING` while any instruction is pending; with `FRICTION_PENDING` while a friction key is pending; with `CHECKPOINT_PENDING` while a checkpoint item is pending; with `SESSION_NOT_EMPTY` while the session holds unfinished entries or open fog, listing each (move each entry to another session or finish it, and promote, move, or dismiss each fog item); and with `INSTRUCTIONS_PENDING` while a `close` instruction isn't acknowledged. Each attempt prints the close instructions, but only that last refusal makes them pending in the session, and only a pending instruction can be acknowledged: `instructions ack` on a close instruction before then is refused with `INSTRUCTION_NOT_PENDING`, saying to run `ornotes session close <name>` first. So settle the earlier refusals, close again, and once the close is refused over the close instructions, do what each says, acknowledge it with `ornotes instructions ack <id> --session <name>`, then close again. Until you acknowledge each, the session's next close is refused and the instructions can't be edited or removed, but its other writes still work, so you can do what they ask first. `ornotes session reopen <name> --reason <text>` reopens a closed session (its start instructions become pending), and `ornotes session delete` and `ornotes session restore` hide and bring back a closed one.
 
 ## Instructions
 
-Instructions come in three layers: global (every session on this machine), harness (every session in one harness), and workspace (this workspace, including the live workflow reference). Each has a cadence: `start` (when a session starts, resumes, or reopens), `every:<N>` (every N session writes), or `close` (when a session closes).
+Instructions come in three layers: global (every session on this machine), harness (every session in one harness), and workspace (this workspace, including the live workflow reference). Each has a cadence: `start` (when a session starts, resumes, or reopens), `every:<N>` (every N session writes), `every:<N>/<duration>` (such as `every:10/30m`: at the first session write once at least N writes and at least the duration have passed since it last came due in the session), or `close` (when a session closes).
 
-- An instruction that comes due prints under `Instructions due:` (the `instructions` array in JSON) and becomes pending: the write that brought it due succeeded, and the session's next write is refused with `INSTRUCTIONS_PENDING` until you do what it says and run `ornotes instructions ack <id> --session <name> [--note <text>]`. Acknowledging isn't counted as a write, and reads always work.
+- An instruction that comes due prints under `Instructions due:` (the `instructions` array in JSON) and becomes pending: the write that brought it due succeeded, and the session's next write is refused with `INSTRUCTIONS_PENDING` until you do what it says and acknowledge it. Reads always work.
+- `ornotes instructions ack <id>... --session <name> [--note <text>]` acknowledges one or more pending instructions, each named; if any named one isn't pending, the whole call is refused with `INSTRUCTION_NOT_PENDING`, listing each, and records nothing. Acknowledging isn't counted as a write.
+- Any session write takes `--for <id>` (repeat it for several) naming the pending instructions it carries out, such as `ornotes entry add <title> … --for i1 --session <name>` for "record every commitment first". It passes `INSTRUCTIONS_PENDING` only when it names every pending start and write instruction of the session, and then acknowledges each in the same command, with what it wrote as the evidence. Naming an instruction that isn't pending refuses it. `checkpoint run`, `checkpoint settle`, `friction settle`, and `instructions ack` aren't counted as writes and refuse `--for`.
 - `ornotes instructions --session <name>` (or `--harness <harness>`) prints every instruction that applies; with neither, it is refused with `SESSION_REQUIRED`. Read it at the start of each agent conversation and after compaction: the examples here and a workspace's real workflows drift apart by design.
 - Keep your own instructions current with `ornotes instructions add <text> --layer global|harness|workspace [--harness <harness>] --cadence <cadence>`, `ornotes instructions edit <id>`, `ornotes instructions remove <id> --reason <text>` (kept in history, never due again), and `ornotes instructions list [--removed]`. Workspace-layer changes are session writes; a global or harness change is one too when you pass `--session`, which records your session as its actor. An instruction pending in any open session can't be edited or removed (`INSTRUCTIONS_PENDING`, naming the sessions): acknowledge it in each first. Workspace instructions are your notes on how this workspace works; global and harness ones hold chores that don't belong in a repository rule.
+
+## The order of refusals
+
+A command meets these checks in order, and the first that fails refuses it, so settle the holds in this order:
+
+1. `NOT_INSTALLED_CLI`: run the installed `ornotes`.
+2. The skill gate, for every write: `SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`, then `SKILL_ACK_REQUIRED`.
+3. `INSTRUCTIONS_PENDING`, for every session write while a start or write instruction is pending in the session, and for `session close` while any is.
+4. `FRICTION_PENDING`, while a friction key is pending in the session.
+5. `CHECKPOINT_PENDING`, while a checkpoint item is pending in the session.
+6. `ENTRIES_OVERDUE`, while the session holds an overdue entry.
+7. The command's own rules, including `NEXT_STEP_REQUIRED` and `ENTRY_DRIFTING`.
+
+A refusal never blocks the only command that clears it:
+
+- `instructions ack` skips checks 3 to 6; `friction settle` skips checks 4 to 6; `checkpoint settle` and `checkpoint run` skip check 6, and `checkpoint settle` check 5 too. None is counted as a write.
+- `friction add` skips check 5, so you can record the friction a checkpoint asks about, but not check 4: settle a pending key before recording more.
+- A write whose subject is a pending checkpoint item's entry or fog item skips check 5.
+- `entry status`, `entry workflow`, `entry move`, `entry touch`, and `entry next` (or `entry edit` with a new next step) on an overdue entry skip check 6 for it.
+- `entry next`, and any write that sets its subject's next step, skips `NEXT_STEP_REQUIRED` and `ENTRY_DRIFTING` for that entry; so does finishing it.
+- `skills install` and `skills status` skip the skill gate, and `skills ack` skips `SKILL_ACK_REQUIRED`. Reads are never held.
 
 ## References
 
@@ -206,13 +306,15 @@ Instructions come in three layers: global (every session on this machine), harne
 
 ## JSON output and notices
 
-Add `--json` to any command to get exactly one JSON object on standard output: `{"ok": true, "data": {...}, "instructions": [...], "notices": [...], "session": "<name>"}`, or `{"ok": false, "error": {"code": "...", "message": "...", "details": ...}, "instructions": [...], "notices": [...], "session": ...}` on failure. `session` names the acting session, or is `null`. Exit codes: 0 for success, 1 when a rule refuses the command or what it names doesn't exist, and 2 for a usage error, such as a missing required flag.
+Add `--json` to any command to get exactly one JSON object on standard output: `{"ok": true, "data": {...}, "instructions": [...], "friction_due": [...], "checkpoint": {...} | null, "notices": [...], "session": "<name>"}`, or `{"ok": false, "error": {"code": "...", "message": "...", "details": ...}, "instructions": [...], "friction_due": [], "checkpoint": null, "notices": [...], "session": ...}` on failure. `session` names the acting session, or is `null`. `friction_due` lists the keys the command made pending, each `{key, kind, count, threshold, notes, policy: {mode, source}, settle}`. `checkpoint` is the checkpoint the command's write opened, `{id, opened_reason, items}`, each item `{id, kind, subject, text, settle, alternatives}`, or null. Exit codes: 0 for success, 1 when a rule refuses the command or what it names doesn't exist, and 2 for a usage error, such as a missing required flag.
+
+In text, a write's output is followed, in this order, by `Instructions due:`, `Friction due:`, and `Checkpoint c<N> due:`, each with the commands that settle what it lists. Act on each.
 
 A notice, such as the one after the CLI refreshes the skill, prints on standard output as a `notice: <text>` line before the command's output (the `notices` array in JSON). Act on it.
 
 ## Error codes
 
-What to do for each code the strict CLI added:
+What to do for each code the strict CLI and 0.3.0 added:
 
 | Code | What to do |
 | --- | --- |
@@ -227,13 +329,13 @@ What to do for each code the strict CLI added:
 | `WORKSPACE_MISMATCH` | Drop `--workspace` inside a repository. |
 | `GIT_LAYOUT_INVALID` | The `.git` file or symlink points nowhere: tell the user the worktree needs repair. |
 | `WORKSPACE_NAME_TAKEN` | Run `ornotes init --name <name>` with a name of your choice. |
-| `INSTRUCTIONS_PENDING` | Do what each instruction in `details.instructions` says, then `ornotes instructions ack <id> --session <name>`. |
-| `INSTRUCTION_NOT_PENDING` | Nothing to acknowledge: check `ornotes instructions pending --session <name>`. |
+| `INSTRUCTIONS_PENDING` | Do what each instruction in `details.instructions` says, then `ornotes instructions ack <id>... --session <name>`, or run the write that does it with `--for <id>` for every pending instruction. |
+| `INSTRUCTION_NOT_PENDING` | Nothing was recorded: drop the IDs it lists and check `ornotes instructions pending --session <name>`. |
 | `NEXT_STEP_REQUIRED` | Run the same command again with `--next-step <text> --next-by <owner>` (`agent`, `subagent`, or `human`), or set the entry's next step first with `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`. |
 | `ENTRY_DRIFTING` | The log has named the entry `details.threshold` times since its next step changed (`details.lines`), and nothing else is written to it, log lines naming it included, until its next step changes: decide what comes next and run `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, then the refused command again; or give `--next-step` and `--next-by` on the `entry edit` that brings it up to date, or finish it. |
-| `CHECKPOINT_PENDING` | Settle each pending item listed with the command beside it: a write to its entry or fog item, or `ornotes checkpoint settle <item>... --outcome <outcome> --session <name>`. Then run the command again. |
+| `CHECKPOINT_PENDING` | Settle each pending item listed, with the action it asks for (a write to its entry or fog item) or `ornotes checkpoint settle <item>... --outcome <outcome> --session <name>`, then run the command again. |
 | `CHECKPOINT_ITEM_NOT_PENDING` | Name only items still pending in the open checkpoint; nothing was recorded, so settle the listed items again without the others. |
-| `FRICTION_PENDING` | Settle each pending key listed with the `ornotes friction settle <key> --outcome <outcome> --session <name>` command its policy allows, then run the command again. |
+| `FRICTION_PENDING` | Do what each pending key's policy asks, then settle it with the `ornotes friction settle <key> --outcome <outcome> --session <name>` command listed, or `--outcome dismissed --reason <text>`, then run the command again. |
 | `FRICTION_NOT_PENDING` | The key hasn't reached its threshold, so there is nothing to settle: record the next occurrence with `ornotes friction add` when it happens. |
 | `FRICTION_OUTCOME_NOT_ALLOWED` | Settle the key with the outcome its policy allows, which the refusal names, or `dismissed --reason <text>`. Only the user's words change a policy. |
 | `FRICTION_KIND_UNKNOWN` | Use one of the listed kinds: `error`, `slow-command`, `ignored-warning`, `shell`, `process-gap`, or `tool-gap`. |
@@ -249,7 +351,7 @@ What to do for each code the strict CLI added:
 | `NO_CHANGE` | It already is that way and nothing was written: check the current state and move on. |
 | `REGROUP_CHANGES_DONE` | Move the listed entries with `entry status` first, or add a new status instead. |
 | `NO_PATH_TO_DONE` | Add a transition toward a done status first (or `--from any --to <done status>`). |
-| `ENTRIES_OVERDUE` | Resolve each listed entry: `entry status`, `entry workflow`, `entry move`, or `entry touch --note`. |
+| `ENTRIES_OVERDUE` | Resolve each listed entry: `entry status`, `entry workflow`, `entry move`, `entry next`, or `entry touch --note`. |
 | `STALE_SESSIONS` | Close each listed session, or keep it with `ornotes session keep <name> --reason <text>`. |
 
 ## The skill itself

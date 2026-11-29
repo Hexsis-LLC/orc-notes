@@ -49,6 +49,30 @@ mod given_the_repository_skill {
         assert!(HumanNote::new(example).is_ok(), "{example}");
     }
 
+    // "Check nothing slipped" must mean running a checkpoint and settling
+    // each item, never an answer from memory (spec FR-033, FR-044, AC-047).
+    #[test]
+    fn then_it_names_ornotes_checkpoint_run_for_checking_that_nothing_slipped() {
+        assert!(
+            SKILL
+                .lines()
+                .any(|line| line.contains("nothing slipped")
+                    && line.contains("`ornotes checkpoint run")),
+            "no line ties checking that nothing slipped to `ornotes checkpoint run`"
+        );
+    }
+
+    // CLI updates never change a workspace, so the agent removes the old
+    // every-10 instruction itself (spec FR-045, AC-047).
+    #[test]
+    fn then_its_pre_0_3_0_section_gives_the_command_that_removes_the_every_10_instruction() {
+        assert!(
+            skill_section("## Workspaces from before 0.3.0").contains(
+                r#"`ornotes instructions remove <id> --reason "Replaced by the checkpoint in 0.3.0" --session <name>`"#
+            )
+        );
+    }
+
     #[test]
     fn then_it_mentions_ornotes_session_only_to_say_it_was_removed() {
         let other: Vec<&str> = SKILL
