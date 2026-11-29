@@ -556,6 +556,83 @@ mod given_deleted_sessions_named_a1_in_two_cases {
 
             assert_eq!(restored["data"]["session"]["harness"], "claude-code");
         }
+
+        #[test]
+        fn then_restoring_the_upper_case_a1_as_the_refusal_says_brings_it_back() {
+            let (env, refused) = act();
+            let advice = advised_restore(&refused, NEWEST);
+
+            let restored = env.json(&advice.iter().map(String::as_str).collect::<Vec<_>>());
+
+            assert_eq!(restored["data"]["session"]["harness"], "t3-code");
+        }
+    }
+}
+
+/// Three deleted sessions named `t`: two deleted in the same millisecond,
+/// [`TIED`], in `codex` and `claude-code`, and one in `t3-code` deleted at
+/// [`LATER`].
+mod given_three_deleted_sessions_named_t_two_with_one_deletion_time {
+    use super::*;
+
+    const TIED: &str = "2026-01-01T00:00:00.000Z";
+    const LATER: &str = "2026-02-01T00:00:00.000Z";
+
+    fn setup() -> Env {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "t", "--harness", "codex"]);
+        env.ok(&["session", "start", "u", "--harness", "claude-code"]);
+        env.ok(&["session", "start", "v", "--harness", "t3-code"]);
+        env.sql(&format!(
+            "UPDATE sessions SET name = 't', closed_at = '{TIED}', deleted_at = '{TIED}'
+               WHERE name IN ('t', 'u');
+             UPDATE sessions SET name = 't', closed_at = '{LATER}', deleted_at = '{LATER}'
+               WHERE name = 'v';"
+        ));
+        env
+    }
+
+    mod when_a_session_starts_as_t {
+        use super::*;
+
+        fn act() -> (Env, serde_json::Value) {
+            let env = setup();
+            let refused = env.json(&["session", "start", "t", "--harness", "codex"]);
+            (env, refused)
+        }
+
+        #[test]
+        fn then_the_refusal_quotes_no_restore_for_the_tied_time() {
+            let (_, refused) = act();
+            let message = refused["error"]["message"].as_str().unwrap();
+            assert!(
+                !message.contains(&format!("--deleted-at {TIED} ")),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_the_refusal_says_restoring_a_tied_session_needs_the_user() {
+            let (_, refused) = act();
+            let message = refused["error"]["message"].as_str().unwrap();
+            assert!(
+                message.contains(&format!(
+                    "2 of them, named 't', were deleted at {TIED} together"
+                )) && message.contains("needs the user"),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_restoring_the_later_as_the_refusal_says_brings_it_back() {
+            let (env, refused) = act();
+            let advice = advised_restore(&refused, LATER);
+
+            let restored = env.json(&advice.iter().map(String::as_str).collect::<Vec<_>>());
+
+            assert_eq!(restored["data"]["session"]["harness"], "t3-code");
+        }
     }
 }
 

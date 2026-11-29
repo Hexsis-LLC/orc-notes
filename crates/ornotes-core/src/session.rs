@@ -215,23 +215,9 @@ pub fn start(
         }
         candidates => {
             let latest = &candidates[candidates.len() - 1].name;
-            let mut commands: Vec<String> = Vec::new();
-            for candidate in candidates {
-                let command = format!(
-                    "`ornotes session restore {} --deleted-at {} --reason <text>`",
-                    candidate.name, candidate.deleted_at
-                );
-                if !commands.contains(&command) {
-                    commands.push(command);
-                }
-            }
             return Err(Error::new(
                 ErrorCode::SessionExists,
-                format!(
-                    "{} deleted sessions hold the name '{name}' ignoring case, and names are unique regardless of case, deleted sessions included; pick one and run its command to bring it back: {}; or start the session under another name",
-                    candidates.len(),
-                    commands.join(", ")
-                ),
+                shared_name_advice(name, candidates),
             )
             .with_details(json!({
                 "session": latest,
@@ -537,6 +523,54 @@ fn deleted_sessions(
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The advice of `start`'s refusal when several deleted sessions hold
+/// `name` ignoring case, `candidates`, oldest deletion first: one restore
+/// command per session that `--deleted-at` can pick, and a sentence for each
+/// group sharing a stored name and deletion time, which no command can pick
+/// from (see [`deletion_time_tie`]), so the count and the commands agree.
+fn shared_name_advice(name: &str, candidates: &[DeletedSession]) -> String {
+    let mut commands = Vec::new();
+    let mut ties = Vec::new();
+    let mut seen: Vec<(&str, &str)> = Vec::new();
+    for candidate in candidates {
+        let key = (candidate.name.as_str(), candidate.deleted_at.as_str());
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        let tied = candidates
+            .iter()
+            .filter(|other| {
+                other.name == candidate.name && other.deleted_at == candidate.deleted_at
+            })
+            .count();
+        if tied == 1 {
+            commands.push(format!(
+                "`ornotes session restore {} --deleted-at {} --reason <text>`",
+                candidate.name, candidate.deleted_at
+            ));
+        } else {
+            ties.push(format!(
+                "{tied} of them, named '{}', were deleted at {} together, so no command restores one of them by its deletion time: restoring one of those needs the user",
+                candidate.name, candidate.deleted_at
+            ));
+        }
+    }
+    let mut parts = vec![format!(
+        "{} deleted sessions hold the name '{name}' ignoring case, and names are unique regardless of case, deleted sessions included",
+        candidates.len()
+    )];
+    if !commands.is_empty() {
+        parts.push(format!(
+            "pick one and run its command to bring it back: {}",
+            commands.join(", ")
+        ));
+    }
+    parts.extend(ties);
+    parts.push("or start the session under another name".to_owned());
+    parts.join("; ")
 }
 
 /// The refusal for a `restore --deleted-at` whose time matches several
