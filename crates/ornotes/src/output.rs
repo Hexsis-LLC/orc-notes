@@ -4,6 +4,7 @@
 //! output as `notice:` lines before the command's output, never on standard
 //! error.
 
+use ornotes_core::clock;
 use ornotes_core::instruction::Instruction;
 use ornotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
@@ -249,13 +250,7 @@ fn detail_lines(details: &Value) -> Vec<String> {
         match value {
             Value::Array(items) if items.iter().all(Value::is_object) => {
                 for item in items {
-                    let id = item.get("id").and_then(Value::as_str).unwrap_or("");
-                    let title = item
-                        .get("title")
-                        .or_else(|| item.get("text"))
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
-                    lines.push(format!("{key}: {id} {title}"));
+                    lines.push(format!("{key}: {}", detail_item(item)));
                 }
             }
             Value::Array(items) => {
@@ -274,6 +269,31 @@ fn detail_lines(details: &Value) -> Vec<String> {
         }
     }
     lines
+}
+
+/// One listed item of a refusal's details as text: its ID or name, then its
+/// title or text, then how long it has been idle or overdue, or the item as
+/// JSON when it has none of these.
+fn detail_item(item: &Value) -> String {
+    let text = |key: &str| item.get(key).and_then(Value::as_str);
+    let mut parts: Vec<String> = [
+        text("id").or_else(|| text("name")),
+        text("title").or_else(|| text("text")),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::to_owned)
+    .collect();
+    if let Some(secs) = item.get("idle_for").and_then(Value::as_i64) {
+        parts.push(format!("(idle {})", clock::span(secs)));
+    }
+    if let Some(secs) = item.get("overdue_by").and_then(Value::as_i64) {
+        parts.push(format!("(overdue by {})", clock::span(secs)));
+    }
+    if parts.is_empty() {
+        return item.to_string();
+    }
+    parts.join(" ")
 }
 
 /// Serializes a value for `data`.

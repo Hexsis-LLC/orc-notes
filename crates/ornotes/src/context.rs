@@ -3,9 +3,9 @@
 
 use crate::cli::Cli;
 use ornotes_core::detect::{self, Locator};
-use ornotes_core::instruction::{self, Instruction};
+use ornotes_core::instruction::Instruction;
 use ornotes_core::session::{self, Session};
-use ornotes_core::staleness;
+use ornotes_core::session_work;
 use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{Error, ErrorCode, Result, Store};
 use rusqlite::Transaction;
@@ -144,11 +144,9 @@ impl Context {
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
         self.in_acting_session(|tx, workspace, acting| {
-            instruction::ensure_none_pending(tx, acting)?;
-            staleness::ensure_none_overdue(tx, workspace, acting, resolving)?;
-            let value = f(tx, workspace, acting)?;
-            let due = instruction::count_write(tx, workspace, acting)?;
-            Ok((value, due))
+            session_work::session_write(tx, workspace, acting, resolving, || {
+                f(tx, workspace, acting)
+            })
         })
     }
 

@@ -5,7 +5,7 @@
 use crate::entry::{self, EntrySummary, ListFilter};
 use crate::error::{Error, ErrorCode, Result};
 use crate::fog::{self, FogItem};
-use crate::instruction::{self, PendingInstruction};
+use crate::instruction::{self, Instruction, PendingInstruction};
 use crate::log::{self, LogLine};
 use crate::session::{self, EventKind, HarnessChange, Session, SessionEvent, SessionState};
 use crate::version::{Snapshot, entry_id};
@@ -13,6 +13,30 @@ use crate::workspace::Workspace;
 use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::json;
+
+/// Runs one session write in the caller's transaction, following the write
+/// protocol of ADR 0006: refuses while any instruction is pending in the
+/// acting session, then while it holds an overdue entry other than
+/// `resolving` (the entry an `entry status`, `entry workflow`, `entry move`,
+/// or `entry touch` acts on), then does `work`, counts the write, and returns
+/// the `every:<N>` instructions it makes pending. A refusal, or an error from
+/// `work`, returns before the write is counted, so the caller's transaction
+/// rolls the whole command back. Every session write goes through it, so
+/// every adapter enforces the protocol the same way; `instructions ack` is
+/// the one exemption and doesn't.
+pub fn session_write<T>(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    resolving: Option<&str>,
+    work: impl FnOnce() -> Result<T>,
+) -> Result<(T, Vec<Instruction>)> {
+    instruction::ensure_none_pending(conn, acting)?;
+    crate::staleness::ensure_none_overdue(conn, workspace, acting, resolving)?;
+    let value = work()?;
+    let due = instruction::count_write(conn, workspace, acting)?;
+    Ok((value, due))
+}
 
 /// Closes a session, refusing, in this order (FR-017): with
 /// `INSTRUCTIONS_PENDING` while any start or write instruction is pending,
