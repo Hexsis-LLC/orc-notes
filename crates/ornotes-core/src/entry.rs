@@ -3,6 +3,7 @@
 //! FR-019).
 
 use crate::clock;
+use crate::drift::{self, Drift};
 use crate::error::{Error, ErrorCode, Result};
 use crate::link::{self, LinkKind};
 use crate::next_step::{self, NextBy, NextStep};
@@ -60,6 +61,11 @@ pub struct Entry {
     pub next_step_changed_at: Option<String>,
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,
+    /// How many log lines count toward its drift: those naming it since its
+    /// next step last changed, or 0 when it can't drift. For text output
+    /// only: `--json` gives `drifting`, the read contract of ADR 0010.
+    #[serde(skip_serializing)]
+    pub drift_count: i64,
     pub version: i64,
     pub created_at: String,
     pub updated_at: String,
@@ -86,6 +92,10 @@ pub struct EntrySummary {
     pub next_step_changed_at: Option<String>,
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,
+    /// How many log lines count toward its drift, as [`Entry::drift_count`]
+    /// gives it; for text output only.
+    #[serde(skip_serializing)]
+    pub drift_count: i64,
     pub version: i64,
     pub updated_at: String,
 }
@@ -112,29 +122,29 @@ pub fn find_row(conn: &Connection, workspace: &Workspace, id: &str) -> Result<i6
 /// Loads an entry by its row ID.
 pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
     let snapshot = version::snapshot(conn, row)?;
-    let (number, version, created_at, updated_at, has_human_note, next_step_changed_at): (
-        i64,
-        i64,
-        String,
-        String,
-        bool,
-        Option<String>,
-    ) = conn.query_row(
-        "SELECT number, version, created_at, updated_at, human_note IS NOT NULL,
-                next_step_changed_at
-               FROM entries WHERE id = ?1",
-        [row],
-        |r| {
-            Ok((
-                r.get(0)?,
-                r.get(1)?,
-                r.get(2)?,
-                r.get(3)?,
-                r.get(4)?,
-                r.get(5)?,
-            ))
-        },
-    )?;
+    type Stored = (i64, i64, String, String, bool, Option<String>, Drift);
+    let (number, version, created_at, updated_at, has_human_note, next_step_changed_at, drift): Stored =
+        conn.query_row(
+            &format!(
+                "SELECT e.number, e.version, e.created_at, e.updated_at, e.human_note IS NOT NULL,
+                        e.next_step_changed_at, {}
+                   FROM entries e JOIN statuses st ON st.id = e.status_id
+                  WHERE e.id = ?1",
+                *drift::COLUMNS
+            ),
+            [row],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    Drift::new(r.get(6)?, r.get(7)?),
+                ))
+            },
+        )?;
     Ok(Entry {
         row,
         id: entry_id(number),
@@ -153,16 +163,13 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         next_step: snapshot.next_step,
         next_by: snapshot.next_by,
         next_step_changed_at,
-        drifting: DRIFTING,
+        drifting: drift.is_drifting(),
+        drift_count: drift.count,
         version,
         created_at,
         updated_at,
     })
 }
-
-/// Whether an entry is drifting. Drift isn't computed yet, so no entry is;
-/// an entry with no next step never is (ADR 0010).
-const DRIFTING: bool = false;
 
 /// Finds an entry by ID.
 pub fn get(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Entry> {
@@ -481,8 +488,15 @@ pub fn edit(
     if let Some(append) = &edit.append {
         validate_body_text(append, "the text to append")?;
     }
-    if edit.next_step.is_none() {
-        next_step::ensure_present(conn, &[entry.row])?;
+    // Only an edit that changes the next step skips the next-step and drift
+    // checks; one that repeats the next step the entry has changes nothing
+    // that clears drift (spec FR-015, FR-043).
+    let changes_next = match &edit.next_step {
+        Some(next) => !next_step::is_current(conn, entry.row, next)?,
+        None => false,
+    };
+    if !changes_next {
+        next_step::ensure_current(conn, &[entry.row])?;
     }
     if entry.needs_human && edit.changes_body() && edit.human_note.is_none() {
         return Err(Error::new(
@@ -662,7 +676,7 @@ pub fn set_human_note(
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
-    next_step::ensure_present(conn, &[entry.row])?;
+    next_step::ensure_current(conn, &[entry.row])?;
     let current: Option<String> = conn.query_row(
         "SELECT human_note FROM entries WHERE id = ?1",
         [entry.row],
@@ -1995,18 +2009,25 @@ pub struct ListFilter {
     pub deleted: bool,
 }
 
-const SUMMARY_SELECT: &str =
-    "SELECT e.number, e.title, w.name, st.name, st.status_group, st.needs_human, s.name,
+/// The query that [`summary_from_row`] reads, with each entry's drift in
+/// the same query, so a list costs no query per entry (spec NFR-001).
+static SUMMARY_SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "SELECT e.number, e.title, w.name, st.name, st.status_group, st.needs_human, s.name,
         p.number, e.deleted_at IS NOT NULL, e.version, e.updated_at, e.human_note IS NOT NULL,
-        e.next_step, e.next_by, e.next_step_changed_at
+        e.next_step, e.next_by, e.next_step_changed_at, {}
    FROM entries e
    JOIN workflows w ON w.id = e.workflow_id
    JOIN statuses st ON st.id = e.status_id
    JOIN sessions s ON s.id = e.session_id
-   LEFT JOIN entries p ON p.id = e.parent_id";
+   LEFT JOIN entries p ON p.id = e.parent_id",
+        *drift::COLUMNS
+    )
+});
 
 pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> {
     let group: String = row.get(4)?;
+    let drift = Drift::new(row.get(15)?, row.get(16)?);
     Ok(EntrySummary {
         id: entry_id(row.get(0)?),
         title: row.get(1)?,
@@ -2023,7 +2044,8 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
             .get::<_, Option<String>>(13)?
             .and_then(|by| by.parse().ok()),
         next_step_changed_at: row.get(14)?,
-        drifting: DRIFTING,
+        drifting: drift.is_drifting(),
+        drift_count: drift.count,
         version: row.get(9)?,
         updated_at: row.get(10)?,
     })
@@ -2064,7 +2086,10 @@ pub fn list(
     filter: &ListFilter,
 ) -> Result<Vec<EntrySummary>> {
     validate_filter(conn, workspace, filter)?;
-    let mut sql = format!("{SUMMARY_SELECT} WHERE e.workspace_id = ? AND s.deleted_at IS NULL");
+    let mut sql = format!(
+        "{} WHERE e.workspace_id = ? AND s.deleted_at IS NULL",
+        *SUMMARY_SELECT
+    );
     let mut args: Vec<SqlValue> = vec![workspace.id.into()];
     if filter.deleted {
         sql.push_str(" AND e.deleted_at IS NOT NULL");
@@ -2595,7 +2620,7 @@ pub fn move_to_session(
         )
         .with_details(json!({"entry": entry.id, "session": entry.session})));
     }
-    next_step::ensure_present(conn, &[entry.row])?;
+    next_step::ensure_current(conn, &[entry.row])?;
     conn.execute(
         "UPDATE entries SET session_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
@@ -2639,7 +2664,7 @@ pub fn touch(
         )
         .with_details(json!({"entry": entry.id, "status": entry.status})));
     }
-    next_step::ensure_present(conn, &[entry.row])?;
+    next_step::ensure_current(conn, &[entry.row])?;
     version::write_entry_version(
         conn,
         entry.row,

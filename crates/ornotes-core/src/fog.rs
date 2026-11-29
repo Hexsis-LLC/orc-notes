@@ -247,7 +247,7 @@ pub fn add(
             let entry = entry::get_live(conn, workspace, id)?;
             entry::ensure_in_acting_session(conn, &entry, acting)?;
             refuse_finished(&entry)?;
-            next_step::ensure_present(conn, &[entry.row])?;
+            next_step::ensure_current(conn, &[entry.row])?;
             Some(entry.row)
         }
         None => None,

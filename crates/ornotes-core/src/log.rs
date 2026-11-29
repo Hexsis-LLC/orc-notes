@@ -80,7 +80,7 @@ pub fn add(
         }
         rows.push(row);
     }
-    next_step::ensure_present(conn, &rows)?;
+    next_step::ensure_current(conn, &rows)?;
     conn.execute(
         "INSERT INTO log_lines (session_id, text, written_at) VALUES (?1, ?2, ?3)",
         params![acting.id, text, clock::now()],

@@ -44,7 +44,7 @@ impl NextBy {
         }
     }
 
-    fn names() -> Vec<&'static str> {
+    pub(crate) fn names() -> Vec<&'static str> {
         NextBy::ALL.iter().map(|by| by.as_str()).collect()
     }
 }
@@ -213,13 +213,22 @@ pub(crate) fn next_command(entry: &str, session: &str) -> String {
 }
 
 /// Refuses a write whose subjects include a live unfinished entry with no
+/// next step, with `NEXT_STEP_REQUIRED`, then one whose subjects include a
+/// drifting entry, with `ENTRY_DRIFTING` (spec FR-012, FR-015). Every write
+/// whose subject is an entry calls this for its subjects, except for a
+/// subject whose next step the same command changes or that it finishes
+/// (FR-043). The two never meet on one entry, since an entry with no next
+/// step never drifts. Called before the change, which touches neither.
+pub(crate) fn ensure_current(conn: &Connection, rows: &[i64]) -> Result<()> {
+    ensure_present(conn, rows)?;
+    crate::drift::ensure_none_drifting(conn, rows)
+}
+
+/// Refuses a write whose subjects include a live unfinished entry with no
 /// next step, such as one from before schema version 5 or one a
 /// workflow-level change reopened, with `NEXT_STEP_REQUIRED`, naming each
 /// such entry and the `entry next` command that gives it one (spec FR-012).
-/// A command that sets its subject's next step or finishes it doesn't call
-/// this for that subject. Called before the change, which doesn't touch the
-/// next step.
-pub(crate) fn ensure_present(conn: &Connection, rows: &[i64]) -> Result<()> {
+fn ensure_present(conn: &Connection, rows: &[i64]) -> Result<()> {
     if rows.is_empty() {
         return Ok(());
     }

@@ -1,6 +1,7 @@
 //! Maps: entries nested by "part of", with their "blocked by" links and fog
 //! items, for the workspace, a session, or an entry (spec FR-023).
 
+use crate::drift::{self, Drift};
 use crate::entry;
 use crate::error::Result;
 use crate::fog::Resolution;
@@ -86,6 +87,7 @@ struct Row {
     next_step: Option<String>,
     next_by: Option<NextBy>,
     next_step_changed_at: Option<String>,
+    drifting: bool,
     session: String,
     parent: Option<i64>,
 }
@@ -94,14 +96,15 @@ struct Row {
 pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Result<Map> {
     let mut rows: HashMap<i64, Row> = HashMap::new();
     {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT e.id, e.number, e.title, st.name, st.status_group, st.needs_human, s.name, e.parent_id,
-                    e.human_note IS NOT NULL, e.next_step, e.next_by, e.next_step_changed_at
+                    e.human_note IS NOT NULL, e.next_step, e.next_by, e.next_step_changed_at, {}
                FROM entries e
                JOIN statuses st ON st.id = e.status_id
                JOIN sessions s ON s.id = e.session_id
               WHERE e.workspace_id = ?1 AND e.deleted_at IS NULL AND s.deleted_at IS NULL",
-        )?;
+            *drift::COLUMNS
+        ))?;
         let mapped = stmt.query_map([workspace.id], |row| {
             let group: String = row.get(4)?;
             Ok((
@@ -120,6 +123,7 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
                         .get::<_, Option<String>>(10)?
                         .and_then(|by| by.parse().ok()),
                     next_step_changed_at: row.get(11)?,
+                    drifting: Drift::new(row.get(12)?, row.get(13)?).is_drifting(),
                 },
             ))
         })?;
@@ -277,8 +281,7 @@ fn node(
         next_step: row.next_step.clone(),
         next_by: row.next_by,
         next_step_changed_at: row.next_step_changed_at.clone(),
-        // Drift isn't computed yet, so no entry is drifting (ADR 0010).
-        drifting: false,
+        drifting: row.drifting,
         session: row.session.clone(),
         blocked_by: blocked
             .get(&id)
