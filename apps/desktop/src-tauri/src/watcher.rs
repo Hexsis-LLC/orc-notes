@@ -1,10 +1,11 @@
 //! Live updates (ADR 0008, FR-019, NFR-004): a background thread polls
 //! SQLite's `data_version` on its own read-only connection every 250 ms and
 //! calls back when another connection committed, or when the database
-//! appeared or changed state. Each tick costs one `data_version` query while
-//! the database is ready.
+//! appeared, changed state, or was replaced: deleted, or another file renamed
+//! over it. Each tick costs one `data_version` query and one `stat` while the
+//! database is ready.
 
-use ornotes_core::read_only::{self, DatabaseState, Opened, ReadOnlyStore};
+use ornotes_core::read_only::{self, DatabaseState, FileIdentity, Opened, ReadOnlyStore};
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -15,7 +16,9 @@ pub const INTERVAL: Duration = Duration::from_millis(250);
 /// What the watcher last saw.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Seen {
-    Ready(i64),
+    /// A ready database: its `data_version`, and which file it is, since a
+    /// new connection's `data_version` can equal the old one's.
+    Ready(i64, Option<FileIdentity>),
     Unavailable(DatabaseState, Option<i64>),
 }
 
@@ -37,17 +40,23 @@ impl Watcher {
 
     /// What the database looks like now, reopening when it isn't open.
     fn look(&mut self) -> Option<Seen> {
+        // A connection keeps reading the file it opened: a replaced or deleted
+        // file needs a new look.
+        if self.store.as_ref().is_some_and(|store| !store.is_current()) {
+            self.store = None;
+        }
         if let Some(store) = &self.store {
             match store.data_version() {
-                Ok(version) => return Some(Seen::Ready(version)),
+                Ok(version) => return Some(Seen::Ready(version, store.file())),
                 Err(_) => self.store = None,
             }
         }
         match read_only::open(&self.dir).ok()? {
             Opened::Ready(store) => {
                 let version = store.data_version().ok()?;
+                let file = store.file();
                 self.store = Some(store);
-                Some(Seen::Ready(version))
+                Some(Seen::Ready(version, file))
             }
             Opened::Unavailable(status) => {
                 Some(Seen::Unavailable(status.state, status.schema_version))
@@ -60,7 +69,7 @@ impl Watcher {
     pub fn poll(&mut self) -> bool {
         let now = self.look();
         let changed = self.seen.is_some() && now != self.seen;
-        if changed && matches!(now, Some(Seen::Ready(_))) {
+        if changed && matches!(now, Some(Seen::Ready(..))) {
             // A commit may have migrated the schema: check it on the next look.
             if let Some(store) = &self.store
                 && store

@@ -77,3 +77,104 @@ mod given_the_watcher_on_a_missing_database {
         }
     }
 }
+
+/// A second database with workspace `name`, built beside the first so it
+/// can be renamed over it, as `mv` puts a backup back in place.
+fn replacement(dir: &std::path::Path, name: &str) -> tempfile::TempDir {
+    let other = tempfile::tempdir_in(dir).unwrap();
+    init(other.path(), name);
+    other
+}
+
+mod given_the_watcher_on_a_database_that_is_replaced {
+    use super::*;
+
+    mod when_another_database_is_renamed_over_it {
+        use super::*;
+
+        #[test]
+        fn then_the_change_is_reported() {
+            let dir = tempfile::tempdir().unwrap();
+            init(dir.path(), "one");
+            let mut watcher = watcher::Watcher::new(dir.path());
+            watcher.poll();
+            let other = replacement(dir.path(), "two");
+
+            std::fs::rename(
+                other.path().join("ornotes.db"),
+                dir.path().join("ornotes.db"),
+            )
+            .unwrap();
+
+            assert!(watcher.poll());
+        }
+    }
+
+    mod when_it_is_deleted {
+        use super::*;
+
+        #[test]
+        fn then_the_change_is_reported() {
+            let dir = tempfile::tempdir().unwrap();
+            init(dir.path(), "one");
+            let mut watcher = watcher::Watcher::new(dir.path());
+            watcher.poll();
+
+            std::fs::remove_file(dir.path().join("ornotes.db")).unwrap();
+
+            assert!(watcher.poll());
+        }
+    }
+}
+
+mod given_the_app_reading_a_database_that_is_replaced {
+    use super::*;
+    use ornotes_desktop::commands;
+    use ornotes_desktop::state::AppState;
+
+    mod when_another_database_is_renamed_over_it {
+        use super::*;
+
+        #[test]
+        fn then_the_next_read_reads_the_new_file() {
+            let dir = tempfile::tempdir().unwrap();
+            init(dir.path(), "one");
+            let state = AppState::new(dir.path());
+            commands::workspaces(&state).unwrap();
+            let other = replacement(dir.path(), "two");
+            std::fs::rename(
+                other.path().join("ornotes.db"),
+                dir.path().join("ornotes.db"),
+            )
+            .unwrap();
+
+            let names: Vec<String> = commands::workspaces(&state).unwrap()["workspaces"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|w| w["name"].as_str().unwrap().to_owned())
+                .collect();
+
+            assert_eq!(names, ["two"]);
+        }
+    }
+
+    mod when_it_is_deleted {
+        use super::*;
+
+        #[test]
+        fn then_the_next_read_says_the_database_is_missing() {
+            let dir = tempfile::tempdir().unwrap();
+            init(dir.path(), "one");
+            let state = AppState::new(dir.path());
+            commands::workspaces(&state).unwrap();
+
+            std::fs::remove_file(dir.path().join("ornotes.db")).unwrap();
+
+            assert_eq!(
+                commands::workspaces(&state).unwrap_err().code,
+                "DATABASE_MISSING"
+            );
+        }
+    }
+}

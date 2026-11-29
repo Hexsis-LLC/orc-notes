@@ -224,7 +224,7 @@ A failed command rejects with `{ code: string, message: string, details: object 
 
 | Event | Payload | Meaning |
 | --- | --- | --- |
-| `data-changed` | none | Another process committed to the database, or it appeared or changed schema (ADR 0008). The visible view fetches its data again, keeping filters, scroll, and focus. |
+| `data-changed` | none | Another process committed to the database, or it appeared, changed schema, or was replaced: deleted, or another file renamed over it, which the app notices by the file's device and inode (ADR 0008). The visible view fetches its data again, keeping filters, scroll, and focus. |
 | `refresh` | none | The person asked for a manual refresh from the app menu (`Cmd+R`). The front end treats the toolbar button the same way. |
 | `menu` | `{ item: 'about' \| 'settings' \| 'open-reference' \| 'copy-link' }` | The person chose About OR Notes, Settings… (`Cmd+,`), Open Reference (`Cmd+L`), or Copy Link (`Cmd+Shift+C`) from the app menu. A menu shortcut takes its key before the webview sees it, so the front end does here what the shortcut does in the window. |
 | `open-reference` | `{ reference: string }` | macOS opened an `ornotes://` reference (ADR 0009). The front end routes it as the Open reference field does. The reference that launched the app arrives before the front end listens, so the front end also reads it once with the deep-link plugin's `getCurrent`. |

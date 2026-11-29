@@ -48,14 +48,17 @@ impl AppState {
             .store
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        // Reopen when the CLI has moved the database to another schema, so a
-        // database migrated to this core's schema is read directly again.
+        // Reopen when the file was deleted or another was renamed over it,
+        // since a connection keeps reading the file it opened, or when the CLI
+        // has moved the database to another schema, so a database migrated to
+        // this core's schema is read directly again.
         let stale = guard.as_ref().is_some_and(|store| {
-            store
-                .connection()
-                .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
-                .ok()
-                != store.status().schema_version
+            !store.is_current()
+                || store
+                    .connection()
+                    .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+                    .ok()
+                    != store.status().schema_version
         });
         if stale {
             *guard = None;

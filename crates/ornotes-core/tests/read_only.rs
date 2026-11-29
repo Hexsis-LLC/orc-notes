@@ -225,3 +225,51 @@ mod given_a_database_at_this_schema {
         }
     }
 }
+
+mod given_a_database_open_read_only_whose_file_is_replaced {
+    use super::*;
+
+    mod when_another_database_is_renamed_over_it {
+        use super::*;
+
+        #[test]
+        fn then_the_store_is_no_longer_current() {
+            let test = TestWorkspace::new();
+            let store = ready(test.test.dir.path());
+            let other = TestWorkspace::new();
+
+            std::fs::rename(
+                other.test.dir.path().join(DATABASE_FILE),
+                test.test.dir.path().join(DATABASE_FILE),
+            )
+            .unwrap();
+
+            assert!(!store.is_current());
+        }
+    }
+
+    mod when_it_is_deleted {
+        use super::*;
+
+        #[test]
+        fn then_the_store_is_no_longer_current() {
+            let test = TestWorkspace::new();
+            let store = ready(test.test.dir.path());
+
+            std::fs::remove_file(test.test.dir.path().join(DATABASE_FILE)).unwrap();
+
+            assert!(!store.is_current());
+        }
+    }
+
+    mod when_nothing_happens_to_it {
+        use super::*;
+
+        #[test]
+        fn then_the_store_is_current() {
+            let test = TestWorkspace::new();
+            let store = ready(test.test.dir.path());
+            assert!(store.is_current());
+        }
+    }
+}

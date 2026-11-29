@@ -69,6 +69,27 @@ pub struct ReadOnlyStore {
     /// For a database at an older schema: its copy in memory at this core's
     /// schema, and the file's `data_version` when it was copied.
     upgraded: Option<Box<(Connection, i64)>>,
+    /// The file the connection opened, so a file renamed over it or deleted
+    /// is noticed: a connection keeps reading the file it opened.
+    file: Option<FileIdentity>,
+}
+
+/// Which file a path names: its device and inode.
+pub type FileIdentity = (u64, u64);
+
+/// The identity of the file at `path`, or `None` when there's none.
+#[cfg(unix)]
+pub fn file_identity(path: &Path) -> Option<FileIdentity> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path)
+        .ok()
+        .map(|meta| (meta.dev(), meta.ino()))
+}
+
+/// Elsewhere the path's existence stands in for its identity.
+#[cfg(not(unix))]
+pub fn file_identity(path: &Path) -> Option<FileIdentity> {
+    path.exists().then_some((0, 0))
 }
 
 /// Opens the database in `dir` read-only, creating nothing when it's
@@ -86,6 +107,7 @@ pub fn open(dir: &Path) -> Result<Opened> {
             app_schema_version: SCHEMA_VERSION,
         }));
     }
+    let file = file_identity(&path);
     let conn = Connection::open_with_flags(
         &path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -111,6 +133,7 @@ pub fn open(dir: &Path) -> Result<Opened> {
             conn,
             status,
             upgraded: None,
+            file,
         }),
         _ => Opened::Unavailable(status),
     })
@@ -128,6 +151,17 @@ impl ReadOnlyStore {
     /// The database's state, which is always ready.
     pub fn status(&self) -> &DatabaseStatus {
         &self.status
+    }
+
+    /// Whether the file at the database's path is still the one this store
+    /// opened: false once it's deleted, or another file is renamed over it.
+    pub fn is_current(&self) -> bool {
+        self.file.is_some() && file_identity(&self.status.path) == self.file
+    }
+
+    /// The identity of the file this store opened.
+    pub fn file(&self) -> Option<FileIdentity> {
+        self.file
     }
 
     /// The underlying read-only connection.
