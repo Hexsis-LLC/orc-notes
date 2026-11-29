@@ -3,13 +3,22 @@
 	import MarkdownNode from './MarkdownNode.svelte';
 	import { parseMarkdown } from './parse';
 
-	let { source, class: className = '' }: { source: string; class?: string } = $props();
+	let {
+		source,
+		class: className = '',
+		headingLevel = 3
+	}: {
+		source: string;
+		class?: string;
+		/** The HTML heading level a `#` heading takes, so the text's headings nest under the page's. */
+		headingLevel?: number;
+	} = $props();
 
 	let tree = $derived(parseMarkdown(source));
 </script>
 
 <div class={['md', className]}>
-	<MarkdownNode node={tree} />
+	<MarkdownNode node={tree} top={headingLevel} />
 </div>
 
 <style>

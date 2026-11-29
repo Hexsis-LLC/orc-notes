@@ -112,3 +112,31 @@ describe('Given link URLs', () => {
 		expect(linkKind('file:///etc/passwd')).toBe('text');
 	});
 });
+
+describe('Given Markdown with # and ## headings', () => {
+	const source = '# Title\n\n## Section\n\nText.';
+
+	describe('When it renders without a heading level', () => {
+		beforeEach(() => {
+			render(Markdown, { source });
+		});
+
+		it('Then # is a level-3 heading and ## a level-4 heading', () => {
+			expect(
+				[3, 4].map((level) => screen.getByRole('heading', { level }).textContent?.trim())
+			).toEqual(['Title', 'Section']);
+		});
+	});
+
+	describe('When it renders with heading level 4', () => {
+		beforeEach(() => {
+			render(Markdown, { source, headingLevel: 4 });
+		});
+
+		it('Then # is a level-4 heading and ## a level-5 heading', () => {
+			expect(
+				[4, 5].map((level) => screen.getByRole('heading', { level }).textContent?.trim())
+			).toEqual(['Title', 'Section']);
+		});
+	});
+});

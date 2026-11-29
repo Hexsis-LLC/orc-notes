@@ -12,7 +12,8 @@
 	import Self from './MarkdownNode.svelte';
 	import { linkKind } from './parse';
 
-	let { node }: { node: Nodes } = $props();
+	/** `top` is the HTML level a `#` heading takes. */
+	let { node, top = 3 }: { node: Nodes; top?: number } = $props();
 
 	let children = $derived('children' in node ? (node.children as RootContent[]) : []);
 
@@ -24,7 +25,7 @@
 </script>
 
 {#snippet kids()}
-	{#each children as child, i (i)}<Self node={child} />{/each}
+	{#each children as child, i (i)}<Self node={child} {top} />{/each}
 {/snippet}
 
 {#snippet anchor(
@@ -48,7 +49,7 @@
 {:else if node.type === 'paragraph'}
 	<p>{@render kids()}</p>
 {:else if node.type === 'heading'}
-	<svelte:element this={`h${Math.min(node.depth + 2, 6)}`} class={`h h${node.depth}`}>
+	<svelte:element this={`h${Math.min(top + node.depth - 1, 6)}`} class={`h h${node.depth}`}>
 		{@render kids()}
 	</svelte:element>
 {:else if node.type === 'text'}
@@ -86,9 +87,9 @@
 		{:else}
 			{#each children as child, i (i)}
 				{#if child.type === 'paragraph'}
-					{#each child.children as inline, j (j)}<Self node={inline} />{/each}
+					{#each child.children as inline, j (j)}<Self node={inline} {top} />{/each}
 				{:else}
-					<Self node={child} />
+					<Self node={child} {top} />
 				{/if}
 			{/each}
 		{/if}
@@ -101,7 +102,7 @@
 					<tr>
 						{#each node.children[0].children as cell, i (i)}
 							<th style:text-align={node.align?.[i] ?? undefined}>
-								{#each cell.children as inline, j (j)}<Self node={inline} />{/each}
+								{#each cell.children as inline, j (j)}<Self node={inline} {top} />{/each}
 							</th>
 						{/each}
 					</tr>
@@ -112,7 +113,7 @@
 					<tr>
 						{#each row.children as cell, i (i)}
 							<td style:text-align={node.align?.[i] ?? undefined}>
-								{#each cell.children as inline, j (j)}<Self node={inline} />{/each}
+								{#each cell.children as inline, j (j)}<Self node={inline} {top} />{/each}
 							</td>
 						{/each}
 					</tr>

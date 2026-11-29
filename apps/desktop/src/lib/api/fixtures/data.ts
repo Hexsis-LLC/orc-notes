@@ -157,19 +157,81 @@ const entry = (
 	...e
 });
 
-const designNote = `Pick one of three designs for the desktop app.
+const designNote = `## What this is
 
-- **What it is:** three looks for the same screens: quiet neutral, soft depth, and vivid accent.
-- **Why you:** the look is your decision. The build waits for it.
-- **Options:** A, quiet neutral; B, soft depth; C, vivid accent.
-- **Recommendation:** A. It shows what needs you with one colour, and it stays readable in long lists.`;
+Three looks for the same desktop app screens are ready as prototypes: quiet neutral, soft depth, and vivid accent. Each shows the workspace list, an entry, and Waiting on you.
 
-const logNote = `Decide if the desktop app shows each session's log.
+## What I need from you
 
-- **What it is:** a session log is the orchestrator's journal for one session.
-- **Why you:** it adds a view to the app, so it changes what the app shows.
-- **Options:** show it on each session; show it nowhere.
-- **Recommendation:** show it on each session, newest first, read-only.`;
+Pick one of the three designs.
+
+## Why it needs you
+
+The look is your decision, and the build waits for it.
+
+## Options
+
+1. **A, quiet neutral:** one accent colour, used only for what needs you.
+2. **B, soft depth:** layered surfaces with soft shadows.
+3. **C, vivid accent:** a bold accent across headers and controls.
+
+## My recommendation
+
+A. It shows what needs you with one colour, and it stays readable in long lists.
+
+## How to answer
+
+Tell me the letter in the orchestrator's chat, for example \`A\`.`;
+
+const logNote = `## What this is
+
+A session log is the orchestrator's journal for one session: what it started, decided, and handed off.
+
+## What I need from you
+
+Decide whether the desktop app shows each session's log.
+
+## Why it needs you
+
+It adds a view to the app, so it changes what the app shows.
+
+## Options
+
+1. Show it on each session, as a Log tab.
+2. Show it nowhere; logs stay in the CLI.
+
+## My recommendation
+
+Option 1, newest first and read-only.
+
+## How to answer
+
+Reply \`1\` or \`2\` in the orchestrator's chat.`;
+
+const skillNote = `## What this is
+
+The orchestrate skill is rewritten to delegate every build and review with a self-contained brief.
+
+## What I need from you
+
+Read the new orchestrate skill and say if it can ship.
+
+## Why it needs you
+
+The skill sets how agents work for you, so you approve its wording.
+
+## Options
+
+1. Ship it as written.
+2. Ask for changes first.
+
+## My recommendation
+
+Option 1. The review found nothing left to fix.
+
+## How to answer
+
+Say \`ship\` or list your changes in the skills-refresh chat.`;
 
 export const entries: Record<string, FixtureEntry[]> = {
 	'or-notes': [
@@ -504,7 +566,7 @@ export const entries: Record<string, FixtureEntry[]> = {
 						'The rewrite is ready.',
 						'needs-human',
 						'Approve the orchestrate skill rewrite',
-						'Read the new orchestrate skill and say if it can ship.'
+						skillNote
 					),
 					session: 'skills-refresh'
 				}

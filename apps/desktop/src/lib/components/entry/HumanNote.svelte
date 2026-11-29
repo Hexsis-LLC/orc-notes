@@ -56,7 +56,8 @@
 				</span>
 			{/if}
 		</header>
-		<Markdown source={note} class="note-body" />
+		<!-- A note's `##` sections sit one level under "Note for you". -->
+		<Markdown source={note} class="note-body" headingLevel={level} />
 		<p class="answer">
 			<Icon name="session" />
 			<span>
@@ -114,8 +115,20 @@
 		font: var(--type-meta);
 		color: var(--text-3);
 	}
-	/* The note's first paragraph is its ask: the lead. */
-	.note :global(.note-body > p:first-child) {
+	/* A note's sections (What this is, What I need from you, and the rest) are
+	   labels, so the text under them leads. */
+	.note :global(.note-body > .h) {
+		margin: var(--space-5) 0 var(--space-1);
+		font: 600 13px/20px var(--font-ui);
+		color: var(--text-2);
+	}
+	.note :global(.note-body > .h:first-child) {
+		margin-top: 0;
+	}
+	/* The ask is the lead: the text under "What I need from you", the second
+	   section, or an older note's first paragraph. */
+	.note :global(.note-body > p:first-child),
+	.note :global(.note-body > .h:nth-of-type(2) + p) {
 		font: var(--type-lead);
 		letter-spacing: -0.005em;
 		text-wrap: pretty;

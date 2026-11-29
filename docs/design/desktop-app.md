@@ -247,7 +247,7 @@ A unit test checks that every text colour reaches 4.5:1 on every surface it's se
 ### Type
 
 - **Faces:** Hanken Grotesk (variable, 100 to 900) for the interface, and Fragment Mono for IDs, paths, and references. Both are bundled in `apps/desktop/static/fonts` under the SIL Open Font License, and a test fails if a stylesheet loads a font or anything else from a remote origin.
-- **Sizes:** 13/20 base, 12/16 meta, 15/20 card names, 20/28 titles. A human note is 14/22, with a 16/24 lead.
+- **Sizes:** 13/20 base, 12/16 meta, 15/20 card names, 20/28 titles. A human note is 14/22, with a 16/24 lead: the text under its "What I need from you" section, or an older note's first paragraph. Its six `##` sections are 13/20 semibold labels in the secondary text colour, one heading level under "Note for you", so the text under them leads.
 - **Numbers:** every number uses tabular numerals, set on `body`.
 - **Shortcut hints:** every hint, such as ⌘L and ⇧⌘C, is one `Shortcut` component drawn as a macOS menu draws one: the system font (`-apple-system`), since Hanken Grotesk and Fragment Mono have no ⌃ ⌥ ⇧ ⌘ glyphs; macOS's order (⌃ ⌥ ⇧ ⌘, then the key); the key in uppercase; each glyph its own element, tightly spaced; meta size and the hint's colour.
 
