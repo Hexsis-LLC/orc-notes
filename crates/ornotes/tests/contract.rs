@@ -395,7 +395,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry transitions",
-        "{allowed:[_],entry:_,requires_reason:[],status:_}",
+        "{allowed:[_],entry:_,requires_reason:[_],status:_}",
     ),
     (
         "entry workflow",

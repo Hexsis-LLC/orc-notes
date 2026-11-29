@@ -6,7 +6,10 @@ use ornotes_core::types::StatusGroup;
 use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, fog, session_work};
-use support::{TestWorkspace, add_done_entry, add_entry, mark_deleted, reason, start_session};
+use support::{
+    TestWorkspace, add_done_entry, add_entry, mark_deleted, reason, set_status_because,
+    start_session,
+};
 
 /// Session s1, closed, holding done entries e1 (with done child e2) and e4
 /// (in `check`) and a deleted, unfinished e3; session s2 open and acting.
@@ -45,7 +48,8 @@ mod given_a_closed_session_holding_done_entries {
 
         fn act() -> (TestWorkspace, Workspace, ornotes_core::Error) {
             let (mut test, workspace, s2) = setup();
-            let error = test.write_err(|tx| entry::set_status(tx, &workspace, &s2, "e1", "doing"));
+            let error = test
+                .write_err(|tx| set_status_because(tx, &workspace, &s2, "e1", "doing", "reopened"));
             (test, workspace, error)
         }
 
@@ -67,7 +71,8 @@ mod given_a_closed_session_holding_done_entries {
     fn when_one_of_its_entries_moves_to_dropped_then_it_is_allowed() {
         let (mut test, workspace, s2) = setup();
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &s2, "e1", "dropped"));
+        let moved =
+            test.write(|tx| set_status_because(tx, &workspace, &s2, "e1", "dropped", "not needed"));
 
         assert_eq!(moved.status, "dropped");
     }

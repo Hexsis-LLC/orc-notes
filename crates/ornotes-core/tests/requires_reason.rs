@@ -489,3 +489,56 @@ mod given_an_unfinished_entry {
         assert_eq!(moved.workflow, "other");
     }
 }
+
+mod given_a_new_baseline_workspace {
+    use super::*;
+
+    /// Session s1 holding e1 in `work`/`doing`.
+    fn setup_baseline() -> (TestWorkspace, Workspace, Session) {
+        let mut test = TestWorkspace::new();
+        let session = start_session(&mut test, "s1");
+        let workspace = test.workspace.clone();
+        add_entry(&mut test, &session, "ship", "work", "doing");
+        (test, workspace, session)
+    }
+
+    #[test]
+    fn when_an_entry_is_dropped_without_a_reason_then_it_is_refused_as_reason_required() {
+        let (mut test, workspace, session) = setup_baseline();
+
+        let error =
+            test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "dropped"));
+
+        assert_eq!(error.code, ErrorCode::ReasonRequired);
+    }
+
+    #[test]
+    fn when_a_question_is_dropped_without_a_reason_then_it_is_refused_as_reason_required() {
+        let (mut test, workspace, session) = setup_baseline();
+        add_entry(&mut test, &session, "ask", "question", "open");
+
+        let error =
+            test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e2", "dropped"));
+
+        assert_eq!(error.code, ErrorCode::ReasonRequired);
+    }
+
+    #[test]
+    fn when_a_done_entry_is_reopened_without_a_reason_then_it_is_refused_as_reason_required() {
+        let (mut test, workspace, session) = setup_baseline();
+        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+
+        let error = test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "doing"));
+
+        assert_eq!(error.code, ErrorCode::ReasonRequired);
+    }
+
+    #[test]
+    fn when_an_entry_is_finished_without_a_reason_then_it_moves() {
+        let (mut test, workspace, session) = setup_baseline();
+
+        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+
+        assert_eq!(moved.status, "done");
+    }
+}

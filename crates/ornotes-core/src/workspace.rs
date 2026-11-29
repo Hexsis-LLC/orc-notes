@@ -223,22 +223,29 @@ fn create_baseline(conn: &Connection, workspace_id: i64) -> Result<()> {
         let mut ids = HashMap::new();
         for (position, status) in workflow.statuses.iter().enumerate() {
             conn.execute(
-                "INSERT INTO statuses (workflow_id, name, status_group, needs_human, position)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO statuses (workflow_id, name, status_group, needs_human, requires_reason, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     workflow_id,
                     status.name,
                     status.group.as_str(),
                     status.needs_human,
+                    status.requires_reason,
                     position as i64
                 ],
             )?;
             ids.insert(status.name, conn.last_insert_rowid());
         }
-        for (from, to) in workflow.transitions {
+        for transition in workflow.transitions {
             conn.execute(
-                "INSERT INTO transitions (workflow_id, from_status_id, to_status_id) VALUES (?1, ?2, ?3)",
-                params![workflow_id, from.map(|from| ids[from]), ids[to]],
+                "INSERT INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    workflow_id,
+                    transition.from.map(|from| ids[from]),
+                    ids[transition.to],
+                    transition.requires_reason
+                ],
             )?;
         }
     }
@@ -266,9 +273,10 @@ fn copy_from(conn: &Connection, from: i64, to: i64) -> Result<()> {
             params![to, name, now],
         )?;
         let new_workflow = conn.last_insert_rowid();
-        let statuses: Vec<(i64, String, String, bool, i64)> = {
+        let statuses: Vec<(i64, String, String, bool, bool, i64)> = {
             let mut stmt = conn.prepare(
-                "SELECT id, name, status_group, needs_human, position FROM statuses WHERE workflow_id = ?1 ORDER BY position",
+                "SELECT id, name, status_group, needs_human, requires_reason, position FROM statuses
+                  WHERE workflow_id = ?1 ORDER BY position",
             )?;
             stmt.query_map([old_workflow], |row| {
                 Ok((
@@ -277,29 +285,40 @@ fn copy_from(conn: &Connection, from: i64, to: i64) -> Result<()> {
                     row.get(2)?,
                     row.get(3)?,
                     row.get(4)?,
+                    row.get(5)?,
                 ))
             })?
             .collect::<rusqlite::Result<_>>()?
         };
         let mut ids = HashMap::new();
-        for (old_status, name, group, needs_human, position) in statuses {
+        for (old_status, name, group, needs_human, requires_reason, position) in statuses {
             conn.execute(
-                "INSERT INTO statuses (workflow_id, name, status_group, needs_human, position)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![new_workflow, name, group, needs_human, position],
+                "INSERT INTO statuses (workflow_id, name, status_group, needs_human, requires_reason, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![new_workflow, name, group, needs_human, requires_reason, position],
             )?;
             ids.insert(old_status, conn.last_insert_rowid());
         }
-        let transitions: Vec<(Option<i64>, i64)> = {
-            let mut stmt = conn
-                .prepare("SELECT from_status_id, to_status_id FROM transitions WHERE workflow_id = ?1 ORDER BY id")?;
-            stmt.query_map([old_workflow], |row| Ok((row.get(0)?, row.get(1)?)))?
-                .collect::<rusqlite::Result<_>>()?
+        let transitions: Vec<(Option<i64>, i64, bool)> = {
+            let mut stmt = conn.prepare(
+                "SELECT from_status_id, to_status_id, requires_reason FROM transitions
+                  WHERE workflow_id = ?1 ORDER BY id",
+            )?;
+            stmt.query_map([old_workflow], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?
         };
-        for (from_status, to_status) in transitions {
+        for (from_status, to_status, requires_reason) in transitions {
             conn.execute(
-                "INSERT INTO transitions (workflow_id, from_status_id, to_status_id) VALUES (?1, ?2, ?3)",
-                params![new_workflow, from_status.map(|id| ids[&id]), ids[&to_status]],
+                "INSERT INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    new_workflow,
+                    from_status.map(|id| ids[&id]),
+                    ids[&to_status],
+                    requires_reason
+                ],
             )?;
         }
     }

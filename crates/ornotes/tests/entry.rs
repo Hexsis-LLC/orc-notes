@@ -166,7 +166,7 @@ mod given_an_entry_in_todo {
         ]);
         env.write(&["entry", "workflow", "e1", "work", "--status", "parked"]);
 
-        let moved = env.write(&["entry", "status", "e1", "dropped"]);
+        let moved = env.write(&["entry", "status", "e1", "dropped", "--reason", "not needed"]);
 
         assert_eq!(moved["data"]["entry"]["status"], "dropped");
     }
@@ -476,7 +476,7 @@ mod given_done_unfinished_and_deleted_entries {
             "--status",
             "todo",
         ]);
-        env.write(&["entry", "status", "e4", "dropped"]);
+        env.write(&["entry", "status", "e4", "dropped", "--reason", "not needed"]);
         env.write(&["entry", "delete", "e4", "--reason", "not needed"]);
         env.write(&["entry", "edit", "e1", "--append", "More."]);
         env

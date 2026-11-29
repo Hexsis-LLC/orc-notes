@@ -10,7 +10,9 @@ use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode, fog};
 use serde_json::json;
-use support::{TestWorkspace, add_done_entry, add_entry, reason, start_session};
+use support::{
+    TestWorkspace, add_done_entry, add_entry, reason, set_status_because, start_session,
+};
 
 /// Session s1 holding e1 and e2 in `work`/`doing` with fog items f1 and f2
 /// attached, e3 in `check`/`doing` with fog item f3, and e4 in `work`/`done`
@@ -78,8 +80,9 @@ mod given_an_entry_holding_fog {
     fn when_it_moves_to_dropped_then_it_is_refused_as_holding_fog() {
         let (mut test, workspace, session) = setup();
 
-        let error =
-            test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "dropped"));
+        let error = test.write_err(|tx| {
+            set_status_because(tx, &workspace, &session, "e1", "dropped", "not needed")
+        });
 
         assert_eq!(error.code, ErrorCode::EntryHoldsFog);
     }

@@ -191,6 +191,7 @@ mod given_a_workspace_with_a_custom_workflow_and_instruction {
                 "review".into(),
                 "open".into(),
                 "todo".into(),
+                false,
                 false
             )));
         }
@@ -201,6 +202,47 @@ mod given_a_workspace_with_a_custom_workflow_and_instruction {
             assert!(
                 instructions(test.store.connection(), id)
                     .contains(&("Review often.".into(), "start".into()))
+            );
+        }
+    }
+}
+
+mod given_a_baseline_workspace {
+    use super::*;
+
+    mod when_another_workspace_is_initialised_from_it {
+        use super::*;
+
+        fn act() -> (TestStore, i64) {
+            let mut test = TestStore::new();
+            let id = test
+                .store
+                .write(|tx| {
+                    workspace::init(tx, &repo("source"), None, &InitSource::Baseline)?;
+                    workspace::init(
+                        tx,
+                        &repo("copy"),
+                        None,
+                        &InitSource::CopyFrom("source".into()),
+                    )
+                })
+                .unwrap()
+                .id;
+            (test, id)
+        }
+
+        #[test]
+        fn then_its_statuses_keep_their_reason_marks() {
+            let (test, id) = act();
+            assert_eq!(statuses(test.store.connection(), id), expected_statuses());
+        }
+
+        #[test]
+        fn then_its_transitions_keep_their_reason_marks() {
+            let (test, id) = act();
+            assert_eq!(
+                transitions(test.store.connection(), id),
+                expected_transitions()
             );
         }
     }
@@ -257,27 +299,37 @@ fn repo(name: &str) -> Locator {
     Locator::Repository(format!("/repos/{name}").into())
 }
 
-type StatusRow = (String, String, String, bool);
+/// A status: workflow, name, group, needs the human, requires a reason.
+type StatusRow = (String, String, String, bool, bool);
+
+/// A transition: workflow, from (`None` for any), to, requires a reason.
+type TransitionRow = (String, Option<String>, String, bool);
 
 fn statuses(conn: &Connection, workspace: i64) -> Vec<StatusRow> {
     let mut stmt = conn
         .prepare(
-            "SELECT w.name, s.name, s.status_group, s.needs_human FROM statuses s
+            "SELECT w.name, s.name, s.status_group, s.needs_human, s.requires_reason FROM statuses s
              JOIN workflows w ON w.id = s.workflow_id WHERE w.workspace_id = ?1 ORDER BY w.id, s.position",
         )
         .unwrap();
     stmt.query_map([workspace], |row| {
-        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+        ))
     })
     .unwrap()
     .map(Result::unwrap)
     .collect()
 }
 
-fn transitions(conn: &Connection, workspace: i64) -> Vec<(String, Option<String>, String)> {
+fn transitions(conn: &Connection, workspace: i64) -> Vec<TransitionRow> {
     let mut stmt = conn
         .prepare(
-            "SELECT w.name, f.name, t2.name FROM transitions t
+            "SELECT w.name, f.name, t2.name, t.requires_reason FROM transitions t
              JOIN workflows w ON w.id = t.workflow_id
              LEFT JOIN statuses f ON f.id = t.from_status_id
              JOIN statuses t2 ON t2.id = t.to_status_id
@@ -285,7 +337,7 @@ fn transitions(conn: &Connection, workspace: i64) -> Vec<(String, Option<String>
         )
         .unwrap();
     stmt.query_map([workspace], |row| {
-        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
     })
     .unwrap()
     .map(Result::unwrap)
@@ -312,21 +364,23 @@ fn expected_statuses() -> Vec<StatusRow> {
                     status.name.to_owned(),
                     status.group.as_str().to_owned(),
                     status.needs_human,
+                    status.requires_reason,
                 )
             })
         })
         .collect()
 }
 
-fn expected_transitions() -> Vec<(String, Option<String>, String)> {
+fn expected_transitions() -> Vec<TransitionRow> {
     baseline::WORKFLOWS
         .iter()
         .flat_map(|workflow| {
-            workflow.transitions.iter().map(|(from, to)| {
+            workflow.transitions.iter().map(|transition| {
                 (
                     workflow.name.to_owned(),
-                    from.map(str::to_owned),
-                    (*to).to_owned(),
+                    transition.from.map(str::to_owned),
+                    transition.to.to_owned(),
+                    transition.requires_reason,
                 )
             })
         })

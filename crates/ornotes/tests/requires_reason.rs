@@ -373,3 +373,59 @@ mod given_a_finished_entry {
         assert_eq!(envelope["data"]["entry"]["workflow"], "question");
     }
 }
+
+mod given_a_new_baseline_workspace {
+    use super::*;
+
+    /// Session s1 with e1 in `work`/`doing`.
+    fn setup_baseline() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        env
+    }
+
+    #[test]
+    fn when_an_entry_is_dropped_without_a_reason_then_it_exits_1_as_reason_required() {
+        let env = setup_baseline();
+
+        let run = attempt(&env, &["entry", "status", "e1", "dropped"]);
+
+        assert_eq!(refusal(&run), (1, "REASON_REQUIRED".to_owned()));
+    }
+
+    #[test]
+    fn when_an_entry_is_dropped_with_a_reason_then_it_moves() {
+        let env = setup_baseline();
+
+        let envelope = env.write(&["entry", "status", "e1", "dropped", "--reason", "not needed"]);
+
+        assert_eq!(envelope["data"]["entry"]["status"], "dropped");
+    }
+
+    #[test]
+    fn when_a_done_entry_is_reopened_without_a_reason_then_it_exits_1_as_reason_required() {
+        let env = setup_baseline();
+        env.write(&["entry", "status", "e1", "done"]);
+
+        let run = attempt(&env, &["entry", "status", "e1", "doing"]);
+
+        assert_eq!(refusal(&run), (1, "REASON_REQUIRED".to_owned()));
+    }
+
+    #[test]
+    fn when_the_workflow_is_shown_then_reopening_done_is_marked_as_requiring_a_reason() {
+        let env = setup_baseline();
+
+        let run = env.ok(&["workflow", "show", "work"]);
+
+        assert!(run.stdout.contains("done -> doing (requires a reason)"));
+    }
+}

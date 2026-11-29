@@ -160,3 +160,24 @@ pub fn mark_deleted(test: &mut TestWorkspace, number: i64) {
         Ok(())
     });
 }
+
+/// Moves an entry to `status` with the reason `why`, for a move that needs
+/// one, such as into `dropped` or reopening `done`.
+pub fn set_status_because(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    status: &str,
+    why: &str,
+) -> Result<ornotes_core::entry::Entry> {
+    let reason = reason(why);
+    ornotes_core::entry::set_status_with(
+        tx,
+        workspace,
+        session,
+        id,
+        status,
+        ornotes_core::entry::ChangeNotes::reason(&reason),
+    )
+}

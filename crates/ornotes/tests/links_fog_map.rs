@@ -82,8 +82,8 @@ mod given_e2_blocked_by_e1 {
     #[test]
     fn when_both_are_dropped_and_e1_is_deleted_then_showing_e2_marks_it_as_deleted() {
         let env = setup_blocked();
-        env.write(&["entry", "status", "e1", "dropped"]);
-        env.write(&["entry", "status", "e2", "dropped"]);
+        env.write(&["entry", "status", "e1", "dropped", "--reason", "not needed"]);
+        env.write(&["entry", "status", "e2", "dropped", "--reason", "not needed"]);
         env.write(&["entry", "delete", "e1", "--reason", "not needed"]);
 
         let run = env.ok(&["entry", "show", "e2"]);
@@ -353,7 +353,7 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
 
         fn act() -> (Env, serde_json::Value) {
             let env = setup_session();
-            env.write(&["entry", "status", "e1", "dropped"]);
+            env.write(&["entry", "status", "e1", "dropped", "--reason", "not needed"]);
             env.write(&["fog", "remove", "f1"]);
             let closed = env.json(&["session", "close", "s1"]);
             (env, closed)

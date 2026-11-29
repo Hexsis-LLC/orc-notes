@@ -60,13 +60,15 @@ mod given_a_workspace_with_the_baseline {
         }
 
         #[test]
-        fn then_it_names_each_baseline_transition() {
+        fn then_it_names_each_baseline_transition_with_its_reason_mark() {
             let reference = act();
             assert!(baseline::WORKFLOWS.iter().all(|workflow| {
                 let found = find(&reference, workflow.name).unwrap();
-                workflow.transitions.iter().all(|(from, to)| {
+                workflow.transitions.iter().all(|expected| {
                     found.transitions.iter().any(|transition| {
-                        transition.from.as_deref() == *from && transition.to == *to
+                        transition.from.as_deref() == expected.from
+                            && transition.to == expected.to
+                            && transition.requires_reason == expected.requires_reason
                     })
                 })
             }));
