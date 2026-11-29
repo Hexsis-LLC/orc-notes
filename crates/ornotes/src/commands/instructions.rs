@@ -109,7 +109,7 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
 /// failure; the inner one says why there is no workspace (outside any
 /// repository, or not initialised), which only workspace-layer changes need.
 /// Global and harness instructions work without a workspace.
-fn optional_workspace(
+pub(crate) fn optional_workspace(
     tx: &Transaction<'_>,
     locator: &Result<Locator, Error>,
 ) -> Result<Result<Workspace, Error>, Error> {
