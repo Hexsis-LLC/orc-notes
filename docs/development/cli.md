@@ -30,3 +30,7 @@ Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002
 ## Change the contract
 
 The commands, flags, JSON fields, and error codes are pinned by `crates/ornotes/src/contract.rs` and `crates/ornotes/tests/contract.rs`. A failing contract test means the change alters what agents depend on: update the pinned list only when that's intended, update the skill, and get the owner's approval for a breaking change.
+
+## References
+
+`ornotes link` builds `ornotes://` references and `ornotes show` opens them, both through `ornotes-core`'s `reference` module, which every adapter shares ([ADR 0003](../adr/0003-references-and-ids.md)). An instruction's reference takes the form of its layer ([ADR 0009](../adr/0009-desktop-app-deep-links-and-routes.md)): a workspace instruction names its workspace, `ornotes://<workspace>/instruction/i6`, and a global or harness instruction has an empty host, `ornotes:///instruction/i3`. So `ornotes link instruction <instruction>` and `ornotes show` of an instruction reference don't need a current workspace, and `show` refuses a reference whose form doesn't match the instruction's layer with `INSTRUCTION_NOT_FOUND`.

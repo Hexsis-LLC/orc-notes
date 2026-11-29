@@ -1,6 +1,6 @@
 //! References: `ornotes://` URLs that name a workspace, a session, an entry, a
-//! version, a comparison, an entry's human note, or a filtered view (ADR
-//! 0003, spec FR-028, FR-029, strict-cli FR-049).
+//! version, a comparison, an entry's human note, a filtered view, or an
+//! instruction (ADR 0003, ADR 0009, spec FR-028, FR-029, strict-cli FR-049).
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::types::{StatusGroup, validate_slug};
@@ -34,6 +34,8 @@ const FILTERS: [&str; 9] = [
 /// A reference: a workspace and what in it is named.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reference {
+    /// The workspace, or empty for a global or harness instruction, which
+    /// belongs to none (ADR 0009).
     pub workspace: String,
     pub target: Target,
 }
@@ -55,6 +57,9 @@ pub enum Target {
     Compare { entry: String, from: i64, to: i64 },
     /// A filtered view of entries.
     View(ViewFilter),
+    /// An instruction, by ID such as `i3`: a workspace instruction in its
+    /// workspace, or a global or harness one with an empty workspace.
+    Instruction(String),
 }
 
 /// The filters of a view: the `entry list` flags.
@@ -117,6 +122,7 @@ impl fmt::Display for Reference {
             Target::Compare { entry, from, to } => {
                 write!(f, "/entry/{entry}/compare/{from}..{to}")
             }
+            Target::Instruction(id) => write!(f, "/instruction/{id}"),
             Target::View(filter) => {
                 f.write_str("/entries")?;
                 for (index, (name, value)) in filter.pairs().iter().enumerate() {
@@ -163,8 +169,12 @@ fn parse_parts(text: &str) -> Result<Reference, String> {
     let path = path.strip_suffix('/').unwrap_or(path);
     let mut segments = path.split('/');
     let workspace = segments.next().unwrap_or_default();
-    validate_slug(workspace, "workspace name").map_err(|error| error.message)?;
     let segments: Vec<&str> = segments.collect();
+    // Only a global or harness instruction's reference has no workspace.
+    let instruction = matches!(segments.as_slice(), ["instruction", _]);
+    if !(workspace.is_empty() && instruction) {
+        validate_slug(workspace, "workspace name").map_err(|error| error.message)?;
+    }
 
     let target = match segments.as_slice() {
         [] => Target::Workspace,
@@ -192,9 +202,10 @@ fn parse_parts(text: &str) -> Result<Reference, String> {
             }
         }
         ["entries"] => Target::View(parse_filters(query.unwrap_or_default())?),
+        ["instruction", id] => Target::Instruction(instruction_id(id)?),
         _ => {
             return Err(format!(
-                "'/{}' isn't a known path; use /session/<session>, /entry/<entry>, /entry/<entry>/version/<n>, /entry/<entry>/compare/<from>..<to>, /entry/<entry>/human-note, or /entries?<filters>",
+                "'/{}' isn't a known path; use /session/<session>, /entry/<entry>, /entry/<entry>/version/<n>, /entry/<entry>/compare/<from>..<to>, /entry/<entry>/human-note, /entries?<filters>, or /instruction/<instruction>",
                 segments.join("/")
             ));
         }
@@ -299,6 +310,13 @@ fn entry_id(text: &str) -> Result<String, String> {
         .and_then(positive)
         .map(|number| format!("e{number}"))
         .ok_or_else(|| format!("'{text}' isn't an entry ID; use one such as e12"))
+}
+
+fn instruction_id(text: &str) -> Result<String, String> {
+    text.strip_prefix('i')
+        .and_then(positive)
+        .map(|number| format!("i{number}"))
+        .ok_or_else(|| format!("'{text}' isn't an instruction ID; use one such as i3"))
 }
 
 fn number(text: &str, what: &str) -> Result<i64, String> {

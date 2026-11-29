@@ -808,6 +808,8 @@ pub enum LinkCommand {
     Compare { entry: String, from: i64, to: i64 },
     /// A reference to a filtered view of entries.
     View(ListArgs),
+    /// A reference to an instruction, in the form its layer takes.
+    Instruction { instruction: String },
 }
 
 #[derive(Debug, Args)]

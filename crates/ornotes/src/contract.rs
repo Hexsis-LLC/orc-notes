@@ -127,6 +127,7 @@ mod tests {
         "ornotes link entry <entry> --version --human-note",
         "ornotes link compare <entry> <from> <to>",
         "ornotes link view --workflow --status --group --needs-human --parent --text --all --deleted",
+        "ornotes link instruction <instruction>",
         "ornotes show <reference>",
         "ornotes skills",
         "ornotes skills install",

@@ -83,7 +83,7 @@ Instructions come in three layers: global (every session on this machine), harne
 
 ## References
 
-`ornotes link` builds an `ornotes://` reference: `ornotes link workspace`, `ornotes link session <name>`, `ornotes link entry <entry> [--version <n>]`, `ornotes link compare <entry> <from> <to>`, or `ornotes link view` with the `entry list` filters. `ornotes show <reference>` prints what a reference names, from any folder. Pass references to the user, and open the ones the user gives you.
+`ornotes link` builds an `ornotes://` reference: `ornotes link workspace`, `ornotes link session <name>`, `ornotes link entry <entry> [--version <n>]`, `ornotes link compare <entry> <from> <to>`, `ornotes link view` with the `entry list` filters, or `ornotes link instruction <instruction>`. `ornotes show <reference>` prints what a reference names, from any folder. Pass references to the user, and open the ones the user gives you.
 
 ## JSON output
 
