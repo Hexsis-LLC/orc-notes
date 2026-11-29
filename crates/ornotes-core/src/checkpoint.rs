@@ -20,7 +20,7 @@ use crate::error::{Error, ErrorCode, Result};
 use crate::log::FollowUps;
 use crate::next_step;
 use crate::session::Session;
-use crate::session_work::Subject;
+use crate::session_work::{Retry, Subject};
 use crate::types::{Reason, StalenessRule};
 use crate::version::entry_id;
 use crate::workflow::stored_rule;
@@ -434,7 +434,12 @@ pub(crate) fn open_if_due(
 /// first, and doesn't count it as a write.
 pub fn run(conn: &Connection, workspace: &Workspace, acting: &Session) -> Result<Checkpoint> {
     if let Some(open) = open_checkpoint(conn, acting)? {
-        return Err(pending_error(acting, &open, "open another checkpoint"));
+        return Err(pending_error(
+            acting,
+            &open,
+            "open another checkpoint",
+            Retry::Command,
+        ));
     }
     let mark: i64 = conn.query_row("SELECT COALESCE(MAX(id), 0) FROM log_lines", [], |row| {
         row.get(0)
@@ -1024,6 +1029,7 @@ pub(crate) fn ensure_none_pending(
     acting: &Session,
     subject: Option<Subject<'_>>,
     what: &str,
+    retry: Retry<'_>,
 ) -> Result<()> {
     let Some(open) = open_checkpoint(conn, acting)? else {
         return Ok(());
@@ -1033,7 +1039,7 @@ pub(crate) fn ensure_none_pending(
     {
         return Ok(());
     }
-    Err(pending_error(acting, &open, what))
+    Err(pending_error(acting, &open, what, retry))
 }
 
 /// Whether a pending item of `open` is about `subject`.
@@ -1072,7 +1078,12 @@ fn subject_is_pending(
 /// listing each with every way to settle it, the action first; its details
 /// give each item's first way as `settle` and the rest as `alternatives`
 /// (spec FR-037).
-pub(crate) fn pending_error(acting: &Session, open: &Checkpoint, what: &str) -> Error {
+pub(crate) fn pending_error(
+    acting: &Session,
+    open: &Checkpoint,
+    what: &str,
+    retry: Retry<'_>,
+) -> Error {
     let pending: Vec<&Item> = open.pending().collect();
     let listed: Vec<String> = pending
         .iter()
@@ -1106,10 +1117,12 @@ pub(crate) fn pending_error(acting: &Session, open: &Checkpoint, what: &str) -> 
     Error::new(
         ErrorCode::CheckpointPending,
         format!(
-            "the session '{}' has the checkpoint {} open, so it can't {what} until each pending item is settled: {}; then run this command again. A write on the entry or fog item a pending item is about still goes through, and so does recording friction",
+            "the session '{}' has the checkpoint {} open, so it can't {what} until each pending item is settled{}: {}; {}. A write on the entry or fog item a pending item is about still goes through, and so does recording friction",
             acting.name,
             open.id,
-            listed.join("; ")
+            retry.first(&acting.name),
+            listed.join("; "),
+            retry.then(&acting.name)
         ),
     )
     .with_details(json!({
