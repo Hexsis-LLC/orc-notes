@@ -25,6 +25,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # Throwaway dry-run branch only: the desktop app still has its pre-rename names.
+  RELEASE_APP_NAME: OR Notes
+  RELEASE_CLI_PACKAGE: ornotes
+  RELEASE_CLI_BIN: ornotes
   DRY_RUN: ${{ github.ref_type != 'tag' }}
 
 jobs:

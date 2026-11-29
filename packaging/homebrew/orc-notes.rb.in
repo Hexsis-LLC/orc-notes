@@ -18,8 +18,8 @@ cask "orc-notes" do
   auto_updates true
   depends_on macos: :ventura
 
-  app "Orc Notes.app"
-  binary "#{appdir}/Orc Notes.app/Contents/MacOS/orcnotes"
+  app "OR Notes.app"
+  binary "#{appdir}/OR Notes.app/Contents/MacOS/ornotes"
 
   zap trash: [
     "~/Library/Application Support/com.hexsis.orcnotes",
