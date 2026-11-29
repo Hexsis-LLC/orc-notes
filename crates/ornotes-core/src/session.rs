@@ -178,7 +178,11 @@ pub fn acting(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Se
 /// another session of the workspace is stale (spec FR-041), and with
 /// `SESSION_EXISTS` while a session, live or deleted, holds the name ignoring
 /// case: a new session never shadows a deleted one, which `restore` could
-/// then not reach (spec FR-014).
+/// then not reach (spec FR-014). When several deleted sessions share the
+/// name, which only data from before this rule can hold, the refusal keeps
+/// `details.deleted: true` and lists each, oldest deletion first, in
+/// `details.deleted_sessions` as `{session, deleted_at, entry_count}`, and
+/// its advice passes `--deleted-at`.
 pub fn start(
     conn: &Connection,
     workspace: &Workspace,
@@ -198,6 +202,29 @@ pub fn start(
         ));
     }
     if let Some(deleted) = deleted_ignoring_case(conn, workspace, name)? {
+        let candidates = deleted_named(conn, workspace, &deleted)?;
+        if candidates.len() > 1 {
+            return Err(Error::new(
+                ErrorCode::SessionExists,
+                format!(
+                    "{} deleted sessions are named '{deleted}', deleted at {}, and names are unique regardless of case, deleted sessions included; pick one and run `ornotes session restore {deleted} --deleted-at <time> --reason <text>`, passing its deletion time, to bring it back, or start the session under another name",
+                    candidates.len(),
+                    deletion_times(&candidates)
+                ),
+            )
+            .with_details(json!({
+                "session": deleted,
+                "deleted": true,
+                "deleted_sessions": candidates
+                    .iter()
+                    .map(|candidate| json!({
+                        "session": deleted,
+                        "deleted_at": candidate.deleted_at,
+                        "entry_count": candidate.entry_count,
+                    }))
+                    .collect::<Vec<_>>(),
+            })));
+        }
         return Err(Error::new(
             ErrorCode::SessionExists,
             format!(

@@ -359,6 +359,44 @@ mod given_two_deleted_sessions_named_a1 {
         env
     }
 
+    mod when_a_session_starts_as_a1 {
+        use super::*;
+
+        fn act() -> (Env, serde_json::Value) {
+            let env = setup();
+            let refused = env.json(&["session", "start", "a1", "--harness", "codex"]);
+            (env, refused)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_existing() {
+            let (_, refused) = act();
+            assert_eq!(refused["error"]["code"], "SESSION_EXISTS");
+        }
+
+        #[test]
+        fn then_the_refusal_lists_both_deletion_times_oldest_first() {
+            let (_, refused) = act();
+            let times: Vec<&str> = refused["error"]["details"]["deleted_sessions"]
+                .as_array()
+                .unwrap_or_else(|| panic!("no deleted sessions listed: {refused}"))
+                .iter()
+                .map(|deleted| deleted["deleted_at"].as_str().unwrap())
+                .collect();
+            assert_eq!(times, [OLDER, NEWER]);
+        }
+
+        #[test]
+        fn then_restoring_the_older_as_the_refusal_says_brings_it_back() {
+            let (env, refused) = act();
+            let advice = advised_restore(&refused, OLDER);
+
+            let restored = env.json(&advice.iter().map(String::as_str).collect::<Vec<_>>());
+
+            assert_eq!(restored["data"]["session"]["harness"], "codex");
+        }
+    }
+
     mod when_a1_is_restored {
         use super::*;
 
@@ -467,6 +505,28 @@ fn deletion_times(refused: &serde_json::Value) -> Vec<String> {
         .unwrap_or_else(|| panic!("no deleted sessions listed: {refused}"))
         .iter()
         .map(|deleted| deleted["deleted_at"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The arguments of the one `ornotes session restore` command a refusal's
+/// message quotes, with `deleted_at` for `<time>` and a reason for `<text>`.
+fn advised_restore(refused: &serde_json::Value, deleted_at: &str) -> Vec<String> {
+    let message = refused["error"]["message"].as_str().unwrap();
+    let restores: Vec<&str> = message
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|quoted| quoted.starts_with("ornotes session restore "))
+        .collect();
+    assert_eq!(restores.len(), 1, "{message}");
+    restores[0]
+        .split_whitespace()
+        .skip(1)
+        .map(|word| match word {
+            "<time>" => deleted_at.to_owned(),
+            "<text>" => "following the advice".to_owned(),
+            word => word.to_owned(),
+        })
         .collect()
 }
 

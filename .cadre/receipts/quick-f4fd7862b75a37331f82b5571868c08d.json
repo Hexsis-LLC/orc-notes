@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-f4fd7862b75a37331f82b5571868c08d",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "77c1198736163d721dc035f55799af8aa7c1128810bfe72229e813052895a780",
+  "baseCommit": "b4fc4930d408e3b0303deb4e2d7267c3f34ccf2d",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/session-exists-deleted-at-advice.json",
+      "sha256": "6e4a87e9c5504802d88e9d82cc5aa43513887e94173fde313a10627121350ac4"
+    }
+  ]
+}
