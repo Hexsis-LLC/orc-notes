@@ -15,21 +15,25 @@ How to build, check, and try the `ornotes` CLI and its skill. Read this before y
 
 ## Try it without touching real data
 
-Point the CLI at temporary folders:
+A build that isn't the installed CLI, the first `ornotes` on PATH, refuses every command with `NOT_INSTALLED_CLI` unless both `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` are set and non-empty. Point both at temporary folders, then install and acknowledge that build's skill there before its first write:
 
 ```sh
 export ORNOTES_DATA_DIR="$(mktemp -d)"   # the database
-export CLAUDE_CONFIG_DIR="$(mktemp -d)"  # where `ornotes skills install` writes
+export CLAUDE_CONFIG_DIR="$(mktemp -d)"  # where the skill copy lives
+cargo run -p ornotes -- skills install
+cargo run -p ornotes -- skills ack
 cargo run -p ornotes -- init
 ```
 
-Only the installed CLI, the `ornotes` on PATH, refreshes an out-of-date skill on its own; a build run from a checkout prints a notice instead, naming the `ornotes` that PATH finds. `skills install` writes the skill from any build, so point `CLAUDE_CONFIG_DIR` at a temporary folder before you run it from a branch build. `task install` puts the binary itself on PATH at `~/.local/bin/ornotes`, so it refreshes the skill whether you run it as `ornotes` or by that path.
+With both set, the build acts like the installed CLI against those folders: it refreshes the skill copy in `CLAUDE_CONFIG_DIR` when its version or skill text differs from the copy's marker. The skill gate refuses every write while the copy isn't in order (`SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`), and after each install or refresh until `skills ack` runs (`SKILL_ACK_REQUIRED`); reads and the `skills` commands always run. So after you change `skills/ornotes/SKILL.md` and rebuild, run `skills ack` again. A per-project copy at `<repository>/.claude/skills/ornotes/SKILL.md` must also be current, or writes in that repository are refused. The CLI's integration tests set both folders through `crates/ornotes/tests/support/mod.rs`, and their `Env::new` installs and acknowledges the skill.
 
-Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use into `~/.local/bin`, which must come before any other `ornotes` on your PATH ([setup.md](setup.md#install-the-cli)).
+A notice, such as the one after a refresh, prints on standard output as a `notice: <text>` line before the command's output, never on standard error, and in the JSON `notices` array.
+
+Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use into `~/.local/bin`, which must come before any other `ornotes` on your PATH ([setup.md](setup.md#install-the-cli)), so it is the installed CLI whether you run it as `ornotes` or by that path.
 
 ## Change the contract
 
-The commands, flags, JSON fields, and error codes are pinned by `crates/ornotes/src/contract.rs` and `crates/ornotes/tests/contract.rs`. A failing contract test means the change alters what agents depend on: update the pinned list only when that's intended, update the skill, and get the owner's approval for a breaking change.
+The commands, flags, JSON fields, and error codes are pinned by `crates/ornotes/src/contract.rs` and `crates/ornotes/tests/contract.rs`. A failing contract test means the change alters what agents depend on: update the pinned list only when that's intended, update the skill, and get the owner's approval for a breaking change. `crates/ornotes/tests/skill_text.rs` checks that the skill names every top-level command and every error code the strict CLI added.
 
 ## References
 

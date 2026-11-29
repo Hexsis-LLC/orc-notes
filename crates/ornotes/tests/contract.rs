@@ -179,6 +179,10 @@ fn shapes() -> Vec<(String, String)> {
     );
     record("log", env.json(&["log"]));
     record("session resume", env.json(&["session", "resume", "s1"]));
+    record(
+        "session resume --harness",
+        env.json(&["session", "resume", "s1", "--harness", "t3-code"]),
+    );
     record("session list", env.json(&["session", "list"]));
     record(
         "instructions",
@@ -209,7 +213,7 @@ fn shapes() -> Vec<(String, String)> {
         "instructions list --removed",
         env.json(&["instructions", "list", "--removed"]),
     );
-    // The resume made the start instruction pending again.
+    // The resumes made the start instruction pending again.
     env.ack_pending("s1");
     record("workflow list", env.json(&["workflow", "list"]));
     record("workflow show", env.json(&["workflow", "show", "work"]));
@@ -301,6 +305,10 @@ fn shapes() -> Vec<(String, String)> {
     );
     env.ack_pending("s1");
     record("link", env.json(&["link", "entry", "e1"]));
+    record(
+        "link --human-note",
+        env.json(&["link", "entry", "e1", "--human-note"]),
+    );
     record("show entry", env.json(&["show", "ornotes://repo/entry/e1"]));
     record(
         "show human note",
@@ -468,6 +476,33 @@ mod given_the_envelopes {
         assert_eq!(
             shape(&envelope["instructions"][0]),
             "{cadence:_,harness:_,id:_,layer:_,text:_}"
+        );
+    }
+}
+
+mod given_an_entry {
+    use super::*;
+
+    // A person asks for a human note through this reference, and the desktop
+    // app opens it (FR-043, FR-049), so its form is pinned exactly.
+    #[test]
+    fn when_its_human_note_link_is_built_then_it_has_the_contract_reference_form() {
+        let env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+
+        let envelope = env.json(&["link", "entry", "e1", "--human-note"]);
+
+        assert_eq!(
+            envelope["data"]["reference"],
+            "ornotes://repo/entry/e1/human-note"
         );
     }
 }
@@ -683,6 +718,10 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],session:_,text:_,written_at:_}],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
+        "session resume --harness",
+        "{events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:{from:_,to:_},log_lines:[{entries:[_],session:_,text:_,written_at:_}],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+    ),
+    (
         "session list",
         "{sessions:[{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,stale:_,state:_,unfinished_count:_,write_count:_}]}",
     ),
@@ -743,6 +782,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
     ("link", "{reference:_}"),
+    ("link --human-note", "{reference:_}"),
     (
         "show entry",
         "{deleted_links:[],entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",

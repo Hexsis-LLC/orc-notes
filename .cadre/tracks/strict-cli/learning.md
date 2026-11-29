@@ -285,3 +285,27 @@ Phases 6, 7 and 9 learning (and earlier), ADR 0005, ADR 0006, spec FR-038 to FR-
 ### Phase completion
 
 - Commit: `0528425013b5847f0f486161c029cdd007d9d58d`, integrated by fast-forward; task check passed (1517); after merging main, 1528.
+
+## Phase 11: Skill text, contract pins, and 0.2.0
+
+### Inputs read
+
+Phases 1 to 10 learning, `writing-for-agents`, spec FR-003, FR-042, FR-043, FR-050, `cli.rs`, the contract tests, `docs/development/cli.md`.
+
+### Task observations
+
+- T11.1 (`d705702`): `skills/ornotes/SKILL.md` rewritten (about 28.5 KB); `crates/ornotes/tests/skill_text.rs` reads top-level commands from `--help` and new codes from `ErrorCode::ALL`.
+- T11.2 (`db6b8f3`): `PINNED` already matched; scenario adds `session resume --harness` and `link --human-note`; reference form pinned; `docs/development/cli.md` describes the isolated build, skills install/ack, the gate, notices on stdout.
+- T11.3 (`cd645c3`): version 0.2.0; no test hard-codes it.
+
+### Decisions and corrections
+
+- Open for P12: the text renderer prints an empty `sessions:` line for `STALE_SESSIONS` details (items without id/title); JSON is correct.
+
+### Reusable pattern candidates
+
+- Read pinned lists (commands, codes) from the binary in tests, so a new command fails the skill test by itself.
+
+### Phase completion
+
+- Commit: `cd645c397236cdf576625ca4557a422c8c4ed05d`, integrated by fast-forward; task check passed (1534).

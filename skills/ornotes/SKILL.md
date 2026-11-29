@@ -9,88 +9,210 @@ OR Notes keeps track of everything you, the orchestrator, have committed to, so 
 
 OR Notes tracks commitments, not documentation. Only the orchestrator writes to it: record what your subagents did yourself.
 
-## When to use OR Notes
+## Strict by design
 
-- Record every commitment as an entry before you act on it: a piece of work, a question you owe the user, or something to check, test, research, or prototype.
-- Move each entry's status as the work moves, so the workspace always shows what is unfinished.
-- Check often. List unfinished entries and open fog (`ornotes entry list` shows both) and pick up anything that has slipped. Nothing marks work as stale for you: decide what stale means for this work.
+The CLI is built for agents, so it refuses, requires, or records instead of guessing, warning, or forgiving. Every write names its session, required flags have no defaults, a write that would change nothing is refused, and every decision that loses information takes a reason. A refusal changes nothing (no version, event, or write count) and its message says what to do next from where you stand: read it, do that, then run the command again. With `--json`, branch on `error.code` and read `error.details`, which lists every entry, session, instruction, or fog item involved. [Error codes](#error-codes) lists what to do for each code this strictness added. Every flag of a command: `ornotes <command> --help`.
 
 ## Start of every agent conversation
 
-1. In a repository with no workspace yet, run `ornotes init` first. `ornotes session list` says so when there is none (`WORKSPACE_NOT_INITIALISED`), and then there's no session to resume.
-2. Run `ornotes session list` to see the open sessions, their last activity (as an age such as `2h ago`), and their unfinished entries and fog. Look for stale sessions and ask the user whether to clean them up (close them, which keeps them readable).
-3. Resume your session with `ornotes session resume <name>`, or start one with `ornotes session start <name> --harness <harness>`. Use the harness you run in: `claude-code`, `codex`, or `t3-code`. Resuming prints where you stand: unfinished entries, those waiting on the human, fog, the most recent session log lines, and recent versions.
-4. Read `ornotes instructions --session <name>` and follow them.
-5. Name the acting session on every write with `--session <name>`.
-6. As you work, log each decision, approval, and merge with `ornotes log add <text>` (see [Session log](#session-log)). OR Notes is your only log: keep no checkpoint file beside it.
+1. Settle the skill when the CLI asks. A write refused with `SKILL_MISSING` needs `ornotes skills install`; a write refused with `SKILL_ACK_REQUIRED`, or a `notice:` saying the CLI refreshed the skill, means the text changed: reread this skill, then run `ornotes skills ack`.
+2. In a repository with no workspace yet, run `ornotes init` first. `ornotes session list` says so when there is none (`WORKSPACE_NOT_INITIALISED`), and then there's no session to resume.
+3. Run `ornotes session list` to see the open sessions, their last activity (an age such as `2h ago`), their unfinished entries and fog, and `stale` beside each session past the workspace's idle-after rule (JSON `stale`). Starting or resuming is refused with `STALE_SESSIONS` until each stale session is closed or kept with `ornotes session keep <name> --reason <text>`. Ask the user which stale sessions to close (a closed session stays readable).
+4. Resume your session with `ornotes session resume <name>`, or start one with `ornotes session start <name> --harness <harness>`. The harness is the one you run in: `claude-code`, `codex`, or `t3-code`; any other name is refused with `HARNESS_UNKNOWN`. Resuming prints where you stand: unfinished entries, those waiting on the human, fog, recent log lines, recent versions, recent session events, and pending instructions.
+5. Acknowledge each pending instruction: do what it says, then run `ornotes instructions ack <id> --session <name> [--note <text>]`. Starting, resuming, and reopening make the `start` instructions pending, and every session write is refused with `INSTRUCTIONS_PENDING` until each one is acknowledged. `ornotes instructions pending --session <name>` lists them.
+6. Read `ornotes instructions --session <name>` and follow them.
+7. Pass `--session <name>` on every write. The `ORNOTES_SESSION` environment variable was removed and is never read.
+8. As you work, log each decision, approval, and merge with `ornotes log add <text> --session <name>` (see [Session log](#session-log)). OR Notes is your only log: keep no checkpoint file beside it.
 
-After compaction, run `ornotes session resume <name>` again and read its summary before you act, then reread `ornotes instructions`.
+After compaction, run `ornotes session resume <name>` again, acknowledge its start instructions, and read its summary before you act.
 
-Every worktree of a repository shares its workspace; `ornotes workspace show` shows it and `ornotes workspace list` lists them all. Outside a repository, name a workspace with `--workspace <name>` on every command (`ornotes init --workspace <name>` creates it).
+## Sessions and workspaces
+
+A **session write** is a write that acts in a session: every entry, fog, workflow, and log write, workspace-instruction changes, and `ornotes workspace set`. Each requires `--session <name>` (otherwise `SESSION_REQUIRED`), and its output ends with the line `Session: <name>.` (JSON: the envelope's `session` field). The `session` subcommands name their session as an argument instead.
+
+- A session writes only its own entries and fog items. Writing to another session's is refused with `NOT_IN_ACTING_SESSION`, naming the owner. To take an entry over, move it to the acting session: `ornotes entry move <entry> --to-session <acting session> --reason <text>`.
+- `ornotes session resume <name> --harness <harness>` records a move to another harness (`Harness changed from <old> to <new>.`). A session whose stored harness is outside the set resumes only with `--harness`.
+- `ornotes session reopen`, `ornotes session delete`, and `ornotes session restore` take `--reason`. Every lifecycle change (started, resumed, harness changed, closed, reopened, deleted, restored, kept) is a session event; `ornotes changes --since <point>` lists them under `Session events`.
+- Every worktree of a repository shares its workspace; `ornotes workspace show` shows it and `ornotes workspace list` lists them all. `--workspace <name>` is for work outside any repository (`ornotes init --workspace <name>` creates one); inside a repository, naming another workspace is refused with `WORKSPACE_MISMATCH`.
 
 ## The baseline
 
-`ornotes init` creates the workspace from the baseline. `ornotes init --empty` starts with nothing, and `ornotes init --from <workspace>` copies another workspace's workflows and workspace instructions. Every status belongs to a status group: to do (`todo`), in progress (`in_progress`), waiting (`waiting`), or done (`done`). An entry is unfinished while its status is outside the done group.
+`ornotes init` creates the workspace from the baseline. `ornotes init --empty` starts with nothing, and `ornotes init --from <workspace>` copies another workspace's workflows (with their reason marks and staleness rules) and workspace instructions. Every status belongs to a status group: to do (`todo`), in progress (`in_progress`), waiting (`waiting`), or done (`done`). An entry is unfinished while its status is outside the done group.
 
-- `work`: `todo` (to do), `doing` (in progress), `waiting` (waiting), `needs-human` (waiting, needs the human), `done` (done), `dropped` (done). Transitions: `todo` to `doing`, `doing` to `waiting`, `waiting` to `doing`, `doing` to `needs-human`, `needs-human` to `doing`, `doing` to `done`, `done` to `doing`, and any status to `dropped`.
-- `question`, for a question you owe the user: `open` (to do), `asked` (waiting, needs the human), `answered` (done), `dropped` (done). Transitions: `open` to `asked`, `asked` to `answered`, `open` to `answered`, `asked` to `open`, and any status to `dropped`.
-- `check`, for something to check, test, research, or prototype: `todo` (to do), `doing` (in progress), `done` (done), `dropped` (done). Transitions: `todo` to `doing`, `doing` to `todo`, `doing` to `done`, and any status to `dropped`.
+- `work`: `todo` (to do), `doing` (in progress), `waiting` (waiting), `needs-human` (waiting, needs the human), `done` (done), `dropped` (done, requires a reason). Transitions: `todo` to `doing`, `doing` to `waiting`, `waiting` to `doing`, `doing` to `needs-human`, `needs-human` to `doing`, `doing` to `done`, `done` to `doing` (requires a reason), and any status to `dropped`.
+- `question`, for a question you owe the user: `open` (to do), `asked` (waiting, needs the human), `answered` (done), `dropped` (done, requires a reason). Transitions: `open` to `asked`, `asked` to `answered`, `open` to `answered`, `asked` to `open`, and any status to `dropped`.
+- `check`, for something to check, test, research, or prototype: `todo` (to do), `doing` (in progress), `done` (done), `dropped` (done, requires a reason). Transitions: `todo` to `doing`, `doing` to `todo`, `doing` to `done`, and any status to `dropped`.
 
-The baseline also adds three workspace instructions: record every commitment first (at session start), list unfinished entries and open fog (every 10 writes), and empty the session before closing it (at close).
+The baseline also adds three workspace instructions: record every commitment first (at session start), list unfinished entries and open fog (every 10 writes), and empty the session before closing it (at close). It sets no staleness rules: each rule is yours to declare.
 
-This is only where a workspace starts. Agents reshape workflows as they learn how the user and the project work, so the live workflows can differ from this list: `ornotes instructions` always prints the real ones.
+This is only where a workspace starts. Agents reshape workflows as they learn how the user and the project work, so the live workflows can differ from this list: `ornotes instructions --session <name>` always prints the real ones.
 
 ## Entries
 
-- `ornotes entry add <title> --workflow <workflow> [--status <status>] [--body <text> | --body-file <path>]` adds an entry in the acting session; it starts in the workflow's first status unless you give one. `--body-file -` reads the body from standard input. Add links at the same time with `--part-of`, `--blocked-by`, and `--related-to`.
-- `ornotes entry status <entry> <status>` moves an entry along a transition. A move no transition allows is refused with `TRANSITION_NOT_ALLOWED`, and the refusal lists the allowed statuses; `ornotes entry transitions <entry>` lists them too.
-- `ornotes entry edit <entry> [--title <title>] [--body <text> | --body-file <path>] [--append <text>]` rewrites the title or the Markdown body, or appends to it.
-- `ornotes entry workflow <entry> <workflow> --status <status>` moves an entry to another workflow, and `ornotes entry move <entry> --to-session <session>` moves it, with its fog items, to another session.
-- `ornotes entry show <entry>` shows one; `ornotes entry list` lists unfinished entries, most recently changed first, with filters `--session`, `--workflow`, `--status`, `--group`, `--needs-human`, `--parent`, `--text`, `--all` (include done), and `--deleted`. After the entries it lists the open fog items of the workspace, or of the `--session` session, under `Open fog:` (the `fog` array in JSON); the entry filters don't narrow it.
-- Every change writes a version. `ornotes entry history <entry>` lists them, `ornotes entry show <entry> --version <n>` reads one, and `ornotes entry diff <entry> <from> [<to>]` compares two. `ornotes changes --since <point>` lists what changed since a time (`2026-11-29T10:00:00Z`), a duration (`30m`, `2h`, `3d`), or a version (`e12@3`).
-- `ornotes entry delete <entry>` hides an entry and keeps its history; `ornotes entry restore <entry>` brings it back. To abandon work, move it to `dropped` instead.
+- `ornotes entry add <title> --workflow <workflow> --status <status> --session <name>` adds an entry. `--status` is required and must be outside the done group (`STATUS_DONE_NOT_ALLOWED`): an entry finishes only along a transition. Give the body with `--body <text>` or `--body-file <path>` (`-` reads standard input), and links with `--part-of`, `--blocked-by`, and `--related-to`.
+- `ornotes entry status <entry> <status> [--reason <text>]` moves an entry along a transition. A move no transition allows is refused with `TRANSITION_NOT_ALLOWED`, listing the allowed statuses; `ornotes entry transitions <entry>` lists them too, marking those that require a reason.
+- `ornotes entry edit <entry> [--title <title>] [--body <text> | --body-file <path> | --append <text> | --clear-body]` rewrites the title or the Markdown body. A blank `--body` or `--append` is refused with `INVALID_INPUT`; `--clear-body` empties the body.
+- `ornotes entry workflow <entry> <workflow> --status <status>` moves an entry to another workflow, landing outside the done group; moving a finished entry reopens it and requires `--reason`. `ornotes entry move <entry> --to-session <session> --reason <text>` moves it, with its fog items, to another session.
+- `ornotes entry show <entry>` shows one; `ornotes entry list` lists unfinished entries, most recently changed first, with filters `--session`, `--workflow`, `--status`, `--group`, `--needs-human`, `--parent`, `--text`, `--all` (include done), `--deleted`, and `--overdue`. Each filter must name something that exists, or the command is refused. After the entries it lists the open fog of the workspace, or of the `--session` session, under `Open fog:` (the `fog` array in JSON).
+- Every change writes a version, which carries its reason. `ornotes entry history <entry>` lists them, `ornotes entry show <entry> --version <n>` reads one, and `ornotes entry diff <entry> <from> [<to>]` compares two. `ornotes changes --since <point>` lists what changed since a time (`2026-11-29T10:00:00Z`), a duration (`30m`, `2h`, `3d`), or a version (`e12@3`), with fog events and session events; a future time or a zero duration is refused.
+- To abandon work, move it to `dropped` with a reason. `ornotes entry delete <entry> --reason <text>` hides a finished entry and keeps its history. It is refused for an unfinished entry (`ENTRY_UNFINISHED`: drop it first), an entry with a live child (`ENTRY_HAS_CHILDREN`), an entry an unfinished entry is blocked by (`ENTRY_HAS_DEPENDENTS`), and an entry holding open fog (`ENTRY_HOLDS_FOG`). `ornotes entry restore <entry>` brings one back.
+
+Names match exactly, including case: a workflow, status, or session name that differs only in case is refused with the usual not-found code, and `details.did_you_mean` names the stored spelling. Titles take no surrounding whitespace or control characters, and at most 300 characters.
+
+## Reasons
+
+A reason is non-blank text, kept in history: on the entry's version, the workflow change, the session or fog event, or the removed instruction.
+
+- Always required: `entry move`, `entry delete`, `entry unlink`, `entry link --part-of <entry> --replace` (replacing a parent, which is otherwise refused with `LINK_EXISTS`), `fog move`, `fog dismiss`, `session reopen`, `session delete`, `session restore`, `session keep`, `instructions remove`, and the workflow changes that move entries (`workflow status merge`, `workflow status remove --move-to`, `workflow delete --move-to`, `workflow move-entries`). A missing always-required flag is a usage error (exit 2). `entry touch` takes `--note`, kept as the version's reason.
+- Required by the state: `entry status <entry> <status> --reason <text>` when the target status or the transition used requires one, and `entry workflow --reason <text>` when it reopens a finished entry; without it, `REASON_REQUIRED`. The baseline marks every `dropped` status and `work`'s `done` to `doing` (reopening done work). Mark your own with `--requires-reason` on `workflow status add|set` and `workflow transition add|set`, and unmark with `--not-requires-reason`. `workflow show`, `entry transitions`, and `ornotes instructions` show the marks.
+
+## Finish checks
+
+Finishing an entry means moving it into a done-group status, `dropped` included, by any path: `entry status`, `entry restore` of an entry in a done status, or a workflow change that moves or regroups it. Every path refuses to finish an entry that:
+
+- holds open fog (`ENTRY_HOLDS_FOG`): promote, move, or dismiss each fog item;
+- is blocked by an entry that isn't finished or deleted (`ENTRY_BLOCKED`): finish or drop the blocker, or `entry unlink <entry> --blocked-by <blocker> --reason <text>`;
+- has a live child that isn't finished (`ENTRY_HAS_UNFINISHED_CHILDREN`): finish or drop each child first.
+
+So drop or finish a map from the leaves up.
+
+## Human notes
+
+A human note is Markdown on an entry, beside your body, written for a person who may know little about the project. Your body stays complete on its own and never relies on the note.
+
+**Style rule.** Write in ASD-STE100 Simplified Technical English with enough context, in the style of Matt Pocock's Wait What skill, using the glossary's terms (entry, session, workflow, status, fog item). Short sentences, active voice, one idea per sentence, no jargon or abbreviations. Say, in this order:
+
+1. what the entry is;
+2. why it needs the human;
+3. the options;
+4. your recommendation.
+
+A good note:
+
+> **What this is:** Entry e12 is the work to sign the macOS app. A signed app opens without a security warning.
+>
+> **Why it needs you:** Signing needs an Apple Developer account. The account costs 99 USD each year. I cannot buy it.
+>
+> **Options:** 1. Buy the account. Then I sign each release automatically. 2. Do not sign the app. Then each person must allow the app in System Settings the first time they open it.
+>
+> **My recommendation:** Option 1. An unsigned app looks unsafe to people who try OR Notes for the first time.
+
+A poor note: `Blocked on signing, need Apple dev acct + notarytool creds in CI (see body). lmk.` It uses jargon, points at the body, and gives no options and no recommendation.
+
+**When a note is required.** Every path that puts an entry into a status that needs the human is refused with `HUMAN_NOTE_REQUIRED` unless the same command writes the note, even when the entry already has one:
+
+- `entry status`, `entry add`, `entry workflow`, `entry restore`, and `fog promote` take `--human-note <text>` or `--human-note-file <path>` (`-` reads standard input);
+- `workflow status set --needs-human` on a status that holds entries, `workflow status merge`, `workflow status remove --move-to`, `workflow delete --move-to`, and `workflow move-entries` into such a status take `--human-notes <path>`: a JSON object mapping each affected entry ID to its note, such as `{"e12": "..."}`. The refusal lists the affected entries; the file must cover exactly those, each with a non-blank note.
+
+While an entry is in such a status, `entry edit` that changes the body (`--body`, `--body-file`, `--append`, `--clear-body`) needs `--human-note` or `--human-note-file` too; a title-only edit doesn't.
+
+**Other entries.** Use judgement: lean towards a note on larger or more central entries, such as a map's parent or a decision the user will review, and skip small filler or stepping-stone entries. `ornotes entry human-note set <entry> --text <text>` (or `--file <path>`) writes one at any time.
+
+**When a person asks.** `ornotes link entry <entry> --human-note` builds the reference `ornotes://<workspace>/entry/<entry>/human-note`. When a person gives you one, open it with `ornotes show <reference>`; if it says the person asked for a human note, write it with `ornotes entry human-note set`.
+
+**Reading notes.** No other view prints a note's text; JSON entries carry `has_human_note`, and history names the changed field `human_note`. Read a note with `ornotes entry human-note <entry> [--version <n>]`.
 
 ## Session log
 
 Each session keeps a log: a chronological, append-only journal whose lines each have their text, time, and session. Log what isn't one entry's state: decisions, approvals, merges, the user's answers, and handoffs. An entry's own progress belongs in the entry, its status and body.
 
-- `ornotes log add <text> [--entry <entry>]...` writes a line in the acting session; repeat `--entry` for each entry the line is about, naming each once. A deleted entry is refused with `ENTRY_DELETED`, so log a deletion before you run `ornotes entry delete`. It counts as a write for instruction cadences. Lines can't be edited or removed: to correct one, log another.
-- `ornotes log` lists the log of the workspace, or of one session with `--session <name>`, newest last, with ages such as `3m ago` (`--json` gives each line's `written_at` time). `--since <point>` lists only lines after a time, duration, or version, as `ornotes changes` takes, and `--limit <n>` only the most recent n lines (50 by default). When the limit leaves lines out, it says how many (`omitted` in JSON).
+- `ornotes log add <text> [--entry <entry>]... --session <name>` writes a line in the acting session; repeat `--entry` for each entry the line is about, naming each once. A deleted entry is refused with `ENTRY_DELETED`, so log a deletion before you run `ornotes entry delete`. Lines can't be edited or removed: to correct one, log another.
+- `ornotes log` lists the log of the workspace, or of one session with `--session <name>`, newest last, with ages such as `3m ago` (`--json` gives each line's `written_at` time). `--since <point>` lists only lines after a time, duration, or version, as `ornotes changes` takes, and `--limit <n>` only the most recent n lines (50 by default); `omitted` in JSON says how many it left out.
 - `ornotes session resume <name>` shows the session's 10 most recent lines.
 
 ## Workflows
 
-Reshape workflows with `ornotes workflow`: `list`, `show`, `create`, `rename`, `delete --move-to <workflow>:<status>`, `status add <workflow> <status> --group <group> [--needs-human] [--after <status>]`, `status rename`, `status set` (`--group`, `--needs-human`, `--not-needs-human`, `--position`), `status merge --into <status>`, `status remove --move-to <status>`, `transition add|remove <workflow> --from <status|any> --to <status>`, and `move-entries --from <workflow>:<status> --to <workflow>:<status>`. Each change moves every affected entry all at once or not at all, and gives each one a new version.
+Reshape workflows with `ornotes workflow`: `list`, `show`, `create`, `rename`, `delete`, `status add|rename|set|merge|remove`, `transition add|set|remove`, and `move-entries --from <workflow>:<status> --to <workflow>:<status>`. Every change is a session write, moves every affected entry all at once or not at all, gives each a new version, and lists them (JSON `affected`).
+
+- **Every unfinished status needs a path to done.** A change that would leave an unfinished status with no path, along transitions, to a done-group status is refused with `NO_PATH_TO_DONE`, naming it. Build a new workflow in this order: `workflow create`, then its done status (`workflow status add <workflow> done --group done`), then a transition from any status to it (`workflow transition add <workflow> --from any --to done`), then its other statuses and transitions.
+- A regroup (`status set --group`) that would change whether any entry is finished is refused with `REGROUP_CHANGES_DONE`, listing those entries: move them with `entry status` first. Changes that move entries run the [finish checks](#finish-checks) on each entry they finish, take `--reason`, and take `--human-notes` when they move entries into a status that needs the human.
+- `workflow status add|set` also take `--needs-human`, `--requires-reason`, and `--check-within <duration>`; `status set` takes `--not-needs-human`, `--not-requires-reason`, `--clear-check-within`, and `--position`.
+
+## Staleness rules
+
+You declare when work goes stale; OR Notes has no built-in threshold, and the CLI enforces the rules you set.
+
+- **Overdue entries.** `ornotes workflow status set <workflow> <status> --check-within <duration> --session <name>` (such as `2d`) gives a status a rule; `--clear-check-within` clears it. A rule on a done-group status is refused. An entry is overdue when it is live, unfinished, and its status's rule has passed since its latest version. `ornotes entry list --overdue` lists them. While the acting session holds an overdue entry, every other session write is refused with `ENTRIES_OVERDUE`; resolve each with `entry status`, `entry workflow`, `entry move`, or `ornotes entry touch <entry> --note <text>`, which records where it stands and restarts its clock.
+- **Stale sessions.** `ornotes workspace set --idle-after <duration> --session <name>` (such as `7d`) gives the workspace a rule; `--clear-idle-after` clears it. An open session idle past it is stale, and `session start` and `session resume` are refused with `STALE_SESSIONS` until each stale session is closed or kept with `ornotes session keep <name> --reason <text>`, which restarts its idle clock. The session you resume doesn't count.
+
+Setting an idle-after rule makes every open session already idle past it stale at once, which holds every start and resume. Before you set one on a workspace with old sessions, check `ornotes session list`, then close or keep each old session with the user's agreement. A new check-within rule likewise makes old entries in that status overdue at once.
+
+## Workspaces from before 0.2.0
+
+CLI updates never change an existing workspace, so a baseline workspace created before 0.2.0 has no reason marks and no staleness rules. Check `ornotes workflow show <workflow>`, then add the baseline's marks where the statuses exist:
+
+```sh
+ornotes workflow status set work dropped --requires-reason --session <name>
+ornotes workflow status set question dropped --requires-reason --session <name>
+ornotes workflow status set check dropped --requires-reason --session <name>
+ornotes workflow transition set work --from done --to doing --requires-reason --session <name>
+```
+
+Then declare the staleness rules that fit the work, such as `ornotes workflow status set work doing --check-within 2d --session <name>` and `ornotes workspace set --idle-after 7d --session <name>`, after settling old sessions as [Staleness rules](#staleness-rules) warns.
 
 ## Links, maps, and fog
 
-- Link entries with `ornotes entry link <entry> --part-of <entry>` (one parent), `--blocked-by <entry>`, or `--related-to <entry>`, and remove a link with `ornotes entry unlink` and the same flag. Self-links and "part of" or "blocked by" loops are refused.
+- Link entries with `ornotes entry link <entry> --part-of <entry>` (one parent), `--blocked-by <entry>`, or `--related-to <entry>`, and remove a link with `ornotes entry unlink <entry> --reason <text>` and the same flag. Self-links and "part of" or "blocked by" loops are refused.
 - Any entry with children or fog items is a map. `ornotes map` prints the workspace map, `ornotes map --session <name>` one session's map, and `ornotes map --entry <entry>` one entry's map.
-- A fog item is a known unknown on a map. `ornotes fog add <title>` adds one at the acting session's top level, and `--entry <entry>` attaches it to any entry, whose map then shows it under that entry. Resolve each one: `ornotes fog promote <fog> --workflow <workflow>` turns it into an entry, a child of the entry it was attached to, `ornotes fog move <fog> --to-session <session> [--entry <entry>]` moves it, and `ornotes fog remove <fog>` removes it. `ornotes fog list` and `ornotes fog edit <fog> --title <title>` list and retitle them. Deleting an entry moves its fog items to its session's top level, and restoring the entry doesn't move them back.
-- An entry can't be finished while it holds fog. Moving it to a done-group status such as `done` or `dropped`, directly or through a workflow change, is refused with `ENTRY_HOLDS_FOG`, and the refusal names each fog item: promote, move, or remove them first. Fog can't be attached to a finished entry either: move the entry out of the done group first, or add the fog at the top level.
+- A fog item is a known unknown on a map. `ornotes fog add <title> --session <name>` adds one at the acting session's top level, and `--entry <entry>` attaches it to one of the session's unfinished entries. It ends in one of two ways: `ornotes fog promote <fog> --workflow <workflow> --status <status>` turns it into an entry, a child of the entry it was attached to, or `ornotes fog dismiss <fog> --reason <text>` dismisses it. A dismissed fog item stays, marked as dismissed with its reason, in `fog list`, `map`, `entry show`, and `session resume`; only open fog holds back finishing an entry or closing a session. `ornotes fog move <fog> --to-session <session> [--entry <entry>] --reason <text>` moves one, `ornotes fog edit <fog> --title <title>` retitles it, `ornotes fog list` lists them, and `ornotes fog history <fog>` lists its events.
 
 ## Closing a session
 
-`ornotes session close <name>` closes a session only when it holds no unfinished entries and no fog items; the refusal lists each one. Move each unfinished entry to another session or to a done status such as `dropped`, and resolve each fog item, then close again. `ornotes session reopen` reopens a closed session, and `ornotes session delete` and `ornotes session restore` hide and bring back a closed one.
+`ornotes session close <name>` is refused, in this order: with `INSTRUCTIONS_PENDING` while a start or write instruction is pending; with `SESSION_NOT_EMPTY` while the session holds unfinished entries or open fog, listing each (move each entry to another session or finish it, and promote, move, or dismiss each fog item); and with `INSTRUCTIONS_PENDING` while a `close` instruction isn't acknowledged. Each attempt prints the close instructions: do what each says, acknowledge it with `ornotes instructions ack <id> --session <name>`, then close again. `ornotes session reopen <name> --reason <text>` reopens a closed session (its start instructions become pending), and `ornotes session delete` and `ornotes session restore` hide and bring back a closed one.
 
-## Instructions and when to reread them
+## Instructions
 
-Instructions come in three layers: global (every session on this machine), harness (every session in one harness), and workspace (this workspace, including the live workflow reference). Each has a cadence: `start` (when a session starts or resumes), `every:<N>` (every N writes in a session), or `close` (when a session closes).
+Instructions come in three layers: global (every session on this machine), harness (every session in one harness), and workspace (this workspace, including the live workflow reference). Each has a cadence: `start` (when a session starts, resumes, or reopens), `every:<N>` (every N session writes), or `close` (when a session closes).
 
-- The CLI adds the instructions that are due to its normal output, under `Instructions due:` in text or in the `instructions` array in JSON. Act on them when they appear.
-- Read `ornotes instructions` at the start of each agent conversation, after compaction, and whenever the CLI prints instructions you haven't acted on. The examples in this skill and a workspace's real workflows drift apart by design; the command prints how the workspace works today.
-- Keep your own instructions current with `ornotes instructions add <text> --layer global|harness|workspace [--harness <harness>] --cadence <cadence>`, `ornotes instructions edit <id>`, `ornotes instructions remove <id>`, and `ornotes instructions list`. Workspace instructions are your notes on how this workspace works; global and harness ones hold chores that don't belong in a repository rule.
+- An instruction that comes due prints under `Instructions due:` (the `instructions` array in JSON) and becomes pending: the write that brought it due succeeded, and the session's next write is refused with `INSTRUCTIONS_PENDING` until you do what it says and run `ornotes instructions ack <id> --session <name> [--note <text>]`. Acknowledging isn't counted as a write, and reads always work.
+- `ornotes instructions --session <name>` (or `--harness <harness>`) prints every instruction that applies; with neither, it is refused with `SESSION_REQUIRED`. Read it at the start of each agent conversation and after compaction: the examples here and a workspace's real workflows drift apart by design.
+- Keep your own instructions current with `ornotes instructions add <text> --layer global|harness|workspace [--harness <harness>] --cadence <cadence>`, `ornotes instructions edit <id>`, `ornotes instructions remove <id> --reason <text>` (kept in history, never due again), and `ornotes instructions list [--removed]`. Workspace-layer changes are session writes. Workspace instructions are your notes on how this workspace works; global and harness ones hold chores that don't belong in a repository rule.
 
 ## References
 
-`ornotes link` builds an `ornotes://` reference: `ornotes link workspace`, `ornotes link session <name>`, `ornotes link entry <entry> [--version <n>]`, `ornotes link compare <entry> <from> <to>`, `ornotes link view` with the `entry list` filters, or `ornotes link instruction <instruction>`. `ornotes show <reference>` prints what a reference names, from any folder. Pass references to the user, and open the ones the user gives you.
+`ornotes link` builds an `ornotes://` reference: `ornotes link workspace`, `ornotes link session <name>`, `ornotes link entry <entry> [--version <n> | --human-note]`, `ornotes link compare <entry> <from> <to>`, `ornotes link view` with the `entry list` filters, or `ornotes link instruction <instruction>`. `ornotes show <reference>` prints what a reference names, from any folder. Pass references to the user, and open the ones the user gives you.
 
-## JSON output
+## JSON output and notices
 
-Add `--json` to any command to get exactly one JSON object on standard output: `{"ok": true, "data": {...}, "instructions": [...], "notices": [...]}`, or `{"ok": false, "error": {"code": "...", "message": "...", "details": ...}, "instructions": [...], "notices": [...]}` on failure. Branch on `error.code`. Exit codes: 0 for success, 1 when a rule refuses the command or what it names doesn't exist, and 2 for a usage error.
+Add `--json` to any command to get exactly one JSON object on standard output: `{"ok": true, "data": {...}, "instructions": [...], "notices": [...], "session": "<name>"}`, or `{"ok": false, "error": {"code": "...", "message": "...", "details": ...}, "instructions": [...], "notices": [...], "session": ...}` on failure. `session` names the acting session, or is `null`. Exit codes: 0 for success, 1 when a rule refuses the command or what it names doesn't exist, and 2 for a usage error, such as a missing required flag.
+
+A notice, such as the one after the CLI refreshes the skill, prints on standard output as a `notice: <text>` line before the command's output (the `notices` array in JSON). Act on it.
+
+## Error codes
+
+What to do for each code the strict CLI added:
+
+| Code | What to do |
+| --- | --- |
+| `NOT_INSTALLED_CLI` | Run the installed `ornotes`, the first on PATH. To try another build, set both `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` to temporary folders. |
+| `SKILL_MISSING` | Run `ornotes skills install`, read the skill, then `ornotes skills ack`. |
+| `SKILL_REFRESH_FAILED` | Fix the cause the message names, then retry. |
+| `SKILL_NEWER_THAN_CLI` | The skill copy is from a newer CLI, and OR Notes never downgrades it: tell the user to install the newer CLI. |
+| `SKILL_PROJECT_COPY_OUTDATED` | Replace or remove the per-project copy in `details.paths`, then retry. |
+| `SKILL_ACK_REQUIRED` | Reread this skill, then run `ornotes skills ack`. |
+| `HARNESS_UNKNOWN` | Use `claude-code`, `codex`, or `t3-code`. |
+| `NOT_IN_ACTING_SESSION` | Write from the owning session the message names, or take the entry over with `entry move <entry> --to-session <acting session> --reason <text>`. |
+| `WORKSPACE_MISMATCH` | Drop `--workspace` inside a repository. |
+| `GIT_LAYOUT_INVALID` | The `.git` file points nowhere: tell the user the worktree needs repair. |
+| `WORKSPACE_NAME_TAKEN` | Run `ornotes init --name <name>` with a name of your choice. |
+| `INSTRUCTIONS_PENDING` | Do what each instruction in `details.instructions` says, then `ornotes instructions ack <id> --session <name>`. |
+| `INSTRUCTION_NOT_PENDING` | Nothing to acknowledge: check `ornotes instructions pending --session <name>`. |
+| `ENTRY_BLOCKED` | Finish or drop each blocker named, or unlink it with a reason. |
+| `ENTRY_HAS_UNFINISHED_CHILDREN` | Finish or drop each child named first. |
+| `STATUS_DONE_NOT_ALLOWED` | Use a status outside the done group, then finish the entry with `entry status`. |
+| `ENTRY_UNFINISHED` | Drop the entry with a reason; delete it only once finished, if at all. |
+| `ENTRY_HAS_CHILDREN` | Delete or unlink each live child first. |
+| `ENTRY_HAS_DEPENDENTS` | Finish the entries blocked by it, or unlink them with a reason. |
+| `REASON_REQUIRED` | Run the command again with `--reason <text>`. |
+| `HUMAN_NOTE_REQUIRED` | Run it again with `--human-note`, `--human-note-file`, or `--human-notes <path>` covering every entry listed. |
+| `NO_CHANGE` | It already is that way and nothing was written: check the current state and move on. |
+| `REGROUP_CHANGES_DONE` | Move the listed entries with `entry status` first, or add a new status instead. |
+| `NO_PATH_TO_DONE` | Add a transition toward a done status first (or `--from any --to <done status>`). |
+| `ENTRIES_OVERDUE` | Resolve each listed entry: `entry status`, `entry workflow`, `entry move`, or `entry touch --note`. |
+| `STALE_SESSIONS` | Close each listed session, or keep it with `ornotes session keep <name> --reason <text>`. |
 
 ## The skill itself
 
-`ornotes skills install` writes this skill into Claude Code's global skill folder, `ornotes skills status` compares the installed copy with the CLI, and `ornotes skills remove` deletes it, after which writes are refused until it's installed again. The installed copy ends with a marker naming the CLI version and a hash of the skill's content. The installed CLI, the `ornotes` on your PATH, refreshes the copy when either differs, so a rebuilt CLI with changed skill text refreshes it too, and says so in a notice. Any other build, such as one run from a checkout, leaves the copy as it is and says so in a notice, which is expected. To try that build's skill, set `CLAUDE_CONFIG_DIR` to a temporary folder before you run that build's `skills install`; typed as `ornotes skills install`, the command runs the installed CLI instead.
+`ornotes skills install` writes this skill into Claude Code's global skill folder, `ornotes skills status` compares the installed copy with the CLI and says whether it is acknowledged (JSON `acknowledged`), and `ornotes skills remove` deletes it, after which writes are refused until it's installed again. The installed copy ends with a marker naming the CLI version and a hash of the skill's content. The installed CLI, the `ornotes` on your PATH, refreshes the copy when either differs, then holds every write with `SKILL_ACK_REQUIRED` until you reread it and run `ornotes skills ack`. Reads and the `skills` commands always run.
 
 To install the CLI from a checkout of OR Notes, run `task install`. It installs `ornotes` into `~/.local/bin`, and refuses unless that folder is on your PATH ahead of any other `ornotes`.
