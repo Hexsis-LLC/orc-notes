@@ -1427,6 +1427,7 @@ pub fn merge_status_with(
         "UPDATE entries SET status_id = ?2 WHERE status_id = ?1",
         params![source.id, target.id],
     )?;
+    let mut kept_marks: Vec<String> = Vec::new();
     for transition in &workflow.transitions {
         let from_name = transition.from.as_deref();
         let touches_source =
@@ -1445,12 +1446,36 @@ pub fn merge_status_with(
             workflow.status(&transition.to)?.id
         };
         conn.execute("DELETE FROM transitions WHERE id = ?1", [transition.id])?;
-        if new_from != Some(new_to) {
-            conn.execute(
-                "INSERT OR IGNORE INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
-                 VALUES (?1, ?2, ?3, ?4)",
-                params![workflow.id, new_from, new_to, transition.requires_reason],
+        if new_from == Some(new_to) {
+            continue;
+        }
+        let inserted = conn.execute(
+            "INSERT OR IGNORE INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![workflow.id, new_from, new_to, transition.requires_reason],
+        )?;
+        // A redirected transition that lands on an existing one keeps the
+        // stricter reason mark of the two, so a merge never drops one.
+        if inserted == 0 && transition.requires_reason {
+            let raised = conn.execute(
+                "UPDATE transitions SET requires_reason = 1
+                  WHERE workflow_id = ?1 AND IFNULL(from_status_id, 0) = IFNULL(?2, 0)
+                    AND to_status_id = ?3 AND requires_reason = 0",
+                params![workflow.id, new_from, new_to],
             )?;
+            if raised > 0 {
+                let from_label = match from_name {
+                    Some(name) if name == source.name => target.name.as_str(),
+                    Some(name) => name,
+                    None => "any",
+                };
+                let to_label = if transition.to == source.name {
+                    target.name.as_str()
+                } else {
+                    transition.to.as_str()
+                };
+                kept_marks.push(format!("{from_label} -> {to_label}"));
+            }
         }
     }
     conn.execute("DELETE FROM statuses WHERE id = ?1", [source.id])?;
@@ -1471,7 +1496,7 @@ pub fn merge_status_with(
         workspace,
         workflow.id,
         session,
-        json!({"action": "merge_status", "from": source.name, "into": target.name}),
+        json!({"action": "merge_status", "from": source.name, "into": target.name, "kept_requires_reason": kept_marks}),
         Some(reason),
     )?;
     Ok(EntryChange { workflow, affected })

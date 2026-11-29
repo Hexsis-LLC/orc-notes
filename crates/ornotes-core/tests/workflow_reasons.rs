@@ -486,3 +486,78 @@ mod given_the_baseline_workflows {
 fn moved() -> Reason {
     reason("reshaping the workflow")
 }
+
+mod given_doing_to_waiting_requires_a_reason_and_doing_to_needs_human_does_not {
+    use super::*;
+
+    /// Session s1 in the baseline, with `doing -> waiting` marked as
+    /// requiring a reason; `doing -> needs-human` isn't marked.
+    fn setup_marked() -> (TestWorkspace, Workspace, Session) {
+        let mut test = TestWorkspace::new();
+        let session = start_session(&mut test, "s1");
+        let workspace = test.workspace.clone();
+        test.write(|tx| {
+            workflow::set_transition(
+                tx,
+                &workspace,
+                &session,
+                "work",
+                Some("doing"),
+                "waiting",
+                true,
+            )
+        });
+        (test, workspace, session)
+    }
+
+    mod when_waiting_is_merged_into_needs_human {
+        use super::*;
+
+        fn act() -> (TestWorkspace, workflow::Workflow) {
+            let (mut test, workspace, session) = setup_marked();
+            let fold = reason("fold");
+            let merged = test.write(|tx| {
+                workflow::merge_status(
+                    tx,
+                    &workspace,
+                    &session,
+                    "work",
+                    "waiting",
+                    "needs-human",
+                    &fold,
+                )
+            });
+            (test, merged)
+        }
+
+        #[test]
+        fn then_doing_to_needs_human_requires_a_reason() {
+            let (_, merged) = act();
+            let marked = merged
+                .transitions
+                .iter()
+                .find(|transition| {
+                    transition.from.as_deref() == Some("doing") && transition.to == "needs-human"
+                })
+                .map(|transition| transition.requires_reason);
+            assert_eq!(marked, Some(true));
+        }
+
+        #[test]
+        fn then_the_workflow_change_records_the_kept_mark() {
+            let (mut test, _) = act();
+            let change: String = test.read(|tx| {
+                Ok(tx.query_row(
+                    "SELECT change FROM workflow_changes ORDER BY id DESC LIMIT 1",
+                    [],
+                    |row| row.get(0),
+                )?)
+            });
+            let change: serde_json::Value = serde_json::from_str(&change).unwrap();
+            assert_eq!(
+                change["kept_requires_reason"],
+                serde_json::json!(["doing -> needs-human"])
+            );
+        }
+    }
+}
