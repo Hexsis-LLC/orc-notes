@@ -31,6 +31,8 @@ Revision 6 folds in two more owner decisions of 2026-11-29 from the hands-on pas
 
 Revision 7 folds in three more owner decisions of 2026-11-29 from the live app: back and forward and a lineage breadcrumb, the way a Mac app does it, with Settings… in the app menu (FR-038, AC-053, AC-054); and the map's key hidden by default, its focus ring for the keyboard only, and a dot grid on its canvas (FR-039, AC-055).
 
+Revision 8 folds in one more owner decision of 2026-11-29: roll up what's inside a nested map onto its parent's card, row, and crumb, above all what waits on the owner (FR-040, AC-056, AC-057).
+
 In scope:
 
 - **Scaffolding:** a Tauri 2 app with a SvelteKit front end under `apps/desktop`, the front end's checks in `task check`, Svelte's official agent skills in `skills-lock.json`, and `task app:dev` to run it locally.
@@ -153,6 +155,11 @@ The app reads data that track `strict-cli` adds: human notes, fog resolutions, a
   - The key is closed by default, behind a Key button beside the zoom control on the bottom gutter line; the button, Esc, or a click outside closes it, and whether it's open is remembered on this machine.
   - The canvas's focus ring shows only after keyboard input, as a 2 px ring inside its edge, never after a click or a tap, and pressing the canvas after Tab hides it while focus stays. Every container that takes focus follows the same rule.
   - The canvas has a dot grid every 24 px of the map, moving and scaling with pan and zoom, low contrast in both themes, every 4th dot below 50%, and fading out below 20%, drawn as one background.
+- FR-040: What's inside an entry is rolled up onto it, wherever its card, row, or crumb shows: the workspace map, entry maps, the list, Kanban, and the breadcrumb.
+  - Waiting on you: how many descendants, at any depth, have a status that needs the human, in the accent with the "needs you" glyph, listing each with a link that opens it over its place on the map it's in, with the transition and the highlight. A parent never hides that something inside it waits on the owner.
+  - Quietly: done of total descendants, open fog inside, and a mark when some descendants still to do are blocked by an unfinished entry.
+  - Descendants are counted through "part of" links at any depth, leaving out deleted entries and entries of deleted sessions, so the counts match what the views show. The same roll-up applies at every level, and each crumb of a lineage shows its waiting count, the "…" showing the largest of the levels it folds.
+  - The core computes it (`ornotes_core::rollup`) for the map and entries reads the app already makes, as each entry's `rollup` field. The card keeps its own status beside it, on the card's grid.
 
 ## Non-Functional Requirements
 
@@ -285,6 +292,8 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 - AC-053 (FR-038): Given pages visited, then Back and Forward go through them, are dimmed when there's nowhere to go, and name where they go in their tooltips; Cmd+[ and Cmd+] do the same; a new page after Back drops what was ahead. Given a list scrolled down and a map panned and zoomed, when Back returns to each, then the list's scroll and the map's pan and zoom are as they were, even when the map's address centres a card. The app menu's Settings… opens Settings, and About OR Notes opens it scrolled to About.
 - AC-054 (FR-038): Given e50 inside e4 inside e1, when e50's map or detail opens, including from a link straight to it, then the breadcrumb is the workspace, Map, e1, e4, and e50; Map opens the workspace map centred on e1 with e1 highlighted, and e4 opens e4's map with e50's card highlighted. A breadcrumb of more than four crumbs shows the first and the last two, with the rest in a "…" menu that lists them as links and closes with Esc. An entry's own map shows the map glyph and its entry in its header.
 - AC-055 (FR-039): Given a map on a fresh machine, then its key is closed; the Key button opens it and remembers that, and Esc or a click on the canvas closes it. When the canvas takes focus by Shift-Tab, then its ring shows, and a pointer press inside hides it while focus stays; focused by a click, it shows none. The dot grid is 24 px apart at 100% and at 25%, where every 4th dot shows, is gone at 10%, and moves with a pan.
+- AC-056 (FR-040): Given e3 waiting on the human two levels inside e1, with a done descendant, open fog on a descendant, a descendant blocked by e3, a deleted descendant waiting on the human, and a descendant in a deleted session waiting on the human, when the core's roll-ups are read, then e1's names e3 alone as waiting, counts its four live descendants with one done, one open fog, and one blocked, and an entry with nothing inside has none. The app's map and entries commands carry each entry's roll-up, null when it has none.
+- AC-057 (FR-040): Given an in-progress card with one entry waiting on you inside, then it keeps "In progress" and shows the waiting count in the accent beside it, and its map mark shows done of total inside; pressing the count lists each waiting entry, linking to it through the map it's in and marked as its place, and Esc closes the list. A Kanban card shows the count without a list, naming each in its tooltip. Each lineage crumb shows its waiting count, and the "…" shows the folded levels'.
 - AC-052 (FR-037): Given the release switch off, when a check runs by hand or on schedule, through the core or the app's command, then no release source is asked and nothing is written. Given it on, in a test, a check by hand asks once and records the release and the time; with the switch off in settings, or an automatic check less than a day after the last, nothing is asked. A missing settings file reads as the defaults, a file from an older version keeps its fields, and one that isn't JSON is refused naming the file. A newer release needs one acknowledgement, and a later one needs its own.
 
 ## Dependencies
