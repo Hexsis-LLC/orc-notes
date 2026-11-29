@@ -24,8 +24,8 @@
     "operation": null
   },
   "lastRefresh": {
-    "refreshPath": "refreshes/refresh-20261129j.md",
-    "commit": "op:refresh-015ce229e8a6063bea489a85c9dc4e92"
+    "refreshPath": "refreshes/refresh-20261129k.md",
+    "commit": "op:refresh-fcdbabf2d5620acc4f2bfff92077b439"
   },
   "history": [
     {
@@ -101,6 +101,12 @@
       "selectedTracks": [
         "strict-cli"
       ]
+    },
+    {
+      "action": "refresh",
+      "commit": "op:refresh-fcdbabf2d5620acc4f2bfff92077b439",
+      "refreshPath": "refreshes/refresh-20261129k.md",
+      "selectedTracks": []
     }
   ]
 }
