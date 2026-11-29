@@ -897,3 +897,93 @@ fn error_message(run: &support::Run) -> String {
         .unwrap_or_default()
         .to_owned()
 }
+
+mod given_an_installed_and_acknowledged_skill {
+    use super::*;
+
+    mod when_it_is_removed {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let env = Env::new();
+            let envelope = env.json(&["skills", "remove"]);
+            (env, envelope)
+        }
+
+        #[test]
+        fn then_its_folder_is_gone() {
+            let (env, _) = act();
+            assert!(!env.claude.join("skills").join("ornotes").exists());
+        }
+
+        #[test]
+        fn then_the_data_reports_the_path_it_removed() {
+            let (env, envelope) = act();
+            let path = env.claude.join("skills").join("ornotes").join("SKILL.md");
+            assert_eq!(
+                (&envelope["data"]["path"], &envelope["data"]["removed"]),
+                (&Value::from(path.display().to_string()), &Value::from(true))
+            );
+        }
+
+        #[test]
+        fn then_the_next_write_is_refused_as_skill_missing() {
+            let (env, _) = act();
+            let run = env.run(&["--json", "init"]);
+            assert_eq!(run.json()["error"]["code"], "SKILL_MISSING");
+        }
+    }
+}
+
+mod given_no_installed_skill {
+    use super::*;
+
+    mod when_it_is_removed {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_as_no_change() {
+            let env = Env::without_skill();
+            let run = env.run(&["--json", "skills", "remove"]);
+            assert_eq!(
+                (run.code, run.json()["error"]["code"].clone()),
+                (1, Value::from("NO_CHANGE"))
+            );
+        }
+    }
+}
+
+#[cfg(unix)]
+mod given_a_skill_folder_symlinked_elsewhere {
+    use super::*;
+
+    mod when_it_is_removed {
+        use super::*;
+
+        fn act() -> (Env, PathBuf, support::Run) {
+            let env = Env::without_skill();
+            let target = env.root.path().join("checkout").join("ornotes");
+            std::fs::create_dir_all(&target).unwrap();
+            std::fs::write(target.join("SKILL.md"), "kept").unwrap();
+            std::fs::create_dir_all(env.claude.join("skills")).unwrap();
+            std::os::unix::fs::symlink(&target, env.claude.join("skills").join("ornotes")).unwrap();
+            let run = env.run(&["--json", "skills", "remove"]);
+            (env, target, run)
+        }
+
+        #[test]
+        fn then_it_is_refused() {
+            let (_env, _, run) = act();
+            assert_eq!(run.code, 1);
+        }
+
+        #[test]
+        fn then_the_file_it_points_to_is_kept() {
+            let (_env, target, _) = act();
+            assert_eq!(
+                std::fs::read_to_string(target.join("SKILL.md")).unwrap(),
+                "kept"
+            );
+        }
+    }
+}

@@ -34,3 +34,7 @@ The commands, flags, JSON fields, and error codes are pinned by `crates/ornotes/
 ## References
 
 `ornotes link` builds `ornotes://` references and `ornotes show` opens them, both through `ornotes-core`'s `reference` module, which every adapter shares ([ADR 0003](../adr/0003-references-and-ids.md)). An instruction's reference takes the form of its layer ([ADR 0009](../adr/0009-desktop-app-deep-links-and-routes.md)): a workspace instruction names its workspace, `ornotes://<workspace>/instruction/i6`, and a global or harness instruction has an empty host, `ornotes:///instruction/i3`. So `ornotes link instruction <instruction>` and `ornotes show` of an instruction reference don't need a current workspace, and `show` refuses a reference whose form doesn't match the instruction's layer with `INSTRUCTION_NOT_FOUND`.
+
+## The skill
+
+The skill's rules live in `ornotes-core`'s `skill` module, which the CLI and the desktop app share: the embedded `skills/ornotes/SKILL.md`, its path, the marker with the version and content hash, the status of a copy, and installing, refreshing, and removing it. Install refuses to downgrade a newer copy, and install and remove refuse a skill folder or file that's a symbolic link, the same way in both adapters. The CLI keeps its own write gate (`skills ack`, per-project copies, and the installed-CLI check). `ornotes skills remove` deletes the global copy and refuses with `NO_CHANGE` when there's none; after it, writes are refused until the skill is installed again.

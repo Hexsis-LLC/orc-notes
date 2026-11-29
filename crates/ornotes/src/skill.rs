@@ -2,240 +2,13 @@
 //! into Claude Code's global skill folder with a marker naming the CLI version
 //! that wrote it and a hash of the skill's content.
 
+pub use ornotes_core::skill::{
+    CLI_VERSION, CONFIG_DIR_ENV, CONTENT_HASH, Copy, Refresh, install, path, refresh, remove,
+    status,
+};
 use ornotes_core::store::DATA_DIR_ENV;
-use ornotes_core::{Error, ErrorCode, Result, detect, semver};
+use ornotes_core::{Error, ErrorCode, Result, detect};
 use std::path::{Path, PathBuf};
-
-/// The environment variable that replaces Claude Code's folder.
-pub const CONFIG_DIR_ENV: &str = "CLAUDE_CONFIG_DIR";
-
-/// The skill, as the repository holds it at `skills/ornotes/SKILL.md`.
-pub const SKILL: &str = include_str!("../../../skills/ornotes/SKILL.md");
-
-/// The CLI's version, which the installed copy's marker records.
-pub const CLI_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-/// A hash of the embedded skill, which the installed copy's marker records so
-/// a CLI whose skill text differs refreshes the copy even at the same version.
-pub const CONTENT_HASH: &str = content_hash();
-
-const MARKER_PREFIX: &str = "<!-- ornotes-skill-version: ";
-const MARKER_SUFFIX: &str = " -->";
-const CONTENT_LABEL: &str = " content: ";
-
-/// The 64-bit FNV-1a hash of [`SKILL`] as 16 lowercase hex digits. It is
-/// stable across builds and Rust versions, unlike the standard hasher, and
-/// only has to tell two skill texts apart.
-const fn content_hash() -> &'static str {
-    const HASH: [u8; 16] = {
-        let bytes = SKILL.as_bytes();
-        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-        let mut i = 0;
-        while i < bytes.len() {
-            hash ^= bytes[i] as u64;
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-            i += 1;
-        }
-        let digits = b"0123456789abcdef";
-        let mut hex = [0u8; 16];
-        let mut j = 0;
-        while j < 16 {
-            hex[j] = digits[((hash >> (60 - 4 * j)) & 0xf) as usize];
-            j += 1;
-        }
-        hex
-    };
-    match std::str::from_utf8(&HASH) {
-        Ok(text) => text,
-        Err(_) => panic!("hex digits are always UTF-8"),
-    }
-}
-
-/// Where the skill is installed: `<claude-config>/skills/ornotes/SKILL.md`,
-/// where `<claude-config>` is `CLAUDE_CONFIG_DIR` when set and non-empty, and
-/// `$HOME/.claude` otherwise.
-pub fn path() -> Result<PathBuf> {
-    let config = match std::env::var_os(CONFIG_DIR_ENV).filter(|dir| !dir.is_empty()) {
-        Some(dir) => PathBuf::from(dir),
-        None => std::env::var_os("HOME")
-            .filter(|home| !home.is_empty())
-            .map(|home| PathBuf::from(home).join(".claude"))
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::Io,
-                    "can't find Claude Code's folder: set CLAUDE_CONFIG_DIR or HOME",
-                )
-            })?,
-    };
-    Ok(config.join("skills").join("ornotes").join("SKILL.md"))
-}
-
-/// The installed copy's text: the skill followed by the marker line, which
-/// names the CLI version and the skill's content hash.
-pub fn contents() -> String {
-    format!(
-        "{}\n{MARKER_PREFIX}{CLI_VERSION}{CONTENT_LABEL}{CONTENT_HASH}{MARKER_SUFFIX}\n",
-        SKILL.trim_end()
-    )
-}
-
-/// What a copy's marker records.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Marker<'a> {
-    pub version: &'a str,
-    /// The content hash, or `None` in a marker written before the CLI
-    /// recorded one.
-    pub content: Option<&'a str>,
-}
-
-impl Marker<'_> {
-    /// Whether the copy is the one this CLI would write: the same version and
-    /// the same skill content.
-    pub fn is_current(&self) -> bool {
-        self.version == CLI_VERSION && self.content == Some(CONTENT_HASH)
-    }
-}
-
-/// A copy's marker, or `None` when it has no marker.
-pub fn marker(text: &str) -> Option<Marker<'_>> {
-    text.lines().rev().find_map(|line| {
-        let inner = line
-            .trim()
-            .strip_prefix(MARKER_PREFIX)?
-            .strip_suffix(MARKER_SUFFIX)?;
-        Some(match inner.split_once(CONTENT_LABEL) {
-            Some((version, content)) => Marker {
-                version: version.trim(),
-                content: Some(content.trim()),
-            },
-            None => Marker {
-                version: inner.trim(),
-                content: None,
-            },
-        })
-    })
-}
-
-/// Writes the skill at `path`, creating its folders and replacing any copy.
-/// It writes a temporary file beside it and renames it into place, so a
-/// reader never sees a half-written copy. It refuses to write when the skill
-/// folder or the file is a symbolic link, which may point into a repository
-/// (NFR-006).
-pub fn write(path: &Path) -> Result<()> {
-    let folder = path
-        .parent()
-        .expect("the skill path always has a parent folder");
-    if let Some(link) = [folder, path]
-        .into_iter()
-        .find(|candidate| is_symlink(candidate))
-    {
-        return Err(Error::new(
-            ErrorCode::Io,
-            format!(
-                "{} is a symbolic link, which may point into a repository, so OR Notes won't write through it; replace it with a real folder to let `ornotes skills install` manage the skill",
-                link.display()
-            ),
-        ));
-    }
-    std::fs::create_dir_all(folder)?;
-    let temporary = folder.join(format!(".SKILL.md.{}.tmp", std::process::id()));
-    if let Err(error) =
-        std::fs::write(&temporary, contents()).and_then(|()| std::fs::rename(&temporary, path))
-    {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(error.into());
-    }
-    Ok(())
-}
-
-/// Whether a path is itself a symbolic link (not followed).
-fn is_symlink(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
-}
-
-/// What one copy of the skill is, compared with this CLI.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Copy {
-    /// No file is there.
-    Missing,
-    /// Its marker names this CLI's version and content hash.
-    Current,
-    /// Its marker names a newer version than this CLI's, which the CLI never
-    /// overwrites.
-    Newer(String),
-    /// Anything else: an older version, other content at this version, or no
-    /// marker.
-    Outdated,
-    /// It couldn't be read, for this reason.
-    Unreadable(String),
-}
-
-impl Copy {
-    /// Reads the copy at `path`.
-    pub fn read(path: &Path) -> Copy {
-        let text = match std::fs::read(path) {
-            Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Copy::Missing,
-            Err(error) => return Copy::Unreadable(error.to_string()),
-        };
-        match marker(&text) {
-            Some(found) if found.is_current() => Copy::Current,
-            Some(found) if semver::is_newer(found.version, CLI_VERSION) => {
-                Copy::Newer(found.version.to_owned())
-            }
-            _ => Copy::Outdated,
-        }
-    }
-}
-
-/// What the automatic refresh of Claude Code's global copy did.
-#[derive(Debug)]
-pub enum Refresh {
-    /// Nothing: there's no copy, or it is current or newer.
-    Nothing,
-    /// It rewrote the out-of-date copy at this path.
-    Refreshed(PathBuf),
-    /// It couldn't read or rewrite the copy at `path`, for `cause`.
-    Failed { path: PathBuf, cause: String },
-}
-
-impl Refresh {
-    /// The notice a command prints about the refresh, if any. A failed
-    /// refresh prints none: it refuses every write instead
-    /// (`SKILL_REFRESH_FAILED`).
-    pub fn notice(&self) -> Option<String> {
-        match self {
-            Refresh::Nothing | Refresh::Failed { .. } => None,
-            Refresh::Refreshed(path) => Some(format!(
-                "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {CONTENT_HASH}). Reread it, then run `ornotes skills ack` before your next write.",
-                path.display()
-            )),
-        }
-    }
-}
-
-/// Rewrites Claude Code's global copy when it is out of date: an older
-/// version, other content at this version, or no marker. It never creates a
-/// copy that isn't installed and never overwrites a newer one. Only the
-/// installed CLI, or a build run against temporary folders, gets this far
-/// ([`ensure_installed_cli`]), so a build run from a checkout can't flip the
-/// real skill back and forth with the installed CLI (issue #15).
-pub fn refresh() -> Refresh {
-    let Ok(path) = path() else {
-        return Refresh::Nothing;
-    };
-    match Copy::read(&path) {
-        Copy::Missing | Copy::Current | Copy::Newer(_) => Refresh::Nothing,
-        Copy::Unreadable(cause) => Refresh::Failed { path, cause },
-        Copy::Outdated => match write(&path) {
-            Ok(()) => Refresh::Refreshed(path),
-            Err(error) => Refresh::Failed {
-                path,
-                cause: error.message,
-            },
-        },
-    }
-}
 
 /// Refuses a write while the skill isn't in order (FR-006), after
 /// [`refresh`] ran: `SKILL_MISSING` when there's no global copy and no current
@@ -410,49 +183,12 @@ fn is_executable(path: &Path) -> bool {
     }
 }
 
-/// What `skills status` reports about the installed copy.
-pub struct Status {
-    pub path: PathBuf,
-    pub installed: bool,
-    pub installed_version: Option<String>,
-    pub installed_content: Option<String>,
-    /// What the installed copy is, compared with this CLI.
-    pub copy: Copy,
-}
-
-/// Reads the installed copy, if there is one.
-pub fn status() -> Result<Status> {
-    let path = path()?;
-    let copy = Copy::read(&path);
-    match std::fs::read(&path) {
-        Ok(bytes) => {
-            let text = String::from_utf8_lossy(&bytes);
-            let found = marker(&text);
-            Ok(Status {
-                installed_version: found.as_ref().map(|m| m.version.to_owned()),
-                installed_content: found.as_ref().and_then(|m| m.content.map(str::to_owned)),
-                installed: true,
-                path,
-                copy,
-            })
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Status {
-            path,
-            installed: false,
-            installed_version: None,
-            installed_content: None,
-            copy,
-        }),
-        Err(error) => Err(error.into()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::SKILL;
     use crate::cli::Cli;
     use clap::CommandFactory;
     use ornotes_core::baseline;
+    use ornotes_core::skill::SKILL;
 
     // The skill describes the baseline (spec FR-033), so a baseline change
     // must change the skill too.
@@ -513,7 +249,7 @@ mod tests {
     }
 
     mod given_a_marker_with_a_content_hash {
-        use super::super::{Marker, marker};
+        use ornotes_core::skill::{Marker, marker};
 
         #[test]
         fn when_it_is_read_then_it_gives_the_version_and_the_hash() {
@@ -530,7 +266,7 @@ mod tests {
     }
 
     mod given_a_marker_without_a_content_hash {
-        use super::super::{CLI_VERSION, marker};
+        use ornotes_core::skill::{CLI_VERSION, marker};
 
         fn text() -> String {
             format!("body\n<!-- ornotes-skill-version: {CLI_VERSION} -->\n")

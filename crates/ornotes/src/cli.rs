@@ -77,9 +77,9 @@ pub enum Kind {
     Read,
     /// Changes the database; meets the skill gate first.
     Write,
-    /// Manages the skill itself (`skills install`, `skills status`, and
-    /// `skills ack`), so the skill gate never blocks the command that clears
-    /// it.
+    /// Manages the skill itself (`skills install`, `skills status`, `skills
+    /// ack`, and `skills remove`), so the skill gate never blocks the command
+    /// that clears it.
     Skills,
 }
 
@@ -157,7 +157,10 @@ impl Command {
                 Some(LogCommand::Add { .. }) => Kind::Write,
             },
             Command::Skills(command) => match command {
-                SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => Kind::Skills,
+                SkillsCommand::Install
+                | SkillsCommand::Status
+                | SkillsCommand::Ack
+                | SkillsCommand::Remove => Kind::Skills,
             },
         }
     }
@@ -825,6 +828,8 @@ pub enum SkillsCommand {
     Status,
     /// Record that you reread the skill this CLI installed or refreshed.
     Ack,
+    /// Remove the skill from Claude Code's global skill folder.
+    Remove,
 }
 
 fn parse_cadence(text: &str) -> Result<Cadence, String> {

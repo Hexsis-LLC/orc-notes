@@ -133,5 +133,6 @@ mod tests {
         "ornotes skills install",
         "ornotes skills status",
         "ornotes skills ack",
+        "ornotes skills remove",
     ];
 }
