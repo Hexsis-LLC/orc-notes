@@ -80,3 +80,40 @@ describe('Given a lineage six levels deep', () => {
 		});
 	});
 });
+
+describe('Given a lineage whose folded levels hold an entry waiting on you', () => {
+	beforeEach(() => {
+		const waiting: Crumb[] = crumbs.map((c) =>
+			c.id === 'e1' ? { ...c, waiting: 1 } : c.id === 'e4' ? { ...c, waiting: 1 } : c
+		);
+		render(Crumbs, {
+			props: { crumbs: waiting },
+			target: document.body.appendChild(document.createElement('nav'))
+		});
+		flushSync();
+	});
+
+	it('Then the "…" shows it, so a folded branch never hides what waits on you', () => {
+		expect(screen.getByRole('button', { name: '3 more levels, 1 waiting on you' })).toBeTruthy();
+	});
+});
+
+describe("Given e4's crumb with 2 waiting on you inside", () => {
+	beforeEach(() => {
+		render(Crumbs, {
+			props: {
+				crumbs: [
+					{ label: 'or-notes', href: '/w/or-notes' },
+					{ id: 'e4', label: 'Desktop app track', href: '/w/or-notes/map/entry/e4', waiting: 2 },
+					{ id: 'e50', label: 'Native traffic lights' }
+				]
+			},
+			target: document.body.appendChild(document.createElement('nav'))
+		});
+		flushSync();
+	});
+
+	it('Then the crumb shows 2 waiting on you', () => {
+		expect(screen.getByLabelText('2 waiting on you inside').textContent?.trim()).toBe('2');
+	});
+});

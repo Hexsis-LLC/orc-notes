@@ -4,6 +4,7 @@
 	import { api, live } from '$lib/api';
 	import FilterBar from '$lib/components/entries/FilterBar.svelte';
 	import { kanbanColumns } from '$lib/components/entries/kanban';
+	import RollupMarks from '$lib/components/entries/RollupMarks.svelte';
 	import { glyphFor } from '$lib/components/entries/state';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';
@@ -72,6 +73,15 @@
 											<StatusGlyph state={glyphFor(entry)} />{entry.status}
 										</span>
 										<span>{entry.session}</span>
+										{#if entry.rollup}
+											<!-- A card is one link, so what's inside shows without a list (FR-040). -->
+											<RollupMarks
+												rollup={entry.rollup}
+												workspace={name}
+												entry={entry.id}
+												interactive={false}
+											/>
+										{/if}
 									</span>
 								</a>
 							</li>

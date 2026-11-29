@@ -8,6 +8,7 @@
 	import { resolve } from '$app/paths';
 	import { placeKey } from '$lib/nav/places';
 	import CopyLink from '../CopyLink.svelte';
+	import RollupMarks from '../entries/RollupMarks.svelte';
 	import Icon from '../Icon.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
 	import { stateLabels, type MapCard } from './layout';
@@ -85,17 +86,31 @@
 					<Icon name="arrowRight" />{card.outside.join(' ')}
 				</span>
 			{/if}
+			{#if card.rollup}
+				<!-- What waits on you inside, at any depth, beside the card's own status (FR-040). -->
+				<RollupMarks rollup={card.rollup} {workspace} entry={card.id} progress={false} />
+			{/if}
 			{#if card.drills}
-				<!-- It opens its own map: the map glyph, what's inside, and its fog, in one mark (FR-038). -->
+				<!-- It opens its own map: the map glyph, done of total inside, fog inside,
+				     and a quiet mark when some are blocked (FR-038, FR-040). -->
 				<span
 					class="opens"
-					title={`Opens ${card.id}'s map: ${card.children} inside${card.fog ? `, ${card.fog} fog` : ''}`}
+					title={card.rollup
+						? `Opens ${card.id}'s map: ${card.rollup.done} of ${card.rollup.total} inside done${card.rollup.open_fog ? `, ${card.rollup.open_fog} open fog inside` : ''}${card.rollup.blocked ? `, ${card.rollup.blocked} blocked` : ''}`
+						: `Opens ${card.id}'s map`}
 				>
-					<Icon name="map" />{card.children}{#if card.fog}<span class="dot" aria-hidden="true"
-						></span><Icon name="fog" />{card.fog}{/if}
+					<Icon name="map" />{#if card.rollup}{card.rollup.done}/{card.rollup
+							.total}{:else}{card.children}{/if}
+					{#if card.rollup?.open_fog}<span class="dot" aria-hidden="true"></span><Icon
+							name="fog"
+						/>{card.rollup.open_fog}{/if}
+					{#if card.rollup?.blocked}<span class="dot" aria-hidden="true"></span><StatusGlyph
+							state="blocked"
+						/>{/if}
 				</span>
-			{:else if card.fog}
-				<span class="count"><Icon name="fog" />{card.fog}</span>
+			{/if}
+			{#if card.fog}
+				<span class="count" title="Open fog on this entry"><Icon name="fog" />{card.fog}</span>
 			{/if}
 		</span>
 		<span class="actions">
@@ -200,6 +215,14 @@
 	.counts {
 		margin-left: auto;
 		pointer-events: none;
+	}
+	/* A roll-up's list opens over the cards beside this one. */
+	.card:has(:global(.rollup.open)) {
+		z-index: 5;
+	}
+	.opens :global(.glyph),
+	.opens :global(svg) {
+		flex: none;
 	}
 	.opens {
 		display: inline-flex;

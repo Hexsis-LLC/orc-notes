@@ -1,6 +1,6 @@
 // The map's layout model (FR-006, FR-026): pure functions over the map
 // command's result, so every rule is unit-tested apart from rendering.
-import type { Filter, FogItem, Group, MapNode, MapResult } from '$lib/api';
+import type { Filter, FogItem, Group, MapNode, MapResult, Rollup } from '$lib/api';
 
 /** A card's state, FR-006's order: the first that matches wins. */
 export type CardState = 'done' | 'you' | 'in_progress' | 'waiting' | 'ready' | 'blocked';
@@ -53,6 +53,8 @@ export type MapCard = {
 	fog: number;
 	/** Whether the card opens the entry's own map: it has children or fog. */
 	drills: boolean;
+	/** What's inside it, at any depth (FR-040). */
+	rollup: Rollup | null;
 };
 
 export type FogCard = {
@@ -235,7 +237,8 @@ export function layoutMap(result: MapResult, options: LayoutOptions = {}): MapLa
 					outside: node.blocked_by.filter((b) => !nodes.has(b)),
 					children: node.children.length,
 					fog: node.fog.filter((f) => f.resolution === null).length,
-					drills: node.children.length > 0 || beside.length > 0
+					drills: node.children.length > 0 || beside.length > 0,
+					rollup: node.rollup ?? null
 				};
 				cards[node.id] = card;
 				laneCards.push(card);

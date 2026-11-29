@@ -13,6 +13,7 @@ use ornotes_core::entry::{self, ListFilter};
 use ornotes_core::map::{self, MapScope};
 use ornotes_core::overview::{self, FogView};
 use ornotes_core::reference::{self, Reference, Target, ViewFilter};
+use ornotes_core::rollup::{self, Rollup};
 use ornotes_core::types::StatusGroup;
 use ornotes_core::updates::{self, ReleaseSource};
 use ornotes_core::workflow_reference::workflow_reference;
@@ -21,7 +22,7 @@ use ornotes_core::{instruction_read, note_history, session, skill};
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 /// The filters of ADR 0003, as the front end sends them.
@@ -167,12 +168,30 @@ fn fog_by_id(
         .collect())
 }
 
-/// The entries the filters match, and the workspace's fog items (of the
-/// filtered session, when there is one).
+/// Each entry's roll-up of what's inside it (FR-040), as its `rollup`
+/// field, null for an entry with nothing inside.
+fn with_rollup(entry: &mut Value, rollups: &BTreeMap<String, Rollup>) {
+    let id = entry.get("id").and_then(Value::as_str).unwrap_or_default();
+    let rolled = rollups
+        .get(id)
+        .and_then(|r| serde_json::to_value(r).ok())
+        .unwrap_or(Value::Null);
+    if let Some(object) = entry.as_object_mut() {
+        object.insert("rollup".to_owned(), rolled);
+    }
+}
+
+/// The entries the filters match, each with its roll-up, and the
+/// workspace's fog items (of the filtered session, when there is one).
 pub fn entries(state: &AppState, name: &str, filter: &FilterArgs) -> CommandResult {
     state.read(|tx| {
         let found = find(tx, name)?;
-        let listed = entry::list(tx, &found, &filter.list())?;
+        let rollups = rollup::rollups(tx, &found)?;
+        let mut listed = serde_json::to_value(entry::list(tx, &found, &filter.list())?)
+            .map_err(ornotes_core::Error::from)?;
+        for item in listed.as_array_mut().into_iter().flatten() {
+            with_rollup(item, &rollups);
+        }
         let fog: Vec<FogView> = overview::fog_items(tx, &found)?
             .into_iter()
             .filter(|item| filter.session.as_ref().is_none_or(|s| &item.session == s))
@@ -182,8 +201,12 @@ pub fn entries(state: &AppState, name: &str, filter: &FilterArgs) -> CommandResu
 }
 
 /// Replaces each fog item in a map's JSON with the whole item, so the front
-/// end has its resolution, time, and reason.
-fn fill_fog(node: &mut Value, fog: &HashMap<String, FogView>) {
+/// end has its resolution, time, and reason, and gives each entry node its
+/// roll-up (FR-040).
+fn fill_fog(node: &mut Value, fog: &HashMap<String, FogView>, rollups: &BTreeMap<String, Rollup>) {
+    if node.get("status").is_some() {
+        with_rollup(node, rollups);
+    }
     if let Some(items) = node.get_mut("fog").and_then(Value::as_array_mut) {
         for item in items.iter_mut() {
             let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
@@ -195,7 +218,7 @@ fn fill_fog(node: &mut Value, fog: &HashMap<String, FogView>) {
     for key in ["children", "entries"] {
         if let Some(children) = node.get_mut(key).and_then(Value::as_array_mut) {
             for child in children {
-                fill_fog(child, fog);
+                fill_fog(child, fog, rollups);
             }
         }
     }
@@ -212,14 +235,15 @@ pub fn map(state: &AppState, name: &str, scope: &ScopeArgs) -> CommandResult {
         };
         let built = map::map(tx, &found, scope)?;
         let fog = fog_by_id(tx, &found)?;
+        let rollups = rollup::rollups(tx, &found)?;
         let mut json = serde_json::to_value(built).map_err(ornotes_core::Error::from)?;
         if let Some(sessions) = json.get_mut("sessions").and_then(Value::as_array_mut) {
             for session in sessions {
-                fill_fog(session, &fog);
+                fill_fog(session, &fog, &rollups);
             }
         }
         if let Some(node) = json.get_mut("entry").filter(|node| !node.is_null()) {
-            fill_fog(node, &fog);
+            fill_fog(node, &fog, &rollups);
         }
         Ok(json)
     })

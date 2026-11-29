@@ -8,7 +8,13 @@ import type { Crumb } from './current.svelte';
 import { placeKey } from './places';
 
 /** An entry as a lineage names it. */
-export type Link = { id: string; title: string; parent: string | null };
+export type Link = {
+	id: string;
+	title: string;
+	parent: string | null;
+	/** What's inside it, for the waiting count on its crumb (FR-040). */
+	rollup?: { waiting: unknown[] } | null;
+};
 
 /** The views a lineage can pass through. */
 export type LineageView = 'map' | 'list' | 'kanban';
@@ -76,6 +82,7 @@ export function entryLineage(workspace: string, chain: Link[], view: LineageView
 	const parents: Crumb[] = chain.slice(0, -1).map((parent, i) => ({
 		id: parent.id,
 		label: parent.title,
+		waiting: parent.rollup?.waiting.length ?? 0,
 		href: centredOn(
 			resolve('/w/[workspace]/map/entry/[entry]', { workspace, entry: parent.id }),
 			chain[i + 1].id
@@ -86,7 +93,7 @@ export function entryLineage(workspace: string, chain: Link[], view: LineageView
 		workspaceCrumb(workspace),
 		viewCrumb,
 		...parents,
-		{ id: current.id, label: current.title }
+		{ id: current.id, label: current.title, waiting: current.rollup?.waiting.length ?? 0 }
 	];
 }
 

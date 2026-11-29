@@ -8,10 +8,16 @@
 	import type { Crumb } from '$lib/nav/current.svelte';
 	import { foldCrumbs } from '$lib/nav/lineage';
 	import Icon from '../Icon.svelte';
+	import StatusGlyph from '../StatusGlyph.svelte';
 
 	let { crumbs }: { crumbs: Crumb[] } = $props();
 
 	let folded = $derived(foldCrumbs(crumbs));
+	/**
+	 * What waits on you inside the folded levels: the outermost one's count
+	 * holds every level inside it, so the largest is all of them.
+	 */
+	let hiddenWaiting = $derived(Math.max(0, ...folded.hidden.map((c) => c.waiting ?? 0)));
 	let open = $state(false);
 	let menu: HTMLElement | undefined;
 	const track = (element: HTMLElement) => {
@@ -42,7 +48,15 @@
 			data-place-label={item.place?.label}
 			title={item.id ? `${item.id} ${item.label}` : undefined}
 		>
-			{#if item.id}<span class="id">{item.id}</span>{/if}<span class="text">{item.label}</span>
+			{#if item.id}<span class="id">{item.id}</span>{/if}<span class="text">
+				{item.label}
+			</span>{#if item.waiting}<span
+					class="waiting"
+					title={`${item.waiting} waiting on you inside ${item.id ?? item.label}`}
+					aria-label={`${item.waiting} waiting on you inside`}
+				>
+					<StatusGlyph state="you" />{item.waiting}
+				</span>{/if}
 		</a>
 	{:else}
 		<span
@@ -50,7 +64,15 @@
 			aria-current={current ? 'page' : undefined}
 			title={item.id ? `${item.id} ${item.label}` : undefined}
 		>
-			{#if item.id}<span class="id">{item.id}</span>{/if}<span class="text">{item.label}</span>
+			{#if item.id}<span class="id">{item.id}</span>{/if}<span class="text">
+				{item.label}
+			</span>{#if item.waiting}<span
+					class="waiting"
+					title={`${item.waiting} waiting on you inside ${item.id ?? item.label}`}
+					aria-label={`${item.waiting} waiting on you inside`}
+				>
+					<StatusGlyph state="you" />{item.waiting}
+				</span>{/if}
 		</span>
 	{/if}
 {/snippet}
@@ -70,12 +92,14 @@
 		<button
 			class="more"
 			type="button"
-			aria-label={`${folded.hidden.length} more ${folded.hidden.length === 1 ? 'level' : 'levels'}`}
+			aria-label={`${folded.hidden.length} more ${folded.hidden.length === 1 ? 'level' : 'levels'}${hiddenWaiting ? `, ${hiddenWaiting} waiting on you` : ''}`}
 			aria-haspopup="menu"
 			aria-expanded={open}
 			onclick={() => (open = !open)}
 		>
-			…
+			…{#if hiddenWaiting}<span class="waiting">
+					<StatusGlyph state="you" />{hiddenWaiting}
+				</span>{/if}
 		</button>
 		{#if open}
 			<span class="menu" role="menu">
@@ -89,7 +113,12 @@
 					>
 						{#if item.id}<span class="id">{item.id}</span>{/if}<span class="text">
 							{item.label}
-						</span>
+						</span>{#if item.waiting}<span
+								class="waiting"
+								aria-label={`${item.waiting} waiting on you inside`}
+							>
+								<StatusGlyph state="you" />{item.waiting}
+							</span>{/if}
 					</a>
 				{/each}
 			</span>
@@ -119,6 +148,18 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+	/* What waits on you inside this level, so a branch beside the one you're in
+	   still shows it (FR-040). */
+	.waiting {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		align-self: center;
+		font: 500 12px/16px var(--font-ui);
+		font-variant-numeric: tabular-nums;
+		color: var(--accent);
+	}
 	.id {
 		flex: none;
 		font: var(--type-id);
@@ -147,6 +188,9 @@
 		display: inline-flex;
 	}
 	.more {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
 		height: 20px;
 		padding: 0 6px;
 		border: 0;

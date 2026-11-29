@@ -14,6 +14,8 @@ export type Crumb = {
 	 * go up to it (FR-038): the card, row, or item of the level below.
 	 */
 	place?: { key: string; label: string };
+	/** How many entries inside it, at any depth, wait on you (FR-040). */
+	waiting?: number;
 };
 
 /** A breadcrumb as words, for the back and forward tooltips: "e4 · Desktop app track". */

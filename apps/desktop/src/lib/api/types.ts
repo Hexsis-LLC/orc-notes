@@ -52,6 +52,8 @@ export type EntrySummary = {
 	updated_at: string;
 	deleted: boolean;
 	has_human_note: boolean;
+	/** What's inside it, or null when nothing is (FR-040). */
+	rollup?: Rollup | null;
 };
 
 export type EntryDetail = EntrySummary & {
@@ -99,6 +101,21 @@ export type Filter = {
 	deleted?: boolean;
 };
 
+/** An entry a roll-up names, with the entry it's part of. */
+export type RolledEntry = { id: string; title: string; parent: string | null };
+
+/**
+ * What's inside an entry at any depth (FR-040): its descendants waiting on
+ * the human, done of total, open fog, and how many are blocked.
+ */
+export type Rollup = {
+	waiting: RolledEntry[];
+	done: number;
+	total: number;
+	open_fog: number;
+	blocked: number;
+};
+
 export type MapNode = {
 	id: string;
 	title: string;
@@ -110,6 +127,8 @@ export type MapNode = {
 	blocked_by: string[];
 	children: MapNode[];
 	fog: FogItem[];
+	/** What's inside it, or null when nothing is (FR-040). */
+	rollup?: Rollup | null;
 };
 
 export type MapScope = { session?: string; entry?: string };

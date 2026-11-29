@@ -89,3 +89,29 @@ describe('Given a breadcrumb of four crumbs', () => {
 		expect(foldCrumbs(crumbs).hidden).toEqual([]);
 	});
 });
+
+describe('Given e1 with e50 waiting on you two levels inside it', () => {
+	it("When e50's lineage is shown, then e1's and e4's crumbs carry the waiting count", () => {
+		const waiting = { waiting: [{ id: 'e50' }] };
+		const withRollup = new Map(
+			[
+				{ ...link('e1'), rollup: waiting },
+				{ ...link('e4', 'e1'), rollup: waiting },
+				link('e50', 'e4')
+			].map((e) => [e.id, e])
+		);
+		const crumbs = entryLineage(
+			'ws',
+			chainTo('e50', (id) => withRollup.get(id)),
+			'map'
+		);
+
+		expect(crumbs.map((c) => [c.id ?? c.label, c.waiting ?? 0])).toEqual([
+			['ws', 0],
+			['Map', 0],
+			['e1', 1],
+			['e4', 1],
+			['e50', 0]
+		]);
+	});
+});

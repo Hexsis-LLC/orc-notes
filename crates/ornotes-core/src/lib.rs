@@ -35,6 +35,7 @@ pub mod workspace;
 pub mod instruction;
 pub mod instruction_read;
 pub mod reference;
+pub mod rollup;
 pub mod workflow_reference;
 
 pub use error::{Error, ErrorCode, Result};

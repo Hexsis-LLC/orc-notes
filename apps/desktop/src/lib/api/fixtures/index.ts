@@ -13,6 +13,7 @@ import type {
 	Group,
 	Instruction,
 	MapNode,
+	Rollup,
 	MapResult,
 	ReferenceTarget,
 	SkillStatus,
@@ -135,6 +136,32 @@ function fogFor(workspace: string): FogItem[] {
 	return fog[workspace] ?? [];
 }
 
+/** What's inside an entry at any depth, as the core rolls it up (FR-040). */
+function rollupOf(workspace: string, e: FixtureEntry): Rollup | null {
+	const all = list(workspace).filter((c) => !c.deleted);
+	const groupOf = (id: string) => {
+		const found = all.find((c) => c.id === id);
+		return found ? statusOf(found.workflow, found.status).group : 'done';
+	};
+	const rollup: Rollup = { waiting: [], done: 0, total: 0, open_fog: 0, blocked: 0 };
+	const stack = all.filter((c) => c.parent === e.id);
+	if (stack.length === 0) return null;
+	while (stack.length) {
+		const next = stack.pop()!;
+		const { group, needs_human } = statusOf(next.workflow, next.status);
+		rollup.total += 1;
+		if (group === 'done') rollup.done += 1;
+		if (needs_human) rollup.waiting.push({ id: next.id, title: next.title, parent: next.parent });
+		if (group === 'todo' && next.blocked_by.some((b) => groupOf(b) !== 'done')) rollup.blocked += 1;
+		rollup.open_fog += fogFor(workspace).filter(
+			(f) => f.entry === next.id && f.resolution === null
+		).length;
+		stack.push(...all.filter((c) => c.parent === next.id));
+	}
+	rollup.waiting.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
+	return rollup;
+}
+
 function node(workspace: string, e: FixtureEntry): MapNode {
 	const s = summary(e);
 	return {
@@ -149,7 +176,8 @@ function node(workspace: string, e: FixtureEntry): MapNode {
 		children: list(workspace)
 			.filter((c) => c.parent === e.id && !c.deleted)
 			.map((c) => node(workspace, c)),
-		fog: fogFor(workspace).filter((f) => f.entry === e.id)
+		fog: fogFor(workspace).filter((f) => f.entry === e.id),
+		rollup: rollupOf(workspace, e)
 	};
 }
 
@@ -417,7 +445,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		return {
 			entries: list(String(workspace))
 				.filter((e) => matches(e, f))
-				.map(summary),
+				.map((e) => ({ ...summary(e), rollup: rollupOf(String(workspace), e) })),
 			fog: fogFor(String(workspace)).filter((item) => !f.session || item.session === f.session)
 		};
 	},

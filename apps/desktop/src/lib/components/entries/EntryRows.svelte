@@ -9,6 +9,7 @@
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { placeKey } from '$lib/nav/places';
 	import CopyLink from '../CopyLink.svelte';
+	import RollupMarks from './RollupMarks.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
 	import { glyphFor } from './state';
 
@@ -41,6 +42,12 @@
 						{entry.title}
 					</a>
 					{#if entry.parent}<span class="parent">in {entry.parent}</span>{/if}
+					{#if entry.rollup}
+						<!-- What's inside, above the row's link layer so its list opens (FR-040). -->
+						<span class="inside">
+							<RollupMarks rollup={entry.rollup} {workspace} entry={entry.id} />
+						</span>
+					{/if}
 					{#if entry.needs_human}<span class="you">Needs you</span>{/if}
 					{#if entry.deleted}<span class="mark">Deleted</span>{/if}
 				</span>
@@ -132,6 +139,12 @@
 	}
 	.deleted .title {
 		color: var(--text-3);
+	}
+	.inside {
+		position: relative;
+		z-index: 1;
+		flex: none;
+		display: inline-flex;
 	}
 	.parent {
 		flex: none;

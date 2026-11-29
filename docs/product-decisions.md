@@ -249,6 +249,12 @@ Accepted on 2026-11-29. The owner said: "There is no back button. I think that's
 
 So back and forward lead the toolbar, as in Finder, Notes, and Safari: ⌘[ and ⌘], the trackpad's two-finger swipe, tooltips naming where they go, and a return to exactly where you were, the map's pan and zoom and the list's scroll, shrinking into the item you left and highlighting it. The breadcrumb is a lineage, the workspace, the view, each parent in the "part of" chain, and the current entry or map, and every crumb but the last goes up a level, with the place you came from highlighted. A long trail folds its middle into a "…" menu. An entry's own map names its entry with a map glyph, and a card that opens a map says so before you click. The app menu gains Settings… (⌘,), and About OR Notes opens Settings at About ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
 
+## Surface what waits on you inside a nested map
+
+Accepted on 2026-11-29. The owner said: "In the desktop track on the map, it shows 'In Progress.' When I click into there, I see a 'Waiting on Me' task. Now, if I did not click into that, how would I know that that task was waiting on me without going to the 'Waiting on Me' panel? I think it's quite important that we surface this information from nested maps."
+
+So every card and row of an entry with entries inside, on the workspace map, entry maps, the list, and Kanban, and every crumb of a lineage, rolls up what's inside it at any depth beside its own status: above all, how many wait on you, in the accent, listing each with a link straight to it; then, quietly, done of total, open fog, and whether some are blocked. Deleted entries and entries of deleted sessions are left out, so the counts match what the views show, and the core computes it for the reads the app already makes ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.

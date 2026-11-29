@@ -109,3 +109,41 @@ describe("Given a session's dismissed fog naming e9, an entry no longer on its m
 		});
 	});
 });
+
+describe('Given e4, in progress, with e33 waiting on you two levels inside it', () => {
+	beforeEach(() => {
+		const map = sessionMap([
+			node('e4', {
+				status: 'doing',
+				status_group: 'in_progress',
+				children: [node('e12')],
+				rollup: {
+					waiting: [{ id: 'e33', title: 'Pick a design treatment', parent: 'e12' }],
+					done: 1,
+					total: 3,
+					open_fog: 0,
+					blocked: 0
+				}
+			})
+		]);
+		render(MapView, {
+			props: { layout: layoutMap(map), workspace: 'ws', label: 'Session map: s1' }
+		});
+	});
+
+	describe('When its card renders', () => {
+		it('Then it keeps its own state, In progress', () => {
+			expect(card('e4').querySelector('.state')!.textContent).toBe('In progress');
+		});
+
+		it('Then it shows 1 waiting on you inside, beside its state', () => {
+			expect(
+				screen.getByRole('button', { name: '1 waiting on you inside e4' }).textContent?.trim()
+			).toBe('1');
+		});
+
+		it('Then its map mark shows 1 of 3 inside done', () => {
+			expect(card('e4').querySelector('.opens')!.textContent?.replace(/\s/g, '')).toBe('1/3');
+		});
+	});
+});
