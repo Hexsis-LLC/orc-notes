@@ -184,17 +184,31 @@ fn shapes() -> Vec<(String, String)> {
         "show view",
         env.json(&["show", "ornotes://repo/entries?all=true"]),
     );
+    // e3 and f2 move to s2, so s2 writes to them from then on.
+    let in_s2 = |args: &[&str]| {
+        let mut all = vec!["--json", "--session", "s2"];
+        all.extend_from_slice(args);
+        env.run(&all).json()
+    };
     record("entry move", {
         env.ok(&["session", "start", "s2", "--harness", "codex"]);
-        env.write(&["entry", "move", "e3", "--to-session", "s2"])
+        env.write(&[
+            "entry",
+            "move",
+            "e3",
+            "--to-session",
+            "s2",
+            "--reason",
+            "s2 owns the question",
+        ])
     });
     record(
         "fog move",
         env.write(&["fog", "move", "f2", "--to-session", "s2"]),
     );
-    record("fog remove", env.write(&["fog", "remove", "f2"]));
-    record("entry delete", env.write(&["entry", "delete", "e3"]));
-    record("entry restore", env.write(&["entry", "restore", "e3"]));
+    record("fog remove", in_s2(&["fog", "remove", "f2"]));
+    record("entry delete", in_s2(&["entry", "delete", "e3"]));
+    record("entry restore", in_s2(&["entry", "restore", "e3"]));
     record("skills install", env.json(&["skills", "install"]));
     record("skills status", env.json(&["skills", "status"]));
     rows

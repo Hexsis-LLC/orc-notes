@@ -357,11 +357,16 @@ pub enum EntryCommand {
         #[arg(long)]
         status: String,
     },
-    /// Move an entry, and its fog, to another session.
+    /// Move an entry, and its fog, to another session: one of the acting
+    /// session's entries to any open session, or another session's entry to
+    /// the acting session, taking it over.
     Move {
         entry: String,
         #[arg(long, value_name = "SESSION")]
         to_session: String,
+        /// Why the entry moves, kept on its version.
+        #[arg(long)]
+        reason: String,
     },
     /// List an entry's versions.
     History { entry: String },

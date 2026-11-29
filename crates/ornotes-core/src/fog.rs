@@ -96,8 +96,30 @@ fn refuse_finished(entry: &Entry) -> Result<()> {
     Ok(())
 }
 
-/// Adds a fog item: on an entry, in that entry's session, or else at the
-/// acting session's top level.
+/// Refuses a write to a fog item another session owns: a session writes
+/// only to its own work (FR-013). Checked before the change, which doesn't
+/// touch the fog item's session.
+fn ensure_in_acting_session(conn: &Connection, fog: &FogItem, acting: &Session) -> Result<()> {
+    let owner: i64 = conn.query_row(
+        "SELECT session_id FROM fog_items WHERE id = ?1",
+        [fog.row],
+        |row| row.get(0),
+    )?;
+    if owner == acting.id {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::NotInActingSession,
+        format!(
+            "{} belongs to the session '{}', not the acting session '{}'; write to it with --session {}",
+            fog.id, fog.session, acting.name, fog.session
+        ),
+    )
+    .with_details(serde_json::json!({"session": fog.session})))
+}
+
+/// Adds a fog item: on one of the acting session's entries, or at its top
+/// level.
 pub fn add(
     conn: &Connection,
     workspace: &Workspace,
@@ -106,25 +128,16 @@ pub fn add(
     entry: Option<&str>,
 ) -> Result<FogItem> {
     validate_title(title)?;
-    let (session_row, entry_row) = match entry {
+    let entry_row = match entry {
         Some(id) => {
             let entry = entry::get_live(conn, workspace, id)?;
-            let owner = session::find(conn, workspace, &entry.session)?;
-            if owner.state != session::SessionState::Open {
-                return Err(Error::new(
-                    ErrorCode::SessionClosed,
-                    format!(
-                        "{id} belongs to the closed session '{}', which can't hold fog; run `ornotes session reopen {}` first",
-                        owner.name, owner.name
-                    ),
-                ));
-            }
+            entry::ensure_in_acting_session(conn, &entry, acting)?;
             refuse_finished(&entry)?;
-            let session_row = owner.id;
-            (session_row, Some(entry.row))
+            Some(entry.row)
         }
-        None => (acting.id, None),
+        None => None,
     };
+    let session_row = acting.id;
     let number: i64 = conn.query_row(
         "UPDATE workspaces SET next_fog_number = next_fog_number + 1 WHERE id = ?1 RETURNING next_fog_number - 1",
         [workspace.id],
@@ -158,9 +171,16 @@ pub fn list(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Retitles a fog item.
-pub fn edit(conn: &Connection, workspace: &Workspace, title: &str, id: &str) -> Result<FogItem> {
+/// Retitles one of the acting session's fog items.
+pub fn edit(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    title: &str,
+    id: &str,
+) -> Result<FogItem> {
     let fog = get(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &fog, acting)?;
     validate_title(title)?;
     conn.execute(
         "UPDATE fog_items SET title = ?2, updated_at = ?3 WHERE id = ?1",
@@ -180,6 +200,7 @@ pub fn promote(
     status: Option<&str>,
 ) -> Result<Entry> {
     let fog = get(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &fog, acting)?;
     let owner: i64 = conn.query_row(
         "SELECT session_id FROM fog_items WHERE id = ?1",
         [fog.row],
@@ -196,16 +217,18 @@ pub fn promote(
     entry::add_in(conn, workspace, acting, owner, &new)
 }
 
-/// Moves a fog item to another open session's top level, or to an entry in
-/// that session.
+/// Moves one of the acting session's fog items to an open session's top
+/// level, or to an entry in that session.
 pub fn move_to(
     conn: &Connection,
     workspace: &Workspace,
+    acting: &Session,
     id: &str,
     to_session: &str,
     entry: Option<&str>,
 ) -> Result<FogItem> {
     let fog = get(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &fog, acting)?;
     let target = session::acting(conn, workspace, to_session)?;
     let entry_row = match entry {
         Some(entry_id) => {
@@ -244,9 +267,15 @@ pub(crate) fn move_to_top_level(conn: &Connection, entry_row: i64) -> Result<Vec
     Ok(numbers.into_iter().map(|n| format!("f{n}")).collect())
 }
 
-/// Removes a fog item.
-pub fn remove(conn: &Connection, workspace: &Workspace, id: &str) -> Result<FogItem> {
+/// Removes one of the acting session's fog items.
+pub fn remove(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+) -> Result<FogItem> {
     let fog = get(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &fog, acting)?;
     conn.execute("DELETE FROM fog_items WHERE id = ?1", [fog.row])?;
     Ok(fog)
 }

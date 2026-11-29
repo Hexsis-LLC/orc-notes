@@ -97,7 +97,7 @@ mod tests {
         "ornotes entry status <entry> <status>",
         "ornotes entry transitions <entry>",
         "ornotes entry workflow <entry> <workflow> --status",
-        "ornotes entry move <entry> --to-session",
+        "ornotes entry move <entry> --to-session --reason",
         "ornotes entry history <entry>",
         "ornotes entry diff <entry> <from> <to>",
         "ornotes entry delete <entry>",

@@ -6,7 +6,7 @@ use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::link::{self, LinkKind};
 use crate::session::Session;
-use crate::types::StatusGroup;
+use crate::types::{Reason, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
 use crate::workflow;
 use crate::workspace::Workspace;
@@ -129,6 +129,33 @@ pub fn get_live(conn: &Connection, workspace: &Workspace, id: &str) -> Result<En
         ));
     }
     Ok(entry)
+}
+
+/// Refuses a write to an entry another session owns: a session writes only
+/// to its own work, and takes another session's entry over only with
+/// `entry move` (FR-013). Checked before the change, which doesn't touch the
+/// entry's session.
+pub(crate) fn ensure_in_acting_session(
+    conn: &Connection,
+    entry: &Entry,
+    acting: &Session,
+) -> Result<()> {
+    let owner: i64 = conn.query_row(
+        "SELECT session_id FROM entries WHERE id = ?1",
+        [entry.row],
+        |row| row.get(0),
+    )?;
+    if owner == acting.id {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::NotInActingSession,
+        format!(
+            "{} belongs to the session '{}', not the acting session '{}'; write to it with --session {}, or take it over with `ornotes entry move {} --to-session {} --reason <text>`",
+            entry.id, entry.session, acting.name, entry.session, entry.id, acting.name
+        ),
+    )
+    .with_details(json!({"session": entry.session})))
 }
 
 pub(crate) fn validate_title(title: &str) -> Result<()> {
@@ -270,6 +297,7 @@ pub fn edit(
     edit: &EntryEdit,
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
     if edit.title.is_none() && edit.body.is_none() && edit.append.is_none() {
         return Err(Error::new(
             ErrorCode::InvalidInput,
@@ -408,6 +436,7 @@ pub fn set_status(
     status: &str,
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
     let workflow = workflow::get(conn, workspace, &entry.workflow)?;
     let target = workflow.status(status)?.clone();
     let allowed = workflow.allowed_from(&entry.status);
@@ -455,6 +484,7 @@ pub fn set_workflow(
     status: &str,
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
     let target = workflow::get(conn, workspace, workflow)?;
     let target_status = target.status(status)?;
     conn.execute(
@@ -887,6 +917,7 @@ pub fn delete(
     id: &str,
 ) -> Result<Deletion> {
     let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
     conn.execute(
         "UPDATE entries SET deleted_at = ?2 WHERE id = ?1",
         params![entry.row, clock::now()],
@@ -907,6 +938,7 @@ pub fn restore(
     id: &str,
 ) -> Result<Entry> {
     let entry = get(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
     if !entry.deleted {
         return Err(Error::new(
             ErrorCode::EntryNotDeleted,
@@ -924,16 +956,28 @@ pub fn restore(
 }
 
 /// Moves an entry to another open session, with the fog items attached to
-/// it, in the caller's one transaction.
+/// it, in the caller's one transaction, keeping `reason` on its version. The
+/// acting session may move its own entry to any open session, and another
+/// session's entry only to itself, which takes the entry over (FR-013).
 pub fn move_to_session(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
     to_session: &str,
+    reason: &Reason,
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     let target = crate::session::acting(conn, workspace, to_session)?;
+    if target.id != acting.id {
+        ensure_in_acting_session(conn, &entry, acting).map_err(|error| Error {
+            message: format!(
+                "{} belongs to the session '{}', and the acting session '{}' can move another session's entry only to itself; move it with --session {}, or take it over with `ornotes entry move {} --to-session {} --reason <text>`",
+                entry.id, entry.session, acting.name, entry.session, entry.id, acting.name
+            ),
+            ..error
+        })?;
+    }
     conn.execute(
         "UPDATE entries SET session_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
@@ -942,6 +986,14 @@ pub fn move_to_session(
         "UPDATE fog_items SET session_id = ?2, updated_at = ?3 WHERE entry_id = ?1",
         params![entry.row, target.id, clock::now()],
     )?;
-    version::write_version(conn, entry.row, acting.id)?;
+    version::write_version_with(
+        conn,
+        entry.row,
+        acting.id,
+        version::VersionNote {
+            reason: Some(reason.as_str()),
+            also_changed: &[],
+        },
+    )?;
     load(conn, entry.row)
 }

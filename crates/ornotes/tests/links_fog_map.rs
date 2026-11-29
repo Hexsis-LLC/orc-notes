@@ -161,7 +161,15 @@ mod given_a_fog_item_attached_to_an_entry_with_children {
         fn act() -> Env {
             let env = setup_fog();
             env.ok(&["session", "start", "s2", "--harness", "codex"]);
-            env.write(&["entry", "move", "e1", "--to-session", "s2"]);
+            env.write(&[
+                "entry",
+                "move",
+                "e1",
+                "--to-session",
+                "s2",
+                "--reason",
+                "handing over",
+            ]);
             env
         }
 

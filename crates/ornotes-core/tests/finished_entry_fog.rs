@@ -321,8 +321,9 @@ mod given_a_finished_entry {
         use super::*;
 
         fn act() -> (TestWorkspace, Workspace, Error) {
-            let (mut test, workspace, _) = setup();
-            let error = test.write_err(|tx| fog::move_to(tx, &workspace, "f1", "s1", Some("e4")));
+            let (mut test, workspace, session) = setup();
+            let error =
+                test.write_err(|tx| fog::move_to(tx, &workspace, &session, "f1", "s1", Some("e4")));
             (test, workspace, error)
         }
 

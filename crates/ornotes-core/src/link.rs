@@ -178,6 +178,7 @@ pub fn link(
     target: &str,
 ) -> Result<Entry> {
     let entry = entry::get_live(conn, workspace, id)?;
+    entry::ensure_in_acting_session(conn, &entry, acting)?;
     let other = entry::get_live(conn, workspace, target)?;
     let changed = apply(conn, entry.row, kind, other.row, (&entry.id, &other.id))?;
     for row in changed {
@@ -197,6 +198,7 @@ pub fn unlink(
     target: Option<&str>,
 ) -> Result<Entry> {
     let entry = entry::get_live(conn, workspace, id)?;
+    entry::ensure_in_acting_session(conn, &entry, acting)?;
     let missing = || {
         Error::new(
             ErrorCode::LinkNotFound,

@@ -120,8 +120,9 @@ mod given_an_entry_with_children_and_attached_fog {
 
         fn act() -> (TestWorkspace, Workspace, entry::Entry) {
             let (mut test, workspace, session) = setup_map();
-            let moved =
-                test.write(|tx| entry::move_to_session(tx, &workspace, &session, "e1", "s2"));
+            let moved = test.write(|tx| {
+                entry::move_to_session(tx, &workspace, &session, "e1", "s2", &reason())
+            });
             (test, workspace, moved)
         }
 
@@ -142,10 +143,16 @@ mod given_an_entry_with_children_and_attached_fog {
     #[test]
     fn when_the_entry_moves_to_a_missing_session_then_its_fog_stays() {
         let (mut test, workspace, session) = setup_map();
-        test.write_err(|tx| entry::move_to_session(tx, &workspace, &session, "e1", "nowhere"));
+        test.write_err(|tx| {
+            entry::move_to_session(tx, &workspace, &session, "e1", "nowhere", &reason())
+        });
 
         let fog_item = test.read(|tx| fog::get(tx, &workspace, "f1"));
 
         assert_eq!(fog_item.session, "s1");
     }
+}
+
+fn reason() -> ornotes_core::types::Reason {
+    ornotes_core::types::Reason::new("handing over", "reason").unwrap()
 }

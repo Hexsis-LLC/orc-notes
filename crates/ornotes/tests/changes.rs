@@ -129,7 +129,15 @@ mod given_an_entry_in_doing {
     fn when_it_moves_to_another_session_then_changes_name_the_session() {
         let env = setup();
         env.ok(&["session", "start", "s2", "--harness", "codex"]);
-        env.write(&["entry", "move", "e1", "--to-session", "s2"]);
+        env.write(&[
+            "entry",
+            "move",
+            "e1",
+            "--to-session",
+            "s2",
+            "--reason",
+            "handing over",
+        ]);
 
         let line = line_about(&env, "e1@2", "e1");
 

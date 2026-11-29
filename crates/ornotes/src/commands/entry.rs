@@ -8,6 +8,7 @@ use ornotes_core::clock;
 use ornotes_core::entry::{self, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail};
 use ornotes_core::fog;
 use ornotes_core::link::{self, LinkKind};
+use ornotes_core::types::Reason;
 use ornotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -120,9 +121,11 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
         EntryCommand::Move {
             entry: id,
             to_session,
+            reason,
         } => {
+            let reason = Reason::new(reason, "reason")?;
             let (moved, due) = ctx.session_write(|tx, workspace, session| {
-                entry::move_to_session(tx, workspace, session, id, to_session)
+                entry::move_to_session(tx, workspace, session, id, to_session, &reason)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
         }
