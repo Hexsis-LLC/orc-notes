@@ -234,6 +234,11 @@ fn run_every_read(state: &AppState) {
     let _ = commands::check_for_updates(state);
 }
 
+/// Every file the reads may leave in the data folder: the database, and the
+/// index files SQLite keeps beside a WAL database, which a read-only open
+/// creates when they're missing (ADR 0007). No backup, copy, or other file.
+const BESIDE_THE_DATABASE: [&str; 3] = ["ornotes.db", "ornotes.db-shm", "ornotes.db-wal"];
+
 mod given_a_seeded_database {
     use super::*;
 
@@ -251,22 +256,17 @@ mod given_a_seeded_database {
         }
 
         #[test]
-        fn then_no_backup_or_other_file_appears() {
+        fn then_only_the_database_and_sqlites_index_files_are_in_its_folder() {
             let seeded = support::seeded();
-            let names = || {
-                let mut names: Vec<String> = std::fs::read_dir(seeded.dir.path())
-                    .unwrap()
-                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-                    .filter(|name| !name.ends_with("-shm") && !name.ends_with("-wal"))
-                    .collect();
-                names.sort();
-                names
-            };
-            let before = names();
 
             run_every_read(&seeded.state);
 
-            assert_eq!(names(), before);
+            let unexpected: Vec<String> = std::fs::read_dir(seeded.dir.path())
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|name| !BESIDE_THE_DATABASE.contains(&name.as_str()))
+                .collect();
+            assert_eq!(unexpected, Vec::<String>::new());
         }
     }
 }

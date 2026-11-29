@@ -7,7 +7,9 @@
 //! in memory: SQLite's backup API reads the file into memory, the core's
 //! migrations bring the copy to this core's schema, and every read runs on
 //! the copy, copied again whenever another connection commits. Nothing is
-//! written to the file or beside it.
+//! written to the file. Beside it appear only SQLite's own index files,
+//! `ornotes.db-shm` and `ornotes.db-wal`, which opening a WAL database
+//! creates when they're missing, as after the CLI exits.
 
 use crate::error::Result;
 use crate::schema::{self, SCHEMA_VERSION};
