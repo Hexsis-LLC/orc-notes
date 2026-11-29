@@ -2,7 +2,7 @@
 
 - Track: `tracking-health`
 - Spec revision: 1
-- Plan revision: 2
+- Plan revision: 3
 - Status: proposed
 
 Phase 1 records the owner's decisions and the ADRs, and Phase 2 lands schema version 5, every new error code, and the workspace settings, so no later phase adds a migration or an error code. After Phase 2, three lanes run in parallel, split by the area of code they change:
@@ -355,6 +355,31 @@ The human verifies the complete track, with review cycle 1's remediation, agains
 - [x] T17.1 User Manual Verification <!-- commit: 4968e840630fadf29f7ff5ef6c2e64dde82989b2 -->
 
 - Phase completion commit: `4968e840630fadf29f7ff5ef6c2e64dde82989b2`
+
+## Phase 18: Review remediation 2, advice gaps
+
+- Phase dependencies: P17
+
+### Outcome
+
+The four Low findings of review cycle 2 (`bugs/review-2.md`) are fixed in one change, each refusal's advice working as written with a test that follows it. Manual verification: `task check` passes, and the diff changes only what the four findings name.
+
+- [ ] T18.1 Add `--reason <text>` to the follow-up refusal's advice when the target status requires one; add `--session <name>` to the `NEXT_STEP_REQUIRED` advice of `entry status`, `entry workflow`, and `entry restore`; name `entry next` first in `ENTRIES_OVERDUE` for an entry with no next step or one that drifts; say in the skill and ADR 0010 that moving a fog item to another session settles its `open_fog` item, and in the skill and `docs/development/cli.md` that an overdue entry with no next step raises `overdue`; tests that follow each refusal's advice (BUG-016 `follow-up-needs-human-advice-unfollowable`, BUG-017 `next-step-required-advice-no-session`, BUG-018 `entries-overdue-advice-omits-entry-next`, BUG-019 `skill-settle-text-gaps`).
+  - Task dependencies: none
+  - Commit group: advice-gaps
+- [ ] T18.2 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 19: Track-level User Manual Verification
+
+### Outcome
+
+The human verifies the complete track, with review cycles 1 and 2's remediation, against the approved specification and acceptance criteria.
+
+- [ ] T19.1 User Manual Verification
+
+- Phase completion commit: pending
 
 ## Approval
 

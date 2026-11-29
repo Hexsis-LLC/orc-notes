@@ -1,0 +1,150 @@
+{
+  "policyVersion": 2,
+  "originExecutionId": "2026-11-29T08-28-47-929Z",
+  "authorizedAt": "2026-11-29T08:28:47.929Z",
+  "initialBaseCommit": "fec87d03e1650acbba10352982db5c767f317762",
+  "specCommit": "op:track-2a0791292212c061b97546a7c6962cc3",
+  "checkpoint": "remediating",
+  "reviewedExecutionId": "2026-11-29T13-47-01-144Z",
+  "reviewedHead": "8e4856f8e79c1f544cb50341ac18564ac8165a18",
+  "findings": [
+    {
+      "id": "drift-bypass-same-next-step",
+      "summary": "A status, workflow, or restore change that repeats the next step resets the drift mark and clears drift, against FR-015.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "follow-up-needs-human-advice-unfollowable",
+      "summary": "A follow-up into a status that needs the human gets advice that can't be followed as written: first HUMAN_NOTE_REQUIRED flags log add can't take (fixed), then a missing --reason when the target status requires one, against the actionable-refusals rule.",
+      "status": "open",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "instruction-hold-advice-loop",
+      "summary": "A pending instruction with an open checkpoint or pending friction sends the agent between INSTRUCTIONS_PENDING and CHECKPOINT_PENDING with no advice that gets out, against FR-043.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "friction-recorded-misses-opening-write",
+      "summary": "--outcome recorded ignores friction recorded by the write that opened the checkpoint, and its advice double-counts it, against FR-035.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "subject-writes-held-by-checkpoint",
+      "summary": "entry delete of a pending item's entry is refused with CHECKPOINT_PENDING, against FR-037 and the refusal's own text.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "for-ack-repends-combined-cadence",
+      "summary": "Carrying out an every:N/duration instruction with --for makes it pending again in the same write, against FR-052 and FR-053.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "combined-cadence-no-start-event-storage-error",
+      "summary": "A combined-cadence instruction fails every write with STORAGE in a session with no start event, against FR-053.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "skill-baseline-instruction-ids",
+      "summary": "The skill names baseline instruction IDs i1 and i2, which differ in every database, against FR-044.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "skill-next-step-required-advice",
+      "summary": "The skill's NEXT_STEP_REQUIRED advice reruns commands with flags they don't take, against FR-044 and the actionable-refusals rule.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "drift-guard-destination-writes",
+      "summary": "fog move --entry attaches fog to a drifting entry that fog add --entry would refuse; link targets are undocumented.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "checkpoint-advice-and-text",
+      "summary": "Hold refusals print every item's full advice twice, the first checkpoint is labelled on the cadence, an overdue item advises a refused touch, and --for refusal advice lacks --session (includes the dogfood findings).",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "checkpoint-resolve-scan",
+      "summary": "Checkpoint resolution scans every stored item on each session write, so writes slow with history, against NFR-001 over time.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "cadence-and-settings-display",
+      "summary": "Combined cadence durations aren't shown as written, friction state is mislabelled under a lowered threshold, a threshold set to its default records a change, and help omits the combined cadence.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "docs-and-skill-accuracy",
+      "summary": "The skill, ADR 0006, the overview, and the upgrade steps hold statements that don't match the built CLI or the register.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "ac-test-gaps",
+      "summary": "AC-011, AC-027, AC-047 and AC-001 have partial evidence, and the contract doesn't pin multi-ID arity.",
+      "status": "resolved",
+      "attemptExecutionIds": [
+        "2026-11-29T13-47-01-144Z"
+      ]
+    },
+    {
+      "id": "next-step-required-advice-no-session",
+      "summary": "NEXT_STEP_REQUIRED advice on entry status, workflow, and restore leaves out --session, so it fails with SESSION_REQUIRED as written.",
+      "status": "open",
+      "attemptExecutionIds": []
+    },
+    {
+      "id": "entries-overdue-advice-omits-entry-next",
+      "summary": "ENTRIES_OVERDUE advice doesn't name entry next for an overdue entry with no next step or one that drifts, whose advised touch is refused.",
+      "status": "open",
+      "attemptExecutionIds": []
+    },
+    {
+      "id": "skill-settle-text-gaps",
+      "summary": "The skill and docs omit that fog move to another session settles open_fog, and say a missing next step raises next_step_missing where an overdue entry raises overdue.",
+      "status": "open",
+      "attemptExecutionIds": []
+    }
+  ]
+}
