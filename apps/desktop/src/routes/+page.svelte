@@ -52,7 +52,9 @@
 	<section class="queue" aria-labelledby="queue-title">
 		<h2 id="queue-title">
 			Waiting on you
-			{#if waiting.value}<span class="n">{waiting.value.total}</span>{/if}
+			{#if waiting.value}<span class={['n', { none: waiting.value.total === 0 }]}>
+					{waiting.value.total}
+				</span>{/if}
 		</h2>
 		{#if waiting.value && queue.length === 0}
 			<p class="hint">Nothing needs you right now.</p>
@@ -140,6 +142,10 @@
 	.n {
 		color: var(--accent);
 		font-weight: 500;
+	}
+	/* The accent is for what needs you; nothing does. */
+	.n.none {
+		color: var(--text-3);
 	}
 	.queue ol,
 	.queue > .hint {

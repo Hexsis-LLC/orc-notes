@@ -30,4 +30,8 @@ describe('Given changed fields', () => {
 	it('When a value is an empty list, then it reads as none', () => {
 		expect(fieldValue([])).toBe('none');
 	});
+
+	it('When a status group changes, then it reads as words', () => {
+		expect(fieldValue('in_progress', 'status_group')).toBe('in progress');
+	});
 });

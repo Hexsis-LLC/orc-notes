@@ -92,8 +92,8 @@
 						{#each diff.fields as change (change.field)}
 							<tr>
 								<td>{fieldName(change.field)}</td>
-								<td class="before">{fieldValue(change.before)}</td>
-								<td>{fieldValue(change.after)}</td>
+								<td class="before">{fieldValue(change.before, change.field)}</td>
+								<td>{fieldValue(change.after, change.field)}</td>
 							</tr>
 						{/each}
 					</tbody>

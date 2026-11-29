@@ -106,6 +106,7 @@
 	}
 	.none {
 		color: var(--text-2);
+		white-space: nowrap;
 	}
 	code {
 		font: var(--type-id);

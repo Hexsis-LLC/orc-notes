@@ -85,7 +85,14 @@
 					<dd>
 						<StatusGlyph state={glyphFor(e)} /><span>{e.status}</span>
 						<span class="sub">
-							{groupLabels[e.status_group].toLowerCase()}{e.needs_human ? ' · needs you' : ''}
+							{[
+								groupLabels[e.status_group].toLowerCase() === e.status.toLowerCase()
+									? ''
+									: groupLabels[e.status_group].toLowerCase(),
+								e.needs_human ? 'needs you' : ''
+							]
+								.filter(Boolean)
+								.join(' · ')}
 						</span>
 					</dd>
 				</div>

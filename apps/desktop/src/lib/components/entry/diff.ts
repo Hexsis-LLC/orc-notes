@@ -30,8 +30,16 @@ export function fieldName(field: string): string {
 	return fieldNames[field] ?? field.replace(/_/g, ' ');
 }
 
-/** A field's value as people read it. */
-export function fieldValue(value: unknown): string {
+const groupWords: Record<string, string> = {
+	todo: 'to do',
+	in_progress: 'in progress',
+	waiting: 'waiting',
+	done: 'done'
+};
+
+/** A field's value as people read it; a status group reads as words. */
+export function fieldValue(value: unknown, field?: string): string {
+	if (field === 'status_group' && typeof value === 'string') return groupWords[value] ?? value;
 	if (value === null || value === undefined || value === '') return 'none';
 	if (typeof value === 'boolean') return value ? 'yes' : 'no';
 	if (Array.isArray(value)) return value.length ? value.join(', ') : 'none';
