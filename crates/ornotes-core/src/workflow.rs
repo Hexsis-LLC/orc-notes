@@ -920,6 +920,22 @@ pub fn delete_with(
     if move_to.is_some() {
         options.required_reason("delete --move-to")?;
     }
+    // Resolved even when nothing moves, so `--move-to` always names a
+    // status that exists.
+    let destination = match move_to {
+        Some((target_workflow, target_status)) => {
+            let target = get(conn, workspace, target_workflow)?;
+            if target.id == workflow.id {
+                return Err(Error::new(
+                    ErrorCode::InvalidInput,
+                    "entries can't move to the workflow being deleted",
+                ));
+            }
+            let status = target.status(target_status)?.clone();
+            Some((target, status))
+        }
+        None => None,
+    };
     let entries = entry_count(
         conn,
         "SELECT COUNT(*) FROM entries WHERE workflow_id = ?1",
@@ -927,7 +943,7 @@ pub fn delete_with(
     )?;
     let mut affected = Vec::new();
     if entries > 0 {
-        let Some((target_workflow, target_status)) = move_to else {
+        let Some((target, status)) = destination else {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
@@ -936,14 +952,6 @@ pub fn delete_with(
                 ),
             ));
         };
-        let target = get(conn, workspace, target_workflow)?;
-        if target.id == workflow.id {
-            return Err(Error::new(
-                ErrorCode::InvalidInput,
-                "entries can't move to the workflow being deleted",
-            ));
-        }
-        let status = target.status(target_status)?;
         let rows = entry_rows(conn, "workflow_id", workflow.id)?;
         write_human_notes(conn, &rows, &status.name, status.needs_human, options)?;
         affected = move_rows(
@@ -1543,11 +1551,23 @@ pub fn remove_status_with(
     if move_to.is_some() {
         options.required_reason("status remove --move-to")?;
     }
+    // Resolved even when nothing moves, so `--move-to` always names a
+    // status that exists.
+    let target = move_to
+        .map(|move_to| workflow.status(move_to))
+        .transpose()?
+        .cloned();
+    if target.as_ref().is_some_and(|target| target.id == status.id) {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "entries can't move to the status being removed",
+        ));
+    }
     let moved = entry_rows(conn, "status_id", status.id)?;
     let finished = finished_rows(conn, &moved)?;
     if !moved.is_empty() {
         let entries = moved.len();
-        let Some(move_to) = move_to else {
+        let Some(target) = target else {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!(
@@ -1556,13 +1576,6 @@ pub fn remove_status_with(
                 ),
             ));
         };
-        let target = workflow.status(move_to)?;
-        if target.id == status.id {
-            return Err(Error::new(
-                ErrorCode::InvalidInput,
-                "entries can't move to the status being removed",
-            ));
-        }
         write_human_notes(conn, &moved, &target.name, target.needs_human, options)?;
         conn.execute(
             "UPDATE entries SET status_id = ?2 WHERE status_id = ?1",
