@@ -25,21 +25,26 @@ The core-invariant and scope-guard patterns don't apply: this track adds no core
 
 ### Inputs read
 
-Pending.
+- The Pattern Seed above; the approved spec and plan; `docs/product-decisions.md`, `docs/product/overview.md`, `docs/operations/`, `docs/adr/`; the scaffolding built ahead of approval (`6eaffc7`, `7f03c3a`, `c4aaa0d`, `d63c109`, `e88509c`, `97df4ed`); the owner's answers of 2026-11-29 relayed by the orchestrator.
 
 ### Task observations
 
-Pending.
+- T1.1 (`3670828`): the owner's answers are a Changed note on the release decision; "Give agents a CLI and nothing else" gained a note that the CLI no longer checks for updates itself. The agreement search found the overview's CLI section still saying the CLI checks once a day; amended. `.cadre/product.md`, `tech-stack.md`, and `guidelines.md` still describe GitHub Releases without Homebrew or the app-only check, for the Cadre refresh before Phase 4.
+- T1.2 and T1.3 (`cab156f`): `release-tools` matched the spec; its CLI's file-reading paths (`manifest`, `cask`) were untested and now have tests. The cask passes `brew style` and `brew audit --cask --strict`, but only inside a tap: outside one, `brew style` applies Homebrew's own Sorbet rules. Homebrew 6+ loads casks only from trusted taps, so a local tap needs `brew trust --cask` before `audit`.
+- T1.4 (`dde405e`): three fixes. A manual run on a tag would have released; now every manual run is a dry run. `RELEASE_OUT` was deleted unchecked; now it must be under `target/`. `notes.md` leaked into the release output; now a temp file.
+- T1.5 (`c33a07b`): ADR 0013. The ADR numbers 0007 to 0012 belong to work still on other branches.
+- Dry run: GitHub refused to start any job (billing). The local build of PR #22 merged with this branch passed end to end. It found two facts only a real build shows: a universal build needs each architecture's sidecar as well as the universal one, and making update artifacts needs `plugins.updater` in the config. `try-cask.sh` and `publish-release.sh` haven't run anywhere yet.
 
 ### Decisions and corrections
 
-Pending.
+- Two approvals per release (`build`, then `publish`), because environment secrets reach only jobs that name the environment and each such job asks for approval; publishing from the build job would give write access to the job that runs third-party build code.
+- `publish-release.sh` treats a published release with identical `SHA256SUMS` as done, so the publish job can be rerun after the tap push fails.
 
 ### Reusable pattern candidates
 
-Pending.
+- Run release packaging once locally against the real app before trusting CI: two of the build's requirements showed only in a real universal build.
 
 ### Phase completion
 
-- Commit: pending
-- Human verification: pending
+- Commit: c33a07bf1c05a797f6850021e116ac2e2dfdd0e9
+- Human verification: not claimed; Track mode, agent-verified
