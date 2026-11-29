@@ -48,3 +48,92 @@ Pattern Seed; spec revision 1; `docs/product-decisions.md`, `docs/product/overvi
 
 - Commit: `c3163bab6592faa6dda9aec3baa31002c042d7a5`
 - Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 2: Schema version 5, error codes, and workspace settings
+
+### Inputs read
+
+Phase 1 learning; ADR 0010; `schema.rs`, `store.rs`, `error.rs`, `workspace.rs`.
+
+### Task observations
+
+- T2.1 (`35e8c35`): migration 5 per ADR 0010, plus indexes on `workspace_setting_events`, `friction_settlements`, `friction_policy_events`. Checkpoint item outcomes are CHECKed with hyphenated spellings (`no-update-needed`, `still-current`, `still-open`, `no-promise`, `follow-up`).
+- T2.2 (`56d334f`): the eight codes sit between `INSTRUCTION_NOT_PENDING` and `ENTRY_BLOCKED`; the skill's error table gained one line each.
+- T2.3 (`37983af`): `workspace::settings(conn, &ws) -> TrackingSettings`; `types::UserSaid::new` validates `--user-said`; `--user-said` without a threshold flag is a usage error; JSON `settings` keyed by threshold `{value, default, last_change}`.
+
+### Decisions and corrections
+
+- Default means stored NULL; setting the default value explicitly is a change.
+- Main merged `origin/main` (PRs #37 structured human notes, #39 session-exists advice) at `9800326` before the lanes started; human notes in tests must follow the six-heading shape (`HUMAN_NOTE_INVALID`).
+
+### Phase completion
+
+- Commit: `37983aff9e878b9979b4091361ab43b627972abe`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 3: Next step
+
+### Inputs read
+
+Phase 2 learning; patterns; `entry.rs`, `version.rs`, `fog.rs`, `workflow.rs`, CLI entry commands.
+
+### Task observations
+
+- T3.1 (`7c8e6c1`): `next_step.rs` (NextStep, NextBy); finishing clears the next step inside `version::write_version_with`, so every finishing path clears it; the snapshot gains `next_step`/`next_by` with serde defaults; minimal CLI flags landed here so `task check` stayed green. CLI test support fills a next step by default (`Env.fill_next_steps`); core tests use `support::next_step()`.
+- T3.2 (`5a65866`): `next_step::ensure_present(conn, rows)` guards FR-015's subject list; `fog move --entry` isn't a subject.
+- T3.3 (`51dd3e6`): `entry next` (resolving its own overdue entry), `next (<owner>): <text>` lines, `next: none` for entries without one.
+
+### Decisions and corrections
+
+- `entry next` skips `ENTRIES_OVERDUE` for its entry already (planned for T4.1).
+- `drifting` is `false` everywhere until Phase 4: `const DRIFTING` in `entry.rs`, hard-coded in `map.rs`.
+- Drift can hook at exactly the `ensure_present` call sites.
+
+### Phase completion
+
+- Commit: `51dd3e6ecce5564eb66a6841d9f0e0500ea81682`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 6: Friction tracking
+
+### Inputs read
+
+Phase 2 learning; ADR 0010, 0006, 0004; `session_work.rs`, `instruction.rs`.
+
+### Task observations
+
+- T6.1 (`e7bcabc`), T6.2 (`94dd96c`), T6.3 (`6f300f0`), T6.4 (`4fa970e`): `friction.rs` (kinds, keys, counts, pending, settle, policies); `session_work::settle_friction` meets check 3 only and isn't counted; `FRICTION_PENDING` is check 4 in `session_write`, with a slot comment for check 5; `session close` checks friction after pending instructions and before `SESSION_NOT_EMPTY`, with a slot for the checkpoint.
+- The envelope's `friction_due` is in success and error envelopes (`[]` on errors) and in ADR 0004.
+
+### Decisions and corrections
+
+- `friction add` stays held by `FRICTION_PENDING` in the pending session (ADR 0006 exempts it only from check 5): settle first, then record more.
+- Settling a key pending in another session is refused with `NOT_IN_ACTING_SESSION`.
+- Integration (`3b9320c`): the friction hold test's entry needed a next step after P3.
+- For Phase 7: `session_write` takes only `resolving`; `friction add` must skip check 5, so the checkpoint needs an exemption option; occurrences since time T: `SELECT id FROM friction_occurrences WHERE session_id = ? AND recorded_at > ?`.
+
+### Phase completion
+
+- Commit: `4fa970e5a988bbc3a43e15a689f058668ac5d000` (integrated as `3b9320c`)
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 8: Instruction acknowledgement and cadence
+
+### Inputs read
+
+Phase 2 learning; ADR 0010, 0006; `instruction.rs`, `session_work.rs`.
+
+### Task observations
+
+- T8.1 (`20c9295`): `instructions ack <id>...`; JSON `acknowledgements[]`.
+- T8.2 (`610ff2e`): global `--for`; `carry_out::session_write_for` wraps `session_write` (its body unchanged); evidence JSON names the command and the rows it wrote; `Command::refuses_carry_out()` is an exhaustive match.
+- T8.3 (`33bfa8f`): `every:<N>/<duration>`; start/resume/reopen events store `{write_count}` in `details`, removed on read.
+
+### Decisions and corrections
+
+- Integration fix (`50bcbae`): `refuses_carry_out` now classifies `friction add` and `friction policy set|clear` (take `--for`, through `session_write_for`), `friction settle` (refuses it), and `entry next` (takes it). Every new session-write command in later phases must be classified there and should go through `ctx.session_write` to get `--for`.
+
+### Phase completion
+
+- Commit: `33bfa8fa7f74ac95e99acba26828a570991236b3` (integrated as `75e4c23`, fixed in `50bcbae`)
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
