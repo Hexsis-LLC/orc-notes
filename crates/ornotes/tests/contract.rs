@@ -1156,6 +1156,106 @@ mod given_the_tracking_health_settlements {
     }
 }
 
+/// A baseline workspace with the session s1 just started, so its start
+/// instruction i1 is pending, and the global `every:1` instruction i3.
+mod given_a_pending_start_instruction_and_an_every_write_instruction {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&[
+            "instructions",
+            "add",
+            "Say where you are.",
+            "--layer",
+            "global",
+            "--cadence",
+            "every:1",
+        ]);
+        env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        env
+    }
+
+    // Agents and the app read what a `--for` write did from its
+    // acknowledgement's evidence (FR-052, ADR 0010), so the evidence of
+    // each friction write is pinned exactly.
+    #[test]
+    fn when_friction_is_recorded_for_i1_then_the_evidence_has_exactly_the_contract_fields() {
+        let env = setup();
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "add",
+            "shell",
+            "--key",
+            "shell:quote",
+            "--for",
+            "i1",
+        ]);
+
+        assert_eq!(
+            shape(&latest_evidence(&env)),
+            "{command:_,friction:[{key:_,occurrence:_}]}"
+        );
+    }
+
+    #[test]
+    fn when_a_policy_is_set_for_i1_and_cleared_for_i3_then_each_evidence_has_exactly_the_contract_fields()
+     {
+        let env = setup();
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "policy",
+            "set",
+            "shell",
+            "fix",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "fix shell friction",
+            "--for",
+            "i1",
+        ]);
+        let set = shape(&latest_evidence(&env));
+        env.ok(&[
+            "--session",
+            "s1",
+            "friction",
+            "policy",
+            "clear",
+            "shell",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "surface it again",
+            "--for",
+            "i3",
+        ]);
+        let cleared = shape(&latest_evidence(&env));
+
+        let expected = "{command:_,friction_policies:[{kind:_,mode:_,scope:_}]}";
+        assert_eq!((set.as_str(), cleared.as_str()), (expected, expected));
+    }
+
+    /// The evidence of the latest acknowledgement, from the database, since
+    /// no command prints it.
+    fn latest_evidence(env: &Env) -> Value {
+        let conn = rusqlite::Connection::open(env.data.join("ornotes.db")).unwrap();
+        let evidence: String = conn
+            .query_row(
+                "SELECT evidence FROM instruction_acks WHERE evidence IS NOT NULL ORDER BY id DESC LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        serde_json::from_str(&evidence).unwrap()
+    }
+}
+
 mod given_two_deleted_sessions_sharing_a_name {
     use super::*;
 

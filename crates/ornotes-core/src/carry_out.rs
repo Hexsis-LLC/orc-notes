@@ -71,6 +71,8 @@ struct Mark {
     workflow_change: i64,
     instruction_event: i64,
     setting_event: i64,
+    friction_occurrence: i64,
+    friction_policy_event: i64,
 }
 
 impl Mark {
@@ -89,6 +91,8 @@ impl Mark {
             workflow_change: max("workflow_changes")?,
             instruction_event: max("instruction_events")?,
             setting_event: max("workspace_setting_events")?,
+            friction_occurrence: max("friction_occurrences")?,
+            friction_policy_event: max("friction_policy_events")?,
         })
     }
 
@@ -96,8 +100,11 @@ impl Mark {
     /// write added, the rows: `log_lines` (`{row, text}`), `versions`
     /// (`{entry, version}`), `fog` (`{fog, event}`), `workflow_changes`
     /// (`{workflow, change}`), `instruction_events` (`{instruction, event}`),
-    /// and `workspace_settings` (`{setting, value}`). A kind the write added
-    /// none of is left out.
+    /// `workspace_settings` (`{setting, value}`), `friction` (`{key,
+    /// occurrence}`, the occurrence's number among the key's, oldest first,
+    /// as `friction show` lists them), and `friction_policies` (`{scope,
+    /// kind, mode}`, with null `kind` for every kind and null `mode` for a
+    /// clear). A kind the write added none of is left out.
     fn evidence(&self, conn: &Connection, acting: &Session, command: &str) -> Result<Value> {
         let mut evidence = Map::new();
         evidence.insert("command".to_owned(), json!(command));
@@ -183,6 +190,38 @@ impl Mark {
                     Ok(json!({
                         "setting": row.get::<_, String>(0)?,
                         "value": row.get::<_, Option<i64>>(1)?,
+                    }))
+                },
+            )?,
+        );
+        add(
+            "friction",
+            rows(
+                conn,
+                "SELECT k.key, (SELECT COUNT(*) FROM friction_occurrences n
+                                 WHERE n.key_id = o.key_id AND n.id <= o.id)
+                   FROM friction_occurrences o JOIN friction_keys k ON k.id = o.key_id
+                  WHERE o.id > ?1 ORDER BY o.id",
+                params![self.friction_occurrence],
+                |row| {
+                    Ok(json!({
+                        "key": row.get::<_, String>(0)?,
+                        "occurrence": row.get::<_, i64>(1)?,
+                    }))
+                },
+            )?,
+        );
+        add(
+            "friction_policies",
+            rows(
+                conn,
+                "SELECT scope, kind, new_mode FROM friction_policy_events WHERE id > ?1 ORDER BY id",
+                params![self.friction_policy_event],
+                |row| {
+                    Ok(json!({
+                        "scope": row.get::<_, String>(0)?,
+                        "kind": row.get::<_, Option<String>>(1)?,
+                        "mode": row.get::<_, Option<String>>(2)?,
                     }))
                 },
             )?,
