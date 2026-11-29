@@ -188,11 +188,16 @@ pub fn workflow_text(workflow: &WorkflowReference) -> String {
         .iter()
         .map(|status| {
             format!(
-                "{} ({}{})",
+                "{} ({}{}{})",
                 status.name,
                 status.group.label(),
                 if status.needs_human {
                     ", needs the human"
+                } else {
+                    ""
+                },
+                if status.requires_reason {
+                    ", requires a reason"
                 } else {
                     ""
                 }
@@ -204,9 +209,14 @@ pub fn workflow_text(workflow: &WorkflowReference) -> String {
         .iter()
         .map(|transition| {
             format!(
-                "{} -> {}",
+                "{} -> {}{}",
                 transition.from.as_deref().unwrap_or("any"),
-                transition.to
+                transition.to,
+                if transition.requires_reason {
+                    " (requires a reason)"
+                } else {
+                    ""
+                }
             )
         })
         .collect();

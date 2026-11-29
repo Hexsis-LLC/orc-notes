@@ -6,7 +6,7 @@ use ornotes_core::types::StatusGroup;
 use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, fog, session_work};
-use support::{TestWorkspace, add_done_entry, add_entry, mark_deleted, start_session};
+use support::{TestWorkspace, add_done_entry, add_entry, mark_deleted, reason, start_session};
 
 /// Session s1, closed, holding done entries e1 (with done child e2) and e4
 /// (in `check`) and a deleted, unfinished e3; session s2 open and acting.
@@ -76,8 +76,19 @@ mod given_a_closed_session_holding_done_entries {
     fn when_one_of_its_entries_moves_to_another_workflows_unfinished_status_then_it_is_refused() {
         let (mut test, workspace, s2) = setup();
 
-        let error =
-            test.write_err(|tx| entry::set_workflow(tx, &workspace, &s2, "e1", "check", "todo"));
+        let why = reason("reopened as a check");
+
+        let error = test.write_err(|tx| {
+            entry::set_workflow_with(
+                tx,
+                &workspace,
+                &s2,
+                "e1",
+                "check",
+                "todo",
+                entry::ChangeNotes::reason(&why),
+            )
+        });
 
         assert_eq!(error.code, ErrorCode::SessionClosed);
     }

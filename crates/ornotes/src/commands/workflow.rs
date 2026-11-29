@@ -87,6 +87,7 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
             status,
             group,
             needs_human,
+            requires_reason,
             after,
         } => change(
             ctx,
@@ -100,6 +101,7 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
                         name: status,
                         group: Some(*group),
                         needs_human: *needs_human,
+                        requires_reason: *requires_reason,
                         after: after.as_deref(),
                     },
                 )
@@ -123,13 +125,12 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
             group,
             needs_human,
             not_needs_human,
+            requires_reason,
+            not_requires_reason,
             position,
         } => {
-            let needs = match (needs_human, not_needs_human) {
-                (true, _) => Some(true),
-                (_, true) => Some(false),
-                _ => None,
-            };
+            let needs = flag(*needs_human, *not_needs_human);
+            let reason = flag(*requires_reason, *not_requires_reason);
             change(
                 ctx,
                 |tx, workspace, session| {
@@ -142,6 +143,7 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
                         StatusChange {
                             group: *group,
                             needs_human: needs,
+                            requires_reason: reason,
                             position: *position,
                         },
                     )
@@ -180,12 +182,42 @@ fn transition(command: &TransitionCommand, ctx: &mut Context) -> CommandResult {
             workflow: name,
             from,
             to,
+            requires_reason,
         } => change(
             ctx,
             |tx, workspace, session| {
-                workflow::add_transition(tx, workspace, session, name, any(from), to)
+                workflow::add_transition(
+                    tx,
+                    workspace,
+                    session,
+                    name,
+                    any(from),
+                    to,
+                    *requires_reason,
+                )
             },
             "Added a transition to",
+        ),
+        TransitionCommand::Set {
+            workflow: name,
+            from,
+            to,
+            requires_reason,
+            not_requires_reason: _,
+        } => change(
+            ctx,
+            |tx, workspace, session| {
+                workflow::set_transition(
+                    tx,
+                    workspace,
+                    session,
+                    name,
+                    any(from),
+                    to,
+                    *requires_reason,
+                )
+            },
+            "Changed a transition of",
         ),
         TransitionCommand::Remove {
             workflow: name,
@@ -198,6 +230,16 @@ fn transition(command: &TransitionCommand, ctx: &mut Context) -> CommandResult {
             },
             "Removed a transition from",
         ),
+    }
+}
+
+/// A pair of opposite flags as a change: `Some(true)`, `Some(false)`, or
+/// `None` when neither is given.
+fn flag(on: bool, off: bool) -> Option<bool> {
+    match (on, off) {
+        (true, _) => Some(true),
+        (_, true) => Some(false),
+        _ => None,
     }
 }
 
@@ -250,6 +292,7 @@ fn text(workflow: &Workflow) -> String {
                 name: status.name.clone(),
                 group: status.group,
                 needs_human: status.needs_human,
+                requires_reason: status.requires_reason,
             })
             .collect(),
         transitions: workflow
@@ -258,6 +301,7 @@ fn text(workflow: &Workflow) -> String {
             .map(|transition| TransitionReference {
                 from: transition.from.clone(),
                 to: transition.to.clone(),
+                requires_reason: transition.requires_reason,
             })
             .collect(),
     })

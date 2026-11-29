@@ -33,6 +33,8 @@ pub struct Status {
     pub name: String,
     pub group: StatusGroup,
     pub needs_human: bool,
+    /// Moving an entry into it needs a reason (spec FR-024).
+    pub requires_reason: bool,
 }
 
 /// One transition. A `from` of `None` means from any status.
@@ -42,6 +44,8 @@ pub struct Transition {
     pub id: i64,
     pub from: Option<String>,
     pub to: String,
+    /// Moving an entry along it needs a reason (spec FR-024).
+    pub requires_reason: bool,
 }
 
 impl Workflow {
@@ -100,12 +104,48 @@ impl Workflow {
             .map(|status| status.name.clone())
             .collect()
     }
+
+    /// The transition a move from `from` to `to` uses: the one from `from`
+    /// itself when there is one, else the one from any status.
+    pub fn transition_used(&self, from: &str, to: &str) -> Option<&Transition> {
+        let leads_to = |transition: &&Transition| transition.to.eq_ignore_ascii_case(to);
+        self.transitions
+            .iter()
+            .filter(leads_to)
+            .find(|transition| {
+                transition
+                    .from
+                    .as_deref()
+                    .is_some_and(|source| source.eq_ignore_ascii_case(from))
+            })
+            .or_else(|| {
+                self.transitions
+                    .iter()
+                    .filter(leads_to)
+                    .find(|transition| transition.from.is_none())
+            })
+    }
+
+    /// Whether a move from `from` to `to` needs a reason: the target status
+    /// requires one, or the transition the move uses does.
+    pub fn move_requires_reason(&self, from: &str, to: &str) -> bool {
+        let status = self
+            .statuses
+            .iter()
+            .find(|status| status.name.eq_ignore_ascii_case(to))
+            .is_some_and(|status| status.requires_reason);
+        status
+            || self
+                .transition_used(from, to)
+                .is_some_and(|transition| transition.requires_reason)
+    }
 }
 
 fn load(conn: &Connection, id: i64, name: String) -> Result<Workflow> {
     let statuses = {
         let mut stmt = conn.prepare_cached(
-            "SELECT id, name, status_group, needs_human FROM statuses WHERE workflow_id = ?1 ORDER BY position, id",
+            "SELECT id, name, status_group, needs_human, requires_reason FROM statuses
+              WHERE workflow_id = ?1 ORDER BY position, id",
         )?;
         stmt.query_map([id], |row| {
             let group: String = row.get(2)?;
@@ -114,13 +154,14 @@ fn load(conn: &Connection, id: i64, name: String) -> Result<Workflow> {
                 name: row.get(1)?,
                 group: group.parse().unwrap_or(StatusGroup::Todo),
                 needs_human: row.get(3)?,
+                requires_reason: row.get(4)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
     };
     let transitions = {
         let mut stmt = conn.prepare_cached(
-            "SELECT t.id, f.name, s.name FROM transitions t
+            "SELECT t.id, f.name, s.name, t.requires_reason FROM transitions t
                LEFT JOIN statuses f ON f.id = t.from_status_id
                JOIN statuses s ON s.id = t.to_status_id
               WHERE t.workflow_id = ?1 ORDER BY t.id",
@@ -130,6 +171,7 @@ fn load(conn: &Connection, id: i64, name: String) -> Result<Workflow> {
                 id: row.get(0)?,
                 from: row.get(1)?,
                 to: row.get(2)?,
+                requires_reason: row.get(3)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
@@ -441,6 +483,8 @@ pub struct NewStatus<'a> {
     pub name: &'a str,
     pub group: Option<StatusGroup>,
     pub needs_human: bool,
+    /// Moving an entry into it needs a reason.
+    pub requires_reason: bool,
     /// Place it right after this status; at the end when `None`.
     pub after: Option<&'a str>,
 }
@@ -489,8 +533,16 @@ pub fn add_status(
         .collect();
     order.insert(index, None);
     conn.execute(
-        "INSERT INTO statuses (workflow_id, name, status_group, needs_human, position) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![workflow.id, new.name, group.as_str(), new.needs_human, index as i64],
+        "INSERT INTO statuses (workflow_id, name, status_group, needs_human, requires_reason, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            workflow.id,
+            new.name,
+            group.as_str(),
+            new.needs_human,
+            new.requires_reason,
+            index as i64
+        ],
     )?;
     let new_id = conn.last_insert_rowid();
     renumber(conn, order.into_iter().map(|id| id.unwrap_or(new_id)))?;
@@ -499,7 +551,7 @@ pub fn add_status(
         workspace,
         workflow.id,
         session,
-        json!({"action": "add_status", "status": new.name, "group": group, "needs_human": new.needs_human}),
+        json!({"action": "add_status", "status": new.name, "group": group, "needs_human": new.needs_human, "requires_reason": new.requires_reason}),
     )
 }
 
@@ -554,6 +606,8 @@ pub fn rename_status(
 pub struct StatusChange {
     pub group: Option<StatusGroup>,
     pub needs_human: Option<bool>,
+    /// Whether moving an entry into it needs a reason.
+    pub requires_reason: Option<bool>,
     /// Its new 1-based position among the workflow's statuses.
     pub position: Option<usize>,
 }
@@ -569,10 +623,14 @@ pub fn set_status(
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
     let status = workflow.status(name)?.clone();
-    if change.group.is_none() && change.needs_human.is_none() && change.position.is_none() {
+    if change.group.is_none()
+        && change.needs_human.is_none()
+        && change.requires_reason.is_none()
+        && change.position.is_none()
+    {
         return Err(Error::new(
             ErrorCode::InvalidInput,
-            "give at least one of --group, --needs-human, --not-needs-human, or --position",
+            "give at least one of --group, --needs-human, --not-needs-human, --requires-reason, --not-requires-reason, or --position",
         ));
     }
     // Regrouping a status into the done group finishes its entries.
@@ -591,6 +649,12 @@ pub fn set_status(
         conn.execute(
             "UPDATE statuses SET needs_human = ?2 WHERE id = ?1",
             params![status.id, needs_human],
+        )?;
+    }
+    if let Some(requires_reason) = change.requires_reason {
+        conn.execute(
+            "UPDATE statuses SET requires_reason = ?2 WHERE id = ?1",
+            params![status.id, requires_reason],
         )?;
     }
     if let Some(position) = change.position {
@@ -619,7 +683,7 @@ pub fn set_status(
         workspace,
         workflow.id,
         session,
-        json!({"action": "set_status", "status": status.name, "group": change.group, "needs_human": change.needs_human, "position": change.position}),
+        json!({"action": "set_status", "status": status.name, "group": change.group, "needs_human": change.needs_human, "requires_reason": change.requires_reason, "position": change.position}),
     )
 }
 
@@ -667,8 +731,9 @@ pub fn merge_status(
         conn.execute("DELETE FROM transitions WHERE id = ?1", [transition.id])?;
         if new_from != Some(new_to) {
             conn.execute(
-                "INSERT OR IGNORE INTO transitions (workflow_id, from_status_id, to_status_id) VALUES (?1, ?2, ?3)",
-                params![workflow.id, new_from, new_to],
+                "INSERT OR IGNORE INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![workflow.id, new_from, new_to, transition.requires_reason],
             )?;
         }
     }
@@ -758,6 +823,7 @@ pub fn add_transition(
     workflow: &str,
     from: Option<&str>,
     to: &str,
+    requires_reason: bool,
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
     let from_status = from.map(|from| workflow.status(from)).transpose()?.cloned();
@@ -785,11 +851,13 @@ pub fn add_transition(
         ));
     }
     conn.execute(
-        "INSERT INTO transitions (workflow_id, from_status_id, to_status_id) VALUES (?1, ?2, ?3)",
+        "INSERT INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
+         VALUES (?1, ?2, ?3, ?4)",
         params![
             workflow.id,
             from_status.as_ref().map(|s| s.id),
-            to_status.id
+            to_status.id,
+            requires_reason
         ],
     )?;
     finish(
@@ -797,7 +865,84 @@ pub fn add_transition(
         workspace,
         workflow.id,
         session,
-        json!({"action": "add_transition", "from": from_status.map(|s| s.name), "to": to_status.name}),
+        json!({"action": "add_transition", "from": from_status.map(|s| s.name), "to": to_status.name, "requires_reason": requires_reason}),
+    )
+}
+
+/// The transition from `from` (`None` for from any status) to `to`, refused
+/// with `TRANSITION_NOT_FOUND` when the workflow has none.
+fn find_transition<'w>(
+    workflow: &'w Workflow,
+    from: Option<&str>,
+    to: &str,
+) -> Result<&'w Transition> {
+    let from_name = from
+        .map(|from| workflow.status(from))
+        .transpose()?
+        .map(|s| s.name.clone());
+    let to_name = workflow.status(to)?.name.clone();
+    workflow
+        .transitions
+        .iter()
+        .find(|transition| transition.to == to_name && transition.from == from_name)
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::TransitionNotFound,
+                format!(
+                    "the workflow '{}' has no transition from {} to '{to_name}'; add it with `ornotes workflow transition add`",
+                    workflow.name,
+                    from_name
+                        .as_deref()
+                        .map(|name| format!("'{name}'"))
+                        .unwrap_or_else(|| "any status".to_owned())
+                ),
+            )
+        })
+}
+
+/// Marks or unmarks a transition as needing a reason; a `from` of `None`
+/// names a from-any transition. A change that changes nothing is refused
+/// with `NO_CHANGE`.
+pub fn set_transition(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    workflow: &str,
+    from: Option<&str>,
+    to: &str,
+    requires_reason: bool,
+) -> Result<Workflow> {
+    let workflow = get(conn, workspace, workflow)?;
+    let transition = find_transition(&workflow, from, to)?.clone();
+    if transition.requires_reason == requires_reason {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "the transition from {} to '{}' already {} a reason; nothing changed",
+                transition
+                    .from
+                    .as_deref()
+                    .map(|name| format!("'{name}'"))
+                    .unwrap_or_else(|| "any status".to_owned()),
+                transition.to,
+                if requires_reason {
+                    "requires"
+                } else {
+                    "doesn't require"
+                }
+            ),
+        ));
+    }
+    conn.execute(
+        "UPDATE transitions SET requires_reason = ?2 WHERE id = ?1",
+        params![transition.id, requires_reason],
+    )?;
+    finish(
+        conn,
+        workspace,
+        workflow.id,
+        session,
+        json!({"action": "set_transition", "from": transition.from, "to": transition.to, "requires_reason": requires_reason}),
     )
 }
 
@@ -811,28 +956,14 @@ pub fn remove_transition(
     to: &str,
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
-    let from_name = from
-        .map(|from| workflow.status(from))
-        .transpose()?
-        .map(|s| s.name.clone());
-    let to_name = workflow.status(to)?.name.clone();
-    let transition = workflow
-        .transitions
-        .iter()
-        .find(|transition| transition.to == to_name && transition.from == from_name)
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::TransitionNotFound,
-                "the workflow has no such transition",
-            )
-        })?;
+    let transition = find_transition(&workflow, from, to)?.clone();
     conn.execute("DELETE FROM transitions WHERE id = ?1", [transition.id])?;
     finish(
         conn,
         workspace,
         workflow.id,
         session,
-        json!({"action": "remove_transition", "from": from_name, "to": to_name}),
+        json!({"action": "remove_transition", "from": transition.from, "to": transition.to}),
     )
 }
 

@@ -299,6 +299,9 @@ pub enum StatusCommand {
         /// Mark it as needing the human.
         #[arg(long)]
         needs_human: bool,
+        /// Require a reason to move an entry into it.
+        #[arg(long)]
+        requires_reason: bool,
         /// Place it right after this status.
         #[arg(long)]
         after: Option<String>,
@@ -319,6 +322,12 @@ pub enum StatusCommand {
         needs_human: bool,
         #[arg(long)]
         not_needs_human: bool,
+        /// Require a reason to move an entry into it.
+        #[arg(long, conflicts_with = "not_requires_reason")]
+        requires_reason: bool,
+        /// Stop requiring a reason to move an entry into it.
+        #[arg(long)]
+        not_requires_reason: bool,
         /// Its new 1-based position.
         #[arg(long)]
         position: Option<usize>,
@@ -349,6 +358,25 @@ pub enum TransitionCommand {
         from: String,
         #[arg(long)]
         to: String,
+        /// Require a reason to move an entry along it.
+        #[arg(long)]
+        requires_reason: bool,
+    },
+    /// Mark or unmark a transition as requiring a reason.
+    #[command(group(clap::ArgGroup::new("reason_mark").required(true).args(["requires_reason", "not_requires_reason"])))]
+    Set {
+        workflow: String,
+        /// A status, or `any` for the transition from every status.
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        to: String,
+        /// Require a reason to move an entry along it.
+        #[arg(long)]
+        requires_reason: bool,
+        /// Stop requiring a reason to move an entry along it.
+        #[arg(long)]
+        not_requires_reason: bool,
     },
     /// Remove a transition.
     Remove {
@@ -435,7 +463,14 @@ pub enum EntryCommand {
         append: Option<String>,
     },
     /// Move an entry to another status.
-    Status { entry: String, status: String },
+    Status {
+        entry: String,
+        status: String,
+        /// Why it moves, kept in its history; required when the status or
+        /// the transition requires a reason.
+        #[arg(long)]
+        reason: Option<String>,
+    },
     /// List the statuses an entry can move to.
     Transitions { entry: String },
     /// Move an entry to another workflow.
@@ -445,6 +480,10 @@ pub enum EntryCommand {
         /// Where it lands: any status not in the done group.
         #[arg(long)]
         status: String,
+        /// Why it moves, kept in its history; required to reopen a finished
+        /// entry.
+        #[arg(long)]
+        reason: Option<String>,
     },
     /// Move an entry, and its fog, to another session.
     Move {

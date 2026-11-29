@@ -345,6 +345,55 @@ pub fn transitions(conn: &Connection, workspace: &Workspace, id: &str) -> Result
     Ok(workflow.allowed_from(&entry.status))
 }
 
+/// One status an entry may move to, and whether the move needs a reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AllowedMove {
+    pub status: String,
+    pub requires_reason: bool,
+}
+
+/// The statuses an entry may move to, each saying whether the move needs a
+/// reason because the status or the transition it uses requires one.
+pub fn allowed_moves(
+    conn: &Connection,
+    workspace: &Workspace,
+    id: &str,
+) -> Result<Vec<AllowedMove>> {
+    let entry = get(conn, workspace, id)?;
+    let workflow = workflow::get(conn, workspace, &entry.workflow)?;
+    Ok(workflow
+        .allowed_from(&entry.status)
+        .into_iter()
+        .map(|status| AllowedMove {
+            requires_reason: workflow.move_requires_reason(&entry.status, &status),
+            status,
+        })
+        .collect())
+}
+
+/// What a change records beside itself: the reason the agent gave, kept on
+/// the version it writes.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChangeNotes<'a> {
+    pub reason: Option<&'a Reason>,
+}
+
+impl<'a> ChangeNotes<'a> {
+    /// Notes that carry only `reason`.
+    pub fn reason(reason: &'a Reason) -> ChangeNotes<'a> {
+        ChangeNotes {
+            reason: Some(reason),
+        }
+    }
+
+    fn version_note(&self) -> version::VersionNote<'a> {
+        version::VersionNote {
+            reason: self.reason.map(Reason::as_str),
+            also_changed: &[],
+        }
+    }
+}
+
 /// Refuses a change that leaves an entry of a closed session unfinished: a
 /// closed session holds only done entries (spec FR-010). Called after the
 /// change and before its version, so a refusal rolls the change back.
@@ -534,13 +583,28 @@ fn ensure_finished_entry_children_finished(conn: &Connection, row: i64) -> Resul
 }
 
 /// Moves an entry to another status of its workflow, refusing a change that
-/// no transition allows.
+/// no transition allows. A move that needs a reason is refused; see
+/// [`set_status_with`].
 pub fn set_status(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
     status: &str,
+) -> Result<Entry> {
+    set_status_with(conn, workspace, acting, id, status, ChangeNotes::default())
+}
+
+/// [`set_status`] with the notes the change records. A move into a status
+/// that requires a reason, or along a transition that does, is refused with
+/// `REASON_REQUIRED` unless `notes` carries one (spec FR-024).
+pub fn set_status_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    status: &str,
+    notes: ChangeNotes<'_>,
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     let workflow = workflow::get(conn, workspace, &entry.workflow)?;
@@ -570,17 +634,40 @@ pub fn set_status(
             })),
         );
     }
+    if notes.reason.is_none() && workflow.move_requires_reason(&entry.status, &target.name) {
+        let by_status = target.requires_reason;
+        return Err(Error::new(
+            ErrorCode::ReasonRequired,
+            format!(
+                "moving {id} from '{}' to '{}' needs a reason, because {}; run `ornotes entry status {id} {} --reason <text>`",
+                entry.status,
+                target.name,
+                if by_status {
+                    format!("the status '{}' requires one", target.name)
+                } else {
+                    "the transition requires one".to_owned()
+                },
+                target.name
+            ),
+        )
+        .with_details(json!({
+            "entry": id,
+            "from": entry.status,
+            "to": target.name,
+        })));
+    }
     conn.execute(
         "UPDATE entries SET status_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
     )?;
     ensure_finish_checks(conn, entry.row)?;
-    version::write_version(conn, entry.row, acting.id)?;
+    version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }
 
 /// Moves an entry to another workflow, in the status named, which must not
-/// be in the done group (spec FR-021).
+/// be in the done group (spec FR-021). Reopening a finished entry this way
+/// is refused; see [`set_workflow_with`].
 pub fn set_workflow(
     conn: &Connection,
     workspace: &Workspace,
@@ -588,6 +675,29 @@ pub fn set_workflow(
     id: &str,
     workflow: &str,
     status: &str,
+) -> Result<Entry> {
+    set_workflow_with(
+        conn,
+        workspace,
+        acting,
+        id,
+        workflow,
+        status,
+        ChangeNotes::default(),
+    )
+}
+
+/// [`set_workflow`] with the notes the change records. Moving a finished
+/// entry reopens it, which is refused with `REASON_REQUIRED` unless `notes`
+/// carries a reason (spec FR-021).
+pub fn set_workflow_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    workflow: &str,
+    status: &str,
+    notes: ChangeNotes<'_>,
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     let target = workflow::get(conn, workspace, workflow)?;
@@ -598,12 +708,26 @@ pub fn set_workflow(
             entry.id, entry.id, target_status.name
         )
     })?;
+    if notes.reason.is_none() && entry.status_group == StatusGroup::Done {
+        return Err(Error::new(
+            ErrorCode::ReasonRequired,
+            format!(
+                "{id} is finished in '{}', and moving it to another workflow reopens it, which needs a reason; run `ornotes entry workflow {id} {} --status {} --reason <text>`",
+                entry.status, target.name, target_status.name
+            ),
+        )
+        .with_details(json!({
+            "entry": id,
+            "from": {"workflow": entry.workflow, "status": entry.status},
+            "to": {"workflow": target.name, "status": target_status.name},
+        })));
+    }
     conn.execute(
         "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
         params![entry.row, target.id, target_status.id],
     )?;
     ensure_finish_checks(conn, entry.row)?;
-    version::write_version(conn, entry.row, acting.id)?;
+    version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }
 

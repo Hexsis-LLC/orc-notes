@@ -5,7 +5,9 @@ use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{EntryState, describe_changes, entry_line, fog_line, section};
 use ornotes_core::clock;
-use ornotes_core::entry::{self, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail};
+use ornotes_core::entry::{
+    self, ChangeNotes, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail,
+};
 use ornotes_core::fog;
 use ornotes_core::link::{self, LinkKind};
 use ornotes_core::types::Reason;
@@ -79,17 +81,25 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             })?;
             Ok(changed("Changed", &edited).with_instructions(due))
         }
-        EntryCommand::Status { entry: id, status } => {
+        EntryCommand::Status {
+            entry: id,
+            status,
+            reason,
+        } => {
+            let reason = optional_reason(reason)?;
+            let notes = ChangeNotes {
+                reason: reason.as_ref(),
+            };
             let (moved, due) = ctx.session_write(|tx, workspace, session| {
-                entry::set_status(tx, workspace, session, id, status)
+                entry::set_status_with(tx, workspace, session, id, status, notes)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
         }
         EntryCommand::Transitions { entry: id } => {
-            let (found, allowed) = ctx.read(|tx, workspace| {
+            let (found, moves) = ctx.read(|tx, workspace| {
                 Ok((
                     entry::get(tx, workspace, id)?,
-                    entry::transitions(tx, workspace, id)?,
+                    entry::allowed_moves(tx, workspace, id)?,
                 ))
             })?;
             let text = format!(
@@ -97,14 +107,35 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 found.id,
                 found.workflow,
                 found.status,
-                if allowed.is_empty() {
+                if moves.is_empty() {
                     "no other status".to_owned()
                 } else {
-                    allowed.join(", ")
+                    moves
+                        .iter()
+                        .map(|allowed| {
+                            if allowed.requires_reason {
+                                format!("{} (requires a reason)", allowed.status)
+                            } else {
+                                allowed.status.clone()
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 }
             );
+            let allowed: Vec<&str> = moves.iter().map(|m| m.status.as_str()).collect();
+            let requires_reason: Vec<&str> = moves
+                .iter()
+                .filter(|m| m.requires_reason)
+                .map(|m| m.status.as_str())
+                .collect();
             Ok(Output::new(
-                json!({"entry": found.id, "status": found.status, "allowed": allowed}),
+                json!({
+                    "entry": found.id,
+                    "status": found.status,
+                    "allowed": allowed,
+                    "requires_reason": requires_reason,
+                }),
                 text,
             ))
         }
@@ -112,9 +143,14 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             entry: id,
             workflow,
             status,
+            reason,
         } => {
+            let reason = optional_reason(reason)?;
+            let notes = ChangeNotes {
+                reason: reason.as_ref(),
+            };
             let (moved, due) = ctx.session_write(|tx, workspace, session| {
-                entry::set_workflow(tx, workspace, session, id, workflow, status)
+                entry::set_workflow_with(tx, workspace, session, id, workflow, status, notes)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
         }
@@ -211,6 +247,14 @@ fn link(args: &LinkArgs, ctx: &mut Context, unlink: bool) -> CommandResult {
         }
     );
     Ok(output.with_instructions(due))
+}
+
+/// An optional `--reason`, refused when blank.
+fn optional_reason(reason: &Option<String>) -> Result<Option<Reason>, Error> {
+    reason
+        .as_deref()
+        .map(|text| Reason::new(text, "reason"))
+        .transpose()
 }
 
 /// Reads `--body`, or `--body-file` (`-` for standard input).

@@ -110,7 +110,15 @@ mod given_the_baseline_work_workflow {
         let (mut test, workspace, session) = setup();
 
         test.write(|tx| {
-            workflow::add_transition(tx, &workspace, &session, "work", Some("todo"), "done")
+            workflow::add_transition(
+                tx,
+                &workspace,
+                &session,
+                "work",
+                Some("todo"),
+                "done",
+                false,
+            )
         });
 
         let changes: i64 = test
@@ -131,7 +139,15 @@ mod given_the_baseline_work_workflow {
         let (mut test, workspace, session) = setup();
 
         let error = test.write_err(|tx| {
-            workflow::add_transition(tx, &workspace, &session, "work", Some("todo"), "doing")
+            workflow::add_transition(
+                tx,
+                &workspace,
+                &session,
+                "work",
+                Some("todo"),
+                "doing",
+                false,
+            )
         });
 
         assert_eq!(error.code, ErrorCode::TransitionExists);

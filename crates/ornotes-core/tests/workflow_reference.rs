@@ -2,9 +2,7 @@ mod support;
 
 use ornotes_core::baseline;
 use ornotes_core::instruction::{self, Cadence, InstructionsView, Layer};
-use ornotes_core::workflow_reference::{
-    StatusReference, TransitionReference, WorkflowReference, workflow_reference,
-};
+use ornotes_core::workflow_reference::{StatusReference, WorkflowReference, workflow_reference};
 use support::TestWorkspace;
 
 mod given_a_workspace_with_the_baseline {
@@ -67,9 +65,8 @@ mod given_a_workspace_with_the_baseline {
             assert!(baseline::WORKFLOWS.iter().all(|workflow| {
                 let found = find(&reference, workflow.name).unwrap();
                 workflow.transitions.iter().all(|(from, to)| {
-                    found.transitions.contains(&TransitionReference {
-                        from: from.map(str::to_owned),
-                        to: (*to).to_owned(),
+                    found.transitions.iter().any(|transition| {
+                        transition.from.as_deref() == *from && transition.to == *to
                     })
                 })
             }));
@@ -100,6 +97,7 @@ mod given_a_workspace_with_the_baseline {
                     name: "review".to_owned(),
                     group: ornotes_core::types::StatusGroup::Waiting,
                     needs_human: true,
+                    requires_reason: false,
                 })
         );
     }

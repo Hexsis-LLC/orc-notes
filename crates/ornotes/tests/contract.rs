@@ -393,7 +393,10 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "entry status",
         "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
-    ("entry transitions", "{allowed:[_],entry:_,status:_}"),
+    (
+        "entry transitions",
+        "{allowed:[_],entry:_,requires_reason:[],status:_}",
+    ),
     (
         "entry workflow",
         "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
@@ -480,7 +483,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "instructions",
-        "{global:[],harness:[],workflows:[{name:_,statuses:[{group:_,name:_,needs_human:_}],transitions:[{from:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,text:_}]}",
+        "{global:[],harness:[],workflows:[{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,text:_}]}",
     ),
     (
         "instructions add",
@@ -500,15 +503,15 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workflow list",
-        "{workflows:[{name:_,statuses:[{group:_,name:_,needs_human:_}],transitions:[{from:_,to:_}]}]}",
+        "{workflows:[{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}]}",
     ),
     (
         "workflow show",
-        "{workflow:{name:_,statuses:[{group:_,name:_,needs_human:_}],transitions:[{from:_,to:_}]}}",
+        "{workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
     (
         "workflow status add",
-        "{workflow:{name:_,statuses:[{group:_,name:_,needs_human:_}],transitions:[{from:_,to:_}]}}",
+        "{workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
     ("workflow move-entries", "{moved:_}"),
     ("link", "{reference:_}"),
