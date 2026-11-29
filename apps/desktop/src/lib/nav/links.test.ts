@@ -17,7 +17,7 @@ afterEach(() => {
 	document.body.innerHTML = '';
 });
 
-describe("Given a link in a note", () => {
+describe('Given a link in a note', () => {
 	it("When it's right-clicked, even on its text, then WebKit's menu with Open Link doesn't show", () => {
 		expect(rightClick(document.querySelector('em')!).defaultPrevented).toBe(true);
 	});
