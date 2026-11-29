@@ -1027,10 +1027,12 @@ pub(crate) fn ensure_reopened_not_under_finished(
                     reopen_advice(finished)
                 ),
                 Some(session) => format!(
-                    "{rule}; {finished} belongs to the deleted session '{}', so to reopen it first, {}, reopen it with {}, then {child}; or remove {child} from {finished} with {unlink}",
+                    "{rule}; {finished} belongs to the deleted session '{}', so to reopen it first, {}, reopen it with {}, then {child}; or remove {child} from {finished} with {unlink}; if you restored '{}', then hide it again with {}",
                     session.name,
                     take_over_advice(session, finished, acting),
-                    reopen_advice(finished)
+                    reopen_advice(finished),
+                    session.name,
+                    session.delete_command()
                 ),
             }
         },
@@ -1077,10 +1079,12 @@ pub(crate) fn ensure_reopened_not_under_finished(
                     reopen_advice(finished)
                 ),
                 Some(session) => format!(
-                    "{rule}; {finished} belongs to the deleted session '{}', so {}, then reopen it first with {} or remove the link with {unlink}, then reopen {blocker}",
+                    "{rule}; {finished} belongs to the deleted session '{}', so {}, then reopen it first with {} or remove the link with {unlink}, then reopen {blocker}, then hide '{}' again with {}",
                     session.name,
                     take_over_advice(session, finished, acting),
-                    reopen_advice(finished)
+                    reopen_advice(finished),
+                    session.name,
+                    session.delete_command()
                 ),
             }
         },
@@ -1141,6 +1145,13 @@ impl DeletedSession {
         }
     }
 
+    /// The command that hides it again once its entry is taken over, so that
+    /// following the advice doesn't undo another session's delete. It is
+    /// restored closed, so it can be deleted at once.
+    pub(crate) fn delete_command(&self) -> String {
+        format!("`ornotes session delete {} --reason <text>`", self.name)
+    }
+
     /// Its item in a refusal's `details.deleted_sessions`.
     pub(crate) fn detail(&self) -> Value {
         json!({"session": self.name, "deleted_at": self.deleted_at})
@@ -1176,8 +1187,8 @@ fn take_over_advice(session: &DeletedSession, entry: &str, acting: &str) -> Stri
 
 /// What to add to a refusal that lists several entries when some of them
 /// belong to deleted sessions, as `(entry, session)` pairs: restore each
-/// session and take each entry over into `acting` first. Empty when none
-/// does.
+/// session, take each entry over into `acting`, then hide each session
+/// again. Empty when none does.
 fn deleted_sessions_advice(deleted: &[(String, DeletedSession)], acting: &str) -> String {
     if deleted.is_empty() {
         return String::new();
@@ -1193,7 +1204,7 @@ fn deleted_sessions_advice(deleted: &[(String, DeletedSession)], acting: &str) -
         })
         .collect();
     format!(
-        "; for each entry of a deleted session ({}), first restore its session and take the entry over with `ornotes entry move <entry> --to-session {acting} --reason <text>`",
+        "; for each entry of a deleted session ({}), first restore its session and take the entry over with `ornotes entry move <entry> --to-session {acting} --reason <text>`, then hide each session again with `ornotes session delete <session> --reason <text>`",
         listed.join("; ")
     )
 }
@@ -2160,9 +2171,11 @@ fn ensure_deletable(
         }
         let message = match (children.as_slice(), deleted.as_slice()) {
             ([(child, _, _)], [(_, session)]) => format!(
-                "{id} has the live child {child}; {child} belongs to the deleted session '{}', so {}, then delete it with `ornotes entry delete {child} --reason <text>` or remove it from {id} with `ornotes entry unlink {child} --part-of {id} --reason <text>`",
+                "{id} has the live child {child}; {child} belongs to the deleted session '{}', so {}, then delete it with `ornotes entry delete {child} --reason <text>` or remove it from {id} with `ornotes entry unlink {child} --part-of {id} --reason <text>`, then hide '{}' again with {}",
                 session.name,
-                take_over_advice(session, child, &acting.name)
+                take_over_advice(session, child, &acting.name),
+                session.name,
+                session.delete_command()
             ),
             _ => format!(
                 "{id} has the live {} {}; delete each child first, or remove it from {id} with `ornotes entry unlink <child> --part-of {id} --reason <text>`{}",

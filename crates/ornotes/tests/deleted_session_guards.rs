@@ -53,25 +53,58 @@ mod given_a_blocker_whose_finished_dependent_is_in_a_deleted_session {
     }
 
     #[test]
-    fn when_the_blocker_is_reopened_after_the_advised_restore_take_over_and_reopen_then_it_succeeds()
+    fn when_the_blocker_is_reopened_after_the_advised_restore_take_over_reopen_and_hide_then_it_succeeds()
      {
         let env = setup();
         let advice = advised(&attempt(&env, REOPEN));
 
-        let run = after(&env, &[&advice[0], &advice[1], &advice[2]], REOPEN);
+        let run = after(
+            &env,
+            &[&advice[0], &advice[1], &advice[2], &advice[4]],
+            REOPEN,
+        );
 
         assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     }
 
     #[test]
-    fn when_the_blocker_is_reopened_after_the_advised_restore_take_over_and_unlink_then_it_succeeds()
+    fn when_the_blocker_is_reopened_after_the_advised_restore_take_over_unlink_and_hide_then_it_succeeds()
      {
         let env = setup();
         let advice = advised(&attempt(&env, REOPEN));
 
-        let run = after(&env, &[&advice[0], &advice[1], &advice[3]], REOPEN);
+        let run = after(
+            &env,
+            &[&advice[0], &advice[1], &advice[3], &advice[4]],
+            REOPEN,
+        );
 
         assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    mod when_the_whole_advised_sequence_has_run {
+        use super::*;
+
+        fn act() -> Env {
+            let env = setup();
+            let advice = advised(&attempt(&env, REOPEN));
+            after(
+                &env,
+                &[&advice[0], &advice[1], &advice[2], &advice[4]],
+                REOPEN,
+            );
+            env
+        }
+
+        #[test]
+        fn then_the_deleted_session_is_hidden_again() {
+            assert!(!listed_sessions(&act()).contains(&"a".to_owned()));
+        }
+
+        #[test]
+        fn then_the_taken_over_entry_stays_in_the_acting_session() {
+            assert_eq!(session_of(&act(), "e2"), "s1");
+        }
     }
 }
 
@@ -134,12 +167,16 @@ mod given_a_blocker_whose_finished_dependent_is_in_a_deleted_session_whose_name_
     }
 
     #[test]
-    fn when_the_blocker_is_reopened_after_the_advised_restore_take_over_and_reopen_then_it_succeeds()
+    fn when_the_blocker_is_reopened_after_the_advised_restore_take_over_reopen_and_hide_then_it_succeeds()
      {
         let env = setup();
         let advice = advised(&attempt(&env, REOPEN));
 
-        let run = after(&env, &[&advice[0], &advice[1], &advice[2]], REOPEN);
+        let run = after(
+            &env,
+            &[&advice[0], &advice[1], &advice[2], &advice[4]],
+            REOPEN,
+        );
 
         assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     }
@@ -185,14 +222,43 @@ mod given_a_child_whose_finished_parent_is_in_a_deleted_session {
     }
 
     #[test]
-    fn when_the_child_is_reopened_after_the_advised_restore_take_over_and_reopen_then_it_succeeds()
-    {
+    fn when_the_child_is_reopened_after_the_advised_restore_take_over_reopen_and_hide_then_it_succeeds()
+     {
         let env = setup();
         let advice = advised(&attempt(&env, REOPEN));
 
-        let run = after(&env, &[&advice[0], &advice[1], &advice[2]], REOPEN);
+        let run = after(
+            &env,
+            &[&advice[0], &advice[1], &advice[2], &advice[4]],
+            REOPEN,
+        );
 
         assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    mod when_the_whole_advised_sequence_has_run {
+        use super::*;
+
+        fn act() -> Env {
+            let env = setup();
+            let advice = advised(&attempt(&env, REOPEN));
+            after(
+                &env,
+                &[&advice[0], &advice[1], &advice[2], &advice[4]],
+                REOPEN,
+            );
+            env
+        }
+
+        #[test]
+        fn then_the_deleted_session_is_hidden_again() {
+            assert!(!listed_sessions(&act()).contains(&"a".to_owned()));
+        }
+
+        #[test]
+        fn then_the_taken_over_entry_stays_in_the_acting_session() {
+            assert_eq!(session_of(&act(), "e1"), "s1");
+        }
     }
 
     #[test]
@@ -250,25 +316,58 @@ mod given_a_parent_whose_done_child_is_in_a_deleted_session {
     }
 
     #[test]
-    fn when_the_parent_is_deleted_after_the_advised_restore_take_over_and_child_delete_then_it_succeeds()
+    fn when_the_parent_is_deleted_after_the_advised_restore_take_over_child_delete_and_hide_then_it_succeeds()
      {
         let env = setup();
         let advice = advised(&attempt(&env, DELETE));
 
-        let run = after(&env, &[&advice[0], &advice[1], &advice[2]], DELETE);
+        let run = after(
+            &env,
+            &[&advice[0], &advice[1], &advice[2], &advice[4]],
+            DELETE,
+        );
 
         assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     }
 
     #[test]
-    fn when_the_parent_is_deleted_after_the_advised_restore_take_over_and_unlink_then_it_succeeds()
-    {
+    fn when_the_parent_is_deleted_after_the_advised_restore_take_over_unlink_and_hide_then_it_succeeds()
+     {
         let env = setup();
         let advice = advised(&attempt(&env, DELETE));
 
-        let run = after(&env, &[&advice[0], &advice[1], &advice[3]], DELETE);
+        let run = after(
+            &env,
+            &[&advice[0], &advice[1], &advice[3], &advice[4]],
+            DELETE,
+        );
 
         assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    mod when_the_whole_advised_sequence_has_run {
+        use super::*;
+
+        fn act() -> Env {
+            let env = setup();
+            let advice = advised(&attempt(&env, DELETE));
+            after(
+                &env,
+                &[&advice[0], &advice[1], &advice[3], &advice[4]],
+                DELETE,
+            );
+            env
+        }
+
+        #[test]
+        fn then_the_deleted_session_is_hidden_again() {
+            assert!(!listed_sessions(&act()).contains(&"a".to_owned()));
+        }
+
+        #[test]
+        fn then_the_taken_over_entry_stays_in_the_acting_session() {
+            assert_eq!(session_of(&act(), "e2"), "s1");
+        }
     }
 }
 
@@ -360,6 +459,25 @@ fn refusal(run: &Run) -> (i32, String) {
             .unwrap_or("")
             .to_owned(),
     )
+}
+
+/// The names of the sessions `session list --all` shows, which leaves out
+/// deleted sessions.
+fn listed_sessions(env: &Env) -> Vec<String> {
+    env.json(&["session", "list", "--all"])["data"]["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|session| session["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The session `id` belongs to.
+fn session_of(env: &Env, id: &str) -> String {
+    env.json(&["entry", "show", id])["data"]["entry"]["session"]
+        .as_str()
+        .unwrap()
+        .to_owned()
 }
 
 /// The names in a refusal's `details.deleted_sessions`, in order.
