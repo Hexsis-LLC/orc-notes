@@ -10,15 +10,26 @@ use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
+/// The oldest schema the app reads. Schema 4 only adds `entries.checked_at`,
+/// the staleness clock, which no read the app makes uses, so the app also
+/// reads a database the CLI hasn't migrated yet, one version behind. A
+/// schema change past 4 must revisit this: a test pins both numbers.
+pub const OLDEST_READABLE: i64 = 3;
+
+/// Whether the app reads a database at `version` as it is.
+pub fn readable(version: i64) -> bool {
+    (OLDEST_READABLE..=SCHEMA_VERSION).contains(&version)
+}
+
 /// What the app finds where the database should be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DatabaseState {
-    /// At this core's schema: ready to read.
+    /// At a schema the app reads: this core's, or [`OLDEST_READABLE`] and later.
     Ready,
     /// No database yet: `ornotes init` creates it.
     Missing,
-    /// At an older schema: the CLI migrates it on its next run.
+    /// Older than the app reads: the CLI migrates it on its next run.
     Older,
     /// At a newer schema than this core knows: the app needs upgrading.
     Newer,
@@ -42,7 +53,7 @@ pub enum Opened {
     Unavailable(DatabaseStatus),
 }
 
-/// A read-only connection to a database at this core's schema. SQLite opens
+/// A read-only connection to a database at a schema the app reads. SQLite opens
 /// it read-only and `query_only` refuses writes, so nothing it runs can
 /// change the database.
 #[derive(Debug)]
@@ -73,10 +84,12 @@ pub fn open(dir: &Path) -> Result<Opened> {
     conn.busy_timeout(BUSY_TIMEOUT)?;
     conn.pragma_update(None, "query_only", true)?;
     let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    let state = match version.cmp(&SCHEMA_VERSION) {
-        std::cmp::Ordering::Equal => DatabaseState::Ready,
-        std::cmp::Ordering::Less => DatabaseState::Older,
-        std::cmp::Ordering::Greater => DatabaseState::Newer,
+    let state = if readable(version) {
+        DatabaseState::Ready
+    } else if version < OLDEST_READABLE {
+        DatabaseState::Older
+    } else {
+        DatabaseState::Newer
     };
     let status = DatabaseStatus {
         state,

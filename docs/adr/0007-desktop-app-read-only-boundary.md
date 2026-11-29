@@ -4,6 +4,8 @@ status: accepted
 
 # Enforce the desktop app's read-only boundary in three layers
 
+> Amended on 2026-11-29: at schema 4 the app also reads a schema 3 database, one version behind, as ready, still read-only and never migrated or backed up: schema 4 only adds `entries.checked_at`, which no app read uses. A database older than that is still reported older, asking the person to run the CLI. `ornotes_core::read_only::OLDEST_READABLE` names the oldest schema read, a test runs every read command against a schema 3 database, and another pins the two versions so a later schema revisits them.
+
 > Amended on 2026-11-29: the main window also gets `core:window:allow-start-dragging` and `core:window:allow-internal-toggle-maximize`, so that once the window has no title bar its toolbar and the sidebar's top band drag it and a double click zooms it, as a Mac title bar does. Both move or zoom the window and nothing else: no network, no data access, and no write. The capability test pins them with the rest ([decision](../product-decisions.md#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)).
 
 The desktop app is a read-only view for people: it changes no workspace, session, entry, fog item, workflow, or instruction ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)), and it makes no network connection ([decision](../product-decisions.md#keep-or-notes-offline-only-and-open-source)). A rule that only the views keep would break the first time a view gains a careless control, so the app enforces it in three layers, each of which holds on its own.

@@ -3,7 +3,6 @@
 
 use crate::error::{CommandError, CommandResult};
 use ornotes_core::read_only::{self, DatabaseStatus, Opened, ReadOnlyStore};
-use ornotes_core::schema::SCHEMA_VERSION;
 use rusqlite::Transaction;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -53,7 +52,7 @@ impl AppState {
             !store
                 .connection()
                 .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
-                .is_ok_and(|version| version == SCHEMA_VERSION)
+                .is_ok_and(read_only::readable)
         });
         if stale {
             *guard = None;

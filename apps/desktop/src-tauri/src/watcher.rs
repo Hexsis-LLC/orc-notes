@@ -66,7 +66,7 @@ impl Watcher {
                 && store
                     .connection()
                     .pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
-                    .is_ok_and(|version| version != ornotes_core::schema::SCHEMA_VERSION)
+                    .is_ok_and(|version| !read_only::readable(version))
             {
                 self.store = None;
             }

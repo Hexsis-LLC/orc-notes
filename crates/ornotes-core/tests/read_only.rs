@@ -1,6 +1,6 @@
 mod support;
 
-use ornotes_core::read_only::{self, DatabaseState, Opened};
+use ornotes_core::read_only::{self, DatabaseState, OLDEST_READABLE, Opened};
 use ornotes_core::schema::{SCHEMA_VERSION, create_at_version};
 use ornotes_core::store::DATABASE_FILE;
 use rusqlite::Connection;
@@ -48,13 +48,13 @@ mod given_an_empty_data_folder {
     }
 }
 
-mod given_a_database_at_an_older_schema {
+mod given_a_database_older_than_the_app_reads {
     use super::*;
 
     fn setup() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
-        create_at_version(&conn, SCHEMA_VERSION - 1).unwrap();
+        create_at_version(&conn, OLDEST_READABLE - 1).unwrap();
         dir
     }
 
@@ -79,7 +79,7 @@ mod given_a_database_at_an_older_schema {
                 ),
                 (
                     DatabaseState::Older,
-                    Some(SCHEMA_VERSION - 1),
+                    Some(OLDEST_READABLE - 1),
                     SCHEMA_VERSION
                 )
             );
@@ -101,6 +101,50 @@ mod given_a_database_at_an_older_schema {
                 .collect();
             assert!(names.is_empty(), "backups: {names:?}");
         }
+    }
+}
+
+mod given_a_database_one_schema_behind {
+    use super::*;
+
+    mod when_it_opens_read_only {
+        use super::*;
+
+        fn act() -> (tempfile::TempDir, Vec<u8>, read_only::DatabaseStatus) {
+            let dir = tempfile::tempdir().unwrap();
+            let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            create_at_version(&conn, SCHEMA_VERSION - 1).unwrap();
+            drop(conn);
+            let before = bytes(dir.path());
+            let status = read_only::status(dir.path()).unwrap();
+            (dir, before, status)
+        }
+
+        #[test]
+        fn then_it_is_ready_at_its_own_version() {
+            let (_dir, _, status) = act();
+            assert_eq!(
+                (status.state, status.schema_version),
+                (DatabaseState::Ready, Some(SCHEMA_VERSION - 1))
+            );
+        }
+
+        #[test]
+        fn then_it_is_not_migrated() {
+            let (dir, before, _) = act();
+            assert_eq!(bytes(dir.path()), before);
+        }
+    }
+}
+
+// Schema 4 only added a column no app read uses; a later schema must
+// revisit which versions the app reads before this pin changes.
+mod given_the_schemas_the_app_reads {
+    use super::*;
+
+    #[test]
+    fn then_they_are_3_and_4() {
+        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 4));
     }
 }
 

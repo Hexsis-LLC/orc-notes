@@ -108,7 +108,7 @@ type Instruction = {
 
 | Command | Arguments | Returns |
 | --- | --- | --- |
-| `database_status` | none | `{ state: 'ready' \| 'missing' \| 'older' \| 'newer', path: string, schema_version: number \| null, app_schema_version: number }`; the app's schema version is the core's, 3 |
+| `database_status` | none | `{ state: 'ready' \| 'missing' \| 'older' \| 'newer', path: string, schema_version: number \| null, app_schema_version: number }`; the app's schema version is the core's, 4, and it also reads schema 3 as `ready`, since schema 4 only adds the staleness clock no app read uses |
 | `workspaces` | none | `{ workspaces: (Workspace & { open_sessions: number; waiting_on_human: number; reference: string })[] }`, most recently active first, then by creation |
 | `waiting_on_you` | none | `{ total: number, workspaces: { workspace: string; entries: EntrySummary[] }[] }`, each group most recently changed first |
 | `workspace` | `{ workspace }` | `{ workspace: Workspace, sessions: Session[], workflows: Workflow[], reference: string }`, sessions including closed ones |
@@ -129,6 +129,8 @@ type Instruction = {
 | `skill_install` | `{ harness }` | The `skills` entry for that harness after the install. |
 | `skill_update` | `{ harness }` | The `skills` entry after the update. |
 | `skill_remove` | `{ harness }` | The `skills` entry after the removal. |
+
+The app shows no overdue or stale state. One that's added comes from `ornotes_core::staleness`, which measures overdue from `entries.checked_at`, never from `updated_at`.
 
 Only the three skill commands write anything (ADR 0007), and they write only the skill's file, never the database. The skill gate from [ADR 0006](../adr/0006-acknowledgement-model.md) applies to a copy the app installs or updates as to one the CLI writes: the CLI holds writes until an agent rereads it and runs `ornotes skills ack`, which the About screen says after an install or update. `machine_instructions` and `workspace_instructions` leave out instructions removed with `ornotes instructions remove`. The human note's text appears only in `human_note` and in `compare`'s `human_note_diff`; every other command carries `has_human_note` alone, as the CLI's reads do.
 
