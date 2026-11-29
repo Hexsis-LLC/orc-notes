@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "operationId": "track-d3ca2d1d4b0a9b704d6ed0dceb3aa325",
+  "kind": "track",
+  "status": "completed",
+  "approvalDigest": "5caaa072d7d8171332d62e55671fb5423b8dc46cfc400d526690e0763a3aa085",
+  "baseCommit": "d405a8daaac53d15bff311e807865b1d5bb04700",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "cd920af80f52cef26df48bd8c4a407861c39b7a683b98fd7def7a6431b0a8423"
+    },
+    {
+      "path": ".cadre/tracks/agent-skills/dependency-context.json",
+      "sha256": "5ef92e90ca82274d86688aabc34b6d0e2f0998d55f305ff3aa51389fd7f7a4de"
+    },
+    {
+      "path": ".cadre/tracks/agent-skills/learning.md",
+      "sha256": "d8c9d93b4274cf4a7f5716ecb016208c9e0d85c5c8bf0abab9025fc6769a210b"
+    },
+    {
+      "path": ".cadre/tracks/agent-skills/plan.md",
+      "sha256": "cbf4f148423dea65c5c923685351f87c3d7dc0a1e39e078bf32ba7c112027cef"
+    },
+    {
+      "path": ".cadre/tracks/agent-skills/spec.md",
+      "sha256": "611ec0e4446a19df8d1fa74cdbee9eed7899a284893336b5b98d393e85ad4925"
+    },
+    {
+      "path": ".cadre/tracks/agent-skills/state.json",
+      "sha256": "59d523b8b798dcca00e07568cf20f30a8d08ee7c991631e537a4b98a9dc3b5eb"
+    }
+  ]
+}
