@@ -74,6 +74,9 @@ describe('Given entries needing the human in two workspaces', () => {
 
 	describe('When Waiting on you opens', () => {
 		beforeEach(async () => {
+			// Both workspaces last shown as maps.
+			localStorage.setItem('ornotes.view.or-notes', 'map');
+			localStorage.setItem('ornotes.view.skills', 'map');
 			mockBackend({
 				waiting_on_you: () => waiting,
 				workspace,
@@ -153,6 +156,31 @@ describe('Given entries needing the human in two workspaces', () => {
 				'or-notes/e2',
 				'e2, Newer ask'
 			]);
+		});
+	});
+});
+
+describe('Given a workspace last shown as the list, with an entry waiting on you', () => {
+	afterEach(() => {
+		localStorage.clear();
+		clearMocks();
+	});
+
+	describe('When Waiting on you opens', () => {
+		beforeEach(async () => {
+			localStorage.setItem('ornotes.view.or-notes', 'list');
+			mockBackend({ waiting_on_you: () => waiting, workspace, entry, human_note: humanNote });
+			render(Page);
+			await settle();
+			flushSync();
+		});
+
+		it("Then its item opens the entry through the list, where Back lands on the entry's row", () => {
+			const link = within(screen.getByRole('article', { name: 'Newer ask' })).getByRole('link', {
+				name: 'Newer ask'
+			});
+
+			expect(link.dataset.via).toBe('/w/or-notes/list');
 		});
 	});
 });

@@ -255,6 +255,12 @@ Accepted on 2026-11-29. The owner said: "In the desktop track on the map, it sho
 
 So every card and row of an entry with entries inside, on the workspace map, entry maps, the list, and Kanban, and every crumb of a lineage, rolls up what's inside it at any depth beside its own status: above all, how many wait on you, in the accent, listing each with a link straight to it; then, quietly, done of total, open fog, and whether some are blocked. Deleted entries and entries of deleted sessions are left out, so the counts match what the views show, and the core computes it for the reads the app already makes ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
 
+## Apply the map's feedback to the list too, where it fits
+
+Accepted on 2026-11-29. The owner said: "Anything that I'm talking about maps right now should be applied to the list view as well. I just prefer the map, which is why I'm testing that first. At least the things that do apply to the list view should apply there. Don't force something in there that doesn't really make sense."
+
+So the list, and Kanban where it fits, gets what the map gets for getting around: Waiting on you and roll-up links go through the view the workspace opens in, landing on the entry's row; back and forward restore the list's scroll and filters; a parent's children are a level of the list you can step into and back out of, with a lineage breadcrumb; rows grow into what they open and take the return highlight; and parent rows show their roll-up. What belongs to a canvas stays on the map: pan and zoom, the zoom control, Fit, the key, and the dot grid ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.

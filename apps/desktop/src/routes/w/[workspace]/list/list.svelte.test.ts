@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntrySummary, Filter } from '$lib/api';
 import { clearMocks, mockBackend } from '$lib/api/testing';
 import { workspaceContext } from '$lib/components/workspace/context';
+import { currentView } from '$lib/nav/current.svelte';
 import { settle, summary, testSessions, testWorkflows } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
@@ -117,6 +118,51 @@ describe('Given entries in each status group, a done one, and a deleted one', ()
 
 		it('Then the done group appears', () => {
 			expect(groupTitles()).toContain('Done 1');
+		});
+	});
+});
+
+describe('Given e8 and e9 inside e7, which is inside e6', () => {
+	const nested: EntrySummary[] = [
+		summary('e6', { status_group: 'in_progress', title: 'Desktop app track' }),
+		summary('e7', { status_group: 'in_progress', title: 'Build the map', parent: 'e6' }),
+		summary('e8', { status_group: 'todo', title: 'Draw the dots', parent: 'e7' }),
+		summary('e9', { status_group: 'todo', title: 'Hide the key', parent: 'e7' })
+	];
+
+	beforeEach(() => {
+		mockBackend({
+			entries: ({ filter }) => {
+				const parent = (filter as Filter).parent;
+				return { entries: parent ? nested.filter((e) => e.parent === parent) : nested, fog: [] };
+			}
+		});
+	});
+
+	afterEach(() => clearMocks());
+
+	describe("When the list shows e7's children", () => {
+		beforeEach(async () => {
+			show('?parent=e7');
+			await settle();
+			flushSync();
+		});
+
+		it('Then the breadcrumb is the lineage up from e7, a level inside the list', () => {
+			expect(currentView.crumbs.map((c) => [c.id ?? c.label, c.href])).toEqual([
+				['or-notes', '/w/or-notes'],
+				['List', '/w/or-notes/list'],
+				['e6', '/w/or-notes/list?parent=e6'],
+				['e7', undefined]
+			]);
+		});
+
+		it("Then each row's parent label steps into e7's children", () => {
+			const label = within(screen.getByText('Draw the dots').closest('li')!).getByRole('link', {
+				name: 'in e7'
+			});
+
+			expect(label.getAttribute('href')).toBe('/w/or-notes/list?parent=e7');
 		});
 	});
 });

@@ -77,6 +77,19 @@ Every card, row, and item that opens an entry is a place, `data-place="<workspac
 - **The lineage:** the breadcrumb is the workspace, the view (Map, List, Kanban, or the tab), each entry in the "part of" chain, and the current entry or map, with each entry's ID before its title. It follows the entry's real chain, so a link straight to a deep entry still shows every level. Every crumb but the last goes up to its level: the view opens with the level below's card or row highlighted, and a parent opens its own map centred on the child you came from, highlighted. Going up is a new page in the history. Entry detail's view is the workspace's remembered view. Past four crumbs, the middle ones fold into a "…" menu, as a macOS path control does, keeping the first and the last two (`src/lib/nav/lineage.ts`, `Crumbs.svelte`).
 - **Nested maps:** an entry's own map names its entry in its header with the map glyph, and a card that opens a map shows a bordered mark with the map glyph, how many entries are inside, and its fog, with a tooltip saying it opens that map.
 - **The app menu:** Settings… (⌘,) opens Settings, and About OR Notes opens Settings at its About section.
+- **The list and the map** ([decision](../product-decisions.md#apply-the-maps-feedback-to-the-list-too-where-it-fits)):
+
+  | Behaviour | Map | List | Kanban |
+  | --- | --- | --- | --- |
+  | Waiting on you and roll-up links land on the entry's place | Card on the map it's in (`?focus=`) | Row | Card |
+  | Back and forward restore the view | Pan, zoom, scroll | Scroll, filters | Scroll, filters |
+  | A level you step into | An entry's own map | Its children (`?parent=`), from a row's "in e4" or its roll-up's done of total | Its children (`?parent=`) |
+  | Lineage breadcrumb | Parents open their maps | Parents open their children's list | Parents open their children's Kanban |
+  | Grow and shrink, return highlight | Card | Row | Card |
+  | Roll-up | On the card and its map mark | On the row | On the card, without a list |
+  | Pan, zoom, zoom control, Fit, key, dot grid | Yes | No: the list scrolls | No |
+
+  Where a link lands follows the view the workspace opens in (`placeHref`), so the owner's own view is where Back returns.
 - **What's inside, rolled up** ([decision](../product-decisions.md#surface-what-waits-on-you-inside-a-nested-map)): a card or row with entries inside keeps its own status and shows, beside it, what's inside at any depth. Waiting on you is the accent mark with the "needs you" glyph and a count; pressing it lists each, and each opens over its place on the map it's in, with the transition and the highlight. Then, quietly: done of total inside (in the card's map mark), open fog inside, and the blocked glyph when some are blocked. Map cards and list rows have the list; a Kanban card is one link, so its count names them in a tooltip. Every crumb of a lineage shows how many wait on you inside it, and the "…" shows the largest of the levels it folds, so a branch beside the one you're in never hides what waits on you.
 - **The trail:** opening a place records the page it was opened from. Going back to that page finds the same place in the live screen, gives its link focus (an off-screen map card centres itself at the zoom it had), highlights it, and announces "Back to <id>, <title>" politely.
 - **The transition:** opening grows the new screen out of the place's rectangle into the whole screen by `clip-path`, over a frozen copy of the page left behind; going back shrinks a frozen copy of the page into the place, fading at the end. 220 ms, eased, no bounce. It clips a copy with the Web Animations API rather than using the View Transitions API, which needs Safari 18's WebKit and so isn't on every Mac at the app's macOS 13 floor. With reduced motion, nothing animates and pages switch at once.

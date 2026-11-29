@@ -5,6 +5,7 @@
 	import FilterBar from '$lib/components/entries/FilterBar.svelte';
 	import { kanbanColumns } from '$lib/components/entries/kanban';
 	import RollupMarks from '$lib/components/entries/RollupMarks.svelte';
+	import { placeKey } from '$lib/nav/places';
 	import { glyphFor } from '$lib/components/entries/state';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';
@@ -54,7 +55,10 @@
 				{:else}
 					<ol>
 						{#each column.entries as entry (entry.id)}
-							<li>
+							<li
+								data-place={placeKey(name, entry.id)}
+								data-place-label={`${entry.id}, ${entry.title}`}
+							>
 								<a
 									class={['card', { you: entry.needs_human }]}
 									href={resolve('/w/[workspace]/entry/[entry]', {

@@ -13,7 +13,7 @@
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
-	import { mapPlaceHref } from '$lib/nav/map-place';
+	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
 
 	// Each entry's body and human note, and each session's harness.
@@ -80,7 +80,7 @@
 												workspace: group.workspace,
 												entry: summary.id
 											})}
-											data-via={mapPlaceHref(group.workspace, summary.id, summary.parent)}
+											data-via={placeHref(group.workspace, summary.id, summary.parent)}
 										>
 											{summary.title}
 										</a>

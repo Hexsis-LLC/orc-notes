@@ -9,6 +9,7 @@
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { placeKey } from '$lib/nav/places';
 	import CopyLink from '../CopyLink.svelte';
+	import { levelOf } from '$lib/nav/lineage';
 	import RollupMarks from './RollupMarks.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
 	import { glyphFor } from './state';
@@ -41,11 +42,28 @@
 					>
 						{entry.title}
 					</a>
-					{#if entry.parent}<span class="parent">in {entry.parent}</span>{/if}
+					{#if entry.parent}
+						<!-- Its parent's children, a level of the list it can step into (FR-041);
+						     levelOf resolves the list's route. -->
+						<!-- eslint-disable svelte/no-navigation-without-resolve -->
+						<a
+							class="parent"
+							href={levelOf(workspace, entry.parent, entry.id, 'list')}
+							title={`Show what's inside ${entry.parent}`}
+						>
+							in {entry.parent}
+						</a>
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->
+					{/if}
 					{#if entry.rollup}
 						<!-- What's inside, above the row's link layer so its list opens (FR-040). -->
 						<span class="inside">
-							<RollupMarks rollup={entry.rollup} {workspace} entry={entry.id} />
+							<RollupMarks
+								rollup={entry.rollup}
+								{workspace}
+								entry={entry.id}
+								insideHref={levelOf(workspace, entry.id, entry.id, 'list')}
+							/>
 						</span>
 					{/if}
 					{#if entry.needs_human}<span class="you">Needs you</span>{/if}
@@ -147,6 +165,9 @@
 		display: inline-flex;
 	}
 	.parent {
+		position: relative;
+		z-index: 1;
+		text-decoration: none;
 		flex: none;
 		font: var(--type-id);
 		color: var(--text-3);

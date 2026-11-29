@@ -83,10 +83,7 @@ export function entryLineage(workspace: string, chain: Link[], view: LineageView
 		id: parent.id,
 		label: parent.title,
 		waiting: parent.rollup?.waiting.length ?? 0,
-		href: centredOn(
-			resolve('/w/[workspace]/map/entry/[entry]', { workspace, entry: parent.id }),
-			chain[i + 1].id
-		),
+		href: levelOf(workspace, parent.id, chain[i + 1].id, view),
 		place: place(workspace, chain[i + 1])
 	}));
 	return [
@@ -95,6 +92,42 @@ export function entryLineage(workspace: string, chain: Link[], view: LineageView
 		...parents,
 		{ id: current.id, label: current.title, waiting: current.rollup?.waiting.length ?? 0 }
 	];
+}
+
+/**
+ * The level a parent opens in a view, showing the child below it: on the
+ * map, the parent's own map centred on the child; in the list or Kanban,
+ * the view filtered to the parent's children (FR-041).
+ */
+export function levelOf(
+	workspace: string,
+	parent: string,
+	child: string,
+	view: LineageView
+): string {
+	if (view === 'map')
+		return centredOn(
+			resolve('/w/[workspace]/map/entry/[entry]', { workspace, entry: parent }),
+			child
+		);
+	const path =
+		view === 'list'
+			? resolve('/w/[workspace]/list', { workspace })
+			: resolve('/w/[workspace]/kanban', { workspace });
+	return `${path}?parent=${encodeURIComponent(parent)}`;
+}
+
+/**
+ * The lineage of a list or Kanban view filtered to a parent's children: the
+ * workspace, the view, each of the parent's own parents, and the parent,
+ * last, whose children are showing (FR-041).
+ */
+export function childrenLineage(
+	workspace: string,
+	chain: Link[],
+	view: Exclude<LineageView, 'map'>
+): Crumb[] {
+	return entryLineage(workspace, chain, view);
 }
 
 /** How many crumbs show before the middle ones fold into a menu. */

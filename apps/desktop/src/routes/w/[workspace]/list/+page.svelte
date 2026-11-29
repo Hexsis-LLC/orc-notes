@@ -8,7 +8,8 @@
 	import { glyphFor, groupLabels, groupOrder } from '$lib/components/entries/state';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';
-	import { setCurrentTarget } from '$lib/nav/current.svelte';
+	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
+	import { chainTo, childrenLineage, type Link } from '$lib/nav/lineage';
 	import { filterFromParams } from '$lib/nav/filter';
 
 	const workspace = getWorkspace();
@@ -26,10 +27,26 @@
 		const leads: Record<string, string> = {};
 		for (const e of needing) leads[e.id] = 'No human note yet.';
 		for (const n of notes) leads[n.entry] = leadOf(n.human_note) ?? 'No human note yet.';
-		return { entries: listed.entries, leads };
+		// Filtered to a parent's children, the lineage runs up from that parent.
+		const parent = page.url.searchParams.get('parent');
+		const links: Record<string, Link> = parent
+			? Object.fromEntries((await api.entries(ws, { all: true })).entries.map((e) => [e.id, e]))
+			: {};
+		return { entries: listed.entries, leads, links };
 	});
 
 	setCurrentTarget(() => ({ kind: 'view', workspace: name, filter }));
+
+	// The list of a parent's children is a level inside it (FR-041).
+	setCrumbs(() => {
+		const parent = filter.parent;
+		if (!parent) return null;
+		const links = result.value?.links ?? {};
+		const chain = chainTo(parent, (id) => links[id]);
+		return chain.length > 0
+			? childrenLineage(name, chain, 'list')
+			: [{ label: name }, { label: 'List' }, { id: parent, label: '' }];
+	});
 
 	let entries = $derived(result.value?.entries ?? []);
 	let needing = $derived(entries.filter((e) => e.needs_human && !e.deleted));

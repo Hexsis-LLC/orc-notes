@@ -115,3 +115,21 @@ describe('Given e1 with e50 waiting on you two levels inside it', () => {
 		]);
 	});
 });
+
+describe('Given e50 inside e4 inside e1, shown from the list', () => {
+	it("When e50's lineage is shown, then each parent opens the list of its children", () => {
+		const crumbs = entryLineage(
+			'ws',
+			chainTo('e50', (id) => entries.get(id)),
+			'list'
+		);
+
+		expect(shape(crumbs)).toEqual([
+			['ws', '/w/ws', undefined],
+			['List', '/w/ws/list', 'ws/e50'],
+			['e1', '/w/ws/list?parent=e1', 'ws/e4'],
+			['e4', '/w/ws/list?parent=e4', 'ws/e50'],
+			['e50', undefined, undefined]
+		]);
+	});
+});

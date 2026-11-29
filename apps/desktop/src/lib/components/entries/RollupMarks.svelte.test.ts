@@ -1,12 +1,14 @@
 // What's inside an entry, rolled up beside its status (FR-040).
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Rollup } from '$lib/api';
 import RollupMarks from './RollupMarks.svelte';
 
 // e4 holds seven entries at any depth: two done, e33 and e40 waiting on
 // you, one open fog, and one blocked.
+afterEach(() => localStorage.clear());
+
 const rollup: Rollup = {
 	waiting: [
 		{ id: 'e33', title: 'Pick a design treatment', parent: 'e12' },
@@ -20,6 +22,7 @@ const rollup: Rollup = {
 
 describe("Given e4's roll-up with e33 and e40 waiting on you inside", () => {
 	beforeEach(() => {
+		localStorage.setItem('ornotes.view.or-notes', 'map');
 		render(RollupMarks, { props: { rollup, workspace: 'or-notes', entry: 'e4' } });
 		flushSync();
 	});
@@ -87,5 +90,34 @@ describe('Given the roll-up on a Kanban card, which is one link', () => {
 			'SPAN',
 			'2 waiting on you inside e4:\ne33 Pick a design treatment\ne40 Name the release'
 		]);
+	});
+});
+
+describe('Given the roll-up on a list row, in a workspace shown as the list', () => {
+	beforeEach(async () => {
+		localStorage.setItem('ornotes.view.or-notes', 'list');
+		render(RollupMarks, {
+			props: {
+				rollup,
+				workspace: 'or-notes',
+				entry: 'e4',
+				insideHref: '/w/or-notes/list?parent=e4'
+			}
+		});
+		flushSync();
+		await fireEvent.click(screen.getByRole('button', { name: '2 waiting on you inside e4' }));
+		flushSync();
+	});
+
+	it("Then its done of total opens the list of e4's children, a level inside it", () => {
+		expect(screen.getByRole('link', { name: "Show what's inside e4" }).getAttribute('href')).toBe(
+			'/w/or-notes/list?parent=e4'
+		);
+	});
+
+	it('Then each waiting entry opens through the list, where Back lands on its row', () => {
+		expect(
+			[...document.querySelectorAll<HTMLAnchorElement>('.list a')].map((a) => a.dataset.via)
+		).toEqual(['/w/or-notes/list', '/w/or-notes/list']);
 	});
 });

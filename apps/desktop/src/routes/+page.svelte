@@ -5,7 +5,7 @@
 	import WorkspaceCard from '$lib/components/WorkspaceCard.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
-	import { mapPlaceHref } from '$lib/nav/map-place';
+	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
 
 	setCrumbs(() => [{ label: 'Workspaces' }]);
@@ -72,7 +72,7 @@
 						<a
 							class="item"
 							href={resolve('/w/[workspace]/entry/[entry]', { workspace, entry: entry.id })}
-							data-via={mapPlaceHref(workspace, entry.id, entry.parent)}
+							data-via={placeHref(workspace, entry.id, entry.parent)}
 						>
 							<span class="meta">
 								<span class="ws">{workspace}</span>

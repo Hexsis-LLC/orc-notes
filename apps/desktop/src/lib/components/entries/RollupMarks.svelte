@@ -8,7 +8,7 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { Rollup } from '$lib/api';
-	import { mapPlaceHref } from '$lib/nav/map-place';
+	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
 	import Icon from '../Icon.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
@@ -18,7 +18,8 @@
 		workspace,
 		entry,
 		interactive = true,
-		progress = true
+		progress = true,
+		insideHref
 	}: {
 		rollup: Rollup;
 		workspace: string;
@@ -28,6 +29,8 @@
 		interactive?: boolean;
 		/** Whether to show done of total, fog, and blocked too. */
 		progress?: boolean;
+		/** Where what's inside shows as a level, such as the list of its children. */
+		insideHref?: string;
 	} = $props();
 
 	let open = $state(false);
@@ -83,7 +86,15 @@
 			class="quiet"
 			title={`${rollup.done} of ${rollup.total} inside done${rollup.open_fog ? `, ${rollup.open_fog} open fog` : ''}${rollup.blocked ? `, ${rollup.blocked} blocked` : ''}`}
 		>
-			<span class="done">{rollup.done}/{rollup.total}</span>
+			{#if insideHref}
+				<!-- A resolved list route filtered to this entry's children. -->
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+				<a class="done inside" href={insideHref} aria-label={`Show what's inside ${entry}`}>
+					{rollup.done}/{rollup.total}
+				</a>
+			{:else}
+				<span class="done">{rollup.done}/{rollup.total}</span>
+			{/if}
 			{#if rollup.open_fog}<Icon name="fog" />{rollup.open_fog}{/if}
 			{#if rollup.blocked}<span class="blocked" aria-label={`${rollup.blocked} blocked inside`}>
 					<StatusGlyph state="blocked" />
@@ -102,7 +113,7 @@
 					<!-- The entry opens over its place on the map it's in (FR-033). -->
 					<a
 						href={resolve('/w/[workspace]/entry/[entry]', { workspace, entry: item.id })}
-						data-via={mapPlaceHref(workspace, item.id, item.parent)}
+						data-via={placeHref(workspace, item.id, item.parent)}
 						onclick={() => (open = false)}
 					>
 						<span class="id">{item.id}</span><span class="title">{item.title}</span>
@@ -152,6 +163,15 @@
 		align-items: center;
 		gap: 4px;
 		color: var(--text-3);
+	}
+	.inside {
+		color: inherit;
+		text-decoration: none;
+	}
+	.inside:hover {
+		color: var(--text);
+		text-decoration: underline;
+		text-underline-offset: 3px;
 	}
 	.blocked {
 		display: inline-flex;
