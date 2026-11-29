@@ -25,19 +25,26 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 
 ### Inputs read
 
-Pending.
+- The Pattern Seed above; `docs/product-decisions.md`; `GLOSSARY.md`; `docs/product/overview.md`; `AGENTS.md`; the docs index; every tracked file outside `.cadre/archive/`, `.cadre/receipts/`, `.cadre/refreshes/`, and `.cadre/quick/` that names the product (search below).
+- The orchestrator's relay of the owner's approval of this track, 2026-11-29, including "Compatibility: approved as you designed it".
 
 ### Task observations
 
-Pending.
+- T1.1: the register entry "Rename OR Notes to Orc Notes" and the Changed notes on "Host OR Notes on GitHub", "Track issues in GitHub Issues", "Give agents a CLI and nothing else", "Install and update the skill from the CLI", and "Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite" were written ahead of approval at the orchestrator's request (`c4aaa0d`), together with the release track's entry. Reviewed against FR-001: every name, the move with a backup, strict handling of old installs, the order after PRs #22 and #38, and 0.3.0 as the first release are there, and no heading changed. The owner's approval of the compatibility details is now a dated Changed note on the rename entry (this phase's commit), so T5.1 only adds the notes on PR #22's decisions.
+- T1.2, the agreement search (`git grep -E "ornotes|OR Notes|or-notes|com\.exaby73"` over tracked files, 2026-11-29, on `main` plus this branch). Every hit contradicts the decision only in naming, which this track renames on schedule:
+  - Renamed by Phase 2 (T2.2 to T2.4): `Cargo.toml`, `Cargo.lock`, `crates/ornotes-core/**` (20 source and 55 test files), `crates/ornotes/**` (18 source and 33 test files), `skills/ornotes/SKILL.md`, `Taskfile.yml`, `scripts/install-cli.sh`, `scripts/bench-cli.sh`, `scripts/bootstrap.sh` (a comment), and everything PRs #22 and #38 add (T2.1 lists them after the merge).
+  - Renamed by Phase 5 (T5.2, T5.3): `AGENTS.md` (and `CLAUDE.md`), `GLOSSARY.md`, `docs/README.md`, `docs/product/overview.md`, `docs/development/cli.md`, `docs/development/setup.md`, `docs/development/writing-tests.md`, `docs/agents/issue-tracker.md`, `docs/adr/README.md`, `docs/operations/install.md` and `docs/operations/release.md` (they already use the new names and keep the old ones only where they describe the rename).
+  - Dated records that keep their text and get `Amended on` notes in T5.1: ADRs 0001 to 0006 (0007 to 0011 arrive with PR #22).
+  - The register: "Accepted" paragraphs keep the old names; the rename entry and Changed notes carry the new ones.
+  - `.cadre/product.md`, `.cadre/guidelines.md`, `.cadre/tech-stack.md`, `.cadre/project.json`, and the two patterns that quote `ornotes` commands: changed only by the Cadre refresh before Phase 6's verification (AC-013); `.cadre/tracks.md` and this track's own files name the rename itself.
 
 ### Decisions and corrections
 
-Pending.
+- The compatibility Changed note landed in Phase 1 rather than T5.1, because the owner approved it with the track; T5.1 no longer needs to add it.
 
 ### Reusable pattern candidates
 
-Pending.
+None.
 
 ### Phase completion
 

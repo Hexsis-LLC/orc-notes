@@ -3,8 +3,8 @@
   "trackId": "rename-orc-notes",
   "title": "Rename OR Notes to Orc Notes",
   "type": "feature",
-  "status": "planned",
-  "checkpoint": "ready",
+  "status": "in_progress",
+  "checkpoint": "executing",
   "revision": 1,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,25 @@
     "dependencyContext": "op:track-9de949c4d0436dc0de6dcb493a8a4da3"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "97df4ed41c7f54150c824b44962ef270d2198122",
+    "expectedCommit": "cadre(implement): start rename-orc-notes",
+    "approvedArtifacts": [
+      "executions/execution-2026-11-29T16-47-40-074Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-11-29T16:47:40.074Z",
+    "executionId": "2026-11-29T16-47-40-074Z",
+    "journal": "executions/execution-2026-11-29T16-47-40-074Z.json",
+    "mode": "sequential",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "0ea73d65a00725cbfe5182ba8d5d7c272b81f4a696266452396e2dcc05fe28f5",
+    "planRevision": 1
+  },
   "lastExecution": null,
   "reviewCycles": [],
   "history": [
