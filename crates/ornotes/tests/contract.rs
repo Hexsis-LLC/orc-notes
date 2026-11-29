@@ -407,7 +407,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry show --version",
-        "{version:{changed:[_],entry:_,session:_,snapshot:{blocked_by:[],body:_,deleted:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_}}",
+        "{version:{changed:[_],entry:_,reason:_,session:_,snapshot:{blocked_by:[],body:_,deleted:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_}}",
     ),
     (
         "entry list",
@@ -415,11 +415,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry history",
-        "{entry:_,versions:[{changed:[_],session:_,version:_,written_at:_}]}",
+        "{entry:_,versions:[{changed:[_],reason:_,session:_,version:_,written_at:_}]}",
     ),
     (
         "entry diff",
-        "{diff:{body_diff:_,entry:_,fields:[{after:_,before:_,field:_}],from:_,to:_}}",
+        "{diff:{body_diff:_,entry:_,fields:[{after:_,before:_,field:_}],from:_,reasons:[{reason:_,version:_}],to:_}}",
     ),
     (
         "entry link",
@@ -463,7 +463,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes",
-        "{changes:[{changed:[_],deleted:_,id:_,session:_,status:_,title:_,version:_,written_at:_}],since:_}",
+        "{changes:[{changed:[_],deleted:_,id:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],since:_}",
     ),
     (
         "log add",

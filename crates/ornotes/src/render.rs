@@ -126,7 +126,38 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "related_to" => Some("related-to links changed".to_owned()),
             "deleted" if state.deleted => Some("deleted".to_owned()),
             "deleted" => Some("restored".to_owned()),
+            "human_note" => Some("human note changed".to_owned()),
             other => Some(format!("{other} changed")),
         })
         .collect()
+}
+
+/// A version's reason as text: `reason: <text>`, or `no reason recorded`.
+pub fn reason_text(reason: Option<&str>) -> String {
+    match reason {
+        Some(reason) => format!("reason: {reason}"),
+        None => "no reason recorded".to_owned(),
+    }
+}
+
+/// The reasons recorded on several versions, such as `reason: <text>` for
+/// one or `reasons: v2 <text>; v3 <text>` for several, or `None` when none
+/// of them has one.
+pub fn recorded_reasons(reasons: &[ornotes_core::entry::VersionReason]) -> Option<String> {
+    let recorded: Vec<(i64, &str)> = reasons
+        .iter()
+        .filter_map(|item| item.reason.as_deref().map(|reason| (item.version, reason)))
+        .collect();
+    match recorded.as_slice() {
+        [] => None,
+        [(_, reason)] => Some(format!("reason: {reason}")),
+        _ => Some(format!(
+            "reasons: {}",
+            recorded
+                .iter()
+                .map(|(version, reason)| format!("v{version} {reason}"))
+                .collect::<Vec<_>>()
+                .join("; ")
+        )),
+    }
 }

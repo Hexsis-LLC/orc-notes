@@ -3,7 +3,7 @@
 use crate::cli::ChangesArgs;
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
-use crate::render::{EntryState, describe_changes};
+use crate::render::{EntryState, describe_changes, recorded_reasons};
 use ornotes_core::clock;
 use ornotes_core::entry::{self, Change};
 use serde_json::json;
@@ -39,8 +39,11 @@ fn line(change: &Change) -> String {
     } else {
         ""
     };
+    let reasons = recorded_reasons(&change.reasons)
+        .map(|reasons| format!("  {reasons}"))
+        .unwrap_or_default();
     format!(
-        "{} v{}  [{}]  {}  {}  ({}, session {}){marker}",
+        "{} v{}  [{}]  {}  {}  ({}, session {}){marker}{reasons}",
         change.id,
         change.version,
         change.status,

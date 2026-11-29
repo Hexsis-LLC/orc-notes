@@ -738,6 +738,8 @@ pub struct VersionInfo {
     pub written_at: String,
     pub session: String,
     pub changed: Vec<String>,
+    /// Why the version was written, or `None` when no reason was recorded.
+    pub reason: Option<String>,
     /// The entry as this version left it, for text output only: `--json`
     /// leaves it out so the output contract stays as it was.
     #[serde(skip_serializing)]
@@ -752,12 +754,14 @@ pub struct VersionDetail {
     pub written_at: String,
     pub session: String,
     pub changed: Vec<String>,
+    /// Why the version was written, or `None` when no reason was recorded.
+    pub reason: Option<String>,
     pub snapshot: Snapshot,
 }
 
 fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<VersionInfo>> {
     let mut stmt = conn.prepare(
-        "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot FROM entry_versions v
+        "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot, v.reason FROM entry_versions v
            JOIN sessions s ON s.id = v.session_id
           WHERE v.entry_id = ?1 AND (?2 IS NULL OR v.version = ?2) ORDER BY v.version",
     )?;
@@ -768,16 +772,18 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
             r.get::<_, String>(2)?,
             r.get::<_, String>(3)?,
             r.get::<_, String>(4)?,
+            r.get::<_, Option<String>>(5)?,
         ))
     })?;
     let mut versions = Vec::new();
     for item in rows {
-        let (version, written_at, session, changed, snapshot) = item?;
+        let (version, written_at, session, changed, snapshot, reason) = item?;
         versions.push(VersionInfo {
             version,
             written_at,
             session,
             changed: serde_json::from_str(&changed)?,
+            reason,
             snapshot: serde_json::from_str(&snapshot)?,
         });
     }
@@ -813,8 +819,16 @@ pub fn show_version(
         written_at: info.written_at,
         session: info.session,
         changed: info.changed,
+        reason: info.reason,
         snapshot: info.snapshot,
     })
+}
+
+/// The reason one version was written, or `None` when none was recorded.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VersionReason {
+    pub version: i64,
+    pub reason: Option<String>,
 }
 
 fn canonical_id(conn: &Connection, row: i64) -> Result<String> {
@@ -843,6 +857,8 @@ pub struct Diff {
     pub fields: Vec<FieldChange>,
     /// A unified line diff of the body, or `None` when it didn't change.
     pub body_diff: Option<String>,
+    /// The reason for each version after the older one, up to the newer one.
+    pub reasons: Vec<VersionReason>,
 }
 
 /// Compares two versions of an entry; `to` defaults to the latest.
@@ -876,12 +892,26 @@ pub fn diff(
             .header(&format!("version {from}"), &format!("version {to}"))
             .to_string()
     });
+    let reasons = {
+        let mut stmt = conn.prepare(
+            "SELECT version, reason FROM entry_versions
+              WHERE entry_id = ?1 AND version > ?2 AND version <= ?3 ORDER BY version",
+        )?;
+        stmt.query_map(params![row, from.min(to), from.max(to)], |r| {
+            Ok(VersionReason {
+                version: r.get(0)?,
+                reason: r.get(1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?
+    };
     Ok(Diff {
         entry: canonical_id(conn, row)?,
         from,
         to,
         fields,
         body_diff,
+        reasons,
     })
 }
 
@@ -1044,6 +1074,8 @@ pub struct Change {
     pub version: i64,
     pub written_at: String,
     pub changed: Vec<String>,
+    /// The reason for each version written since the point, oldest first.
+    pub reasons: Vec<VersionReason>,
 }
 
 /// Lists the entries changed since a point, in the workspace or one session,
@@ -1075,7 +1107,7 @@ pub fn changes_since(
         }
     };
     let mut stmt = conn.prepare(
-        "SELECT e.id, v.id, v.changed FROM entry_versions v
+        "SELECT e.id, v.id, v.changed, v.version, v.reason FROM entry_versions v
            JOIN entries e ON e.id = v.entry_id
            JOIN sessions s ON s.id = e.session_id
           WHERE e.workspace_id = ?1 AND s.deleted_at IS NULL
@@ -1088,29 +1120,35 @@ pub fn changes_since(
             r.get::<_, i64>(0)?,
             r.get::<_, i64>(1)?,
             r.get::<_, String>(2)?,
+            r.get::<_, i64>(3)?,
+            r.get::<_, Option<String>>(4)?,
         ))
     })?;
-    // Per entry: the newest version id seen and every field changed since.
-    let mut seen: std::collections::HashMap<i64, (i64, Vec<String>)> =
-        std::collections::HashMap::new();
+    // Per entry: the newest version id seen, every field changed since, and
+    // each version's reason.
+    type Seen = (i64, Vec<String>, Vec<VersionReason>);
+    let mut seen: std::collections::HashMap<i64, Seen> = std::collections::HashMap::new();
     for item in rows {
-        let (row, version_id, fields) = item?;
+        let (row, version_id, fields, version, reason) = item?;
         let fields: Vec<String> = serde_json::from_str(&fields)?;
-        let slot = seen.entry(row).or_insert_with(|| (version_id, Vec::new()));
+        let slot = seen
+            .entry(row)
+            .or_insert_with(|| (version_id, Vec::new(), Vec::new()));
         slot.0 = version_id;
         for field in fields {
             if !slot.1.contains(&field) {
                 slot.1.push(field);
             }
         }
+        slot.2.push(VersionReason { version, reason });
     }
-    let mut ordered: Vec<(i64, i64, Vec<String>)> = seen
+    let mut ordered: Vec<(i64, i64, Vec<String>, Vec<VersionReason>)> = seen
         .into_iter()
-        .map(|(row, (last, fields))| (row, last, fields))
+        .map(|(row, (last, fields, reasons))| (row, last, fields, reasons))
         .collect();
     ordered.sort_by_key(|item| std::cmp::Reverse(item.1));
     let mut changes = Vec::new();
-    for (row, _, fields) in ordered {
+    for (row, _, fields, reasons) in ordered {
         let entry = load(conn, row)?;
         let written_at: String = conn.query_row(
             "SELECT written_at FROM entry_versions WHERE entry_id = ?1 ORDER BY version DESC LIMIT 1",
@@ -1127,6 +1165,7 @@ pub fn changes_since(
             version: entry.version,
             written_at,
             changed: fields,
+            reasons,
         });
     }
     Ok(changes)

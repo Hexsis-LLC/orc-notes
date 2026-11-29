@@ -3,7 +3,7 @@
 use crate::cli::{BodyArgs, EntryCommand, LinkArgs, ListArgs};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
-use crate::render::{EntryState, describe_changes, entry_line, fog_line, section};
+use crate::render::{EntryState, describe_changes, entry_line, fog_line, reason_text, section};
 use ornotes_core::clock;
 use ornotes_core::entry::{
     self, ChangeNotes, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail,
@@ -169,12 +169,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 .iter()
                 .map(|version| {
                     format!(
-                        "v{}  {}  by {}  {}",
+                        "v{}  {}  by {}  {}  ({})",
                         version.version,
                         clock::age(&version.written_at),
                         version.session,
                         describe_changes(&version.changed, &EntryState::from(&version.snapshot))
-                            .join("; ")
+                            .join("; "),
+                        reason_text(version.reason.as_deref())
                     )
                 })
                 .collect::<Vec<_>>()
@@ -401,6 +402,7 @@ pub fn version_output(detail: &VersionDetail) -> Output {
             detail.session,
             detail.changed.join(", ")
         ),
+        format!("  {}", reason_text(detail.reason.as_deref())),
         format!(
             "  workflow {}, status {}, session {}",
             snapshot.workflow, snapshot.status, snapshot.session
@@ -422,6 +424,13 @@ pub fn diff_output(diff: &Diff) -> Output {
         "{} version {} -> {}",
         diff.entry, diff.from, diff.to
     )];
+    for item in &diff.reasons {
+        lines.push(format!(
+            "  v{}: {}",
+            item.version,
+            reason_text(item.reason.as_deref())
+        ));
+    }
     for change in &diff.fields {
         lines.push(format!(
             "  {}: {} -> {}",
