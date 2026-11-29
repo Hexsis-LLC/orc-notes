@@ -1,10 +1,12 @@
 //! Instructions: global, harness, and workspace layers, each with a cadence
 //! that says when it is due, and the instructions view (spec FR-024 to
-//! FR-027).
+//! FR-027). Due instructions stay pending in a session until acknowledged,
+//! and hold its writes until then (ADR 0006).
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
-use crate::types::{validate_harness, validate_slug};
+use crate::session::{self, Session};
+use crate::types::{Reason, validate_harness, validate_slug};
 use crate::workflow_reference::{WorkflowReference, workflow_reference};
 use crate::workspace::Workspace;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
@@ -158,6 +160,17 @@ pub enum Moment {
     Write { count: i64 },
     /// The session closed, or tried to.
     Close,
+}
+
+impl Moment {
+    /// The stored and JSON form: `start`, `write`, or `close`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Moment::Start => "start",
+            Moment::Write { .. } => "write",
+            Moment::Close => "close",
+        }
+    }
 }
 
 /// An instruction as agents see it: `{id, layer, harness, cadence, text}`.
@@ -448,4 +461,196 @@ pub fn view(
         }
     }
     Ok(view)
+}
+
+/// An instruction pending in a session: due, and not yet acknowledged
+/// (ADR 0006).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PendingInstruction {
+    #[serde(flatten)]
+    pub instruction: Instruction,
+    /// When it came due: `start` or `write`.
+    pub moment: String,
+    /// The session's write count when it came due.
+    pub write_count: i64,
+    pub due_at: String,
+}
+
+/// Makes the instructions due at `moment` pending in `session`, and returns
+/// them. An instruction already pending stays one row, as it first came due.
+/// Close instructions are never stored as pending, so `Moment::Close` makes
+/// nothing pending and returns none; [`close_due`] computes them instead.
+pub fn make_pending(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    moment: Moment,
+) -> Result<Vec<Instruction>> {
+    if moment == Moment::Close {
+        return Ok(Vec::new());
+    }
+    let due = due(conn, workspace, &session.harness, moment)?;
+    let write_count = match moment {
+        Moment::Write { count } => count,
+        _ => session.write_count,
+    };
+    let now = clock::now();
+    for instruction in &due {
+        conn.execute(
+            "INSERT OR IGNORE INTO pending_instructions
+                 (session_id, instruction_id, moment, write_count, due_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                session.id,
+                instruction.row_id,
+                moment.as_str(),
+                write_count,
+                now
+            ],
+        )?;
+    }
+    Ok(due)
+}
+
+/// Counts one session write and makes the `every:<N>` instructions it brings
+/// due pending, returning them. Call it after the write's own work, in the
+/// same transaction, so a refused write counts nothing.
+pub fn count_write(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+) -> Result<Vec<Instruction>> {
+    let count = session::record_write(conn, session.id)?;
+    make_pending(conn, workspace, session, Moment::Write { count })
+}
+
+/// The instructions pending in a session, ordered by layer then ID.
+pub fn pending(conn: &Connection, session: &Session) -> Result<Vec<PendingInstruction>> {
+    let mut stmt = conn.prepare(
+        "SELECT i.id, i.layer, i.harness, i.workspace_id, i.cadence, i.text,
+                p.moment, p.write_count, p.due_at
+           FROM pending_instructions p JOIN instructions i ON i.id = p.instruction_id
+          WHERE p.session_id = ?1
+          ORDER BY CASE i.layer WHEN 'global' THEN 0 WHEN 'harness' THEN 1 ELSE 2 END, i.id",
+    )?;
+    let rows = stmt.query_map([session.id], |row| {
+        Ok(PendingInstruction {
+            instruction: from_row(row)?,
+            moment: row.get(6)?,
+            write_count: row.get(7)?,
+            due_at: row.get(8)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Refuses with `INSTRUCTIONS_PENDING` while any instruction is pending in
+/// the session, listing each in `details.instructions`. Every session write
+/// meets it inside its transaction, before its own work, so a refused write
+/// changes nothing; `instructions ack` skips it.
+pub fn ensure_none_pending(conn: &Connection, session: &Session) -> Result<()> {
+    let pending: Vec<Instruction> = pending(conn, session)?
+        .into_iter()
+        .map(|pending| pending.instruction)
+        .collect();
+    if pending.is_empty() {
+        return Ok(());
+    }
+    Err(pending_error(session, &pending, "write again"))
+}
+
+/// The `INSTRUCTIONS_PENDING` refusal for `instructions`, which the session
+/// must acknowledge before it can do `what`.
+fn pending_error(session: &Session, instructions: &[Instruction], what: &str) -> Error {
+    let ids: Vec<&str> = instructions
+        .iter()
+        .map(|instruction| instruction.id.as_str())
+        .collect();
+    Error::new(
+        ErrorCode::InstructionsPending,
+        format!(
+            "the session '{}' has instructions to acknowledge before it can {what}: {}; do what each says, then run `ornotes instructions ack <id> --session {}` for each (reads still work)",
+            session.name,
+            ids.join(", "),
+            session.name
+        ),
+    )
+    .with_details(serde_json::json!({ "instructions": instructions }))
+}
+
+/// One acknowledgement of an instruction in a session.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Acknowledgement {
+    pub instruction: Instruction,
+    pub session: String,
+    /// When the instruction came due: `start`, `write`, or `close`.
+    pub moment: String,
+    /// When it came due, for a pending instruction.
+    pub due_at: Option<String>,
+    pub acked_at: String,
+    pub note: Option<String>,
+}
+
+/// Acknowledges instruction `id` in `session`, moving it from the session's
+/// pending instructions to its acknowledgements. It isn't counted as a
+/// write, so it never makes another instruction due. An instruction that
+/// isn't pending is refused with `INSTRUCTION_NOT_PENDING`.
+pub fn ack(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    id: &str,
+    note: Option<&Reason>,
+) -> Result<Acknowledgement> {
+    let instruction = get(conn, id, Some(workspace))?;
+    let pending: Option<(String, String)> = conn
+        .query_row(
+            "SELECT moment, due_at FROM pending_instructions
+              WHERE session_id = ?1 AND instruction_id = ?2",
+            params![session.id, instruction.row_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let (moment, due_at) = match pending {
+        Some((moment, due_at)) => {
+            conn.execute(
+                "DELETE FROM pending_instructions WHERE session_id = ?1 AND instruction_id = ?2",
+                params![session.id, instruction.row_id],
+            )?;
+            (moment, Some(due_at))
+        }
+        None => return Err(not_pending(&instruction, session)),
+    };
+    let acked_at = clock::now();
+    let note = note.map(|note| note.as_str().to_owned());
+    conn.execute(
+        "INSERT INTO instruction_acks (session_id, instruction_id, moment, due_at, acked_at, note)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            session.id,
+            instruction.row_id,
+            moment,
+            due_at,
+            acked_at,
+            note
+        ],
+    )?;
+    Ok(Acknowledgement {
+        instruction,
+        session: session.name.clone(),
+        moment,
+        due_at,
+        acked_at,
+        note,
+    })
+}
+
+fn not_pending(instruction: &Instruction, session: &Session) -> Error {
+    Error::new(
+        ErrorCode::InstructionNotPending,
+        format!(
+            "{} isn't pending in the session '{}', so there is nothing to acknowledge; run `ornotes instructions pending --session {}` to see what is",
+            instruction.id, session.name, session.name
+        ),
+    )
 }

@@ -71,12 +71,25 @@ impl Env {
     }
 
     /// A new environment whose repository is initialised from the baseline
-    /// and has the session `s1` in `claude-code`.
+    /// and has the session `s1` in `claude-code`, whose start instructions
+    /// are acknowledged so it can write.
     pub fn with_session() -> Env {
         let env = Env::new();
         env.ok(&["init"]);
         env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+        env.ack_pending("s1");
         env
+    }
+
+    /// Acknowledges every instruction pending in `session`, such as the start
+    /// instructions of a session a test started or the `every:<N>` ones a
+    /// long test brings due, so its writes go on.
+    pub fn ack_pending(&self, session: &str) {
+        let listed = self.json(&["--session", session, "instructions", "pending"]);
+        for pending in listed["data"]["pending_instructions"].as_array().unwrap() {
+            let id = pending["id"].as_str().unwrap();
+            self.ok(&["--session", session, "instructions", "ack", id]);
+        }
     }
 
     pub fn command(&self, dir: &Path) -> Command {

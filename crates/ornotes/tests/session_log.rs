@@ -115,7 +115,8 @@ mod given_a_session_log_with_two_lines {
     }
 }
 
-/// Session s1 with a global instruction due every second write.
+/// Session s1, its start instructions acknowledged, with a global
+/// instruction due every second write.
 fn every_second_write() -> Env {
     let env = Env::new();
     env.ok(&["init"]);
@@ -129,6 +130,7 @@ fn every_second_write() -> Env {
         "every:2",
     ]);
     env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+    env.ack_pending("s1");
     env
 }
 

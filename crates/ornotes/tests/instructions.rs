@@ -50,6 +50,7 @@ mod given_global_and_harness_instructions {
         fn act() -> [serde_json::Value; 3] {
             let env = setup();
             let start = env.json(&["session", "start", "s1", "--harness", "claude-code"]);
+            env.ack_pending("s1");
             let first = env.write(&["instructions", "edit", "i1", "--text", "First."]);
             let second = env.write(&["instructions", "edit", "i1", "--text", "Second."]);
             [start, first, second]

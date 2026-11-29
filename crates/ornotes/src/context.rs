@@ -3,7 +3,7 @@
 
 use crate::cli::Cli;
 use ornotes_core::detect::{self, Locator};
-use ornotes_core::instruction::{self, Instruction, Moment};
+use ornotes_core::instruction::{self, Instruction};
 use ornotes_core::session::{self, Session};
 use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{Error, ErrorCode, Result, Store};
@@ -112,13 +112,41 @@ impl Context {
         })
     }
 
-    /// Runs a write in the acting session, in one transaction: counts the
-    /// write and returns the `every:<N>` instructions it makes due. Once the
-    /// session is found, the output names it, even when the write is refused.
+    /// Runs a write in the acting session, in one transaction: refuses it
+    /// while instructions are pending in the session, then does its work,
+    /// counts the write, and returns the `every:<N>` instructions it makes
+    /// pending. Once the session is found, the output names it, even when the
+    /// write is refused.
     pub fn session_write<T>(
         &mut self,
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
+        self.in_acting_session(|tx, workspace, acting| {
+            instruction::ensure_none_pending(tx, acting)?;
+            let value = f(tx, workspace, acting)?;
+            let due = instruction::count_write(tx, workspace, acting)?;
+            Ok((value, due))
+        })
+    }
+
+    /// Runs `instructions ack` in the acting session, in one transaction:
+    /// the one session write that pending instructions don't hold and that
+    /// isn't counted, so acknowledging can never be blocked or make another
+    /// instruction due (ADR 0006).
+    pub fn session_ack<T>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+    ) -> Result<T> {
+        self.in_acting_session(f)
+    }
+
+    /// Runs `f` in one transaction with the acting session, which must be
+    /// open. Once the session is found, the output names it, even when the
+    /// command is refused.
+    fn in_acting_session<T>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+    ) -> Result<T> {
         let name = self.acting_name()?;
         let locator = self.locator()?;
         let mut known = None;
@@ -126,10 +154,7 @@ impl Context {
             let workspace = workspace::find(tx, &locator)?;
             let acting = session::acting(tx, &workspace, &name)?;
             known = Some(acting.name.clone());
-            let value = f(tx, &workspace, &acting)?;
-            let count = session::record_write(tx, acting.id)?;
-            let due = instruction::due(tx, &workspace, &acting.harness, Moment::Write { count })?;
-            Ok((value, due))
+            f(tx, &workspace, &acting)
         });
         if let Some(name) = known {
             self.act_in(name);

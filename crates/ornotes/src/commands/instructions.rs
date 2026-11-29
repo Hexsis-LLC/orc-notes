@@ -5,9 +5,9 @@ use crate::context::Context;
 use crate::output::{CommandResult, Output, instruction_line, to_value};
 use crate::render::section;
 use ornotes_core::detect::Locator;
-use ornotes_core::instruction::{self, Instruction, InstructionsView, Layer, Moment};
+use ornotes_core::instruction::{self, Instruction, InstructionsView, Layer, PendingInstruction};
 use ornotes_core::session;
-use ornotes_core::types;
+use ornotes_core::types::{self, Reason};
 use ornotes_core::workflow_reference::WorkflowReference;
 use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{Error, ErrorCode};
@@ -60,6 +60,8 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             )
             .with_instructions(due))
         }
+        Some(InstructionsCommand::Ack { id, note }) => ack(id, note.as_deref(), ctx),
+        Some(InstructionsCommand::Pending) => pending(ctx),
         Some(InstructionsCommand::List { layer, harness }) => {
             let locator = ctx.locator();
             let listed = ctx.store()?.read(|tx| {
@@ -105,8 +107,8 @@ fn optional_workspace(
 
 /// Runs an instruction change in one transaction. `layer_of` names the layer
 /// the change touches; a workspace-layer change is a write in the acting
-/// session, counted and checked for due instructions, while a global or harness
-/// change names no session.
+/// session, held while instructions are pending in it, counted, and checked
+/// for due instructions, while a global or harness change names no session.
 fn change<T>(
     ctx: &mut Context,
     layer_of: impl FnOnce(&Transaction<'_>, Option<&Workspace>) -> ornotes_core::Result<Layer>,
@@ -126,15 +128,92 @@ fn change<T>(
         let name = acting?;
         let acting = session::acting(tx, &workspace, &name)?;
         known = Some(acting.name.clone());
+        instruction::ensure_none_pending(tx, &acting)?;
         let value = f(tx, Some(&workspace))?;
-        let count = session::record_write(tx, acting.id)?;
-        let due = instruction::due(tx, &workspace, &acting.harness, Moment::Write { count })?;
+        let due = instruction::count_write(tx, &workspace, &acting)?;
         Ok((value, due))
     });
     if let Some(name) = known {
         ctx.act_in(name);
     }
     result
+}
+
+/// Acknowledges an instruction in the acting session, and says what is still
+/// pending.
+fn ack(id: &str, note: Option<&str>, ctx: &mut Context) -> CommandResult {
+    let note = note.map(|note| Reason::new(note, "note")).transpose()?;
+    let (acknowledged, remaining) = ctx.session_ack(|tx, workspace, session| {
+        let acknowledged = instruction::ack(tx, workspace, session, id, note.as_ref())?;
+        Ok((acknowledged, instruction::pending(tx, session)?))
+    })?;
+    let rest = if remaining.is_empty() {
+        format!("Nothing else is pending in {}.", acknowledged.session)
+    } else {
+        let ids: Vec<&str> = remaining
+            .iter()
+            .map(|pending| pending.instruction.id.as_str())
+            .collect();
+        format!("Still pending: {}.", ids.join(", "))
+    };
+    Ok(Output::new(
+        json!({
+            "acknowledgement": to_value(&acknowledged),
+            "pending_instructions": to_value(&remaining),
+        }),
+        format!(
+            "Acknowledged {}\n{rest}",
+            instruction_summary(&acknowledged.instruction)
+        ),
+    ))
+}
+
+/// Lists the instructions pending in the session `--session` names.
+fn pending(ctx: &mut Context) -> CommandResult {
+    let name = ctx.session_flag.clone().ok_or_else(|| {
+        Error::new(
+            ErrorCode::SessionRequired,
+            "name the session whose pending instructions to list: pass --session <name>",
+        )
+    })?;
+    let (found, pending) = ctx.read(|tx, workspace| {
+        let found = session::find(tx, workspace, &name)?;
+        let pending = instruction::pending(tx, &found)?;
+        Ok((found, pending))
+    })?;
+    let text = if pending.is_empty() {
+        format!("No instructions are pending in {}.", found.name)
+    } else {
+        format!(
+            "Pending in {}:\n{}\n{}",
+            found.name,
+            pending_lines(&pending).join("\n"),
+            ack_hint(&found.name)
+        )
+    };
+    Ok(Output::new(
+        json!({"pending_instructions": to_value(&pending)}),
+        text,
+    ))
+}
+
+/// Pending instructions as text lines, each saying when it came due.
+pub fn pending_lines(pending: &[PendingInstruction]) -> Vec<String> {
+    pending
+        .iter()
+        .map(|pending| {
+            let due = match pending.moment.as_str() {
+                "write" => format!("due at write {}", pending.write_count),
+                _ => "due at the start".to_owned(),
+            };
+            format!("{}  ({due})", instruction_line(&pending.instruction))
+        })
+        .collect()
+}
+
+/// How to acknowledge each instruction in the session `session`.
+pub fn ack_hint(session: &str) -> String {
+    crate::output::ack_hint(Some(session))
 }
 
 /// One changed instruction as text, as the other commands name what they

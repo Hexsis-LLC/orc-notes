@@ -79,7 +79,7 @@ pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
                 if !output.text.is_empty() {
                     let _ = writeln!(out, "{}", output.text.trim_end());
                 }
-                print_instructions(&mut out, &output.instructions);
+                print_instructions(&mut out, &output.instructions, output.session.as_deref());
                 if let Some(session) = &output.session {
                     if !output.instructions.is_empty() {
                         let _ = writeln!(out);
@@ -110,7 +110,7 @@ pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
                         eprintln!("  {line}");
                     }
                 }
-                print_instructions(&mut out, &failure.instructions);
+                print_instructions(&mut out, &failure.instructions, failure.session.as_deref());
             }
             ExitCode::from(1)
         }
@@ -160,7 +160,9 @@ fn print_notices(out: &mut impl Write, notices: &[String]) {
     }
 }
 
-fn print_instructions(out: &mut impl Write, instructions: &[Instruction]) {
+/// Prints due instructions, each of which the session acknowledges before it
+/// writes again or closes, and how to acknowledge them (ADR 0006).
+fn print_instructions(out: &mut impl Write, instructions: &[Instruction], session: Option<&str>) {
     if instructions.is_empty() {
         return;
     }
@@ -168,6 +170,15 @@ fn print_instructions(out: &mut impl Write, instructions: &[Instruction]) {
     for instruction in instructions {
         let _ = writeln!(out, "{}", instruction_line(instruction));
     }
+    let _ = writeln!(out, "{}", ack_hint(session));
+}
+
+/// How to acknowledge each due or pending instruction in `session`.
+pub fn ack_hint(session: Option<&str>) -> String {
+    format!(
+        "Do what each says, then acknowledge it with `ornotes instructions ack <id> --session {}` (add --note <text> to say what you did).",
+        session.unwrap_or("<name>")
+    )
 }
 
 /// One instruction as a text line: `- [<layer>, <cadence>] <text> (<id>)`.
@@ -191,7 +202,11 @@ fn detail_lines(details: &Value) -> Vec<String> {
             Value::Array(items) if items.iter().all(Value::is_object) => {
                 for item in items {
                     let id = item.get("id").and_then(Value::as_str).unwrap_or("");
-                    let title = item.get("title").and_then(Value::as_str).unwrap_or("");
+                    let title = item
+                        .get("title")
+                        .or_else(|| item.get("text"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
                     lines.push(format!("{key}: {id} {title}"));
                 }
             }

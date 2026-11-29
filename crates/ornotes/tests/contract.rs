@@ -36,6 +36,22 @@ fn shapes() -> Vec<(String, String)> {
         "session start",
         env.json(&["session", "start", "s1", "--harness", "claude-code"]),
     );
+    record(
+        "instructions pending",
+        env.json(&["--session", "s1", "instructions", "pending"]),
+    );
+    record(
+        "instructions ack",
+        env.json(&[
+            "--session",
+            "s1",
+            "instructions",
+            "ack",
+            "i1",
+            "--note",
+            "Recorded.",
+        ]),
+    );
     record("workspace list", env.json(&["workspace", "list"]));
     record("workspace show", env.json(&["workspace", "show"]));
     record(
@@ -121,6 +137,8 @@ fn shapes() -> Vec<(String, String)> {
             "open",
         ]),
     );
+    // The tenth write brought the baseline's every:10 instruction due.
+    env.ack_pending("s1");
     record("fog add top level", env.write(&["fog", "add", "Later"]));
     record("entry list with fog", env.json(&["entry", "list"]));
     record("map", env.json(&["map"]));
@@ -160,6 +178,8 @@ fn shapes() -> Vec<(String, String)> {
         "instructions remove",
         env.json(&["instructions", "remove", "i4"]),
     );
+    // The resume made the start instruction pending again.
+    env.ack_pending("s1");
     record("workflow list", env.json(&["workflow", "list"]));
     record("workflow show", env.json(&["workflow", "show", "work"]));
     record(
@@ -204,6 +224,7 @@ fn shapes() -> Vec<(String, String)> {
     };
     record("entry move", {
         env.ok(&["session", "start", "s2", "--harness", "codex"]);
+        env.ack_pending("s2");
         env.write(&[
             "entry",
             "move",
@@ -384,6 +405,14 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_}}",
     ),
     (
+        "instructions pending",
+        "{pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}]}",
+    ),
+    (
+        "instructions ack",
+        "{acknowledgement:{acked_at:_,due_at:_,instruction:{cadence:_,harness:_,id:_,layer:_,text:_},moment:_,note:_,session:_},pending_instructions:[]}",
+    ),
+    (
         "workspace list",
         "{workspaces:[{created_at:_,last_activity_at:_,name:_,repo_root:_}]}",
     ),
@@ -486,7 +515,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "session resume",
-        "{events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],session:_,text:_,written_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],session:_,text:_,written_at:_}],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session list",

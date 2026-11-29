@@ -13,7 +13,8 @@ mod given_a_process_with_the_network_denied {
     use super::*;
 
     // From no skill to a session write: install and acknowledge the skill,
-    // initialise, start a session, write, and read.
+    // initialise, start a session, acknowledge its start instruction, write,
+    // and read.
     fn act() -> Vec<(String, i32)> {
         let env = Env::without_skill();
         let steps: &[&[&str]] = &[
@@ -22,6 +23,7 @@ mod given_a_process_with_the_network_denied {
             &["skills", "status"],
             &["init"],
             &["session", "start", "s1", "--harness", "claude-code"],
+            &["--session", "s1", "instructions", "ack", "i1"],
             &["--session", "s1", "log", "add", "Offline."],
             &["log"],
         ];

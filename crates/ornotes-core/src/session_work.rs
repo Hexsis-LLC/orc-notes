@@ -5,6 +5,7 @@
 use crate::entry::{self, EntrySummary, ListFilter};
 use crate::error::{Error, ErrorCode, Result};
 use crate::fog::{self, FogItem};
+use crate::instruction::{self, PendingInstruction};
 use crate::log::{self, LogLine};
 use crate::session::{self, EventKind, HarnessChange, Session, SessionEvent, SessionState};
 use crate::version::{Snapshot, entry_id};
@@ -158,14 +159,16 @@ pub fn summary(
 }
 
 /// What an agent reads when it resumes a session: the summary, the harness
-/// change the resume recorded, if any, and the session's most recent events,
-/// newest first, this resume's among them.
+/// change the resume recorded, if any, the session's most recent events,
+/// newest first, this resume's among them, and the instructions pending in
+/// it, this resume's start instructions among them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Resumption {
     #[serde(flatten)]
     pub summary: SessionSummary,
     pub harness_changed: Option<HarnessChange>,
     pub events: Vec<SessionEvent>,
+    pub pending_instructions: Vec<PendingInstruction>,
 }
 
 /// Resumes a session (see [`session::resume`]) and reads where it stands.
@@ -180,5 +183,6 @@ pub fn resume(
         summary: summary(conn, workspace, &resumed)?,
         harness_changed,
         events: session::recent_events(conn, &resumed, session::RECENT_EVENTS)?,
+        pending_instructions: instruction::pending(conn, &resumed)?,
     })
 }

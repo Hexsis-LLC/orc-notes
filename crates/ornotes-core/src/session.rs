@@ -5,6 +5,7 @@
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
+use crate::instruction::{self, Moment};
 use crate::types::{HARNESSES, Reason, validate_harness, validate_name};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -109,7 +110,8 @@ pub fn acting(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Se
     Ok(session)
 }
 
-/// Starts a new session with its harness, one of [`HARNESSES`].
+/// Starts a new session with its harness, one of [`HARNESSES`], and makes
+/// its start instructions pending.
 pub fn start(
     conn: &Connection,
     workspace: &Workspace,
@@ -134,7 +136,15 @@ pub fn start(
     )?;
     let id = conn.last_insert_rowid();
     record_event(conn, id, EventKind::Started, None, None)?;
-    get(conn, id)
+    started(conn, workspace, id)
+}
+
+/// Loads a session that just started, resumed, or reopened, and makes its
+/// start instructions pending (ADR 0006).
+fn started(conn: &Connection, workspace: &Workspace, id: i64) -> Result<Session> {
+    let session = get(conn, id)?;
+    instruction::make_pending(conn, workspace, &session, Moment::Start)?;
+    Ok(session)
 }
 
 /// A harness change a resume recorded.
@@ -145,7 +155,8 @@ pub struct HarnessChange {
 }
 
 /// Resumes an open session, recording a new harness when given, and records
-/// a `resumed` event, after a `harness_changed` one when the harness changed.
+/// a `resumed` event, after a `harness_changed` one when the harness changed,
+/// and makes the start instructions of its harness pending.
 /// A session whose stored harness isn't one of [`HARNESSES`], from before
 /// the set was closed, resumes only with a harness from the set.
 pub fn resume(
@@ -200,7 +211,7 @@ pub fn resume(
         )?;
     }
     record_event(conn, session.id, EventKind::Resumed, None, None)?;
-    Ok((get(conn, session.id)?, change))
+    Ok((started(conn, workspace, session.id)?, change))
 }
 
 /// Lists the workspace's sessions, most recently active first: open ones, or
@@ -224,6 +235,7 @@ pub fn list(
 }
 
 /// Reopens a closed session, keeping the reason on its `reopened` event.
+/// Reopening counts as a start, so its start instructions become pending.
 pub fn reopen(
     conn: &Connection,
     workspace: &Workspace,
@@ -248,7 +260,7 @@ pub fn reopen(
         Some(reason.as_str()),
         None,
     )?;
-    get(conn, session.id)
+    started(conn, workspace, session.id)
 }
 
 /// Deletes a closed session, hiding it and its entries until restored, and

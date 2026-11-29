@@ -11,6 +11,9 @@ mod given_eight_processes_adding_entries_at_once {
 
     fn act() -> (Env, Vec<i32>) {
         let env = Env::with_session();
+        // The baseline's every:10 instruction would hold the writes once it
+        // came due; this test is about concurrent writers, so it never comes due.
+        env.write(&["instructions", "edit", "i2", "--cadence", "close"]);
         let codes = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..WRITERS)
                 .map(|writer| {

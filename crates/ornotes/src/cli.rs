@@ -101,11 +101,14 @@ impl Command {
                 | SessionCommand::Restore { .. } => Kind::Write,
             },
             Command::Instructions(args) => match &args.command {
-                None | Some(InstructionsCommand::List { .. }) => Kind::Read,
+                None | Some(InstructionsCommand::List { .. } | InstructionsCommand::Pending) => {
+                    Kind::Read
+                }
                 Some(
                     InstructionsCommand::Add { .. }
                     | InstructionsCommand::Edit { .. }
-                    | InstructionsCommand::Remove { .. },
+                    | InstructionsCommand::Remove { .. }
+                    | InstructionsCommand::Ack { .. },
                 ) => Kind::Write,
             },
             Command::Workflow(command) => match command {
@@ -266,6 +269,17 @@ pub enum InstructionsCommand {
         #[arg(long)]
         harness: Option<String>,
     },
+    /// Acknowledge an instruction pending in the acting session, once you
+    /// have done what it says.
+    Ack {
+        id: String,
+        /// What you did, kept with the acknowledgement.
+        #[arg(long)]
+        note: Option<String>,
+    },
+    /// List the instructions pending in the session, which hold its writes
+    /// until acknowledged.
+    Pending,
 }
 
 #[derive(Debug, Subcommand)]

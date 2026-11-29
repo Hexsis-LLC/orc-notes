@@ -73,6 +73,8 @@ mod tests {
         "ornotes instructions edit <id> --text --cadence",
         "ornotes instructions remove <id>",
         "ornotes instructions list --layer --harness",
+        "ornotes instructions ack <id> --note",
+        "ornotes instructions pending",
         "ornotes workflow",
         "ornotes workflow list",
         "ornotes workflow show <workflow>",

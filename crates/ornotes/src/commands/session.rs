@@ -1,6 +1,7 @@
 //! `ornotes session`.
 
 use crate::cli::SessionCommand;
+use crate::commands::instructions::pending_lines;
 use crate::context::Context;
 use crate::output::{CommandResult, Failure, Output, to_value};
 use crate::render::{
@@ -66,13 +67,16 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
         SessionCommand::Close { name } => close(name, ctx),
         SessionCommand::Reopen { name, reason } => {
             let reason = Reason::new(reason, "reason")?;
-            let reopened = ctx.session_command(name, |tx, workspace| {
-                session::reopen(tx, workspace, name, &reason)
+            let (reopened, due) = ctx.session_command(name, |tx, workspace| {
+                let reopened = session::reopen(tx, workspace, name, &reason)?;
+                let due = instruction::due(tx, workspace, &reopened.harness, Moment::Start)?;
+                Ok((reopened, due))
             })?;
             Ok(simple(
                 &reopened,
                 format!("Reopened the session {}.", reopened.name),
-            ))
+            )
+            .with_instructions(due))
         }
         SessionCommand::Delete { name, reason } => {
             let reason = Reason::new(reason, "reason")?;
@@ -183,6 +187,12 @@ fn resumption_text(resumption: &Resumption) -> String {
         section(
             "Session events",
             resumption.events.iter().map(session_event_line),
+        ),
+        section(
+            "Pending instructions",
+            pending_lines(&resumption.pending_instructions)
+                .into_iter()
+                .map(|line| line[2..].to_owned()),
         ),
     ]);
     lines.join("\n")

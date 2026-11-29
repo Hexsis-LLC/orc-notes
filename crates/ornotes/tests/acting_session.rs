@@ -9,6 +9,8 @@ fn setup() -> Env {
     env.ok(&["init"]);
     env.ok(&["session", "start", "a", "--harness", "claude-code"]);
     env.ok(&["session", "start", "b", "--harness", "codex"]);
+    env.ack_pending("a");
+    env.ack_pending("b");
     env.ok(&[
         "--session",
         "a",
