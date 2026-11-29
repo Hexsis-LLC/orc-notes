@@ -2,7 +2,7 @@ mod support;
 
 use ornotes_core::carry_out::{self, CarryOut};
 use ornotes_core::clock;
-use ornotes_core::instruction::{self, Cadence, Instruction, Layer};
+use ornotes_core::instruction::{self, Cadence, DurationUnit, Instruction, Layer};
 use ornotes_core::log;
 use ornotes_core::session::{self, Session};
 use ornotes_core::session_work::WriteOptions;
@@ -24,6 +24,7 @@ mod given_cadence_text {
             Cadence::EveryWithin {
                 writes: 10,
                 within: StalenessRule::from_secs(1_800).unwrap(),
+                unit: DurationUnit::Minutes,
             }
         );
     }
@@ -36,10 +37,32 @@ mod given_cadence_text {
     }
 
     #[test]
-    fn when_every_010_per_60m_is_written_out_then_it_reads_every_10_per_1h() {
+    fn when_every_2_per_60m_is_written_out_then_it_keeps_60m() {
+        let cadence: Cadence = "every:2/60m".parse().unwrap();
+
+        assert_eq!(cadence.to_string(), "every:2/60m");
+    }
+
+    #[test]
+    fn when_every_010_per_60m_is_written_out_then_it_reads_every_10_per_60m() {
         let cadence: Cadence = "every:010/60m".parse().unwrap();
 
-        assert_eq!(cadence.to_string(), "every:10/1h");
+        assert_eq!(cadence.to_string(), "every:10/60m");
+    }
+
+    #[test]
+    fn when_every_2_per_60m_is_parsed_then_it_is_a_different_cadence_from_every_2_per_1h() {
+        let minutes: Cadence = "every:2/60m".parse().unwrap();
+        let hour: Cadence = "every:2/1h".parse().unwrap();
+
+        assert_ne!(minutes, hour);
+    }
+
+    #[test]
+    fn when_every_10_is_written_out_then_it_reads_every_10() {
+        let cadence: Cadence = "every:010".parse().unwrap();
+
+        assert_eq!(cadence.to_string(), "every:10");
     }
 
     #[test]

@@ -84,8 +84,60 @@ pub enum Cadence {
     /// At the first write at which at least `writes` writes and at least
     /// `within` have passed since it last came due in the session, or, the
     /// first time, since the session's latest start (spec FR-053). Written
-    /// `every:<N>/<duration>`, such as `every:10/30m`.
-    EveryWithin { writes: u32, within: StalenessRule },
+    /// `every:<N>/<duration>`, such as `every:10/30m`, and shown with the
+    /// duration in `unit`, the unit it was written in, so `every:2/60m`
+    /// stays `every:2/60m`.
+    EveryWithin {
+        writes: u32,
+        within: StalenessRule,
+        unit: DurationUnit,
+    },
+}
+
+/// The unit a combined cadence's duration was written in: `s`, `m`, `h`,
+/// or `d`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DurationUnit {
+    Seconds,
+    Minutes,
+    Hours,
+    Days,
+}
+
+impl DurationUnit {
+    pub const ALL: [DurationUnit; 4] = [
+        DurationUnit::Seconds,
+        DurationUnit::Minutes,
+        DurationUnit::Hours,
+        DurationUnit::Days,
+    ];
+
+    /// The suffix it is written with: `s`, `m`, `h`, or `d`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DurationUnit::Seconds => "s",
+            DurationUnit::Minutes => "m",
+            DurationUnit::Hours => "h",
+            DurationUnit::Days => "d",
+        }
+    }
+
+    /// The seconds in one of it.
+    pub fn secs(self) -> i64 {
+        match self {
+            DurationUnit::Seconds => 1,
+            DurationUnit::Minutes => 60,
+            DurationUnit::Hours => 3_600,
+            DurationUnit::Days => 86_400,
+        }
+    }
+
+    /// The unit `duration`, such as `30m`, is written in.
+    fn of(duration: &str) -> Option<DurationUnit> {
+        DurationUnit::ALL
+            .into_iter()
+            .find(|unit| duration.ends_with(unit.as_str()))
+    }
 }
 
 impl Cadence {
@@ -108,7 +160,16 @@ impl fmt::Display for Cadence {
             Cadence::Start => f.write_str("start"),
             Cadence::Close => f.write_str("close"),
             Cadence::Every(n) => write!(f, "every:{n}"),
-            Cadence::EveryWithin { writes, within } => write!(f, "every:{writes}/{within}"),
+            Cadence::EveryWithin {
+                writes,
+                within,
+                unit,
+            } => write!(
+                f,
+                "every:{writes}/{}{}",
+                within.secs() / unit.secs(),
+                unit.as_str()
+            ),
         }
     }
 }
@@ -124,8 +185,10 @@ impl FromStr for Cadence {
                 .filter(|n| *n >= 1)
         };
         let within = |duration: &str| {
+            let unit = DurationUnit::of(duration)?;
             crate::clock::parse_duration(duration)
                 .and_then(|duration| StalenessRule::from_secs(duration.whole_seconds()).ok())
+                .map(|within| (within, unit))
         };
         let parsed = match text {
             "start" => Some(Cadence::Start),
@@ -134,10 +197,14 @@ impl FromStr for Cadence {
                 .strip_prefix("every:")
                 .and_then(|rest| match rest.split_once('/') {
                     None => every(rest).map(Cadence::Every),
-                    Some((count, duration)) => Some(Cadence::EveryWithin {
-                        writes: every(count)?,
-                        within: within(duration)?,
-                    }),
+                    Some((count, duration)) => {
+                        let (within, unit) = within(duration)?;
+                        Some(Cadence::EveryWithin {
+                            writes: every(count)?,
+                            within,
+                            unit,
+                        })
+                    }
                 }),
         };
         parsed.ok_or_else(|| {
@@ -785,7 +852,7 @@ fn due_within(
     )?;
     let mut due = Vec::new();
     for instruction in candidates {
-        let Cadence::EveryWithin { writes, within } = instruction.cadence else {
+        let Cadence::EveryWithin { writes, within, .. } = instruction.cadence else {
             continue;
         };
         if pending.exists(params![session.id, instruction.row_id])? {

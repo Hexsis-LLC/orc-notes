@@ -42,6 +42,32 @@ mod given_a_workspace {
     }
 
     #[test]
+    fn when_an_instruction_is_added_with_every_2_per_60m_then_instructions_list_shows_every_2_per_60m()
+     {
+        let env = Env::with_session();
+        env.ok(&[
+            "instructions",
+            "add",
+            TAKE_STOCK,
+            "--layer",
+            "global",
+            "--cadence",
+            "every:2/60m",
+        ]);
+
+        let listed = env.json(&["instructions", "list"]);
+
+        let cadences: Vec<&Value> = listed["data"]["instructions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|instruction| instruction["text"] == TAKE_STOCK)
+            .map(|instruction| &instruction["cadence"])
+            .collect();
+        assert_eq!(cadences, [&Value::from("every:2/60m")]);
+    }
+
+    #[test]
     fn when_an_instruction_is_added_with_every_3_per_0m_then_it_exits_2_naming_the_combined_cadence()
      {
         let env = Env::new();

@@ -7,10 +7,11 @@
 
 mod support;
 
-use ornotes_core::friction::{NewInstruction, Outcome, Scope, Settled};
+use ornotes_core::friction::{self, KeyState, NewInstruction, Outcome, Scope, Settled};
 use ornotes_core::instruction::{self, Cadence, Layer};
 use ornotes_core::session::Session;
-use ornotes_core::types::Reason;
+use ornotes_core::types::{Reason, UserSaid};
+use ornotes_core::workspace::{self, SettingsChange, Threshold, ThresholdChange};
 use ornotes_core::{Error, ErrorCode};
 use support::{
     TestWorkspace, ack_all, friction_tables, record_friction, set_friction_policy, settle_friction,
@@ -196,6 +197,82 @@ mod given_a_shell_key_recorded_twice_in_s1 {
                 (details["count"].as_i64(), details["threshold"].as_i64()),
                 (Some(2), Some(3))
             );
+        }
+
+        #[test]
+        fn then_nothing_changes() {
+            let (_, before, after) = act();
+            assert_eq!(after, before);
+        }
+    }
+}
+
+mod given_a_shell_key_recorded_twice_in_s1_and_friction_after_lowered_to_1 {
+    use super::*;
+
+    fn setup() -> (TestWorkspace, Session) {
+        let (mut test, s1) = with_s1();
+        record_friction(&mut test, &s1, "shell", KEY);
+        record_friction(&mut test, &s1, "shell", KEY);
+        let workspace = test.workspace.clone();
+        test.write(|tx| {
+            let change = SettingsChange {
+                idle_after: None,
+                thresholds: vec![ThresholdChange::new(Threshold::FrictionAfter, Some(1))],
+                user_said: Some(UserSaid::new("one is enough").unwrap()),
+            };
+            workspace::set_settings(tx, &workspace, &s1, &change)
+        });
+        (test, s1)
+    }
+
+    #[test]
+    fn then_its_state_is_threshold_reached() {
+        let (mut test, _) = setup();
+        let workspace = test.workspace.clone();
+
+        let keys = test.read(|tx| friction::list(tx, &workspace, false, None));
+
+        assert_eq!(keys[0].state, KeyState::ThresholdReached);
+    }
+
+    #[test]
+    fn when_it_is_recorded_again_then_the_occurrence_makes_it_due() {
+        let (mut test, s1) = setup();
+
+        let recorded = record_friction(&mut test, &s1, "shell", KEY);
+
+        assert!(recorded.due.is_some());
+    }
+
+    mod when_it_is_settled {
+        use super::*;
+
+        fn act() -> (Error, [i64; 6], [i64; 6]) {
+            let (mut test, s1) = setup();
+            let before = friction_tables(&mut test);
+            let error = settle_friction(&mut test, &s1, KEY, &surfaced()).unwrap_err();
+            (error, before, friction_tables(&mut test))
+        }
+
+        #[test]
+        fn then_it_is_refused_as_friction_not_pending() {
+            assert_eq!(act().0.code, ErrorCode::FrictionNotPending);
+        }
+
+        #[test]
+        fn then_the_refusal_says_the_next_occurrence_makes_it_pending() {
+            let message = act().0.message;
+            assert!(
+                message.contains("the next occurrence makes it pending"),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_the_refusal_doesnt_give_its_count_as_2_of_1() {
+            let message = act().0.message;
+            assert!(!message.contains("2 of 1"), "{message}");
         }
 
         #[test]

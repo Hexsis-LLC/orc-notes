@@ -190,6 +190,43 @@ mod given_a_workspace_with_the_session_s1 {
         assert_eq!(error.code, ErrorCode::NoChange);
     }
 
+    mod when_friction_after_is_set_to_its_default_of_3 {
+        use super::*;
+
+        fn act() -> (TestWorkspace, ornotes_core::Error) {
+            let mut test = setup();
+            let workspace = test.workspace.clone();
+            let error = test.write_err(|tx| {
+                set(
+                    tx,
+                    &workspace,
+                    &[ThresholdChange::new(Threshold::FrictionAfter, Some(3))],
+                    Some(WORDS),
+                )
+            });
+            (test, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_no_change() {
+            assert_eq!(act().1.code, ErrorCode::NoChange);
+        }
+
+        #[test]
+        fn then_no_setting_event_is_recorded() {
+            let (mut test, _) = act();
+            assert_eq!(setting_events(&mut test), 0);
+        }
+
+        #[test]
+        fn then_friction_after_stays_the_default() {
+            let (mut test, _) = act();
+            let workspace = test.workspace.clone();
+            let settings = test.read(|tx| workspace::settings(tx, &workspace));
+            assert!(settings.is_default(Threshold::FrictionAfter));
+        }
+    }
+
     #[test]
     fn when_the_idle_after_rule_is_set_without_the_users_words_then_it_is_set() {
         let mut test = setup();
@@ -360,4 +397,15 @@ fn set(
         user_said: words.map(|words| UserSaid::new(words).unwrap()),
     };
     workspace::set_settings(tx, workspace, &acting, &change)
+}
+
+/// The number of workspace setting events in the database.
+fn setting_events(test: &mut TestWorkspace) -> i64 {
+    test.read(|tx| {
+        Ok(
+            tx.query_row("SELECT COUNT(*) FROM workspace_setting_events", [], |row| {
+                row.get(0)
+            })?,
+        )
+    })
 }

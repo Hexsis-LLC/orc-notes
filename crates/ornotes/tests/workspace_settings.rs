@@ -244,6 +244,15 @@ mod given_a_workspace_with_the_session_s1 {
     }
 
     #[test]
+    fn when_friction_after_is_set_to_its_default_of_3_then_it_is_refused_as_no_change() {
+        let env = setup();
+
+        let run = set_json(&env, &["--friction-after", "3", "--user-said", WORDS]);
+
+        assert_eq!(refusal(&run), (1, "NO_CHANGE".to_owned()));
+    }
+
+    #[test]
     fn when_the_idle_after_rule_is_set_without_the_users_words_then_it_exits_0() {
         let env = setup();
 
