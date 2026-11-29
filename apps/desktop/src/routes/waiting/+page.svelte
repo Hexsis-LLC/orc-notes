@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { api, live } from '$lib/api';
+	import { api, ApiError, live } from '$lib/api';
 	import CopyLink from '$lib/components/CopyLink.svelte';
 	import EntryNotes from '$lib/components/entry/EntryNotes.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -16,25 +16,38 @@
 	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
 
-	// Each entry's body and human note, and each session's harness.
+	// Each entry's body and human note, and each session's harness. One entry
+	// that can't be read, such as one deleted since the list was read, says so
+	// in its place rather than emptying the page.
 	const result = live(async () => {
 		const listed = await api.waitingOnYou();
 		const groups = await Promise.all(
 			listed.workspaces.map(async (group) => {
 				const ws = group.workspace;
 				const [detail, items] = await Promise.all([
-					api.workspace(ws),
+					api.workspace(ws).catch(() => null),
 					Promise.all(
 						group.entries.map(async (summary) => {
-							const [entry, note] = await Promise.all([
-								api.entry(ws, summary.id),
-								summary.has_human_note ? api.humanNote(ws, summary.id) : null
-							]);
-							return { summary, body: entry.entry.body, note: note?.human_note ?? null };
+							try {
+								const [entry, note] = await Promise.all([
+									api.entry(ws, summary.id),
+									summary.has_human_note ? api.humanNote(ws, summary.id) : null
+								]);
+								return {
+									summary,
+									body: entry.entry.body,
+									note: note?.human_note ?? null,
+									unread: null
+								};
+							} catch (reason) {
+								return { summary, body: '', note: null, unread: ApiError.from(reason).message };
+							}
 						})
 					)
 				]);
-				const harnesses = Object.fromEntries(detail.sessions.map((s) => [s.name, s.harness]));
+				const harnesses = Object.fromEntries(
+					(detail?.sessions ?? []).map((s) => [s.name, s.harness])
+				);
 				items.sort((a, b) => b.summary.updated_at.localeCompare(a.summary.updated_at));
 				return { workspace: ws, items, harnesses };
 			})
@@ -65,7 +78,7 @@
 					<span class="n">{group.items.length}</span>
 				</h2>
 				<ol>
-					{#each group.items as { summary, body, note } (summary.id)}
+					{#each group.items as { summary, body, note, unread } (summary.id)}
 						<li
 							data-place={placeKey(group.workspace, summary.id)}
 							data-place-label={`${summary.id}, ${summary.title}`}
@@ -95,15 +108,19 @@
 										target={{ kind: 'entry', workspace: group.workspace, entry: summary.id }}
 									/>
 								</header>
-								<EntryNotes
-									{note}
-									{body}
-									workspace={group.workspace}
-									entry={summary.id}
-									session={summary.session}
-									harness={group.harnesses[summary.session] ?? null}
-									level={4}
-								/>
+								{#if unread}
+									<p class="unread">Couldn't read this entry: {unread}</p>
+								{:else}
+									<EntryNotes
+										{note}
+										{body}
+										workspace={group.workspace}
+										entry={summary.id}
+										session={summary.session}
+										harness={group.harnesses[summary.session] ?? null}
+										level={4}
+									/>
+								{/if}
 							</article>
 						</li>
 					{/each}
@@ -114,6 +131,10 @@
 </div>
 
 <style>
+	.unread {
+		margin: 0;
+		color: var(--text-2);
+	}
 	.page {
 		flex: none;
 		display: flex;

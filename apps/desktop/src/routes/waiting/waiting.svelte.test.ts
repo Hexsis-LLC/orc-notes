@@ -184,3 +184,37 @@ describe('Given a workspace last shown as the list, with an entry waiting on you
 		});
 	});
 });
+
+describe("Given entries needing the human, one of which can't be read", () => {
+	afterEach(() => clearMocks());
+
+	describe('When Waiting on you opens', () => {
+		beforeEach(async () => {
+			mockBackend({
+				waiting_on_you: () => waiting,
+				workspace,
+				entry: (args) => {
+					if (args.workspace === 'or-notes' && args.entry === 'e1') {
+						throw { code: 'ENTRY_NOT_FOUND', message: 'No entry e1 in or-notes.', details: null };
+					}
+					return entry(args);
+				},
+				human_note: humanNote
+			});
+			render(Page);
+			await settle();
+			flushSync();
+		});
+
+		it('Then the other entries still show', () => {
+			expect(
+				['Newer ask', 'Skills ask'].map((name) => screen.queryByRole('article', { name }) !== null)
+			).toEqual([true, true]);
+		});
+
+		it("Then the unread entry says it couldn't be read, and why", () => {
+			const unread = screen.getByRole('article', { name: 'Older ask' });
+			expect(unread.textContent).toContain("Couldn't read this entry: No entry e1 in or-notes.");
+		});
+	});
+});
