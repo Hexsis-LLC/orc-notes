@@ -154,7 +154,14 @@ mod given_a_deleted_session_holding_a_done_entry {
 
         fn act() -> ornotes_core::Error {
             let (mut test, workspace, s2) = setup();
-            test.write(|tx| ornotes_core::session::delete(tx, &workspace, "s1"));
+            test.write(|tx| {
+                ornotes_core::session::delete(
+                    tx,
+                    &workspace,
+                    "s1",
+                    &support::reason_of("tidying up"),
+                )
+            });
             let change = StatusChange {
                 group: Some(StatusGroup::Todo),
                 ..Default::default()

@@ -380,7 +380,8 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
         fn then_it_can_be_reopened() {
             let (env, _) = act();
             assert_eq!(
-                env.json(&["session", "reopen", "s1"])["data"]["session"]["state"],
+                env.json(&["session", "reopen", "s1", "--reason", "tidying up"])["data"]["session"]
+                    ["state"],
                 "open"
             );
         }

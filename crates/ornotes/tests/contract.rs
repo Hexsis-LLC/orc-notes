@@ -453,7 +453,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes",
-        "{changes:[{changed:[_],deleted:_,id:_,session:_,status:_,title:_,version:_,written_at:_}],since:_}",
+        "{changes:[{changed:[_],deleted:_,id:_,session:_,status:_,title:_,version:_,written_at:_}],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_}",
     ),
     (
         "log add",
@@ -465,7 +465,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "session resume",
-        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],session:_,text:_,written_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],session:_,text:_,written_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session list",

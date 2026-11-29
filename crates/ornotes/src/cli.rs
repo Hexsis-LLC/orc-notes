@@ -99,7 +99,7 @@ pub enum SessionCommand {
         harness: String,
     },
     /// Resume a session: its unfinished entries, those waiting on the human,
-    /// fog, recent log lines, and recent versions.
+    /// fog, recent log lines, recent versions, and recent session events.
     Resume {
         name: String,
         /// Record that the session now runs in this harness.
@@ -115,11 +115,26 @@ pub enum SessionCommand {
     /// Close a session that holds no unfinished entries or fog items.
     Close { name: String },
     /// Reopen a closed session.
-    Reopen { name: String },
+    Reopen {
+        name: String,
+        /// Why it reopens, kept on its events.
+        #[arg(long)]
+        reason: String,
+    },
     /// Delete a closed session, hiding it and its entries.
-    Delete { name: String },
+    Delete {
+        name: String,
+        /// Why it is deleted, kept on its events.
+        #[arg(long)]
+        reason: String,
+    },
     /// Restore a deleted session.
-    Restore { name: String },
+    Restore {
+        name: String,
+        /// Why it is restored, kept on its events.
+        #[arg(long)]
+        reason: String,
+    },
 }
 
 #[derive(Debug, Args)]

@@ -4,7 +4,7 @@ use ornotes_core::clock;
 use ornotes_core::entry::EntrySummary;
 use ornotes_core::fog::FogItem;
 use ornotes_core::log::LogLine;
-use ornotes_core::session::Session;
+use ornotes_core::session::{EventKind, Session, SessionEvent};
 use ornotes_core::version::Snapshot;
 
 /// One entry as a list line.
@@ -54,6 +54,34 @@ pub fn log_line(line: &LogLine) -> String {
         rendered.push_str(&format!("  ({})", line.entries.join(", ")));
     }
     rendered
+}
+
+/// One session event: its age, session, and kind, with a harness change's
+/// harnesses, its reason, and the acting session when another session made it.
+pub fn session_event_line(event: &SessionEvent) -> String {
+    let mut line = format!(
+        "{}  {}  {}",
+        clock::age(&event.at),
+        event.session,
+        event.kind.label()
+    );
+    if event.kind == EventKind::HarnessChanged
+        && let Some(details) = &event.details
+    {
+        let harness = |key: &str| details.get(key).and_then(|value| value.as_str());
+        if let (Some(from), Some(to)) = (harness("from"), harness("to")) {
+            line.push_str(&format!(" from {from} to {to}"));
+        }
+    }
+    if let Some(reason) = &event.reason {
+        line.push_str(&format!(": {}", reason.trim_end().replace('\n', "\n    ")));
+    }
+    if let Some(acting) = &event.acting_session
+        && *acting != event.session
+    {
+        line.push_str(&format!("  (by {acting})"));
+    }
+    line
 }
 
 /// One session as a list line.

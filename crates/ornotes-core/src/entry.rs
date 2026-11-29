@@ -795,6 +795,29 @@ pub fn parse_since(text: &str) -> Result<Since> {
         .map_err(|_| not_a_point())
 }
 
+/// The time a point in history stands for: the time itself, or the time a
+/// version was written.
+pub fn since_time(conn: &Connection, workspace: &Workspace, since: &Since) -> Result<String> {
+    match since {
+        Since::Time(time) => Ok(time.clone()),
+        Since::Version { entry, version } => {
+            let row = find_row(conn, workspace, entry)?;
+            conn.query_row(
+                "SELECT written_at FROM entry_versions WHERE entry_id = ?1 AND version = ?2",
+                params![row, version],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::VersionNotFound,
+                    format!("{entry} has no version {version}"),
+                )
+            })
+        }
+    }
+}
+
 /// One entry that changed since a point.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Change {

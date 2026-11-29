@@ -130,3 +130,8 @@ pub fn add_entry(
     };
     test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))
 }
+
+/// A reason with this text, for the changes that require one.
+pub fn reason_of(text: &str) -> ornotes_core::types::Reason {
+    ornotes_core::types::Reason::new(text, "reason").unwrap()
+}

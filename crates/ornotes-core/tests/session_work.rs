@@ -71,7 +71,9 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
         #[test]
         fn then_the_session_can_be_reopened() {
             let (mut test, workspace, _) = act();
-            let reopened = test.write(|tx| session::reopen(tx, &workspace, "s1"));
+            let reopened = test.write(|tx| {
+                session::reopen(tx, &workspace, "s1", &support::reason_of("tidying up"))
+            });
             assert_eq!(reopened.state, SessionState::Open);
         }
     }

@@ -88,7 +88,7 @@ mod given_a_started_session {
     fn when_resumed_in_another_harness_then_it_records_that_harness() {
         let (mut test, workspace) = setup();
 
-        let resumed = test.write(|tx| session::resume(tx, &workspace, "s1", Some("codex")));
+        let (resumed, _) = test.write(|tx| session::resume(tx, &workspace, "s1", Some("codex")));
 
         assert_eq!(resumed.harness, "codex");
     }
@@ -119,7 +119,9 @@ mod given_a_started_session {
     fn when_deleted_while_open_then_it_is_refused() {
         let (mut test, workspace) = setup();
 
-        let error = test.write_err(|tx| session::delete(tx, &workspace, "s1"));
+        let error = test.write_err(|tx| {
+            session::delete(tx, &workspace, "s1", &support::reason_of("tidying up"))
+        });
 
         assert_eq!(error.code, ErrorCode::SessionOpen);
     }
@@ -175,7 +177,7 @@ mod given_a_session_whose_stored_harness_is_outside_the_set {
     fn when_resumed_with_a_harness_from_the_set_then_it_records_that_harness() {
         let (mut test, workspace) = setup();
 
-        let resumed = test.write(|tx| session::resume(tx, &workspace, "s1", Some("t3-code")));
+        let (resumed, _) = test.write(|tx| session::resume(tx, &workspace, "s1", Some("t3-code")));
 
         assert_eq!(resumed.harness, "t3-code");
     }
@@ -239,7 +241,8 @@ mod given_a_closed_session {
     fn when_reopened_then_it_is_open() {
         let (mut test, workspace) = setup();
 
-        let reopened = test.write(|tx| session::reopen(tx, &workspace, "s1"));
+        let reopened = test
+            .write(|tx| session::reopen(tx, &workspace, "s1", &support::reason_of("tidying up")));
 
         assert_eq!(reopened.state, SessionState::Open);
     }
@@ -249,7 +252,9 @@ mod given_a_closed_session {
 
         fn act() -> (TestWorkspace, Workspace) {
             let (mut test, workspace) = setup();
-            test.write(|tx| session::delete(tx, &workspace, "s1"));
+            test.write(|tx| {
+                session::delete(tx, &workspace, "s1", &support::reason_of("tidying up"))
+            });
             (test, workspace)
         }
 
@@ -263,7 +268,9 @@ mod given_a_closed_session {
         #[test]
         fn then_restoring_it_brings_it_back_closed() {
             let (mut test, workspace) = act();
-            let restored = test.write(|tx| session::restore(tx, &workspace, "s1"));
+            let restored = test.write(|tx| {
+                session::restore(tx, &workspace, "s1", &support::reason_of("tidying up"))
+            });
             assert_eq!(restored.state, SessionState::Closed);
         }
 
