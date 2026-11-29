@@ -10,6 +10,8 @@ export type Handlers = Partial<Record<CommandName, (args: Record<string, unknown
 export type Backend = {
 	/** Every command called, in order, with its arguments. */
 	calls: { command: string; args: Record<string, unknown> }[];
+	/** Every text written to the clipboard, in order. */
+	clipboard: string[];
 	/** Replaces the handlers, keeping the recorded calls. */
 	set(handlers: Handlers): void;
 };
@@ -18,6 +20,7 @@ export function mockBackend(handlers: Handlers): Backend {
 	let current = handlers;
 	const backend: Backend = {
 		calls: [],
+		clipboard: [],
 		set(next) {
 			current = next;
 		}
@@ -25,6 +28,10 @@ export function mockBackend(handlers: Handlers): Backend {
 	mockIPC(
 		(command, payload) => {
 			const args = (payload ?? {}) as Record<string, unknown>;
+			if (command === 'plugin:clipboard-manager|write_text') {
+				backend.clipboard.push(String(args.text));
+				return null;
+			}
 			backend.calls.push({ command, args });
 			const handler = current[command as CommandName];
 			if (!handler) {

@@ -17,6 +17,7 @@ export default defineConfig(({ mode }) => ({
 		environment: 'jsdom',
 		// Read stylesheets as written, so the token and font tests see them.
 		css: true,
-		include: ['src/**/*.test.ts']
+		include: ['src/**/*.test.ts'],
+		setupFiles: ['src/vitest-setup.ts']
 	}
 }));

@@ -12,12 +12,12 @@
 	type SidebarWorkspace = { name: string; count?: number | null };
 
 	let {
-		openReference,
+		children,
 		waitingCount = 0,
 		workspaces = [],
 		version = null
 	}: {
-		openReference?: Snippet;
+		children?: Snippet;
 		waitingCount?: number;
 		workspaces?: SidebarWorkspace[];
 		version?: string | null;
@@ -36,7 +36,7 @@
 </script>
 
 <aside class="side" aria-label="App">
-	{#if openReference}{@render openReference()}{/if}
+	{#if children}{@render children()}{/if}
 
 	<nav class="nav" aria-label="Main">
 		{#each main as item (item.route)}
