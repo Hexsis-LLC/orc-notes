@@ -1340,7 +1340,8 @@ pub enum FrictionCommand {
         /// For instruction: the harness, for the harness layer.
         #[arg(long)]
         harness: Option<String>,
-        /// For instruction: start, close, or every:<N>.
+        /// For instruction: start, close, every:<N>, or every:<N>/<duration>
+        /// (such as every:10/30m).
         #[arg(long, value_parser = parse_cadence, required_if_eq("outcome", "instruction"))]
         cadence: Option<Cadence>,
         /// For dismissed: why it isn't worth acting on.

@@ -84,8 +84,60 @@ pub enum Cadence {
     /// At the first write at which at least `writes` writes and at least
     /// `within` have passed since it last came due in the session, or, the
     /// first time, since the session's latest start (spec FR-053). Written
-    /// `every:<N>/<duration>`, such as `every:10/30m`.
-    EveryWithin { writes: u32, within: StalenessRule },
+    /// `every:<N>/<duration>`, such as `every:10/30m`, and shown with the
+    /// duration in `unit`, the unit it was written in, so `every:2/60m`
+    /// stays `every:2/60m`.
+    EveryWithin {
+        writes: u32,
+        within: StalenessRule,
+        unit: DurationUnit,
+    },
+}
+
+/// The unit a combined cadence's duration was written in: `s`, `m`, `h`,
+/// or `d`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DurationUnit {
+    Seconds,
+    Minutes,
+    Hours,
+    Days,
+}
+
+impl DurationUnit {
+    pub const ALL: [DurationUnit; 4] = [
+        DurationUnit::Seconds,
+        DurationUnit::Minutes,
+        DurationUnit::Hours,
+        DurationUnit::Days,
+    ];
+
+    /// The suffix it is written with: `s`, `m`, `h`, or `d`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DurationUnit::Seconds => "s",
+            DurationUnit::Minutes => "m",
+            DurationUnit::Hours => "h",
+            DurationUnit::Days => "d",
+        }
+    }
+
+    /// The seconds in one of it.
+    pub fn secs(self) -> i64 {
+        match self {
+            DurationUnit::Seconds => 1,
+            DurationUnit::Minutes => 60,
+            DurationUnit::Hours => 3_600,
+            DurationUnit::Days => 86_400,
+        }
+    }
+
+    /// The unit `duration`, such as `30m`, is written in.
+    fn of(duration: &str) -> Option<DurationUnit> {
+        DurationUnit::ALL
+            .into_iter()
+            .find(|unit| duration.ends_with(unit.as_str()))
+    }
 }
 
 impl Cadence {
@@ -108,7 +160,16 @@ impl fmt::Display for Cadence {
             Cadence::Start => f.write_str("start"),
             Cadence::Close => f.write_str("close"),
             Cadence::Every(n) => write!(f, "every:{n}"),
-            Cadence::EveryWithin { writes, within } => write!(f, "every:{writes}/{within}"),
+            Cadence::EveryWithin {
+                writes,
+                within,
+                unit,
+            } => write!(
+                f,
+                "every:{writes}/{}{}",
+                within.secs() / unit.secs(),
+                unit.as_str()
+            ),
         }
     }
 }
@@ -124,8 +185,10 @@ impl FromStr for Cadence {
                 .filter(|n| *n >= 1)
         };
         let within = |duration: &str| {
+            let unit = DurationUnit::of(duration)?;
             crate::clock::parse_duration(duration)
                 .and_then(|duration| StalenessRule::from_secs(duration.whole_seconds()).ok())
+                .map(|within| (within, unit))
         };
         let parsed = match text {
             "start" => Some(Cadence::Start),
@@ -134,10 +197,14 @@ impl FromStr for Cadence {
                 .strip_prefix("every:")
                 .and_then(|rest| match rest.split_once('/') {
                     None => every(rest).map(Cadence::Every),
-                    Some((count, duration)) => Some(Cadence::EveryWithin {
-                        writes: every(count)?,
-                        within: within(duration)?,
-                    }),
+                    Some((count, duration)) => {
+                        let (within, unit) = within(duration)?;
+                        Some(Cadence::EveryWithin {
+                            writes: every(count)?,
+                            within,
+                            unit,
+                        })
+                    }
                 }),
         };
         parsed.ok_or_else(|| {
@@ -761,8 +828,9 @@ pub fn make_pending(
 /// from its latest acknowledgement in the session, its `write_count` and
 /// `due_at`; with none, or one from before schema version 5 without a
 /// `write_count`, it counts from the session's latest start, resume, or
-/// reopen, whose event keeps the write count it happened at (spec FR-053,
-/// ADR 0010).
+/// reopen, whose event keeps the write count it happened at, or, with no
+/// such event, from the session's first write and creation time (spec
+/// FR-053, ADR 0010).
 fn due_within(
     conn: &Connection,
     workspace: &Workspace,
@@ -784,7 +852,7 @@ fn due_within(
     )?;
     let mut due = Vec::new();
     for instruction in candidates {
-        let Cadence::EveryWithin { writes, within } = instruction.cadence else {
+        let Cadence::EveryWithin { writes, within, .. } = instruction.cadence else {
             continue;
         };
         if pending.exists(params![session.id, instruction.row_id])? {
@@ -809,15 +877,22 @@ fn due_within(
 
 /// The write count and time of the session's latest start, resume, or
 /// reopen. An event from before its write count was recorded counts from
-/// the session's first write.
+/// the session's first write. A session with no such event, one started
+/// before schema version 3 and never resumed since, counts from its first
+/// write and its creation time.
 fn latest_start(conn: &Connection, session: &Session) -> Result<(i64, String)> {
-    let (at, details): (String, Option<String>) = conn.query_row(
-        "SELECT at, details FROM session_events
-          WHERE session_id = ?1 AND kind IN ('started', 'resumed', 'reopened')
-          ORDER BY id DESC LIMIT 1",
-        [session.id],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
+    let latest: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT at, details FROM session_events
+              WHERE session_id = ?1 AND kind IN ('started', 'resumed', 'reopened')
+              ORDER BY id DESC LIMIT 1",
+            [session.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((at, details)) = latest else {
+        return Ok((0, session.created_at.clone()));
+    };
     let write_count = details
         .and_then(|details| serde_json::from_str::<serde_json::Value>(&details).ok())
         .and_then(|details| {
@@ -1161,19 +1236,31 @@ pub(crate) struct Named {
     write_count: i64,
 }
 
+/// The acknowledgements [`take_carried_out`] recorded for the instructions
+/// a session write carries out, which [`record_carried_out`] gives their
+/// evidence once the write is done.
+pub(crate) struct CarriedOut {
+    acks: Vec<i64>,
+}
+
 /// Takes the instructions `ids` that a session write carries out (`--for`)
 /// off the session's pending instructions, so the write passes the pending
-/// check, and returns them for [`record_carried_out`] to acknowledge once
-/// the write is done, in the same transaction. Refuses as [`ack_many`] does
-/// an ID that names nothing, one named twice, or one that isn't pending, and
-/// with `INSTRUCTIONS_PENDING`, listing each, while any start or write
-/// instruction pending in the session isn't named (spec FR-052).
+/// check, and acknowledges each before the write's work, in the same
+/// transaction. Each acknowledgement counts the instruction as last due at
+/// the write that carries it out: its `write_count` is the count that write
+/// brings the session to, and its `due_at` is now, so an `every:<N>/<duration>`
+/// instruction doesn't come due again until N more writes and the duration
+/// have passed (spec FR-052, FR-053). [`record_carried_out`] fills in the
+/// evidence once the write is done. Refuses as [`ack_many`] does an ID that
+/// names nothing, one named twice, or one that isn't pending, and with
+/// `INSTRUCTIONS_PENDING`, listing each, while any start or write
+/// instruction pending in the session isn't named.
 pub(crate) fn take_carried_out(
     conn: &Connection,
     workspace: &Workspace,
     session: &Session,
     ids: &[&str],
-) -> Result<Vec<Named>> {
+) -> Result<CarriedOut> {
     let named = pending_named(conn, workspace, session, ids)?;
     let unnamed: Vec<Instruction> = pending(conn, session)?
         .into_iter()
@@ -1188,22 +1275,39 @@ pub(crate) fn take_carried_out(
     if !unnamed.is_empty() {
         return Err(pending_error(session, &unnamed, "write again"));
     }
-    for pending in &named {
-        remove_pending(conn, session, pending)?;
+    let this_write: i64 = conn.query_row(
+        "SELECT write_count + 1 FROM sessions WHERE id = ?1",
+        [session.id],
+        |row| row.get(0),
+    )?;
+    let now = clock::now();
+    let mut acks = Vec::new();
+    for pending in named {
+        remove_pending(conn, session, &pending)?;
+        let due_at_this_write = Named {
+            write_count: this_write,
+            due_at: now.clone(),
+            ..pending
+        };
+        record_ack(conn, session, due_at_this_write, None, None)?;
+        acks.push(conn.last_insert_rowid());
     }
-    Ok(named)
+    Ok(CarriedOut { acks })
 }
 
-/// Acknowledges each instruction [`take_carried_out`] took, with `evidence`,
-/// what the write that carried it out did.
+/// Gives each acknowledgement [`take_carried_out`] recorded `evidence`, what
+/// the write that carried it out did.
 pub(crate) fn record_carried_out(
     conn: &Connection,
-    session: &Session,
-    named: Vec<Named>,
+    carried: CarriedOut,
     evidence: &serde_json::Value,
 ) -> Result<()> {
-    for pending in named {
-        record_ack(conn, session, pending, None, Some(evidence))?;
+    let evidence = evidence.to_string();
+    for ack in carried.acks {
+        conn.execute(
+            "UPDATE instruction_acks SET evidence = ?2 WHERE id = ?1",
+            params![ack, evidence],
+        )?;
     }
     Ok(())
 }

@@ -1,8 +1,11 @@
 mod support;
 
+use ornotes_core::carry_out::{self, CarryOut};
 use ornotes_core::clock;
-use ornotes_core::instruction::{self, Cadence, Instruction, Layer};
+use ornotes_core::instruction::{self, Cadence, DurationUnit, Instruction, Layer};
+use ornotes_core::log;
 use ornotes_core::session::{self, Session};
+use ornotes_core::session_work::WriteOptions;
 use ornotes_core::types::StalenessRule;
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode};
@@ -21,6 +24,7 @@ mod given_cadence_text {
             Cadence::EveryWithin {
                 writes: 10,
                 within: StalenessRule::from_secs(1_800).unwrap(),
+                unit: DurationUnit::Minutes,
             }
         );
     }
@@ -33,10 +37,32 @@ mod given_cadence_text {
     }
 
     #[test]
-    fn when_every_010_per_60m_is_written_out_then_it_reads_every_10_per_1h() {
+    fn when_every_2_per_60m_is_written_out_then_it_keeps_60m() {
+        let cadence: Cadence = "every:2/60m".parse().unwrap();
+
+        assert_eq!(cadence.to_string(), "every:2/60m");
+    }
+
+    #[test]
+    fn when_every_010_per_60m_is_written_out_then_it_reads_every_10_per_60m() {
         let cadence: Cadence = "every:010/60m".parse().unwrap();
 
-        assert_eq!(cadence.to_string(), "every:10/1h");
+        assert_eq!(cadence.to_string(), "every:10/60m");
+    }
+
+    #[test]
+    fn when_every_2_per_60m_is_parsed_then_it_is_a_different_cadence_from_every_2_per_1h() {
+        let minutes: Cadence = "every:2/60m".parse().unwrap();
+        let hour: Cadence = "every:2/1h".parse().unwrap();
+
+        assert_ne!(minutes, hour);
+    }
+
+    #[test]
+    fn when_every_10_is_written_out_then_it_reads_every_10() {
+        let cadence: Cadence = "every:010".parse().unwrap();
+
+        assert_eq!(cadence.to_string(), "every:10");
     }
 
     #[test]
@@ -219,6 +245,87 @@ mod given_an_every_3_per_10m_instruction_that_came_due_at_write_3_and_was_acknow
     }
 }
 
+mod given_an_every_2_per_10m_instruction_pending_since_write_2 {
+    use super::*;
+
+    fn setup() -> (TestWorkspace, Workspace, Session, Instruction) {
+        let mut test = TestWorkspace::new();
+        let combined = test.write(|tx| {
+            instruction::add(
+                tx,
+                Layer::Global,
+                None,
+                None,
+                "every:2/10m".parse().unwrap(),
+                "Say hi.",
+                None,
+            )
+        });
+        let started = start_session(&mut test, "s1");
+        ack_all(&mut test, "s1");
+        let workspace = test.workspace.clone();
+        age_start(&mut test, &started, ELEVEN_MINUTES);
+        count_writes(&mut test, &workspace, &started, 2);
+        (test, workspace, started, combined)
+    }
+
+    /// Writes a log line at write 3 that carries the instruction out with
+    /// `--for`.
+    fn carry_out_at_write_3() -> (TestWorkspace, Workspace, Session, Instruction) {
+        let (mut test, workspace, started, combined) = setup();
+        test.write(|tx| {
+            carry_out::session_write_for(
+                tx,
+                &workspace,
+                &started,
+                &WriteOptions::default(),
+                &CarryOut::new("log add", &[combined.id.as_str()]),
+                || log::add(tx, &workspace, &started, "hi", &[]),
+            )
+        });
+        (test, workspace, started, combined)
+    }
+
+    #[test]
+    fn when_a_log_line_carries_it_out_then_it_is_not_pending() {
+        let (mut test, _, started, combined) = carry_out_at_write_3();
+
+        assert!(!pending_ids(&mut test, &started).contains(&combined.id));
+    }
+
+    #[test]
+    fn when_a_log_line_carries_it_out_and_two_more_writes_are_counted_within_10_minutes_then_it_is_not_pending()
+     {
+        let (mut test, workspace, started, combined) = carry_out_at_write_3();
+
+        count_writes(&mut test, &workspace, &started, 2);
+
+        assert!(!pending_ids(&mut test, &started).contains(&combined.id));
+    }
+
+    #[test]
+    fn when_a_log_line_carries_it_out_and_one_more_write_is_counted_11_minutes_later_then_it_is_not_pending()
+     {
+        let (mut test, workspace, started, combined) = carry_out_at_write_3();
+        age_acks(&mut test, &started, ELEVEN_MINUTES);
+
+        count_writes(&mut test, &workspace, &started, 1);
+
+        assert!(!pending_ids(&mut test, &started).contains(&combined.id));
+    }
+
+    #[test]
+    fn when_a_log_line_carries_it_out_and_two_more_writes_are_counted_11_minutes_later_then_it_is_pending_at_write_5()
+     {
+        let (mut test, workspace, started, combined) = carry_out_at_write_3();
+        age_acks(&mut test, &started, ELEVEN_MINUTES);
+
+        count_writes(&mut test, &workspace, &started, 2);
+
+        assert_eq!(pending_write_count(&mut test, &started, &combined), Some(5));
+    }
+}
+
 mod given_a_session_with_5_writes_and_an_every_3_per_10m_instruction_never_due {
     use super::*;
 
@@ -290,6 +397,63 @@ mod given_a_session_with_5_writes_and_an_every_3_per_10m_instruction_never_due {
         count_writes(&mut test, &workspace, &started, 3);
 
         assert!(!pending_ids(&mut test, &started).contains(&combined.id));
+    }
+}
+
+// A session started before schema version 3 has no session events.
+mod given_a_session_with_no_start_event_and_an_every_2_per_10m_instruction {
+    use super::*;
+
+    fn setup() -> (TestWorkspace, Workspace, Session, Instruction) {
+        let mut test = TestWorkspace::new();
+        let combined = test.write(|tx| {
+            instruction::add(
+                tx,
+                Layer::Global,
+                None,
+                None,
+                "every:2/10m".parse().unwrap(),
+                "Say hi.",
+                None,
+            )
+        });
+        let started = start_session(&mut test, "s1");
+        ack_all(&mut test, "s1");
+        test.write(|tx| {
+            tx.execute(
+                "DELETE FROM session_events WHERE session_id = ?1",
+                [started.id],
+            )?;
+            Ok(())
+        });
+        let workspace = test.workspace.clone();
+        (test, workspace, started, combined)
+    }
+
+    #[test]
+    fn when_two_writes_are_counted_within_10_minutes_of_its_creation_then_it_is_not_pending() {
+        let (mut test, workspace, started, combined) = setup();
+
+        count_writes(&mut test, &workspace, &started, 2);
+
+        assert!(!pending_ids(&mut test, &started).contains(&combined.id));
+    }
+
+    #[test]
+    fn when_two_writes_are_counted_11_minutes_after_its_creation_then_it_is_pending_at_write_2() {
+        let (mut test, workspace, started, combined) = setup();
+        test.write(|tx| {
+            tx.execute(
+                "UPDATE sessions SET created_at = ?2 WHERE id = ?1",
+                rusqlite::params![started.id, clock::seconds_ago(ELEVEN_MINUTES)],
+            )?;
+            Ok(())
+        });
+        let aged = test.read(|tx| session::get(tx, started.id));
+
+        count_writes(&mut test, &workspace, &aged, 2);
+
+        assert_eq!(pending_write_count(&mut test, &aged, &combined), Some(2));
     }
 }
 

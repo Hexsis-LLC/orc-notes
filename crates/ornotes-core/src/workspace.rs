@@ -380,8 +380,9 @@ pub struct SettingsChanged {
 /// session. A threshold change without the user's words, or with a value
 /// below 1, is refused with `INVALID_INPUT`. Each threshold that changes
 /// records a setting event with the user's words; a threshold given its
-/// current value, or cleared while at its default, records none. A change
-/// that alters nothing at all is refused with `NO_CHANGE` (ADR 0010).
+/// current effective value, the default while it has never been set
+/// included, or cleared while at its default, records none. A change that
+/// alters nothing at all is refused with `NO_CHANGE` (ADR 0010).
 pub fn set_settings(
     conn: &Connection,
     workspace: &Workspace,
@@ -416,7 +417,11 @@ pub fn set_settings(
     let mut events = Vec::new();
     for threshold in &change.thresholds {
         let old = before.stored(threshold.threshold);
-        if old == threshold.value {
+        let unchanged = match threshold.value {
+            Some(value) => before.get(threshold.threshold) == value,
+            None => old.is_none(),
+        };
+        if unchanged {
             continue;
         }
         let words = user_said.expect("checked above").as_str();
@@ -479,6 +484,9 @@ fn nothing_changed(
     for threshold in &change.thresholds {
         let name = threshold.threshold.as_str();
         parts.push(match threshold.value {
+            Some(value) if current.is_default(threshold.threshold) => {
+                format!("{name} {value} (the default)")
+            }
             Some(value) => format!("{name} {value}"),
             None => format!(
                 "the default {name} ({})",
