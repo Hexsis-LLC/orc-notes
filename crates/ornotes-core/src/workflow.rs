@@ -215,6 +215,25 @@ pub fn get(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Workf
     }
 }
 
+/// Refuses a status name no workflow of the workspace has, as a status
+/// filter without a workflow names (spec FR-031).
+pub fn ensure_status_exists(conn: &Connection, workspace: &Workspace, name: &str) -> Result<()> {
+    let workflows = list(conn, workspace)?;
+    if workflows
+        .iter()
+        .any(|workflow| workflow.status(name).is_ok())
+    {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::StatusNotFound,
+        format!(
+            "no workflow has a status named '{name}'; run `ornotes workflow list` to see each workflow's statuses"
+        ),
+    )
+    .with_details(json!({"status": name})))
+}
+
 /// Loads a workflow by its row ID.
 pub fn get_by_id(conn: &Connection, id: i64) -> Result<Workflow> {
     let name: String = conn.query_row("SELECT name FROM workflows WHERE id = ?1", [id], |row| {

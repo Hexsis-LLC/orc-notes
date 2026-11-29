@@ -58,6 +58,7 @@ pub fn link(command: &LinkCommand, ctx: &mut Context) -> CommandResult {
             }
             LinkCommand::View(args) => {
                 let list = filter(args, session_flag.clone());
+                entry::validate_filter(tx, workspace, &list)?;
                 Target::View(ViewFilter {
                     session: list.session,
                     workflow: list.workflow,

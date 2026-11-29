@@ -1258,12 +1258,41 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
     })
 }
 
+/// Refuses a filter value that names nothing: a session that isn't found
+/// (`SESSION_NOT_FOUND`), a workflow (`WORKFLOW_NOT_FOUND`), a status of the
+/// filter's workflow, or of any workflow without one (`STATUS_NOT_FOUND`),
+/// and a parent entry (`ENTRY_NOT_FOUND`) (spec FR-031).
+pub fn validate_filter(
+    conn: &Connection,
+    workspace: &Workspace,
+    filter: &ListFilter,
+) -> Result<()> {
+    crate::session::filter_row(conn, workspace, filter.session.as_deref())?;
+    match (&filter.workflow, &filter.status) {
+        (Some(name), status) => {
+            let found = workflow::get(conn, workspace, name)?;
+            if let Some(status) = status {
+                found.status(status)?;
+            }
+        }
+        (None, Some(status)) => workflow::ensure_status_exists(conn, workspace, status)?,
+        (None, None) => {}
+    }
+    if let Some(parent) = &filter.parent {
+        find_row(conn, workspace, parent)?;
+    }
+    Ok(())
+}
+
 /// Lists entries, most recently changed first: unfinished ones by default.
+/// Every filter value must name something that exists; see
+/// [`validate_filter`].
 pub fn list(
     conn: &Connection,
     workspace: &Workspace,
     filter: &ListFilter,
 ) -> Result<Vec<EntrySummary>> {
+    validate_filter(conn, workspace, filter)?;
     let mut sql = format!("{SUMMARY_SELECT} WHERE e.workspace_id = ? AND s.deleted_at IS NULL");
     let mut args: Vec<SqlValue> = vec![workspace.id.into()];
     if filter.deleted {
@@ -1274,9 +1303,9 @@ pub fn list(
             sql.push_str(" AND st.status_group != 'done'");
         }
     }
-    if let Some(session) = &filter.session {
-        sql.push_str(" AND s.name = ? COLLATE NOCASE");
-        args.push(session.clone().into());
+    if let Some(session) = crate::session::filter_row(conn, workspace, filter.session.as_deref())? {
+        sql.push_str(" AND s.id = ?");
+        args.push(session.into());
     }
     if let Some(workflow) = &filter.workflow {
         sql.push_str(" AND w.name = ? COLLATE NOCASE");
@@ -1404,13 +1433,15 @@ pub struct Change {
 }
 
 /// Lists the entries changed since a point, in the workspace or one session,
-/// most recent first, with every field that changed since.
+/// most recent first, with every field that changed since. A session that
+/// isn't found is refused.
 pub fn changes_since(
     conn: &Connection,
     workspace: &Workspace,
     since: &Since,
     session: Option<&str>,
 ) -> Result<Vec<Change>> {
+    let session_row = crate::session::filter_row(conn, workspace, session)?;
     let (time_after, id_after): (Option<String>, Option<i64>) = match since {
         Since::Time(time) => (Some(time.clone()), None),
         Since::Version { entry, version } => {
@@ -1437,18 +1468,21 @@ pub fn changes_since(
            JOIN sessions s ON s.id = e.session_id
           WHERE e.workspace_id = ?1 AND s.deleted_at IS NULL
             AND (?2 IS NULL OR v.written_at > ?2) AND (?3 IS NULL OR v.id > ?3)
-            AND (?4 IS NULL OR s.name = ?4 COLLATE NOCASE)
+            AND (?4 IS NULL OR s.id = ?4)
           ORDER BY v.id",
     )?;
-    let rows = stmt.query_map(params![workspace.id, time_after, id_after, session], |r| {
-        Ok((
-            r.get::<_, i64>(0)?,
-            r.get::<_, i64>(1)?,
-            r.get::<_, String>(2)?,
-            r.get::<_, i64>(3)?,
-            r.get::<_, Option<String>>(4)?,
-        ))
-    })?;
+    let rows = stmt.query_map(
+        params![workspace.id, time_after, id_after, session_row],
+        |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, Option<String>>(4)?,
+            ))
+        },
+    )?;
     // Per entry: the newest version id seen, every field changed since, and
     // each version's reason.
     type Seen = (i64, Vec<String>, Vec<VersionReason>);

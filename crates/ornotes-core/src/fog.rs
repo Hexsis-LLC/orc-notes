@@ -304,17 +304,18 @@ fn select(
     entry: Option<&str>,
     open_only: bool,
 ) -> Result<Vec<FogItem>> {
+    let session_row = session::filter_row(conn, workspace, session)?;
     let entry_row = entry
         .map(|id| entry::find_row(conn, workspace, id))
         .transpose()?;
     let mut stmt = conn.prepare_cached(&format!(
         "{SELECT} WHERE f.workspace_id = ?1 AND s.deleted_at IS NULL
-           AND (?2 IS NULL OR s.name = ?2 COLLATE NOCASE) AND (?3 IS NULL OR f.entry_id = ?3)
+           AND (?2 IS NULL OR s.id = ?2) AND (?3 IS NULL OR f.entry_id = ?3)
            AND (f.resolution IS NULL OR (NOT ?4 AND f.resolution = 'dismissed'))
          ORDER BY f.resolution IS NOT NULL, f.number"
     ))?;
     let rows = stmt.query_map(
-        params![workspace.id, session, entry_row, open_only],
+        params![workspace.id, session_row, entry_row, open_only],
         from_row,
     )?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -596,12 +597,13 @@ pub fn events_since(
     since: &Since,
     session: Option<&str>,
 ) -> Result<Vec<FogEvent>> {
+    let session_row = session::filter_row(conn, workspace, session)?;
     let after = entry::since_time(conn, workspace, since)?;
     let mut stmt = conn.prepare(&format!(
         "{EVENT_SELECT} WHERE f.workspace_id = ?1 AND s.deleted_at IS NULL AND ev.at > ?2
-           AND (?3 IS NULL OR s.name = ?3 COLLATE NOCASE)
+           AND (?3 IS NULL OR s.id = ?3)
          ORDER BY ev.id"
     ))?;
-    let rows = stmt.query_map(params![workspace.id, after, session], event_from_row)?;
+    let rows = stmt.query_map(params![workspace.id, after, session_row], event_from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }

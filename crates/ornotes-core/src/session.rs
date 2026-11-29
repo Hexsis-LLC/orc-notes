@@ -83,17 +83,50 @@ pub fn get(conn: &Connection, id: i64) -> Result<Session> {
     Ok(conn.query_row(&format!("{SELECT} WHERE s.id = ?1"), [id], from_row)?)
 }
 
-/// Finds a session that isn't deleted, by name (ignoring case).
+/// Finds a session that isn't deleted, by name (ignoring case). A deleted
+/// session's name isn't found, and the refusal says to restore it.
 pub fn find(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Session> {
-    conn.query_row(
-        &format!(
-            "{SELECT} WHERE s.workspace_id = ?1 AND s.name = ?2 COLLATE NOCASE AND s.deleted_at IS NULL"
-        ),
-        params![workspace.id, name],
-        from_row,
-    )
-    .optional()?
-    .ok_or_else(|| not_found(name))
+    if let Some(found) = conn
+        .query_row(
+            &format!(
+                "{SELECT} WHERE s.workspace_id = ?1 AND s.name = ?2 COLLATE NOCASE AND s.deleted_at IS NULL"
+            ),
+            params![workspace.id, name],
+            from_row,
+        )
+        .optional()?
+    {
+        return Ok(found);
+    }
+    let deleted: Option<String> = conn
+        .query_row(
+            "SELECT name FROM sessions WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
+               AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT 1",
+            params![workspace.id, name],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Err(match deleted {
+        Some(deleted) => Error::new(
+            ErrorCode::SessionNotFound,
+            format!(
+                "the session '{deleted}' is deleted, so nothing names it; run `ornotes session restore {deleted} --reason <text>` first"
+            ),
+        )
+        .with_details(json!({"session": deleted, "deleted": true})),
+        None => not_found(name),
+    })
+}
+
+/// The row ID of the session a filter names, or `None` for no filter: a
+/// name that isn't found is refused (spec FR-031).
+pub fn filter_row(
+    conn: &Connection,
+    workspace: &Workspace,
+    name: Option<&str>,
+) -> Result<Option<i64>> {
+    name.map(|name| find(conn, workspace, name).map(|found| found.id))
+        .transpose()
 }
 
 /// Finds the open session a write acts in, refusing a closed one.
@@ -461,19 +494,21 @@ pub fn recent_events(
 }
 
 /// The workspace's session events after the time `after`, newest first,
-/// optionally only those about the sessions named `session`. Events about
-/// deleted sessions are kept, since their deletion is one of them.
+/// optionally only those about the session named `session`, which must
+/// exist and not be deleted. Without a session, events about deleted
+/// sessions are kept, since their deletion is one of them.
 pub fn events_after(
     conn: &Connection,
     workspace: &Workspace,
     after: &str,
     session: Option<&str>,
 ) -> Result<Vec<SessionEvent>> {
+    let session_row = filter_row(conn, workspace, session)?;
     let mut stmt = conn.prepare(&format!(
         "{EVENT_SELECT} WHERE s.workspace_id = ?1 AND ev.at > ?2
-           AND (?3 IS NULL OR s.name = ?3 COLLATE NOCASE)
+           AND (?3 IS NULL OR s.id = ?3)
          ORDER BY ev.id DESC"
     ))?;
-    let rows = stmt.query_map(params![workspace.id, after, session], event_from_row)?;
+    let rows = stmt.query_map(params![workspace.id, after, session_row], event_from_row)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
