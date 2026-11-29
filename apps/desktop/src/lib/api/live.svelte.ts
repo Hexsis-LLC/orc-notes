@@ -1,6 +1,14 @@
 import { onDataChanged, onRefresh } from './events';
 import { ApiError } from './errors';
 
+/** When a live query last received data, for the toolbar's "updated" time. */
+class Freshness {
+	/** Milliseconds since the epoch, or null before any data arrives. */
+	updatedAt = $state<number | null>(null);
+}
+
+export const freshness = new Freshness();
+
 /** The live queries on screen now, so a manual refresh can re-read them all. */
 // A registry nothing renders from, so it needn't be reactive.
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -37,6 +45,7 @@ export class LiveQuery<T> {
 			if (request !== this.#request) return;
 			this.value = value;
 			this.error = null;
+			freshness.updatedAt = Date.now();
 		} catch (reason) {
 			if (request !== this.#request) return;
 			this.error = ApiError.from(reason);

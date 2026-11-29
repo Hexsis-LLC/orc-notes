@@ -1,0 +1,89 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { api, listenForMenuRefresh, live } from '$lib/api';
+import { clearMocks, emitMenuRefresh, mockBackend, type Backend } from '$lib/api/testing';
+import { announcements } from '$lib/nav/announce.svelte';
+import { manualRefresh } from '$lib/nav/refresh.svelte';
+import RefreshControl from './RefreshControl.svelte';
+
+async function settle(): Promise<void> {
+	for (let i = 0; i < 5; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+	flushSync();
+}
+
+const reads = (backend: Backend, command: string) =>
+	backend.calls.filter((call) => call.command === command).length;
+
+describe('Given a view reading the workspaces and Waiting on you', () => {
+	let backend: Backend;
+	let stop: () => void;
+
+	beforeEach(async () => {
+		backend = mockBackend({
+			workspaces: () => ({ workspaces: [] }),
+			waiting_on_you: () => ({ total: 0, workspaces: [] })
+		});
+		stop = $effect.root(() => {
+			live(() => api.workspaces());
+			live(() => api.waitingOnYou());
+		});
+		render(RefreshControl);
+		await settle();
+	});
+
+	afterEach(async () => {
+		stop();
+		await settle();
+		clearMocks();
+	});
+
+	describe('When the refresh button is pressed', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+			await settle();
+		});
+
+		it('Then the workspaces are read again', () => {
+			expect(reads(backend, 'workspaces')).toBe(2);
+		});
+
+		it('Then Waiting on you is read again', () => {
+			expect(reads(backend, 'waiting_on_you')).toBe(2);
+		});
+
+		it('Then the refresh is announced politely', () => {
+			expect(announcements.message).toBe('Refreshed');
+		});
+
+		it('Then the refresh has finished', () => {
+			expect(manualRefresh.running).toBe(false);
+		});
+	});
+
+	describe("When the app menu's Refresh fires", () => {
+		let stopMenu: () => void;
+
+		beforeEach(async () => {
+			stopMenu = listenForMenuRefresh(() => void manualRefresh.run());
+			await settle();
+			await emitMenuRefresh();
+			await settle();
+		});
+
+		afterEach(() => stopMenu());
+
+		it('Then the view is read again', () => {
+			expect(reads(backend, 'workspaces')).toBe(2);
+		});
+	});
+});
+
+describe('Given the toolbar before any data has arrived', () => {
+	it('Then it says the app is live', () => {
+		render(RefreshControl);
+
+		expect(screen.getByText('Live')).toBeTruthy();
+	});
+});

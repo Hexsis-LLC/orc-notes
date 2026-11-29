@@ -19,6 +19,10 @@ describe('Given the app shortcuts', () => {
 		expect(shortcutFor(press('C', { metaKey: true, shiftKey: true }))).toBe('copy-link');
 	});
 
+	it('When Cmd+R is pressed, then it refreshes the data', () => {
+		expect(shortcutFor(press('r', { metaKey: true }))).toBe('refresh');
+	});
+
 	it('When Cmd+C is pressed, then it is left to the system copy', () => {
 		expect(shortcutFor(press('c', { metaKey: true }))).toBeNull();
 	});
