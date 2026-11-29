@@ -3,8 +3,8 @@
   "schemaVersion": 1,
   "executionId": "2026-11-29T08-28-47-929Z",
   "trackId": "tracking-health",
-  "status": "in_progress",
-  "checkpoint": "P12:running",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "autonomous",
@@ -16,8 +16,8 @@
   "graphDigest": "a1d34ee9df1b25c4145107bc081485d6042d7d3796e9354ccffb598f6d248dc1",
   "baseCommit": "fec87d03e1650acbba10352982db5c767f317762",
   "startedAt": "2026-11-29T08:28:47.929Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-11-29T13:29:15.807Z",
+  "headCommit": "484537a01cf3625781ca28b683e00677d66b6e9c",
   "nodes": {
     "P1": {
       "id": "P1",
@@ -1916,15 +1916,15 @@
         "P10",
         "P11"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "484537a01cf3625781ca28b683e00677d66b6e9c",
+      "mergeCommit": "484537a01cf3625781ca28b683e00677d66b6e9c",
+      "verification": "Track-level verification T12.1 recorded (AC-050 dogfood passed); all phases complete; task check passed at the integrated head.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
       "blocker": null
     },
     "T12.1": {
@@ -1944,15 +1944,15 @@
         "P10",
         "P11"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "484537a01cf3625781ca28b683e00677d66b6e9c",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "AC-050 dogfood check run by the orchestrator on its real database with 0.3.0 at 484537a: backups taken; migration 4->5 wrote backup-v4-20261129130146836; skill refreshed and acknowledged; 13-ID instructions ack (O1); baseline every-10 i2 removed; i5 moved to every:10/30m (O4). NEXT_STEP_REQUIRED fired and all 9 unfinished entries got next steps; c1 opened on the first write and settled (8 resolved by entry next, friction recorded); c2 opened on cadence 25 min/10 writes later and settled item by item (entry_not_updated by append and no-update-needed, four log_line no-promise, friction recorded); log add --follow-up created e62; ENTRY_DRIFTING fired on e58 (drift_count 3) and cleared with entry next (v5); friction key shell:zsh-flag-variable-one-word reached 3, surfaced to the owner and settled; owner set process-gap and tool-gap to fix with --user-said. D6: with the owner's agreement i12, i13, i15, i16 removed with reasons; i14 kept. Non-blocking findings for review: hold refusals print every item's full advice (~3 KB), and checkpoint list labels the first-write checkpoint 'on the cadence'. Human-visible spec verification of the whole track by the orchestrator; integrated head task check passed (2685 tests).",
+      "approval": "Orchestrator-run track-level verification under persisted Autonomous mode (policy v2), reported by the orchestrator on 2026-11-29; owner agreed to the D6 removals and the policy settings. Final completion still requires the owner's approval.",
       "blocker": null
     }
   }
