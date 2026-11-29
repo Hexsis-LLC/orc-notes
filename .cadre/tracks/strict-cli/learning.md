@@ -309,3 +309,32 @@ Phases 1 to 10 learning, `writing-for-agents`, spec FR-003, FR-042, FR-043, FR-0
 ### Phase completion
 
 - Commit: `cd645c397236cdf576625ca4557a422c8c4ed05d`, integrated by fast-forward; task check passed (1534).
+
+## Phase 12: Hardening and dogfood readiness
+
+### Inputs read
+
+Phases 1 to 11 learning, spec FR-003, FR-010, FR-044, NFR-001, NFR-002, `.cadre/patterns/core-invariant-guards.md`, `output.rs`, `session_work.rs`, `scripts/bench-cli.sh`, `docs/development/cli.md`.
+
+### Task observations
+
+- T12.1 (`9953828`): stdout written with `write_all` + `flush`; a failure prints `error: couldn't write the output: <cause>` and exits 1, also after a commit; stderr writes never panic.
+- T12.2 (`2e2e960`): `crates/ornotes/tests/strict_loop.rs` (one transcript via `OnceLock`, one claim per Then) and `crates/ornotes/tests/migration.rs` (version-2 fixture through the CLI).
+- T12.3 (`fe6d2ed`): the session-write protocol moved into core `session_work::session_write`; missing refused-path checks added; `STALE_SESSIONS` text details fixed; `task bench` reads 7.7 ms, writes 6.7 ms; the bench honours `CARGO_TARGET_DIR` and fails when a timed write didn't take effect.
+- T12.4 (`183bec4`): "Upgrade an existing install to 0.2.0" in `docs/development/cli.md`.
+
+### Decisions and corrections
+
+- The skill gate stays in the CLI, before the transaction: the skill is a CLI artifact and the gate refuses before any work; acknowledgement records live in core `skill_ack`.
+- Observed while walking the upgrade: a 0.1.x binary run after upgrading rewrites the global skill back to 0.1.0 (the old CLI has no downgrade guard) and is then refused by the schema-3 database. Old binaries must be removed.
+- The strict-loop test and the bench depend on the baseline instruction IDs i1 to i3.
+- Refresh handoff (for the next Cadre refresh; proposed replacement text kept in the main thread's scratchpad report): `.cadre/guidelines.md` lines on core refusals, deleting entries moving fog, the non-installed build's notice, notices, the update check "skipped silently", the minor-version rule before 1.0, and `task bench`; `.cadre/product.md` lines on sessions, entries, instructions, fog, the CLI, domain terms, and the measured targets; `.cadre/patterns/core-invariant-guards.md` gains this track's guards, the resolving-target exemption, the before/after comparison, and provenance.
+
+### Reusable pattern candidates
+
+- A long command sequence run once through a `OnceLock` transcript, each Then asserting one named step.
+- Core-owned write protocol (`session_work::session_write`) that every session-write wrapper calls.
+
+### Phase completion
+
+- Commit: `183bec476cdfbd89666fd4d192860aaa54f843b2`, integrated as `4589b24`; task check on the merged tree passed (1591).

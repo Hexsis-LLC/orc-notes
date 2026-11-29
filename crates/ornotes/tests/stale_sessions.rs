@@ -143,6 +143,19 @@ mod given_old_idle_past_a_three_day_rule {
     }
 
     #[test]
+    fn when_a_new_session_starts_as_text_then_the_refusal_lists_old_by_name_and_idle_time() {
+        let env = setup();
+
+        let run = env.run(&["session", "start", "new", "--harness", "claude-code"]);
+
+        assert!(
+            run.stderr.contains("\n  sessions: old (idle 4d)\n"),
+            "{}",
+            run.stderr
+        );
+    }
+
+    #[test]
     fn when_fresh_is_resumed_then_it_exits_1_as_stale_sessions() {
         let env = setup();
 

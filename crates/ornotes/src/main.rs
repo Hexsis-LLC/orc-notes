@@ -20,10 +20,10 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(error) => {
             return match error.kind() {
-                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
-                    let _ = error.print();
-                    ExitCode::SUCCESS
-                }
+                ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => match error.print() {
+                    Ok(()) => ExitCode::SUCCESS,
+                    Err(failure) => output::output_failed(&failure),
+                },
                 _ => output::usage_error(&error.render().to_string(), json),
             };
         }
