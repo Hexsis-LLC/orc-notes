@@ -136,6 +136,7 @@ impl Command {
                 | EntryCommand::Status { .. }
                 | EntryCommand::Workflow { .. }
                 | EntryCommand::Move { .. }
+                | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
                 | EntryCommand::Link(_)
@@ -531,6 +532,17 @@ pub struct ListArgs {
     pub deleted: bool,
 }
 
+/// What `entry list` takes: the shared list filters, and `--overdue`.
+#[derive(Debug, Args)]
+pub struct EntryListArgs {
+    #[command(flatten)]
+    pub filter: ListArgs,
+    /// Only overdue entries: unfinished ones left in a status longer than
+    /// its check-within rule, most overdue first.
+    #[arg(long, conflicts_with = "deleted")]
+    pub overdue: bool,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum EntryCommand {
     /// Add an entry in the acting session.
@@ -559,7 +571,7 @@ pub enum EntryCommand {
         version: Option<i64>,
     },
     /// List entries: unfinished ones by default.
-    List(ListArgs),
+    List(EntryListArgs),
     /// Change an entry's title or body.
     Edit {
         entry: String,
@@ -613,6 +625,14 @@ pub enum EntryCommand {
         /// Why the entry moves, kept on its version.
         #[arg(long)]
         reason: String,
+    },
+    /// Keep an unfinished entry fresh: write a version with a note on where
+    /// it stands, which restarts its status's check-within clock.
+    Touch {
+        entry: String,
+        /// Where the entry stands, kept as the version's reason.
+        #[arg(long)]
+        note: String,
     },
     /// List an entry's versions.
     History { entry: String },

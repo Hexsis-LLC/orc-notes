@@ -358,6 +358,39 @@ fn shapes() -> Vec<(String, String)> {
         in_s2(&["entry", "delete", "e3", "--reason", "answered"]),
     );
     record("entry restore", in_s2(&["entry", "restore", "e3"]));
+    // An entry in a status with a check-within rule, aged past it.
+    in_s2(&[
+        "workflow",
+        "status",
+        "set",
+        "work",
+        "todo",
+        "--check-within",
+        "1d",
+    ]);
+    let stale = in_s2(&[
+        "entry",
+        "add",
+        "Stale",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ]);
+    let stale_id = stale["data"]["entry"]["id"].as_str().unwrap().to_owned();
+    env.sql(&format!(
+        "UPDATE entries SET updated_at = '{}' WHERE number = {}",
+        ornotes_core::clock::seconds_ago(2 * 86_400),
+        &stale_id[1..]
+    ));
+    record(
+        "entry list --overdue",
+        env.json(&["entry", "list", "--overdue"]),
+    );
+    record(
+        "entry touch",
+        in_s2(&["entry", "touch", &stale_id, "--note", "still going"]),
+    );
     record("skills install", env.json(&["skills", "install"]));
     // The environment acknowledged this skill already; forget that, so
     // `skills ack` records it again.
@@ -736,6 +769,14 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry restore",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+    ),
+    (
+        "entry list --overdue",
+        "{entries:[{check_within:_,deleted:_,has_human_note:_,id:_,needs_human:_,overdue_by:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+    ),
+    (
+        "entry touch",
         "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,has_human_note:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     ("skills install", "{path:_,version:_}"),

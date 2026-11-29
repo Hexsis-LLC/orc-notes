@@ -146,8 +146,8 @@ fn listed_line(instruction: &Instruction) -> String {
 
 /// Runs an instruction change in one transaction. `layer_of` names the layer
 /// the change touches; a workspace-layer change is a write in the acting
-/// session, which `f` gets, held while instructions are pending in it,
-/// counted, and checked for due instructions, while a global or harness
+/// session, which `f` gets, held while instructions are pending in it or it
+/// holds an overdue entry, counted, and checked for due instructions, while a global or harness
 /// change names no session.
 fn change<T>(
     ctx: &mut Context,
@@ -169,6 +169,7 @@ fn change<T>(
         let acting = session::acting(tx, &workspace, &name)?;
         known = Some(acting.name.clone());
         instruction::ensure_none_pending(tx, &acting)?;
+        ornotes_core::staleness::ensure_none_overdue(tx, &workspace, &acting, None)?;
         let value = f(tx, Some(&workspace), Some(&acting))?;
         let due = instruction::count_write(tx, &workspace, &acting)?;
         Ok((value, due))

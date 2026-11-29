@@ -65,14 +65,28 @@ pub fn age_at(at: &str, now: OffsetDateTime) -> String {
     let Ok(then) = OffsetDateTime::parse(at, &Rfc3339) else {
         return at.to_owned();
     };
-    let seconds = (now - then).whole_seconds().max(0);
+    format!("{} ago", span((now - then).whole_seconds()))
+}
+
+/// A number of seconds as a short span in its largest whole unit, rounded
+/// down: `45s`, `3m`, `2h`, or `4d`. Less than zero reads as `0s`.
+pub fn span(seconds: i64) -> String {
+    let seconds = seconds.max(0);
     let (amount, unit) = match seconds {
         0..60 => (seconds, "s"),
         60..3_600 => (seconds / 60, "m"),
         3_600..86_400 => (seconds / 3_600, "h"),
         _ => (seconds / 86_400, "d"),
     };
-    format!("{amount}{unit} ago")
+    format!("{amount}{unit}")
+}
+
+/// The whole seconds from the stored time `at` to now, or `None` when `at`
+/// isn't a stored time.
+pub fn seconds_since(at: &str) -> Option<i64> {
+    OffsetDateTime::parse(at, &Rfc3339)
+        .ok()
+        .map(|then| (OffsetDateTime::now_utc() - then).whole_seconds())
 }
 
 /// How long ago the stored time `at` was, as [`age_at`] reads it from now.
