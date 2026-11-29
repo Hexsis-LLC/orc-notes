@@ -15,8 +15,9 @@ use serde::Serialize;
 use serde_json::json;
 
 /// Runs one session write in the caller's transaction, following the write
-/// protocol of ADR 0006: refuses while any instruction is pending in the
-/// acting session, then while it holds an overdue entry other than
+/// protocol of ADR 0006: refuses while any start or write instruction is
+/// pending in the acting session (close instructions a refused close stored
+/// hold only its close), then while it holds an overdue entry other than
 /// `resolving` (the entry an `entry status`, `entry workflow`, `entry move`,
 /// or `entry touch` acts on), then does `work`, counts the write, and returns
 /// the `every:<N>` instructions it makes pending. A refusal, or an error from
@@ -75,8 +76,8 @@ impl CloseAttempt {
 /// pending in the session (moment `close`) and returns
 /// [`CloseAttempt::Refused`] as a value, so the caller commits the pending
 /// rows, and nothing else, before it reports the refusal: from then on they
-/// hold the session's writes and can't be removed or edited until each is
-/// acknowledged (ADR 0006).
+/// hold the session's next close, though not its other writes, and can't be
+/// removed or edited until each is acknowledged (ADR 0006).
 pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<CloseAttempt> {
     let found = session::find(conn, workspace, name)?;
     if found.state == SessionState::Closed {
@@ -85,7 +86,7 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Clo
             format!("the session '{}' is already closed", found.name),
         ));
     }
-    instruction::ensure_none_pending_to(conn, &found, "close")?;
+    instruction::ensure_none_pending_before_close(conn, &found)?;
     let unfinished = unfinished(conn, workspace, &found)?;
     let fog = fog::list_open(conn, workspace, Some(&found.name), None)?;
     if !unfinished.is_empty() || !fog.is_empty() {
@@ -111,8 +112,8 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Clo
     let close = instruction::close_due(conn, workspace, &found)?;
     if !close.is_empty() {
         instruction::make_close_pending(conn, &found, &close)?;
-        return Ok(CloseAttempt::Refused(instruction::pending_error(
-            &found, &close, "close",
+        return Ok(CloseAttempt::Refused(instruction::close_pending_error(
+            &found, &close, true,
         )));
     }
     let now = crate::clock::now();

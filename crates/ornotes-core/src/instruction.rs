@@ -1,7 +1,8 @@
 //! Instructions: global, harness, and workspace layers, each with a cadence
 //! that says when it is due, and the instructions view (spec FR-024 to
 //! FR-027). Due instructions stay pending in a session until acknowledged,
-//! and hold its writes until then (ADR 0006).
+//! and hold its writes until then, or, for close instructions a refused close
+//! stored, its next close (ADR 0006).
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
@@ -734,9 +735,9 @@ pub fn make_pending(
 
 /// Stores `close`, the close instructions a refused `session close` found
 /// unacknowledged (see [`close_due`]), as pending in `session` with the
-/// moment `close`: from then on they hold its writes and its next close, and
-/// can't be removed or edited, until `instructions ack` clears each (spec
-/// FR-017, ADR 0006).
+/// moment `close`: from then on they hold its next close, though not its
+/// other writes, and can't be removed or edited, until `instructions ack`
+/// clears each (spec FR-017, ADR 0006).
 pub(crate) fn make_close_pending(
     conn: &Connection,
     session: &Session,
@@ -806,29 +807,41 @@ pub fn pending(conn: &Connection, session: &Session) -> Result<Vec<PendingInstru
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Refuses with `INSTRUCTIONS_PENDING` while any instruction is pending in
-/// the session, listing each in `details.instructions`. Every session write
-/// meets it inside its transaction, before its own work, so a refused write
-/// changes nothing; `instructions ack` skips it.
+/// Refuses with `INSTRUCTIONS_PENDING` while any start or write instruction
+/// is pending in the session, listing each in `details.instructions`. Every
+/// session write meets it inside its transaction, before its own work, so a
+/// refused write changes nothing; `instructions ack` skips it. Close
+/// instructions a refused close stored don't hold the session's writes, only
+/// its next close (see [`ensure_none_pending_before_close`]), so an agent can
+/// do what they ask before it acknowledges them (spec FR-016, FR-017).
 pub fn ensure_none_pending(conn: &Connection, session: &Session) -> Result<()> {
-    ensure_none_pending_to(conn, session, "write again")
-}
-
-/// Refuses with `INSTRUCTIONS_PENDING` while any instruction is pending in
-/// the session, which must acknowledge each before it can do `what`.
-pub(crate) fn ensure_none_pending_to(
-    conn: &Connection,
-    session: &Session,
-    what: &str,
-) -> Result<()> {
     let pending: Vec<Instruction> = pending(conn, session)?
         .into_iter()
+        .filter(|pending| pending.moment != Moment::Close.as_str())
         .map(|pending| pending.instruction)
         .collect();
     if pending.is_empty() {
         return Ok(());
     }
-    Err(pending_error(session, &pending, what))
+    Err(pending_error(session, &pending, "write again"))
+}
+
+/// Refuses `session close` with `INSTRUCTIONS_PENDING` while any instruction
+/// is pending in the session, close instructions an earlier refused close
+/// stored among them, listing each in `details.instructions`.
+pub(crate) fn ensure_none_pending_before_close(conn: &Connection, session: &Session) -> Result<()> {
+    let pending = pending(conn, session)?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let only_close = pending
+        .iter()
+        .all(|pending| pending.moment == Moment::Close.as_str());
+    let pending: Vec<Instruction> = pending
+        .into_iter()
+        .map(|pending| pending.instruction)
+        .collect();
+    Err(close_pending_error(session, &pending, only_close))
 }
 
 /// The close instructions that apply to a session and have no
@@ -864,20 +877,49 @@ pub fn close_due(
 /// The `INSTRUCTIONS_PENDING` refusal for `instructions`, which the session
 /// must acknowledge before it can do `what`.
 pub(crate) fn pending_error(session: &Session, instructions: &[Instruction], what: &str) -> Error {
-    let ids: Vec<&str> = instructions
-        .iter()
-        .map(|instruction| instruction.id.as_str())
-        .collect();
     Error::new(
         ErrorCode::InstructionsPending,
         format!(
             "the session '{}' has instructions to acknowledge before it can {what}: {}; do what each says, then run `ornotes instructions ack <id> --session {}` for each (reads still work)",
             session.name,
-            ids.join(", "),
+            joined_ids(instructions),
             session.name
         ),
     )
     .with_details(serde_json::json!({ "instructions": instructions }))
+}
+
+/// The `INSTRUCTIONS_PENDING` refusal of `session close` for `instructions`,
+/// which the session must acknowledge before it closes. When `only_close`,
+/// every one is a close instruction, which holds only the close, so the
+/// session's other writes still work while the agent does what they say.
+pub(crate) fn close_pending_error(
+    session: &Session,
+    instructions: &[Instruction],
+    only_close: bool,
+) -> Error {
+    let name = &session.name;
+    let writes = if only_close {
+        "the session's other writes and reads still work"
+    } else {
+        "reads still work"
+    };
+    Error::new(
+        ErrorCode::InstructionsPending,
+        format!(
+            "the session '{name}' has instructions to acknowledge before it can close: {}; do what each says ({writes}), then run `ornotes instructions ack <id> --session {name}` for each, then run `ornotes session close {name}` again",
+            joined_ids(instructions),
+        ),
+    )
+    .with_details(serde_json::json!({ "instructions": instructions }))
+}
+
+fn joined_ids(instructions: &[Instruction]) -> String {
+    instructions
+        .iter()
+        .map(|instruction| instruction.id.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// One acknowledgement of an instruction in a session.

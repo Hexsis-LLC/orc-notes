@@ -313,8 +313,8 @@ pub enum InstructionsCommand {
         #[arg(long)]
         note: Option<String>,
     },
-    /// List the instructions pending in the session, which hold its writes
-    /// until acknowledged.
+    /// List the instructions pending in the session, which hold its writes,
+    /// or, for close instructions, its close, until acknowledged.
     Pending,
 }
 

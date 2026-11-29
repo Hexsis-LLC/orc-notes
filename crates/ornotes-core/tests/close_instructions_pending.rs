@@ -1,7 +1,8 @@
 //! A `session close` refused over close instructions stores them as pending
-//! in the session, and stores nothing else, so they hold its writes and
-//! can't be removed or edited instead of acknowledged (spec FR-017, FR-019,
-//! AC-023, review finding `close-instructions-dodge`).
+//! in the session, and stores nothing else, so they hold its next close,
+//! though not its other writes, and can't be removed or edited instead of
+//! acknowledged (spec FR-016, FR-017, FR-019, AC-023, review finding
+//! `close-instructions-dodge`, PR #27 round 3 Low 2).
 
 mod support;
 
@@ -206,14 +207,24 @@ mod given_a_close_refused_over_the_close_instructions {
         assert_eq!(error.code, ErrorCode::InstructionsPending);
     }
 
-    mod when_the_session_writes {
+    #[test]
+    fn when_the_session_writes_then_the_write_is_counted() {
+        let (mut test, workspace, started) = setup_refused();
+
+        test.write(|tx| session_work::session_write(tx, &workspace, &started, None, || Ok(())));
+
+        assert_eq!(
+            test.read(|tx| session::get(tx, started.id)).write_count,
+            started.write_count + 1
+        );
+    }
+
+    mod when_the_session_closes_again {
         use super::*;
 
         fn act() -> Error {
-            let (mut test, workspace, started) = setup_refused();
-            test.write_err(|tx| {
-                session_work::session_write(tx, &workspace, &started, None, || Ok(()))
-            })
+            let (mut test, _, _) = setup_refused();
+            close_session(&mut test, "s1").unwrap_err()
         }
 
         #[test]
@@ -231,6 +242,17 @@ mod given_a_close_refused_over_the_close_instructions {
                     .iter()
                     .any(|instruction| instruction["id"] == GLOBAL_CLOSE),
                 "{listed}"
+            );
+        }
+
+        #[test]
+        fn then_the_refusal_says_to_acknowledge_each_and_close_again() {
+            assert!(
+                act()
+                    .message
+                    .contains("for each, then run `ornotes session close s1` again"),
+                "{}",
+                act().message
             );
         }
     }
