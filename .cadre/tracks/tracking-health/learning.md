@@ -277,3 +277,69 @@ Every earlier phase's learning; the three patterns; ADR 0006, 0010; `scripts/ben
 
 - Commit: `66cc155fe0e801def414e29e1a9977a83578c45b`
 - Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 13: Review remediation 1, next steps, drift, and follow-ups
+
+### Inputs read
+
+`bugs/review-1.md`; learning of Phases 3 to 5 and 11.
+
+### Task observations
+
+- T13.1 (`f950c7d`): `ChangeNotes::write_next_step` writes only a changed pair; a repeated pair runs `next_step::ensure_current` after the status, workflow, or undelete update, so restore counts drift and a refusal rolls back.
+- T13.2 (`cfb16be`): `check_follow_ups` refuses a follow-up status that needs the human with `INVALID_INPUT`, naming the statuses to use and the `entry status … --human-note-file …` step after.
+- T13.3 (`0ebb3d0`): `fog move --entry` guards its target; ADR 0010 says link targets aren't subjects.
+
+### Decisions and corrections
+
+- Reverses two earlier notes: `fog move --entry` is now a subject (Phase 3), and status, workflow, and restore no longer always reset the mark (Phase 4).
+- A check on a derived property that excludes deleted rows must run after an undelete, or restore escapes it.
+
+### Phase completion
+
+- Commit: `0ebb3d018277137221679a05af8dcebf7d8a8a8b`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 14: Review remediation 1, checkpoints and holds
+
+### Inputs read
+
+`bugs/review-1.md`; learning of Phases 6 to 8 and 11.
+
+### Task observations
+
+- T14.1 (`d88ca80`): `instruction::ensure_none_pending_to_settle` advises acknowledging first for the settle commands; `WriteOptions.carrying_out` gives the holds the same order for `--for` writes, which still meet every hold.
+- T14.2 (`56d5465`): the friction item stores `{occurrence_mark}` in `details`, hidden while pending.
+- T14.3 (`090b43f`): `entry delete` passes its entry as subject; `checkpoint::GOES_THROUGH` names what passes; `fog add --entry` stays held.
+- T14.4 (`79bb102`): compact `CHECKPOINT_PENDING` text (header, one line per item, tail), no duplicate detail lines for the two hold refusals; `checkpoint::opened_label` in the core; `entry next` first for overdue items needing a next step; `--for` refusals carry `--session`.
+- T14.5 (`6e22c38`): resolution starts from each session's latest open checkpoint; bench seeds about 106,000 settled items (writes 12.5 ms, reads 9.2 ms average).
+
+### Decisions and corrections
+
+- Through commands, a pending item's entry is always unfinished, so `entry delete` there meets `ENTRY_UNFINISHED` after passing the hold.
+
+### Phase completion
+
+- Commit: `6e22c3819687270558409acfb71e9eafb53f60a8` (integrated as `2c57a9a`)
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 15: Review remediation 1, instructions, friction, and settings
+
+### Inputs read
+
+`bugs/review-1.md`; learning of Phases 2, 6, and 8.
+
+### Task observations
+
+- T15.1 (`cc421d5`): a `--for` acknowledgement is recorded before the work with this write's count and time (fixes issue #43 too).
+- T15.2 (`f4f5e80`): no start event falls back to the session's first write and creation time.
+- T15.3 (`bf61f54`): combined cadences keep their duration unit; friction state `threshold_reached`; unchanged thresholds are refused with `NO_CHANGE` (reverses Phase 2's "setting the default value explicitly is a change"); help names the combined cadence.
+
+### Decisions and corrections
+
+- Issue #42 (a `tracked` outcome for `log_line` items) changes FR-034 or FR-035, so it waits for a revise or follow-up work after the merge.
+
+### Phase completion
+
+- Commit: `bf61f54b34f1b79871f6df08887d7c8cf43bb880` (integrated as `de86042`)
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
