@@ -14,11 +14,14 @@
 	let {
 		children,
 		waitingCount = 0,
+		waitingError = null,
 		workspaces = [],
 		version = null
 	}: {
 		children?: Snippet;
 		waitingCount?: number;
+		/** Why Waiting on you couldn't be read, so no count isn't taken for none. */
+		waitingError?: string | null;
 		workspaces?: SidebarWorkspace[];
 		version?: string | null;
 	} = $props();
@@ -50,9 +53,13 @@
 			>
 				<Icon name={item.icon} />
 				<span class="label">{item.label}</span>
-				{#if item.route === '/waiting' && waitingCount > 0}
+				{#if item.route === '/waiting' && waitingError}
+					<span class="unknown" title={`Couldn't read what's waiting on you: ${waitingError}`}>
+						?<span class="visually-hidden">&nbsp;couldn't read what's waiting on you</span>
+					</span>
+				{:else if item.route === '/waiting' && waitingCount > 0}
 					<span class="badge">
-						{waitingCount}<span class="visually-hidden"> waiting on you</span>
+						{waitingCount}<span class="visually-hidden">&nbsp;waiting on you</span>
 					</span>
 				{/if}
 			</a>
@@ -185,6 +192,12 @@
 	.count {
 		color: var(--text-3);
 		font: var(--type-meta);
+	}
+	/* Waiting on you couldn't be read: a quiet mark, not a count of none. */
+	.unknown {
+		margin-left: auto;
+		font: var(--type-meta);
+		color: var(--text-3);
 	}
 	.badge {
 		min-width: 20px;

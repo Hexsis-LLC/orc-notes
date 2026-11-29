@@ -99,7 +99,11 @@
 
 <AppShell>
 	{#snippet sidebar()}
-		<Sidebar waitingCount={waiting.value?.total ?? 0} workspaces={sidebarWorkspaces}>
+		<Sidebar
+			waitingCount={waiting.value?.total ?? 0}
+			waitingError={waiting.error?.message ?? null}
+			workspaces={sidebarWorkspaces}
+		>
 			<OpenReference focusRequest={focusOpenReference} />
 		</Sidebar>
 	{/snippet}
