@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { placeKey } from '$lib/nav/places';
 	import CopyLink from '../CopyLink.svelte';
 	import Icon from '../Icon.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
@@ -60,6 +61,8 @@
 	style:width="{card.width}px"
 	style:height="{card.height}px"
 	data-entry={card.id}
+	data-place={placeKey(workspace, card.id)}
+	data-place-label={`${card.id}, ${card.title}`}
 	role="group"
 	aria-label={card.id}
 	onpointerenter={() => onactivate(card.id)}
@@ -72,7 +75,9 @@
 		<StatusGlyph state={card.state} />
 		<span class="state">{stateLabels[card.state]}</span>
 		{#if card.state === 'done'}
-			<a class="title" href={card.drills ? ownMap : detail} aria-label={label}>{card.title}</a>
+			<a class="title" href={card.drills ? ownMap : detail} aria-label={label} data-opener>
+				{card.title}
+			</a>
 		{/if}
 		<span class="counts">
 			{#if card.outside.length}
@@ -93,7 +98,9 @@
 		</span>
 	</div>
 	{#if card.state !== 'done'}
-		<a class="title" href={card.drills ? ownMap : detail} aria-label={label}>{card.title}</a>
+		<a class="title" href={card.drills ? ownMap : detail} aria-label={label} data-opener>
+			{card.title}
+		</a>
 	{/if}
 </div>
 

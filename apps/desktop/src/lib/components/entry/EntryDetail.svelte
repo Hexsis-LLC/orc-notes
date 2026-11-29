@@ -2,13 +2,17 @@
 	Entry detail (FR-012): the human note first and the agent's notes behind
 	it (FR-023), and a side panel with the entry's status, workflow, session,
 	links, attached fog, and times. Opening the human-note reference focuses
-	the note (FR-025).
+	the note (FR-025). Show on map opens the map its card is on, centred on it
+	and highlighted (FR-033).
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { api, live } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
+	import { mapPlaceHref } from '$lib/nav/map-place';
+	import { placeKey } from '$lib/nav/places';
+	import Icon from '../Icon.svelte';
 	import { glyphFor, groupLabels } from '../entries/state';
 	import StatusGlyph from '../StatusGlyph.svelte';
 	import { getWorkspace } from '../workspace/context';
@@ -65,6 +69,19 @@
 			<header>
 				<h1><span class="id">{e.id}</span>{e.title}</h1>
 				{#if e.deleted}<span class="mark">Deleted</span>{/if}
+				{#if !e.deleted}
+					<!-- mapPlaceHref resolves the map's route and adds ?focus=. -->
+					<!-- eslint-disable svelte/no-navigation-without-resolve -->
+					<a
+						class="on-map"
+						href={mapPlaceHref(workspace, e.id, e.parent)}
+						data-show-place={placeKey(workspace, e.id)}
+						data-place-label={`${e.id}, ${e.title}`}
+					>
+						<Icon name="map" />Show on map
+					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+				{/if}
 			</header>
 			<EntryNotes
 				note={data.value.note}
@@ -184,6 +201,23 @@
 		font: 400 13px/20px var(--font-mono);
 		color: var(--text-3);
 		letter-spacing: 0;
+	}
+	.on-map {
+		margin-left: auto;
+		flex: none;
+		align-self: center;
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-1);
+		font: var(--type-meta);
+		color: var(--text-2);
+		text-decoration: none;
+	}
+	.on-map:hover {
+		color: var(--text);
+	}
+	.on-map :global(.icon) {
+		color: var(--text-3);
 	}
 	.mark {
 		height: 20px;

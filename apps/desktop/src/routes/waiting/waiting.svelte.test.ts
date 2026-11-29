@@ -30,7 +30,13 @@ const waiting = {
 		{
 			workspace: 'skills',
 			entries: [
-				summary('e1', { ...asked, title: 'Skills ask', updated_at: hours(3), session: 's1' })
+				summary('e1', {
+					...asked,
+					title: 'Skills ask',
+					updated_at: hours(3),
+					session: 's1',
+					parent: 'e7'
+				})
 			]
 		}
 	]
@@ -113,6 +119,40 @@ describe('Given entries needing the human in two workspaces', () => {
 				missing: within(item).queryByText('No human note yet.') !== null,
 				agentNotesOpen: item.querySelector('details')!.open
 			}).toEqual({ missing: true, agentNotesOpen: true });
+		});
+
+		it("Then each item opens its entry, through its place on its workspace's map", () => {
+			const link = within(screen.getByRole('article', { name: 'Newer ask' })).getByRole('link', {
+				name: 'Newer ask'
+			});
+
+			expect([link.getAttribute('href'), link.dataset.via]).toEqual([
+				'/w/or-notes/entry/e2',
+				'/w/or-notes/map?focus=e2'
+			]);
+		});
+
+		it("Then a child's item goes through its parent's map", () => {
+			const link = within(screen.getByRole('article', { name: 'Skills ask' })).getByRole('link', {
+				name: 'Skills ask'
+			});
+
+			expect(link.dataset.via).toBe('/w/skills/map/entry/e7?focus=e1');
+		});
+
+		it('Then each item has its own copy link', () => {
+			const item = screen.getByRole('article', { name: 'Newer ask' });
+
+			expect(within(item).getByRole('button', { name: 'Copy link to e2' })).toBeTruthy();
+		});
+
+		it("Then each item is e2's place, where Back returns", () => {
+			const item = screen.getByRole('article', { name: 'Newer ask' }).closest('li')!;
+
+			expect([item.dataset.place, item.dataset.placeLabel]).toEqual([
+				'or-notes/e2',
+				'e2, Newer ask'
+			]);
 		});
 	});
 });

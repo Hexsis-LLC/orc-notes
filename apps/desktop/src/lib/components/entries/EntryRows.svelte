@@ -7,6 +7,7 @@
 	import { resolve } from '$app/paths';
 	import type { EntrySummary } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { placeKey } from '$lib/nav/places';
 	import CopyLink from '../CopyLink.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
 	import { glyphFor } from './state';
@@ -25,7 +26,11 @@
 
 <ol class="rows">
 	{#each entries as entry (entry.id)}
-		<li class={['row', { lead: leads[entry.id] !== undefined, deleted: entry.deleted }]}>
+		<li
+			class={['row', { lead: leads[entry.id] !== undefined, deleted: entry.deleted }]}
+			data-place={placeKey(workspace, entry.id)}
+			data-place-label={`${entry.id}, ${entry.title}`}
+		>
 			<span class="id">{entry.id}</span>
 			<span class="main">
 				<span class="line">

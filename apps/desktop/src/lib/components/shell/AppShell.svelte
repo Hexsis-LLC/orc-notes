@@ -13,7 +13,7 @@
 	{@render sidebar()}
 	<main class="main">
 		{@render toolbar()}
-		<div class="screen">
+		<div class="screen" data-screen>
 			{@render children()}
 		</div>
 	</main>

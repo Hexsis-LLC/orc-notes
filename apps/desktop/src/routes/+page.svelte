@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { api, live } from '$lib/api';
+	import CopyLink from '$lib/components/CopyLink.svelte';
 	import WorkspaceCard from '$lib/components/WorkspaceCard.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
+	import { mapPlaceHref } from '$lib/nav/map-place';
+	import { placeKey } from '$lib/nav/places';
 
 	setCrumbs(() => [{ label: 'Workspaces' }]);
 
@@ -61,10 +64,15 @@
 		{:else}
 			<ol>
 				{#each queue as { workspace, entry } (`${workspace}/${entry.id}`)}
-					<li>
+					<!-- Each opens the entry over its place on the map, so Back shows where it is. -->
+					<li
+						data-place={placeKey(workspace, entry.id)}
+						data-place-label={`${entry.id}, ${entry.title}`}
+					>
 						<a
 							class="item"
 							href={resolve('/w/[workspace]/entry/[entry]', { workspace, entry: entry.id })}
+							data-via={mapPlaceHref(workspace, entry.id, entry.parent)}
 						>
 							<span class="meta">
 								<span class="ws">{workspace}</span>
@@ -73,6 +81,11 @@
 							</span>
 							<span class="title">{entry.title}</span>
 						</a>
+						<CopyLink
+							compact
+							label={`Copy link to ${entry.id}`}
+							target={{ kind: 'entry', workspace, entry: entry.id }}
+						/>
 					</li>
 				{/each}
 			</ol>
@@ -154,12 +167,20 @@
 		align-self: start;
 		border-top: 1px solid var(--line);
 	}
+	.queue li {
+		position: relative;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) var(--control);
+		column-gap: var(--space-2);
+		align-items: center;
+		border-bottom: 1px solid var(--line);
+	}
 	.item {
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-1);
 		padding: var(--space-3) 0;
-		border-bottom: 1px solid var(--line);
 		text-decoration: none;
 	}
 	.item:hover .title {

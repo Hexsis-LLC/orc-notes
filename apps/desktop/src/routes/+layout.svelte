@@ -3,13 +3,15 @@
 	import '$lib/styles/tokens.css';
 	import '$lib/styles/base.css';
 	import { onMount } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto, onNavigate } from '$app/navigation';
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api, live } from '$lib/api';
 	import Announcer from '$lib/components/Announcer.svelte';
 	import DatabaseState from '$lib/components/DatabaseState.svelte';
 	import CopyLink from '$lib/components/CopyLink.svelte';
 	import AppShell from '$lib/components/shell/AppShell.svelte';
+	import BackControl from '$lib/components/shell/BackControl.svelte';
 	import Crumbs from '$lib/components/shell/Crumbs.svelte';
 	import OpenReference from '$lib/components/shell/OpenReference.svelte';
 	import RefreshControl from '$lib/components/shell/RefreshControl.svelte';
@@ -18,6 +20,7 @@
 	import { announceCountChanges } from '$lib/nav/announce.svelte';
 	import { copyReference } from '$lib/nav/copy';
 	import { currentView } from '$lib/nav/current.svelte';
+	import { journey } from '$lib/nav/journey.svelte';
 	import { listenForMenuRefresh } from '$lib/api';
 	import { listenForDeepLinks } from '$lib/nav/deep-links';
 	import { listenForMenu } from '$lib/nav/menu';
@@ -60,7 +63,16 @@
 		})
 	);
 
+	// Opening a place grows the page out of it, and going back shrinks the
+	// page into it and highlights it (FR-033 to FR-035).
+	onNavigate(journey.navigating);
+	afterNavigate(journey.arrived);
+
+	/** Whether this page is an entry's, where Esc goes back. */
+	let onEntry = $derived(page.route.id?.startsWith('/w/[workspace]/entry/[entry]') ?? false);
+
 	function onkeydown(event: KeyboardEvent) {
+		if (journey.keydown(event, { onEntry })) return;
 		const shortcut = shortcutFor(event);
 		if (shortcut === 'open-reference') {
 			event.preventDefault();
@@ -77,6 +89,7 @@
 </script>
 
 <svelte:window {onkeydown} />
+<svelte:document onclickcapture={journey.follow} />
 
 <AppShell>
 	{#snippet sidebar()}
@@ -86,6 +99,9 @@
 	{/snippet}
 	{#snippet toolbar()}
 		<Toolbar>
+			{#snippet back()}
+				<BackControl />
+			{/snippet}
 			{#snippet crumbs()}
 				<Crumbs crumbs={currentView.crumbs} />
 			{/snippet}

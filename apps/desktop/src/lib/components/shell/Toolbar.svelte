@@ -7,10 +7,11 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	let { crumbs, actions }: { crumbs?: Snippet; actions?: Snippet } = $props();
+	let { back, crumbs, actions }: { back?: Snippet; crumbs?: Snippet; actions?: Snippet } = $props();
 </script>
 
 <header class="top" data-tauri-drag-region="deep">
+	{#if back}{@render back()}{/if}
 	<nav class="crumbs" aria-label="Breadcrumb">
 		{#if crumbs}{@render crumbs()}{/if}
 	</nav>

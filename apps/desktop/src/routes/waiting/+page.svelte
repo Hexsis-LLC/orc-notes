@@ -1,16 +1,20 @@
 <!--
 	Waiting on you (FR-015): every entry whose status needs the human, across
 	every workspace, grouped by workspace and most recently changed first.
-	Each leads with its human note (FR-023).
+	Each leads with its human note (FR-023), and opens the entry over its
+	place on the map, so Back shows where it sits (FR-033).
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { api, live } from '$lib/api';
+	import CopyLink from '$lib/components/CopyLink.svelte';
 	import EntryNotes from '$lib/components/entry/EntryNotes.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
+	import { mapPlaceHref } from '$lib/nav/map-place';
+	import { placeKey } from '$lib/nav/places';
 
 	// Each entry's body and human note, and each session's harness.
 	const result = live(async () => {
@@ -62,7 +66,10 @@
 				</h2>
 				<ol>
 					{#each group.items as { summary, body, note } (summary.id)}
-						<li>
+						<li
+							data-place={placeKey(group.workspace, summary.id)}
+							data-place-label={`${summary.id}, ${summary.title}`}
+						>
 							<article aria-labelledby={`entry-${group.workspace}-${summary.id}`}>
 								<header class="item">
 									<StatusGlyph state="you" />
@@ -73,6 +80,7 @@
 												workspace: group.workspace,
 												entry: summary.id
 											})}
+											data-via={mapPlaceHref(group.workspace, summary.id, summary.parent)}
 										>
 											{summary.title}
 										</a>
@@ -81,6 +89,11 @@
 										{summary.status} · {summary.session} ·
 										<RelativeTime iso={summary.updated_at} />
 									</span>
+									<CopyLink
+										compact
+										label={`Copy link to ${summary.id}`}
+										target={{ kind: 'entry', workspace: group.workspace, entry: summary.id }}
+									/>
 								</header>
 								<EntryNotes
 									{note}
@@ -158,6 +171,7 @@
 		padding: 0;
 	}
 	li {
+		position: relative;
 		padding: var(--space-5) var(--gutter);
 		border-bottom: 1px solid var(--line);
 	}

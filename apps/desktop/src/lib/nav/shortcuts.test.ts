@@ -23,6 +23,14 @@ describe('Given the app shortcuts', () => {
 		expect(shortcutFor(press('r', { metaKey: true }))).toBe('refresh');
 	});
 
+	it('When Cmd+[ is pressed, then it goes back', () => {
+		expect(shortcutFor(press('[', { metaKey: true }))).toBe('back');
+	});
+
+	it('When Cmd+] is pressed, then it goes forward', () => {
+		expect(shortcutFor(press(']', { metaKey: true }))).toBe('forward');
+	});
+
 	it('When Cmd+C is pressed, then it is left to the system copy', () => {
 		expect(shortcutFor(press('c', { metaKey: true }))).toBeNull();
 	});

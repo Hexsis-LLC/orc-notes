@@ -198,3 +198,23 @@ describe('Given an entry holding open fog f3 and dismissed fog f4', () => {
 		});
 	});
 });
+
+describe('Given a top-level entry e1 opened from anywhere', () => {
+	beforeEach(async () => {
+		backend('Pick **one** design.');
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When its detail renders', () => {
+		it("Then Show on map opens the workspace map centred on e1's card", () => {
+			const link = screen.getByRole('link', { name: 'Show on map' });
+
+			expect([link.getAttribute('href'), link.dataset.showPlace]).toEqual([
+				'/w/ws/map?focus=e1',
+				'ws/e1'
+			]);
+		});
+	});
+});

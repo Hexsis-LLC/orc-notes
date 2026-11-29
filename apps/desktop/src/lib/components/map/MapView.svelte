@@ -15,12 +15,12 @@
 	import StatusGlyph from '../StatusGlyph.svelte';
 	import {
 		ARROW_STEP,
+		centreIfHidden,
 		DEFAULT_CAMERA,
 		fit,
 		nextStep,
 		panBy,
 		pinchFactor,
-		reveal,
 		wheelFactor,
 		wheelPixels,
 		zoomAbout,
@@ -104,10 +104,13 @@
 	});
 
 	const timers = { ease: 0, settle: 0, remember: 0 };
+	/** The camera waiting to be remembered, kept even when the map closes first. */
+	let unsaved: Camera | null = null;
 	onDestroy(() => {
 		clearTimeout(timers.ease);
 		clearTimeout(timers.settle);
 		clearTimeout(timers.remember);
+		if (view && unsaved) rememberCamera(view, unsaved);
 	});
 
 	function reducedMotion(): boolean {
@@ -153,7 +156,12 @@
 		}
 		clearTimeout(timers.remember);
 		const key = view;
-		if (key) timers.remember = window.setTimeout(() => rememberCamera(key, next), rememberAfter);
+		if (!key) return;
+		unsaved = next;
+		timers.remember = window.setTimeout(() => {
+			rememberCamera(key, next);
+			unsaved = null;
+		}, rememberAfter);
 	}
 
 	// Wheel events and WebKit's pinch gestures are taken with non-passive
@@ -320,14 +328,15 @@
 		if (event.key === ' ') spaceHeld = false;
 	}
 
-	// A card that takes focus comes into view.
+	// A card that takes focus and isn't in view, such as the card you come
+	// back to, is centred.
 	function onfocusin(event: FocusEvent) {
 		const id = (event.target as Element | null)
 			?.closest('[data-entry]')
 			?.getAttribute('data-entry');
 		const rect = id ? cardRect(id) : null;
 		if (camera && rect) {
-			const next = reveal(camera, rect, size);
+			const next = centreIfHidden(camera, rect, size);
 			if (next !== camera) move(next);
 		}
 	}

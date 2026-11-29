@@ -1,0 +1,214 @@
+// Getting to a place and back (FR-033 to FR-035): following a place's link,
+// the back stack, returning to the place with focus, a highlight, and an
+// announcement, with and without reduced motion, and the back keys.
+import { fireEvent } from '@testing-library/svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { goto } from '$app/navigation';
+import { announcements } from './announce.svelte';
+import { journey } from './journey.svelte';
+import { addressOf, trail } from './places';
+
+vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
+
+const key = 'or-notes/e12';
+const label = 'e12, Pick a design';
+
+/** The screen the pages change in, and e12's item on Waiting on you. */
+function waitingPage() {
+	document.body.innerHTML = `
+		<div data-screen>
+			<ol>
+				<li data-place="${key}" data-place-label="${label}">
+					<a href="/w/or-notes/entry/e12" data-via="/w/or-notes/map?focus=e12">Pick a design</a>
+				</li>
+			</ol>
+		</div>`;
+	return {
+		item: document.querySelector<HTMLElement>('[data-place]')!,
+		link: document.querySelector<HTMLAnchorElement>('a')!
+	};
+}
+
+/** Pretends the webview prefers reduced motion, or not, and can animate. */
+function motion(reduce: boolean) {
+	window.matchMedia = ((query: string) => ({
+		matches: reduce && query.includes('reduce'),
+		media: query
+	})) as unknown as typeof window.matchMedia;
+	const animate = vi.fn(() => ({ finished: Promise.resolve() }) as unknown as Animation);
+	Element.prototype.animate = animate as unknown as Element['animate'];
+	return animate;
+}
+
+/** Back arrives at the page a place was opened from. */
+async function comeBack() {
+	announcements.message = '';
+	journey.navigating({ type: 'popstate', to: { url: new URL(location.href) } as never });
+	journey.arrived({ type: 'popstate' });
+	await vi.waitFor(() => expect(announcements.message).not.toBe(''));
+}
+
+beforeEach(() => {
+	trail.clear();
+	vi.mocked(goto).mockClear();
+	document.addEventListener('click', journey.follow, true);
+});
+
+afterEach(() => {
+	document.removeEventListener('click', journey.follow, true);
+	document.body.innerHTML = '';
+	Reflect.deleteProperty(window, 'matchMedia');
+	Reflect.deleteProperty(Element.prototype, 'animate');
+});
+
+describe("Given e12's item on Waiting on you", () => {
+	beforeEach(() => {
+		motion(false);
+	});
+
+	describe('When it is clicked', () => {
+		beforeEach(async () => {
+			await fireEvent.click(waitingPage().link);
+			await vi.waitFor(() => expect(goto).toHaveBeenCalledTimes(2));
+		});
+
+		it("Then it opens e12's place on the map, and then e12 over it", () => {
+			expect(vi.mocked(goto).mock.calls.map(([to]) => to)).toEqual([
+				'/w/or-notes/map?focus=e12',
+				'/w/or-notes/entry/e12'
+			]);
+		});
+
+		it('Then Back returns to e12 once from each page it went through', () => {
+			const here = addressOf(location);
+
+			expect([trail.returnTo(here)?.key, trail.returnTo(here)?.key]).toEqual([key, key]);
+		});
+	});
+});
+
+describe("Given e12 opened from its item, and Back to the item's page", () => {
+	let item: HTMLElement;
+	let link: HTMLAnchorElement;
+	let animate: ReturnType<typeof motion>;
+
+	describe('When motion is not reduced', () => {
+		beforeEach(async () => {
+			animate = motion(false);
+			({ item, link } = waitingPage());
+			trail.left(addressOf(location), key, label);
+			await comeBack();
+		});
+
+		it('Then the page shrinks into the item', () => {
+			expect(animate).toHaveBeenCalled();
+		});
+
+		it('Then the item is highlighted', () => {
+			expect(item.hasAttribute('data-returned')).toBe(true);
+		});
+
+		it("Then the item's link has focus", () => {
+			expect(document.activeElement).toBe(link);
+		});
+
+		it('Then "Back to e12, Pick a design" is announced', () => {
+			expect(announcements.message).toBe('Back to e12, Pick a design');
+		});
+	});
+
+	describe('When motion is reduced', () => {
+		beforeEach(async () => {
+			animate = motion(true);
+			({ item, link } = waitingPage());
+			trail.left(addressOf(location), key, label);
+			await comeBack();
+		});
+
+		it('Then nothing animates', () => {
+			expect(animate).not.toHaveBeenCalled();
+		});
+
+		it('Then the item is still highlighted', () => {
+			expect(item.hasAttribute('data-returned')).toBe(true);
+		});
+
+		it("Then the item's link still has focus", () => {
+			expect(document.activeElement).toBe(link);
+		});
+	});
+});
+
+describe('Given a page reached by a link from the first page the app showed', () => {
+	let back: ReturnType<typeof vi.spyOn>;
+
+	beforeEach(() => {
+		back = vi.spyOn(history, 'back').mockImplementation(() => {});
+		history.replaceState({ 'sveltekit:history': 3 }, '');
+		journey.arrived({ type: 'enter' });
+		history.replaceState({ 'sveltekit:history': 4 }, '');
+		journey.arrived({ type: 'link' });
+	});
+
+	afterEach(() => back.mockRestore());
+
+	describe('When Cmd+[ is pressed', () => {
+		beforeEach(() => {
+			journey.keydown(new KeyboardEvent('keydown', { key: '[', metaKey: true }), {
+				onEntry: false
+			});
+		});
+
+		it('Then the app goes back', () => {
+			expect(back).toHaveBeenCalledOnce();
+		});
+	});
+
+	describe("When Esc is pressed on an entry's page", () => {
+		beforeEach(() => {
+			journey.keydown(new KeyboardEvent('keydown', { key: 'Escape' }), { onEntry: true });
+		});
+
+		it('Then the app goes back', () => {
+			expect(back).toHaveBeenCalledOnce();
+		});
+	});
+
+	describe("When Esc is pressed on an entry's page while a menu is open", () => {
+		beforeEach(() => {
+			document.body.innerHTML = '<button aria-expanded="true">Sessions</button>';
+			journey.keydown(new KeyboardEvent('keydown', { key: 'Escape' }), { onEntry: true });
+		});
+
+		it('Then the menu closes instead, and the app stays', () => {
+			expect(back).not.toHaveBeenCalled();
+		});
+	});
+
+	describe('When Esc is pressed on a page that is not an entry', () => {
+		beforeEach(() => {
+			journey.keydown(new KeyboardEvent('keydown', { key: 'Escape' }), { onEntry: false });
+		});
+
+		it('Then the app stays', () => {
+			expect(back).not.toHaveBeenCalled();
+		});
+	});
+});
+
+describe('Given the first page the app showed', () => {
+	let back: ReturnType<typeof vi.spyOn>;
+
+	beforeEach(() => {
+		back = vi.spyOn(history, 'back').mockImplementation(() => {});
+		history.replaceState({ 'sveltekit:history': 7 }, '');
+		journey.arrived({ type: 'enter' });
+		journey.back();
+	});
+
+	afterEach(() => back.mockRestore());
+
+	it('When Back is asked for, then the app stays, with nowhere to go back to', () => {
+		expect([journey.depth, back.mock.calls.length]).toEqual([0, 0]);
+	});
+});

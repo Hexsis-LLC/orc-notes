@@ -41,6 +41,7 @@ export const icons = {
 		['path', { d: 'M10 13.5a4.5 4.5 0 0 0 6.4.4l2.6-2.6a4.5 4.5 0 0 0-6.4-6.4l-1.4 1.4' }],
 		['path', { d: 'M14 10.5a4.5 4.5 0 0 0-6.4-.4L5 12.7a4.5 4.5 0 0 0 6.4 6.4l1.4-1.4' }]
 	],
+	chevronLeft: [['path', { d: 'm14 7-5 5 5 5' }]],
 	chevronRight: [['path', { d: 'm10 7 5 5-5 5' }]],
 	chevronDown: [['path', { d: 'm7 10 5 5 5-5' }]],
 	list: [

@@ -1,5 +1,5 @@
-/** The app-wide shortcuts: Cmd+L, Cmd+Shift+C, and Cmd+R. */
-export type Shortcut = 'open-reference' | 'copy-link' | 'refresh';
+/** The app-wide shortcuts: Cmd+L, Cmd+Shift+C, Cmd+R, and Cmd+[ and Cmd+] for back and forward. */
+export type Shortcut = 'open-reference' | 'copy-link' | 'refresh' | 'back' | 'forward';
 
 /** Names the app shortcut a key press is, or null for any other key. */
 export function shortcutFor(
@@ -11,5 +11,7 @@ export function shortcutFor(
 	if (key === 'c' && event.shiftKey) return 'copy-link';
 	// Cmd+R refreshes the data; the webview never reloads (FR-027).
 	if (key === 'r' && !event.shiftKey) return 'refresh';
+	if (key === '[' && !event.shiftKey) return 'back';
+	if (key === ']' && !event.shiftKey) return 'forward';
 	return null;
 }

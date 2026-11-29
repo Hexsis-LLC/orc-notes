@@ -131,6 +131,19 @@ export function reveal(camera: Camera, rect: Rect, view: Size, padding = 24): Ca
 	return dx === 0 && dy === 0 ? camera : panBy(camera, dx, dy);
 }
 
+/**
+ * The camera with `rect` in view: the same camera when it's in view with
+ * `padding` round it, or else, at the zoom it has, centred on it.
+ */
+export function centreIfHidden(camera: Camera, rect: Rect, view: Size, padding = 24): Camera {
+	if (reveal(camera, rect, view, padding) === camera) return camera;
+	return {
+		zoom: camera.zoom,
+		x: view.width / 2 - (rect.x + rect.width / 2) * camera.zoom,
+		y: view.height / 2 - (rect.y + rect.height / 2) * camera.zoom
+	};
+}
+
 /** Whether a stored value is a usable camera. */
 export function isCamera(value: unknown): value is Camera {
 	if (!value || typeof value !== 'object') return false;

@@ -8,6 +8,7 @@ import {
 	panBy,
 	pinchFactor,
 	reveal,
+	centreIfHidden,
 	wheelFactor,
 	zoomAbout,
 	type Camera
@@ -175,6 +176,27 @@ describe('Given stored cameras', () => {
 	describe('When one has a position and a zoom in range', () => {
 		it('Then it is a usable camera', () => {
 			expect(isCamera({ x: -120, y: 40, zoom: 0.5 })).toBe(true);
+		});
+	});
+});
+
+describe('Given a card at (2000, 900), 340 by 56, off screen at 50%', () => {
+	const card = { x: 2000, y: 900, width: 340, height: 56 };
+	const camera: Camera = { x: 0, y: 0, zoom: 0.5 };
+
+	describe('When it is brought into view', () => {
+		const next = centreIfHidden(camera, card, view);
+
+		it('Then it is centred, and the zoom stays at 50%', () => {
+			expect([onScreen(next, 2170, 928), next.zoom]).toEqual([[500, 300], 0.5]);
+		});
+	});
+
+	describe('When it is brought into view while it is already in view', () => {
+		const showing: Camera = { x: -800, y: -300, zoom: 0.5 };
+
+		it('Then the camera stays where it is', () => {
+			expect(centreIfHidden(showing, card, view)).toBe(showing);
 		});
 	});
 });
