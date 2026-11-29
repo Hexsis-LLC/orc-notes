@@ -201,9 +201,15 @@ Accepted on 2026-11-29. The desktop app is functional, clean, and uncluttered: m
 
 Accepted on 2026-11-29. Of three prototype treatments, the owner picked treatment A, "quiet neutral", with an approving review on the second round of prototypes and the comment "Quiet neutral is the way to go." It's the brief that [Design the desktop app functionally, with strict alignment](#design-the-desktop-app-functionally-with-strict-alignment) asked for: warm greys with one vermilion accent, used only for what needs the human and for focus; Hanken Grotesk for the interface and Fragment Mono for IDs, paths, and references, both bundled; hairline rules and no shadows; and one spacing scale. The prototypes are kept in [design/prototypes/quiet-neutral](design/prototypes/quiet-neutral/README.md), and [design/desktop-app.md](design/desktop-app.md#visual-design) records the values. The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
 
+Changed on 2026-11-29: the window drops macOS's title bar and puts the traffic lights in the sidebar, as the prototypes show ([decision](#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)).
+
 ## Show each session's log in the desktop app
 
 Accepted on 2026-11-29. Asked "should the desktop app show each session's log?", the owner chose "Yes, on the session": each session has a Log tab showing its **Session log**, newest first, with the entries each line names linked to their detail. It is read-only, like the rest of the app ([decision](#keep-the-desktop-app-read-only-for-work)), and updates live ([decision](#keep-the-desktop-app-live-with-a-manual-refresh)). This adds the people's view to [Keep the orchestrator's log in OR Notes](#keep-the-orchestrators-log-in-or-notes). The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
+
+## Hide the desktop app's title bar and put the traffic lights in the app
+
+Accepted on 2026-11-29. The owner asked: "can we get rid of the title bar and have the traffic lights in the app itself, like every single other Mac app? The title bar is kind of ugly." The window has no title bar. macOS's traffic lights sit in the sidebar's top band, level with the toolbar, as the [treatment A](#design-the-desktop-app-with-treatment-a-quiet-neutral) prototypes show, and the toolbar and that band drag the window, with a double click zooming it. This reverses the standard title bar the owner approved as a departure from the prototypes when reviewing the built app's first look earlier that day ([design](design/desktop-app.md#visual-design)). Dragging and zooming need two window permissions, which [ADR 0007](adr/0007-desktop-app-read-only-boundary.md) now allows because they move or zoom the window and nothing else ([track](https://github.com/exaby73/or-notes/issues/17)).
 
 ## Open
 
