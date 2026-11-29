@@ -8,9 +8,11 @@ Each release is one bundle at one version (the desktop app, the `orcnotes` CLI i
 
 | Part | What it does |
 | --- | --- |
-| `.github/workflows/release.yml` | Builds on a `macos-26` runner; for a `v*` tag, publishes the release, then updates the tap. Every other run is a dry run. |
+| `.github/workflows/release.yml` | For a `v*` tag, `build` signs and builds on a `macos-26` runner, then `publish` creates the release and pushes the cask; both run in the protected `release` environment, so each needs the owner's approval. Every other run is the `dry-run` job, which needs neither. |
+| `.github/actions/setup-macos-build` | The build jobs' shared setup: asdf, every tool `.tool-versions` pins through `scripts/bootstrap.sh`, and both macOS Rust targets. |
 | `scripts/release/build-macos.sh` | Builds the universal app with the CLI inside it, ad-hoc signed, with the update archive and its signature; checks them; writes the release's files to `target/release-bundle/`. |
 | `scripts/release/try-cask.sh` | Dry runs only: installs the rendered cask from a throwaway local tap, checks where Homebrew put the app and the CLI link, and uninstalls it. Never run it on your own Mac: it installs into `/Applications`. |
+| `scripts/release/publish-release.sh` | Creates the GitHub Release as a draft with every file, then publishes it. A rerun after the release published with the same files changes nothing. |
 | `scripts/release/update-tap.sh` | Shows, or with `--push` commits, the rendered cask in the tap. A rerun with the same cask changes nothing. |
 | `crates/release-tools` | The workspace version, the tag check, the updater manifest (`latest.json`), the cask, and the update-signature check, each tested in `task check`. |
 | `packaging/homebrew/orc-notes.rb.in` | The cask template. Only `{{version}}` and `{{sha256}}` change per release; change anything else here, in a reviewed pull request, never in the tap. |
@@ -35,7 +37,7 @@ The build stops, publishing nothing, when:
 - the update signature doesn't verify with `packaging/updater/update-key.pub`, which would leave every installed app unable to update;
 - the cask template lacks a placeholder or holds an unknown one.
 
-Publishing stops when the repository is private, since installed apps couldn't download the release, or when a release for the tag already exists. The release is created as a draft with every file, then published, so the updater never sees a release without its manifest.
+Publishing stops when the repository is private, since installed apps couldn't download the release; when a draft for the tag is left from an earlier attempt; or when the tag's release is already published with other files. The release is created as a draft with every file, then published, so the updater never sees a release without its manifest.
 
 ## Dry runs
 
@@ -56,15 +58,28 @@ A dry run builds and checks everything a release would, signs the update with a 
 
 `RELEASE_APP_NAME`, `RELEASE_CLI_PACKAGE`, `RELEASE_CLI_BIN`, `RELEASE_REPOSITORY`, and `RELEASE_OUT` override the names and the output folder. Only a dry run of the app from before the rename needs them.
 
+## The `release` environment
+
+The release secrets live in a protected GitHub environment named `release`, so no job can use them without the owner's approval. Only the `build` and `publish` jobs name it, and GitHub asks for approval once per job: the owner approves each release twice, first before the key signs the build, then, after looking at the build, before the release and the cask are published. Dry runs never use it.
+
+The owner creates it once, before adding the secrets:
+
+1. In `Hexsis-LLC/orc-notes`, open **Settings > Environments > New environment**, name it `release`, and click **Configure environment**.
+2. Under **Deployment protection rules**, tick **Required reviewers**, add yourself, and leave **Prevent self-review** unticked, since you both tag the release and approve it. Save the protection rules.
+3. Under **Deployment branches and tags**, choose **Selected branches and tags**, click **Add deployment branch or tag rule**, choose **Tag**, and enter `v*`. Only release tags can then use the environment.
+4. Leave **Environment secrets** empty for now; the next section adds them.
+
+Required reviewers on an environment are free for public repositories; while the repository is private they need a paid GitHub plan, so the protection may only take effect once it's public, which happens before the first release anyway.
+
 ## Secrets
 
-The owner adds each secret to the repository `Hexsis-LLC/orc-notes` under **Settings > Secrets and variables > Actions**, or with `gh secret set`, which reads the value from standard input so it never lands in shell history. Never paste a secret into a chat, an issue, or a commit. The workflow's built-in `GITHUB_TOKEN` publishes the release, so it needs no secret.
+The owner adds each secret to the `release` environment, under **Settings > Environments > release > Environment secrets**, or with `gh secret set --env release`, which reads the value from standard input so it never lands in shell history. Never paste a secret into a chat, an issue, or a commit, and don't add these as repository secrets, which every job could read. The workflow's built-in `GITHUB_TOKEN` publishes the release, so it needs no secret.
 
 | Secret | What it is | Used by |
 | --- | --- | --- |
-| `TAURI_SIGNING_PRIVATE_KEY` | The updater's private key: the whole contents of the key file. | The build, to sign the update archive. |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The password that key was made with. | The build. |
-| `HOMEBREW_TAP_TOKEN` | A fine-grained personal access token that can write `Hexsis-LLC/homebrew-tap`'s contents and nothing else. | The tap job, to push the cask. |
+| `TAURI_SIGNING_PRIVATE_KEY` | The updater's private key: the whole contents of the key file. | The build job, to sign the update archive. |
+| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | The password that key was made with. | The build job. |
+| `HOMEBREW_TAP_TOKEN` | A fine-grained personal access token that can write `Hexsis-LLC/homebrew-tap`'s contents and nothing else. | The publish job, to push the cask. |
 
 ### Make the updater's key
 
@@ -81,8 +96,8 @@ It asks for a password; choose a strong one. It writes the private key to `~/.ta
 2. Add both as secrets:
 
    ```sh
-   gh secret set TAURI_SIGNING_PRIVATE_KEY --repo Hexsis-LLC/orc-notes < ~/.tauri/orc-notes-updater.key
-   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --repo Hexsis-LLC/orc-notes
+   gh secret set TAURI_SIGNING_PRIVATE_KEY --repo Hexsis-LLC/orc-notes --env release < ~/.tauri/orc-notes-updater.key
+   gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --repo Hexsis-LLC/orc-notes --env release
    ```
 
    The second command asks for the value; paste the password.
@@ -97,10 +112,10 @@ It asks for a password; choose a strong one. It writes the private key to `~/.ta
 5. Generate it, copy it once, and add it:
 
    ```sh
-   gh secret set HOMEBREW_TAP_TOKEN --repo Hexsis-LLC/orc-notes
+   gh secret set HOMEBREW_TAP_TOKEN --repo Hexsis-LLC/orc-notes --env release
    ```
 
-When it expires, the tap job fails with "can't clone" or "can't push"; make a new token the same way, set the secret again, and rerun the failed job.
+When it expires, the publish job's last step fails with "can't clone" or "can't push"; make a new token the same way, set the secret again, and rerun the publish job: the release it already published is left as it is.
 
 ## Before the first release
 
@@ -110,7 +125,7 @@ In order:
 2. The owner has renamed the repository to `Hexsis-LLC/orc-notes`.
 3. GitHub Actions can run in the organisation: billing and the spending limit allow macOS runners.
 4. The owner has created the public tap repository `Hexsis-LLC/homebrew-tap`, for example with `gh repo create Hexsis-LLC/homebrew-tap --public --description "Homebrew tap for Hexsis software"`, with a README that says `brew install --cask hexsis-llc/tap/orc-notes`.
-5. The owner has made the updater's key and added the three secrets; the public key is in `packaging/updater/update-key.pub` and the release track has switched the updater on.
+5. The owner has created the `release` environment and made the updater's key and added the three secrets to it; the public key is in `packaging/updater/update-key.pub` and the release track has switched the updater on.
 6. Nothing secret is anywhere in the repository's history: the release track's secrets check has run over every branch and tag, and anything it found has been rotated.
 7. The owner has made the repository public.
 8. A dry run has passed on `main`.
@@ -125,10 +140,10 @@ In order:
    git push origin v0.3.0
    ```
 
-3. Watch **Actions > Release**. It builds, publishes the release, and pushes the cask.
+3. Approve the `build` job when **Actions > Release** asks (**Review deployments > release > Approve and deploy**). When it finishes, download the `release-bundle` artifact if you want to look at it, then approve the `publish` job, which publishes the release and pushes the cask.
 4. On a Mac without Orc Notes, or a fresh user account, run `brew install --cask hexsis-llc/tap/orc-notes`, open the app as [install.md](install.md) says, and run `orcnotes --version`.
 
-If the tap job fails after the release published, fix the cause and rerun only that job: pushing the same cask again is safe. If the build or release job fails, nothing was published: delete the tag (`git push origin :refs/tags/v0.3.0`), fix the cause, and tag again.
+If the publish job fails after the release published, for example on the tap, fix the cause and rerun the publish job: it finds the release already published with the same files, leaves it, and pushes the cask, which is safe to push again. If the build job fails, or the publish job fails before the release is published, nothing was published: delete any draft it left (`gh release delete v0.3.0 --yes`) and the tag (`git push origin :refs/tags/v0.3.0`), fix the cause, and tag again.
 
 ## Later: signing and notarisation
 

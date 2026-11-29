@@ -1,14 +1,18 @@
 # Builds the universal macOS bundle and, for a version tag, publishes it as a
 # GitHub Release and updates the Homebrew tap's cask.
 #
-# - A `v*` tag publishes: build, then release, then tap.
-# - A push to a `release-dry-run/**` branch, or a manual run, is a dry run: it
-#   builds, signs the update with a throwaway key, installs the cask from a
-#   local tap, and uploads everything as a workflow artifact. It publishes
-#   nothing and needs no secrets.
+# - A `v*` tag releases: `build` signs the update with the release key, then
+#   `publish` creates the GitHub Release and pushes the cask. Both jobs use
+#   the protected `release` environment, which holds the secrets, so the
+#   owner approves each release twice: before the key signs the build, and
+#   before anything is published.
+# - A push to a `release-dry-run/**` branch, or a manual run, is a dry run:
+#   `dry-run` builds, signs the update with a throwaway key, installs the cask
+#   from a local tap, and uploads everything as a workflow artifact. It
+#   publishes nothing, needs no secrets, and needs no approval.
 #
 # docs/operations/release.md says how to cut a release, which secrets it
-# needs, and how to create each one.
+# needs, and how to create the environment and each secret.
 name: Release
 
 on:
@@ -24,12 +28,10 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  DRY_RUN: ${{ github.ref_type != 'tag' }}
-
 jobs:
-  build:
-    name: Build the macOS bundle${{ github.ref_type != 'tag' && ' (dry run)' || '' }}
+  dry-run:
+    name: Dry run
+    if: github.ref_type != 'tag'
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -37,58 +39,22 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: asdf-vm/actions/setup@b7bcd026f18772e44fe1026d729e1611cc435d47 # v4.0.1
-        with:
-          asdf_version: "0.20.2"
+      - uses: ./.github/actions/setup-macos-build
 
-      - name: Cache the pinned tools
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.asdf/installs
-          key: asdf-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.tool-versions', 'scripts/bootstrap.sh') }}
-
-      - name: Install the pinned tools
-        run: ./scripts/bootstrap.sh
-
-      - name: Add both macOS Rust targets
-        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-
-      - name: Check the tag names the workspace version
-        if: github.ref_type == 'tag'
-        run: cargo run --quiet --locked -p release-tools -- check-tag "$GITHUB_REF_NAME"
-
-      - name: Use the release signing key
-        if: github.ref_type == 'tag'
-        env:
-          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          if [ -z "$KEY" ]; then
-            echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret isn't set; docs/operations/release.md#secrets says how to create it."
-            exit 1
-          fi
-
-      - name: Make a throwaway signing key for the dry run
-        if: github.ref_type != 'tag'
+      - name: Make a throwaway signing key
         working-directory: apps/desktop
         run: |
           pnpm install --frozen-lockfile
           pnpm tauri signer generate --ci --password "" --write-keys "$RUNNER_TEMP/dry-run.key"
-          {
-            echo "TAURI_SIGNING_PRIVATE_KEY=$RUNNER_TEMP/dry-run.key"
-            echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD="
-            echo "RELEASE_PUBLIC_KEY_FILE=$RUNNER_TEMP/dry-run.key.pub"
-          } >>"$GITHUB_ENV"
 
       - name: Build
-        env:
-          # A dry run reads the throwaway key from GITHUB_ENV; these secrets
-          # are empty there and only fill in for a tag.
-          TAURI_SIGNING_PRIVATE_KEY: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY || env.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.ref_type == 'tag' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: ./scripts/release/build-macos.sh
+        run: |
+          TAURI_SIGNING_PRIVATE_KEY="$RUNNER_TEMP/dry-run.key" \
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" \
+          RELEASE_PUBLIC_KEY_FILE="$RUNNER_TEMP/dry-run.key.pub" \
+            ./scripts/release/build-macos.sh
 
       - name: Install the cask from a local tap
-        if: github.ref_type != 'tag'
         run: ./scripts/release/try-cask.sh target/release-bundle
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -96,13 +62,47 @@ jobs:
           name: release-bundle
           path: target/release-bundle/
           if-no-files-found: error
-          retention-days: ${{ github.ref_type == 'tag' && 90 || 7 }}
+          retention-days: 7
 
-  release:
-    name: Publish the GitHub Release
+  build:
+    name: Build the release
     if: github.ref_type == 'tag'
+    runs-on: macos-26
+    timeout-minutes: 90
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-macos-build
+
+      - name: Check the tag names the workspace version
+        run: cargo run --quiet --locked -p release-tools -- check-tag "$GITHUB_REF_NAME"
+
+      - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::The release environment has no TAURI_SIGNING_PRIVATE_KEY secret; docs/operations/release.md#secrets says how to create it."
+            exit 1
+          fi
+          ./scripts/release/build-macos.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-bundle
+          path: target/release-bundle/
+          if-no-files-found: error
+          retention-days: 90
+
+  publish:
+    name: Publish the release and the cask
     needs: build
     runs-on: ubuntu-latest
+    environment: release
     permissions:
       contents: write
     steps:
@@ -112,35 +112,6 @@ jobs:
           echo "::error::The repository is private, so installed apps can't download this release. Make it public first (docs/operations/release.md#before-the-first-release)."
           exit 1
 
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-bundle
-          path: release-bundle
-
-      - name: Publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::A release for $TAG already exists; delete it or tag a new version."
-            exit 1
-          fi
-          cd release-bundle
-          version="${TAG#v}"
-          # Created as a draft with every file, then published, so the
-          # updater never sees a release without its manifest.
-          gh release create "$TAG" --draft --verify-tag \
-            --title "Orc Notes $version" --generate-notes \
-            ./*_universal.app.tar.gz ./*_universal.app.tar.gz.sig latest.json SHA256SUMS
-          gh release edit "$TAG" --draft=false --latest
-
-  tap:
-    name: Update the Homebrew cask
-    needs: release
-    runs-on: ubuntu-latest
-    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -149,6 +120,13 @@ jobs:
         with:
           name: release-bundle
           path: release-bundle
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: ./scripts/release/publish-release.sh release-bundle "$TAG"
 
       - name: Push the cask to the tap
         env:
