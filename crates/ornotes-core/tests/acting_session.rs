@@ -220,12 +220,62 @@ mod given_an_entry_of_session_a {
         }
     }
 
+    mod when_session_b_sets_its_human_note {
+        use super::*;
+
+        fn act() -> (Scenario, Error) {
+            refused_for_b(|tx, workspace, b| {
+                let note = ornotes_core::types::HumanNote::new("Read me").unwrap();
+                entry::set_human_note(tx, workspace, b, "e1", &note).map(drop)
+            })
+        }
+
+        #[test]
+        fn then_it_is_refused_naming_session_a() {
+            assert_names_a(&act().1);
+        }
+
+        #[test]
+        fn then_no_version_is_written() {
+            assert_eq!(version(&mut act().0, "e1"), 2);
+        }
+    }
+
+    mod when_session_b_replaces_its_parent {
+        use super::*;
+
+        fn act() -> (Scenario, Error) {
+            refused_for_b(|tx, workspace, b| {
+                link::replace_parent(tx, workspace, b, "e1", "e4", &reason_of("not ours")).map(drop)
+            })
+        }
+
+        #[test]
+        fn then_it_is_refused_naming_session_a() {
+            assert_names_a(&act().1);
+        }
+
+        #[test]
+        fn then_no_version_is_written() {
+            assert_eq!(version(&mut act().0, "e1"), 2);
+        }
+    }
+
     mod when_session_b_unlinks_it {
         use super::*;
 
         fn act() -> (Scenario, Error) {
             refused_for_b(|tx, workspace, b| {
-                link::unlink(tx, workspace, b, "e1", LinkKind::BlockedBy, Some("e2")).map(drop)
+                link::unlink(
+                    tx,
+                    workspace,
+                    b,
+                    "e1",
+                    LinkKind::BlockedBy,
+                    Some("e2"),
+                    &reason_of("not ours"),
+                )
+                .map(drop)
             })
         }
 
@@ -369,7 +419,7 @@ mod given_a_fog_item_of_session_a {
 
         fn act() -> (Scenario, Error) {
             refused_for_b(|tx, workspace, b| {
-                fog::move_to(tx, workspace, b, "f2", "b", None).map(drop)
+                fog::move_to(tx, workspace, b, "f2", "b", None, &reason_of("not ours")).map(drop)
             })
         }
 
@@ -417,11 +467,13 @@ mod given_a_fog_item_of_session_a {
         }
     }
 
-    mod when_session_b_removes_it {
+    mod when_session_b_dismisses_it {
         use super::*;
 
         fn act() -> (Scenario, Error) {
-            refused_for_b(|tx, workspace, b| fog::remove(tx, workspace, b, "f2").map(drop))
+            refused_for_b(|tx, workspace, b| {
+                fog::dismiss(tx, workspace, b, "f2", &reason_of("not ours")).map(drop)
+            })
         }
 
         #[test]
@@ -430,8 +482,8 @@ mod given_a_fog_item_of_session_a {
         }
 
         #[test]
-        fn then_the_fog_item_remains() {
-            assert_eq!(fog_item(&mut act().0, "f2").id, "f2");
+        fn then_the_fog_item_stays_open() {
+            assert_eq!(fog_item(&mut act().0, "f2").resolution, None);
         }
     }
 }

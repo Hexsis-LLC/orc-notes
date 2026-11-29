@@ -10,7 +10,7 @@ use ornotes_core::session::Session;
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode};
 use serde_json::json;
-use support::{TestWorkspace, add_entry, mark_deleted, reason, start_session};
+use support::{TestWorkspace, add_entry, mark_deleted, reason, set_status_because, start_session};
 
 /// Session s1 holding e1 "ship" and e2 "review", both in `work`/`doing`.
 fn setup() -> (TestWorkspace, Workspace, Session) {
@@ -77,8 +77,9 @@ mod given_an_entry_blocked_by_an_unfinished_entry {
     fn when_it_moves_to_dropped_then_it_is_refused_as_blocked() {
         let (mut test, workspace, session) = setup_blocked();
 
-        let error =
-            test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "dropped"));
+        let error = test.write_err(|tx| {
+            set_status_because(tx, &workspace, &session, "e1", "dropped", "not needed")
+        });
 
         assert_eq!(error.code, ErrorCode::EntryBlocked);
     }
@@ -128,8 +129,9 @@ mod given_an_entry_with_an_unfinished_child {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_parent();
-            let error =
-                test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "dropped"));
+            let error = test.write_err(|tx| {
+                set_status_because(tx, &workspace, &session, "e1", "dropped", "not needed")
+            });
             (test, workspace, error)
         }
 
@@ -236,7 +238,7 @@ mod given_a_deleted_finished_entry_with_an_unfinished_child {
         test.write(|tx| entry::delete(tx, &workspace, &session, "e2", &reason("shipped")));
         test.write(|tx| entry::delete(tx, &workspace, &session, "e1", &reason("shipped")));
         test.write(|tx| entry::restore(tx, &workspace, &session, "e2"));
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "doing"));
+        test.write(|tx| set_status_because(tx, &workspace, &session, "e2", "doing", "reopened"));
         (test, workspace, session)
     }
 

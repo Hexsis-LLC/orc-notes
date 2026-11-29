@@ -6,7 +6,9 @@ use ornotes_core::types::StatusGroup;
 use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, session_work};
-use support::{TestWorkspace, ack_all, add_done_entry, add_entry, mark_deleted, start_session};
+use support::{
+    TestWorkspace, ack_all, add_done_entry, add_entry, human_notes, mark_deleted, start_session,
+};
 
 /// Session s1, closed, holding done entries e1 (with done child e2) and e4
 /// (in `check`) and a deleted, unfinished e3; session s2 open and acting.
@@ -81,8 +83,14 @@ mod given_a_closed_session_and_a_workflow_change {
             ..Default::default()
         };
 
-        let work =
-            test.write(|tx| workflow::set_status(tx, &workspace, &s2, "work", "done", change));
+        let notes = human_notes(r#"{"e1": "For a person.", "e2": "For a person."}"#);
+        let options = workflow::ChangeOptions {
+            human_notes: Some(&notes),
+        };
+
+        let work = test.write(|tx| {
+            workflow::set_status_with(tx, &workspace, &s2, "work", "done", change, options)
+        });
 
         assert!(work.status("done").unwrap().needs_human);
     }

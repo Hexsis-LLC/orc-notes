@@ -63,11 +63,13 @@ fn node(entry: &MapNode, depth: usize, lines: &mut Vec<String>) {
 
 fn fog(items: &[MapFog], depth: usize, lines: &mut Vec<String>) {
     for item in items {
-        lines.push(format!(
-            "{}? {} {}",
-            "  ".repeat(depth),
-            item.id,
-            item.title
-        ));
+        let mut line = format!("{}? {} {}", "  ".repeat(depth), item.id, item.title);
+        if item.resolution.is_some() {
+            line.push_str(&format!(
+                "  (dismissed: {})",
+                item.reason.as_deref().unwrap_or("no reason recorded")
+            ));
+        }
+        lines.push(line);
     }
 }

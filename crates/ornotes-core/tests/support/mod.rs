@@ -187,3 +187,77 @@ pub fn mark_deleted(test: &mut TestWorkspace, number: i64) {
 pub fn reason_of(text: &str) -> ornotes_core::types::Reason {
     ornotes_core::types::Reason::new(text, "reason").unwrap()
 }
+
+/// Moves an entry to `status` with the reason `why`, for a move that needs
+/// one, such as into `dropped` or reopening `done`.
+pub fn set_status_because(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    status: &str,
+    why: &str,
+) -> Result<ornotes_core::entry::Entry> {
+    let reason = reason(why);
+    ornotes_core::entry::set_status_with(
+        tx,
+        workspace,
+        session,
+        id,
+        status,
+        ornotes_core::entry::ChangeNotes::reason(&reason),
+    )
+}
+
+/// A human note, for commands that write one.
+pub fn human_note(text: &str) -> ornotes_core::types::HumanNote {
+    ornotes_core::types::HumanNote::new(text).unwrap()
+}
+
+/// The human notes of a workflow-level change, from JSON such as
+/// `{"e1": "..."}`.
+pub fn human_notes(json: &str) -> ornotes_core::workflow::HumanNotes {
+    ornotes_core::workflow::HumanNotes::parse(json).unwrap()
+}
+
+/// Moves an entry to `status` writing the human note `note`, for a move into
+/// a status that needs the human.
+pub fn set_status_noted(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    status: &str,
+    note: &str,
+) -> Result<ornotes_core::entry::Entry> {
+    let note = human_note(note);
+    ornotes_core::entry::set_status_with(
+        tx,
+        workspace,
+        session,
+        id,
+        status,
+        ornotes_core::entry::ChangeNotes::human_note(&note),
+    )
+}
+
+/// Adds an entry in `status` with the human note `note`, for a status that
+/// needs the human.
+pub fn add_entry_noted(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    title: &str,
+    workflow: &str,
+    status: &str,
+    note: &str,
+) -> ornotes_core::entry::Entry {
+    let workspace = test.workspace.clone();
+    let new = ornotes_core::entry::NewEntry {
+        title: title.to_owned(),
+        workflow: workflow.to_owned(),
+        status: status.to_owned(),
+        human_note: Some(human_note(note)),
+        ..Default::default()
+    };
+    test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))
+}

@@ -1,10 +1,11 @@
 //! `ornotes workflow`.
 
-use crate::cli::{StatusCommand, TransitionCommand, WorkflowCommand};
+use crate::cli::{EntryChangeArgs, StatusCommand, TransitionCommand, WorkflowCommand};
+use crate::commands::entry::read_text;
 use crate::commands::instructions::workflow_text;
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
-use ornotes_core::workflow::{self, NewStatus, StatusChange, Workflow};
+use ornotes_core::workflow::{self, ChangeOptions, HumanNotes, NewStatus, StatusChange, Workflow};
 use ornotes_core::workflow_reference::{StatusReference, TransitionReference, WorkflowReference};
 use ornotes_core::{Error, ErrorCode};
 use serde_json::json;
@@ -43,15 +44,18 @@ pub fn run(command: &WorkflowCommand, ctx: &mut Context) -> CommandResult {
         WorkflowCommand::Delete {
             workflow: name,
             move_to,
+            change,
         } => {
             let target = move_to.as_deref().map(split_target).transpose()?;
+            let inputs = EntryChangeInputs::read(change)?;
             let (deleted, due) = ctx.session_write(|tx, workspace, session| {
-                workflow::delete(
+                workflow::delete_with(
                     tx,
                     workspace,
                     session,
                     name,
                     target.as_ref().map(|(w, s)| (w.as_str(), s.as_str())),
+                    inputs.options(),
                 )
             })?;
             Ok(Output::new(
@@ -62,11 +66,19 @@ pub fn run(command: &WorkflowCommand, ctx: &mut Context) -> CommandResult {
         }
         WorkflowCommand::Status(command) => status(command, ctx),
         WorkflowCommand::Transition(command) => transition(command, ctx),
-        WorkflowCommand::MoveEntries { from, to } => {
+        WorkflowCommand::MoveEntries { from, to, change } => {
             let from = split_target(from)?;
             let to = split_target(to)?;
+            let inputs = EntryChangeInputs::read(change)?;
             let (moved, due) = ctx.session_write(|tx, workspace, session| {
-                workflow::move_entries(tx, workspace, session, (&from.0, &from.1), (&to.0, &to.1))
+                workflow::move_entries_with(
+                    tx,
+                    workspace,
+                    session,
+                    (&from.0, &from.1),
+                    (&to.0, &to.1),
+                    inputs.options(),
+                )
             })?;
             Ok(Output::new(
                 json!({"moved": moved}),
@@ -87,6 +99,7 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
             status,
             group,
             needs_human,
+            requires_reason,
             after,
         } => change(
             ctx,
@@ -100,6 +113,7 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
                         name: status,
                         group: Some(*group),
                         needs_human: *needs_human,
+                        requires_reason: *requires_reason,
                         after: after.as_deref(),
                     },
                 )
@@ -123,17 +137,18 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
             group,
             needs_human,
             not_needs_human,
+            requires_reason,
+            not_requires_reason,
             position,
+            change: entry_change,
         } => {
-            let needs = match (needs_human, not_needs_human) {
-                (true, _) => Some(true),
-                (_, true) => Some(false),
-                _ => None,
-            };
+            let needs = flag(*needs_human, *not_needs_human);
+            let reason = flag(*requires_reason, *not_requires_reason);
+            let inputs = EntryChangeInputs::read(entry_change)?;
             change(
                 ctx,
                 |tx, workspace, session| {
-                    workflow::set_status(
+                    workflow::set_status_with(
                         tx,
                         workspace,
                         session,
@@ -142,8 +157,10 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
                         StatusChange {
                             group: *group,
                             needs_human: needs,
+                            requires_reason: reason,
                             position: *position,
                         },
+                        inputs.options(),
                     )
                 },
                 "Changed a status of",
@@ -153,24 +170,48 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
             workflow: name,
             status,
             into,
-        } => change(
-            ctx,
-            |tx, workspace, session| {
-                workflow::merge_status(tx, workspace, session, name, status, into)
-            },
-            "Merged a status of",
-        ),
+            change: entry_change,
+        } => {
+            let inputs = EntryChangeInputs::read(entry_change)?;
+            change(
+                ctx,
+                |tx, workspace, session| {
+                    workflow::merge_status_with(
+                        tx,
+                        workspace,
+                        session,
+                        name,
+                        status,
+                        into,
+                        inputs.options(),
+                    )
+                },
+                "Merged a status of",
+            )
+        }
         StatusCommand::Remove {
             workflow: name,
             status,
             move_to,
-        } => change(
-            ctx,
-            |tx, workspace, session| {
-                workflow::remove_status(tx, workspace, session, name, status, move_to.as_deref())
-            },
-            "Removed a status from",
-        ),
+            change: entry_change,
+        } => {
+            let inputs = EntryChangeInputs::read(entry_change)?;
+            change(
+                ctx,
+                |tx, workspace, session| {
+                    workflow::remove_status_with(
+                        tx,
+                        workspace,
+                        session,
+                        name,
+                        status,
+                        move_to.as_deref(),
+                        inputs.options(),
+                    )
+                },
+                "Removed a status from",
+            )
+        }
     }
 }
 
@@ -180,12 +221,42 @@ fn transition(command: &TransitionCommand, ctx: &mut Context) -> CommandResult {
             workflow: name,
             from,
             to,
+            requires_reason,
         } => change(
             ctx,
             |tx, workspace, session| {
-                workflow::add_transition(tx, workspace, session, name, any(from), to)
+                workflow::add_transition(
+                    tx,
+                    workspace,
+                    session,
+                    name,
+                    any(from),
+                    to,
+                    *requires_reason,
+                )
             },
             "Added a transition to",
+        ),
+        TransitionCommand::Set {
+            workflow: name,
+            from,
+            to,
+            requires_reason,
+            not_requires_reason: _,
+        } => change(
+            ctx,
+            |tx, workspace, session| {
+                workflow::set_transition(
+                    tx,
+                    workspace,
+                    session,
+                    name,
+                    any(from),
+                    to,
+                    *requires_reason,
+                )
+            },
+            "Changed a transition of",
         ),
         TransitionCommand::Remove {
             workflow: name,
@@ -198,6 +269,40 @@ fn transition(command: &TransitionCommand, ctx: &mut Context) -> CommandResult {
             },
             "Removed a transition from",
         ),
+    }
+}
+
+/// The inputs of a workflow change that moves or regroups entries, read
+/// from its flags before the change runs.
+struct EntryChangeInputs {
+    human_notes: Option<HumanNotes>,
+}
+
+impl EntryChangeInputs {
+    /// Reads `--human-notes` (a file, or `-` for standard input).
+    fn read(args: &EntryChangeArgs) -> Result<EntryChangeInputs, Error> {
+        let human_notes = args
+            .human_notes
+            .as_deref()
+            .map(|path| HumanNotes::parse(&read_text(path)?))
+            .transpose()?;
+        Ok(EntryChangeInputs { human_notes })
+    }
+
+    fn options(&self) -> ChangeOptions<'_> {
+        ChangeOptions {
+            human_notes: self.human_notes.as_ref(),
+        }
+    }
+}
+
+/// A pair of opposite flags as a change: `Some(true)`, `Some(false)`, or
+/// `None` when neither is given.
+fn flag(on: bool, off: bool) -> Option<bool> {
+    match (on, off) {
+        (true, _) => Some(true),
+        (_, true) => Some(false),
+        _ => None,
     }
 }
 
@@ -250,6 +355,7 @@ fn text(workflow: &Workflow) -> String {
                 name: status.name.clone(),
                 group: status.group,
                 needs_human: status.needs_human,
+                requires_reason: status.requires_reason,
             })
             .collect(),
         transitions: workflow
@@ -258,6 +364,7 @@ fn text(workflow: &Workflow) -> String {
             .map(|transition| TransitionReference {
                 from: transition.from.clone(),
                 to: transition.to.clone(),
+                requires_reason: transition.requires_reason,
             })
             .collect(),
     })

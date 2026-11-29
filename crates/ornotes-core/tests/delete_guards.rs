@@ -11,7 +11,7 @@ use ornotes_core::session::Session;
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode, fog};
 use serde_json::json;
-use support::{TestWorkspace, add_entry, reason, start_session};
+use support::{TestWorkspace, add_entry, reason, set_status_because, start_session};
 
 /// Session s1 holding e1 "ship" and e2 "review", both in `work`/`doing`.
 fn setup() -> (TestWorkspace, Workspace, Session) {
@@ -31,7 +31,7 @@ fn move_to(
     id: &str,
     status: &str,
 ) {
-    test.write(|tx| entry::set_status(tx, workspace, session, id, status));
+    test.write(|tx| set_status_because(tx, workspace, session, id, status, "for the test"));
 }
 
 /// Deletes e1, which must be refused.

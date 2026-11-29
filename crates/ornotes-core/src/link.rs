@@ -4,7 +4,8 @@
 use crate::entry::{self, Entry};
 use crate::error::{Error, ErrorCode, Result};
 use crate::session::Session;
-use crate::version;
+use crate::types::Reason;
+use crate::version::{self, VersionNote};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
@@ -40,7 +41,9 @@ impl LinkKind {
 }
 
 /// Links `entry_row` to `target_row` without writing versions, returning the
-/// rows whose snapshots changed. Refuses self-links, loops, and duplicates.
+/// rows whose snapshots changed. Refuses self-links, loops, duplicates, and
+/// a "part of" link on an entry that already has another parent, which only
+/// [`replace_parent`] changes (spec FR-027).
 pub(crate) fn apply(
     conn: &Connection,
     entry_row: i64,
@@ -80,6 +83,20 @@ pub(crate) fn apply(
                     ErrorCode::LinkExists,
                     format!("{id} is already part of {target}"),
                 ));
+            }
+            if let Some(parent_row) = current {
+                let parent = version::entry_id(conn.query_row(
+                    "SELECT number FROM entries WHERE id = ?1",
+                    [parent_row],
+                    |r| r.get(0),
+                )?);
+                return Err(Error::new(
+                    ErrorCode::LinkExists,
+                    format!(
+                        "{id} is already part of {parent}, and an entry has one parent; to move it under {target}, run `ornotes entry link {id} --part-of {target} --replace --reason <text>`"
+                    ),
+                )
+                .with_details(json!({"entry": id, "parent": parent, "target": target})));
             }
             conn.execute(
                 "UPDATE entries SET parent_id = ?2 WHERE id = ?1",
@@ -187,8 +204,56 @@ pub fn link(
     entry::load(conn, entry.row)
 }
 
-/// Removes a link. For "part of" the target is optional and defaults to the
-/// entry's parent.
+/// Moves an entry that is part of one entry under `target` instead, keeping
+/// `reason` on the version it writes (spec FR-027). An entry with no parent
+/// is refused: link it without replacing.
+pub fn replace_parent(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    target: &str,
+    reason: &Reason,
+) -> Result<Entry> {
+    let entry = entry::get_live(conn, workspace, id)?;
+    entry::ensure_in_acting_session(conn, &entry, acting)?;
+    let other = entry::get_live(conn, workspace, target)?;
+    if entry.parent.is_none() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{} has no parent to replace; run `ornotes entry link {} --part-of {}` without --replace",
+                entry.id, entry.id, other.id
+            ),
+        ));
+    }
+    if entry.parent.as_deref() == Some(other.id.as_str()) {
+        return Err(Error::new(
+            ErrorCode::LinkExists,
+            format!("{} is already part of {}", entry.id, other.id),
+        ));
+    }
+    conn.execute(
+        "UPDATE entries SET parent_id = NULL WHERE id = ?1",
+        [entry.row],
+    )?;
+    apply(
+        conn,
+        entry.row,
+        LinkKind::PartOf,
+        other.row,
+        (&entry.id, &other.id),
+    )?;
+    let note = VersionNote {
+        reason: Some(reason.as_str()),
+        also_changed: &[],
+    };
+    version::write_version_with(conn, entry.row, acting.id, note)?;
+    entry::load(conn, entry.row)
+}
+
+/// Removes a link, keeping `reason` on each version it writes (spec FR-027).
+/// For "part of" the target is optional and defaults to the entry's parent.
 pub fn unlink(
     conn: &Connection,
     workspace: &Workspace,
@@ -196,6 +261,7 @@ pub fn unlink(
     id: &str,
     kind: LinkKind,
     target: Option<&str>,
+    reason: &Reason,
 ) -> Result<Entry> {
     let entry = entry::get_live(conn, workspace, id)?;
     entry::ensure_in_acting_session(conn, &entry, acting)?;
@@ -240,8 +306,12 @@ pub fn unlink(
             }
         }
     }
+    let note = VersionNote {
+        reason: Some(reason.as_str()),
+        also_changed: &[],
+    };
     for row in changed {
-        version::write_version(conn, row, acting.id)?;
+        version::write_version_with(conn, row, acting.id, note)?;
     }
     entry::load(conn, entry.row)
 }

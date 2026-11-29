@@ -16,7 +16,7 @@ use serde_json::json;
 
 /// Closes a session, refusing, in this order (FR-017): with
 /// `INSTRUCTIONS_PENDING` while any start or write instruction is pending,
-/// with `SESSION_NOT_EMPTY` while it holds any fog item or unfinished entry,
+/// with `SESSION_NOT_EMPTY` while it holds any open fog item or unfinished entry,
 /// listing each one, and with `INSTRUCTIONS_PENDING` while any close
 /// instruction that applies has no acknowledgement since its latest start
 /// (see [`instruction::close_due`]).
@@ -30,7 +30,7 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Ses
     }
     instruction::ensure_none_pending_to(conn, &found, "close")?;
     let unfinished = unfinished(conn, workspace, &found)?;
-    let fog = fog::list(conn, workspace, Some(&found.name), None)?;
+    let fog = fog::list_open(conn, workspace, Some(&found.name), None)?;
     if !unfinished.is_empty() || !fog.is_empty() {
         let mut parts = Vec::new();
         if !unfinished.is_empty() {
@@ -39,12 +39,12 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Ses
         }
         if !fog.is_empty() {
             let ids: Vec<&str> = fog.iter().map(|item| item.id.as_str()).collect();
-            parts.push(format!("fog items {}", ids.join(", ")));
+            parts.push(format!("open fog items {}", ids.join(", ")));
         }
         return Err(Error::new(
             ErrorCode::SessionNotEmpty,
             format!(
-                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and turn each fog item into an entry, move it, or remove it",
+                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> --reason <text>`), or dismiss it (`ornotes fog dismiss <fog> --reason <text>`)",
                 found.name,
                 parts.join(" and ")
             ),
@@ -112,7 +112,7 @@ pub const RECENT_VERSIONS: i64 = 10;
 pub const RECENT_LOG_LINES: usize = 10;
 
 /// A session's unfinished entries, the entries among them waiting on the
-/// human, its fog items, its most recent log lines (oldest first), and its
+/// human, its fog items (open, then dismissed), its most recent log lines (oldest first), and its
 /// most recent versions.
 pub fn summary(
     conn: &Connection,

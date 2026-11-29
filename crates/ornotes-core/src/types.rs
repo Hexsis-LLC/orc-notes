@@ -171,3 +171,26 @@ impl Reason {
         &self.0
     }
 }
+
+/// A human note: Markdown text on an entry, written for a person, that isn't
+/// blank (spec FR-045). It lives outside the version snapshot, so only the
+/// commands that ask for it ever read it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HumanNote(String);
+
+impl HumanNote {
+    /// Accepts `text`, refusing blank text with `INVALID_INPUT`.
+    pub fn new(text: &str) -> Result<HumanNote> {
+        if text.trim().is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                "a human note can't be blank; write what the entry is, why it needs the human, the options, and your recommendation",
+            ));
+        }
+        Ok(HumanNote(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}

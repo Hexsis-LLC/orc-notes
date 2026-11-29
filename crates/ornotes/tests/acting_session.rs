@@ -67,6 +67,18 @@ mod given_an_entry_of_session_a {
     }
 
     #[test]
+    fn when_session_b_sets_its_human_note_then_it_is_refused_as_not_in_the_acting_session() {
+        let env = setup();
+
+        let envelope = as_b(
+            &env,
+            &["entry", "human-note", "set", "e1", "--text", "Read me"],
+        );
+
+        assert_eq!(envelope["error"]["code"], "NOT_IN_ACTING_SESSION");
+    }
+
+    #[test]
     fn when_session_b_moves_it_without_a_reason_then_it_is_a_usage_error() {
         let env = setup();
 
@@ -140,6 +152,14 @@ mod given_a_fog_item_of_session_a {
         let env = setup();
 
         let envelope = as_b(&env, &["fog", "edit", "f1", "--title", "Mine"]);
+
+        assert_eq!(envelope["error"]["code"], "NOT_IN_ACTING_SESSION");
+    }
+    #[test]
+    fn when_session_b_dismisses_it_then_it_is_refused_as_not_in_the_acting_session() {
+        let env = setup();
+
+        let envelope = as_b(&env, &["fog", "dismiss", "f1", "--reason", "not ours"]);
 
         assert_eq!(envelope["error"]["code"], "NOT_IN_ACTING_SESSION");
     }

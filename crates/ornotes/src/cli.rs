@@ -127,6 +127,10 @@ impl Command {
                 | EntryCommand::Transitions { .. }
                 | EntryCommand::History { .. }
                 | EntryCommand::Diff { .. } => Kind::Read,
+                EntryCommand::HumanNote(args) => match &args.command {
+                    None => Kind::Read,
+                    Some(HumanNoteCommand::Set { .. }) => Kind::Write,
+                },
                 EntryCommand::Add { .. }
                 | EntryCommand::Edit { .. }
                 | EntryCommand::Status { .. }
@@ -138,12 +142,12 @@ impl Command {
                 | EntryCommand::Unlink(_) => Kind::Write,
             },
             Command::Fog(command) => match command {
-                FogCommand::List { .. } => Kind::Read,
+                FogCommand::List { .. } | FogCommand::History { .. } => Kind::Read,
                 FogCommand::Add { .. }
                 | FogCommand::Edit { .. }
                 | FogCommand::Promote { .. }
                 | FogCommand::Move { .. }
-                | FogCommand::Remove { .. } => Kind::Write,
+                | FogCommand::Dismiss { .. } => Kind::Write,
             },
             Command::Map(_) | Command::Changes(_) | Command::Link(_) | Command::Show(_) => {
                 Kind::Read
@@ -308,6 +312,8 @@ pub enum WorkflowCommand {
         /// Where its entries move, as <workflow>:<status>.
         #[arg(long, value_name = "WORKFLOW:STATUS")]
         move_to: Option<String>,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
     /// Change a workflow's statuses.
     #[command(subcommand)]
@@ -323,7 +329,20 @@ pub enum WorkflowCommand {
         /// <workflow>:<status>
         #[arg(long, value_name = "WORKFLOW:STATUS")]
         to: String,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
+}
+
+/// What a workflow change that moves or regroups entries takes beside the
+/// change itself.
+#[derive(Debug, Args)]
+pub struct EntryChangeArgs {
+    /// A JSON file mapping each entry the change puts into a status that
+    /// needs the human to its human note, such as {"e12": "..."}, or `-` for
+    /// standard input.
+    #[arg(long, value_name = "PATH")]
+    pub human_notes: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -338,6 +357,9 @@ pub enum StatusCommand {
         /// Mark it as needing the human.
         #[arg(long)]
         needs_human: bool,
+        /// Require a reason to move an entry into it.
+        #[arg(long)]
+        requires_reason: bool,
         /// Place it right after this status.
         #[arg(long)]
         after: Option<String>,
@@ -358,9 +380,17 @@ pub enum StatusCommand {
         needs_human: bool,
         #[arg(long)]
         not_needs_human: bool,
+        /// Require a reason to move an entry into it.
+        #[arg(long, conflicts_with = "not_requires_reason")]
+        requires_reason: bool,
+        /// Stop requiring a reason to move an entry into it.
+        #[arg(long)]
+        not_requires_reason: bool,
         /// Its new 1-based position.
         #[arg(long)]
         position: Option<usize>,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
     /// Merge a status into another.
     Merge {
@@ -368,6 +398,8 @@ pub enum StatusCommand {
         status: String,
         #[arg(long)]
         into: String,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
     /// Remove a status, moving its entries.
     Remove {
@@ -375,6 +407,8 @@ pub enum StatusCommand {
         status: String,
         #[arg(long)]
         move_to: Option<String>,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
 }
 
@@ -388,6 +422,25 @@ pub enum TransitionCommand {
         from: String,
         #[arg(long)]
         to: String,
+        /// Require a reason to move an entry along it.
+        #[arg(long)]
+        requires_reason: bool,
+    },
+    /// Mark or unmark a transition as requiring a reason.
+    #[command(group(clap::ArgGroup::new("reason_mark").required(true).args(["requires_reason", "not_requires_reason"])))]
+    Set {
+        workflow: String,
+        /// A status, or `any` for the transition from every status.
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        to: String,
+        /// Require a reason to move an entry along it.
+        #[arg(long)]
+        requires_reason: bool,
+        /// Stop requiring a reason to move an entry along it.
+        #[arg(long)]
+        not_requires_reason: bool,
     },
     /// Remove a transition.
     Remove {
@@ -407,6 +460,18 @@ pub struct BodyArgs {
     /// Read the body from a file, or `-` for standard input.
     #[arg(long, value_name = "PATH")]
     pub body_file: Option<String>,
+}
+
+/// The flags that write an entry's human note in the same command.
+#[derive(Debug, Args)]
+pub struct HumanNoteFlags {
+    /// The entry's human note: Markdown for a person, written in the same
+    /// command.
+    #[arg(long, conflicts_with = "human_note_file")]
+    pub human_note: Option<String>,
+    /// Read the human note from a file, or `-` for standard input.
+    #[arg(long, value_name = "PATH")]
+    pub human_note_file: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -447,6 +512,8 @@ pub enum EntryCommand {
         status: String,
         #[command(flatten)]
         body: BodyArgs,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
         #[arg(long, value_name = "ENTRY")]
         part_of: Option<String>,
         #[arg(long, value_name = "ENTRY")]
@@ -472,9 +539,20 @@ pub enum EntryCommand {
         /// Append text to the body.
         #[arg(long)]
         append: Option<String>,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
     },
     /// Move an entry to another status.
-    Status { entry: String, status: String },
+    Status {
+        entry: String,
+        status: String,
+        /// Why it moves, kept in its history; required when the status or
+        /// the transition requires a reason.
+        #[arg(long)]
+        reason: Option<String>,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
+    },
     /// List the statuses an entry can move to.
     Transitions { entry: String },
     /// Move an entry to another workflow.
@@ -484,6 +562,12 @@ pub enum EntryCommand {
         /// Where it lands: any status not in the done group.
         #[arg(long)]
         status: String,
+        /// Why it moves, kept in its history; required to reopen a finished
+        /// entry.
+        #[arg(long)]
+        reason: Option<String>,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
     },
     /// Move an entry, and its fog, to another session: one of the acting
     /// session's entries to any open session, or another session's entry to
@@ -512,11 +596,45 @@ pub enum EntryCommand {
         reason: String,
     },
     /// Restore a deleted entry.
-    Restore { entry: String },
+    Restore {
+        entry: String,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
+    },
+    /// Show an entry's human note, or set it.
+    HumanNote(HumanNoteArgs),
     /// Link an entry to another.
     Link(LinkArgs),
     /// Remove a link.
-    Unlink(LinkArgs),
+    Unlink(UnlinkArgs),
+}
+
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+pub struct HumanNoteArgs {
+    /// The entry whose human note to show.
+    #[arg(required = true)]
+    pub entry: Option<String>,
+    /// Show the note as of this version.
+    #[arg(long)]
+    pub version: Option<i64>,
+    #[command(subcommand)]
+    pub command: Option<HumanNoteCommand>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HumanNoteCommand {
+    /// Set an entry's human note: Markdown for a person.
+    #[command(group(clap::ArgGroup::new("note").required(true).args(["text", "file"])))]
+    Set {
+        entry: String,
+        /// The note.
+        #[arg(long)]
+        text: Option<String>,
+        /// Read the note from a file, or `-` for standard input.
+        #[arg(long, value_name = "PATH")]
+        file: Option<String>,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -535,6 +653,26 @@ pub struct LinkArgs {
     pub entry: String,
     #[command(flatten)]
     pub target: LinkTarget,
+    /// Replace the entry's parent with the --part-of entry.
+    #[arg(
+        long,
+        requires_all = ["reason", "part_of"],
+        conflicts_with_all = ["blocked_by", "related_to"]
+    )]
+    pub replace: bool,
+    /// Why the parent is replaced, kept in the entry's history.
+    #[arg(long, requires = "replace")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct UnlinkArgs {
+    pub entry: String,
+    #[command(flatten)]
+    pub target: LinkTarget,
+    /// Why the link is removed, kept in the history of each entry it changes.
+    #[arg(long)]
+    pub reason: String,
 }
 
 #[derive(Debug, Subcommand)]
@@ -545,7 +683,7 @@ pub enum FogCommand {
         #[arg(long)]
         entry: Option<String>,
     },
-    /// List fog items.
+    /// List fog items: the open ones, then the dismissed ones.
     List {
         #[arg(long)]
         entry: Option<String>,
@@ -564,6 +702,8 @@ pub enum FogCommand {
         /// Where the new entry starts: any status not in the done group.
         #[arg(long)]
         status: String,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
     },
     /// Move a fog item to another session.
     Move {
@@ -572,9 +712,19 @@ pub enum FogCommand {
         to_session: String,
         #[arg(long)]
         entry: Option<String>,
+        /// Why it moves, kept in its history.
+        #[arg(long)]
+        reason: String,
     },
-    /// Remove a fog item.
-    Remove { fog: String },
+    /// Dismiss a fog item: it stays, marked as dismissed with the reason.
+    Dismiss {
+        fog: String,
+        /// Why it is dismissed, shown wherever it is listed.
+        #[arg(long)]
+        reason: String,
+    },
+    /// List a fog item's changes: added, retitled, moved, promoted, dismissed.
+    History { fog: String },
 }
 
 #[derive(Debug, Args)]
@@ -622,11 +772,14 @@ pub enum LinkCommand {
     Workspace,
     /// A reference to a session.
     Session { name: String },
-    /// A reference to an entry, or one of its versions.
+    /// A reference to an entry, one of its versions, or its human note.
     Entry {
         entry: String,
-        #[arg(long)]
+        #[arg(long, conflicts_with = "human_note")]
         version: Option<i64>,
+        /// A reference that asks for the entry's human note.
+        #[arg(long)]
+        human_note: bool,
     },
     /// A reference to a comparison of two versions.
     Compare { entry: String, from: i64, to: i64 },

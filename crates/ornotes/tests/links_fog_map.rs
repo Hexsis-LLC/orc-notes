@@ -69,7 +69,15 @@ mod given_e2_blocked_by_e1 {
     fn when_the_link_is_removed_then_e2_is_not_blocked() {
         let env = setup_blocked();
 
-        let envelope = env.write(&["entry", "unlink", "e2", "--blocked-by", "e1"]);
+        let envelope = env.write(&[
+            "entry",
+            "unlink",
+            "e2",
+            "--blocked-by",
+            "e1",
+            "--reason",
+            "not blocked",
+        ]);
 
         assert!(
             envelope["data"]["entry"]["blocked_by"]
@@ -82,8 +90,8 @@ mod given_e2_blocked_by_e1 {
     #[test]
     fn when_both_are_dropped_and_e1_is_deleted_then_showing_e2_marks_it_as_deleted() {
         let env = setup_blocked();
-        env.write(&["entry", "status", "e1", "dropped"]);
-        env.write(&["entry", "status", "e2", "dropped"]);
+        env.write(&["entry", "status", "e1", "dropped", "--reason", "not needed"]);
+        env.write(&["entry", "status", "e2", "dropped", "--reason", "not needed"]);
         env.write(&["entry", "delete", "e1", "--reason", "not needed"]);
 
         let run = env.ok(&["entry", "show", "e2"]);
@@ -237,7 +245,17 @@ mod given_an_entry_without_children {
         let env = setup();
         env.write(&["fog", "add", "unknown"]);
 
-        let envelope = env.write(&["fog", "move", "f1", "--to-session", "s1", "--entry", "e3"]);
+        let envelope = env.write(&[
+            "fog",
+            "move",
+            "f1",
+            "--to-session",
+            "s1",
+            "--entry",
+            "e3",
+            "--reason",
+            "belongs to e3",
+        ]);
 
         assert_eq!(envelope["data"]["fog_item"]["entry"], "e3");
     }
@@ -356,13 +374,13 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
         }
     }
 
-    mod when_the_entry_is_dropped_the_fog_removed_and_the_session_closed {
+    mod when_the_entry_is_dropped_the_fog_dismissed_and_the_session_closed {
         use super::*;
 
         fn act() -> (Env, serde_json::Value) {
             let env = setup_session();
-            env.write(&["entry", "status", "e1", "dropped"]);
-            env.write(&["fog", "remove", "f1"]);
+            env.write(&["entry", "status", "e1", "dropped", "--reason", "not needed"]);
+            env.write(&["fog", "dismiss", "f1", "--reason", "answered"]);
             env.ack_close("s1");
             let closed = env.json(&["session", "close", "s1"]);
             (env, closed)
@@ -422,12 +440,12 @@ mod given_an_entry_holding_a_fog_item {
         }
 
         #[test]
-        fn then_the_error_says_to_promote_move_or_remove_it() {
+        fn then_the_error_says_to_promote_move_or_dismiss_it() {
             let stderr = act().stderr;
             assert!(
                 stderr.contains("ornotes fog promote")
                     && stderr.contains("ornotes fog move")
-                    && stderr.contains("ornotes fog remove")
+                    && stderr.contains("ornotes fog dismiss <fog> --reason <text>")
             );
         }
     }

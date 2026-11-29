@@ -4,7 +4,7 @@ use ornotes_core::entry::{self, ListFilter, NewEntry};
 use ornotes_core::session::{self, Session};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, fog};
-use support::{TestWorkspace, add_entry, mark_deleted, reason, start_session};
+use support::{TestWorkspace, add_entry, mark_deleted, reason, set_status_because, start_session};
 
 fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
@@ -33,7 +33,9 @@ mod given_a_dropped_entry {
     /// e2 dropped, at version 2.
     fn setup_dropped() -> (TestWorkspace, Workspace, Session) {
         let (mut test, workspace, session) = setup();
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "dropped"));
+        test.write(|tx| {
+            set_status_because(tx, &workspace, &session, "e2", "dropped", "not needed")
+        });
         (test, workspace, session)
     }
 

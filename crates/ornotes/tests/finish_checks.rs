@@ -63,7 +63,10 @@ mod given_an_entry_with_an_unfinished_child {
         let env = setup();
         env.write(&["entry", "link", "e2", "--part-of", "e1"]);
 
-        let run = attempt(&env, &["entry", "status", "e1", "dropped"]);
+        let run = attempt(
+            &env,
+            &["entry", "status", "e1", "dropped", "--reason", "not needed"],
+        );
 
         assert_eq!(
             refusal(&run),

@@ -25,6 +25,7 @@ mod given_a_reference_of_each_form {
                     to: 3,
                 },
             ),
+            Reference::new("or-notes", Target::HumanNote("e12".to_owned())),
             Reference::new("or-notes", Target::View(ViewFilter::default())),
             Reference::new("or-notes", Target::View(every_filter())),
         ]
@@ -53,6 +54,13 @@ mod given_the_adr_0003_forms {
         let built = Reference::new("or-notes", Target::Workspace).to_string();
 
         assert_eq!(built, "ornotes://or-notes");
+    }
+
+    #[test]
+    fn when_a_human_note_reference_is_built_then_it_is_the_human_note_form() {
+        let built = Reference::new("or-notes", Target::HumanNote("e12".to_owned())).to_string();
+
+        assert_eq!(built, "ornotes://or-notes/entry/e12/human-note");
     }
 
     #[test]

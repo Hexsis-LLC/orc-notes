@@ -15,19 +15,23 @@ pub struct WorkflowReference {
     pub transitions: Vec<TransitionReference>,
 }
 
-/// One status: its name, group, and whether it needs the human.
+/// One status: its name, group, whether it needs the human, and whether
+/// moving an entry into it needs a reason.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StatusReference {
     pub name: String,
     pub group: StatusGroup,
     pub needs_human: bool,
+    pub requires_reason: bool,
 }
 
-/// One allowed transition. A `from` of `None` means from any status.
+/// One allowed transition, and whether moving along it needs a reason. A
+/// `from` of `None` means from any status.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TransitionReference {
     pub from: Option<String>,
     pub to: String,
+    pub requires_reason: bool,
 }
 
 /// The workspace's workflows as they are now, in creation order, each with
@@ -43,11 +47,11 @@ pub fn workflow_reference(
             .collect::<rusqlite::Result<_>>()?
     };
     let mut statuses = conn.prepare(
-        "SELECT name, status_group, needs_human FROM statuses
+        "SELECT name, status_group, needs_human, requires_reason FROM statuses
           WHERE workflow_id = ?1 ORDER BY position, id",
     )?;
     let mut transitions = conn.prepare(
-        "SELECT f.name, t.name FROM transitions tr
+        "SELECT f.name, t.name, tr.requires_reason FROM transitions tr
            LEFT JOIN statuses f ON f.id = tr.from_status_id
            JOIN statuses t ON t.id = tr.to_status_id
           WHERE tr.workflow_id = ?1 ORDER BY tr.id",
@@ -60,14 +64,16 @@ pub fn workflow_reference(
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
                     row.get(2)?,
+                    row.get(3)?,
                 ))
             })?
             .map(|row| {
-                let (name, group, needs_human) = row?;
+                let (name, group, needs_human, requires_reason) = row?;
                 Ok(StatusReference {
                     name,
                     group: group.parse()?,
                     needs_human,
+                    requires_reason,
                 })
             })
             .collect::<Result<_>>()?;
@@ -76,6 +82,7 @@ pub fn workflow_reference(
                 Ok(TransitionReference {
                     from: row.get(0)?,
                     to: row.get(1)?,
+                    requires_reason: row.get(2)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;

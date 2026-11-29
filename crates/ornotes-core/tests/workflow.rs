@@ -5,7 +5,7 @@ use ornotes_core::session::Session;
 use ornotes_core::types::StatusGroup;
 use ornotes_core::workflow::{self, NewStatus, StatusChange};
 use ornotes_core::workspace::Workspace;
-use support::{TestWorkspace, entry_state, insert_entry, start_session};
+use support::{TestWorkspace, entry_state, human_notes, insert_entry, start_session};
 
 fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
@@ -110,7 +110,15 @@ mod given_the_baseline_work_workflow {
         let (mut test, workspace, session) = setup();
 
         test.write(|tx| {
-            workflow::add_transition(tx, &workspace, &session, "work", Some("todo"), "done")
+            workflow::add_transition(
+                tx,
+                &workspace,
+                &session,
+                "work",
+                Some("todo"),
+                "done",
+                false,
+            )
         });
 
         let changes: i64 = test
@@ -131,7 +139,15 @@ mod given_the_baseline_work_workflow {
         let (mut test, workspace, session) = setup();
 
         let error = test.write_err(|tx| {
-            workflow::add_transition(tx, &workspace, &session, "work", Some("todo"), "doing")
+            workflow::add_transition(
+                tx,
+                &workspace,
+                &session,
+                "work",
+                Some("todo"),
+                "doing",
+                false,
+            )
         });
 
         assert_eq!(error.code, ErrorCode::TransitionExists);
@@ -247,8 +263,20 @@ mod given_entries_in_the_waiting_status {
 
         fn act() -> (TestWorkspace, Workspace, Vec<i64>) {
             let (mut test, workspace, session, rows) = setup_entries();
+            let notes = human_notes(r#"{"e1": "For a person.", "e2": "For a person."}"#);
+            let options = workflow::ChangeOptions {
+                human_notes: Some(&notes),
+            };
             test.write(|tx| {
-                workflow::merge_status(tx, &workspace, &session, "work", "waiting", "needs-human")
+                workflow::merge_status_with(
+                    tx,
+                    &workspace,
+                    &session,
+                    "work",
+                    "waiting",
+                    "needs-human",
+                    options,
+                )
             });
             (test, workspace, rows)
         }
