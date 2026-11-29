@@ -228,11 +228,21 @@ fn instruction_summary(instruction: &Instruction) -> String {
     )
 }
 
+/// The instructions view for `--session`, or for `--harness` without a
+/// session. With neither, it is refused, so no harness instruction is left
+/// out unnoticed (FR-018).
 fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {
     if let Some(harness) = harness {
         types::validate_harness(harness)?;
     }
     let session_name = ctx.session_flag.clone();
+    if session_name.is_none() && harness.is_none() {
+        return Err(Error::new(
+            ErrorCode::SessionRequired,
+            "name whose instructions to print: pass --session <name> for a session's, or --harness <harness> for a harness's without a session",
+        )
+        .into());
+    }
     let view = ctx.read(|tx, workspace| {
         let harness = match (&session_name, harness) {
             (Some(name), _) => Some(session::find(tx, workspace, name)?.harness),

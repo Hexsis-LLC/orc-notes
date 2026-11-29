@@ -41,7 +41,8 @@ pub enum Command {
     /// Start, resume, list, and close sessions.
     #[command(subcommand)]
     Session(SessionCommand),
-    /// Print the instructions that apply, or manage them.
+    /// Print the instructions that apply to a session or a harness, or
+    /// manage them.
     Instructions(InstructionsArgs),
     /// Define and reshape workflows.
     #[command(subcommand)]

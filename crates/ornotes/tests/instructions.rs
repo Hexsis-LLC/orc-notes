@@ -115,6 +115,39 @@ mod given_global_and_harness_instructions {
     }
 }
 
+mod given_a_workspace {
+    use super::*;
+
+    mod when_the_instructions_are_printed_with_neither_a_session_nor_a_harness {
+        use super::*;
+
+        fn act() -> serde_json::Value {
+            let env = Env::new();
+            env.ok(&["init"]);
+            env.json(&["instructions"])
+        }
+
+        #[test]
+        fn then_it_is_refused_as_session_required() {
+            assert_eq!(act()["error"]["code"], "SESSION_REQUIRED");
+        }
+
+        #[test]
+        fn then_the_refusal_names_both_flags() {
+            let message = act()["error"]["message"].as_str().unwrap().to_owned();
+            assert!(message.contains("--session") && message.contains("--harness"));
+        }
+    }
+
+    #[test]
+    fn when_the_instructions_are_printed_for_a_harness_then_it_succeeds() {
+        let env = Env::new();
+        env.ok(&["init"]);
+
+        assert_eq!(env.run(&["instructions", "--harness", "codex"]).code, 0);
+    }
+}
+
 mod given_a_malformed_cadence {
     use super::*;
 
