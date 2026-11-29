@@ -1028,8 +1028,11 @@ pub fn set_status_with(
 }
 
 /// Moves an entry to another workflow, in the status named, which must not
-/// be in the done group (spec FR-021). Reopening a finished entry this way
-/// is refused; see [`set_workflow_with`].
+/// be in the done group (spec FR-021). A move within the entry's own
+/// workflow is refused with `INVALID_INPUT`, since `entry status` moves it
+/// there along the workflow's transitions. Reopening a finished entry, or
+/// landing in a status that requires a reason, is refused without one; see
+/// [`set_workflow_with`].
 pub fn set_workflow(
     conn: &Connection,
     workspace: &Workspace,
@@ -1050,8 +1053,9 @@ pub fn set_workflow(
 }
 
 /// [`set_workflow`] with the notes the change records. Moving a finished
-/// entry reopens it, which is refused with `REASON_REQUIRED` unless `notes`
-/// carries a reason (spec FR-021).
+/// entry reopens it, and landing in a status that requires a reason needs
+/// one: each is refused with `REASON_REQUIRED` unless `notes` carries a
+/// reason (spec FR-021, FR-024). Both are refused before the change.
 pub fn set_workflow_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -1079,6 +1083,20 @@ pub fn set_workflow_with(
             "status": entry.status,
         })));
     }
+    if target.name == entry.workflow {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{id} is already in the workflow '{}', and `ornotes entry workflow` moves an entry only to another workflow; to move it within '{}', run `ornotes entry status {id} {}`, which follows the workflow's transitions",
+                entry.workflow, entry.workflow, target_status.name
+            ),
+        )
+        .with_details(json!({
+            "entry": id,
+            "workflow": entry.workflow,
+            "status": target_status.name,
+        })));
+    }
     refuse_done_target(&target, target_status, |unfinished| {
         format!(
             "move {} into one of its unfinished statuses ({unfinished}), then run `ornotes entry status {} {}`",
@@ -1091,6 +1109,20 @@ pub fn set_workflow_with(
             format!(
                 "{id} is finished in '{}', and moving it to another workflow reopens it, which needs a reason; run `ornotes entry workflow {id} {} --status {} --reason <text>`",
                 entry.status, target.name, target_status.name
+            ),
+        )
+        .with_details(json!({
+            "entry": id,
+            "from": {"workflow": entry.workflow, "status": entry.status},
+            "to": {"workflow": target.name, "status": target_status.name},
+        })));
+    }
+    if notes.reason.is_none() && target_status.requires_reason {
+        return Err(Error::new(
+            ErrorCode::ReasonRequired,
+            format!(
+                "moving {id} into '{}' of '{}' needs a reason, because the status '{}' requires one; run `ornotes entry workflow {id} {} --status {} --reason <text>`",
+                target_status.name, target.name, target_status.name, target.name, target_status.name
             ),
         )
         .with_details(json!({
