@@ -5,10 +5,10 @@
 //! workflow's history, and writes a new version for every entry it affects.
 
 use crate::clock;
-use crate::entry::ensure_finished_entries_hold_no_fog;
+use crate::entry::ensure_finish_checks_all;
 use crate::error::{Error, ErrorCode, Result};
 use crate::session::Session;
-use crate::types::{StatusGroup, validate_name};
+use crate::types::{HumanNote, Reason, StatusGroup, validate_name};
 use crate::version;
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -33,6 +33,8 @@ pub struct Status {
     pub name: String,
     pub group: StatusGroup,
     pub needs_human: bool,
+    /// Moving an entry into it needs a reason (spec FR-024).
+    pub requires_reason: bool,
 }
 
 /// One transition. A `from` of `None` means from any status.
@@ -42,27 +44,52 @@ pub struct Transition {
     pub id: i64,
     pub from: Option<String>,
     pub to: String,
+    /// Moving an entry along it needs a reason (spec FR-024).
+    pub requires_reason: bool,
 }
 
 impl Workflow {
-    /// Finds a status by name, ignoring case.
+    /// Finds a status by its exact name, including case. A name that differs
+    /// only in case is refused with `STATUS_NOT_FOUND`, naming the stored
+    /// spelling in the message and `details.did_you_mean` (spec FR-034).
     pub fn status(&self, name: &str) -> Result<&Status> {
+        if let Some(found) = self.statuses.iter().find(|status| status.name == name) {
+            return Ok(found);
+        }
+        Err(match self.status_ignoring_case(name) {
+            Some(stored) => Error::new(
+                ErrorCode::StatusNotFound,
+                format!(
+                    "the workflow '{}' has no status '{name}'; names match exactly, including case: did you mean '{}'?",
+                    self.name, stored.name
+                ),
+            )
+            .with_details(json!({
+                "workflow": self.name,
+                "status": name,
+                "did_you_mean": stored.name,
+            })),
+            None => Error::new(
+                ErrorCode::StatusNotFound,
+                format!(
+                    "the workflow '{}' has no status '{name}'; its statuses are {}",
+                    self.name,
+                    self.status_names().join(", ")
+                ),
+            ),
+        })
+    }
+
+    /// The status whose name matches `name` ignoring case, which a new or
+    /// renamed status may not share: names are unique regardless of case
+    /// (ADR 0002).
+    pub fn status_ignoring_case(&self, name: &str) -> Option<&Status> {
         self.statuses
             .iter()
             .find(|status| status.name.eq_ignore_ascii_case(name))
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::StatusNotFound,
-                    format!(
-                        "the workflow '{}' has no status '{name}'; its statuses are {}",
-                        self.name,
-                        self.status_names().join(", ")
-                    ),
-                )
-            })
     }
 
-    /// The workflow's first status, where new entries start by default.
+    /// The workflow's first status.
     pub fn first_status(&self) -> Result<&Status> {
         self.statuses.first().ok_or_else(|| {
             Error::new(
@@ -87,25 +114,93 @@ impl Workflow {
     pub fn allowed_from(&self, from: &str) -> Vec<String> {
         self.statuses
             .iter()
-            .filter(|target| !target.name.eq_ignore_ascii_case(from))
+            .filter(|target| target.name != from)
             .filter(|target| {
                 self.transitions.iter().any(|transition| {
                     transition.to == target.name
                         && transition
                             .from
                             .as_deref()
-                            .is_none_or(|source| source.eq_ignore_ascii_case(from))
+                            .is_none_or(|source| source == from)
                 })
             })
             .map(|status| status.name.clone())
             .collect()
+    }
+
+    /// The transition a move from `from` to `to` uses: the one from `from`
+    /// itself when there is one, else the one from any status.
+    pub fn transition_used(&self, from: &str, to: &str) -> Option<&Transition> {
+        let leads_to = |transition: &&Transition| transition.to == to;
+        self.transitions
+            .iter()
+            .filter(leads_to)
+            .find(|transition| transition.from.as_deref() == Some(from))
+            .or_else(|| {
+                self.transitions
+                    .iter()
+                    .filter(leads_to)
+                    .find(|transition| transition.from.is_none())
+            })
+    }
+
+    /// The unfinished statuses with no path along transitions to a
+    /// done-group status, in status order. A transition from any status
+    /// leads to its target from every status (spec FR-036).
+    pub fn stranded(&self) -> Vec<&str> {
+        let mut reaches: Vec<&str> = self
+            .statuses
+            .iter()
+            .filter(|status| status.group == StatusGroup::Done)
+            .map(|status| status.name.as_str())
+            .collect();
+        loop {
+            let before = reaches.len();
+            for transition in &self.transitions {
+                if !reaches.contains(&transition.to.as_str()) {
+                    continue;
+                }
+                let sources: Vec<&str> = match &transition.from {
+                    Some(from) => vec![from.as_str()],
+                    None => self.statuses.iter().map(|s| s.name.as_str()).collect(),
+                };
+                for source in sources {
+                    if !reaches.contains(&source) {
+                        reaches.push(source);
+                    }
+                }
+            }
+            if reaches.len() == before {
+                break;
+            }
+        }
+        self.statuses
+            .iter()
+            .filter(|status| !reaches.contains(&status.name.as_str()))
+            .map(|status| status.name.as_str())
+            .collect()
+    }
+
+    /// Whether a move from `from` to `to` needs a reason: the target status
+    /// requires one, or the transition the move uses does.
+    pub fn move_requires_reason(&self, from: &str, to: &str) -> bool {
+        let status = self
+            .statuses
+            .iter()
+            .find(|status| status.name == to)
+            .is_some_and(|status| status.requires_reason);
+        status
+            || self
+                .transition_used(from, to)
+                .is_some_and(|transition| transition.requires_reason)
     }
 }
 
 fn load(conn: &Connection, id: i64, name: String) -> Result<Workflow> {
     let statuses = {
         let mut stmt = conn.prepare_cached(
-            "SELECT id, name, status_group, needs_human FROM statuses WHERE workflow_id = ?1 ORDER BY position, id",
+            "SELECT id, name, status_group, needs_human, requires_reason FROM statuses
+              WHERE workflow_id = ?1 ORDER BY position, id",
         )?;
         stmt.query_map([id], |row| {
             let group: String = row.get(2)?;
@@ -114,13 +209,14 @@ fn load(conn: &Connection, id: i64, name: String) -> Result<Workflow> {
                 name: row.get(1)?,
                 group: group.parse().unwrap_or(StatusGroup::Todo),
                 needs_human: row.get(3)?,
+                requires_reason: row.get(4)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
     };
     let transitions = {
         let mut stmt = conn.prepare_cached(
-            "SELECT t.id, f.name, s.name FROM transitions t
+            "SELECT t.id, f.name, s.name, t.requires_reason FROM transitions t
                LEFT JOIN statuses f ON f.id = t.from_status_id
                JOIN statuses s ON s.id = t.to_status_id
               WHERE t.workflow_id = ?1 ORDER BY t.id",
@@ -130,6 +226,7 @@ fn load(conn: &Connection, id: i64, name: String) -> Result<Workflow> {
                 id: row.get(0)?,
                 from: row.get(1)?,
                 to: row.get(2)?,
+                requires_reason: row.get(3)?,
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?
@@ -155,8 +252,44 @@ pub fn list(conn: &Connection, workspace: &Workspace) -> Result<Vec<Workflow>> {
         .collect()
 }
 
-/// Finds a workflow by name, ignoring case.
+/// Finds a workflow by its exact name, including case. A name that differs
+/// only in case is refused with `WORKFLOW_NOT_FOUND`, naming the stored
+/// spelling in the message and `details.did_you_mean` (spec FR-034).
 pub fn get(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Workflow> {
+    let row: Option<(i64, String)> = conn
+        .query_row(
+            "SELECT id, name FROM workflows WHERE workspace_id = ?1 AND name = ?2",
+            params![workspace.id, name],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    if let Some((id, name)) = row {
+        return load(conn, id, name);
+    }
+    Err(match find_ignoring_case(conn, workspace, name)? {
+        Some(stored) => Error::new(
+            ErrorCode::WorkflowNotFound,
+            format!(
+                "no workflow is named '{name}'; names match exactly, including case: did you mean '{}'?",
+                stored.name
+            ),
+        )
+        .with_details(json!({"workflow": name, "did_you_mean": stored.name})),
+        None => Error::new(
+            ErrorCode::WorkflowNotFound,
+            format!("no workflow is named '{name}'; run `ornotes workflow list`"),
+        ),
+    })
+}
+
+/// The workflow whose name matches `name` ignoring case, which a new or
+/// renamed workflow may not share: names are unique regardless of case
+/// (ADR 0002).
+pub fn find_ignoring_case(
+    conn: &Connection,
+    workspace: &Workspace,
+    name: &str,
+) -> Result<Option<Workflow>> {
     let row: Option<(i64, String)> = conn
         .query_row(
             "SELECT id, name FROM workflows WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE",
@@ -164,13 +297,40 @@ pub fn get(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Workf
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    match row {
-        Some((id, name)) => load(conn, id, name),
-        None => Err(Error::new(
-            ErrorCode::WorkflowNotFound,
-            format!("no workflow is named '{name}'; run `ornotes workflow list`"),
-        )),
+    row.map(|(id, name)| load(conn, id, name)).transpose()
+}
+
+/// Refuses a status name no workflow of the workspace has exactly, as a
+/// status filter without a workflow names (spec FR-031). A name that some
+/// workflow has in another case names the stored spelling (spec FR-034).
+pub fn ensure_status_exists(conn: &Connection, workspace: &Workspace, name: &str) -> Result<()> {
+    let workflows = list(conn, workspace)?;
+    if workflows
+        .iter()
+        .any(|workflow| workflow.status(name).is_ok())
+    {
+        return Ok(());
     }
+    let stored = workflows
+        .iter()
+        .find_map(|workflow| workflow.status_ignoring_case(name));
+    Err(match stored {
+        Some(stored) => Error::new(
+            ErrorCode::StatusNotFound,
+            format!(
+                "no workflow has a status named '{name}'; names match exactly, including case: did you mean '{}'?",
+                stored.name
+            ),
+        )
+        .with_details(json!({"status": name, "did_you_mean": stored.name})),
+        None => Error::new(
+            ErrorCode::StatusNotFound,
+            format!(
+                "no workflow has a status named '{name}'; run `ornotes workflow list` to see each workflow's statuses"
+            ),
+        )
+        .with_details(json!({"status": name})),
+    })
 }
 
 /// Loads a workflow by its row ID.
@@ -181,23 +341,27 @@ pub fn get_by_id(conn: &Connection, id: i64) -> Result<Workflow> {
     load(conn, id, name)
 }
 
+/// Records a change in the workflow's history, with the reason the agent
+/// gave for it, if any.
 fn record(
     conn: &Connection,
     workspace: &Workspace,
     workflow: &Workflow,
     session: &Session,
     change: Value,
+    reason: Option<&Reason>,
 ) -> Result<()> {
     conn.execute(
-        "INSERT INTO workflow_changes (workspace_id, workflow_id, workflow_name, session_id, change, changed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO workflow_changes (workspace_id, workflow_id, workflow_name, session_id, change, changed_at, reason)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             workspace.id,
             workflow.id,
             workflow.name,
             session.id,
             change.to_string(),
-            clock::now()
+            clock::now(),
+            reason.map(Reason::as_str)
         ],
     )?;
     Ok(())
@@ -271,16 +435,66 @@ fn ensure_closed_sessions_stay_done(conn: &Connection, workflow_id: i64) -> Resu
     })))
 }
 
+/// Refuses a change that leaves an unfinished status of the workflow with
+/// no path along transitions to a done-group status, naming each such
+/// status (spec FR-036). `before` is the workflow as it was before the
+/// change; a status already stranded then isn't the change's doing, so it
+/// doesn't block the change, and an agent can repair an older workflow one
+/// step at a time. Called after the change and before any version.
+fn ensure_path_to_done(conn: &Connection, before: &Workflow) -> Result<()> {
+    let after = get_by_id(conn, before.id)?;
+    let was = before.stranded();
+    let stranded: Vec<&str> = after
+        .stranded()
+        .into_iter()
+        .filter(|name| !was.contains(name))
+        .collect();
+    if stranded.is_empty() {
+        return Ok(());
+    }
+    let done: Vec<&str> = after
+        .statuses
+        .iter()
+        .filter(|status| status.group == StatusGroup::Done)
+        .map(|status| status.name.as_str())
+        .collect();
+    let named = stranded
+        .iter()
+        .map(|name| format!("'{name}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let workflow = &after.name;
+    let message = match done.first() {
+        None => format!(
+            "this change would leave {named} with no path to a done-group status, because the workflow '{workflow}' has none; build a workflow in this order: add its done status first (`ornotes workflow status add {workflow} <status> --group done`), then a transition from any status to it (`ornotes workflow transition add {workflow} --from any --to <status>`), then its other statuses and their transitions"
+        ),
+        Some(first) => format!(
+            "this change would leave {named} with no path along transitions to a done-group status ({}), and every unfinished status needs one; first add a transition that leads on toward one (`ornotes workflow transition add {workflow} --from <status> --to <status>`), or one from any status (`ornotes workflow transition add {workflow} --from any --to {first}`), which also covers a new status before it has transitions of its own",
+            done.join(", ")
+        ),
+    };
+    Err(
+        Error::new(ErrorCode::NoPathToDone, message).with_details(json!({
+            "workflow": workflow,
+            "statuses": stranded,
+            "done_statuses": done,
+        })),
+    )
+}
+
+/// Records a change and writes a version, carrying `reason`, for every
+/// entry of the workflow it changed.
 fn finish(
     conn: &Connection,
     workspace: &Workspace,
     workflow_id: i64,
     session: &Session,
     change: Value,
+    reason: Option<&Reason>,
 ) -> Result<Workflow> {
     let workflow = get_by_id(conn, workflow_id)?;
-    record(conn, workspace, &workflow, session, change)?;
-    version::sweep_workflow(conn, workflow_id, session.id)?;
+    record(conn, workspace, &workflow, session, change, reason)?;
+    version::sweep_workflow_with(conn, workflow_id, session.id, reason.map(Reason::as_str))?;
     Ok(workflow)
 }
 
@@ -298,6 +512,278 @@ fn entry_count(conn: &Connection, sql: &str, id: i64) -> Result<i64> {
     Ok(conn.query_row(sql, [id], |row| row.get(0))?)
 }
 
+/// A live entry a workflow-level change moved or regrouped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AffectedEntry {
+    pub id: String,
+    pub title: String,
+}
+
+/// A workflow after a change that can move or regroup entries, with each
+/// live entry it moved or regrouped (spec FR-035).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EntryChange {
+    pub workflow: Workflow,
+    pub affected: Vec<AffectedEntry>,
+}
+
+/// The live entries among `rows`, by entry number.
+fn affected_entries(conn: &Connection, rows: &[i64]) -> Result<Vec<AffectedEntry>> {
+    let mut stmt = conn.prepare(
+        "SELECT number, title FROM entries
+          WHERE id IN (SELECT value FROM json_each(?1)) AND deleted_at IS NULL
+          ORDER BY number",
+    )?;
+    Ok(stmt
+        .query_map([serde_json::to_string(rows)?], |r| {
+            Ok(AffectedEntry {
+                id: version::entry_id(r.get(0)?),
+                title: r.get(1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Refuses a regroup that would change whether any live entry in `status`
+/// is finished: moving a status into or out of the done group would finish
+/// or reopen its entries around the finish checks and the transitions
+/// (spec FR-035). A regroup of a status with no live entries is allowed.
+/// It runs after the change, so a refusal rolls it back, and after the
+/// closed-session rule, whose advice is more specific.
+fn ensure_regroup_keeps_done(
+    conn: &Connection,
+    workflow: &Workflow,
+    status: &Status,
+    group: StatusGroup,
+) -> Result<()> {
+    if (status.group == StatusGroup::Done) == (group == StatusGroup::Done) {
+        return Ok(());
+    }
+    let affected = affected_entries(conn, &entry_rows(conn, "status_id", status.id)?)?;
+    if affected.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<&str> = affected.iter().map(|entry| entry.id.as_str()).collect();
+    let verb = if group == StatusGroup::Done {
+        "finish"
+    } else {
+        "reopen"
+    };
+    Err(Error::new(
+        ErrorCode::RegroupChangesDone,
+        format!(
+            "regrouping '{}' from {} to {} would {verb} {}, and a regroup can't change whether an entry is finished; move each entry out first, along its transitions (`ornotes entry status <entry> <status>`) or all at once (`ornotes workflow move-entries --from {}:{} --to <workflow>:<status> --reason <text>`), then regroup",
+            status.name,
+            status.group.as_str(),
+            group.as_str(),
+            ids.join(", "),
+            workflow.name,
+            status.name,
+        ),
+    )
+    .with_details(json!({
+        "workflow": workflow.name,
+        "status": status.name,
+        "from": status.group,
+        "to": group,
+        "entries": affected,
+    })))
+}
+
+/// The human notes for a workflow-level change that puts entries into a
+/// status that needs the human: one note per entry, by entry number
+/// (spec FR-047).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HumanNotes(Vec<(i64, HumanNote)>);
+
+impl HumanNotes {
+    /// Parses `--human-notes`: a JSON object mapping each entry ID, such as
+    /// `"e12"`, to its note. Anything else, an ID that isn't one, a note that
+    /// isn't text, or a blank note is refused with `INVALID_INPUT`.
+    pub fn parse(text: &str) -> Result<HumanNotes> {
+        let invalid = |message: String| Error::new(ErrorCode::InvalidInput, message);
+        let value: Value = serde_json::from_str(text).map_err(|error| {
+            invalid(format!(
+                "the human notes aren't JSON ({error}); write an object mapping each entry ID to its note, such as {{\"e12\": \"...\"}}"
+            ))
+        })?;
+        let Value::Object(map) = value else {
+            return Err(invalid(
+                "the human notes must be a JSON object mapping each entry ID to its note, such as {\"e12\": \"...\"}".to_owned(),
+            ));
+        };
+        let mut notes = Vec::with_capacity(map.len());
+        for (id, note) in map {
+            let number = crate::entry::parse_id(&id)?;
+            let Value::String(note) = note else {
+                return Err(invalid(format!("the human note for {id} must be text")));
+            };
+            let note = HumanNote::new(&note).map_err(|_| {
+                invalid(format!(
+                    "the human note for {id} is blank; write one for the person"
+                ))
+            })?;
+            if notes.iter().any(|(seen, _)| *seen == number) {
+                return Err(invalid(format!("the human notes name {id} more than once")));
+            }
+            notes.push((number, note));
+        }
+        Ok(HumanNotes(notes))
+    }
+
+    /// The entry numbers the notes name.
+    fn numbers(&self) -> impl Iterator<Item = i64> + '_ {
+        self.0.iter().map(|(number, _)| *number)
+    }
+
+    fn get(&self, number: i64) -> Option<&HumanNote> {
+        self.0
+            .iter()
+            .find(|(named, _)| *named == number)
+            .map(|(_, note)| note)
+    }
+}
+
+/// What a workflow-level change that moves or regroups entries takes beside
+/// the change itself. Later rules that apply to the same changes add their
+/// inputs here.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ChangeOptions<'a> {
+    /// The human note for each live entry the change puts into a status that
+    /// needs the human.
+    pub human_notes: Option<&'a HumanNotes>,
+    /// Why the change moves entries, which a status merge, a status removal
+    /// or workflow deletion with a target, and moving entries require. It is
+    /// kept on the workflow change and on each moved entry's version (spec
+    /// FR-037).
+    pub reason: Option<&'a Reason>,
+}
+
+impl<'a> ChangeOptions<'a> {
+    /// Options that carry only a reason.
+    pub fn reason(reason: &'a Reason) -> ChangeOptions<'a> {
+        ChangeOptions {
+            reason: Some(reason),
+            ..ChangeOptions::default()
+        }
+    }
+
+    /// The reason, or `REASON_REQUIRED` naming the command that moves
+    /// entries and how to give one (spec FR-037). Called before the change.
+    fn required_reason(&self, command: &str) -> Result<&'a Reason> {
+        self.reason.ok_or_else(|| {
+            Error::new(
+                ErrorCode::ReasonRequired,
+                format!(
+                    "`ornotes workflow {command}` moves entries, so it needs a reason, kept on the workflow change and on each moved entry's version; pass --reason <text>"
+                ),
+            )
+        })
+    }
+}
+
+/// Writes the human note of each live entry among `rows`, which the change
+/// puts into `status`, a status that needs the human, before any version is
+/// written, so each entry's new version carries its note. Refused with
+/// `HUMAN_NOTE_REQUIRED`, listing every such entry, without notes, and with
+/// `INVALID_INPUT` when the notes leave one out or name an entry the change
+/// doesn't put there (spec FR-047). With `needs_human` false the change puts
+/// no entry there, so the notes may name none.
+fn write_human_notes(
+    conn: &Connection,
+    rows: &[i64],
+    status: &str,
+    needs_human: bool,
+    options: ChangeOptions<'_>,
+) -> Result<()> {
+    let affected: Vec<(i64, i64, String)> = if needs_human {
+        let mut stmt = conn.prepare(
+            "SELECT id, number, title FROM entries
+              WHERE id IN (SELECT value FROM json_each(?1)) AND deleted_at IS NULL
+              ORDER BY number",
+        )?;
+        stmt.query_map([serde_json::to_string(rows)?], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?
+    } else {
+        Vec::new()
+    };
+    let ids = |numbers: &[i64]| -> Vec<String> {
+        numbers
+            .iter()
+            .map(|number| version::entry_id(*number))
+            .collect()
+    };
+    let affected_numbers: Vec<i64> = affected.iter().map(|(_, number, _)| *number).collect();
+    let Some(notes) = options.human_notes else {
+        if affected.is_empty() {
+            return Ok(());
+        }
+        let listed: Vec<Value> = affected
+            .iter()
+            .map(|(_, number, title)| json!({"id": version::entry_id(*number), "title": title}))
+            .collect();
+        let named = ids(&affected_numbers).join(", ");
+        return Err(Error::new(
+            ErrorCode::HumanNoteRequired,
+            format!(
+                "this change puts {named} in '{status}', which needs the human, so each needs its human note for the person; pass --human-notes <path>, a JSON object mapping each of {named} to its note"
+            ),
+        )
+        .with_details(json!({"status": status, "entries": listed})));
+    };
+    let mut missing: Vec<i64> = affected_numbers
+        .iter()
+        .copied()
+        .filter(|number| notes.get(*number).is_none())
+        .collect();
+    missing.sort_unstable();
+    let mut extra: Vec<i64> = notes
+        .numbers()
+        .filter(|number| !affected_numbers.contains(number))
+        .collect();
+    extra.sort_unstable();
+    if !missing.is_empty() || !extra.is_empty() {
+        let mut problems = Vec::new();
+        if !missing.is_empty() {
+            problems.push(format!("leave out {}", ids(&missing).join(", ")));
+        }
+        if !extra.is_empty() {
+            problems.push(format!(
+                "name {}, which this change doesn't put in '{status}'",
+                ids(&extra).join(", ")
+            ));
+        }
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "the human notes {}; give a note for exactly {}",
+                problems.join(" and "),
+                if affected_numbers.is_empty() {
+                    "no entries".to_owned()
+                } else {
+                    ids(&affected_numbers).join(", ")
+                }
+            ),
+        )
+        .with_details(json!({
+            "status": status,
+            "affected": ids(&affected_numbers),
+            "missing": ids(&missing),
+            "unaffected": ids(&extra),
+        })));
+    }
+    for (row, number, _) in &affected {
+        let note = notes.get(*number).expect("checked above");
+        conn.execute(
+            "UPDATE entries SET human_note = ?2 WHERE id = ?1",
+            params![row, note.as_str()],
+        )?;
+    }
+    Ok(())
+}
+
 /// Creates an empty workflow.
 pub fn create(
     conn: &Connection,
@@ -306,10 +792,13 @@ pub fn create(
     name: &str,
 ) -> Result<Workflow> {
     validate_name(name, "workflow name")?;
-    if get(conn, workspace, name).is_ok() {
+    if let Some(other) = find_ignoring_case(conn, workspace, name)? {
         return Err(Error::new(
             ErrorCode::WorkflowExists,
-            format!("a workflow named '{name}' already exists"),
+            format!(
+                "a workflow named '{}' already exists, and names are unique regardless of case",
+                other.name
+            ),
         ));
     }
     conn.execute(
@@ -323,6 +812,7 @@ pub fn create(
         id,
         session,
         json!({"action": "create", "name": name}),
+        None,
     )
 }
 
@@ -336,12 +826,24 @@ pub fn rename(
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, name)?;
     validate_name(new_name, "workflow name")?;
-    if let Ok(other) = get(conn, workspace, new_name)
+    if new_name == workflow.name {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "the workflow is already named '{}'; nothing changed",
+                workflow.name
+            ),
+        ));
+    }
+    if let Some(other) = find_ignoring_case(conn, workspace, new_name)?
         && other.id != workflow.id
     {
         return Err(Error::new(
             ErrorCode::WorkflowExists,
-            format!("a workflow named '{new_name}' already exists"),
+            format!(
+                "a workflow named '{}' already exists, and names are unique regardless of case",
+                other.name
+            ),
         ));
     }
     conn.execute(
@@ -354,11 +856,13 @@ pub fn rename(
         workflow.id,
         session,
         json!({"action": "rename", "from": workflow.name, "to": new_name}),
+        None,
     )
 }
 
 /// Deletes a workflow, first moving its entries to `move_to` (a workflow and
-/// one of its statuses), which is required when it has entries.
+/// one of its statuses), which is required when it has entries. Moving them
+/// needs a reason, so a `move_to` is refused here; see [`delete_with`].
 pub fn delete(
     conn: &Connection,
     workspace: &Workspace,
@@ -366,12 +870,38 @@ pub fn delete(
     name: &str,
     move_to: Option<(&str, &str)>,
 ) -> Result<Workflow> {
+    delete_with(
+        conn,
+        workspace,
+        session,
+        name,
+        move_to,
+        ChangeOptions::default(),
+    )
+    .map(|changed| changed.workflow)
+}
+
+/// [`delete`] with the options a change that moves entries takes, returning
+/// the deleted workflow and each live entry it moved. A `move_to` needs
+/// `options.reason`, refused with `REASON_REQUIRED` without one.
+pub fn delete_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    name: &str,
+    move_to: Option<(&str, &str)>,
+    options: ChangeOptions<'_>,
+) -> Result<EntryChange> {
     let workflow = get(conn, workspace, name)?;
+    if move_to.is_some() {
+        options.required_reason("delete --move-to")?;
+    }
     let entries = entry_count(
         conn,
         "SELECT COUNT(*) FROM entries WHERE workflow_id = ?1",
         workflow.id,
     )?;
+    let mut affected = Vec::new();
     if entries > 0 {
         let Some((target_workflow, target_status)) = move_to else {
             return Err(Error::new(
@@ -390,14 +920,19 @@ pub fn delete(
             ));
         }
         let status = target.status(target_status)?;
-        move_rows(
+        let rows = entry_rows(conn, "workflow_id", workflow.id)?;
+        write_human_notes(conn, &rows, &status.name, status.needs_human, options)?;
+        affected = move_rows(
             conn,
             "workflow_id",
             workflow.id,
             &target,
             status.id,
             session,
+            options.reason,
         )?;
+    } else {
+        write_human_notes(conn, &[], "a status that needs the human", false, options)?;
     }
     record(
         conn,
@@ -405,13 +940,15 @@ pub fn delete(
         &workflow,
         session,
         json!({"action": "delete", "name": workflow.name}),
+        options.reason,
     )?;
     conn.execute("DELETE FROM workflows WHERE id = ?1", [workflow.id])?;
-    Ok(workflow)
+    Ok(EntryChange { workflow, affected })
 }
 
 /// Moves every entry whose `column` equals `value` to a status of `target`,
-/// writing a version for each.
+/// runs the finish checks on each, and writes a version for each, carrying
+/// `reason`, returning the live entries it moved.
 fn move_rows(
     conn: &Connection,
     column: &str,
@@ -419,7 +956,8 @@ fn move_rows(
     target: &Workflow,
     status_id: i64,
     session: &Session,
-) -> Result<usize> {
+    reason: Option<&Reason>,
+) -> Result<Vec<AffectedEntry>> {
     let rows = entry_rows(conn, column, value)?;
     for row in &rows {
         conn.execute(
@@ -428,11 +966,15 @@ fn move_rows(
         )?;
     }
     ensure_closed_sessions_stay_done(conn, target.id)?;
-    ensure_finished_entries_hold_no_fog(conn, &rows)?;
+    ensure_finish_checks_all(conn, &rows)?;
+    let note = version::VersionNote {
+        reason: reason.map(Reason::as_str),
+        also_changed: &[],
+    };
     for row in &rows {
-        version::write_version(conn, *row, session.id)?;
+        version::write_version_with(conn, *row, session.id, note)?;
     }
-    Ok(rows.len())
+    affected_entries(conn, &rows)
 }
 
 /// Options for a new status.
@@ -441,6 +983,8 @@ pub struct NewStatus<'a> {
     pub name: &'a str,
     pub group: Option<StatusGroup>,
     pub needs_human: bool,
+    /// Moving an entry into it needs a reason.
+    pub requires_reason: bool,
     /// Place it right after this status; at the end when `None`.
     pub after: Option<&'a str>,
 }
@@ -455,12 +999,12 @@ pub fn add_status(
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
     validate_name(new.name, "status name")?;
-    if workflow.status(new.name).is_ok() {
+    if let Some(other) = workflow.status_ignoring_case(new.name) {
         return Err(Error::new(
             ErrorCode::StatusExists,
             format!(
-                "the workflow '{}' already has a status '{}'",
-                workflow.name, new.name
+                "the workflow '{}' already has a status '{}', and names are unique regardless of case",
+                workflow.name, other.name
             ),
         ));
     }
@@ -489,17 +1033,27 @@ pub fn add_status(
         .collect();
     order.insert(index, None);
     conn.execute(
-        "INSERT INTO statuses (workflow_id, name, status_group, needs_human, position) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![workflow.id, new.name, group.as_str(), new.needs_human, index as i64],
+        "INSERT INTO statuses (workflow_id, name, status_group, needs_human, requires_reason, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![
+            workflow.id,
+            new.name,
+            group.as_str(),
+            new.needs_human,
+            new.requires_reason,
+            index as i64
+        ],
     )?;
     let new_id = conn.last_insert_rowid();
     renumber(conn, order.into_iter().map(|id| id.unwrap_or(new_id)))?;
+    ensure_path_to_done(conn, &workflow)?;
     finish(
         conn,
         workspace,
         workflow.id,
         session,
-        json!({"action": "add_status", "status": new.name, "group": group, "needs_human": new.needs_human}),
+        json!({"action": "add_status", "status": new.name, "group": group, "needs_human": new.needs_human, "requires_reason": new.requires_reason}),
+        None,
     )
 }
 
@@ -525,14 +1079,23 @@ pub fn rename_status(
     let workflow = get(conn, workspace, workflow)?;
     let status = workflow.status(name)?.clone();
     validate_name(new_name, "status name")?;
-    if let Ok(other) = workflow.status(new_name)
+    if new_name == status.name {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "the status is already named '{}'; nothing changed",
+                status.name
+            ),
+        ));
+    }
+    if let Some(other) = workflow.status_ignoring_case(new_name)
         && other.id != status.id
     {
         return Err(Error::new(
             ErrorCode::StatusExists,
             format!(
-                "the workflow '{}' already has a status '{new_name}'",
-                workflow.name
+                "the workflow '{}' already has a status '{}', and names are unique regardless of case",
+                workflow.name, other.name
             ),
         ));
     }
@@ -546,6 +1109,7 @@ pub fn rename_status(
         workflow.id,
         session,
         json!({"action": "rename_status", "from": status.name, "to": new_name}),
+        None,
     )
 }
 
@@ -554,8 +1118,33 @@ pub fn rename_status(
 pub struct StatusChange {
     pub group: Option<StatusGroup>,
     pub needs_human: Option<bool>,
+    /// Whether moving an entry into it needs a reason.
+    pub requires_reason: Option<bool>,
     /// Its new 1-based position among the workflow's statuses.
     pub position: Option<usize>,
+}
+
+impl StatusChange {
+    /// Whether it gives nothing to change.
+    fn is_empty(&self) -> bool {
+        self.group.is_none()
+            && self.needs_human.is_none()
+            && self.requires_reason.is_none()
+            && self.position.is_none()
+    }
+
+    /// Whether every field it gives already has that value on `status`,
+    /// which is at the 1-based `position`.
+    fn changes_nothing(&self, status: &Status, position: usize) -> bool {
+        self.group.is_none_or(|group| group == status.group)
+            && self
+                .needs_human
+                .is_none_or(|needs_human| needs_human == status.needs_human)
+            && self
+                .requires_reason
+                .is_none_or(|requires_reason| requires_reason == status.requires_reason)
+            && self.position.is_none_or(|wanted| wanted == position)
+    }
 }
 
 /// Regroups, marks or unmarks as needing the human, or reorders a status.
@@ -567,16 +1156,83 @@ pub fn set_status(
     name: &str,
     change: StatusChange,
 ) -> Result<Workflow> {
+    set_status_with(
+        conn,
+        workspace,
+        session,
+        workflow,
+        name,
+        change,
+        ChangeOptions::default(),
+    )
+    .map(|changed| changed.workflow)
+}
+
+/// [`set_status`] with the options a change that regroups or marks entries
+/// takes, returning each live entry it regrouped or marked. Marking a status
+/// that holds live entries as needing the human puts those entries in a
+/// status that needs the human, so it needs their human notes. A regroup
+/// that would change whether any live entry is finished is refused with
+/// `REGROUP_CHANGES_DONE` (spec FR-035). A change that gives nothing to
+/// change, or only the values the status already has, is refused with
+/// `NO_CHANGE` (spec FR-029).
+pub fn set_status_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    workflow: &str,
+    name: &str,
+    change: StatusChange,
+    options: ChangeOptions<'_>,
+) -> Result<EntryChange> {
     let workflow = get(conn, workspace, workflow)?;
     let status = workflow.status(name)?.clone();
-    if change.group.is_none() && change.needs_human.is_none() && change.position.is_none() {
+    if change.is_empty() {
         return Err(Error::new(
-            ErrorCode::InvalidInput,
-            "give at least one of --group, --needs-human, --not-needs-human, or --position",
+            ErrorCode::NoChange,
+            "nothing changed; give at least one of --group, --needs-human, --not-needs-human, --requires-reason, --not-requires-reason, or --position",
         ));
     }
-    // Regrouping a status into the done group finishes its entries.
-    let finished = if change.group == Some(StatusGroup::Done) && status.group != StatusGroup::Done {
+    if let Some(position) = change.position
+        && (position == 0 || position > workflow.statuses.len())
+    {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "--position must be between 1 and {}",
+                workflow.statuses.len()
+            ),
+        ));
+    }
+    let current = workflow
+        .statuses
+        .iter()
+        .position(|s| s.id == status.id)
+        .expect("the status belongs to the workflow")
+        + 1;
+    if change.changes_nothing(&status, current) {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "the status '{}' already has every value given; nothing changed",
+                status.name
+            ),
+        )
+        .with_details(json!({"workflow": workflow.name, "status": status})));
+    }
+    let marks_needs_human = change.needs_human == Some(true) && !status.needs_human;
+    let marked = if marks_needs_human {
+        entry_rows(conn, "status_id", status.id)?
+    } else {
+        Vec::new()
+    };
+    write_human_notes(conn, &marked, &status.name, marks_needs_human, options)?;
+    // Its entries change with its group or needs-the-human mark.
+    let changes_entries = change.group.is_some_and(|group| group != status.group)
+        || change
+            .needs_human
+            .is_some_and(|needs_human| needs_human != status.needs_human);
+    let regrouped = if changes_entries {
         entry_rows(conn, "status_id", status.id)?
     } else {
         Vec::new()
@@ -593,16 +1249,13 @@ pub fn set_status(
             params![status.id, needs_human],
         )?;
     }
+    if let Some(requires_reason) = change.requires_reason {
+        conn.execute(
+            "UPDATE statuses SET requires_reason = ?2 WHERE id = ?1",
+            params![status.id, requires_reason],
+        )?;
+    }
     if let Some(position) = change.position {
-        if position == 0 || position > workflow.statuses.len() {
-            return Err(Error::new(
-                ErrorCode::InvalidInput,
-                format!(
-                    "--position must be between 1 and {}",
-                    workflow.statuses.len()
-                ),
-            ));
-        }
         let mut order: Vec<i64> = workflow
             .statuses
             .iter()
@@ -612,19 +1265,29 @@ pub fn set_status(
         order.insert(position - 1, status.id);
         renumber(conn, order.into_iter())?;
     }
+    if change.group.is_some() {
+        ensure_path_to_done(conn, &workflow)?;
+    }
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
-    ensure_finished_entries_hold_no_fog(conn, &finished)?;
-    finish(
+    if let Some(group) = change.group {
+        ensure_regroup_keeps_done(conn, &workflow, &status, group)?;
+    }
+    ensure_finish_checks_all(conn, &regrouped)?;
+    let affected = affected_entries(conn, &regrouped)?;
+    let workflow = finish(
         conn,
         workspace,
         workflow.id,
         session,
-        json!({"action": "set_status", "status": status.name, "group": change.group, "needs_human": change.needs_human, "position": change.position}),
-    )
+        json!({"action": "set_status", "status": status.name, "group": change.group, "needs_human": change.needs_human, "requires_reason": change.requires_reason, "position": change.position}),
+        None,
+    )?;
+    Ok(EntryChange { workflow, affected })
 }
 
 /// Merges `from` into `into`: its entries move to `into`, its transitions are
-/// redirected to `into`, and `from` is removed.
+/// redirected to `into`, and `from` is removed. `reason` is kept on the
+/// workflow change and on each moved entry's version (spec FR-037).
 pub fn merge_status(
     conn: &Connection,
     workspace: &Workspace,
@@ -632,7 +1295,32 @@ pub fn merge_status(
     workflow: &str,
     from: &str,
     into: &str,
+    reason: &Reason,
 ) -> Result<Workflow> {
+    merge_status_with(
+        conn,
+        workspace,
+        session,
+        workflow,
+        from,
+        into,
+        ChangeOptions::reason(reason),
+    )
+    .map(|changed| changed.workflow)
+}
+
+/// [`merge_status`] with the options a change that moves entries takes,
+/// returning each live entry it moved. Refused with `REASON_REQUIRED`
+/// without `options.reason`.
+pub fn merge_status_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    workflow: &str,
+    from: &str,
+    into: &str,
+    options: ChangeOptions<'_>,
+) -> Result<EntryChange> {
     let workflow = get(conn, workspace, workflow)?;
     let source = workflow.status(from)?.clone();
     let target = workflow.status(into)?.clone();
@@ -642,7 +1330,9 @@ pub fn merge_status(
             "a status can't merge into itself",
         ));
     }
+    let reason = options.required_reason("status merge")?;
     let merged = entry_rows(conn, "status_id", source.id)?;
+    write_human_notes(conn, &merged, &target.name, target.needs_human, options)?;
     conn.execute(
         "UPDATE entries SET status_id = ?2 WHERE status_id = ?1",
         params![source.id, target.id],
@@ -667,8 +1357,9 @@ pub fn merge_status(
         conn.execute("DELETE FROM transitions WHERE id = ?1", [transition.id])?;
         if new_from != Some(new_to) {
             conn.execute(
-                "INSERT OR IGNORE INTO transitions (workflow_id, from_status_id, to_status_id) VALUES (?1, ?2, ?3)",
-                params![workflow.id, new_from, new_to],
+                "INSERT OR IGNORE INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![workflow.id, new_from, new_to, transition.requires_reason],
             )?;
         }
     }
@@ -680,19 +1371,25 @@ pub fn merge_status(
         .filter(|id| *id != source.id)
         .collect();
     renumber(conn, order.into_iter())?;
+    ensure_path_to_done(conn, &workflow)?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
-    ensure_finished_entries_hold_no_fog(conn, &merged)?;
-    finish(
+    ensure_finish_checks_all(conn, &merged)?;
+    let affected = affected_entries(conn, &merged)?;
+    let workflow = finish(
         conn,
         workspace,
         workflow.id,
         session,
         json!({"action": "merge_status", "from": source.name, "into": target.name}),
-    )
+        Some(reason),
+    )?;
+    Ok(EntryChange { workflow, affected })
 }
 
 /// Removes a status, moving its entries to `move_to` in the same workflow,
 /// which is required when it has entries. Its transitions are removed.
+/// Moving entries needs a reason, so a `move_to` is refused here; see
+/// [`remove_status_with`].
 pub fn remove_status(
     conn: &Connection,
     workspace: &Workspace,
@@ -701,8 +1398,35 @@ pub fn remove_status(
     name: &str,
     move_to: Option<&str>,
 ) -> Result<Workflow> {
+    remove_status_with(
+        conn,
+        workspace,
+        session,
+        workflow,
+        name,
+        move_to,
+        ChangeOptions::default(),
+    )
+    .map(|changed| changed.workflow)
+}
+
+/// [`remove_status`] with the options a change that moves entries takes,
+/// returning each live entry it moved. A `move_to` needs `options.reason`,
+/// refused with `REASON_REQUIRED` without one.
+pub fn remove_status_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    workflow: &str,
+    name: &str,
+    move_to: Option<&str>,
+    options: ChangeOptions<'_>,
+) -> Result<EntryChange> {
     let workflow = get(conn, workspace, workflow)?;
     let status = workflow.status(name)?.clone();
+    if move_to.is_some() {
+        options.required_reason("status remove --move-to")?;
+    }
     let moved = entry_rows(conn, "status_id", status.id)?;
     if !moved.is_empty() {
         let entries = moved.len();
@@ -722,10 +1446,13 @@ pub fn remove_status(
                 "entries can't move to the status being removed",
             ));
         }
+        write_human_notes(conn, &moved, &target.name, target.needs_human, options)?;
         conn.execute(
             "UPDATE entries SET status_id = ?2 WHERE status_id = ?1",
             params![status.id, target.id],
         )?;
+    } else {
+        write_human_notes(conn, &[], &status.name, false, options)?;
     }
     conn.execute(
         "DELETE FROM transitions WHERE from_status_id = ?1 OR to_status_id = ?1",
@@ -739,15 +1466,19 @@ pub fn remove_status(
         .filter(|id| *id != status.id)
         .collect();
     renumber(conn, order.into_iter())?;
+    ensure_path_to_done(conn, &workflow)?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
-    ensure_finished_entries_hold_no_fog(conn, &moved)?;
-    finish(
+    ensure_finish_checks_all(conn, &moved)?;
+    let affected = affected_entries(conn, &moved)?;
+    let workflow = finish(
         conn,
         workspace,
         workflow.id,
         session,
         json!({"action": "remove_status", "status": status.name, "move_to": move_to}),
-    )
+        options.reason,
+    )?;
+    Ok(EntryChange { workflow, affected })
 }
 
 /// Adds a transition; a `from` of `None` means from any status.
@@ -758,6 +1489,7 @@ pub fn add_transition(
     workflow: &str,
     from: Option<&str>,
     to: &str,
+    requires_reason: bool,
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
     let from_status = from.map(|from| workflow.status(from)).transpose()?.cloned();
@@ -785,19 +1517,102 @@ pub fn add_transition(
         ));
     }
     conn.execute(
-        "INSERT INTO transitions (workflow_id, from_status_id, to_status_id) VALUES (?1, ?2, ?3)",
+        "INSERT INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
+         VALUES (?1, ?2, ?3, ?4)",
         params![
             workflow.id,
             from_status.as_ref().map(|s| s.id),
-            to_status.id
+            to_status.id,
+            requires_reason
         ],
+    )?;
+    ensure_path_to_done(conn, &workflow)?;
+    finish(
+        conn,
+        workspace,
+        workflow.id,
+        session,
+        json!({"action": "add_transition", "from": from_status.map(|s| s.name), "to": to_status.name, "requires_reason": requires_reason}),
+        None,
+    )
+}
+
+/// The transition from `from` (`None` for from any status) to `to`, refused
+/// with `TRANSITION_NOT_FOUND` when the workflow has none.
+fn find_transition<'w>(
+    workflow: &'w Workflow,
+    from: Option<&str>,
+    to: &str,
+) -> Result<&'w Transition> {
+    let from_name = from
+        .map(|from| workflow.status(from))
+        .transpose()?
+        .map(|s| s.name.clone());
+    let to_name = workflow.status(to)?.name.clone();
+    workflow
+        .transitions
+        .iter()
+        .find(|transition| transition.to == to_name && transition.from == from_name)
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::TransitionNotFound,
+                format!(
+                    "the workflow '{}' has no transition from {} to '{to_name}'; add it with `ornotes workflow transition add`",
+                    workflow.name,
+                    from_name
+                        .as_deref()
+                        .map(|name| format!("'{name}'"))
+                        .unwrap_or_else(|| "any status".to_owned())
+                ),
+            )
+        })
+}
+
+/// Marks or unmarks a transition as needing a reason; a `from` of `None`
+/// names a from-any transition. A change that changes nothing is refused
+/// with `NO_CHANGE`. It changes no path between statuses, so it can't leave
+/// a status with no path to done (spec FR-036).
+pub fn set_transition(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    workflow: &str,
+    from: Option<&str>,
+    to: &str,
+    requires_reason: bool,
+) -> Result<Workflow> {
+    let workflow = get(conn, workspace, workflow)?;
+    let transition = find_transition(&workflow, from, to)?.clone();
+    if transition.requires_reason == requires_reason {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "the transition from {} to '{}' already {} a reason; nothing changed",
+                transition
+                    .from
+                    .as_deref()
+                    .map(|name| format!("'{name}'"))
+                    .unwrap_or_else(|| "any status".to_owned()),
+                transition.to,
+                if requires_reason {
+                    "requires"
+                } else {
+                    "doesn't require"
+                }
+            ),
+        ));
+    }
+    conn.execute(
+        "UPDATE transitions SET requires_reason = ?2 WHERE id = ?1",
+        params![transition.id, requires_reason],
     )?;
     finish(
         conn,
         workspace,
         workflow.id,
         session,
-        json!({"action": "add_transition", "from": from_status.map(|s| s.name), "to": to_status.name}),
+        json!({"action": "set_transition", "from": transition.from, "to": transition.to, "requires_reason": requires_reason}),
+        None,
     )
 }
 
@@ -811,44 +1626,86 @@ pub fn remove_transition(
     to: &str,
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
-    let from_name = from
-        .map(|from| workflow.status(from))
-        .transpose()?
-        .map(|s| s.name.clone());
-    let to_name = workflow.status(to)?.name.clone();
-    let transition = workflow
-        .transitions
-        .iter()
-        .find(|transition| transition.to == to_name && transition.from == from_name)
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::TransitionNotFound,
-                "the workflow has no such transition",
-            )
-        })?;
+    let transition = find_transition(&workflow, from, to)?.clone();
     conn.execute("DELETE FROM transitions WHERE id = ?1", [transition.id])?;
+    ensure_path_to_done(conn, &workflow)?;
     finish(
         conn,
         workspace,
         workflow.id,
         session,
-        json!({"action": "remove_transition", "from": from_name, "to": to_name}),
+        json!({"action": "remove_transition", "from": transition.from, "to": transition.to}),
+        None,
     )
 }
 
 /// Moves every entry in one status of one workflow to a status of another
-/// workflow (or the same one), returning how many moved.
+/// workflow (or the same one), returning how many live entries moved.
+/// `reason` is kept on the workflow change and on each moved entry's
+/// version (spec FR-037).
 pub fn move_entries(
     conn: &Connection,
     workspace: &Workspace,
     session: &Session,
     from: (&str, &str),
     to: (&str, &str),
+    reason: &Reason,
 ) -> Result<usize> {
+    move_entries_with(
+        conn,
+        workspace,
+        session,
+        from,
+        to,
+        ChangeOptions::reason(reason),
+    )
+    .map(|moved| moved.len())
+}
+
+/// [`move_entries`] with the options a change that moves entries takes,
+/// returning each live entry it moved. Refused with `REASON_REQUIRED`
+/// without `options.reason`, and with `NO_CHANGE` when the source status
+/// holds no live entry or is the target (spec FR-029, FR-037).
+pub fn move_entries_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    from: (&str, &str),
+    to: (&str, &str),
+    options: ChangeOptions<'_>,
+) -> Result<Vec<AffectedEntry>> {
     let source = get(conn, workspace, from.0)?;
     let source_status = source.status(from.1)?.clone();
     let target = get(conn, workspace, to.0)?;
     let target_status = target.status(to.1)?.clone();
+    let reason = options.required_reason("move-entries")?;
+    let rows = entry_rows(conn, "status_id", source_status.id)?;
+    if source_status.id == target_status.id {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "the entries are already in {}:{}; nothing changed",
+                source.name, source_status.name
+            ),
+        ));
+    }
+    if affected_entries(conn, &rows)?.is_empty() {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{}:{} holds no entries, so nothing moved; run `ornotes entry list --workflow {} --status {}` to check",
+                source.name, source_status.name, source.name, source_status.name
+            ),
+        )
+        .with_details(json!({"workflow": source.name, "status": source_status.name})));
+    }
+    write_human_notes(
+        conn,
+        &rows,
+        &target_status.name,
+        target_status.needs_human,
+        options,
+    )?;
     let moved = move_rows(
         conn,
         "status_id",
@@ -856,16 +1713,24 @@ pub fn move_entries(
         &target,
         target_status.id,
         session,
+        Some(reason),
     )?;
     let change = json!({
         "action": "move_entries",
         "from": {"workflow": source.name, "status": source_status.name},
         "to": {"workflow": target.name, "status": target_status.name},
-        "count": moved,
+        "count": moved.len(),
     });
-    record(conn, workspace, &source, session, change.clone())?;
+    record(
+        conn,
+        workspace,
+        &source,
+        session,
+        change.clone(),
+        Some(reason),
+    )?;
     if target.id != source.id {
-        record(conn, workspace, &target, session, change)?;
+        record(conn, workspace, &target, session, change, Some(reason))?;
     }
     Ok(moved)
 }

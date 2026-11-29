@@ -49,6 +49,8 @@ Everything else still goes to the owner: real trade-offs, new scope, money, priv
 
 Changed on 2026-11-29: the orchestrator also approves a fifth kind of change. **5. CLI and skill improvements found while dogfooding:** fixes and improvements to the CLI and its skill that serve existing decisions, such as clearer output, new flags, helper commands, and bug fixes. Each has a `dogfood` issue ([decision](#build-a-cli-proof-of-concept-and-dogfood-it)), and the owner gets a digest of them. New product behaviour still goes to the owner, and so does a breaking change to the CLI's commands, flags, or JSON output.
 
+Changed on 2026-11-29: standing rule 5 also covers strictness. The orchestrator approves new refusals, newly required `--reason` flags, and new error codes that serve [Make the CLI as strict as possible for agents](#make-the-cli-as-strict-as-possible-for-agents), unless they reverse a decision in this register.
+
 ## Track an orchestrator's commitments, not documentation
 
 Accepted on 2026-11-28. OR Notes exists so an orchestrator agent never loses track of what it has committed to: the work, the questions it owes the user, and what it must check, test, research, or prototype. An orchestrator running 7 or 8 pieces of work at once let some slip and forgot them; with every commitment in OR Notes it sees one has slipped and picks it back up. OR Notes is not a place for documentation, which stays with Cadre and docs-governance. Only the orchestrator writes to it, recording what its subagents did. [overview.md](product/overview.md) describes the product.
@@ -63,15 +65,21 @@ Accepted on 2026-11-28. Agents define each **Workflow**, its statuses, and the t
 
 Changed on 2026-11-29: a workspace's instructions are now one of three layers, beside global and harness instructions, and the CLI prints each instruction when its cadence comes due ([decision](#give-each-session-harness-aware-instructions)).
 
+Changed on 2026-11-29: agents now declare their own staleness rules and the CLI enforces them; built-in thresholds stay rejected ([decision](#enforce-the-staleness-rules-agents-declare)).
+
 ## Organise work into resumable orchestration sessions
 
 Accepted on 2026-11-28. Every **Entry** belongs to one **Session**, an orchestration session that any agent can resume, so one orchestrator's work is never confused with another's. A session closes only when an agent deliberately closes it, and not while it holds any **Fog items** or unfinished entries, those in a status outside the done group. Before closing, an agent moves each unfinished entry to another session or abandons it by moving it to a done-group status such as "dropped", and turns each fog item into an entry, moves it to another session, or removes it. A fog item moves with the entry it's attached to; moved to another session on its own, it goes to that session's top level or to an entry there that the agent names. Agents judge which sessions are stale; the skill tells an agent to look for them when a new agent conversation starts and to ask the user whether to clean them up. Cleaning up closes a session, which stays readable and can be reopened; deleting one is a separate command.
 
 Changed on 2026-11-29: each session also keeps a **Session log**, and resuming a session shows where it stands, including its most recent log lines and the entries waiting on the human ([decision](#keep-the-orchestrators-log-in-or-notes)).
 
+Changed on 2026-11-29: a fog item is now dismissed with a reason instead of removed ([decision](#end-fog-by-promoting-or-dismissing-it)); stale sessions follow the idle-after rule an agent declares for the workspace ([decision](#enforce-the-staleness-rules-agents-declare)); and reopening, deleting, and restoring a session each need a reason ([decision](#require-a-reason-for-every-consequential-change)).
+
 ## Version every change to an entry
 
 Accepted on 2026-11-28. An entry's body is Markdown that agents rewrite freely, and every change to an entry is kept as a **Version**, so agents can read any past version, compare two, and ask what changed since a point. A deleted entry is hidden, kept in history, and restorable. The history is stored in SQLite ([ADR 0001](adr/0001-sqlite-for-workspace-data-and-history.md)); agents never handle versions or storage directly.
+
+Changed on 2026-11-29: every version can carry the reason for its change ([decision](#require-a-reason-for-every-consequential-change)), an entry can carry a versioned human note ([decision](#add-human-notes-to-entries)), and only a finished entry with no live children, unfinished dependents, or open fog can be deleted ([decision](#make-the-cli-as-strict-as-possible-for-agents)).
 
 ## Borrow wayfinder's map and fog without its workflow
 
@@ -80,6 +88,8 @@ Accepted on 2026-11-28. Entries link as "part of", "blocked by", and "related to
 Changed on 2026-11-29: any entry can hold fog items, not only an entry with children. An entry with fog shows as a small map of its own, and the fog sits beside it until an agent promotes it into a child entry of that entry. Everything else about fog stays: it belongs to a session, moves with its entry, blocks closing its session, and, moved to another session on its own, goes to that session's top level or to an entry there that the agent names. The owner decided this from dogfooding ([issue #10](https://github.com/exaby73/or-notes/issues/10)).
 
 Changed on 2026-11-29: an entry can't be finished while it holds fog items ([decision](#refuse-to-finish-an-entry-that-holds-fog)).
+
+Changed on 2026-11-29: a fog item ends by promotion or by dismissal with a reason, never by removal ([decision](#end-fog-by-promoting-or-dismissing-it)).
 
 ## Give agents a CLI and nothing else
 
@@ -95,9 +105,13 @@ Changed on 2026-11-29: the app also shows instructions, read-only, and changes n
 
 Accepted on 2026-11-28. The CLI writes the OR Notes skill into the global skill folders of Claude Code and Codex, refreshes it after the CLI is upgraded, and warns when a copy installed inside a project is older. The skill is also published from this repository, for anyone who installs it per project.
 
+Changed on 2026-11-29: the CLI no longer warns. It refuses writes while the skill is missing, failed to refresh, would be downgraded, or is older inside the project, and after a refresh it waits for `ornotes skills ack` ([decision](#gate-writes-on-a-current-acknowledged-skill)).
+
 ## Ship one bundle from GitHub Releases, macOS first
 
 Accepted on 2026-11-28. Each release is one bundle at one version: the desktop app, the CLI it puts on the user's PATH, and the skill. It updates from GitHub Releases, through the app's updater or `ornotes update`, after a check at most once a day. The first release is for macOS, and v1 has no install without the app. The repository must be public before the first release, so the updater can reach its releases.
+
+Changed on 2026-11-29: a newer release found by the update check needs one acknowledgement per version, instead of a notice ([decision](#gate-writes-on-a-current-acknowledged-skill)).
 
 ## License OR Notes under MIT
 
@@ -117,6 +131,8 @@ Accepted on 2026-11-29. Issues live in GitHub Issues at [exaby73/or-notes](https
 
 Accepted on 2026-11-29. Each **Session** records the **Harness** its agent runs in, such as T3 Code, Claude Code, or Codex. Besides each workspace's instructions, the user's machine holds **global instructions**, for every session, and **harness instructions**, for every session in one harness, in the same local SQLite database. Each instruction has a cadence: on session start or resume, every N writes, or on session close. The CLI adds the instructions that are due to its normal output, so the agent can't miss them. They hold chores that don't belong in a repository rule; the owner's example is unlinking merged pull requests from the thread in T3 Code. This extends the workspace instructions in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and keeps OR Notes out of repositories ([decision](#scope-workspaces-to-repositories-and-keep-data-out-of-them)). [overview.md](product/overview.md#instructions) describes them.
 
+Changed on 2026-11-29: due instructions are pending until the agent acknowledges each one ([decision](#have-agents-acknowledge-due-instructions)), and harness names come from a closed set ([decision](#make-every-write-explicit)).
+
 ## Build a CLI proof of concept and dogfood it
 
 Accepted on 2026-11-29. The first build is a proof of concept: the `ornotes` CLI and its skill for Claude Code. The desktop app follows in the next track. From then on, the orchestrator tracks its own work on OR Notes in OR Notes. It records the friction, bugs, missing features, and instructions the owner keeps repeating, and turns them into improvements. Each finding becomes a GitHub issue labelled `dogfood` ([decision](#track-issues-in-github-issues)), and the orchestrator may approve the ones that serve existing decisions ([decision](#let-the-orchestrator-approve-routine-changes)). The proof of concept isn't a release: v1 still ships as one bundle with the desktop app ([decision](#ship-one-bundle-from-github-releases-macos-first)), and its skill still installs for Claude Code and Codex ([decision](#install-and-update-the-skill-from-the-cli)).
@@ -124,6 +140,8 @@ Accepted on 2026-11-29. The first build is a proof of concept: the `ornotes` CLI
 ## Refuse to finish an entry that holds fog
 
 Accepted on 2026-11-29. An entry can't be finished while it holds open **Fog items**: OR Notes refuses any change that would put an entry holding fog into a done-group status, whether it moves the entry or reshapes its workflow, the same way it refuses to close a session that holds fog. The refusal names each fog item and says to promote, move, or remove it. Because a finished entry can't hold fog, fog can't be attached to one either. This adds to [Borrow wayfinder's map and fog without its workflow](#borrow-wayfinders-map-and-fog-without-its-workflow). The owner decided this after fog sat unresolved for hours on an entry marked done while dogfooding ([issue #20](https://github.com/exaby73/or-notes/issues/20)).
+
+Changed on 2026-11-29: only open fog counts, and the refusal says to promote, move, or dismiss each fog item, since removing fog is replaced by dismissing it ([decision](#end-fog-by-promoting-or-dismissing-it)). Finishing an entry is also refused while it is blocked by an unfinished entry or has unfinished children ([decision](#make-the-cli-as-strict-as-possible-for-agents)).
 
 ## Keep the orchestrator's log in OR Notes
 
@@ -134,6 +152,38 @@ Changed on 2026-11-29: the desktop app shows each session's log to people, in a 
 ## Manage all project tooling with asdf
 
 Accepted on 2026-11-29. Every tool needed to work on OR Notes comes through asdf, pinned in `.tool-versions` at the repository root: the Rust toolchain, Task, and everything `Taskfile.yml` and the scripts need, including Node.js, which runs `npx skills`, and pnpm for the desktop app. A fresh machine with only asdf, Git, and basic system tools must be able to set up, build, and test the project: `scripts/bootstrap.sh` installs the pinned tools, then `task setup` and `task check` run. [setup.md](development/setup.md) lists each pinned tool and says how.
+
+## Make the CLI as strict as possible for agents
+
+Accepted on 2026-11-29. The `ornotes` CLI is for agents, so it is as strict as possible: wherever it could refuse, require, or record explicitly, it doesn't warn, print a notice, fall back to a default, or silently forgive. A command that would do nothing is refused, an input that names something that doesn't exist is refused, and every consequential change records why. The desktop app is for people, so experience comes first there ([decision](#keep-the-desktop-app-read-only-for-work)). A strictness audit found 46 lenient behaviours, which [issue #26](https://github.com/exaby73/or-notes/issues/26) tracks, and the decisions below settle the ones that needed the owner. This extends standing rule 5 in [Let the orchestrator approve routine changes](#let-the-orchestrator-approve-routine-changes).
+
+## Have agents acknowledge due instructions
+
+Accepted on 2026-11-29. An instruction that comes due is pending for the session until the agent acknowledges it with `ornotes instructions ack <id>`, optionally with a note. While any is pending, the session's writes are refused and the refusal lists them; reads still work. Closing a session is refused until every close instruction that applies to it is acknowledged, so no instruction appears after the session has closed. Reopening a session counts as a start. This changes how the CLI delivers instructions in [Give each session harness-aware instructions](#give-each-session-harness-aware-instructions) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+## Enforce the staleness rules agents declare
+
+Accepted on 2026-11-29. Agents declare when their work goes stale, and the CLI enforces their rules: a status can carry a check-within rule (for example `workflow status set question asked --check-within 1d`), and a workspace an idle-after rule for its sessions. Built-in thresholds stay rejected: every rule is the agent's own. `entry list --overdue` lists entries past their rule, a session's writes are refused while it holds an overdue entry until each is moved or touched with a note, and starting or resuming a session is refused while another session is stale until each is closed or kept with a reason. This narrows "OR Notes has no built-in threshold for stale work" in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and "agents judge which sessions are stale" in [Organise work into resumable orchestration sessions](#organise-work-into-resumable-orchestration-sessions) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+## Require a reason for every consequential change
+
+Accepted on 2026-11-29. A status or a transition can require a reason, and the baseline requires one for every move to `dropped` and for reopening `done`. A reason is also always required to delete an entry, to remove a link, to move an entry or a fog item to another session, to reopen, delete, or restore a session, to dismiss a fog item, to remove an instruction, and for a workflow change that moves entries. Every reason is kept in history: on the entry's version, the workflow change, the session's events, the fog item's events, or the instruction's history ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+## Make every write explicit
+
+Accepted on 2026-11-29. Nothing an agent writes depends on a default or on the environment. `entry add` requires `--status`. Every session write requires `--session`; the `ORNOTES_SESSION` environment variable is removed, and the output of every write names the session it acted in. Harness names come from a closed set, `claude-code`, `codex`, and `t3-code`, which grows only on purpose ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+## Gate writes on a current, acknowledged skill
+
+Accepted on 2026-11-29. The CLI refuses writes while its skill isn't in order: missing (unless a current copy is installed in the project), failed to refresh, or about to be downgraded by an older CLI. An older copy installed inside the project also refuses writes. After the CLI refreshes the skill, the agent rereads it and acknowledges that with `ornotes skills ack`, and writes wait until it does; a newer release needs one acknowledgement per version. None of this ever blocks offline use. A build that isn't the installed CLI refuses to run unless `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` point it at other folders. This changes [Install and update the skill from the CLI](#install-and-update-the-skill-from-the-cli) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+## End fog by promoting or dismissing it
+
+Accepted on 2026-11-29. A fog item ends in one of two ways: promoted into an entry, or dismissed with `ornotes fog dismiss <fog> --reason <text>`, which replaces removing it. A dismissed fog item is kept in history, no longer blocks finishing an entry or closing a session, and the CLI always shows it to agents. The desktop app hides dismissed fog by default behind a toggle, in the desktop-app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)). This changes [Borrow wayfinder's map and fog without its workflow](#borrow-wayfinders-map-and-fog-without-its-workflow) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+## Add human notes to entries
+
+Accepted on 2026-11-29. An entry can carry a **Human note**: a separate, versioned field beside the agent's body, written for a person who may know little about the project. It uses ASD-STE100 Simplified Technical English with enough context, in the style of Matt Pocock's Wait What skill: what the entry is, why it needs the human, the options, and the agent's recommendation, in the glossary's terms. The agent's body stays fully self-contained and never relies on the human note. Moving an entry into any status that needs the human, on every path that can do it, is refused unless the same command writes the human note, and while an entry is in such a status, editing its body is refused unless the same command also rewrites the note. Any other entry may get one; agents lean towards a note on larger or more central entries and skip small stepping-stone entries, and write one when a person asks through a deep link. Agents see a human note only when they ask for it: the CLI's normal views leave it out. The desktop app shows it to people, in the desktop-app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
 
 ## Show instructions in the desktop app, read-only
 

@@ -1,6 +1,6 @@
 mod support;
 
-use ornotes_core::schema::SCHEMA_VERSION;
+use ornotes_core::schema::{SCHEMA_VERSION, create_at_version};
 use ornotes_core::store::DATABASE_FILE;
 use ornotes_core::{ErrorCode, Store};
 use rusqlite::Connection;
@@ -94,16 +94,15 @@ mod given_a_database_at_an_older_schema {
 mod given_a_database_at_schema_1_holding_a_workspace {
     use super::*;
 
-    /// A database as schema 1 left it: the newest schema without the session
-    /// log's tables, holding one workspace.
+    /// A database as schema 1 left it, holding one workspace.
     fn setup() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
-        Store::open(dir.path()).unwrap();
         let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
-        conn.execute_batch(
-            "DROP TABLE log_line_entries; DROP TABLE log_lines;
-             INSERT INTO workspaces (name, created_at) VALUES ('kept', 'now');
-             PRAGMA user_version = 1;",
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        create_at_version(&conn, 1).unwrap();
+        conn.execute(
+            "INSERT INTO workspaces (name, created_at) VALUES ('kept', 'now')",
+            [],
         )
         .unwrap();
         dir
@@ -189,6 +188,153 @@ mod given_a_database_at_schema_1_holding_a_workspace {
         fn then_exactly_one_backup_is_written() {
             let (dir, _) = act();
             assert_eq!(backups(dir.path()).len(), 1);
+        }
+    }
+}
+
+mod given_a_database_at_schema_2_holding_work {
+    use super::*;
+
+    /// A database as schema 2 left it: a workspace with a workflow, a
+    /// session, an entry with a version, a fog item, an instruction, and a
+    /// log line naming the entry.
+    fn setup() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        create_at_version(&conn, 2).unwrap();
+        conn.execute_batch(
+            "INSERT INTO workspaces (id, name, created_at) VALUES (1, 'kept', 't');
+             INSERT INTO sessions (id, workspace_id, name, harness, created_at, last_activity_at)
+                 VALUES (1, 1, 's1', 'claude-code', 't', 't');
+             INSERT INTO workflows (id, workspace_id, name, created_at) VALUES (1, 1, 'work', 't');
+             INSERT INTO statuses (id, workflow_id, name, status_group, position)
+                 VALUES (1, 1, 'todo', 'todo', 1);
+             INSERT INTO transitions (workflow_id, from_status_id, to_status_id) VALUES (1, NULL, 1);
+             INSERT INTO workflow_changes (workspace_id, workflow_id, workflow_name, change, changed_at)
+                 VALUES (1, 1, 'work', '{}', 't');
+             INSERT INTO entries (id, workspace_id, number, session_id, workflow_id, status_id,
+                                  title, version, created_at, updated_at)
+                 VALUES (1, 1, 1, 1, 1, 1, 'Kept entry', 1, 't', 't');
+             INSERT INTO entry_versions (entry_id, version, session_id, written_at, changed, snapshot)
+                 VALUES (1, 1, 1, 't', '[\"created\"]', '{}');
+             INSERT INTO fog_items (workspace_id, number, session_id, title, created_at, updated_at)
+                 VALUES (1, 1, 1, 'Kept fog', 't', 't');
+             INSERT INTO instructions (layer, cadence, text, created_at, updated_at)
+                 VALUES ('global', 'start', 'Kept instruction', 't', 't');
+             INSERT INTO log_lines (id, session_id, text, written_at) VALUES (1, 1, 'Kept line', 't');
+             INSERT INTO log_line_entries (log_line_id, entry_id) VALUES (1, 1);",
+        )
+        .unwrap();
+        dir
+    }
+
+    mod when_the_store_opens {
+        use super::*;
+
+        fn act() -> tempfile::TempDir {
+            let dir = setup();
+            Store::open(dir.path()).unwrap();
+            dir
+        }
+
+        #[test]
+        fn then_a_backup_named_for_schema_2_is_written() {
+            let dir = act();
+            assert!(
+                backups(dir.path()).iter().any(|path| path
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with(&format!("{DATABASE_FILE}.backup-v2-"))),
+                "backups: {:?}",
+                backups(dir.path())
+            );
+        }
+
+        #[test]
+        fn then_the_database_reaches_schema_3() {
+            let dir = act();
+            assert_eq!(user_version(dir.path()), 3);
+        }
+
+        #[test]
+        fn then_every_row_it_held_is_kept() {
+            let dir = act();
+            let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            let kept: Vec<String> = [
+                "SELECT name FROM workspaces",
+                "SELECT name FROM sessions",
+                "SELECT name FROM workflows",
+                "SELECT name FROM statuses",
+                "SELECT workflow_name FROM workflow_changes",
+                "SELECT title FROM entries",
+                "SELECT changed FROM entry_versions",
+                "SELECT title FROM fog_items",
+                "SELECT text FROM instructions",
+                "SELECT text FROM log_lines",
+                "SELECT CAST(entry_id AS TEXT) FROM log_line_entries",
+            ]
+            .iter()
+            .map(|sql| conn.query_row(sql, [], |row| row.get(0)).unwrap())
+            .collect();
+            assert_eq!(
+                kept,
+                [
+                    "kept",
+                    "s1",
+                    "work",
+                    "todo",
+                    "work",
+                    "Kept entry",
+                    "[\"created\"]",
+                    "Kept fog",
+                    "Kept instruction",
+                    "Kept line",
+                    "1"
+                ]
+            );
+        }
+
+        #[test]
+        fn then_existing_rows_carry_no_reason_rule_or_note() {
+            let dir = act();
+            let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            let invented: i64 = conn
+                .query_row(
+                    "SELECT (SELECT COUNT(*) FROM statuses
+                              WHERE requires_reason = 1 OR check_within_secs IS NOT NULL)
+                          + (SELECT COUNT(*) FROM transitions WHERE requires_reason = 1)
+                          + (SELECT COUNT(*) FROM workspaces WHERE session_idle_after_secs IS NOT NULL)
+                          + (SELECT COUNT(*) FROM entries WHERE human_note IS NOT NULL)
+                          + (SELECT COUNT(*) FROM entry_versions
+                              WHERE reason IS NOT NULL OR human_note IS NOT NULL)
+                          + (SELECT COUNT(*) FROM fog_items WHERE resolution IS NOT NULL)
+                          + (SELECT COUNT(*) FROM instructions WHERE removed_at IS NOT NULL)",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(invented, 0);
+        }
+
+        #[test]
+        fn then_no_event_pending_instruction_or_acknowledgement_is_invented() {
+            let dir = act();
+            let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            let invented: i64 = conn
+                .query_row(
+                    "SELECT (SELECT COUNT(*) FROM session_events)
+                          + (SELECT COUNT(*) FROM fog_events)
+                          + (SELECT COUNT(*) FROM instruction_events)
+                          + (SELECT COUNT(*) FROM pending_instructions)
+                          + (SELECT COUNT(*) FROM instruction_acks)
+                          + (SELECT COUNT(*) FROM skill_acks)",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(invented, 0);
         }
     }
 }

@@ -3,6 +3,7 @@
 
 use crate::entry;
 use crate::error::Result;
+use crate::fog::Resolution;
 use crate::types::StatusGroup;
 use crate::version::entry_id;
 use crate::workspace::Workspace;
@@ -10,11 +11,15 @@ use rusqlite::Connection;
 use serde::Serialize;
 use std::collections::HashMap;
 
-/// A fog item on a map.
+/// A fog item on a map: an open one, or a dismissed one with its reason.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MapFog {
     pub id: String,
     pub title: String,
+    /// `None` while open; `dismissed` for a dismissed one.
+    pub resolution: Option<Resolution>,
+    /// The reason it was dismissed.
+    pub reason: Option<String>,
 }
 
 /// One entry on a map, with its children.
@@ -25,6 +30,7 @@ pub struct MapNode {
     pub status: String,
     pub status_group: StatusGroup,
     pub needs_human: bool,
+    pub has_human_note: bool,
     pub session: String,
     pub blocked_by: Vec<String>,
     pub fog: Vec<MapFog>,
@@ -63,6 +69,7 @@ struct Row {
     status: String,
     group: StatusGroup,
     needs_human: bool,
+    has_human_note: bool,
     session: String,
     parent: Option<i64>,
 }
@@ -72,7 +79,8 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
     let mut rows: HashMap<i64, Row> = HashMap::new();
     {
         let mut stmt = conn.prepare(
-            "SELECT e.id, e.number, e.title, st.name, st.status_group, st.needs_human, s.name, e.parent_id
+            "SELECT e.id, e.number, e.title, st.name, st.status_group, st.needs_human, s.name, e.parent_id,
+                    e.human_note IS NOT NULL
                FROM entries e
                JOIN statuses st ON st.id = e.status_id
                JOIN sessions s ON s.id = e.session_id
@@ -90,6 +98,7 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
                     needs_human: row.get(5)?,
                     session: row.get(6)?,
                     parent: row.get(7)?,
+                    has_human_note: row.get(8)?,
                 },
             ))
         })?;
@@ -116,9 +125,12 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
     let mut session_fog: HashMap<String, Vec<MapFog>> = HashMap::new();
     {
         let mut stmt = conn.prepare(
-            "SELECT f.number, f.title, f.entry_id, s.name FROM fog_items f
+            "SELECT f.number, f.title, f.entry_id, s.name, f.reason, f.resolution IS NOT NULL
+               FROM fog_items f
                JOIN sessions s ON s.id = f.session_id
-              WHERE f.workspace_id = ?1 AND s.deleted_at IS NULL ORDER BY f.number",
+              WHERE f.workspace_id = ?1 AND s.deleted_at IS NULL
+                AND (f.resolution IS NULL OR f.resolution = 'dismissed')
+              ORDER BY f.resolution IS NOT NULL, f.number",
         )?;
         for item in stmt.query_map([workspace.id], |r| {
             Ok((
@@ -126,12 +138,16 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
                 r.get::<_, String>(1)?,
                 r.get::<_, Option<i64>>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, bool>(5)?,
             ))
         })? {
-            let (number, title, entry, session) = item?;
+            let (number, title, entry, session, reason, dismissed) = item?;
             let fog = MapFog {
                 id: format!("f{number}"),
                 title,
+                resolution: dismissed.then_some(Resolution::Dismissed),
+                reason,
             };
             match entry {
                 Some(entry) => entry_fog.entry(entry).or_default().push(fog),
@@ -225,6 +241,7 @@ fn node(
         status: row.status.clone(),
         status_group: row.group,
         needs_human: row.needs_human,
+        has_human_note: row.has_human_note,
         session: row.session.clone(),
         blocked_by: blocked
             .get(&id)

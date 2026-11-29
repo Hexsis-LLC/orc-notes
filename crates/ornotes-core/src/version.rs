@@ -135,21 +135,63 @@ pub fn latest(conn: &Connection, entry_row: i64) -> Result<Option<Snapshot>> {
         .transpose()
 }
 
+/// What a version records beyond the snapshot: why it was written, and any
+/// changed field a snapshot comparison can't see, such as `touched`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct VersionNote<'a> {
+    /// The reason the agent gave for the change, kept in history.
+    pub reason: Option<&'a str>,
+    /// Fields to report as changed even when the snapshot is the same; a
+    /// version with any is written even when nothing else changed.
+    pub also_changed: &'a [&'a str],
+}
+
 /// Writes a new version of an entry when its current state differs from its
 /// latest version (or it has none), recording the acting session. Returns the
 /// new version number, or `None` when nothing changed.
 pub fn write_version(conn: &Connection, entry_row: i64, session_id: i64) -> Result<Option<i64>> {
+    write_version_with(conn, entry_row, session_id, VersionNote::default())
+}
+
+/// [`write_version`] that also records `note`'s reason and extra changed
+/// fields. The entry's human note is kept on the version too, outside the
+/// snapshot, and a change to it is reported as `human_note` (ADR 0005).
+pub fn write_version_with(
+    conn: &Connection,
+    entry_row: i64,
+    session_id: i64,
+    note: VersionNote<'_>,
+) -> Result<Option<i64>> {
     let current = snapshot(conn, entry_row)?;
-    let changed = match latest(conn, entry_row)? {
+    let human_note: Option<String> = conn.query_row(
+        "SELECT human_note FROM entries WHERE id = ?1",
+        [entry_row],
+        |row| row.get(0),
+    )?;
+    let mut changed = match latest(conn, entry_row)? {
         None => vec!["created".to_owned()],
         Some(before) => {
-            let changed = current.changed_from(&before);
-            if changed.is_empty() {
-                return Ok(None);
+            let mut changed = current.changed_from(&before);
+            let previous_note: Option<String> = conn.query_row(
+                "SELECT human_note FROM entry_versions
+                  WHERE entry_id = ?1 ORDER BY version DESC LIMIT 1",
+                [entry_row],
+                |row| row.get(0),
+            )?;
+            if previous_note != human_note {
+                changed.push(HUMAN_NOTE_FIELD.to_owned());
             }
             changed
         }
     };
+    for field in note.also_changed {
+        if !changed.iter().any(|existing| existing == field) {
+            changed.push((*field).to_owned());
+        }
+    }
+    if changed.is_empty() {
+        return Ok(None);
+    }
     let version: i64 = conn.query_row(
         "SELECT COALESCE(MAX(version), 0) + 1 FROM entry_versions WHERE entry_id = ?1",
         [entry_row],
@@ -157,15 +199,18 @@ pub fn write_version(conn: &Connection, entry_row: i64, session_id: i64) -> Resu
     )?;
     let now = clock::now();
     conn.execute(
-        "INSERT INTO entry_versions (entry_id, version, session_id, written_at, changed, snapshot)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO entry_versions
+             (entry_id, version, session_id, written_at, changed, snapshot, reason, human_note)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             entry_row,
             version,
             session_id,
             now,
             serde_json::to_string(&changed)?,
-            serde_json::to_string(&current)?
+            serde_json::to_string(&current)?,
+            note.reason,
+            human_note
         ],
     )?;
     conn.execute(
@@ -175,17 +220,35 @@ pub fn write_version(conn: &Connection, entry_row: i64, session_id: i64) -> Resu
     Ok(Some(version))
 }
 
+/// The changed-field name a version reports when the entry's human note
+/// changed. The note itself never enters a snapshot.
+pub const HUMAN_NOTE_FIELD: &str = "human_note";
+
 /// Writes a version for every entry in a workflow whose snapshot changed, as
 /// after a workflow change.
 pub fn sweep_workflow(conn: &Connection, workflow_id: i64, session_id: i64) -> Result<usize> {
+    sweep_workflow_with(conn, workflow_id, session_id, None)
+}
+
+/// [`sweep_workflow`] that records `reason` on every version it writes.
+pub fn sweep_workflow_with(
+    conn: &Connection,
+    workflow_id: i64,
+    session_id: i64,
+    reason: Option<&str>,
+) -> Result<usize> {
     let rows: Vec<i64> = {
         let mut stmt = conn.prepare("SELECT id FROM entries WHERE workflow_id = ?1 ORDER BY id")?;
         stmt.query_map([workflow_id], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?
     };
+    let note = VersionNote {
+        reason,
+        also_changed: &[],
+    };
     let mut written = 0;
     for row in rows {
-        if write_version(conn, row, session_id)?.is_some() {
+        if write_version_with(conn, row, session_id, note)?.is_some() {
             written += 1;
         }
     }

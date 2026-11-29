@@ -20,6 +20,12 @@ pub fn now() -> String {
     format(OffsetDateTime::now_utc())
 }
 
+/// The time `seconds` before now, as stored text. Staleness rules compare
+/// stored times with it, and tests use it to age rows.
+pub fn seconds_ago(seconds: i64) -> String {
+    format(OffsetDateTime::now_utc() - Duration::seconds(seconds))
+}
+
 /// Parses an RFC 3339 time, in any offset, into stored text.
 pub fn parse_rfc3339(text: &str) -> Result<String> {
     OffsetDateTime::parse(text, &Rfc3339)

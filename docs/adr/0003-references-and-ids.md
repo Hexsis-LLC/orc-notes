@@ -4,6 +4,8 @@ status: accepted
 
 # Name entries `e<N>` and reference them as `ornotes://` URLs
 
+> Amended on 2026-11-29: a repository's default workspace name no longer gets a `-2` suffix; when it is taken, `ornotes init` is refused with `WORKSPACE_NAME_TAKEN` and needs `--name`. Workflow, status, and session names now match exactly, including case, while uniqueness still ignores case. A new reference form, `ornotes://<workspace>/entry/<entry>/human-note`, names an entry's **Human note** ([decisions](../product-decisions.md#make-the-cli-as-strict-as-possible-for-agents), [human notes](../product-decisions.md#add-human-notes-to-entries)).
+
 > Amended on 2026-11-29: an instruction gets a reference, `ornotes:///instruction/<i>` (an empty host) for a global or harness instruction and `ornotes://<workspace>/instruction/<i>` for a workspace instruction, so a reference's workspace becomes optional; [ADR 0009](0009-desktop-app-deep-links-and-routes.md) records the forms and the routes the desktop app gives every reference ([decision](../product-decisions.md#show-instructions-in-the-desktop-app-read-only)).
 
 Agents type IDs into the CLI and paste **References** between the CLI, the desktop app, and the agent chat, so both formats are public interfaces that follow semantic versioning.

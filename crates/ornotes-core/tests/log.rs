@@ -7,14 +7,16 @@ use ornotes_core::session_work::{self, RECENT_LOG_LINES, SessionSummary};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode};
 use std::time::Duration;
-use support::{TestWorkspace, add_entry, start_session};
+use support::{
+    TestWorkspace, add_entry, reason, set_status_because, set_status_noted, start_session,
+};
 
 /// Session s1 with one entry, e1.
 fn one_entry() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let session = start_session(&mut test, "s1");
     let workspace = test.workspace.clone();
-    add_entry(&mut test, &session, "Ship it", "work", None);
+    add_entry(&mut test, &session, "Ship it", "work", "todo");
     (test, workspace, session)
 }
 
@@ -102,10 +104,11 @@ mod given_a_session_with_an_entry {
     }
 }
 
-/// Session s1 whose entry e1 is deleted.
+/// Session s1 whose entry e1 is dropped and deleted.
 fn deleted_entry() -> (TestWorkspace, Workspace, Session) {
     let (mut test, workspace, session) = one_entry();
-    test.write(|tx| entry::delete(tx, &workspace, &session, "e1"));
+    test.write(|tx| set_status_because(tx, &workspace, &session, "e1", "dropped", "not needed"));
+    test.write(|tx| entry::delete(tx, &workspace, &session, "e1", &reason("not needed")));
     (test, workspace, session)
 }
 
@@ -233,8 +236,9 @@ mod given_two_sessions_with_log_lines {
     #[test]
     fn when_the_log_is_listed_after_one_session_is_deleted_then_its_lines_are_left_out() {
         let (mut test, workspace) = two_logs();
+        support::ack_all(&mut test, "s2");
         test.write(|tx| session_work::close(tx, &workspace, "s2"));
-        test.write(|tx| session::delete(tx, &workspace, "s2"));
+        test.write(|tx| session::delete(tx, &workspace, "s2", &support::reason_of("tidying up")));
 
         let page = test.read(|tx| log::list(tx, &workspace, &LogFilter::default()));
 
@@ -293,8 +297,8 @@ mod given_log_lines_before_and_after_a_version {
 /// a summary shows, numbered `line 1` onwards.
 fn session_to_resume() -> (TestWorkspace, Workspace, Session) {
     let (mut test, workspace, session) = one_entry();
-    add_entry(&mut test, &session, "Which colour?", "question", None);
-    test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "asked"));
+    add_entry(&mut test, &session, "Which colour?", "question", "open");
+    test.write(|tx| set_status_noted(tx, &workspace, &session, "e2", "asked", "Pick a colour."));
     for number in 1..=RECENT_LOG_LINES + 2 {
         let text = format!("line {number}");
         test.write(|tx| log::add(tx, &workspace, &session, &text, &[]));

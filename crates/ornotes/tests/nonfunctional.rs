@@ -11,6 +11,9 @@ mod given_eight_processes_adding_entries_at_once {
 
     fn act() -> (Env, Vec<i32>) {
         let env = Env::with_session();
+        // The baseline's every:10 instruction would hold the writes once it
+        // came due; this test is about concurrent writers, so it never comes due.
+        env.write(&["instructions", "edit", "i2", "--cadence", "close"]);
         let codes = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..WRITERS)
                 .map(|writer| {
@@ -27,6 +30,8 @@ mod given_eight_processes_adding_entries_at_once {
                                     &title,
                                     "--workflow",
                                     "work",
+                                    "--status",
+                                    "todo",
                                 ])
                                 .code
                             })
@@ -70,6 +75,8 @@ mod given_a_write_that_fails_partway {
             "Broken",
             "--workflow",
             "work",
+            "--status",
+            "todo",
             "--blocked-by",
             "e99",
         ]);
@@ -92,7 +99,15 @@ mod given_a_write_that_fails_partway {
         let env = act();
 
         assert_eq!(
-            env.write(&["entry", "add", "Fine", "--workflow", "work"])["data"]["entry"]["id"],
+            env.write(&[
+                "entry",
+                "add",
+                "Fine",
+                "--workflow",
+                "work",
+                "--status",
+                "todo"
+            ])["data"]["entry"]["id"],
             "e1"
         );
     }

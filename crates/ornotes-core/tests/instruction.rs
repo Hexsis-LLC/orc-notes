@@ -5,7 +5,7 @@ use ornotes_core::instruction::{self, Cadence, Instruction, Layer, Moment};
 use ornotes_core::session;
 use ornotes_core::workspace::{self, InitSource, Workspace};
 use ornotes_core::{Error, ErrorCode};
-use support::TestWorkspace;
+use support::{TestWorkspace, reason_of, start_session};
 
 mod given_a_global_every_2_and_a_start_instruction_per_harness {
     use super::*;
@@ -22,7 +22,15 @@ mod given_a_global_every_2_and_a_start_instruction_per_harness {
         let mut test = TestWorkspace::new();
         let workspace = test.workspace.clone();
         let every_2 = test.write(|tx| {
-            instruction::add(tx, Layer::Global, None, None, Cadence::Every(2), "Review")
+            instruction::add(
+                tx,
+                Layer::Global,
+                None,
+                None,
+                Cadence::Every(2),
+                "Review",
+                None,
+            )
         });
         let claude_code = test.write(|tx| {
             instruction::add(
@@ -32,6 +40,7 @@ mod given_a_global_every_2_and_a_start_instruction_per_harness {
                 None,
                 Cadence::Start,
                 "Use the Claude Code task list",
+                None,
             )
         });
         let codex = test.write(|tx| {
@@ -42,6 +51,7 @@ mod given_a_global_every_2_and_a_start_instruction_per_harness {
                 None,
                 Cadence::Start,
                 "Use the Codex plan",
+                None,
             )
         });
         test.write(|tx| session::start(tx, &workspace, "s1", "claude-code"));
@@ -127,7 +137,7 @@ mod given_a_global_every_2_and_a_start_instruction_per_harness {
 
         let listed = scenario
             .test
-            .read(|tx| instruction::list(tx, Some(&workspace), None, Some("claude-code")));
+            .read(|tx| instruction::list(tx, Some(&workspace), None, Some("claude-code"), false));
 
         assert!(!ids(listed).contains(&scenario.codex));
     }
@@ -139,7 +149,7 @@ mod given_a_global_every_2_and_a_start_instruction_per_harness {
 
         let listed = scenario
             .test
-            .read(|tx| instruction::list(tx, Some(&workspace), Some(Layer::Harness), None));
+            .read(|tx| instruction::list(tx, Some(&workspace), Some(Layer::Harness), None, false));
 
         assert!(listed.iter().all(|found| found.layer == Layer::Harness));
     }
@@ -151,7 +161,7 @@ mod given_a_global_every_2_and_a_start_instruction_per_harness {
 
         let listed = scenario
             .test
-            .read(|tx| instruction::list(tx, Some(&workspace), None, None));
+            .read(|tx| instruction::list(tx, Some(&workspace), None, None, false));
 
         let ranks: Vec<usize> = listed
             .iter()
@@ -177,6 +187,7 @@ mod given_a_workspace_instruction_of_another_workspace {
                     Some(&other),
                     Cadence::Start,
                     "Only for other",
+                    None,
                 )
             })
             .id;
@@ -197,8 +208,8 @@ mod given_a_workspace_instruction_of_another_workspace {
     fn when_edited_from_this_workspace_then_it_is_not_found() {
         let (mut test, workspace, id) = setup();
 
-        let error =
-            test.write_err(|tx| instruction::edit(tx, &id, Some(&workspace), Some("x"), None));
+        let error = test
+            .write_err(|tx| instruction::edit(tx, &id, Some(&workspace), Some("x"), None, None));
 
         assert_eq!(error.code, ErrorCode::InstructionNotFound);
     }
@@ -207,7 +218,9 @@ mod given_a_workspace_instruction_of_another_workspace {
     fn when_removed_without_a_workspace_then_it_is_not_found() {
         let (mut test, _, id) = setup();
 
-        let error = test.write_err(|tx| instruction::remove(tx, &id, None));
+        let error = test.write_err(|tx| {
+            instruction::remove(tx, &id, None, &reason_of("No longer needed"), None)
+        });
 
         assert_eq!(error.code, ErrorCode::InstructionNotFound);
     }
@@ -219,7 +232,15 @@ mod given_a_global_instruction {
     fn setup() -> (TestWorkspace, Instruction) {
         let mut test = TestWorkspace::new();
         let added = test.write(|tx| {
-            instruction::add(tx, Layer::Global, None, None, Cadence::Start, "Say hello")
+            instruction::add(
+                tx,
+                Layer::Global,
+                None,
+                None,
+                Cadence::Start,
+                "Say hello",
+                None,
+            )
         });
         (test, added)
     }
@@ -254,8 +275,8 @@ mod given_a_global_instruction {
     fn when_its_text_is_edited_then_it_has_the_new_text() {
         let (mut test, added) = setup();
 
-        let edited =
-            test.write(|tx| instruction::edit(tx, &added.id, None, Some("Say goodbye"), None));
+        let edited = test
+            .write(|tx| instruction::edit(tx, &added.id, None, Some("Say goodbye"), None, None));
 
         assert_eq!(edited.text, "Say goodbye");
     }
@@ -264,8 +285,9 @@ mod given_a_global_instruction {
     fn when_its_cadence_is_edited_then_it_has_the_new_cadence() {
         let (mut test, added) = setup();
 
-        let edited =
-            test.write(|tx| instruction::edit(tx, &added.id, None, None, Some(Cadence::Every(5))));
+        let edited = test.write(|tx| {
+            instruction::edit(tx, &added.id, None, None, Some(Cadence::Every(5)), None)
+        });
 
         assert_eq!(edited.cadence, Cadence::Every(5));
     }
@@ -274,7 +296,7 @@ mod given_a_global_instruction {
     fn when_edited_with_nothing_to_change_then_it_is_refused() {
         let (mut test, added) = setup();
 
-        let error = test.write_err(|tx| instruction::edit(tx, &added.id, None, None, None));
+        let error = test.write_err(|tx| instruction::edit(tx, &added.id, None, None, None, None));
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
     }
@@ -284,22 +306,237 @@ mod given_a_global_instruction {
 
         fn act() -> (TestWorkspace, Instruction, Instruction) {
             let (mut test, added) = setup();
-            let removed = test.write(|tx| instruction::remove(tx, &added.id, None));
+            let removed = test.write(|tx| {
+                instruction::remove(tx, &added.id, None, &reason_of("No longer needed"), None)
+            });
             (test, added, removed)
         }
 
         #[test]
-        fn then_it_returns_the_removed_instruction() {
+        fn then_it_keeps_its_id() {
             let (_, added, removed) = act();
-            assert_eq!(removed, added);
+            assert_eq!(removed.id, added.id);
+        }
+
+        #[test]
+        fn then_it_carries_its_reason() {
+            let (_, _, removed) = act();
+            assert_eq!(removed.removal.unwrap().removed_reason, "No longer needed");
         }
 
         #[test]
         fn then_it_is_no_longer_listed() {
             let (mut test, added, _) = act();
-            let listed = test.read(|tx| instruction::list(tx, None, None, None));
+            let listed = test.read(|tx| instruction::list(tx, None, None, None, false));
             assert!(!ids(listed).contains(&added.id));
         }
+
+        #[test]
+        fn then_it_is_listed_as_removed() {
+            let (mut test, added, _) = act();
+            let listed = test.read(|tx| instruction::list(tx, None, None, None, true));
+            assert!(ids(listed).contains(&added.id));
+        }
+
+        #[test]
+        fn then_it_is_never_due_again() {
+            let (mut test, added, _) = act();
+            let workspace = test.workspace.clone();
+            let due =
+                test.read(|tx| instruction::due(tx, &workspace, "claude-code", Moment::Start));
+            assert!(!ids(due).contains(&added.id));
+        }
+
+        #[test]
+        fn then_a_removed_event_keeps_the_reason() {
+            let (mut test, added, _) = act();
+            let reason: String = test.read(|tx| {
+                Ok(tx.query_row(
+                    "SELECT reason FROM instruction_events WHERE instruction_id = ?1 AND kind = 'removed'",
+                    [added.row_id],
+                    |row| row.get(0),
+                )?)
+            });
+            assert_eq!(reason, "No longer needed");
+        }
+
+        #[test]
+        fn then_editing_it_is_refused_as_not_found() {
+            let (mut test, added, _) = act();
+            let error =
+                test.write_err(|tx| instruction::edit(tx, &added.id, None, Some("x"), None, None));
+            assert_eq!(error.code, ErrorCode::InstructionNotFound);
+        }
+
+        #[test]
+        fn then_the_refusal_to_edit_it_says_it_was_removed() {
+            let (mut test, added, _) = act();
+            let error =
+                test.write_err(|tx| instruction::edit(tx, &added.id, None, Some("x"), None, None));
+            assert!(error.message.contains("was removed"));
+        }
+
+        #[test]
+        fn then_removing_it_again_is_refused_as_not_found() {
+            let (mut test, added, _) = act();
+            let error = test.write_err(|tx| {
+                instruction::remove(tx, &added.id, None, &reason_of("Again"), None)
+            });
+            assert_eq!(error.code, ErrorCode::InstructionNotFound);
+        }
+    }
+
+    #[test]
+    fn then_an_added_event_keeps_its_text_and_cadence() {
+        let (mut test, added) = setup();
+
+        let event: (String, String) = test.read(|tx| {
+            Ok(tx.query_row(
+                "SELECT new_text, new_cadence FROM instruction_events
+                  WHERE instruction_id = ?1 AND kind = 'added'",
+                [added.row_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?)
+        });
+
+        assert_eq!(event, ("Say hello".to_owned(), "start".to_owned()));
+    }
+
+    #[test]
+    fn when_it_is_edited_then_an_edited_event_keeps_the_old_and_new_text_and_cadence() {
+        let (mut test, added) = setup();
+        test.write(|tx| {
+            instruction::edit(
+                tx,
+                &added.id,
+                None,
+                Some("Say goodbye"),
+                Some(Cadence::Close),
+                None,
+            )
+        });
+
+        let event: [String; 4] = test.read(|tx| {
+            Ok(tx.query_row(
+                "SELECT old_text, new_text, old_cadence, new_cadence FROM instruction_events
+                  WHERE instruction_id = ?1 AND kind = 'edited'",
+                [added.row_id],
+                |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?]),
+            )?)
+        });
+
+        assert_eq!(event, ["Say hello", "Say goodbye", "start", "close"]);
+    }
+}
+
+mod given_a_session_with_its_start_instruction_pending {
+    use super::*;
+
+    /// The baseline's start instruction.
+    const START: &str = "i1";
+
+    mod when_the_start_instruction_is_removed_in_the_session {
+        use super::*;
+
+        fn act() -> (TestWorkspace, session::Session, Instruction) {
+            let mut test = TestWorkspace::new();
+            let started = start_session(&mut test, "s1");
+            let workspace = test.workspace.clone();
+            let removed = test.write(|tx| {
+                instruction::remove(
+                    tx,
+                    START,
+                    Some(&workspace),
+                    &reason_of("Covered by the skill"),
+                    Some(&started),
+                )
+            });
+            (test, started, removed)
+        }
+
+        #[test]
+        fn then_nothing_is_pending_in_the_session() {
+            let (mut test, started, _) = act();
+            assert!(
+                test.read(|tx| instruction::pending(tx, &started))
+                    .is_empty()
+            );
+        }
+
+        #[test]
+        fn then_it_names_the_session_that_removed_it() {
+            let (_, _, removed) = act();
+            assert_eq!(
+                removed.removal.unwrap().removed_session.as_deref(),
+                Some("s1")
+            );
+        }
+
+        #[test]
+        fn then_the_removed_event_lists_the_session_where_it_was_pending() {
+            let (mut test, _, removed) = act();
+            let details: String = test.read(|tx| {
+                Ok(tx.query_row(
+                    "SELECT details FROM instruction_events WHERE instruction_id = ?1 AND kind = 'removed'",
+                    [removed.row_id],
+                    |row| row.get(0),
+                )?)
+            });
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&details).unwrap()["sessions"],
+                serde_json::json!(["s1"])
+            );
+        }
+    }
+}
+
+mod given_a_workspace_with_a_removed_workspace_instruction {
+    use super::*;
+
+    #[test]
+    fn when_another_workspace_is_initialised_from_it_then_the_removed_instruction_is_not_copied() {
+        let mut test = TestWorkspace::new();
+        let workspace = test.workspace.clone();
+        let removed = test.write(|tx| {
+            instruction::remove(tx, "i1", Some(&workspace), &reason_of("Outdated"), None)
+        });
+
+        let copy = test.write(|tx| {
+            workspace::init(
+                tx,
+                &Locator::Named("copy".to_owned()),
+                None,
+                &InitSource::CopyFrom(workspace.name.clone()),
+            )
+        });
+
+        let texts: Vec<String> = test
+            .read(|tx| instruction::list(tx, Some(&copy), Some(Layer::Workspace), None, false))
+            .into_iter()
+            .map(|instruction| instruction.text)
+            .collect();
+        assert!(!texts.contains(&removed.text));
+    }
+}
+
+mod given_a_baseline_workspace {
+    use super::*;
+
+    #[test]
+    fn then_each_of_its_instructions_has_an_added_event() {
+        let mut test = TestWorkspace::new();
+        let workspace = test.workspace.clone();
+
+        let missing: i64 = test.read(|tx| {
+            Ok(tx.query_row(
+                "SELECT COUNT(*) FROM instructions i WHERE i.workspace_id = ?1 AND NOT EXISTS
+                   (SELECT 1 FROM instruction_events e WHERE e.instruction_id = i.id AND e.kind = 'added')",
+                [workspace.id],
+                |row| row.get(0),
+            )?)
+        });
+
+        assert_eq!(missing, 0);
     }
 }
 
@@ -310,7 +547,9 @@ mod given_a_workspace {
     fn when_an_unknown_instruction_is_removed_then_it_is_not_found() {
         let mut test = TestWorkspace::new();
 
-        let error = test.write_err(|tx| instruction::remove(tx, "i999", None));
+        let error = test.write_err(|tx| {
+            instruction::remove(tx, "i999", None, &reason_of("No longer needed"), None)
+        });
 
         assert_eq!(error.code, ErrorCode::InstructionNotFound);
     }
@@ -319,28 +558,43 @@ mod given_a_workspace {
     fn when_a_harness_instruction_is_added_without_a_harness_then_it_is_refused() {
         let mut test = TestWorkspace::new();
 
-        let error = test
-            .write_err(|tx| instruction::add(tx, Layer::Harness, None, None, Cadence::Start, "x"));
+        let error = test.write_err(|tx| {
+            instruction::add(tx, Layer::Harness, None, None, Cadence::Start, "x", None)
+        });
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
     }
 
     #[test]
-    fn when_a_harness_instruction_is_added_with_an_invalid_harness_then_it_is_refused() {
+    fn when_a_harness_instruction_is_added_with_a_harness_outside_the_set_then_it_is_refused() {
         let mut test = TestWorkspace::new();
 
         let error = test.write_err(|tx| {
             instruction::add(
                 tx,
                 Layer::Harness,
-                Some("Claude Code"),
+                Some("claude"),
                 None,
                 Cadence::Start,
                 "x",
+                None,
             )
         });
 
-        assert_eq!(error.code, ErrorCode::InvalidName);
+        assert_eq!(error.code, ErrorCode::HarnessUnknown);
+    }
+
+    #[test]
+    fn when_instructions_are_listed_for_a_harness_outside_the_set_then_it_is_refused() {
+        let mut test = TestWorkspace::new();
+
+        let error = test
+            .test
+            .store
+            .read(|tx| instruction::list(tx, None, None, Some("claude"), false))
+            .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::HarnessUnknown);
     }
 
     #[test]
@@ -348,7 +602,15 @@ mod given_a_workspace {
         let mut test = TestWorkspace::new();
 
         let error = test.write_err(|tx| {
-            instruction::add(tx, Layer::Global, Some("codex"), None, Cadence::Start, "x")
+            instruction::add(
+                tx,
+                Layer::Global,
+                Some("codex"),
+                None,
+                Cadence::Start,
+                "x",
+                None,
+            )
         });
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
@@ -359,7 +621,7 @@ mod given_a_workspace {
         let mut test = TestWorkspace::new();
 
         let error = test.write_err(|tx| {
-            instruction::add(tx, Layer::Workspace, None, None, Cadence::Start, "x")
+            instruction::add(tx, Layer::Workspace, None, None, Cadence::Start, "x", None)
         });
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
@@ -369,8 +631,9 @@ mod given_a_workspace {
     fn when_an_instruction_is_added_with_blank_text_then_it_is_refused() {
         let mut test = TestWorkspace::new();
 
-        let error = test
-            .write_err(|tx| instruction::add(tx, Layer::Global, None, None, Cadence::Start, "  "));
+        let error = test.write_err(|tx| {
+            instruction::add(tx, Layer::Global, None, None, Cadence::Start, "  ", None)
+        });
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
     }
@@ -388,6 +651,7 @@ mod given_a_workspace {
                 Some(&workspace),
                 Cadence::Close,
                 "Wrap up",
+                None,
             )
         });
 

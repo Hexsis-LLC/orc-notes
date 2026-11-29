@@ -5,12 +5,14 @@ mod support;
 
 use ornotes_core::entry;
 use ornotes_core::session::Session;
-use ornotes_core::types::StatusGroup;
 use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode, fog};
 use serde_json::json;
-use support::{TestWorkspace, add_entry, start_session};
+use support::{
+    MOVE_REASON, TestWorkspace, add_done_entry, add_entry, delete_moving, human_notes, reason,
+    remove_status_moving, set_status_because, start_session,
+};
 
 /// Session s1 holding e1 and e2 in `work`/`doing` with fog items f1 and f2
 /// attached, e3 in `check`/`doing` with fog item f3, and e4 in `work`/`done`
@@ -19,10 +21,10 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let session = start_session(&mut test, "s1");
     let workspace = test.workspace.clone();
-    add_entry(&mut test, &session, "first", "work", Some("doing"));
-    add_entry(&mut test, &session, "second", "work", Some("doing"));
-    add_entry(&mut test, &session, "checked", "check", Some("doing"));
-    add_entry(&mut test, &session, "finished", "work", Some("done"));
+    add_entry(&mut test, &session, "first", "work", "doing");
+    add_entry(&mut test, &session, "second", "work", "doing");
+    add_entry(&mut test, &session, "checked", "check", "doing");
+    add_done_entry(&mut test, &session, "finished", "work");
     for (title, id) in [("who reviews?", "e1"), ("which API?", "e2"), ("how?", "e3")] {
         test.write(|tx| fog::add(tx, &workspace, &session, title, Some(id)));
     }
@@ -78,8 +80,9 @@ mod given_an_entry_holding_fog {
     fn when_it_moves_to_dropped_then_it_is_refused_as_holding_fog() {
         let (mut test, workspace, session) = setup();
 
-        let error =
-            test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "dropped"));
+        let error = test.write_err(|tx| {
+            set_status_because(tx, &workspace, &session, "e1", "dropped", "not needed")
+        });
 
         assert_eq!(error.code, ErrorCode::EntryHoldsFog);
     }
@@ -94,88 +97,20 @@ mod given_an_entry_holding_fog {
     }
 
     #[test]
-    fn when_its_fog_item_is_promoted_and_it_moves_to_done_then_it_is_allowed() {
+    fn when_its_fog_item_is_promoted_and_answered_and_it_moves_to_done_then_it_is_allowed() {
         let (mut test, workspace, session) = setup();
-        test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "question", None));
+        test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "question", "open"));
+        // The promoted entry e5 is e1's child, which must be finished too.
+        test.write(|tx| entry::set_status(tx, &workspace, &session, "e5", "answered"));
 
         let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
 
         assert_eq!(moved.status, "done");
     }
-
-    mod when_it_moves_to_another_workflows_done_status {
-        use super::*;
-
-        fn act() -> (TestWorkspace, Workspace, Error) {
-            let (mut test, workspace, session) = setup();
-            let error = test.write_err(|tx| {
-                entry::set_workflow(tx, &workspace, &session, "e1", "check", "done")
-            });
-            (test, workspace, error)
-        }
-
-        #[test]
-        fn then_it_is_refused_as_holding_fog() {
-            assert_eq!(act().2.code, ErrorCode::EntryHoldsFog);
-        }
-
-        #[test]
-        fn then_the_entry_keeps_its_workflow_and_version() {
-            let (mut test, workspace, _) = act();
-            let e1 = test.read(|tx| entry::get(tx, &workspace, "e1"));
-            assert_eq!((e1.workflow.as_str(), e1.version), ("work", 1));
-        }
-    }
 }
 
 mod given_entries_holding_fog_and_a_workflow_change {
     use super::*;
-
-    mod when_their_status_is_regrouped_as_done {
-        use super::*;
-
-        fn act() -> (TestWorkspace, Workspace, Error) {
-            let (mut test, workspace, session) = setup();
-            let change = StatusChange {
-                group: Some(StatusGroup::Done),
-                ..Default::default()
-            };
-            let error = test.write_err(|tx| {
-                workflow::set_status(tx, &workspace, &session, "work", "doing", change)
-            });
-            (test, workspace, error)
-        }
-
-        #[test]
-        fn then_it_is_refused_as_holding_fog() {
-            assert_eq!(act().2.code, ErrorCode::EntryHoldsFog);
-        }
-
-        #[test]
-        fn then_the_details_list_every_blocked_entry() {
-            let error = act().2;
-            let entries: Vec<&str> = error.details.as_ref().unwrap()["entries"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|entry| entry["id"].as_str().unwrap())
-                .collect();
-            assert_eq!(entries, ["e1", "e2"]);
-        }
-
-        #[test]
-        fn then_the_status_stays_in_progress() {
-            let (mut test, workspace, _) = act();
-            let work = test.read(|tx| workflow::get(tx, &workspace, "work"));
-            assert_eq!(work.status("doing").unwrap().group, StatusGroup::InProgress);
-        }
-
-        #[test]
-        fn then_no_version_is_written() {
-            let (mut test, workspace, _) = act();
-            assert_eq!(state(&mut test, &workspace, "e1").1, 1);
-        }
-    }
 
     #[test]
     fn when_their_status_is_marked_as_needing_the_human_then_it_is_allowed() {
@@ -185,10 +120,17 @@ mod given_entries_holding_fog_and_a_workflow_change {
             ..Default::default()
         };
 
-        let work = test
-            .write(|tx| workflow::set_status(tx, &workspace, &session, "work", "doing", change));
+        let notes = human_notes(r#"{"e1": "For a person.", "e2": "For a person."}"#);
+        let options = workflow::ChangeOptions {
+            human_notes: Some(&notes),
+            ..Default::default()
+        };
 
-        assert!(work.status("doing").unwrap().needs_human);
+        let work = test.write(|tx| {
+            workflow::set_status_with(tx, &workspace, &session, "work", "doing", change, options)
+        });
+
+        assert!(work.workflow.status("doing").unwrap().needs_human);
     }
 
     mod when_their_status_is_merged_into_done {
@@ -197,7 +139,15 @@ mod given_entries_holding_fog_and_a_workflow_change {
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
             let error = test.write_err(|tx| {
-                workflow::merge_status(tx, &workspace, &session, "work", "doing", "done")
+                workflow::merge_status(
+                    tx,
+                    &workspace,
+                    &session,
+                    "work",
+                    "doing",
+                    "done",
+                    &reason(MOVE_REASON),
+                )
             });
             (test, workspace, error)
         }
@@ -220,7 +170,7 @@ mod given_entries_holding_fog_and_a_workflow_change {
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
             let error = test.write_err(|tx| {
-                workflow::remove_status(tx, &workspace, &session, "work", "doing", Some("done"))
+                remove_status_moving(tx, &workspace, &session, "work", "doing", "done")
             });
             (test, workspace, error)
         }
@@ -249,6 +199,7 @@ mod given_entries_holding_fog_and_a_workflow_change {
                     &session,
                     ("work", "doing"),
                     ("work", "done"),
+                    &reason(MOVE_REASON),
                 )
             });
             (test, workspace, error)
@@ -271,9 +222,8 @@ mod given_entries_holding_fog_and_a_workflow_change {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
-            let error = test.write_err(|tx| {
-                workflow::delete(tx, &workspace, &session, "check", Some(("work", "done")))
-            });
+            let error = test
+                .write_err(|tx| delete_moving(tx, &workspace, &session, "check", ("work", "done")));
             (test, workspace, error)
         }
 
@@ -321,8 +271,18 @@ mod given_a_finished_entry {
         use super::*;
 
         fn act() -> (TestWorkspace, Workspace, Error) {
-            let (mut test, workspace, _) = setup();
-            let error = test.write_err(|tx| fog::move_to(tx, &workspace, "f1", "s1", Some("e4")));
+            let (mut test, workspace, session) = setup();
+            let error = test.write_err(|tx| {
+                fog::move_to(
+                    tx,
+                    &workspace,
+                    &session,
+                    "f1",
+                    "s1",
+                    Some("e4"),
+                    &reason("belongs there"),
+                )
+            });
             (test, workspace, error)
         }
 
@@ -352,11 +312,11 @@ mod given_a_finished_entry {
 mod given_a_deleted_finished_entry_still_holding_fog {
     use super::*;
 
-    /// Deleting an entry now moves its fog to the top level, so this state
-    /// only exists in data written before that; it is set up directly.
+    /// Deleting an entry that holds fog is refused, so this state only
+    /// exists in data written before that; the fog is attached directly.
     fn setup_deleted() -> (TestWorkspace, Workspace, Session) {
         let (mut test, workspace, session) = setup();
-        test.write(|tx| entry::delete(tx, &workspace, &session, "e4"));
+        test.write(|tx| entry::delete(tx, &workspace, &session, "e4", &reason("shipped")));
         test.write(|tx| {
             tx.execute(
                 "UPDATE fog_items SET entry_id = (SELECT id FROM entries WHERE number = 4)
@@ -386,7 +346,7 @@ mod given_a_deleted_finished_entry_still_holding_fog {
         fn then_it_stays_deleted_without_a_new_version() {
             let (mut test, workspace, _) = act();
             let e4 = test.read(|tx| entry::get(tx, &workspace, "e4"));
-            assert_eq!((e4.deleted, e4.version), (true, 2));
+            assert_eq!((e4.deleted, e4.version), (true, 3));
         }
     }
 }

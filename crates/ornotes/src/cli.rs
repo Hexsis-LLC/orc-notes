@@ -18,8 +18,8 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "NAME")]
     pub workspace: Option<String>,
 
-    /// The session: the acting session for a write (or the ORNOTES_SESSION
-    /// environment variable), or a filter for a read.
+    /// The session: the acting session, which every session write requires,
+    /// or a filter for a read.
     #[arg(long, global = true, value_name = "NAME")]
     pub session: Option<String>,
 
@@ -41,7 +41,8 @@ pub enum Command {
     /// Start, resume, list, and close sessions.
     #[command(subcommand)]
     Session(SessionCommand),
-    /// Print the instructions that apply, or manage them.
+    /// Print the instructions that apply to a session or a harness, or
+    /// manage them.
     Instructions(InstructionsArgs),
     /// Define and reshape workflows.
     #[command(subcommand)]
@@ -63,9 +64,103 @@ pub enum Command {
     Link(LinkCommand),
     /// Show what an ornotes:// reference names.
     Show(ShowArgs),
-    /// Install the OR Notes skill for Claude Code.
+    /// Install and acknowledge the OR Notes skill for Claude Code.
     #[command(subcommand)]
     Skills(SkillsCommand),
+}
+
+/// What a command does to OR Notes, which decides the checks it meets
+/// before it runs (ADR 0006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Reads only; never held by the skill gate or an acknowledgement.
+    Read,
+    /// Changes the database; meets the skill gate first.
+    Write,
+    /// Manages the skill itself (`skills install`, `skills status`, and
+    /// `skills ack`), so the skill gate never blocks the command that clears
+    /// it.
+    Skills,
+}
+
+impl Command {
+    /// Whether the command reads, writes, or manages the skill. Every
+    /// subcommand is listed, so a new one must be classified.
+    pub fn kind(&self) -> Kind {
+        match self {
+            Command::Init(_) => Kind::Write,
+            Command::Workspace(command) => match command {
+                WorkspaceCommand::List | WorkspaceCommand::Show => Kind::Read,
+            },
+            Command::Session(command) => match command {
+                SessionCommand::List { .. } => Kind::Read,
+                SessionCommand::Start { .. }
+                | SessionCommand::Resume { .. }
+                | SessionCommand::Close { .. }
+                | SessionCommand::Reopen { .. }
+                | SessionCommand::Delete { .. }
+                | SessionCommand::Restore { .. } => Kind::Write,
+            },
+            Command::Instructions(args) => match &args.command {
+                None | Some(InstructionsCommand::List { .. } | InstructionsCommand::Pending) => {
+                    Kind::Read
+                }
+                Some(
+                    InstructionsCommand::Add { .. }
+                    | InstructionsCommand::Edit { .. }
+                    | InstructionsCommand::Remove { .. }
+                    | InstructionsCommand::Ack { .. },
+                ) => Kind::Write,
+            },
+            Command::Workflow(command) => match command {
+                WorkflowCommand::List | WorkflowCommand::Show { .. } => Kind::Read,
+                WorkflowCommand::Create { .. }
+                | WorkflowCommand::Rename { .. }
+                | WorkflowCommand::Delete { .. }
+                | WorkflowCommand::Status(_)
+                | WorkflowCommand::Transition(_)
+                | WorkflowCommand::MoveEntries { .. } => Kind::Write,
+            },
+            Command::Entry(command) => match command {
+                EntryCommand::Show { .. }
+                | EntryCommand::List(_)
+                | EntryCommand::Transitions { .. }
+                | EntryCommand::History { .. }
+                | EntryCommand::Diff { .. } => Kind::Read,
+                EntryCommand::HumanNote(args) => match &args.command {
+                    None => Kind::Read,
+                    Some(HumanNoteCommand::Set { .. }) => Kind::Write,
+                },
+                EntryCommand::Add { .. }
+                | EntryCommand::Edit { .. }
+                | EntryCommand::Status { .. }
+                | EntryCommand::Workflow { .. }
+                | EntryCommand::Move { .. }
+                | EntryCommand::Delete { .. }
+                | EntryCommand::Restore { .. }
+                | EntryCommand::Link(_)
+                | EntryCommand::Unlink(_) => Kind::Write,
+            },
+            Command::Fog(command) => match command {
+                FogCommand::List { .. } | FogCommand::History { .. } => Kind::Read,
+                FogCommand::Add { .. }
+                | FogCommand::Edit { .. }
+                | FogCommand::Promote { .. }
+                | FogCommand::Move { .. }
+                | FogCommand::Dismiss { .. } => Kind::Write,
+            },
+            Command::Map(_) | Command::Changes(_) | Command::Link(_) | Command::Show(_) => {
+                Kind::Read
+            }
+            Command::Log(args) => match &args.command {
+                None => Kind::Read,
+                Some(LogCommand::Add { .. }) => Kind::Write,
+            },
+            Command::Skills(command) => match command {
+                SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => Kind::Skills,
+            },
+        }
+    }
 }
 
 #[derive(Debug, Args)]
@@ -94,12 +189,12 @@ pub enum SessionCommand {
     /// Start a session in the harness its orchestrator runs in.
     Start {
         name: String,
-        /// The harness, such as claude-code, codex, or t3-code.
+        /// The harness: claude-code, codex, or t3-code.
         #[arg(long)]
         harness: String,
     },
     /// Resume a session: its unfinished entries, those waiting on the human,
-    /// fog, recent log lines, and recent versions.
+    /// fog, recent log lines, recent versions, and recent session events.
     Resume {
         name: String,
         /// Record that the session now runs in this harness.
@@ -112,14 +207,30 @@ pub enum SessionCommand {
         #[arg(long)]
         all: bool,
     },
-    /// Close a session that holds no unfinished entries or fog items.
+    /// Close a session that holds no unfinished entries or fog items, once
+    /// its pending and close instructions are acknowledged.
     Close { name: String },
     /// Reopen a closed session.
-    Reopen { name: String },
+    Reopen {
+        name: String,
+        /// Why it reopens, kept on its events.
+        #[arg(long)]
+        reason: String,
+    },
     /// Delete a closed session, hiding it and its entries.
-    Delete { name: String },
+    Delete {
+        name: String,
+        /// Why it is deleted, kept on its events.
+        #[arg(long)]
+        reason: String,
+    },
     /// Restore a deleted session.
-    Restore { name: String },
+    Restore {
+        name: String,
+        /// Why it is restored, kept on its events.
+        #[arg(long)]
+        reason: String,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -155,15 +266,34 @@ pub enum InstructionsCommand {
         #[arg(long, value_parser = parse_cadence)]
         cadence: Option<Cadence>,
     },
-    /// Remove an instruction.
-    Remove { id: String },
+    /// Remove an instruction, keeping it in history: it is never due again.
+    Remove {
+        id: String,
+        /// Why it is removed, kept on the instruction and its events.
+        #[arg(long)]
+        reason: String,
+    },
     /// List instructions.
     List {
         #[arg(long, value_parser = parse_layer)]
         layer: Option<Layer>,
         #[arg(long)]
         harness: Option<String>,
+        /// List only removed instructions, with their reasons.
+        #[arg(long)]
+        removed: bool,
     },
+    /// Acknowledge an instruction pending in the acting session, once you
+    /// have done what it says.
+    Ack {
+        id: String,
+        /// What you did, kept with the acknowledgement.
+        #[arg(long)]
+        note: Option<String>,
+    },
+    /// List the instructions pending in the session, which hold its writes
+    /// until acknowledged.
+    Pending,
 }
 
 #[derive(Debug, Subcommand)]
@@ -177,11 +307,14 @@ pub enum WorkflowCommand {
     /// Rename a workflow.
     Rename { workflow: String, new_name: String },
     /// Delete a workflow, moving its entries.
+    #[command(mut_arg("reason", |arg| arg.requires("move_to")))]
     Delete {
         workflow: String,
-        /// Where its entries move, as <workflow>:<status>.
-        #[arg(long, value_name = "WORKFLOW:STATUS")]
+        /// Where its entries move, as <workflow>:<status>; needs --reason.
+        #[arg(long, value_name = "WORKFLOW:STATUS", requires = "reason")]
         move_to: Option<String>,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
     /// Change a workflow's statuses.
     #[command(subcommand)]
@@ -190,6 +323,7 @@ pub enum WorkflowCommand {
     #[command(subcommand)]
     Transition(TransitionCommand),
     /// Move every entry in one status to a status of another workflow.
+    #[command(mut_arg("reason", |arg| arg.required(true)))]
     MoveEntries {
         /// <workflow>:<status>
         #[arg(long, value_name = "WORKFLOW:STATUS")]
@@ -197,7 +331,35 @@ pub enum WorkflowCommand {
         /// <workflow>:<status>
         #[arg(long, value_name = "WORKFLOW:STATUS")]
         to: String,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
+}
+
+/// What a workflow change that moves entries takes beside the change
+/// itself. Each command that flattens it says when `--reason` is required.
+#[derive(Debug, Args)]
+pub struct EntryChangeArgs {
+    /// A JSON file mapping each entry the change puts into a status that
+    /// needs the human to its human note, such as {"e12": "..."}, or `-` for
+    /// standard input.
+    #[arg(long, value_name = "PATH")]
+    pub human_notes: Option<String>,
+    /// Why the entries move, kept on the workflow change and on each moved
+    /// entry's version.
+    #[arg(long)]
+    pub reason: Option<String>,
+}
+
+/// What a workflow change that regroups or marks entries, but moves none,
+/// takes beside the change itself.
+#[derive(Debug, Args)]
+pub struct HumanNotesArgs {
+    /// A JSON file mapping each entry the change puts into a status that
+    /// needs the human to its human note, such as {"e12": "..."}, or `-` for
+    /// standard input.
+    #[arg(long, value_name = "PATH")]
+    pub human_notes: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -212,6 +374,9 @@ pub enum StatusCommand {
         /// Mark it as needing the human.
         #[arg(long)]
         needs_human: bool,
+        /// Require a reason to move an entry into it.
+        #[arg(long)]
+        requires_reason: bool,
         /// Place it right after this status.
         #[arg(long)]
         after: Option<String>,
@@ -232,23 +397,38 @@ pub enum StatusCommand {
         needs_human: bool,
         #[arg(long)]
         not_needs_human: bool,
+        /// Require a reason to move an entry into it.
+        #[arg(long, conflicts_with = "not_requires_reason")]
+        requires_reason: bool,
+        /// Stop requiring a reason to move an entry into it.
+        #[arg(long)]
+        not_requires_reason: bool,
         /// Its new 1-based position.
         #[arg(long)]
         position: Option<usize>,
+        #[command(flatten)]
+        change: HumanNotesArgs,
     },
-    /// Merge a status into another.
+    /// Merge a status into another, moving its entries.
+    #[command(mut_arg("reason", |arg| arg.required(true)))]
     Merge {
         workflow: String,
         status: String,
         #[arg(long)]
         into: String,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
     /// Remove a status, moving its entries.
+    #[command(mut_arg("reason", |arg| arg.requires("move_to")))]
     Remove {
         workflow: String,
         status: String,
-        #[arg(long)]
+        /// Where its entries move; needs --reason.
+        #[arg(long, requires = "reason")]
         move_to: Option<String>,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
 }
 
@@ -262,6 +442,25 @@ pub enum TransitionCommand {
         from: String,
         #[arg(long)]
         to: String,
+        /// Require a reason to move an entry along it.
+        #[arg(long)]
+        requires_reason: bool,
+    },
+    /// Mark or unmark a transition as requiring a reason.
+    #[command(group(clap::ArgGroup::new("reason_mark").required(true).args(["requires_reason", "not_requires_reason"])))]
+    Set {
+        workflow: String,
+        /// A status, or `any` for the transition from every status.
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        to: String,
+        /// Require a reason to move an entry along it.
+        #[arg(long)]
+        requires_reason: bool,
+        /// Stop requiring a reason to move an entry along it.
+        #[arg(long)]
+        not_requires_reason: bool,
     },
     /// Remove a transition.
     Remove {
@@ -281,6 +480,18 @@ pub struct BodyArgs {
     /// Read the body from a file, or `-` for standard input.
     #[arg(long, value_name = "PATH")]
     pub body_file: Option<String>,
+}
+
+/// The flags that write an entry's human note in the same command.
+#[derive(Debug, Args)]
+pub struct HumanNoteFlags {
+    /// The entry's human note: Markdown for a person, written in the same
+    /// command.
+    #[arg(long, conflicts_with = "human_note_file")]
+    pub human_note: Option<String>,
+    /// Read the human note from a file, or `-` for standard input.
+    #[arg(long, value_name = "PATH")]
+    pub human_note_file: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -316,10 +527,13 @@ pub enum EntryCommand {
         title: String,
         #[arg(long)]
         workflow: String,
+        /// Where it starts: any status not in the done group.
         #[arg(long)]
-        status: Option<String>,
+        status: String,
         #[command(flatten)]
         body: BodyArgs,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
         #[arg(long, value_name = "ENTRY")]
         part_of: Option<String>,
         #[arg(long, value_name = "ENTRY")]
@@ -345,23 +559,49 @@ pub enum EntryCommand {
         /// Append text to the body.
         #[arg(long)]
         append: Option<String>,
+        /// Empty the body.
+        #[arg(long, conflicts_with_all = ["body", "body_file", "append"])]
+        clear_body: bool,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
     },
     /// Move an entry to another status.
-    Status { entry: String, status: String },
+    Status {
+        entry: String,
+        status: String,
+        /// Why it moves, kept in its history; required when the status or
+        /// the transition requires a reason.
+        #[arg(long)]
+        reason: Option<String>,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
+    },
     /// List the statuses an entry can move to.
     Transitions { entry: String },
     /// Move an entry to another workflow.
     Workflow {
         entry: String,
         workflow: String,
+        /// Where it lands: any status not in the done group.
         #[arg(long)]
         status: String,
+        /// Why it moves, kept in its history; required to reopen a finished
+        /// entry.
+        #[arg(long)]
+        reason: Option<String>,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
     },
-    /// Move an entry, and its fog, to another session.
+    /// Move an entry, and its fog, to another session: one of the acting
+    /// session's entries to any open session, or another session's entry to
+    /// the acting session, taking it over.
     Move {
         entry: String,
         #[arg(long, value_name = "SESSION")]
         to_session: String,
+        /// Why the entry moves, kept on its version.
+        #[arg(long)]
+        reason: String,
     },
     /// List an entry's versions.
     History { entry: String },
@@ -371,14 +611,53 @@ pub enum EntryCommand {
         from: i64,
         to: Option<i64>,
     },
-    /// Delete an entry, keeping its history.
-    Delete { entry: String },
+    /// Delete a finished entry, keeping its history.
+    Delete {
+        entry: String,
+        /// Why it is deleted, kept in its history.
+        #[arg(long)]
+        reason: String,
+    },
     /// Restore a deleted entry.
-    Restore { entry: String },
+    Restore {
+        entry: String,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
+    },
+    /// Show an entry's human note, or set it.
+    HumanNote(HumanNoteArgs),
     /// Link an entry to another.
     Link(LinkArgs),
     /// Remove a link.
-    Unlink(LinkArgs),
+    Unlink(UnlinkArgs),
+}
+
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+pub struct HumanNoteArgs {
+    /// The entry whose human note to show.
+    #[arg(required = true)]
+    pub entry: Option<String>,
+    /// Show the note as of this version.
+    #[arg(long)]
+    pub version: Option<i64>,
+    #[command(subcommand)]
+    pub command: Option<HumanNoteCommand>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HumanNoteCommand {
+    /// Set an entry's human note: Markdown for a person.
+    #[command(group(clap::ArgGroup::new("note").required(true).args(["text", "file"])))]
+    Set {
+        entry: String,
+        /// The note.
+        #[arg(long)]
+        text: Option<String>,
+        /// Read the note from a file, or `-` for standard input.
+        #[arg(long, value_name = "PATH")]
+        file: Option<String>,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -397,6 +676,26 @@ pub struct LinkArgs {
     pub entry: String,
     #[command(flatten)]
     pub target: LinkTarget,
+    /// Replace the entry's parent with the --part-of entry.
+    #[arg(
+        long,
+        requires_all = ["reason", "part_of"],
+        conflicts_with_all = ["blocked_by", "related_to"]
+    )]
+    pub replace: bool,
+    /// Why the parent is replaced, kept in the entry's history.
+    #[arg(long, requires = "replace")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct UnlinkArgs {
+    pub entry: String,
+    #[command(flatten)]
+    pub target: LinkTarget,
+    /// Why the link is removed, kept in the history of each entry it changes.
+    #[arg(long)]
+    pub reason: String,
 }
 
 #[derive(Debug, Subcommand)]
@@ -407,7 +706,7 @@ pub enum FogCommand {
         #[arg(long)]
         entry: Option<String>,
     },
-    /// List fog items.
+    /// List fog items: the open ones, then the dismissed ones.
     List {
         #[arg(long)]
         entry: Option<String>,
@@ -423,8 +722,11 @@ pub enum FogCommand {
         fog: String,
         #[arg(long)]
         workflow: String,
+        /// Where the new entry starts: any status not in the done group.
         #[arg(long)]
-        status: Option<String>,
+        status: String,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
     },
     /// Move a fog item to another session.
     Move {
@@ -433,9 +735,19 @@ pub enum FogCommand {
         to_session: String,
         #[arg(long)]
         entry: Option<String>,
+        /// Why it moves, kept in its history.
+        #[arg(long)]
+        reason: String,
     },
-    /// Remove a fog item.
-    Remove { fog: String },
+    /// Dismiss a fog item: it stays, marked as dismissed with the reason.
+    Dismiss {
+        fog: String,
+        /// Why it is dismissed, shown wherever it is listed.
+        #[arg(long)]
+        reason: String,
+    },
+    /// List a fog item's changes: added, retitled, moved, promoted, dismissed.
+    History { fog: String },
 }
 
 #[derive(Debug, Args)]
@@ -483,11 +795,14 @@ pub enum LinkCommand {
     Workspace,
     /// A reference to a session.
     Session { name: String },
-    /// A reference to an entry, or one of its versions.
+    /// A reference to an entry, one of its versions, or its human note.
     Entry {
         entry: String,
-        #[arg(long)]
+        #[arg(long, conflicts_with = "human_note")]
         version: Option<i64>,
+        /// A reference that asks for the entry's human note.
+        #[arg(long)]
+        human_note: bool,
     },
     /// A reference to a comparison of two versions.
     Compare { entry: String, from: i64, to: i64 },
@@ -506,6 +821,8 @@ pub enum SkillsCommand {
     Install,
     /// Compare the installed skill's version with the CLI's.
     Status,
+    /// Record that you reread the skill this CLI installed or refreshed.
+    Ack,
 }
 
 fn parse_cadence(text: &str) -> Result<Cadence, String> {

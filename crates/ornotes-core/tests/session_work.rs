@@ -7,14 +7,16 @@ use ornotes_core::session::{self, Session, SessionState};
 use ornotes_core::session_work;
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, fog};
-use support::{TestWorkspace, add_entry, start_session};
+use support::{TestWorkspace, ack_all, add_entry, reason, set_status_because, start_session};
 
-/// Session s1 with one unfinished entry e1 and one top-level fog item f1.
+/// Session s1, its instructions acknowledged, with one unfinished entry e1
+/// and one top-level fog item f1.
 fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let session = start_session(&mut test, "s1");
+    ack_all(&mut test, "s1");
     let workspace = test.workspace.clone();
-    add_entry(&mut test, &session, "unfinished", "work", None);
+    add_entry(&mut test, &session, "unfinished", "work", "todo");
     test.write(|tx| fog::add(tx, &workspace, &session, "unknown", None));
     (test, workspace, session)
 }
@@ -51,13 +53,15 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
         }
     }
 
-    mod when_the_entry_is_done_and_the_fog_item_removed {
+    mod when_the_entry_is_dropped_and_the_fog_item_dismissed {
         use super::*;
 
         fn act() -> (TestWorkspace, Workspace, Session) {
             let (mut test, workspace, session) = setup();
-            test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "dropped"));
-            test.write(|tx| fog::remove(tx, &workspace, "f1"));
+            test.write(|tx| {
+                set_status_because(tx, &workspace, &session, "e1", "dropped", "not needed")
+            });
+            test.write(|tx| fog::dismiss(tx, &workspace, &session, "f1", &reason("answered")));
             let closed = test.write(|tx| session_work::close(tx, &workspace, "s1"));
             (test, workspace, closed)
         }
@@ -71,7 +75,9 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
         #[test]
         fn then_the_session_can_be_reopened() {
             let (mut test, workspace, _) = act();
-            let reopened = test.write(|tx| session::reopen(tx, &workspace, "s1"));
+            let reopened = test.write(|tx| {
+                session::reopen(tx, &workspace, "s1", &support::reason_of("tidying up"))
+            });
             assert_eq!(reopened.state, SessionState::Open);
         }
     }
@@ -113,11 +119,12 @@ mod given_a_session_with_nested_entries_a_blocker_and_fog {
         let mut test = TestWorkspace::new();
         let session = start_session(&mut test, "s1");
         let workspace = test.workspace.clone();
-        add_entry(&mut test, &session, "parent", "work", None);
+        add_entry(&mut test, &session, "parent", "work", "todo");
         for title in ["child a", "child b"] {
             let child = NewEntry {
                 title: title.into(),
                 workflow: "work".into(),
+                status: "todo".into(),
                 parent: Some("e1".into()),
                 ..Default::default()
             };
@@ -180,15 +187,25 @@ mod given_an_entry_whose_parent_is_in_another_session {
         let session = start_session(&mut test, "s1");
         start_session(&mut test, "s2");
         let workspace = test.workspace.clone();
-        add_entry(&mut test, &session, "parent", "work", None);
+        add_entry(&mut test, &session, "parent", "work", "todo");
         let child = NewEntry {
             title: "child".into(),
             workflow: "work".into(),
+            status: "todo".into(),
             parent: Some("e1".into()),
             ..Default::default()
         };
         test.write(|tx| entry::add(tx, &workspace, &session, &child));
-        test.write(|tx| entry::move_to_session(tx, &workspace, &session, "e2", "s2"));
+        test.write(|tx| {
+            entry::move_to_session(
+                tx,
+                &workspace,
+                &session,
+                "e2",
+                "s2",
+                &reason("handing over"),
+            )
+        });
         (test, workspace)
     }
 

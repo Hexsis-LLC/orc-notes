@@ -4,10 +4,13 @@ use crate::cli::MapArgs;
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use ornotes_core::map::{self, Map, MapFog, MapNode, MapScope};
+use ornotes_core::session;
 
 pub fn run(args: &MapArgs, ctx: &mut Context) -> CommandResult {
     let session = ctx.session_flag.clone();
     let built = ctx.read(|tx, workspace| {
+        // An entry's map ignores the session, but the name must still exist.
+        session::filter_row(tx, workspace, session.as_deref())?;
         let scope = match (&args.entry, &session) {
             (Some(entry), _) => MapScope::Entry(entry),
             (None, Some(session)) => MapScope::Session(session),
@@ -63,11 +66,13 @@ fn node(entry: &MapNode, depth: usize, lines: &mut Vec<String>) {
 
 fn fog(items: &[MapFog], depth: usize, lines: &mut Vec<String>) {
     for item in items {
-        lines.push(format!(
-            "{}? {} {}",
-            "  ".repeat(depth),
-            item.id,
-            item.title
-        ));
+        let mut line = format!("{}? {} {}", "  ".repeat(depth), item.id, item.title);
+        if item.resolution.is_some() {
+            line.push_str(&format!(
+                "  (dismissed: {})",
+                item.reason.as_deref().unwrap_or("no reason recorded")
+            ));
+        }
+        lines.push(line);
     }
 }

@@ -1,0 +1,52 @@
+---
+status: accepted
+---
+
+# Hold writes until instructions and the skill are acknowledged
+
+The owner decided that due instructions and a refreshed skill must be acknowledged before an agent writes again ([instructions](../product-decisions.md#have-agents-acknowledge-due-instructions), [skill](../product-decisions.md#gate-writes-on-a-current-acknowledged-skill)). This records how the CLI tracks what is pending, what clears it, the order in which writes are refused, and how an agent can always get unstuck. The tables are in [ADR 0005](0005-schema-version-3-reasons-events-and-rules.md).
+
+## Instructions
+
+- **Pending.** `start` instructions become pending for a session when it starts, resumes, or is reopened; `every:<N>` instructions when a session write brings its write count to a multiple of N. The write that makes them due succeeds and prints them under `Instructions due:` with how to acknowledge each. An instruction already pending in a session stays one row.
+- **Acknowledged.** `ornotes instructions ack <id> [--note <text>] --session <name>` moves one instruction from `pending_instructions` to `instruction_acks`. It doesn't count as a write, so it can never make another instruction due, and it is refused with `INSTRUCTION_NOT_PENDING` for an instruction that isn't pending.
+- **Close instructions are never stored as pending.** `session close` computes the `close` instructions that apply and refuses with `INSTRUCTIONS_PENDING` while any has no acknowledgement since the session's latest start, resume, or reopen event, printing them with the refusal. The refusal rolls back fully, like every refusal. `instructions ack` accepts a `close` instruction that applies to the session. Once all are acknowledged the close succeeds and prints none, so no instruction appears after a session has closed.
+- **Removed instructions stop blocking.** Removing an instruction deletes its pending rows and lists those sessions in the removal's event.
+
+## The skill
+
+- After the CLI refreshes Claude Code's global copy of the skill, or `skills install` writes it, writes are refused with `SKILL_ACK_REQUIRED` until `ornotes skills ack` records the CLI's version and the skill's content hash in `skill_acks`. One acknowledgement covers one version and content hash, so a newer CLI, or a rebuild with different skill text, needs another.
+- A copy is current when its marker names the CLI's version and content hash. Writes are refused with `SKILL_MISSING` when there's no global copy and no current per-project copy, `SKILL_REFRESH_FAILED` when rewriting an out-of-date copy failed, `SKILL_NEWER_THAN_CLI` when a copy's marker names a newer version than the CLI (the CLI never downgrades it), and `SKILL_PROJECT_COPY_OUTDATED` when a per-project copy (`<repository root>/.claude/skills/ornotes/SKILL.md`) is older.
+- A newer release found by the future update check needs one acknowledgement per version. The track that builds the update check records it on `skill_acks` by version.
+- No check reads the network, so none of this blocks offline use.
+
+## The order of refusals
+
+A command meets these checks in order, and the first that fails refuses it:
+
+1. `NOT_INSTALLED_CLI`, for every command, reads included: a build that isn't the first `ornotes` on `PATH` runs only when `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` are both set.
+2. The skill gate, for every write: `SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`, then `SKILL_ACK_REQUIRED`.
+3. `INSTRUCTIONS_PENDING`, for every session write and `session close`.
+4. `ENTRIES_OVERDUE`, for every session write while the acting session holds an overdue entry.
+5. The command's own rules.
+
+Checks 3 and 4 run inside the command's transaction, so a refused command changes nothing.
+
+## Exemptions that prevent a deadlock
+
+A refusal must never block the only command that clears it:
+
+- `skills install`, `skills status`, and `skills ack` skip the skill gate.
+- `instructions ack` skips `INSTRUCTIONS_PENDING` and `ENTRIES_OVERDUE`, and isn't counted as a write.
+- `entry status`, `entry workflow`, `entry move`, and `entry touch` on an overdue entry skip `ENTRIES_OVERDUE`.
+- `session keep` and `session close` clear `STALE_SESSIONS`, which only `session start` and `session resume` meet, and the session being resumed doesn't count as stale.
+- Reads are never held by acknowledgements.
+
+## Considered Options
+
+- **Print due instructions only, as before.** Rejected by the owner's decision: an agent could scroll past them.
+- **Store close instructions as pending on the refused close.** Rejected: it would make one refusal commit state, breaking the rule that a refused command changes nothing, and agents see the same steps either way.
+- **Acknowledge the skill per version only.** Rejected: a rebuilt CLI with changed skill text at the same version would then skip the reread.
+- **Keep skill acknowledgements in a settings file.** Rejected: the database already holds machine-wide state in one transactional place, and the CLI opens it for every write.
+
+Accepted on 2026-11-29 ([issue #26](https://github.com/exaby73/or-notes/issues/26)).

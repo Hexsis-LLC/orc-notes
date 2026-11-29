@@ -21,7 +21,7 @@ OR Notes tracks commitments, not documentation. Only the orchestrator writes to 
 2. Run `ornotes session list` to see the open sessions, their last activity (as an age such as `2h ago`), and their unfinished entries and fog. Look for stale sessions and ask the user whether to clean them up (close them, which keeps them readable).
 3. Resume your session with `ornotes session resume <name>`, or start one with `ornotes session start <name> --harness <harness>`. Use the harness you run in: `claude-code`, `codex`, or `t3-code`. Resuming prints where you stand: unfinished entries, those waiting on the human, fog, the most recent session log lines, and recent versions.
 4. Read `ornotes instructions --session <name>` and follow them.
-5. Name the acting session on every write: `--session <name>`, or set `ORNOTES_SESSION=<name>` once.
+5. Name the acting session on every write with `--session <name>`.
 6. As you work, log each decision, approval, and merge with `ornotes log add <text>` (see [Session log](#session-log)). OR Notes is your only log: keep no checkpoint file beside it.
 
 After compaction, run `ornotes session resume <name>` again and read its summary before you act, then reread `ornotes instructions`.

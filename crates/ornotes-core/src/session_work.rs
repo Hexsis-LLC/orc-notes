@@ -5,16 +5,21 @@
 use crate::entry::{self, EntrySummary, ListFilter};
 use crate::error::{Error, ErrorCode, Result};
 use crate::fog::{self, FogItem};
+use crate::instruction::{self, PendingInstruction};
 use crate::log::{self, LogLine};
-use crate::session::{self, Session, SessionState};
+use crate::session::{self, EventKind, HarnessChange, Session, SessionEvent, SessionState};
 use crate::version::{Snapshot, entry_id};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::json;
 
-/// Closes a session, refusing while it holds any fog item or unfinished
-/// entry, and listing each one in the refusal.
+/// Closes a session, refusing, in this order (FR-017): with
+/// `INSTRUCTIONS_PENDING` while any start or write instruction is pending,
+/// with `SESSION_NOT_EMPTY` while it holds any open fog item or unfinished entry,
+/// listing each one, and with `INSTRUCTIONS_PENDING` while any close
+/// instruction that applies has no acknowledgement since its latest start
+/// (see [`instruction::close_due`]).
 pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Session> {
     let found = session::find(conn, workspace, name)?;
     if found.state == SessionState::Closed {
@@ -23,8 +28,9 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Ses
             format!("the session '{}' is already closed", found.name),
         ));
     }
+    instruction::ensure_none_pending_to(conn, &found, "close")?;
     let unfinished = unfinished(conn, workspace, &found)?;
-    let fog = fog::list(conn, workspace, Some(&found.name), None)?;
+    let fog = fog::list_open(conn, workspace, Some(&found.name), None)?;
     if !unfinished.is_empty() || !fog.is_empty() {
         let mut parts = Vec::new();
         if !unfinished.is_empty() {
@@ -33,23 +39,28 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Ses
         }
         if !fog.is_empty() {
             let ids: Vec<&str> = fog.iter().map(|item| item.id.as_str()).collect();
-            parts.push(format!("fog items {}", ids.join(", ")));
+            parts.push(format!("open fog items {}", ids.join(", ")));
         }
         return Err(Error::new(
             ErrorCode::SessionNotEmpty,
             format!(
-                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and turn each fog item into an entry, move it, or remove it",
+                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> --reason <text>`), or dismiss it (`ornotes fog dismiss <fog> --reason <text>`)",
                 found.name,
                 parts.join(" and ")
             ),
         )
         .with_details(json!({"unfinished": unfinished, "fog": fog})));
     }
+    let close = instruction::close_due(conn, workspace, &found)?;
+    if !close.is_empty() {
+        return Err(instruction::pending_error(&found, &close, "close"));
+    }
     let now = crate::clock::now();
     conn.execute(
         "UPDATE sessions SET closed_at = ?2, last_activity_at = ?2 WHERE id = ?1",
         params![found.id, now],
     )?;
+    session::record_event(conn, found.id, EventKind::Closed, None, None)?;
     session::get(conn, found.id)
 }
 
@@ -101,7 +112,7 @@ pub const RECENT_VERSIONS: i64 = 10;
 pub const RECENT_LOG_LINES: usize = 10;
 
 /// A session's unfinished entries, the entries among them waiting on the
-/// human, its fog items, its most recent log lines (oldest first), and its
+/// human, its fog items (open, then dismissed), its most recent log lines (oldest first), and its
 /// most recent versions.
 pub fn summary(
     conn: &Connection,
@@ -153,5 +164,34 @@ pub fn summary(
         fog: fog::list(conn, workspace, Some(&session.name), None)?,
         log_lines: log::recent(conn, session, RECENT_LOG_LINES)?,
         recent,
+    })
+}
+
+/// What an agent reads when it resumes a session: the summary, the harness
+/// change the resume recorded, if any, the session's most recent events,
+/// newest first, this resume's among them, and the instructions pending in
+/// it, this resume's start instructions among them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Resumption {
+    #[serde(flatten)]
+    pub summary: SessionSummary,
+    pub harness_changed: Option<HarnessChange>,
+    pub events: Vec<SessionEvent>,
+    pub pending_instructions: Vec<PendingInstruction>,
+}
+
+/// Resumes a session (see [`session::resume`]) and reads where it stands.
+pub fn resume(
+    conn: &Connection,
+    workspace: &Workspace,
+    name: &str,
+    harness: Option<&str>,
+) -> Result<Resumption> {
+    let (resumed, harness_changed) = session::resume(conn, workspace, name, harness)?;
+    Ok(Resumption {
+        summary: summary(conn, workspace, &resumed)?,
+        harness_changed,
+        events: session::recent_events(conn, &resumed, session::RECENT_EVENTS)?,
+        pending_instructions: instruction::pending(conn, &resumed)?,
     })
 }

@@ -1,0 +1,261 @@
+# Incremental Learning: Strict CLI for agents
+
+Never overwrite an earlier phase. Each phase begins by reading the learning of every declared dependency phase. A root phase reads the marked Pattern Seed section below. Parallel sibling phases do not assume or consume each other's learning.
+
+<!-- cadre:pattern-seed:start -->
+## Pattern Seed
+
+<!-- cadre:memory:start -->
+{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[{"path":"patterns/core-invariant-guards.md","sha256":"7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"}]}
+<!-- cadre:memory:end -->
+
+Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
+
+- Spec revision: 1
+- Plan revision: 1
+
+| Pattern | Relevance to this track | Constraints to carry forward |
+| --- | --- | --- |
+| `patterns/core-invariant-guards.md` | Almost every requirement adds a core rule that several commands can break: the finish checks (`ENTRY_BLOCKED`, `ENTRY_HAS_UNFINISHED_CHILDREN`, beside #25's `ENTRY_HOLDS_FOG`) on `entry status`, `entry restore`, and every workflow-level change; the delete refusals; `NOT_IN_ACTING_SESSION` on every entry and fog write; `INSTRUCTIONS_PENDING` and `ENTRIES_OVERDUE` on every session write; `REGROUP_CHANGES_DONE` and `NO_PATH_TO_DONE` on workflow changes; and `NO_CHANGE` on every no-op. | Put each check in `ornotes-core`, not the CLI. Inside the command's transaction, make the change, run the check, then write versions, events, write counts, and pending instructions, so a refusal rolls everything back; refuse before the change only when the rule reads state the change doesn't touch. Find every path that changes the guarded fields, including bulk and workflow-level ones, and call the check on each. Check only operations that can break the rule, so an older violation can't block an unrelated change. Make each refusal say what to do from where the agent stands, and list what blocked it in `error.details` when it covers several items; a deleted session needs `ornotes session restore` first. Test each path Given/When/Then: refused, and nothing changed, including no new version. The guard doesn't repair data that broke the rule before it existed. |
+
+Project guidance also carried forward: `.cadre/guidelines.md` (the core owns every rule, one transaction per command, text and `--json` as public interfaces with semantic versioning, Given/When/Then tests asserting only their names) and its "Delivering through Cadre" notes (real SHA-256 handoff hashes, one product commit per commit group, `task check` on the merged tree after integrating parallel lanes, `git branch -d` after merge, `.cadre/` kept out of formatters).
+<!-- cadre:pattern-seed:end -->
+
+## Phase 1: Rebase, decisions, and architecture records
+
+### Inputs read
+
+Pattern Seed (`core-invariant-guards.md`), `.cadre/guidelines.md` as merged by PR #23, issue #26, the approved spec and plan, `docs/product-decisions.md`, `docs/product/overview.md`, `GLOSSARY.md`, ADRs 0002 to 0004.
+
+### Task observations
+
+- T1.1, T1.2 (`894c382`): merged `origin/main` (`f3c1652`) instead of rebasing, so the reconciled track commit `1177617` stays reachable; schema is at version 2 with `log_lines`; eight register entries plus Changed notes.
+- T1.3 (`87a8928`): overview and glossary amended; new terms Human note, Acknowledgement, Staleness rule.
+- T1.4 to T1.6 (`a1483ea`): ADR 0005 (schema v3) and ADR 0006 (acknowledgement model); Amended notes on ADRs 0002 to 0004.
+
+### Decisions and corrections
+
+- ADR bodies keep their text and gain Amended notes (docs-governance), so ADR 0004's changes live in its note, not its body.
+- `docs/development/cli.md`'s non-installed-build notice stays until P8 changes the code; T11.2 amends it.
+- Refresh handoff (for T12.4): `.cadre/guidelines.md` says deleting an entry moves its fog to the top level, the update check is skipped silently, and a non-installed build prints a notice; all three change in this track.
+
+### Reusable pattern candidates
+
+None yet.
+
+### Phase completion
+
+- Commit: `a1483ea7cc7f29d9764da48c6f389dd7161d0931`
+- Human verification: not claimed; Autonomous phase verification by the agent (task check 555 passed).
+
+## Phase 2: Schema version 3, error codes, and shared plumbing
+
+### Inputs read
+
+Phase 1 learning, ADR 0005, ADR 0006, `crates/ornotes-core/src/{schema,store,version,types,clock,error}.rs`, both crates' `tests/support/mod.rs`.
+
+### Task observations
+
+- T2.2 (`000e636`): 26 codes added after `INSTRUCTION_NOT_FOUND`; variants are the CamelCase of each code (`ErrorCode::NoChange`, `ErrorCode::HumanNoteRequired`, ...).
+- T2.1 (`a107fc5`): `MIGRATION_3`; `schema::create_at_version(conn, n)` (doc-hidden) builds fixtures at an older version. The old schema-1 fixture dropped tables from a newest-schema database, which can't undo v3's ALTERs.
+- T2.3 (`f153d2b`): `types::Reason::new(text, what)`, `types::HARNESSES` and `validate_harness`, `version::VersionNote { reason, also_changed }` with `write_version_with`, `sweep_workflow_with(.., reason)`, `version::HUMAN_NOTE_FIELD`, `clock::seconds_ago(secs)`, and CLI test support `Env::sql(sql)`.
+
+### Decisions and corrections
+
+- `write_version_with` reads `entries.human_note` itself, stores it on the version row, and reports `human_note` as changed when it differs from the latest version's, so later phases only update `entries.human_note` and call it.
+- No clock override in the shipped binary: tests age rows with `clock::seconds_ago` (core) or `Env::sql` (CLI).
+- CLI test support already isolates `ORNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and `PATH` (a temporary `bin` whose `ornotes` links to the built binary), so the `NOT_INSTALLED_CLI` gate (P8) sees tests as the installed CLI.
+- `render::describe_changes` will need wording for the new changed fields `human_note` and `touched` (P4, P10).
+
+### Reusable pattern candidates
+
+None yet.
+
+### Phase completion
+
+- Commit: `f153d2b9c54dd3658278a55789855a51709d8097`
+- Human verification: not claimed; Autonomous phase verification by the agent (a real v2 database upgraded with backup; task check 571 passed).
+
+## Phase 3: Finish checks
+
+### Inputs read
+
+Pattern Seed, Phase 2 learning, spec FR-020 to FR-023, `entry.rs`, `fog.rs`, the CLI entry commands and tests.
+
+### Task observations
+
+- T3.1 (`94399a9`): `entry::ensure_finish_checks(conn, row)` (pub(crate)) runs the closed-session rule always and, for a live done-group entry, `ENTRY_HOLDS_FOG`, `ENTRY_BLOCKED`, `ENTRY_HAS_UNFINISHED_CHILDREN`; it replaces the paired calls in `set_status`, `set_workflow`, `restore`.
+- T3.2 (`0f14289`): `NewEntry.status` is a `String`; a done-group starting status is refused in `entry::insert` (`STATUS_DONE_NOT_ALLOWED`); `--status` required on `entry add` and `fog promote`.
+- T3.3 (`b550c63`): `entry::delete(.., &Reason)`; refusal order `ENTRY_UNFINISHED`, `ENTRY_HAS_CHILDREN`, `ENTRY_HAS_DEPENDENTS`, `ENTRY_HOLDS_FOG`; fog no longer moves to the top level on delete.
+
+### Decisions and corrections
+
+- `..Default::default()` on `NewEntry` fills an empty status, which fails at run time with `STATUS_NOT_FOUND`, not at compile time: search for call sites.
+- Open item for P4: `ensure_finished_entries_hold_no_fog` must filter `resolution IS NULL`; refusal advice still names `fog remove` and `entry unlink` without `--reason`.
+- Not guarded (outside FR-020): linking a finished entry to an unfinished blocker or child afterwards.
+
+### Phase completion
+
+- Commit: `b550c63dea9e62080f710529b320f547bac517ec`, integrated as `1b9c93a`; task check on the merged tree passed (622).
+
+## Phase 8: Skill strictness and notices
+
+### Inputs read
+
+Pattern Seed, Phase 2 learning, ADR 0006, spec FR-005 to FR-009, `main.rs`, `skill.rs`, `output.rs`, `commands/skills.rs`, the skills tests.
+
+### Task observations
+
+- T8.1 (`6c5a8b5`): `skill::ensure_installed_cli` in `main.rs` after parsing.
+- T8.2 (`05ed9c6`): `cli::Kind {Read, Write, Skills}` via an exhaustive `Command::kind()` (no wildcard: every new subcommand must be classified); `skill::check`; `ornotes_core::semver`; `Env::new` installs the skill, `Env::without_skill` doesn't.
+- T8.3 (`d58680e`): `ornotes_core::skill_ack`; `skills ack`; `Env::new` also acknowledges the skill.
+- T8.4 (`ef35b51`): notices on standard output; macOS-only offline test under `sandbox-exec`.
+
+### Decisions and corrections
+
+- `skills install` refuses to overwrite a newer copy; `skills ack` refuses with `SKILL_ACK_REQUIRED` when it refreshed the copy in the same run; a failed refresh is silent on reads.
+- New commands in later phases (`instructions ack`, `fog dismiss`, `entry touch`, `entry human-note`, `workspace set`, `session keep`, `transition set`, `instructions pending`) must be added to `Command::kind()`; `instructions ack` is a write (not exempt from the skill gate).
+
+### Reusable pattern candidates
+
+- An exhaustive match with no wildcard to classify every subcommand, so a new command can't skip a gate.
+
+### Phase completion
+
+- Commit: `ef35b510713c94b1f27987acdd206f31a6ec32b9`, integrated as `a527abb`; task check on the merged P3+P8 tree passed (697).
+
+## Phase 6: Session and workspace identity
+
+### Inputs read
+
+Pattern Seed, Phase 2 learning, spec FR-011 to FR-015, `context.rs`, `output.rs`, `session.rs`, `session_work.rs`, `entry.rs`, `fog.rs`, `link.rs`, `detect.rs`, `workspace.rs`.
+
+### Task observations
+
+- T6.1 (`82915a0`): `Context` tracks the acting session; envelope `session` field; `Session: <name>.` is the last text line, after due instructions.
+- T6.2 (`d04dc66`): `validate_harness` in `session::start/resume` and `instruction::add/list`; `instruction::applicable` keeps the lenient slug check so old sessions still get their instructions.
+- T6.3 (`fb86a01`): `entry::ensure_in_acting_session` (before the change); `fog::{edit, move_to, remove}` take `&Session`; `entry::move_to_session(.., &Reason)`.
+- T6.4 (`c2b43f7`): `session::{EventKind (incl. Kept), SessionEvent, record_event, recent_events, events_after, HarnessChange}`; `session_work::resume` returns `Resumption`; `session_work::close` writes the `closed` event last.
+- T6.5 (`f122a1f`): `Locator::RepositoryNamed`; `GIT_LAYOUT_INVALID`; `WORKSPACE_NAME_TAKEN` replaces the `-2` suffix.
+
+### Decisions and corrections
+
+- Integration (`e892305`) conflicted with P3 and P8 in `entry.rs`, `fog.rs`, `output.rs`, and tests; resolved with the ownership check before the delete guards, and test fixtures adapted to P3's rules (`mark_deleted` for an unfinished deleted entry).
+- Open for main after P4 merges: wire `NOT_IN_ACTING_SESSION` into P4's new `fog dismiss` and `entry human-note set` (AC-062).
+- `entry::ensure_closed_session_stays_done` is unreachable on single-entry paths now (the acting session is open and owns the entry) but stays inside `ensure_finish_checks`.
+
+### Phase completion
+
+- Commit: `f122a1f7c6769cc67ba8fbbb2ff1aadc3b9521dc`, integrated as `e892305`; task check on the merged tree passed (816).
+
+## Phase 7: Instruction acknowledgement
+
+### Inputs read
+
+Phase 6 learning, ADR 0006, spec FR-016 to FR-019, `instruction.rs`, `session.rs`, `session_work.rs`, `context.rs`, `commands/instructions.rs`, `commands/session.rs`.
+
+### Task observations
+
+- T7.1 (`566e6dd`): core `instruction::{make_pending, count_write, pending, ensure_none_pending, ack}`; start instructions become pending in `session::start/resume/reopen`; `Context::session_write` and `instructions::change` call `ensure_none_pending` before the work and `count_write` after; `Context::session_ack` runs `instructions ack` with neither.
+- T7.2 (`ce86886`): `session_work::close` order `SESSION_CLOSED`, stored pending, `SESSION_NOT_EMPTY`, `instruction::close_due`; a refused close rolls back but still prints close instructions.
+- T7.3 (`0850de3`): bare `ornotes instructions` refused `SESSION_REQUIRED` in the CLI view.
+- T7.4 (`7cf797c`): soft-deleted instructions (flattened `Option<Removal>`), `instruction_events`, `instructions list --removed`, `init` records `added` events and skips removed ones in `--from`.
+
+### Decisions and corrections
+
+- Test support: `Env::with_session` acknowledges its start instructions; `Env::ack_pending(session)` and `Env::ack_close(session)`; core `support::ack_all`. `Env::write` never acknowledges, so refusal tests stay honest.
+- P10 adds `ENTRIES_OVERDUE` after `ensure_none_pending` in both wrappers; `session_ack` skips it.
+- Re-acknowledging an acknowledged close instruction gives `INSTRUCTION_NOT_PENDING`.
+- Lane A (P4) merges on top of this and will need `ack_pending` in tests that start sessions or make 10+ writes.
+
+### Reusable pattern candidates
+
+- One core helper per write-protocol step (check, work, count), called from every write wrapper, with a separate wrapper for the exempt command.
+
+### Phase completion
+
+- Commit: `7cf797c0c8b80d88ff5c6cdd56dc5380c83f95b5`, integrated by fast-forward; task check passed (899).
+
+## Phase 4: Reasons and history
+
+### Inputs read
+
+Pattern Seed, Phase 3 and Phase 8 learning, spec FR-021, FR-024 to FR-028, FR-045 to FR-049, `entry.rs`, `workflow.rs`, `link.rs`, `fog.rs`, `baseline.rs`, `reference.rs`, `render.rs`, the CLI commands.
+
+### Task observations
+
+- T4.1 (`7123054`): `entry::ChangeNotes{reason, human_note}` with `set_status_with`, `set_workflow_with`, `restore_with`; `Workflow::transition_used` (own-status transition first, else `any`); `transition set`.
+- T4.2 (`ea97eee`): baseline marks; `init --from` copies them.
+- T4.3 (`c9ad95e`): `reason` on history and `show --version`; `reasons: [{version, reason}]` on `entry diff` and `changes` (a range can hold several reasons).
+- T4.4 (`89efd74`): `link::unlink(.., &Reason)`, `link::replace_parent`.
+- T4.5 (`b25e1af`): fog rows never deleted; `fog::get_open` refuses a resolved item with `INVALID_INPUT`; `fog_events`; `fog history`; `fog::list_open` for close, entry list, and counts.
+- T4.6 (`b3c922e`): `types::HumanNote`, `entry::set_human_note`, `entry::human_note(.., version)`, `has_human_note` on entry views, `Target::HumanNote` reference.
+- T4.7, T4.8 (`904de6f`): `entry::ensure_human_note_written`; `EntryEdit::changes_body()` (P5's `--clear-body` must join it); `workflow::HumanNotes::parse`, `workflow::ChangeOptions{human_notes}` with `*_with` variants (P9 adds the reason there).
+
+### Decisions and corrections
+
+- Integration (`e390867`) conflicted in 13 files with P6/P7. Main added the ownership check to `fog dismiss`, `entry::set_human_note`, and `link::replace_parent` (AC-062), passed the entry move's reason to `fog::move_with_entry`, merged `changes`' session and fog event sections, and regenerated pinned shapes after review.
+- Test helpers from P4: core `set_status_because`, `set_status_noted`, `add_entry_noted`, `human_note`, `human_notes`; tests that drop, reopen, or enter needs-human must use them.
+- Session `fog_count` still counts resolved fog in one path (P7 noted it); P5 or P12 should check it.
+
+### Reusable pattern candidates
+
+- Options struct plus `*_with` variants for workflow-level changes, so later rules add fields instead of changing signatures.
+
+### Phase completion
+
+- Commit: `904de6fd828604fde2b059a8cb366f777ca9e127`, integrated as `e390867`; task check on the merged tree passed (1152).
+
+## Phase 5: No silent success and input validation
+
+### Inputs read
+
+Phase 4 learning (and earlier), spec FR-029 to FR-034, `entry.rs`, `fog.rs`, `instruction.rs`, `session.rs`, `workflow.rs`, the CLI list and filter commands.
+
+### Task observations
+
+- T5.1 (`232acea`): `NO_CHANGE` from inside each core command (entry edit/status/workflow/move, fog edit/move, instructions edit); `entry status` to the current status is now `NO_CHANGE`, not `TRANSITION_NOT_ALLOWED`.
+- T5.2 (`206ef25`): blank `--body`, `--body-file`, and `--append` refused; `entry edit --clear-body` joins `EntryEdit::changes_body()`.
+- T5.3 (`72e7c7a`): `entry::validate_filter`; `session::filter_row` resolves session filters to ids; a deleted session's name is `SESSION_NOT_FOUND` with `details.deleted`.
+- T5.4 (`e76bd45`): `validate_title` (no surrounding whitespace, no control characters, at most 300 characters); `parse_since` refuses zero durations and future times.
+- T5.5 (`d74d1b2`): exact `workflow::get`, `Workflow::status`, `session::find`; `*_ignoring_case` finders only for `did_you_mean` and uniqueness.
+
+### Decisions and corrections
+
+- Blank `--append` refused (beyond FR-030, under the principle).
+- `fog_count` already counts only open fog; P4's note was stale.
+- P9 can reuse the "refuse from inside the command before any version" pattern for workflow no-ops.
+
+### Reusable pattern candidates
+
+- Pair an exact finder with a case-insensitive one used only for hints and uniqueness, never to resolve a name.
+
+### Phase completion
+
+- Commit: `d74d1b288c91646ca897a88b7a64998c4ee49344`, integrated by fast-forward; task check passed (1298).
+
+## Phase 9: Workflow integrity
+
+### Inputs read
+
+Phase 5 learning (and earlier), spec FR-029, FR-035 to FR-037, `workflow.rs`, `entry.rs`, `commands/workflow.rs`.
+
+### Task observations
+
+- T9.1 (`fc371ff`): `entry::ensure_finish_checks_all(conn, rows)` aggregates; `REGROUP_CHANGES_DONE` after the change and after `ensure_closed_sessions_stay_done`; `affected: [{id, title}]` on workflow-level changes; `EntryChange{workflow, affected}`.
+- T9.2 (`e008df9`): `Workflow::stranded()`; `ensure_path_to_done(conn, before)` refuses only statuses the change strands; core helper `support::build_workflow`.
+- T9.3 (`bc9b7fd`): `ChangeOptions.reason`; `--reason` required on merge, remove/delete with `--move-to`, and move-entries; `NO_CHANGE` for same-name renames, empty `status set`, and move-entries with no live entry.
+
+### Decisions and corrections
+
+- `status set` takes no `--reason` (a regroup can't move or finish entries); it uses `HumanNotesArgs`.
+- The `moved` count of move-entries counts live entries only.
+- P10 extends `StatusChange::is_empty` and `changes_nothing` with the check-within fields.
+
+### Reusable pattern candidates
+
+- For a guard over a derived graph property, compare before and after so older violations don't block repairs.
+
+### Phase completion
+
+- Commit: `bc9b7fd9a89fe14d45d64146c67b73d41c45bae6`, integrated by fast-forward; task check passed (1391).

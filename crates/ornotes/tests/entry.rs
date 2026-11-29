@@ -20,7 +20,16 @@ mod given_an_open_session {
 
         fn act() -> (Env, support::Run) {
             let env = Env::with_session();
-            let run = env.run(&["--json", "entry", "add", "Ship", "--workflow", "work"]);
+            let run = env.run(&[
+                "--json",
+                "entry",
+                "add",
+                "Ship",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ]);
             (env, run)
         }
 
@@ -38,19 +47,6 @@ mod given_an_open_session {
     }
 
     #[test]
-    fn when_an_entry_is_added_with_ornotes_session_set_then_it_belongs_to_that_session() {
-        let env = Env::with_session();
-
-        let run = env.run_with(
-            &env.repo,
-            &["--json", "entry", "add", "Ship", "--workflow", "work"],
-            &[("ORNOTES_SESSION", "s1")],
-        );
-
-        assert_eq!(run.json()["data"]["entry"]["session"], "s1");
-    }
-
-    #[test]
     fn when_an_entry_is_added_with_its_body_on_standard_input_then_it_has_that_body() {
         let env = Env::with_session();
         let mut command = env.command(&env.repo);
@@ -64,6 +60,8 @@ mod given_an_open_session {
                 "Plan",
                 "--workflow",
                 "work",
+                "--status",
+                "todo",
                 "--body-file",
                 "-",
             ])
@@ -81,7 +79,15 @@ mod given_an_entry_in_todo {
 
     fn setup() -> Env {
         let env = Env::with_session();
-        env.write(&["entry", "add", "Ship", "--workflow", "work"]);
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
         env
     }
 
@@ -138,7 +144,7 @@ mod given_an_entry_in_todo {
         ]);
         env.write(&["entry", "workflow", "e1", "work", "--status", "parked"]);
 
-        let moved = env.write(&["entry", "status", "e1", "dropped"]);
+        let moved = env.write(&["entry", "status", "e1", "dropped", "--reason", "not needed"]);
 
         assert_eq!(moved["data"]["entry"]["status"], "dropped");
     }
@@ -183,6 +189,8 @@ mod given_entries_in_waiting {
                 "waiting",
                 "--move-to",
                 "doing",
+                "--reason",
+                "reshaping the workflow",
             ]);
             env
         }
@@ -230,6 +238,8 @@ mod given_entries_in_waiting {
                 "waiting",
                 "--move-to",
                 "nowhere",
+                "--reason",
+                "reshaping the workflow",
             ]);
             (env, run)
         }
@@ -275,8 +285,24 @@ mod given_an_entry_moved_through_doing_to_done_and_made_part_of_another {
 
     fn setup() -> Env {
         let env = Env::with_session();
-        env.write(&["entry", "add", "first", "--workflow", "work"]);
-        env.write(&["entry", "add", "second", "--workflow", "work"]);
+        env.write(&[
+            "entry",
+            "add",
+            "first",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "second",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
         env.write(&["entry", "status", "e1", "doing"]);
         env.write(&["entry", "link", "e1", "--part-of", "e2"]);
         env.write(&["entry", "status", "e1", "done"]);
@@ -347,6 +373,8 @@ mod given_an_entry_edited_twice {
             "Plan",
             "--workflow",
             "work",
+            "--status",
+            "todo",
             "--body",
             "line one\nline two\n",
         ]);
@@ -393,7 +421,15 @@ mod given_done_unfinished_and_deleted_entries {
 
     fn setup() -> Env {
         let env = Env::with_session();
-        env.write(&["entry", "add", "unfinished", "--workflow", "work"]);
+        env.write(&[
+            "entry",
+            "add",
+            "unfinished",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
         env.write(&[
             "entry",
             "add",
@@ -401,8 +437,9 @@ mod given_done_unfinished_and_deleted_entries {
             "--workflow",
             "work",
             "--status",
-            "done",
+            "doing",
         ]);
+        env.write(&["entry", "status", "e2", "done"]);
         env.write(&[
             "entry",
             "add",
@@ -411,9 +448,20 @@ mod given_done_unfinished_and_deleted_entries {
             "question",
             "--status",
             "asked",
+            "--human-note",
+            "Please answer.",
         ]);
-        env.write(&["entry", "add", "removed", "--workflow", "work"]);
-        env.write(&["entry", "delete", "e4"]);
+        env.write(&[
+            "entry",
+            "add",
+            "removed",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        env.write(&["entry", "status", "e4", "dropped", "--reason", "not needed"]);
+        env.write(&["entry", "delete", "e4", "--reason", "not needed"]);
         env.write(&["entry", "edit", "e1", "--append", "More."]);
         env
     }
@@ -449,21 +497,27 @@ mod given_done_unfinished_and_deleted_entries {
         let env = setup();
         env.write(&["entry", "restore", "e4"]);
 
-        assert!(ids(&env.json(&["entry", "list"])).contains(&"e4".to_owned()));
+        assert!(ids(&env.json(&["entry", "list", "--all"])).contains(&"e4".to_owned()));
     }
 
     #[test]
     fn when_the_deleted_entrys_history_is_read_then_its_versions_remain() {
         let history = setup().json(&["entry", "history", "e4"]);
 
-        assert_eq!(history["data"]["versions"].as_array().unwrap().len(), 2);
+        assert_eq!(history["data"]["versions"].as_array().unwrap().len(), 3);
     }
 
+    // Only a finished entry can be deleted now, but older data may hold a
+    // deleted unfinished one, so e1 is deleted directly.
     #[test]
-    fn when_sessions_are_listed_then_the_deleted_entry_is_left_out_of_the_unfinished_count() {
-        let sessions = setup().json(&["session", "list"]);
+    fn when_an_unfinished_entry_is_deleted_directly_then_sessions_leave_it_out_of_the_unfinished_count()
+     {
+        let env = setup();
+        env.sql("UPDATE entries SET deleted_at = 'now' WHERE number = 1");
 
-        assert_eq!(sessions["data"]["sessions"][0]["unfinished_count"], 2);
+        let sessions = env.json(&["session", "list"]);
+
+        assert_eq!(sessions["data"]["sessions"][0]["unfinished_count"], 1);
     }
 }
 
