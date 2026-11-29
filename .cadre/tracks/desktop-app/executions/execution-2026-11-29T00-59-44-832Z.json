@@ -4,7 +4,7 @@
   "executionId": "2026-11-29T00-59-44-832Z",
   "trackId": "desktop-app",
   "status": "in_progress",
-  "checkpoint": "T5.4:blocked",
+  "checkpoint": "T8.5:blocked",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "autonomous",
@@ -1541,7 +1541,7 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -1560,16 +1560,31 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "135012d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Verified at 9903883 (Phase 8's HEAD): svelte-check 0 errors, Prettier and ESLint clean, Vitest 187 tests pass. mismatchMessage tests: matching versions say nothing; an older skill and a differing CLI are named with their versions; an uninstalled skill isn't a mismatch. About tests (AC-024): the CLI's version and path, the skill's path and version, the versions-differ note, and the no-CLI message. svelte-autofixer reports no issues or suggestions for Versions.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The mismatch note is computed in the front end from the versions, naming what differs, and spans the section's width.",
+          "The About page itself lands in the skill-management commit (f73402e), because it renders both sections."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/about/Versions.svelte",
+            "sha256": "845a5a20c23afaa853fc57d57889364c686a5d471b785923926bfd09ab229c56"
+          }
+        ]
+      }
     },
     "T8.2": {
       "commitGroup": "skill-management",
@@ -1580,16 +1595,32 @@
         "P1",
         "T8.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "f73402e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Verified at 9903883: About tests (AC-025's app side): Update calls skill_update for an older skill; Install calls skill_install when the skill is absent; Remove only after the confirmation (Keep it calls nothing); a refusal such as a symbolic-link skill folder shows the core's message in an alert. svelte-autofixer reports no issues or suggestions for SkillManager and the About page. Screenshots show the section and the confirmation dialog in light and dark.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Removal uses a native modal dialog, the one place a modal fits: it protects a destructive action.",
+          "The confirmation says the strict CLI refuses agents' writes until the skill is installed again (FR-022).",
+          "After any action the About query fetches again and the result is announced."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/about/SkillManager.svelte",
+            "sha256": "ceb45febc7922dd2e2ed71b6530b46013a00647eca09e7a69f515887137fed4e"
+          }
+        ]
+      }
     },
     "T8.3": {
       "commitGroup": "instructions-screen",
@@ -1599,16 +1630,36 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5016393",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Verified at 9903883: Instructions screen tests (AC-037): i1 and i2 under Global, i3 under Claude Code, i4 under Codex, each with its cadence and a copy link; its only buttons are copy links; a ?focus=i3 reference focuses i3 (AC-039's app side). cadenceLabel tests for start, close, and every:10. svelte-autofixer reports no issues or suggestions for InstructionRows, ReadOnlyNote, and the page. A screenshot matches the prototype's Instructions screen.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Cadences show the core's code with a plain reading beneath, as the prototype does.",
+          "Contract corrections in this commit: cadence is the core's 'start', 'close', or 'every:<N>'; a transition's from is null for 'from any status'.",
+          "An instruction reference focuses its row through an attachment that scrolls it into view; jsdom gets a scrollIntoView stub in vitest-setup."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/instructions/+page.svelte",
+            "sha256": "06bb7e103bf421560e4c0e4ecf2031579246f1126cc585200512cc7186db974f"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/instructions/InstructionRows.svelte",
+            "sha256": "5f1a87995f0eabacb90ab26df1026ea02641ed0cbab3136d5d672c3fcc9ddd1f"
+          }
+        ]
+      }
     },
     "T8.4": {
       "commitGroup": "instructions-tab",
@@ -1619,16 +1670,37 @@
         "P1",
         "T8.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9903883",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 9903883: workspace Instructions tab tests (AC-038): i6 with its text, cadence, and copy link; the workflow's statuses in order; a status's group and needs-you mark; a transition from any status reads 'Any status'. svelte-autofixer reports no issues or suggestions for WorkflowReference and the tab page. A screenshot matches the prototype's workspace instructions.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The workflow reference is a three-column grid of workflows, each with a statuses table and a transitions list, as in the prototype.",
+          "Pending acknowledgements stay out of scope (a follow-up after strict-cli)."
+        ],
+        "failedApproaches": [
+          "A scripted edit of WorkflowReference missed after Prettier reflowed it; fixed and verified by the test."
+        ],
+        "openQuestions": [],
+        "nextAction": "T8.5 waits for Phase 3.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/instructions/WorkflowReference.svelte",
+            "sha256": "02982e6c3dddc154d2eaf094961802c544d7d465f7d0d0223a27d5dd64a2e5f9"
+          },
+          {
+            "path": "apps/desktop/src/routes/w/[workspace]/instructions/+page.svelte",
+            "sha256": "f60004f665709085b38ab7f3d706692fd19f7a0579a06a6d7a7ec36a8a04bbba"
+          }
+        ]
+      }
     },
     "T8.5": {
       "id": "T8.5",
@@ -1641,7 +1713,7 @@
         "T8.3",
         "T8.4"
       ],
-      "status": "pending",
+      "status": "blocked",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -1650,7 +1722,7 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": null
+      "blocker": "Phase 8's User Manual Verification runs in task app:dev against the read-only database and a temporary CLAUDE_CONFIG_DIR, so, like T4.8, it waits for Phase 3 to be integrated. T8.1 to T8.4 are complete."
     },
     "P9": {
       "id": "P9",
