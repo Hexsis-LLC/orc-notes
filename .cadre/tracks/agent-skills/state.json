@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "agent-skills",
+  "title": "Agent skills for Claude Code, Codex, Antigravity, and Cursor",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-d3ca2d1d4b0a9b704d6ed0dceb3aa325",
+    "plan": "op:track-d3ca2d1d4b0a9b704d6ed0dceb3aa325",
+    "dependencyContext": "op:track-d3ca2d1d4b0a9b704d6ed0dceb3aa325"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-d3ca2d1d4b0a9b704d6ed0dceb3aa325"
+    }
+  ]
+}
