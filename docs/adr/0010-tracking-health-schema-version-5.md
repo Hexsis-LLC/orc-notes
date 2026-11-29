@@ -46,7 +46,7 @@ Indexes keep drift counts and checkpoint computation within the CLI's speed targ
 - A write whose subject is a live unfinished entry with no next step is refused with `NEXT_STEP_REQUIRED`, unless the same command sets it or finishes the entry.
 - A change of the next step is an entry-level change: it moves `entries.checked_at`, the staleness clock of [ADR 0005](0005-schema-version-3-reasons-events-and-rules.md), so `entry next` also clears an overdue entry, as `entry touch` does.
 
-- A write's subjects are the entries it is about: the entry the command names, and the entry `fog add --entry` or `fog move --entry` attaches open fog to, so each refuses that entry with no next step, or drifting. The target of `entry link` (with `--replace` too) or `entry unlink`, such as e1 in `entry link e2 --related-to e1`, isn't a subject, though the link may write a version on it too: the link is the source entry's change, so only the source is checked.
+- A write's subjects are the entries it is about: the entry the command names, and the entry `fog add --entry` or `fog move --entry` attaches open fog to, so each refuses that entry with no next step, or drifting. The target of `entry link` (with `--replace` too) or `entry unlink`, such as e1 in `entry link e2 --related-to e1`, isn't a subject, though the link may write a version on it too: the link is the source entry's change, so only the source is checked. For the same reason, `checkpoint settle --outcome follow-up` checks none of the line's entries: the line is already written and counted toward their drift, and each follow-up only links to them, so an entry that started drifting or lost its next step after the line doesn't refuse it.
 
 ### Drift
 

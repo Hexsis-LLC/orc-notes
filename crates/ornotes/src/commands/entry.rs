@@ -100,11 +100,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 next_step: optional_next_step(next_step)?,
             };
             // An edit that gives the next step resolves its entry being
-            // overdue, as `entry next` does (ADR 0006, FR-043).
+            // overdue, as `entry next` does, and a new one goes through the
+            // checkpoint for it (ADR 0006, FR-043).
             let options = match edit.next_step {
                 Some(_) => WriteOptions::resolving(id),
                 None => WriteOptions::on_entry(id),
-            };
+            }
+            .giving_next_step(edit.next_step.as_ref());
             let (edited, due) = ctx.session_write_with(options, |tx, workspace, session| {
                 entry::edit(tx, workspace, session, id, &edit)
             })?;
@@ -125,7 +127,8 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
             };
-            let (moved, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
+            let options = WriteOptions::resolving(id).giving_next_step(next_step.as_ref());
+            let (moved, due) = ctx.session_write_with(options, |tx, workspace, session| {
                 entry::set_status_with(tx, workspace, session, id, status, notes)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
@@ -190,7 +193,8 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
             };
-            let (moved, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
+            let options = WriteOptions::resolving(id).giving_next_step(next_step.as_ref());
+            let (moved, due) = ctx.session_write_with(options, |tx, workspace, session| {
                 entry::set_workflow_with(tx, workspace, session, id, workflow, status, notes)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
@@ -211,8 +215,9 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             next_step,
         } => {
             let next_step = required_next_step(next_step)?;
+            let options = WriteOptions::resolving(id).giving_next_step(Some(&next_step));
             let (changed_entry, due) =
-                ctx.session_write_resolving(id, |tx, workspace, session| {
+                ctx.session_write_with(options, |tx, workspace, session| {
                     entry::set_next_step(tx, workspace, session, id, &next_step)
                 })?;
             Ok(changed("Changed the next step of", &changed_entry).with_instructions(due))
@@ -276,10 +281,10 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
             };
-            let (restored, due) = ctx
-                .session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
-                    entry::restore_with(tx, workspace, session, id, notes)
-                })?;
+            let options = WriteOptions::on_entry(id).giving_next_step(next_step.as_ref());
+            let (restored, due) = ctx.session_write_with(options, |tx, workspace, session| {
+                entry::restore_with(tx, workspace, session, id, notes)
+            })?;
             Ok(changed("Restored", &restored).with_instructions(due))
         }
         EntryCommand::HumanNote(args) => human_note(args, ctx),

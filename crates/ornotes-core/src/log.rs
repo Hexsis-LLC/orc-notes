@@ -168,9 +168,13 @@ pub fn add_with_follow_ups(
 /// line's text as its body, related to each live entry the line names (a
 /// named entry deleted since is left out), and recorded on the line. For
 /// settling a checkpoint's `log_line` item with a follow-up (spec FR-035).
-/// A line of another session is refused with `NOT_IN_ACTING_SESSION`, and a
-/// named entry with no next step or drifting with `NEXT_STEP_REQUIRED` or
-/// `ENTRY_DRIFTING`, since each follow-up links to it.
+/// A line of another session is refused with `NOT_IN_ACTING_SESSION`. The
+/// line's entries aren't subjects of this write: the line is already
+/// written and counted toward their drift, and each follow-up only links to
+/// them, as `entry link` does to its target (ADR 0010). So a named entry with
+/// no next step, or one that started drifting after the line, doesn't
+/// refuse it, and a checkpoint's `log_line` item can always be settled with
+/// a follow-up (spec FR-043).
 pub fn follow_up(
     conn: &Connection,
     workspace: &Workspace,
@@ -214,8 +218,6 @@ pub fn follow_up(
         stmt.query_map([line], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?
     };
-    let rows: Vec<i64> = live.iter().map(|(row, _)| *row).collect();
-    next_step::ensure_current(conn, &rows)?;
     check_follow_ups(conn, workspace, acting, follow_ups)?;
     let ids: Vec<String> = live
         .into_iter()

@@ -1178,7 +1178,7 @@ fn subject_is_pending(
 /// checkpoint opened and so have no item, and the commands that record or
 /// settle what the checkpoint asks about. `log add` and `fog add` resolve no
 /// item, so they stay held even when they name a pending item's entry.
-pub const GOES_THROUGH: &str = "Still going through: an `entry` command on the entry a pending item is about, `entry delete` included, a `fog` command on the fog item a pending item is about, `entry status`, `entry workflow`, `entry move`, `entry touch`, `entry next`, or `entry edit` with a next step on an overdue entry of the session, `friction add`, and the settle commands; `log add` and `fog add` stay held, even with --entry";
+pub const GOES_THROUGH: &str = "Still going through: an `entry` command on the entry a pending item is about, `entry delete` included, a `fog` command on the fog item a pending item is about, `entry status`, `entry workflow`, `entry move`, `entry touch`, `entry next`, or `entry edit` with a next step on an overdue entry of the session, `entry next` or any `entry` command that gives an entry a new next step, `friction add`, and the settle commands; `log add` and `fog add` stay held, even with --entry";
 
 /// The `CHECKPOINT_PENDING` refusal of what `acting` tried (`write again`,
 /// `close`, or `open another checkpoint`) while `open` has pending items: a

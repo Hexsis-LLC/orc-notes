@@ -9,6 +9,7 @@ use crate::fog::{self, FogItem};
 use crate::friction;
 use crate::instruction::{self, Instruction, PendingInstruction};
 use crate::log::{self, LogLine};
+use crate::next_step::NextStep;
 use crate::session::{self, EventKind, HarnessChange, Session, SessionEvent, SessionState};
 use crate::version::{Snapshot, entry_id};
 use crate::workspace::Workspace;
@@ -32,6 +33,11 @@ pub struct WriteOptions<'a> {
     /// agent can record the friction a checkpoint's `friction` item asks
     /// about.
     pub skips_checkpoint: bool,
+    /// The next step the write gives its subject entry, if any: when it
+    /// differs from the entry's current one, the checkpoint doesn't hold the
+    /// write, so an entry that started drifting or lost its next step while
+    /// a checkpoint is open can always be given one (spec FR-043).
+    pub next_step: Option<&'a NextStep>,
     /// The pending instructions the write carries out with `--for`, already
     /// taken off the session's pending instructions: when pending friction
     /// or a checkpoint holds the write, its refusal says to acknowledge them
@@ -123,6 +129,12 @@ impl<'a> WriteOptions<'a> {
         }
     }
 
+    /// These options for a write that gives its subject entry `next_step`,
+    /// when it gives one.
+    pub fn giving_next_step(self, next_step: Option<&'a NextStep>) -> WriteOptions<'a> {
+        WriteOptions { next_step, ..self }
+    }
+
     /// These options for a write that carries out the pending instructions
     /// `ids` with `--for`.
     pub fn carrying_out(self, ids: &'a [&'a str]) -> WriteOptions<'a> {
@@ -156,10 +168,11 @@ impl<T> Written<T> {
 /// pending in the acting session (close instructions a refused close stored
 /// hold only its close; check 3), then while a friction key is pending in it
 /// (check 4), then while a checkpoint of it has pending items, unless the
-/// write's subject is a pending item's entry or fog item or it skips the
-/// checkpoint or resolves an overdue entry of the session (check 5), then
-/// while it holds an overdue entry other than `options.resolving` (check 6), then does `work`, settles the items the
-/// write resolved, counts the write,
+/// write's subject is a pending item's entry or fog item, it gives its
+/// subject entry a new next step, it skips the checkpoint, or it resolves an
+/// overdue entry of the session (check 5), then while it holds an overdue
+/// entry other than `options.resolving` (check 6), then does `work`, settles
+/// the items the write resolved, counts the write,
 /// makes the `every:<N>` instructions it brings due pending, and opens a
 /// checkpoint when the write brings one due (spec FR-032). A refusal, or an
 /// error from `work`, returns before the write is counted, so the caller's
@@ -182,6 +195,7 @@ pub fn session_write<T>(
     };
     friction::ensure_none_pending(conn, workspace, acting, "write again", retry)?;
     if !options.skips_checkpoint
+        && !gives_new_next_step(conn, workspace, options)?
         && !crate::staleness::resolves_overdue(conn, workspace, acting, options.resolving)?
     {
         checkpoint::ensure_none_pending(
@@ -204,6 +218,23 @@ pub fn session_write<T>(
         due,
         checkpoint,
     })
+}
+
+/// Whether the write gives its subject entry a next step other than the
+/// one it has. An entry that doesn't exist gives no exemption; the write's
+/// own rules refuse it.
+fn gives_new_next_step(
+    conn: &Connection,
+    workspace: &Workspace,
+    options: &WriteOptions<'_>,
+) -> Result<bool> {
+    let (Some(Subject::Entry(id)), Some(next)) = (options.subject, options.next_step) else {
+        return Ok(false);
+    };
+    let Ok(found) = entry::get(conn, workspace, id) else {
+        return Ok(false);
+    };
+    Ok(!crate::next_step::is_current(conn, found.row, next)?)
 }
 
 /// Runs `friction settle` in the caller's transaction: it meets only the
