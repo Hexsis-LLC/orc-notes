@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 
 // Tauri's dev window loads the dev server on a fixed port, so a taken port
 // fails loudly instead of moving.
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
 	plugins: [sveltekit()],
 	clearScreen: false,
 	server: {
@@ -11,7 +11,10 @@ export default defineConfig({
 		strictPort: true,
 		watch: { ignored: ['**/src-tauri/**'] }
 	},
+	// Component tests run Svelte's browser build in jsdom.
+	resolve: mode === 'test' ? { conditions: ['browser'] } : undefined,
 	test: {
+		environment: 'jsdom',
 		include: ['src/**/*.test.ts']
 	}
-});
+}));
