@@ -7,7 +7,9 @@
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::semver;
+use crate::whole_file;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 /// The environment variable that replaces Claude Code's folder.
 pub const CONFIG_DIR_ENV: &str = "CLAUDE_CONFIG_DIR";
@@ -131,6 +133,17 @@ pub fn marker(text: &str) -> Option<Marker<'_>> {
 /// folder or the file is a symbolic link, which may point into a repository
 /// (NFR-006).
 pub fn write(path: &Path) -> Result<()> {
+    let _held = WRITES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    write_held(path)
+}
+
+/// Held while the skill is written or removed, so two changes in one process,
+/// such as the app's commands running at once, run one after the other.
+static WRITES: Mutex<()> = Mutex::new(());
+
+fn write_held(path: &Path) -> Result<()> {
     let folder = path
         .parent()
         .expect("the skill path always has a parent folder");
@@ -147,13 +160,7 @@ pub fn write(path: &Path) -> Result<()> {
         ));
     }
     std::fs::create_dir_all(folder)?;
-    let temporary = folder.join(format!(".SKILL.md.{}.tmp", std::process::id()));
-    if let Err(error) =
-        std::fs::write(&temporary, contents()).and_then(|()| std::fs::rename(&temporary, path))
-    {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(error.into());
-    }
+    whole_file::replace(path, contents().as_bytes())?;
     Ok(())
 }
 
@@ -298,6 +305,9 @@ pub fn status_at(path: &Path) -> Result<Status> {
 /// than this version with `SKILL_NEWER_THAN_CLI`, because OR Notes never
 /// downgrades it (FR-006).
 pub fn install(path: &Path) -> Result<()> {
+    let _held = WRITES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Copy::Newer(version) = Copy::read(path) {
         return Err(Error::new(
             ErrorCode::SkillNewerThanCli,
@@ -307,13 +317,16 @@ pub fn install(path: &Path) -> Result<()> {
             ),
         ));
     }
-    write(path)
+    write_held(path)
 }
 
 /// Removes the skill at `path`, and its folder once that's empty. It refuses
 /// when the skill folder or the file is a symbolic link, which may point into
 /// a repository, and refuses with `NO_CHANGE` when no copy is there.
 pub fn remove(path: &Path) -> Result<()> {
+    let _held = WRITES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let folder = path
         .parent()
         .expect("the skill path always has a parent folder");

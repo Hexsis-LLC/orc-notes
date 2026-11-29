@@ -36,6 +36,7 @@ pub mod store;
 pub mod types;
 pub mod updates;
 pub mod version;
+mod whole_file;
 pub mod workflow;
 pub mod workspace;
 

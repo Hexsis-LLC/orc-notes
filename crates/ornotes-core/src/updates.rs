@@ -11,8 +11,10 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::semver;
+use crate::whole_file;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -106,27 +108,50 @@ pub fn read(path: &Path) -> Result<Settings> {
     }
 }
 
-/// Writes the settings to `path` whole: to a temporary file beside it, then
-/// renamed over it, so a reader never sees half a file.
+/// Held while the settings are read, changed, and written, so two changes
+/// in one process, such as the app's commands running at once, don't lose
+/// one another.
+static CHANGES: Mutex<()> = Mutex::new(());
+
+/// Writes the settings to `path` whole: to a temporary file of its own beside
+/// it, then renamed over it, so a reader never sees half a file.
 pub fn write(path: &Path, settings: &Settings) -> Result<()> {
+    let _held = CHANGES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    write_held(path, settings)
+}
+
+fn write_held(path: &Path, settings: &Settings) -> Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let mut text = serde_json::to_string_pretty(settings)
         .map_err(|error| Error::new(ErrorCode::Io, error.to_string()))?;
     text.push('\n');
-    let temporary = path.with_extension("json.tmp");
-    std::fs::write(&temporary, text)?;
-    std::fs::rename(&temporary, path)?;
+    whole_file::replace(path, text.as_bytes())?;
     Ok(())
+}
+
+/// Reads the settings, changes them with `change`, and writes them when it
+/// says they changed, all while holding [`CHANGES`].
+fn change(path: &Path, change: impl FnOnce(&mut Settings) -> bool) -> Result<Settings> {
+    let _held = CHANGES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut settings = read(path)?;
+    if change(&mut settings) {
+        write_held(path, &settings)?;
+    }
+    Ok(settings)
 }
 
 /// Turns the update-check switch on or off and returns the settings.
 pub fn set_check_for_updates(path: &Path, on: bool) -> Result<Settings> {
-    let mut settings = read(path)?;
-    settings.check_for_updates = on;
-    write(path, &settings)?;
-    Ok(settings)
+    change(path, |settings| {
+        settings.check_for_updates = on;
+        true
+    })
 }
 
 /// A release found by a check.
@@ -191,12 +216,13 @@ pub fn needs_acknowledgement(settings: &Settings, current: &str, version: &str) 
 
 /// Records the one acknowledgement of `version`, and returns the settings.
 pub fn acknowledge(path: &Path, version: &str) -> Result<Settings> {
-    let mut settings = read(path)?;
-    if !settings.acknowledged_releases.iter().any(|v| v == version) {
-        settings.acknowledged_releases.push(version.to_owned());
-        write(path, &settings)?;
-    }
-    Ok(settings)
+    change(path, |settings| {
+        let new = !settings.acknowledged_releases.iter().any(|v| v == version);
+        if new {
+            settings.acknowledged_releases.push(version.to_owned());
+        }
+        new
+    })
 }
 
 /// What a check did.
@@ -251,7 +277,7 @@ pub fn check_when(
             reason: DISABLED_REASON,
         });
     }
-    let mut settings = read(path)?;
+    let settings = read(path)?;
     if !settings.check_for_updates {
         return Ok(Check::Off);
     }
@@ -259,9 +285,11 @@ pub fn check_when(
         return Ok(Check::NotDue);
     }
     let release = source.latest()?;
-    settings.last_checked_at = Some(clock::format(now));
-    settings.latest_release = Some(release.version.clone());
-    write(path, &settings)?;
+    change(path, |settings| {
+        settings.last_checked_at = Some(clock::format(now));
+        settings.latest_release = Some(release.version.clone());
+        true
+    })?;
     Ok(Check::Checked {
         availability: availability(current, Some(&release.version)),
     })
@@ -387,6 +415,43 @@ mod tests {
             let path = settings_path(dir.path());
             set_check_for_updates(&path, false).unwrap();
             assert!(!read(&path).unwrap().check_for_updates);
+        }
+    }
+
+    mod given_many_switch_changes_at_once {
+        use super::*;
+
+        /// Turns the switch on and off from 8 threads, 10 times each.
+        fn act() -> tempfile::TempDir {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            std::thread::scope(|scope| {
+                for thread in 0..8 {
+                    let path = &path;
+                    scope.spawn(move || {
+                        for round in 0..10 {
+                            set_check_for_updates(path, (thread + round) % 2 == 0).unwrap();
+                        }
+                    });
+                }
+            });
+            dir
+        }
+
+        #[test]
+        fn then_the_file_is_still_valid_settings() {
+            let dir = act();
+            assert!(read(&settings_path(dir.path())).is_ok());
+        }
+
+        #[test]
+        fn then_no_temporary_file_is_left_beside_it() {
+            let dir = act();
+            let names: Vec<String> = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|item| item.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(names, vec![SETTINGS_FILE.to_owned()]);
         }
     }
 

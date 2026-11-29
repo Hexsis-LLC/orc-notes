@@ -167,3 +167,44 @@ mod given_a_skill_folder_that_is_a_symbolic_link {
         }
     }
 }
+
+mod given_many_installs_at_once {
+    use super::*;
+
+    /// Installs the skill from 8 threads, 10 times each.
+    fn act() -> (TempDir, PathBuf, Vec<ornotes_core::Result<()>>) {
+        let (dir, path) = skill_path();
+        let results = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..8)
+                .map(|_| {
+                    let path = &path;
+                    scope.spawn(move || (0..10).map(|_| skill::install(path)).collect::<Vec<_>>())
+                })
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|handle| handle.join().unwrap())
+                .collect()
+        });
+        (dir, path, results)
+    }
+
+    #[test]
+    fn then_every_install_succeeds_and_the_copy_is_current() {
+        let (_dir, path, results) = act();
+        assert_eq!(
+            (results.iter().all(Result::is_ok), Copy::read(&path)),
+            (true, Copy::Current)
+        );
+    }
+
+    #[test]
+    fn then_no_temporary_file_is_left_beside_it() {
+        let (_dir, path, _) = act();
+        let names: Vec<String> = std::fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .map(|item| item.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["SKILL.md".to_owned()]);
+    }
+}
