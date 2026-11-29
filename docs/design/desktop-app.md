@@ -139,4 +139,50 @@ A failed command rejects with `{ code: string, message: string, details: object 
 
 ## Visual design
 
-The design follows the owner's pick among three prototype treatments, with the owner's comments, and the `impeccable` skill's design rules and craft floor ([decision](../product-decisions.md#design-the-desktop-app-functionally-with-strict-alignment)). Phase 4 of the desktop-app track records the pick, the tokens, and the alignment rules here, once the owner has chosen.
+The app follows treatment A, "quiet neutral", which the owner picked on 2026-11-29 ([decision](../product-decisions.md#design-the-desktop-app-with-treatment-a-quiet-neutral)), within [Design the desktop app functionally, with strict alignment](../product-decisions.md#design-the-desktop-app-functionally-with-strict-alignment). Its prototypes, in light and dark, are the reference for every screen: [prototypes/quiet-neutral](prototypes/quiet-neutral/README.md). The `impeccable` skill's design rules and craft floor apply to every UI change.
+
+The tokens live in `apps/desktop/src/lib/styles/tokens.css`. Change a value there, never in a component, and keep this section in step.
+
+### Colour
+
+Warm greys with one accent. The accent marks only "needs you" (an entry whose status needs the human), the Waiting on you badge, and focus. The current view and the selection use the text colour, never the accent. The app follows the system's appearance.
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `--bg` | `#ffffff` | `#151514` | The main column. |
+| `--side` | `#f6f6f4` | `#1b1b1a` | The sidebar and side panels. |
+| `--canvas` | `#f6f6f4` | `#111110` | The map's canvas. |
+| `--raise` | `#ffffff` | `#1c1c1b` | Cards on the canvas. |
+| `--hover` / `--sel` | `#f4f4f1` / `#ecece8` | `#1f1f1e` / `#272725` | Hover, and the current item. |
+| `--line` / `--line-2` | `#e8e8e4` / `#d5d5cf` | `#2a2a28` / `#3a3a37` | Hairline rules, and control borders. |
+| `--text` / `--text-2` / `--text-3` | `#1b1b19` / `#55554f` / `#63635d` | `#ededea` / `#b0b0aa` / `#9a9a94` | Primary, secondary, and tertiary text. |
+| `--accent` | `#c83c0c` | `#ff7a4a` | Needs you, the badge, and focus. |
+| `--accent-soft` / `--accent-line` | `#fdf1ec` / `#efb9a4` | 9% / 24% of the accent | The Waiting on you band and its rules. |
+
+A unit test checks that every text colour reaches 4.5:1 on every surface it's set on, in both themes. A status always shows as a glyph and a word, never by colour alone.
+
+### Type
+
+- **Faces:** Hanken Grotesk (variable, 100 to 900) for the interface, and Fragment Mono for IDs, paths, and references. Both are bundled in `apps/desktop/static/fonts` under the SIL Open Font License, and a test fails if a stylesheet loads a font or anything else from a remote origin.
+- **Sizes:** 13/20 base, 12/16 meta, 15/20 card names, 20/28 titles. A human note is 14/22, with a 16/24 lead.
+- **Numbers:** every number uses tabular numerals, set on `body`.
+
+### Spacing and alignment
+
+- **One scale:** 4, 8, 12, 16, 24, 32, and 48 px (`--space-1` to `--space-7`). No other spacing value.
+- **One gutter:** every main-column element (breadcrumb, title, view tabs, filters, the ID column, and map cards) starts on the 24 px gutter.
+- **Fixed heights:** the toolbar is 44 px, list rows 40 px, and controls 28 px, so rows and controls share edges.
+- **One column template per view:** the column header and every row of a view share one `grid-template-columns`, so ID, Status, Workflow, Session, and Changed line up down the whole list, and Changed is right-aligned.
+- **Surfaces:** hairline rules and no shadows. Corners are 6 px on controls and 8 px on cards.
+
+### Icons and glyphs
+
+The icons are one set on a 24-unit grid, drawn at 16 px with a 1.6 stroke (`src/lib/components/icons.ts`). The seven status glyphs (to do, in progress, waiting, needs you, done, blocked, ready) are on a 16-unit grid (`StatusGlyph.svelte`). Neither uses emoji or text glyphs as icons.
+
+### Motion
+
+Motion shows state only, in 150 ms with an ease-out curve, such as the "Agent notes" chevron turning. Reduced motion turns it off.
+
+### The window
+
+The app keeps macOS's standard title bar. Drawing the traffic lights inside the sidebar, as the prototypes show, needs the window-dragging permission, which isn't in [ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)'s pinned list.

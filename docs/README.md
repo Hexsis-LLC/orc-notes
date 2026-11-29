@@ -9,6 +9,7 @@ Start with [AGENTS.md](../AGENTS.md), then [product-decisions.md](product-decisi
 ## Design
 
 - [design/desktop-app.md](design/desktop-app.md): how the desktop app is built: its structure, routes, and the command contract between its backend and front end. Read before you change `apps/desktop`.
+- [design/prototypes/quiet-neutral/](design/prototypes/quiet-neutral/README.md): the owner's chosen prototypes of the desktop app, treatment A. Read before you design a screen of the app.
 
 ## Decisions
 

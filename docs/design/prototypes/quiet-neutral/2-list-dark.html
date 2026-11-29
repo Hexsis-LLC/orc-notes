@@ -1,0 +1,372 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workspace, grouped list · OR Notes A · Quiet neutral</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&family=Fragment+Mono&display=swap">
+<style>
+:root{
+  --bg:#151514; --side:#1b1b1a; --canvas:#111110; --raise:#1c1c1b;
+  --line:#2a2a28; --line-2:#3a3a37;
+  --text:#ededea; --text-2:#b0b0aa; --text-3:#9a9a94;
+  --hover:#1f1f1e; --sel:#272725;
+  --accent:#ff7a4a; --accent-ink:#1a0c05; --accent-soft:rgba(255,122,74,.09); --accent-line:rgba(255,122,74,.24);
+  color-scheme:dark;
+}
+
+/* spacing scale: 4 8 12 16 24 32 48. Row unit 40. Gutter 24 on every main-column edge. */
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--text);font:400 13px/20px "Hanken Grotesk",system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+::selection{background:var(--accent-soft);color:var(--text)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+a{color:inherit}
+button,input{font:inherit;color:inherit}
+kbd{font:500 11px/16px "Fragment Mono",ui-monospace,monospace;color:var(--text-3)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:5px;border:3px solid var(--bg)}
+::-webkit-scrollbar-track{background:transparent}
+.ic{flex:none;width:16px;height:16px}
+.g{flex:none;width:16px;height:16px}
+.g .tick{stroke:var(--bg)}
+.s-todo{color:var(--text-3)} .s-prog{color:var(--text-2)} .s-wait{color:var(--text-2)}
+.s-you{color:var(--accent)} .s-done{color:var(--text-3)} .s-blocked{color:var(--text-3)} .s-ready{color:var(--text)}
+.n{color:var(--text-3);font-weight:400}
+
+.app{display:grid;grid-template-columns:240px minmax(0,1fr);height:100vh;overflow:hidden}
+
+/* sidebar */
+.side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:0 12px 12px;min-height:0}
+.traffic{height:44px;display:flex;align-items:center;gap:8px;padding-left:8px;flex:none}
+.traffic i{width:12px;height:12px;border-radius:50%;background:#ff5f57}
+.traffic i:nth-child(2){background:#febc2e}.traffic i:nth-child(3){background:#28c840}
+.openref{height:32px;display:flex;align-items:center;gap:8px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text-3);cursor:text;text-align:left}
+.openref span{flex:1}
+.nav{display:flex;flex-direction:column;gap:2px;margin-top:12px}
+.nav-i{height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:6px;color:var(--text-2);text-decoration:none}
+.nav-i:hover{background:var(--hover);color:var(--text)}
+.nav-i.is-on{background:var(--sel);color:var(--text);font-weight:500}
+.nav-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-n{color:var(--text-3);font-size:12px;font-weight:400}
+.nav-you{min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--accent);color:var(--accent-ink);font-weight:600;line-height:20px;text-align:center}
+.side-h{margin:24px 8px 0;font:500 12px/16px "Hanken Grotesk",sans-serif;color:var(--text-3)}
+.side-h + .nav{margin-top:8px}
+.side-foot{margin-top:auto}
+
+/* main column */
+.main{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg)}
+.top{height:44px;flex:none;display:flex;align-items:center;gap:12px;padding:0 24px;border-bottom:1px solid var(--line)}
+.crumbs{display:flex;align-items:center;gap:4px;flex:1;min-width:0}
+.crumb{color:var(--text-3);text-decoration:none;white-space:nowrap}
+a.crumb:hover{color:var(--text)}
+.crumb[aria-current]{color:var(--text);font-weight:500}
+.crumb-sep{display:flex;color:var(--line-2)}
+.btn{height:28px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--line-2);border-radius:6px;background:var(--bg);font-weight:500;cursor:pointer}
+.btn:hover{background:var(--hover)}
+.btn kbd{margin-left:2px}
+.theme{width:28px;height:28px;display:grid;place-items:center;border:1px solid var(--line-2);border-radius:6px;color:var(--text-2)}
+.theme:hover{background:var(--hover);color:var(--text)}
+.h1{margin:0;font:600 20px/28px "Hanken Grotesk",sans-serif;letter-spacing:-.01em}
+.h2{margin:0;font:600 15px/24px "Hanken Grotesk",sans-serif;display:flex;align-items:center;gap:8px}
+.h3{margin:0;font:600 13px/20px "Hanken Grotesk",sans-serif;display:flex;align-items:center;gap:8px}
+.path{font:400 12px/16px "Fragment Mono",monospace;color:var(--text-3)}
+
+/* workspace header */
+.wsh{flex:none;padding:20px 24px 0;border-bottom:1px solid var(--line)}
+.wsh-a{display:flex;align-items:baseline;gap:12px}
+.wsh-b{display:flex;align-items:center;justify-content:space-between;margin-top:8px;height:40px}
+.views{display:flex;gap:24px;align-self:stretch}
+.view{display:flex;align-items:center;gap:6px;color:var(--text-2);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px}
+.view:hover{color:var(--text)}
+.view.is-on{color:var(--text);font-weight:500;border-color:var(--text)}
+.view.is-off{color:var(--text-3);cursor:default}
+.sess{display:flex;align-items:center;gap:12px;color:var(--text-3);font-size:12px;line-height:16px}
+.sess .ic{color:var(--text-3)}
+.sess-n{color:var(--text);font-weight:500;margin-left:-4px}
+.sess-m b{color:var(--text-2);font-weight:500}
+
+/* filters */
+.filters{height:48px;flex:none;display:flex;align-items:center;gap:8px;padding:0 24px;border-bottom:1px solid var(--line)}
+.sel,.chip{height:28px;display:inline-flex;align-items:center;gap:6px;padding:0 8px 0 10px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--text-2);cursor:pointer}
+.chip{padding:0 10px}
+.sel:hover,.chip:hover{border-color:var(--line-2)}
+.sel-k{color:var(--text-3)}
+.sel-v{color:var(--text)}
+.sel .ic{color:var(--text-3)}
+.sel.is-set{border-color:var(--line-2);background:var(--hover)}
+.search{height:28px;width:224px;display:flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--line);border-radius:6px;color:var(--text-3)}
+.search input{border:0;background:none;outline:none;width:100%;min-width:0;padding:0}
+.search:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+::placeholder{color:var(--text-3);opacity:1}
+.grow{flex:1}
+.tog{height:28px;display:inline-flex;align-items:center;gap:8px;padding:0;border:0;background:none;color:var(--text-2);cursor:pointer}
+.sw{width:24px;height:14px;border-radius:7px;background:var(--line-2);position:relative}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:10px;height:10px;border-radius:50%;background:var(--bg)}
+.tog-n{color:var(--text-3)}
+
+/* grouped list: one column template for every row in the view */
+.scroll{flex:1;overflow:auto;min-height:0;padding-bottom:32px}
+.list{--cols:48px minmax(0,1fr) 112px 80px 104px 56px}
+.colhead,.row,.wrow{display:grid;grid-template-columns:var(--cols);column-gap:16px;align-items:center;padding:0 24px}
+.colhead{height:32px;font-size:12px;line-height:16px;font-weight:500;color:var(--text-3);border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:1}
+.c-age{text-align:right}
+.rows{list-style:none;margin:0;padding:0}
+.gh{display:flex;align-items:center;gap:8px;height:40px;margin:0;padding:0 24px;font:600 13px/20px "Hanken Grotesk",sans-serif;border-bottom:1px solid var(--line)}
+.group .gh{margin-top:16px}
+.row{height:40px;border-bottom:1px solid var(--line);text-decoration:none}
+.row:hover,.wrow:hover{background:var(--hover)}
+.c-id{font:400 12px/16px "Fragment Mono",monospace;color:var(--text-3)}
+.c-main{display:flex;align-items:center;gap:8px;min-width:0}
+.title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.parent{flex:none;font:400 12px/16px "Fragment Mono",monospace;color:var(--text-3)}
+.you{flex:none;height:20px;padding:0 6px;border:1px solid var(--accent-line);border-radius:4px;color:var(--accent);font-size:12px;line-height:18px;font-weight:500}
+.c-st{display:flex;align-items:center;gap:6px;color:var(--text-2);min-width:0}
+.c-wf,.c-ss{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.c-age{color:var(--text-3)}
+.waiting{background:var(--accent-soft)}
+.waiting .gh{border-color:var(--accent-line)}
+.waiting .gh .n{color:var(--accent)}
+.wrow{height:56px;border-bottom:1px solid var(--accent-line);text-decoration:none}
+.waiting li:last-child .wrow{border-bottom:0}
+.wrow:hover{background:transparent}
+.wrow:hover .title{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-2)}
+.wrow .c-main{flex-direction:column;align-items:stretch;gap:0}
+.wrow .title{font-weight:500}
+.lead{font-size:12px;line-height:16px;color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.waiting{border-bottom:1px solid var(--accent-line)}
+.gh .g{margin-left:-2px}
+.done-note{display:flex;align-items:center;gap:8px;height:48px;margin:16px 0 0;padding:0 24px;color:var(--text-2);font-weight:600}
+.done-hint{margin-left:8px;font-weight:400;color:var(--text-3)}
+.done-hint b{color:var(--text-2);font-weight:500}
+
+/* home */
+.content{flex:1;overflow:auto;min-height:0}
+.home{display:grid;grid-template-columns:minmax(0,1fr) 384px;grid-template-rows:auto 1fr;column-gap:48px;row-gap:24px;padding:32px 24px 48px;align-content:start}
+.home-head{display:flex;align-items:baseline;gap:12px}
+.sub{margin:0;color:var(--text-3)}
+.cards{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.card{display:grid;grid-template-columns:minmax(0,1fr) 112px 112px 112px;column-gap:16px;padding:16px 20px;border:1px solid var(--line);border-radius:8px;text-decoration:none;align-items:start}
+.card:hover{border-color:var(--line-2)}
+.card-a{display:flex;flex-direction:column;gap:4px;min-width:0}
+.card-name{font:600 15px/20px "Hanken Grotesk",sans-serif}
+.path-none{font-family:"Hanken Grotesk",sans-serif;font-style:normal}
+.m{display:flex;flex-direction:column;gap:4px}
+.m-k{font-size:12px;line-height:16px;color:var(--text-3)}
+.m-v{font-weight:500;line-height:20px;display:flex;align-items:center;gap:6px}
+.m-you{color:var(--accent)}
+.m-zero{color:var(--text-3);font-weight:400}
+.closed{color:var(--text-3);font-weight:400}
+.card-s{grid-column:1/-1;list-style:none;margin:16px 0 0;padding:12px 0 0;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:4px}
+.card-s li{display:flex;align-items:center;gap:12px;min-height:20px;color:var(--text-3);font-size:12px;line-height:16px}
+.s-n{color:var(--text);font-weight:500;font-size:13px;line-height:20px}
+.s-c b{color:var(--text-2);font-weight:500}
+.s-none{font-size:12px}
+.home-head{grid-column:1;grid-row:1;align-self:baseline}
+.wqueue{display:contents}
+.wqueue .h2{grid-column:2;grid-row:1;align-self:baseline}
+.cards{grid-column:1;grid-row:2}
+.wq-list{grid-column:2;grid-row:2;align-self:start}
+.wq-list{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.wq{display:flex;flex-direction:column;gap:4px;padding:12px 0;border-bottom:1px solid var(--line);text-decoration:none}
+.wq:hover .wq-t{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line-2)}
+.wq-a{display:flex;gap:8px;font-size:12px;line-height:16px;color:var(--text-3)}
+.wq-ws{color:var(--text-2);font-weight:500}
+.wq-id{font-family:"Fragment Mono",monospace}
+.wq-a time{margin-left:auto}
+.wq-t{font-weight:500}
+.wq-l{color:var(--text-2)}
+
+/* entry detail */
+.ed{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 344px}
+.ed-main{overflow:auto;padding:24px 24px 48px}
+.ed-main > *{max-width:720px}
+.ed-head{display:flex;flex-direction:column;gap:8px}
+.ed-title{display:flex;align-items:baseline;gap:12px}
+.ed-id{font:400 13px/20px "Fragment Mono",monospace;color:var(--text-3);letter-spacing:0}
+.hn{margin-top:24px;border:1px solid var(--accent-line);border-radius:8px;padding:20px 24px 0;background:var(--bg)}
+.hn-head{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.hn-title{margin:0;display:flex;align-items:center;gap:8px;font:600 13px/20px "Hanken Grotesk",sans-serif;color:var(--accent)}
+.hn-meta{font-size:12px;line-height:16px;color:var(--text-3)}
+.hn-lead{margin:12px 0 0;font:500 16px/24px "Hanken Grotesk",sans-serif;letter-spacing:-.005em;text-wrap:pretty}
+.hn-body{display:grid;grid-template-columns:136px minmax(0,1fr);column-gap:24px;row-gap:16px;margin:20px 0 0;padding-top:20px;border-top:1px solid var(--line);font-size:14px;line-height:22px}
+.hn-body dt{color:var(--text-3)}
+.hn-body dd{margin:0;text-wrap:pretty}
+.hn-opts{margin:0;padding-left:20px}
+.hn-opts li{padding-left:4px}
+.hn-opts li + li{margin-top:6px}
+.hn-opts li::marker{color:var(--text-3)}
+.hn-rec{font-weight:500}
+.hn-answer{display:flex;align-items:center;gap:8px;margin:20px -24px 0;padding:12px 24px;border-top:1px solid var(--line);color:var(--text-2);font-size:12px;line-height:16px;background:var(--side);border-radius:0 0 7px 7px}
+.hn-answer .ic{color:var(--text-3)}
+.an{margin-top:16px;border:1px solid var(--line);border-radius:8px}
+.an-sum{height:44px;display:flex;align-items:center;gap:8px;padding:0 16px;cursor:pointer;list-style:none}
+.an-sum::-webkit-details-marker{display:none}
+.an-sum:hover{background:var(--hover);border-radius:7px}
+.an-chev{color:var(--text-3);transition:transform .15s cubic-bezier(.2,.8,.2,1)}
+.an[open] .an-chev{transform:rotate(90deg)}
+.an-t{font-weight:600}
+.an-m{margin-left:auto;font-size:12px;color:var(--text-3)}
+.md{padding:0 16px 16px 40px;font-size:14px;line-height:22px;color:var(--text-2)}
+.md code{font:400 12px/16px "Fragment Mono",monospace;background:var(--hover);padding:2px 4px;border-radius:4px}
+.ed-side{border-left:1px solid var(--line);background:var(--side);overflow:auto;padding:24px}
+.meta{margin:0;display:flex;flex-direction:column}
+.kv{display:grid;grid-template-columns:88px minmax(0,1fr);column-gap:12px;padding:6px 0}
+.kv dt{color:var(--text-3)}
+.kv dd{margin:0;display:flex;align-items:center;gap:6px;min-width:0}
+.meta-sub{color:var(--text-3);margin-left:2px}
+.ref{display:flex;align-items:baseline;gap:8px;min-width:0;text-decoration:none}
+.ref-id{font:400 12px/16px "Fragment Mono",monospace;color:var(--text-3);flex:none}
+.ref-t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ref:hover .ref-t{text-decoration:underline;text-underline-offset:3px}
+.none{color:var(--text-3)}
+.vers{margin-top:20px;padding-top:20px;border-top:1px solid var(--line)}
+.vers .h3 .ic{color:var(--text-3)}
+.ver-list{list-style:none;margin:12px -12px 0;padding:0;display:flex;flex-direction:column;gap:2px}
+.ver{display:grid;grid-template-columns:28px minmax(0,1fr);column-gap:12px;padding:8px 12px;border-radius:6px}
+.ver.is-cur{background:var(--sel)}
+.v-n{font:500 12px/20px "Fragment Mono",monospace;color:var(--text-2)}
+.v-main{display:flex;flex-direction:column}
+.v-by{font-size:12px;line-height:16px;color:var(--text-3)}
+.v-cmp{grid-column:2;display:flex;align-items:center;gap:6px;margin-top:4px;font-size:12px;line-height:16px;color:var(--text-2)}
+.v-cmp .ic{color:var(--text-3)}
+.v-none{color:var(--text-3)}
+
+/* map */
+.map-wrap{flex:1;min-height:0;overflow:auto;position:relative;background:var(--canvas)}
+.map{position:relative}
+.arrows{position:absolute;left:0;top:0;overflow:visible}
+.arr{fill:none;stroke:var(--text-3);stroke-width:1.25}
+.arr-done{stroke:var(--line-2)}
+.ah{fill:var(--text-3)} .ah-done{fill:var(--line-2)}
+.arr-fog{fill:none;stroke:var(--text-3);stroke-width:1.25;stroke-dasharray:2 3}
+.mc{position:absolute;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:0 12px;background:var(--raise);border:1px solid var(--line-2);border-radius:8px;text-decoration:none}
+.mc:hover{border-color:var(--text-3)}
+.mc-top{display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--text-2);min-width:0}
+.mc-id{font-family:"Fragment Mono",monospace;color:var(--text-3);width:28px;flex:none}
+.mc-cs{display:flex;gap:12px;margin-left:auto}
+.mc-c{display:flex;align-items:center;gap:4px;color:var(--text-3)}
+.mc-t{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-compact{flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;background:transparent;border-color:var(--line)}
+.mc-compact .mc-top{display:contents}
+.mc-compact .mc-id{margin-right:-2px}
+.mc-compact .mc-st{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.mc-compact .mc-t{order:1;font-weight:400;color:var(--text-2);flex:1;min-width:0}
+.mc-compact .mc-cs{order:2;margin-left:0}
+.st-you{border-color:var(--accent);background:var(--accent-soft)}
+.st-you .mc-st{color:var(--accent);font-weight:500}
+.fog{position:absolute;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:0 12px;border:1px dashed var(--line-2);border-radius:8px;color:var(--text-2)}
+.fog .mc-top .ic{color:var(--text-3)}
+.fog .mc-t{font-weight:400}
+.fog-on{margin-left:auto;font-family:"Fragment Mono",monospace;color:var(--text-3)}
+.map-side{position:absolute;right:24px;bottom:24px;width:272px;padding:16px;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+.legend{list-style:none;margin:12px 0 0;padding:0;display:grid;grid-template-columns:1fr 1fr;row-gap:8px;column-gap:12px;font-size:12px;line-height:16px;color:var(--text-2)}
+.legend li{display:flex;align-items:center;gap:6px}
+.legend .ic{color:var(--text-3)}
+.map-help{margin:12px 0 0;padding-top:12px;border-top:1px solid var(--line);font-size:12px;line-height:16px;color:var(--text-3)}
+.map-help .ic{width:12px;height:12px;vertical-align:-2px}
+.zoom{display:flex;align-items:center;gap:4px;margin-top:12px}
+.zoom button{width:28px;height:28px;display:grid;place-items:center;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--text-2);cursor:pointer}
+.zoom button:hover{background:var(--hover)}
+.zoom span{width:44px;text-align:center;font-size:12px;color:var(--text-2)}
+.zoom button:last-child{margin-left:auto}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+
+/* toolbar: live + refresh share the 28px control height */
+.live{display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;color:var(--text-2);white-space:nowrap}
+.live i{width:6px;height:6px;border-radius:50%;background:var(--text-2)}
+.live-t{color:var(--text-3)}
+.btn-ic{padding:0 8px;gap:6px;color:var(--text-2)}
+.btn-ic kbd{margin-left:0}
+
+/* instructions */
+.page-h{flex:none;display:flex;align-items:baseline;gap:12px;padding:20px 24px 16px;border-bottom:1px solid var(--line)}
+.ro{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:12px;line-height:16px;font-weight:400;color:var(--text-3);white-space:nowrap}
+.ins{--icols:48px minmax(0,1fr) 168px 28px}
+.ins .colhead,.irow{grid-template-columns:var(--icols)}
+.irow{display:grid;column-gap:16px;align-items:start;padding:10px 24px;border-bottom:1px solid var(--line)}
+.irow:hover{background:var(--hover)}
+.irow .c-id{line-height:20px}
+.i-text{margin:0;max-width:96ch;text-wrap:pretty}
+.i-cad{display:flex;flex-direction:column}
+.i-cad code{font:400 12px/20px "Fragment Mono",monospace;color:var(--text)}
+.i-cad span{font-size:12px;line-height:16px;color:var(--text-3)}
+.i-link{width:28px;height:28px;margin-top:-4px;display:grid;place-items:center;border:0;border-radius:6px;background:none;color:var(--text-3);cursor:pointer}
+.i-link:hover{background:var(--sel);color:var(--text)}
+.gh .ic{color:var(--text-3);margin-left:-1px}
+.gh-sub{font-size:12px;line-height:16px;font-weight:400;color:var(--text-3);margin-left:4px}
+.mono-h{font-family:"Fragment Mono",monospace;font-weight:400}
+.wfs .gh{margin-top:16px}
+.wf-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:32px;padding:16px 24px 0}
+.wf{min-width:0}
+.wf-h{margin:0;display:flex;align-items:baseline;gap:8px;font:400 13px/20px "Fragment Mono",monospace}
+.wf-h .n{font-family:"Hanken Grotesk",sans-serif;font-size:12px}
+.wf-st{width:100%;margin-top:8px;border-collapse:collapse;table-layout:fixed}
+.wf-st th{padding:6px 0;border-bottom:1px solid var(--line);text-align:left;font-size:12px;line-height:16px;font-weight:500;color:var(--text-3)}
+.wf-st td{height:32px;padding:0;border-bottom:1px solid var(--line);color:var(--text-2)}
+.w-g{width:96px} .w-n{width:80px}
+.st-n{display:flex;align-items:center;gap:6px;color:var(--text)}
+.yes{color:var(--accent);font-weight:500} .no{color:var(--text-3)}
+.wf-sub{margin:20px 0 0;font-size:12px;line-height:16px;font-weight:500;color:var(--text-3)}
+.wf-tr{list-style:none;margin:8px 0 0;padding:0;border-top:1px solid var(--line)}
+.wf-tr li{display:grid;grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr);column-gap:12px;align-items:center;padding:4px 0 3px;line-height:20px;border-bottom:1px solid var(--line)}
+.wf-tr .ic{color:var(--text-3)}
+.any{color:var(--text-3)}
+
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="side" aria-label="App">
+  <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+  <button class="openref" type="button"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Open reference</span><kbd>⌘L</kbd></button>
+  <nav class="nav" aria-label="Main">
+    <a class="nav-i" href="1-workspaces-dark.html"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 4.5-9 4.5-9-4.5z"/><path d="m3 12 9 4.5 9-4.5"/><path d="m3 16.5 9 4.5 9-4.5"/></svg><span class="nav-t">Workspaces</span></a>
+    <a class="nav-i" href="2-list-dark.html#waiting"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h5l1.5 2.5h5L16 13h5"/><path d="M5.5 5h13L21 13v5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18v-5z"/></svg><span class="nav-t">Waiting on you</span><span class="nav-n nav-you">3</span></a>
+    <a class="nav-i" href="5-instructions-dark.html"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/></svg><span class="nav-t">Instructions</span></a>
+  </nav>
+  <h2 class="side-h">Workspaces</h2>
+  <nav class="nav" aria-label="Workspaces"><a class="nav-i is-on" href="2-list-dark.html" aria-current="page"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg><span class="nav-t">or-notes</span><span class="nav-n">13</span></a><a class="nav-i" href="#"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg><span class="nav-t">skills</span><span class="nav-n">4</span></a><a class="nav-i" href="#"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg><span class="nav-t">hexsis-site</span><span class="nav-n"></span></a><a class="nav-i" href="#"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4l2 2.5h8A1.5 1.5 0 0 1 20.5 9.5v8A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z"/></svg><span class="nav-t">reading-list</span><span class="nav-n">6</span></a></nav>
+  <div class="side-foot">
+    <a class="nav-i" href="#"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20v-6M5 10V4M12 20v-8M12 8V4M19 20v-4M19 12V4"/><path d="M3 14h4M10 8h4M17 16h4"/></svg><span class="nav-t">Settings</span><span class="nav-n">v0.1.0</span></a>
+  </div>
+</aside><main class="main">
+<header class="top">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="1-workspaces-dark.html">Workspaces</a><span class="crumb-sep"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 7 5 5-5 5"/></svg></span><span class="crumb" aria-current="page">or-notes</span></nav>
+  
+  <span class="live" title="Updates live as agents write. Last update 28 Nov 2026, 23:34 UTC"><i aria-hidden="true"></i><span>Live</span><span class="live-t">updated 23:34</span></span>
+  <button class="btn btn-ic" type="button" aria-label="Refresh" title="Refresh (⌘R)"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6L20 8.5"/><path d="M20 4v4.5h-4.5"/></svg><kbd>⌘R</kbd></button>
+  <a class="theme" href="2-list.html" aria-label="Show this page in the light theme" title="Light theme"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v1.5M12 19.5V21M5.6 5.6l1.1 1.1M17.3 17.3l1.1 1.1M3 12h1.5M19.5 12H21M5.6 18.4l1.1-1.1M17.3 6.7l1.1-1.1"/></svg></a>
+  <button class="btn" type="button"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13.5a4.5 4.5 0 0 0 6.4.4l2.6-2.6a4.5 4.5 0 0 0-6.4-6.4l-1.4 1.4"/><path d="M14 10.5a4.5 4.5 0 0 0-6.4-.4L5 12.7a4.5 4.5 0 0 0 6.4 6.4l1.4-1.4"/></svg><span>Copy link</span><kbd>⌘⇧C</kbd></button>
+</header>
+<div class="wsh">
+  <div class="wsh-a">
+    <h1 class="h1">or-notes</h1>
+    <span class="path">~/dev/hexsis/internal/or_notes</span>
+  </div>
+  <div class="wsh-b">
+    <nav class="views" aria-label="View">
+      <a class="view is-on" href="2-list-dark.html" aria-current="page"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg><span>List</span></a><a class="view" href="4-map-dark.html"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg><span>Map</span></a><span class="view is-off" title="Not in this prototype"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3.5" width="18" height="17" rx="2.5"/><path d="M8 8v6M12 8v3.5M16 8v8"/></svg><span>Kanban</span></span><span class="view is-off" title="Not in this prototype"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12h-4l-3 8-4-16-3 8H3"/></svg><span>Activity</span></span><a class="view" href="6-workspace-instructions-dark.html"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5z"/><path d="M20 5.5A1.5 1.5 0 0 0 18.5 4H13v16h5.5a1.5 1.5 0 0 0 1.5-1.5z"/></svg><span>Instructions</span></a>
+    </nav>
+    <div class="sessions" aria-label="Sessions"><span class="sess"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="m7.5 9.5 3 2.5-3 2.5M13 15h3.5"/></svg><span class="sess-n">orchestrator</span><span class="sess-m">T3 Code</span><span class="sess-m"><b>13</b> unfinished</span><span class="sess-m"><b>1</b> fog</span><span class="sess-m">active 23m ago</span></span></div>
+  </div>
+</div>
+<div class="filters" role="search">
+  <button class="sel is-set" type="button"><span class="sel-k">Session</span><span class="sel-v">orchestrator</span><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><button class="sel" type="button"><span class="sel-k">Workflow</span><span class="sel-v">Any</span><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><button class="sel" type="button"><span class="sel-k">Group</span><span class="sel-v">Any</span><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button><button class="sel" type="button"><span class="sel-k">Status</span><span class="sel-v">Any</span><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></button>
+  <button class="chip" type="button" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg><span>Needs you</span></button>
+  <label class="search"><svg class="ic" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input aria-label="Filter by text" placeholder="Filter by text"></label>
+  <span class="grow"></span>
+  <button class="tog" type="button" aria-pressed="false"><span class="sw" aria-hidden="true"></span>Show done <span class="tog-n">16</span></button>
+</div>
+<div class="scroll list"><div class="colhead" aria-hidden="true"><span class="c-id">ID</span><span class="c-main">Title</span><span class="c-st">Status</span><span class="c-wf">Workflow</span><span class="c-ss">Session</span><span class="c-age">Changed</span></div><section class="waiting" id="waiting" aria-labelledby="wy-h">
+  <h2 class="gh" id="wy-h"><svg class="g s-you" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none"/></svg><span>Waiting on you</span><span class="n">2</span></h2>
+  <ol class="rows"><li><a class="wrow" href="#"><span class="c-id">e23</span><span class="c-main"><span class="title">Ask owner (with desktop design pause): should the desktop app show each session&#x27;s log?</span><span class="lead">Decide if the desktop app shows each session&#x27;s log. The plan needs this decision before the design pause.</span></span><span class="c-st"><svg class="g s-you" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none"/></svg><span>asked</span></span><span class="c-wf">question</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 23:10 UTC">23m</time></span></a></li><li><a class="wrow" href="3-entry-dark.html"><span class="c-id">e30</span><span class="c-main"><span class="title">Owner: approve strict-cli spec and plan</span><span class="lead">Approve or change the strict CLI spec and plan. The track cannot start without your approval.</span></span><span class="c-st"><svg class="g s-you" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none"/></svg><span>asked</span></span><span class="c-wf">question</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 23:01 UTC">32m</time></span></a></li></ol>
+</section><section class="group" aria-labelledby="g-todo"><h2 class="gh" id="g-todo"><svg class="g s-todo" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/></svg><span>To do</span><span class="n">2</span></h2><ol class="rows"><li><a class="row" href="#"><span class="c-id">e28</span><span class="c-main"><span class="title">Switch my own ornotes install to task install (~/.local/bin) after #23 merges</span></span><span class="c-st"><svg class="g s-todo" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/></svg><span>todo</span></span><span class="c-wf">work</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 22:54 UTC">39m</time></span></a></li><li><a class="row" href="#"><span class="c-id">e17</span><span class="c-main"><span class="title">After the session log ships: propose updating the orchestrate skill (exaby73/skills) to log in OR Notes instead of .scratch</span></span><span class="c-st"><svg class="g s-todo" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/></svg><span>todo</span></span><span class="c-wf">work</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 22:04 UTC">1h</time></span></a></li></ol></section><section class="group" aria-labelledby="g-in_progress"><h2 class="gh" id="g-in_progress"><svg class="g s-prog" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><path d="M8 4.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" stroke="none"/></svg><span>In progress</span><span class="n">7</span></h2><ol class="rows"><li><a class="row" href="#"><span class="c-id">e25</span><span class="c-main"><span class="title">Strict CLI track (#26): draft spec + plan, owner approves, Autonomous</span><span class="parent">in e20</span></span><span class="c-st"><svg class="g s-prog" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><path d="M8 4.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" stroke="none"/></svg><span>doing</span></span><span class="c-wf">work</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 23:04 UTC">29m</time></span></a></li><li><a class="row" href="#"><span class="c-id">e16</span><span class="c-main"><span class="title">Session log + resume summary (#19, owner decision)</span></span><span class="c-st"><svg class="g s-prog" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><path d="M8 4.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" stroke="none"/></svg><span>doing</span></span><span class="c-wf">work</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 23:02 UTC">31m</time></span></a></li><li><a class="row" href="#"><span class="c-id">e4</span><span class="c-main"><span class="title">Desktop app track (Tauri + SvelteKit, read-only)</span></span><span class="c-st"><svg class="g s-prog" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><path d="M8 4.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" stroke="none"/></svg><span>doing</span></span><span class="c-wf">work</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 22:59 UTC">34m</time></span></a></li><li><a class="row" href="#"><span class="c-id">e29</span><span class="c-main"><span class="title">Human notes on entries that need the human (owner idea, 2026-11-29)</span></span><span class="c-st"><svg class="g s-prog" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><path d="M8 4.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" stroke="none"/></svg><span>doing</span></span><span class="c-wf">work</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 22:59 UTC">34m</time></span></a></li><li><a class="row" href="#"><span class="c-id">e14</span><span class="c-main"><span class="title">Manage all project tooling with asdf (owner decision)</span></span><span class="c-st"><svg class="g s-prog" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><path d="M8 4.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" stroke="none"/></svg><span>doing</span></span><span class="c-wf">work</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 22:54 UTC">39m</time></span></a></li><li><a class="row" href="#"><span class="c-id">e20</span><span class="c-main"><span class="title">Strictness audit: find every lenient behaviour (owner principle: agents run in the strictest environment)</span></span><span class="c-st"><svg class="g s-prog" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><path d="M8 4.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" stroke="none"/></svg><span>doing</span></span><span class="c-wf">work</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 22:17 UTC">1h</time></span></a></li><li><a class="row" href="#"><span class="c-id">e5</span><span class="c-main"><span class="title">Dogfood findings: file each as a dogfood GitHub issue</span></span><span class="c-st"><svg class="g s-prog" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><path d="M8 4.5a3.5 3.5 0 0 1 0 7z" fill="currentColor" stroke="none"/></svg><span>doing</span></span><span class="c-wf">work</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 22:02 UTC">1h</time></span></a></li></ol></section><section class="group" aria-labelledby="g-waiting"><h2 class="gh" id="g-waiting"><svg class="g s-wait" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><path d="M8 5.6V8l1.7 1.2"/></svg><span>Waiting</span><span class="n">4</span></h2><ol class="rows"><li><a class="row" href="#"><span class="c-id">e23</span><span class="c-main"><span class="title">Ask owner (with desktop design pause): should the desktop app show each session&#x27;s log?</span><span class="you">Needs you</span></span><span class="c-st"><svg class="g s-you" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none"/></svg><span>asked</span></span><span class="c-wf">question</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 23:10 UTC">23m</time></span></a></li><li><a class="row" href="#"><span class="c-id">e27</span><span class="c-main"><span class="title">Agent-experience report for owner (Glass Page)</span></span><span class="c-st"><svg class="g s-wait" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><path d="M8 5.6V8l1.7 1.2"/></svg><span>waiting</span></span><span class="c-wf">work</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 23:04 UTC">29m</time></span></a></li><li><a class="row" href="3-entry-dark.html"><span class="c-id">e30</span><span class="c-main"><span class="title">Owner: approve strict-cli spec and plan</span><span class="parent">in e25</span><span class="you">Needs you</span></span><span class="c-st"><svg class="g s-you" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><circle cx="8" cy="8" r="2.4" fill="currentColor" stroke="none"/></svg><span>asked</span></span><span class="c-wf">question</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 23:01 UTC">32m</time></span></a></li><li><a class="row" href="#"><span class="c-id">e26</span><span class="c-main"><span class="title">Tell owner when the desktop app can run locally, with exact run steps</span><span class="parent">in e4</span></span><span class="c-st"><svg class="g s-wait" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25"/><path d="M8 5.6V8l1.7 1.2"/></svg><span>waiting</span></span><span class="c-wf">work</span><span class="c-ss">orchestrator</span><span class="c-age"><time title="28 Nov 2026, 22:45 UTC">48m</time></span></a></li></ol></section><p class="done-note"><svg class="g s-done" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.25" fill="currentColor"/><path class="tick" d="m5.7 8.2 1.6 1.6 3-3.3"/></svg><span>Done</span><span class="n">16</span><span class="done-hint">Hidden. Turn on <b>Show done</b> to list them.</span></p></div>
+</main>
+</div>
+</body>
+</html>

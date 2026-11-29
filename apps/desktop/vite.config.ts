@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => ({
 	resolve: mode === 'test' ? { conditions: ['browser'] } : undefined,
 	test: {
 		environment: 'jsdom',
+		// Read stylesheets as written, so the token and font tests see them.
+		css: true,
 		include: ['src/**/*.test.ts']
 	}
 }));

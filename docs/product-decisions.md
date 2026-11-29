@@ -129,6 +129,8 @@ Accepted on 2026-11-29. An entry can't be finished while it holds open **Fog ite
 
 Accepted on 2026-11-29. OR Notes is meant to be an orchestrator's only log, so an orchestrator keeps no checkpoint file beside it, such as notes in `.scratch/` kept to survive compaction. Each **Session** keeps a **Session log**: a chronological, append-only journal whose lines each have their text, time, and session, and can name related entries. It holds decisions, approvals, merges, and other events that aren't one entry's state; an entry's own progress stays in the entry, whose body remains an editable note. The log records what happened in the orchestration, not documentation: owner decisions still go in a repository's decision register ([decision](#track-an-orchestrators-commitments-not-documentation)). Resuming a session is the "where am I" summary: besides its unfinished entries, fog, and recent versions, it shows the session's most recent log lines and its entries waiting on the human, with no separate command. The CLI's contract only grows for this: new commands and JSON fields, and no existing field or flag changes. The owner decided this from dogfooding ([issue #19](https://github.com/exaby73/or-notes/issues/19)). [overview.md](product/overview.md#workspaces-and-sessions) describes it.
 
+
+Changed on 2026-11-29: the desktop app shows each session's log to people, in a read-only Log tab on the session ([decision](#show-each-sessions-log-in-the-desktop-app)).
 ## Manage all project tooling with asdf
 
 Accepted on 2026-11-29. Every tool needed to work on OR Notes comes through asdf, pinned in `.tool-versions` at the repository root: the Rust toolchain, Task, and everything `Taskfile.yml` and the scripts need, including Node.js, which runs `npx skills`, and pnpm for the desktop app. A fresh machine with only asdf, Git, and basic system tools must be able to set up, build, and test the project: `scripts/bootstrap.sh` installs the pinned tools, then `task setup` and `task check` run. [setup.md](development/setup.md) lists each pinned tool and says how.
@@ -144,6 +146,14 @@ Accepted on 2026-11-29. Every new entry and every change shows in the desktop ap
 ## Design the desktop app functionally, with strict alignment
 
 Accepted on 2026-11-29. The desktop app is functional, clean, and uncluttered: minimal, but not stark. The owner is pedantic about alignment and UI principles, so the design keeps one spacing scale, shared edges and baselines, columns that line up across rows, and tabular numerals. The `impeccable` skill's design rules and craft floor guide the work, without its direction interview. Prototypes come first: the owner reviews prototype treatments, and the one the owner picks, with the owner's comments, becomes the design brief. The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
+
+## Design the desktop app with treatment A, quiet neutral
+
+Accepted on 2026-11-29. Of three prototype treatments, the owner picked treatment A, "quiet neutral", with an approving review on the second round of prototypes and the comment "Quiet neutral is the way to go." It's the brief that [Design the desktop app functionally, with strict alignment](#design-the-desktop-app-functionally-with-strict-alignment) asked for: warm greys with one vermilion accent, used only for what needs the human and for focus; Hanken Grotesk for the interface and Fragment Mono for IDs, paths, and references, both bundled; hairline rules and no shadows; and one spacing scale. The prototypes are kept in [design/prototypes/quiet-neutral](design/prototypes/quiet-neutral/README.md), and [design/desktop-app.md](design/desktop-app.md#visual-design) records the values. The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
+
+## Show each session's log in the desktop app
+
+Accepted on 2026-11-29. Asked "should the desktop app show each session's log?", the owner chose "Yes, on the session": each session has a Log tab showing its **Session log**, newest first, with the entries each line names linked to their detail. It is read-only, like the rest of the app ([decision](#keep-the-desktop-app-read-only-for-work)), and updates live ([decision](#keep-the-desktop-app-live-with-a-manual-refresh)). This adds the people's view to [Keep the orchestrator's log in OR Notes](#keep-the-orchestrators-log-in-or-notes). The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
 
 ## Open
 

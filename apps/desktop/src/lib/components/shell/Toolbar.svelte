@@ -1,0 +1,35 @@
+<!--
+	The top toolbar of the main column: the breadcrumb on the left and the
+	view's actions on the right, on the 24 px gutter, 44 px tall.
+-->
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+
+	let { crumbs, actions }: { crumbs?: Snippet; actions?: Snippet } = $props();
+</script>
+
+<header class="top">
+	<nav class="crumbs" aria-label="Breadcrumb">
+		{#if crumbs}{@render crumbs()}{/if}
+	</nav>
+	{#if actions}{@render actions()}{/if}
+</header>
+
+<style>
+	.top {
+		height: var(--bar);
+		flex: none;
+		display: flex;
+		align-items: center;
+		gap: var(--space-3);
+		padding: 0 var(--gutter);
+		border-bottom: 1px solid var(--line);
+	}
+	.crumbs {
+		flex: 1;
+		min-width: 0;
+		display: flex;
+		align-items: center;
+		gap: var(--space-1);
+	}
+</style>
