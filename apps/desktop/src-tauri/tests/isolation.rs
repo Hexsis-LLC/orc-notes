@@ -10,15 +10,21 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// What a test may not name, since each reaches the person's machine: the
-/// system host, the state built from the environment, the skill's real path,
-/// and the environment variables those read.
+/// system host and the login-shell lookup it runs, the state built from the
+/// environment and the real data folder, the skill's real path, and the
+/// environment variables those read. `task check` also runs these tests
+/// with each variable pointing at a folder that doesn't exist, so code that
+/// still reaches one fails rather than reading real data.
 const REAL_MACHINE: &[&str] = &[
     "Host::System",
+    "cli_on_login_shell",
     "AppState::from_env",
+    "store::data_dir",
     "skill::path()",
     "\"HOME\"",
     "\"SHELL\"",
     "\"CLAUDE_CONFIG_DIR\"",
+    "\"ORNOTES_DATA_DIR\"",
     "home_dir",
 ];
 

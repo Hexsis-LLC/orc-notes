@@ -33,7 +33,9 @@ tasks:
       - task: app:check
       - cargo fmt --all --check
       - cargo clippy --locked --workspace --all-targets -- -D warnings
-      - cargo test --locked --workspace
+      - cargo test --locked --workspace --exclude ornotes-desktop
+      # The desktop tests run with every path to real data pointing nowhere.
+      - scripts/test-desktop.sh
 
   app:check:
     internal: true

@@ -41,7 +41,7 @@ From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`.
 3. `svelte-check`;
 4. Vitest;
 5. the front-end build;
-6. `cargo fmt --check`, then clippy with warnings denied and every Rust test, including `ornotes-desktop`'s, both with `--locked` so a stale `Cargo.lock` fails rather than being rewritten.
+6. `cargo fmt --check`, then clippy with warnings denied and every Rust test, both with `--locked` so a stale `Cargo.lock` fails rather than being rewritten. `ornotes-desktop`'s tests run through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so a test that still reaches the real machine fails.
 
 `task fmt` formats the Rust code and the front end. From `apps/desktop`, `pnpm test`, `pnpm lint`, and `pnpm check` run one step on its own.
 
