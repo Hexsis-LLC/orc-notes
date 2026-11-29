@@ -466,6 +466,8 @@ mod given_done_unfinished_and_deleted_entries {
             "question",
             "--status",
             "asked",
+            "--human-note",
+            "Please answer.",
         ]);
         env.write(&[
             "entry",

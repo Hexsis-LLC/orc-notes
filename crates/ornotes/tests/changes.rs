@@ -214,7 +214,14 @@ mod given_an_entry_in_doing {
 
         fn act() -> String {
             let env = setup();
-            env.write(&["entry", "status", "e1", "needs-human"]);
+            env.write(&[
+                "entry",
+                "status",
+                "e1",
+                "needs-human",
+                "--human-note",
+                "Please decide.",
+            ]);
             line_about(&env, "e1@2", "e1")
         }
 

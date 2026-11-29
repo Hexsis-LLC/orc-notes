@@ -273,6 +273,8 @@ pub enum WorkflowCommand {
         /// Where its entries move, as <workflow>:<status>.
         #[arg(long, value_name = "WORKFLOW:STATUS")]
         move_to: Option<String>,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
     /// Change a workflow's statuses.
     #[command(subcommand)]
@@ -288,7 +290,20 @@ pub enum WorkflowCommand {
         /// <workflow>:<status>
         #[arg(long, value_name = "WORKFLOW:STATUS")]
         to: String,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
+}
+
+/// What a workflow change that moves or regroups entries takes beside the
+/// change itself.
+#[derive(Debug, Args)]
+pub struct EntryChangeArgs {
+    /// A JSON file mapping each entry the change puts into a status that
+    /// needs the human to its human note, such as {"e12": "..."}, or `-` for
+    /// standard input.
+    #[arg(long, value_name = "PATH")]
+    pub human_notes: Option<String>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -335,6 +350,8 @@ pub enum StatusCommand {
         /// Its new 1-based position.
         #[arg(long)]
         position: Option<usize>,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
     /// Merge a status into another.
     Merge {
@@ -342,6 +359,8 @@ pub enum StatusCommand {
         status: String,
         #[arg(long)]
         into: String,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
     /// Remove a status, moving its entries.
     Remove {
@@ -349,6 +368,8 @@ pub enum StatusCommand {
         status: String,
         #[arg(long)]
         move_to: Option<String>,
+        #[command(flatten)]
+        change: EntryChangeArgs,
     },
 }
 

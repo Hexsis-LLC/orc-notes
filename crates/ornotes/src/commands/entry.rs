@@ -359,7 +359,7 @@ fn refuse_two_stdin_reads(body: &BodyArgs, flags: &HumanNoteFlags) -> Result<(),
 }
 
 /// Reads a file's text, or standard input for `-`.
-fn read_text(path: &str) -> Result<String, Error> {
+pub fn read_text(path: &str) -> Result<String, Error> {
     if path == "-" {
         let mut text = String::new();
         std::io::stdin().read_to_string(&mut text)?;

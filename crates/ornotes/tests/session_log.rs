@@ -159,7 +159,14 @@ fn session_to_resume() -> Env {
         "--status",
         "open",
     ]);
-    env.write(&["entry", "status", "e2", "asked"]);
+    env.write(&[
+        "entry",
+        "status",
+        "e2",
+        "asked",
+        "--human-note",
+        "Pick a colour.",
+    ]);
     env.write(&["log", "add", "Merged #12"]);
     env
 }

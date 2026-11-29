@@ -11,7 +11,8 @@ use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode, fog};
 use serde_json::json;
 use support::{
-    TestWorkspace, add_done_entry, add_entry, reason, set_status_because, start_session,
+    TestWorkspace, add_done_entry, add_entry, human_notes, reason, set_status_because,
+    start_session,
 };
 
 /// Session s1 holding e1 and e2 in `work`/`doing` with fog items f1 and f2
@@ -166,8 +167,14 @@ mod given_entries_holding_fog_and_a_workflow_change {
             ..Default::default()
         };
 
-        let work = test
-            .write(|tx| workflow::set_status(tx, &workspace, &session, "work", "doing", change));
+        let notes = human_notes(r#"{"e1": "For a person.", "e2": "For a person."}"#);
+        let options = workflow::ChangeOptions {
+            human_notes: Some(&notes),
+        };
+
+        let work = test.write(|tx| {
+            workflow::set_status_with(tx, &workspace, &session, "work", "doing", change, options)
+        });
 
         assert!(work.status("doing").unwrap().needs_human);
     }

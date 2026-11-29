@@ -147,7 +147,14 @@ fn shapes() -> Vec<(String, String)> {
     record("map --entry", env.json(&["map", "--entry", "e1"]));
     record("changes", env.json(&["changes", "--since", "1h"]));
     // e3, a question, now waits on the human, so the summary lists it.
-    env.write(&["entry", "status", "e3", "asked"]);
+    env.write(&[
+        "entry",
+        "status",
+        "e3",
+        "asked",
+        "--human-note",
+        "Please answer.",
+    ]);
     record(
         "log add",
         env.write(&["log", "add", "Approved e1", "--entry", "e1"]),

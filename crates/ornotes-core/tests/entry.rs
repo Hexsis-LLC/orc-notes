@@ -5,7 +5,9 @@ use ornotes_core::entry::{self, EntryEdit, ListFilter, Since, parse_since};
 use ornotes_core::session::Session;
 use ornotes_core::types::StatusGroup;
 use ornotes_core::workspace::Workspace;
-use support::{TestWorkspace, add_done_entry, add_entry, start_session};
+use support::{
+    TestWorkspace, add_done_entry, add_entry, add_entry_noted, human_note, start_session,
+};
 
 fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
@@ -123,8 +125,18 @@ mod given_an_entry_in_todo {
     fn when_it_moves_to_the_question_workflow_then_it_is_in_the_status_named() {
         let (mut test, workspace, session) = setup_entry();
 
-        let moved = test
-            .write(|tx| entry::set_workflow(tx, &workspace, &session, "e1", "question", "asked"));
+        let note = human_note("Please answer.");
+        let moved = test.write(|tx| {
+            entry::set_workflow_with(
+                tx,
+                &workspace,
+                &session,
+                "e1",
+                "question",
+                "asked",
+                entry::ChangeNotes::human_note(&note),
+            )
+        });
 
         assert_eq!(
             (moved.workflow.as_str(), moved.status.as_str()),
@@ -346,7 +358,14 @@ mod given_done_and_unfinished_entries {
         let (mut test, workspace, session) = setup();
         add_entry(&mut test, &session, "unfinished", "work", "todo");
         add_done_entry(&mut test, &session, "finished", "work");
-        add_entry(&mut test, &session, "asked", "question", "asked");
+        add_entry_noted(
+            &mut test,
+            &session,
+            "asked",
+            "question",
+            "asked",
+            "Please answer.",
+        );
         test.write(|tx| {
             entry::edit(
                 tx,

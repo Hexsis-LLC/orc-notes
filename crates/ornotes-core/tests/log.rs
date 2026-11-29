@@ -7,7 +7,9 @@ use ornotes_core::session_work::{self, RECENT_LOG_LINES, SessionSummary};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode};
 use std::time::Duration;
-use support::{TestWorkspace, add_entry, reason, set_status_because, start_session};
+use support::{
+    TestWorkspace, add_entry, reason, set_status_because, set_status_noted, start_session,
+};
 
 /// Session s1 with one entry, e1.
 fn one_entry() -> (TestWorkspace, Workspace, Session) {
@@ -295,7 +297,7 @@ mod given_log_lines_before_and_after_a_version {
 fn session_to_resume() -> (TestWorkspace, Workspace, Session) {
     let (mut test, workspace, session) = one_entry();
     add_entry(&mut test, &session, "Which colour?", "question", "open");
-    test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "asked"));
+    test.write(|tx| set_status_noted(tx, &workspace, &session, "e2", "asked", "Pick a colour."));
     for number in 1..=RECENT_LOG_LINES + 2 {
         let text = format!("line {number}");
         test.write(|tx| log::add(tx, &workspace, &session, &text, &[]));

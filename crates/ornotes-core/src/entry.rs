@@ -298,6 +298,7 @@ pub(crate) fn add_in(
             }
         }
     }
+    ensure_human_note_written(conn, row, new.human_note.is_some())?;
     version::write_version(conn, row, acting.id)?;
     for other in others {
         version::write_version(conn, other, acting.id)?;
@@ -315,6 +316,16 @@ pub struct EntryEdit {
     pub append: Option<String>,
     /// Rewrites the human note.
     pub human_note: Option<HumanNote>,
+}
+
+impl EntryEdit {
+    /// Whether the edit changes the body. This is the one place that lists
+    /// the body changes, so a new one (such as clearing the body) joins the
+    /// human-note guard on an entry that needs the human by being added
+    /// here (spec FR-048).
+    pub fn changes_body(&self) -> bool {
+        self.body.is_some() || self.append.is_some()
+    }
 }
 
 /// Edits an entry's title or body.
@@ -335,6 +346,16 @@ pub fn edit(
             ErrorCode::InvalidInput,
             "give at least one of --title, --body, --body-file, --append, --human-note, or --human-note-file",
         ));
+    }
+    if entry.needs_human && edit.changes_body() && edit.human_note.is_none() {
+        return Err(Error::new(
+            ErrorCode::HumanNoteRequired,
+            format!(
+                "{id} is in '{}', which needs the human, so a change to its body must also rewrite its human note; add --human-note <text> or --human-note-file <path> to this edit",
+                entry.status
+            ),
+        )
+        .with_details(json!({"entry": entry.id, "status": entry.status})));
     }
     if let Some(title) = &edit.title {
         validate_title(title)?;
@@ -370,6 +391,34 @@ fn write_human_note(conn: &Connection, row: i64, note: Option<&HumanNote>) -> Re
         )?;
     }
     Ok(())
+}
+
+/// Refuses a change that leaves a live entry in a status that needs the
+/// human unless the same command wrote its human note, even when the entry
+/// already had one (spec FR-047). Called after the change and before its
+/// version, so a refusal rolls the change back.
+pub(crate) fn ensure_human_note_written(conn: &Connection, row: i64, wrote: bool) -> Result<()> {
+    if wrote {
+        return Ok(());
+    }
+    let (number, status, needs_human): (i64, String, bool) = conn.query_row(
+        "SELECT e.number, st.name, e.deleted_at IS NULL AND st.needs_human = 1
+           FROM entries e JOIN statuses st ON st.id = e.status_id
+          WHERE e.id = ?1",
+        [row],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    if !needs_human {
+        return Ok(());
+    }
+    let id = entry_id(number);
+    Err(Error::new(
+        ErrorCode::HumanNoteRequired,
+        format!(
+            "this puts {id} in '{status}', which needs the human, so the same command must write its human note for the person: what the entry is, why it needs them, the options, and your recommendation; add --human-note <text> or --human-note-file <path>"
+        ),
+    )
+    .with_details(json!({"entry": id, "status": status})))
 }
 
 /// Sets an entry's human note, writing a version whose changed fields
@@ -784,6 +833,7 @@ pub fn set_status_with(
         params![entry.row, target.id],
     )?;
     write_human_note(conn, entry.row, notes.human_note)?;
+    ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
     version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
@@ -851,6 +901,7 @@ pub fn set_workflow_with(
         params![entry.row, target.id, target_status.id],
     )?;
     write_human_note(conn, entry.row, notes.human_note)?;
+    ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
     version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
@@ -1493,6 +1544,7 @@ pub fn restore_with(
         [entry.row],
     )?;
     write_human_note(conn, entry.row, notes.human_note)?;
+    ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
     version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
