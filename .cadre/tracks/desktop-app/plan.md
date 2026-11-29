@@ -1,8 +1,8 @@
 # Plan: Desktop app (read-only)
 
 - Track: `desktop-app`
-- Spec revision: 4
-- Plan revision: 6
+- Spec revision: 5
+- Plan revision: 7
 - Status: proposed
 
 Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phase 2, then Phase 3) and the front-end foundation (Phase 4), which builds against the command contract that Phase 1 writes in `docs/design/desktop-app.md`, with Tauri's IPC mocked.
@@ -111,13 +111,13 @@ When this phase is done:
 
 Manual verification: core and CLI tests show the read-only open refusing writes and leaving a missing or older database untouched, workspace cards with correct counts and order, a paged activity feed, Waiting on you across workspaces, human notes now and as of a version with their diff, instructions grouped by layer and harness, `ornotes link instruction` and `ornotes show` of it, and `ornotes skills install`, `status`, and `remove` working against a temporary `CLAUDE_CONFIG_DIR`.
 
-- [ ] T2.1 Once track `strict-cli` has merged into `main`, merge `main` into this branch, run `scripts/bootstrap.sh`, `task setup`, and `task check`, and commit any `skills-lock.json` change. Reconcile `docs/design/desktop-app.md`'s contract with the merged code: human notes, fog resolutions, removed instructions, the skill gate and `skills ack`, and schema version 3 (spec Dependencies).
+- [x] T2.1 Once track `strict-cli` has merged into `main`, merge `main` into this branch, run `scripts/bootstrap.sh`, `task setup`, and `task check`, and commit any `skills-lock.json` change. Reconcile `docs/design/desktop-app.md`'s contract with the merged code: human notes, fog resolutions, removed instructions, the skill gate and `skills ack`, and schema version 3 (spec Dependencies). <!-- commit: 936d3ca -->
   - Task dependencies: none
   - Commit group: strict-cli-catch-up
-- [ ] T2.2 Add the core's read-only open, which returns missing, ready, or a schema mismatch (older or newer) without creating, migrating, or backing up anything. The connection is opened read-only with `query_only`, and a `data_version` read is exposed. Tests cover each outcome, a refused write, and unchanged bytes (FR-002, NFR-002, AC-002).
+- [x] T2.2 Add the core's read-only open, which returns missing, ready, or a schema mismatch (older or newer) without creating, migrating, or backing up anything. The connection is opened read-only with `query_only`, and a `data_version` read is exposed. Tests cover each outcome, a refused write, and unchanged bytes (FR-002, NFR-002, AC-002). <!-- commit: caf71e0 -->
   - Task dependencies: T2.1
   - Commit group: read-only-store
-- [ ] T2.3 Add the core's overview reads in a new module:
+- [x] T2.3 Add the core's overview reads in a new module: <!-- commit: 4ab7c85 -->
   - workspace cards: last activity, open-session count, waiting-on-you count, in FR-004's order;
   - Waiting on you across workspaces;
   - the workspace's activity feed: versions newest first, filtered by session, with a cursor on the version ID and pages of 100;
@@ -128,10 +128,10 @@ Manual verification: core and CLI tests show the read-only open refusing writes 
   Each read has Given/When/Then tests (FR-004, FR-010, FR-011, FR-012, FR-015, FR-026, FR-031, AC-043).
   - Task dependencies: T2.1
   - Commit group: overview-reads
-- [ ] T2.4 Add the core's human-note reads for the app, reusing what `strict-cli` added: an entry's human note now or as of a version, and a line diff of the note between two versions. Check that the reads the app shares with the CLI carry `has_human_note` and never the note's text. Each read has Given/When/Then tests (FR-014, FR-024, AC-033).
+- [x] T2.4 Add the core's human-note reads for the app, reusing what `strict-cli` added: an entry's human note now or as of a version, and a line diff of the note between two versions. Check that the reads the app shares with the CLI carry `has_human_note` and never the note's text. Each read has Given/When/Then tests (FR-014, FR-024, AC-033). <!-- commit: 1dfeee5 -->
   - Task dependencies: T2.1
   - Commit group: human-note-reads
-- [ ] T2.5 Add the instruction reads and reference:
+- [x] T2.5 Add the instruction reads and reference: <!-- commit: 117b0e3 -->
   - the machine's instructions, global then harness instructions grouped by harness, and a workspace's instructions, each with its text, cadence, and ID, leaving out removed instructions;
   - the workspace's generated workflow reference as data: statuses in order with groups and needing-the-human marks, and transitions;
   - the instruction reference form from ADR 0009 in the core's `reference` module, built and parsed;
@@ -140,12 +140,12 @@ Manual verification: core and CLI tests show the read-only open refusing writes 
   Each has Given/When/Then tests (FR-028, FR-029, FR-030, AC-037, AC-038, AC-039).
   - Task dependencies: T2.1
   - Commit group: instruction-reads
-- [ ] T2.6 Move the skill code into an `ornotes_core::skill` module, keeping `strict-cli`'s skill gate and `skills ack`, and make the CLI use it with no change to its behaviour. The module embeds `skills/ornotes/SKILL.md` and covers the path, contents, version marker, status, write, refresh, and a new remove that refuses symbolic links. Add `ornotes skills remove`, its JSON shape, the pinned contract entry, and the skill's mention of it, and update `docs/development/cli.md`, following the `core-invariant-guards` pattern so both adapters refuse the same way (FR-022, AC-025).
+- [x] T2.6 Move the skill code into an `ornotes_core::skill` module, keeping `strict-cli`'s skill gate and `skills ack`, and make the CLI use it with no change to its behaviour. The module embeds `skills/ornotes/SKILL.md` and covers the path, contents, version marker, status, write, refresh, and a new remove that refuses symbolic links. Add `ornotes skills remove`, its JSON shape, the pinned contract entry, and the skill's mention of it, and update `docs/development/cli.md`, following the `core-invariant-guards` pattern so both adapters refuse the same way (FR-022, AC-025). <!-- commit: b4511eb -->
   - Task dependencies: T2.1
   - Commit group: skill-core
-- [ ] T2.7 User Manual Verification
+- [x] T2.7 User Manual Verification <!-- commit: b4511eb -->
 
-- Phase completion commit: pending
+- Phase completion commit: `b4511eb`
 
 ## Phase 3: App backend: commands, boundary, live updates, deep links, and window
 
@@ -163,23 +163,23 @@ When this phase is done:
 
 Manual verification: Rust tests pass against temporary data folders. In `task app:dev`, the window hides on close and returns from the Dock, an `ornotes` write logs a data-changed event within a second, and the owner's real database is unchanged after browsing (AC-041).
 
-- [ ] T3.1 Implement the command layer in `ornotes-desktop`:
+- [x] T3.1 Implement the command layer in `ornotes-desktop`: <!-- commit: 35678b5 -->
   - plain functions over an app state holding the read-only store, reopened when the database appears or its schema changes;
   - Tauri command wrappers for every command in the design doc: workspaces, Waiting on you, a workspace with its sessions and workflows, the entry list with ADR 0003 filters, the map with each fog item's resolution, an entry, its human note now or at a version, history, a version, a comparison with the human note's diff, activity, a session's log, the machine's instructions, a workspace's instructions and workflow reference, building and resolving references, app and CLI versions (the CLI found through the login shell with a timeout), and skill status, install, update, and remove;
   - errors carry the core's code, message, and details;
   - a `tauri::test` harness that seeds a temporary `ORNOTES_DATA_DIR` through the core, with tests per command (FR-002, FR-021, FR-022, FR-024, FR-026, FR-028, FR-029, FR-031, AC-003, AC-024, AC-025, AC-033, AC-043).
   - Task dependencies: none
   - Commit group: commands
-- [ ] T3.2 Enforce the boundary from ADR 0007: a `build.rs` app manifest listing the commands, `capabilities/default.json` granting exactly them plus the plugin permissions, and the CSP in `tauri.conf.json`. Add pinned tests for the command list, the permissions, and the CSP's origins, each saying why it's pinned, and a test that every non-skill command leaves `data_version`, row counts, and the newest version ID unchanged (NFR-001, NFR-002, AC-004, AC-005, AC-026).
+- [x] T3.2 Enforce the boundary from ADR 0007: a `build.rs` app manifest listing the commands, `capabilities/default.json` granting exactly them plus the plugin permissions, and the CSP in `tauri.conf.json`. Add pinned tests for the command list, the permissions, and the CSP's origins, each saying why it's pinned, and a test that every non-skill command leaves `data_version`, row counts, and the newest version ID unchanged (NFR-001, NFR-002, AC-004, AC-005, AC-026). <!-- commit: 5c18f17 -->
   - Task dependencies: T3.1
   - Commit group: boundary
-- [ ] T3.3 Implement the watcher from ADR 0008: a background thread polls `data_version` every 250 ms, notices when the database appears, and emits `data-changed`. A test commits through another connection and receives the event within 1 second (FR-019, NFR-004, AC-003, AC-023).
+- [x] T3.3 Implement the watcher from ADR 0008: a background thread polls `data_version` every 250 ms, notices when the database appears, and emits `data-changed`. A test commits through another connection and receives the event within 1 second (FR-019, NFR-004, AC-003, AC-023). <!-- commit: 1c035e2 -->
   - Task dependencies: T3.1
   - Commit group: live-updates
-- [ ] T3.4 Implement deep links from ADR 0009: `tauri-plugin-deep-link` configured for `ornotes`, with `get_current` in `setup` and `on_open_url` both showing and focusing the window and emitting `open-reference`, with the route resolved by the core. Tests map every reference form to its route, including the human-note and instruction forms, and reject malformed ones (FR-017, FR-025, FR-030, AC-022).
+- [x] T3.4 Implement deep links from ADR 0009: `tauri-plugin-deep-link` configured for `ornotes`, with `get_current` in `setup` and `on_open_url` both showing and focusing the window and emitting `open-reference`, with the route resolved by the core. Tests map every reference form to its route, including the human-note and instruction forms, and reject malformed ones (FR-017, FR-025, FR-030, AC-022). <!-- commit: 6afe95e -->
   - Task dependencies: T3.1
   - Commit group: deep-links
-- [ ] T3.5 Implement the window lifecycle: a close request hides the window, `RunEvent::Reopen` shows it, and Quit exits. Add the app menu (About, Open reference, Copy link, Refresh with `Cmd+R`, Quit), where Refresh emits a `refresh` event instead of reloading the webview, and a local log file in the app-data folder (FR-020, FR-027, NFR-007).
+- [x] T3.5 Implement the window lifecycle: a close request hides the window, `RunEvent::Reopen` shows it, and Quit exits. Add the app menu (About, Open reference, Copy link, Refresh with `Cmd+R`, Quit), where Refresh emits a `refresh` event instead of reloading the webview, and a local log file in the app-data folder (FR-020, FR-027, NFR-007). <!-- commit: ba7453b -->
   - Task dependencies: T3.1
   - Commit group: window
 - [ ] T3.6 User Manual Verification
@@ -249,13 +249,13 @@ This phase starts only after the orchestrator sends the owner's design pick. Man
 
 When this phase is done, a workspace shows its entries in the grouped list and the Kanban view, narrowed by every filter, and the filters round-trip through references. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a temporary seeded data folder, apply each filter, switch between list and Kanban, copy the filtered view's link, and open it again through Open reference.
 
-- [ ] T5.1 Build the filter bar for session, workflow, status group, status, needing the human, text, include done, and deleted. It reads and writes the Phase 4 filter model, so the URL always matches the reference (FR-009, AC-014).
+- [x] T5.1 Build the filter bar for session, workflow, status group, status, needing the human, text, include done, and deleted. It reads and writes the Phase 4 filter model, so the URL always matches the reference (FR-009, AC-014). <!-- commit: a120754 -->
   - Task dependencies: none
   - Commit group: filters
-- [ ] T5.2 Build the grouped list view: groups in order with counts, rows with every FR-005 field and copy link, the done group only with `all`, and live updates and manual refresh that keep scroll and focus (FR-005, FR-019, FR-027, AC-008).
+- [x] T5.2 Build the grouped list view: groups in order with counts, rows with every FR-005 field and copy link, the done group only with `all`, and live updates and manual refresh that keep scroll and focus (FR-005, FR-019, FR-027, AC-008). <!-- commit: 11c7fce -->
   - Task dependencies: T5.1
   - Commit group: list-view
-- [ ] T5.3 Build the Kanban view: status-group columns across workflows, or one workflow's statuses when that workflow is filtered, with read-only cards (FR-007, AC-012).
+- [x] T5.3 Build the Kanban view: status-group columns across workflows, or one workflow's statuses when that workflow is filtered, with read-only cards (FR-007, AC-012). <!-- commit: ac7096f -->
   - Task dependencies: T5.1
   - Commit group: kanban-view
 - [ ] T5.4 User Manual Verification
@@ -268,12 +268,12 @@ When this phase is done, a workspace shows its entries in the grouped list and t
 
 ### Outcome
 
-When this phase is done, the map shows the workspace, a session, or an entry in wayfinder-pane's layout, with chains, open fog, the dismissed-fog toggle, drill-down, and filter dimming. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder with blocked-by chains, nested entries, and open and dismissed fog, highlight a chain by mouse and by keyboard, show and hide dismissed fog, drill into an entry's map and back, and turn on reduced motion.
+When this phase is done, the map shows the workspace, a session, or an entry in wayfinder-pane's layout, with chains, open fog, the dismissed-fog toggle, drill-down, and filter dimming. Revision 7 adds the owner's decision of 2026-11-29 to make the map a canvas that pans and zooms like Figma (FR-032), as T6.4, and the owner's three decisions from the hands-on pass that day, opening entries over their place on the map and coming back to it (FR-033 to FR-035), as T6.5, before this phase's manual verification. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder with blocked-by chains, nested entries, and open and dismissed fog, highlight a chain by mouse and by keyboard, show and hide dismissed fog, drill into an entry's map and back, and turn on reduced motion. On a trackpad, pan with two fingers, pinch to zoom about the pointer, and use the zoom control and its keys; reopen a map and find the view it was left in. From Waiting on you, open an item, go back to its card on the map and back again to the item, with Cmd+[, the back control, and Esc; watch each page grow out of its card, row, or item and shrink back, and the highlight on return, with reduced motion on and off.
 
-- [ ] T6.1 Write the map's layout model as pure TypeScript over the map command's result: depth columns from "blocked by" links within the map, lanes per session, card states in FR-006's order, chains upstream and downstream, where fog sits, open fog only unless dismissed fog is asked for, blockers outside the map, and child and open fog counts. Unit tests cover each rule (FR-006, FR-026, AC-009, AC-011).
+- [x] T6.1 Write the map's layout model as pure TypeScript over the map command's result: depth columns from "blocked by" links within the map, lanes per session, card states in FR-006's order, chains upstream and downstream, where fog sits, open fog only unless dismissed fog is asked for, blockers outside the map, and child and open fog counts. Unit tests cover each rule (FR-006, FR-026, AC-009, AC-011). <!-- commit: 76bc64a -->
   - Task dependencies: none
   - Commit group: map-layout
-- [ ] T6.2 Render the map:
+- [x] T6.2 Render the map: <!-- commit: 5a91291 -->
   - cards with their state as text and copy link, Bézier arrows between them, and fog cards, with dismissed ones marked dismissed with their reason;
   - chain highlighting on hover and focus, with cards taking focus in column order;
   - motion that honours reduced motion;
@@ -282,10 +282,24 @@ When this phase is done, the map shows the workspace, a session, or an entry in 
   Component tests cover focus and highlighting (FR-006, FR-026, NFR-006, AC-010).
   - Task dependencies: T6.1
   - Commit group: map-render
-- [ ] T6.3 Add map navigation and controls: drill-down into an entry's own map with a breadcrumb, opening entry detail from a card, dimming cards that don't match the filters while they keep their places, and the "Show dismissed fog" toggle backed by the Phase 4 view preference (FR-006, FR-009, FR-026, AC-010, AC-015, AC-035).
+- [x] T6.3 Add map navigation and controls: drill-down into an entry's own map with a breadcrumb, opening entry detail from a card, dimming cards that don't match the filters while they keep their places, and the "Show dismissed fog" toggle backed by the Phase 4 view preference (FR-006, FR-009, FR-026, AC-010, AC-015, AC-035). <!-- commit: 7ba6128 -->
   - Task dependencies: T6.2
   - Commit group: map-navigation
-- [ ] T6.4 User Manual Verification
+- [ ] T6.4 Make the map a canvas (FR-032, AC-044, AC-045, AC-046):
+  - a camera model as pure TypeScript: pan, zoom about a point, zoom steps clamped to 10% to 400%, fit the whole map, and fit one card, with unit tests;
+  - gestures on the canvas, moved by CSS transform: two-finger scroll pans with no page scroll; a trackpad pinch (WebKit's gesture events) and Cmd or Ctrl with the wheel zoom about the pointer; dragging empty canvas, or Space with a drag, pans; arrow keys pan while no card has focus; Cmd +, Cmd −, and Cmd 0 zoom in, out, and to 100%, and Shift 1 fits; DOM tests cover each;
+  - a zoom control in the map's corner: the percentage, zoom in, zoom out, Fit, and 100%;
+  - a map opens fitted, a `focus` entry centres and fits that card, and the view is remembered per map on this machine; focusing a card brings it into view; reduced motion makes every zoom an instant jump; chain highlighting, drill-down, filter dimming, the dismissed-fog toggle, and the list layout for narrow windows keep working.
+  - Task dependencies: T6.3
+  - Commit group: map-canvas
+- [ ] T6.5 Open entries over their places and come back to them (FR-033, FR-034, FR-035, AC-047, AC-048, AC-049):
+  - every card, row, and Waiting on you item is a place keyed by workspace and entry; Waiting on you items, on their page and in the workspace list, link to the entry by way of its card's map with `?focus=`, with copy links; entry detail has "Show on map";
+  - a trail records where each place was opened from; Back (Cmd+[, a toolbar back control, Esc on an entry's page) returns to it, gives its link focus, centres an off-screen map card, highlights it for 1.5 seconds, and announces it;
+  - a grow and shrink transition between a place and the page it opens, by clip-path over a frozen copy of the page with the Web Animations API, 220 ms, eased; reduced motion switches instantly and keeps a still highlight;
+  - unit tests for the trail and the highlight, and DOM tests for the link targets, the back stack and keys, and the return with and without reduced motion.
+  - Task dependencies: T6.4
+  - Commit group: map-places
+- [ ] T6.6 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -297,22 +311,22 @@ When this phase is done, the map shows the workspace, a session, or an entry in 
 
 When this phase is done, people can read any entry with its human note first, its agent's notes, links, versions, and comparisons; follow the activity feed and each session's log; and see everything waiting on them, led by human notes. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder, open an entry with hostile Markdown in its body and its human note, expand its "Agent notes", open an entry's human-note reference with and without a note, step through its versions and a comparison, scroll the activity feed past 100 items, read a session's Log tab past 100 lines and follow an entry ID from it, and open Waiting on you.
 
-- [ ] T7.1 Build the Markdown renderer: parse with `mdast-util-from-markdown` and the GFM extensions, and render each node with Svelte components. Raw HTML nodes show as text, images as links, `ornotes://` links route in the app, `http`, `https`, and `mailto` links go to the opener, and other links show as text. Tests use AC-018's hostile body, as a body and as a human note (FR-013, NFR-003, AC-018).
+- [x] T7.1 Build the Markdown renderer: parse with `mdast-util-from-markdown` and the GFM extensions, and render each node with Svelte components. Raw HTML nodes show as text, images as links, `ornotes://` links route in the app, `http`, `https`, and `mailto` links go to the opener, and other links show as text. Tests use AC-018's hostile body, as a body and as a human note (FR-013, NFR-003, AC-018). <!-- commit: 598d138 -->
   - Task dependencies: none
   - Commit group: markdown
-- [ ] T7.2 Build entry detail with every FR-012 field, the entries it blocks, attached fog following the dismissed-fog toggle, the deleted mark, copy link, and live updates. Build the notes component it shares with Waiting on you: the human note first, the "Agent notes" section collapsed when there's a note and expanded when there isn't, and the no-note message. Route the human-note reference to this page with the note focused, saying when a person asked for a missing note, and add copy link for that reference (FR-012, FR-019, FR-023, FR-025, FR-026, AC-031, AC-034, AC-035).
+- [x] T7.2 Build entry detail with every FR-012 field, the entries it blocks, attached fog following the dismissed-fog toggle, the deleted mark, copy link, and live updates. Build the notes component it shares with Waiting on you: the human note first, the "Agent notes" section collapsed when there's a note and expanded when there isn't, and the no-note message. Route the human-note reference to this page with the note focused, saying when a person asked for a missing note, and add copy link for that reference (FR-012, FR-019, FR-023, FR-025, FR-026, AC-031, AC-034, AC-035). <!-- commit: 7acc51d -->
   - Task dependencies: T7.1
   - Commit group: entry-detail
-- [ ] T7.3 Build versions and comparisons: the history list, a past version rendered as the entry was with its human note then, and a comparison of any two (the previous one by default) with the changed fields, the body's line diff, and the human note's line diff, each with copy link (FR-014, FR-024, AC-019, AC-033).
+- [x] T7.3 Build versions and comparisons: the history list, a past version rendered as the entry was with its human note then, and a comparison of any two (the previous one by default) with the changed fields, the body's line diff, and the human note's line diff, each with copy link (FR-014, FR-024, AC-019, AC-033). <!-- commit: f649420 -->
   - Task dependencies: T7.2
   - Commit group: versions
-- [ ] T7.4 Build the activity feed: versions newest first, a session filter, more loaded on scroll in pages of 100, and each item opening its comparison with the version before it (FR-011, AC-017).
+- [x] T7.4 Build the activity feed: versions newest first, a session filter, more loaded on scroll in pages of 100, and each item opening its comparison with the version before it (FR-011, AC-017). <!-- commit: 3427b04 -->
   - Task dependencies: none
   - Commit group: activity
-- [ ] T7.5 Build Waiting on you: entries needing the human across workspaces, grouped by workspace and most recently changed first, each led by its human note through the shared notes component, with the total in the navigation, announced politely when it changes (FR-015, FR-023, AC-020, AC-032).
+- [x] T7.5 Build Waiting on you: entries needing the human across workspaces, grouped by workspace and most recently changed first, each led by its human note through the shared notes component, with the total in the navigation, announced politely when it changes (FR-015, FR-023, AC-020, AC-032). <!-- commit: 0ec2e90 -->
   - Task dependencies: T7.2
   - Commit group: waiting
-- [ ] T7.6 Build each session's Log tab: its lines newest first with text and time, each named entry as a link to its detail, more loaded on scroll in pages of 100, copy link for the session's reference, read-only, and live updates (FR-031, FR-019, AC-042).
+- [x] T7.6 Build each session's Log tab: its lines newest first with text and time, each named entry as a link to its detail, more loaded on scroll in pages of 100, copy link for the session's reference, read-only, and live updates (FR-031, FR-019, AC-042). <!-- commit: 971ead7 -->
   - Task dependencies: none
   - Commit group: session-log
 - [ ] T7.7 User Manual Verification
@@ -327,16 +341,16 @@ When this phase is done, people can read any entry with its human note first, it
 
 When this phase is done, the About and settings screen shows the app, CLI, and skill versions, and installs, updates, and removes the skill; the Instructions screen and each workspace's Instructions tab show instructions, read-only. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: launch the dev app with `CLAUDE_CONFIG_DIR` set to a temporary folder, then install, update (after editing the marker to an older version), and remove the skill, and see the versions and any mismatch reported; against a seeded data folder, read global, harness, and workspace instructions and a workspace's workflow reference, and copy an instruction's link and open it again.
 
-- [ ] T8.1 Build the versions section: the app's version, the CLI's version and path or that none was found, the skill's path and installed version per harness (Claude Code for now), and the mismatches pointed out (FR-021, AC-024).
+- [x] T8.1 Build the versions section: the app's version, the CLI's version and path or that none was found, the skill's path and installed version per harness (Claude Code for now), and the mismatches pointed out (FR-021, AC-024). <!-- commit: 135012d -->
   - Task dependencies: none
   - Commit group: about
-- [ ] T8.2 Build skill management: install when the skill is absent, update when its version differs, and remove after a confirmation dialog that says the strict CLI refuses agents' writes until the skill is back, each refreshing the status, with the core's refusals (such as a symbolic link) shown clearly (FR-022, AC-025).
+- [x] T8.2 Build skill management: install when the skill is absent, update when its version differs, and remove after a confirmation dialog that says the strict CLI refuses agents' writes until the skill is back, each refreshing the status, with the core's refusals (such as a symbolic link) shown clearly (FR-022, AC-025). <!-- commit: f73402e -->
   - Task dependencies: T8.1
   - Commit group: skill-management
-- [ ] T8.3 Build the Instructions screen: global instructions, then harness instructions grouped by harness, each with its text, cadence, ID, and copy link, read-only, with live updates and the instruction route bringing one into view (FR-028, FR-030, AC-037, AC-039).
+- [x] T8.3 Build the Instructions screen: global instructions, then harness instructions grouped by harness, each with its text, cadence, ID, and copy link, read-only, with live updates and the instruction route bringing one into view (FR-028, FR-030, AC-037, AC-039). <!-- commit: 5016393 -->
   - Task dependencies: none
   - Commit group: instructions-screen
-- [ ] T8.4 Build the workspace's Instructions tab: the workspace's instructions with the Instructions screen's rows, and the generated workflow reference (statuses in order with their groups and needing-the-human marks, and transitions), read-only, with live updates (FR-029, FR-030, AC-038).
+- [x] T8.4 Build the workspace's Instructions tab: the workspace's instructions with the Instructions screen's rows, and the generated workflow reference (statuses in order with their groups and needing-the-human marks, and transitions), read-only, with live updates (FR-029, FR-030, AC-038). <!-- commit: 9903883 -->
   - Task dependencies: T8.3
   - Commit group: instructions-tab
 - [ ] T8.5 User Manual Verification

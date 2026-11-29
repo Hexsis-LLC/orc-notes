@@ -25,6 +25,8 @@ Revision 3 folds in the owner's decision of 2026-11-29 on the offline check: an 
 
 Revision 4 folds in the owner's decision of 2026-11-29 to show each session's log in the app: a read-only Log tab on each session, newest first, with entry IDs linked, updating live (FR-031, AC-042, AC-043).
 
+Revision 5 folds in the owner's decision of 2026-11-29 to make the map a canvas that pans and zooms like Figma and Glass Page (FR-032, AC-044 to AC-046), and three more from the owner's hands-on pass that day: open a Waiting on you item over its place on the map, grow each page out of the place that opened it and shrink it back on return, and highlight the place you come back to (FR-033 to FR-035, AC-047 to AC-049).
+
 In scope:
 
 - **Scaffolding:** a Tauri 2 app with a SvelteKit front end under `apps/desktop`, the front end's checks in `task check`, Svelte's official agent skills in `skills-lock.json`, and `task app:dev` to run it locally.
@@ -118,6 +120,19 @@ The app reads data that track `strict-cli` adds: human notes, fog resolutions, a
 ### Session log
 
 - FR-031: Each session has a **Log** tab showing its **Session log**: every line, newest first, with its text and its time (relative, with the exact time on hover). Each entry a line names shows as its ID, linked to that entry's detail; an entry deleted since still links, and its detail shows it deleted. The tab loads more as the person scrolls, in pages of 100. It's read-only: nothing in it adds, changes, or removes a line (FR-003). New lines appear as they're written (FR-019). The tab is reached from the sessions panel and from the workspace while it's filtered to one session; it isn't one of the remembered views of FR-008, and it adds no reference form: its copy link copies the session's reference.
+- FR-032: The map is a canvas, like Figma's and Glass Page's, on the workspace map, a session's map, and an entry's own map.
+  - Two-finger scrolling pans in both directions and never scrolls the page. Dragging empty canvas pans, and so does a drag with Space held. Arrow keys pan while the canvas has focus and no card does.
+  - A trackpad pinch, and the wheel with Cmd or Ctrl, zoom about the pointer. Cmd +, Cmd −, and Cmd 0 zoom in, zoom out, and back to 100%, and Shift 1 fits the whole map. Zoom stays between 10% and 400%.
+  - A zoom control in the map's corner shows the zoom as a percentage, with zoom in, zoom out, Fit, and 100%.
+  - A map opens fitted to its cards. A map opened with an entry in view (`?focus=<entry>`) centres and fits that entry's card. The pan and zoom are remembered per map on this machine, as a view preference like the last view (FR-008), and aren't part of any reference.
+  - Focusing a card brings it into view. Chain highlighting, drill-down, filter dimming, the dismissed-fog toggle, and the list layout for narrow windows work as FR-006, FR-009, and FR-026 say. With reduced motion, every zoom is an instant jump.
+  - The canvas moves by CSS transform, not by laying the map out again, so it pans and zooms smoothly with a few hundred cards.
+- FR-033: An entry opens over its place on the map, and Back returns to that place.
+  - Every Waiting on you item, on its page and in the workspace list's column, is a link to its entry with keyboard focus and its own copy link. Following one opens the map the entry's card is on (its parent's own map for a child), centred on that card, and then the entry's detail, human note first, so the history is the item, the map, and the entry.
+  - Back is Cmd+[, a back control in the toolbar, or Esc on an entry's page when no menu is open. Back from the entry returns to the map at that card; Back again returns to the Waiting on you item.
+  - Entry detail has "Show on map", which opens that map centred on the card, for an entry opened any other way.
+- FR-034: Opening a map card, a list row, or a Waiting on you item grows the new page out of that place's position and size into the whole view, and going back shrinks the page into the same place, which ends in view; a map pans to centre the card first when it's off screen. It's short and calm, about 220 ms, eased, with no bounce, and shows where you are. With reduced motion, pages switch instantly.
+- FR-035: Coming back to a place highlights the card, row, or item you came from with an accent ring and tint that fade over about 1.5 seconds, gives its link focus, and announces "Back to <id>, <title>" politely. With reduced motion the highlight still shows, still, and goes without animation; it never depends on motion.
 
 ## Non-Functional Requirements
 
@@ -239,6 +254,12 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 - AC-041 (NFR-013, manual): Given a checkout set up with `scripts/bootstrap.sh` and `task setup` and Phase 3's commands in place, when the owner runs `task app:dev`, then the app opens on the owner's real data folder and shows their workspaces, and after browsing every view the database's bytes and `data_version` are unchanged.
 - AC-042 (FR-031, FR-019): Given session s1 with three log lines, the second naming e2, when s1's Log tab renders, then the lines show newest first, each with its text and time, and e2 shows as a link that routes to e2's detail; the tab holds no control that adds, changes, or removes a line. When another connection adds a fourth line and the data-changed event arrives, then the new line shows first without a refresh.
 - AC-043 (FR-031): Given session s1 with 150 log lines and session s2 with one, when the app's session-log command runs for s1, then it returns the newest 100, newest first, each with its text, time, and the entries it names, and a cursor; when it runs again with that cursor, then it returns the remaining 50 and no cursor; and no line from s2 appears.
+- AC-044 (FR-032): Given the map's camera at 100%, when it zooms in about a point, then that point stays where it was on screen; zoom never goes below 10% or above 400%; fitting puts every card in view with a margin; and fitting one card centres it.
+- AC-045 (FR-032): Given a map on screen, when a wheel event without a modifier arrives, then the map pans by its deltas and the page doesn't scroll; with Cmd or Ctrl, or a WebKit pinch gesture, it zooms about the pointer; a drag on empty canvas, or with Space held, pans, while a drag that starts on a card doesn't; arrow keys pan only while no card has focus; Cmd +, Cmd −, Cmd 0, and Shift 1 zoom in, zoom out, reset to 100%, and fit; and the zoom control shows the percentage and does the same.
+- AC-046 (FR-032): Given a map opened for the first time, then it's fitted. When it's panned and zoomed, then opened again, then it shows the same view. When it opens with `?focus=e3`, then e3's card is centred. When a card off screen takes focus, then it comes into view. With reduced motion, zoom changes have no transition.
+- AC-047 (FR-033): Given e2 waiting on you in workspace or-notes, when Waiting on you renders, then e2's item links to `/w/or-notes/entry/e2` by way of `/w/or-notes/map?focus=e2` and has a copy link; a child's item goes by way of its parent's own map; following the item opens the map and then the entry; and entry detail's "Show on map" links to the map centred on its card. Cmd+[ and Esc on an entry's page go back, Esc doesn't while a menu is open, and nothing goes back from the first page.
+- AC-048 (FR-034, FR-035): Given e12 opened from its item, when Back returns to the item's page, then the item is highlighted, its link has focus, "Back to e12, <title>" is announced, and the page shrinks into the item; with reduced motion, nothing animates and the item is still highlighted and focused.
+- AC-049 (FR-035): Given a highlighted place, when 1.5 seconds pass, then the highlight is gone; and a place is found only in the live page, never in the copy of the page left behind.
 
 ## Dependencies
 
