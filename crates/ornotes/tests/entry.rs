@@ -476,7 +476,8 @@ mod given_done_unfinished_and_deleted_entries {
             "--status",
             "todo",
         ]);
-        env.write(&["entry", "delete", "e4"]);
+        env.write(&["entry", "status", "e4", "dropped"]);
+        env.write(&["entry", "delete", "e4", "--reason", "not needed"]);
         env.write(&["entry", "edit", "e1", "--append", "More."]);
         env
     }
@@ -512,21 +513,27 @@ mod given_done_unfinished_and_deleted_entries {
         let env = setup();
         env.write(&["entry", "restore", "e4"]);
 
-        assert!(ids(&env.json(&["entry", "list"])).contains(&"e4".to_owned()));
+        assert!(ids(&env.json(&["entry", "list", "--all"])).contains(&"e4".to_owned()));
     }
 
     #[test]
     fn when_the_deleted_entrys_history_is_read_then_its_versions_remain() {
         let history = setup().json(&["entry", "history", "e4"]);
 
-        assert_eq!(history["data"]["versions"].as_array().unwrap().len(), 2);
+        assert_eq!(history["data"]["versions"].as_array().unwrap().len(), 3);
     }
 
+    // Only a finished entry can be deleted now, but older data may hold a
+    // deleted unfinished one, so e1 is deleted directly.
     #[test]
-    fn when_sessions_are_listed_then_the_deleted_entry_is_left_out_of_the_unfinished_count() {
-        let sessions = setup().json(&["session", "list"]);
+    fn when_an_unfinished_entry_is_deleted_directly_then_sessions_leave_it_out_of_the_unfinished_count()
+     {
+        let env = setup();
+        env.sql("UPDATE entries SET deleted_at = 'now' WHERE number = 1");
 
-        assert_eq!(sessions["data"]["sessions"][0]["unfinished_count"], 2);
+        let sessions = env.json(&["session", "list"]);
+
+        assert_eq!(sessions["data"]["sessions"][0]["unfinished_count"], 1);
     }
 }
 

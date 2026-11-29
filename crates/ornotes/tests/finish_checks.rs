@@ -1,6 +1,6 @@
-//! The CLI refuses each finish check, and every way into a done-group status
-//! but `entry status`, with exit 1 and its error code (spec FR-020 to
-//! FR-022).
+//! The CLI refuses each finish check, every way into a done-group status
+//! but `entry status`, and each delete guard with exit 1 and its error code
+//! (spec FR-020 to FR-023).
 
 mod support;
 
@@ -157,5 +157,85 @@ mod given_an_entry_in_work {
         );
 
         assert_eq!(refusal(&run), (1, "STATUS_DONE_NOT_ALLOWED".to_owned()));
+    }
+}
+
+mod given_an_unfinished_entry {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_without_a_reason_then_it_exits_2_as_a_usage_error() {
+        let env = setup();
+
+        let run = attempt(&env, &["entry", "delete", "e1"]);
+
+        assert_eq!(refusal(&run), (2, "USAGE".to_owned()));
+    }
+
+    #[test]
+    fn when_it_is_deleted_with_a_blank_reason_then_it_exits_1_as_invalid_input() {
+        let env = setup();
+
+        let run = attempt(&env, &["entry", "delete", "e1", "--reason", "  "]);
+
+        assert_eq!(refusal(&run), (1, "INVALID_INPUT".to_owned()));
+    }
+
+    #[test]
+    fn when_it_is_deleted_then_it_exits_1_as_unfinished() {
+        let env = setup();
+
+        let run = attempt(&env, &["entry", "delete", "e1", "--reason", "tidy"]);
+
+        assert_eq!(refusal(&run), (1, "ENTRY_UNFINISHED".to_owned()));
+    }
+}
+
+mod given_a_finished_entry_with_a_live_child {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_then_it_exits_1_as_having_children() {
+        let env = setup();
+        env.write(&["entry", "link", "e2", "--part-of", "e1"]);
+        env.write(&["entry", "status", "e2", "done"]);
+        env.write(&["entry", "status", "e1", "done"]);
+
+        let run = attempt(&env, &["entry", "delete", "e1", "--reason", "tidy"]);
+
+        assert_eq!(refusal(&run), (1, "ENTRY_HAS_CHILDREN".to_owned()));
+    }
+}
+
+mod given_a_finished_entry_that_an_unfinished_entry_is_blocked_by {
+    use super::*;
+
+    #[test]
+    fn when_it_is_deleted_then_it_exits_1_as_having_dependents() {
+        let env = setup();
+        env.write(&["entry", "link", "e2", "--blocked-by", "e1"]);
+        env.write(&["entry", "status", "e1", "done"]);
+
+        let run = attempt(&env, &["entry", "delete", "e1", "--reason", "tidy"]);
+
+        assert_eq!(refusal(&run), (1, "ENTRY_HAS_DEPENDENTS".to_owned()));
+    }
+}
+
+mod given_a_finished_entry_holding_open_fog {
+    use super::*;
+
+    // Fog can't be added to a finished entry or let one finish, so the fog
+    // item is attached directly, as older data may hold it.
+    #[test]
+    fn when_it_is_deleted_then_it_exits_1_as_holding_fog() {
+        let env = setup();
+        env.write(&["entry", "status", "e1", "done"]);
+        env.write(&["fog", "add", "who reviews?"]);
+        env.sql("UPDATE fog_items SET entry_id = (SELECT id FROM entries WHERE number = 1)");
+
+        let run = attempt(&env, &["entry", "delete", "e1", "--reason", "tidy"]);
+
+        assert_eq!(refusal(&run), (1, "ENTRY_HOLDS_FOG".to_owned()));
     }
 }

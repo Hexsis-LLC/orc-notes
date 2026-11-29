@@ -373,8 +373,13 @@ pub enum EntryCommand {
         from: i64,
         to: Option<i64>,
     },
-    /// Delete an entry, keeping its history.
-    Delete { entry: String },
+    /// Delete a finished entry, keeping its history.
+    Delete {
+        entry: String,
+        /// Why it is deleted, kept in its history.
+        #[arg(long)]
+        reason: String,
+    },
     /// Restore a deleted entry.
     Restore { entry: String },
     /// Link an entry to another.

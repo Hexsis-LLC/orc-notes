@@ -205,7 +205,12 @@ fn shapes() -> Vec<(String, String)> {
         env.write(&["fog", "move", "f2", "--to-session", "s2"]),
     );
     record("fog remove", env.write(&["fog", "remove", "f2"]));
-    record("entry delete", env.write(&["entry", "delete", "e3"]));
+    // Only a finished entry can be deleted.
+    env.write(&["entry", "status", "e3", "answered"]);
+    record(
+        "entry delete",
+        env.write(&["entry", "delete", "e3", "--reason", "answered"]),
+    );
     record("entry restore", env.write(&["entry", "restore", "e3"]));
     record("skills install", env.json(&["skills", "install"]));
     record("skills status", env.json(&["skills", "status"]));

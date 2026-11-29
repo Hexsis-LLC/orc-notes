@@ -4,7 +4,7 @@ use ornotes_core::entry::{self, ListFilter, NewEntry};
 use ornotes_core::session::{self, Session};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, fog};
-use support::{TestWorkspace, add_entry, start_session};
+use support::{TestWorkspace, add_entry, mark_deleted, reason, start_session};
 
 fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
@@ -15,41 +15,48 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     (test, workspace, session)
 }
 
-mod given_an_unfinished_entry {
+/// Every entry in the workspace that isn't deleted, finished or not.
+fn live_ids(test: &mut TestWorkspace, workspace: &Workspace) -> Vec<String> {
+    let all = ListFilter {
+        all: true,
+        ..Default::default()
+    };
+    test.read(|tx| entry::list(tx, workspace, &all))
+        .into_iter()
+        .map(|e| e.id)
+        .collect()
+}
+
+mod given_a_dropped_entry {
     use super::*;
+
+    /// e2 dropped, at version 2.
+    fn setup_dropped() -> (TestWorkspace, Workspace, Session) {
+        let (mut test, workspace, session) = setup();
+        test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "dropped"));
+        (test, workspace, session)
+    }
 
     mod when_it_is_deleted {
         use super::*;
 
         fn act() -> (TestWorkspace, Workspace, Session) {
-            let (mut test, workspace, session) = setup();
-            test.write(|tx| entry::delete(tx, &workspace, &session, "e2"));
+            let (mut test, workspace, session) = setup_dropped();
+            test.write(|tx| entry::delete(tx, &workspace, &session, "e2", &reason("not needed")));
             (test, workspace, session)
         }
 
         #[test]
         fn then_it_is_left_out_of_the_entry_list() {
             let (mut test, workspace, _) = act();
-            let ids: Vec<String> = test
-                .read(|tx| entry::list(tx, &workspace, &ListFilter::default()))
-                .into_iter()
-                .map(|e| e.id)
-                .collect();
-            assert!(!ids.contains(&"e2".to_owned()));
-        }
-
-        #[test]
-        fn then_it_is_left_out_of_the_sessions_unfinished_count() {
-            let (mut test, workspace, _) = act();
-            let found = test.read(|tx| session::find(tx, &workspace, "s1"));
-            assert_eq!(found.unfinished_count, 1);
+            assert!(!live_ids(&mut test, &workspace).contains(&"e2".to_owned()));
         }
 
         #[test]
         fn then_its_history_still_lists_its_versions() {
             let (mut test, workspace, _) = act();
             let history = test.read(|tx| entry::history(tx, &workspace, "e2"));
-            assert_eq!(history.len(), 2);
+            assert_eq!(history.len(), 3);
         }
 
         #[test]
@@ -79,22 +86,31 @@ mod given_an_unfinished_entry {
         fn then_restoring_it_lists_it_again() {
             let (mut test, workspace, session) = act();
             test.write(|tx| entry::restore(tx, &workspace, &session, "e2"));
-            let ids: Vec<String> = test
-                .read(|tx| entry::list(tx, &workspace, &ListFilter::default()))
-                .into_iter()
-                .map(|e| e.id)
-                .collect();
-            assert!(ids.contains(&"e2".to_owned()));
+            assert!(live_ids(&mut test, &workspace).contains(&"e2".to_owned()));
         }
     }
 
     #[test]
     fn when_it_is_restored_without_being_deleted_then_it_is_refused() {
-        let (mut test, workspace, session) = setup();
+        let (mut test, workspace, session) = setup_dropped();
 
-        let error = test.write_err(|tx| entry::restore(tx, &workspace, &session, "e1"));
+        let error = test.write_err(|tx| entry::restore(tx, &workspace, &session, "e2"));
 
         assert_eq!(error.code, ErrorCode::EntryNotDeleted);
+    }
+}
+
+mod given_a_deleted_unfinished_entry_from_older_data {
+    use super::*;
+
+    #[test]
+    fn when_the_session_is_found_then_the_entry_is_left_out_of_its_unfinished_count() {
+        let (mut test, workspace, _) = setup();
+        mark_deleted(&mut test, 2);
+
+        let found = test.read(|tx| session::find(tx, &workspace, "s1"));
+
+        assert_eq!(found.unfinished_count, 1);
     }
 }
 

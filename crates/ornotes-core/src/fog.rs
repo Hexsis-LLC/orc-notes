@@ -232,19 +232,6 @@ pub fn move_to(
     load(conn, fog.row)
 }
 
-/// Moves every fog item attached to an entry to its session's top level, as
-/// deleting the entry does, and returns their IDs in order.
-pub(crate) fn move_to_top_level(conn: &Connection, entry_row: i64) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(
-        "UPDATE fog_items SET entry_id = NULL, updated_at = ?2 WHERE entry_id = ?1 RETURNING number",
-    )?;
-    let mut numbers = stmt
-        .query_map(params![entry_row, clock::now()], |row| row.get::<_, i64>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    numbers.sort_unstable();
-    Ok(numbers.into_iter().map(|n| format!("f{n}")).collect())
-}
-
 /// Removes a fog item.
 pub fn remove(conn: &Connection, workspace: &Workspace, id: &str) -> Result<FogItem> {
     let fog = get(conn, workspace, id)?;

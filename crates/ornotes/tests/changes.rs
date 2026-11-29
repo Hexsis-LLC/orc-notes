@@ -137,22 +137,24 @@ mod given_an_entry_in_doing {
     }
 
     #[test]
-    fn when_it_is_deleted_then_changes_say_deleted() {
+    fn when_it_is_finished_and_deleted_then_changes_say_deleted() {
         let env = setup();
-        env.write(&["entry", "delete", "e1"]);
+        env.write(&["entry", "status", "e1", "done"]);
+        env.write(&["entry", "delete", "e1", "--reason", "shipped"]);
 
-        let line = line_about(&env, "e1@2", "e1");
+        let line = line_about(&env, "e1@3", "e1");
 
         assert!(line.contains("  deleted  ("), "{line}");
     }
 
     #[test]
-    fn when_it_is_deleted_and_restored_then_changes_say_restored() {
+    fn when_it_is_finished_deleted_and_restored_then_changes_say_restored() {
         let env = setup();
-        env.write(&["entry", "delete", "e1"]);
+        env.write(&["entry", "status", "e1", "done"]);
+        env.write(&["entry", "delete", "e1", "--reason", "shipped"]);
         env.write(&["entry", "restore", "e1"]);
 
-        let line = line_about(&env, "e1@2", "e1");
+        let line = line_about(&env, "e1@4", "e1");
 
         assert!(line.contains("  restored  ("), "{line}");
     }

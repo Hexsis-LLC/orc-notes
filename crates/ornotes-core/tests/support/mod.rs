@@ -143,3 +143,20 @@ pub fn add_done_entry(
     let workspace = test.workspace.clone();
     test.write(|tx| ornotes_core::entry::set_status(tx, &workspace, session, &added.id, "done"))
 }
+
+/// A reason, for commands that require one.
+pub fn reason(text: &str) -> ornotes_core::types::Reason {
+    ornotes_core::types::Reason::new(text, "reason").unwrap()
+}
+
+/// Marks entry number `number` deleted directly in the tables, without a
+/// version, as data written before deletion was guarded may hold it.
+pub fn mark_deleted(test: &mut TestWorkspace, number: i64) {
+    test.write(|tx| {
+        tx.execute(
+            "UPDATE entries SET deleted_at = 'now' WHERE number = ?1",
+            [number],
+        )?;
+        Ok(())
+    });
+}

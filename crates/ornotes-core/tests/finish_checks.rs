@@ -10,7 +10,7 @@ use ornotes_core::session::Session;
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode};
 use serde_json::json;
-use support::{TestWorkspace, add_entry, start_session};
+use support::{TestWorkspace, add_entry, mark_deleted, reason, start_session};
 
 /// Session s1 holding e1 "ship" and e2 "review", both in `work`/`doing`.
 fn setup() -> (TestWorkspace, Workspace, Session) {
@@ -196,7 +196,7 @@ mod given_a_deleted_finished_entry_blocked_by_an_unfinished_entry {
         let (mut test, workspace, session) = setup();
         test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
         test.write(|tx| link::link(tx, &workspace, &session, "e1", LinkKind::BlockedBy, "e2"));
-        test.write(|tx| entry::delete(tx, &workspace, &session, "e1"));
+        test.write(|tx| entry::delete(tx, &workspace, &session, "e1", &reason("shipped")));
         (test, workspace, session)
     }
 
@@ -233,8 +233,8 @@ mod given_a_deleted_finished_entry_with_an_unfinished_child {
         test.write(|tx| link::link(tx, &workspace, &session, "e2", LinkKind::PartOf, "e1"));
         test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "done"));
         test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
-        test.write(|tx| entry::delete(tx, &workspace, &session, "e2"));
-        test.write(|tx| entry::delete(tx, &workspace, &session, "e1"));
+        test.write(|tx| entry::delete(tx, &workspace, &session, "e2", &reason("shipped")));
+        test.write(|tx| entry::delete(tx, &workspace, &session, "e1", &reason("shipped")));
         test.write(|tx| entry::restore(tx, &workspace, &session, "e2"));
         test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "doing"));
         (test, workspace, session)
@@ -261,16 +261,4 @@ mod given_a_deleted_finished_entry_with_an_unfinished_child {
             assert_eq!((e1.deleted, e1.version), (true, 3));
         }
     }
-}
-
-/// Marks entry number `number` deleted directly in the tables, without a
-/// version, so a test doesn't depend on how deletion itself is guarded.
-fn mark_deleted(test: &mut TestWorkspace, number: i64) {
-    test.write(|tx| {
-        tx.execute(
-            "UPDATE entries SET deleted_at = 'now' WHERE number = ?1",
-            [number],
-        )?;
-        Ok(())
-    });
 }

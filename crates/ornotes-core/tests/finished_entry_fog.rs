@@ -10,7 +10,7 @@ use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode, fog};
 use serde_json::json;
-use support::{TestWorkspace, add_done_entry, add_entry, start_session};
+use support::{TestWorkspace, add_done_entry, add_entry, reason, start_session};
 
 /// Session s1 holding e1 and e2 in `work`/`doing` with fog items f1 and f2
 /// attached, e3 in `check`/`doing` with fog item f3, and e4 in `work`/`done`
@@ -330,11 +330,11 @@ mod given_a_finished_entry {
 mod given_a_deleted_finished_entry_still_holding_fog {
     use super::*;
 
-    /// Deleting an entry now moves its fog to the top level, so this state
-    /// only exists in data written before that; it is set up directly.
+    /// Deleting an entry that holds fog is refused, so this state only
+    /// exists in data written before that; the fog is attached directly.
     fn setup_deleted() -> (TestWorkspace, Workspace, Session) {
         let (mut test, workspace, session) = setup();
-        test.write(|tx| entry::delete(tx, &workspace, &session, "e4"));
+        test.write(|tx| entry::delete(tx, &workspace, &session, "e4", &reason("shipped")));
         test.write(|tx| {
             tx.execute(
                 "UPDATE fog_items SET entry_id = (SELECT id FROM entries WHERE number = 4)

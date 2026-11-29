@@ -6,7 +6,7 @@ use ornotes_core::types::StatusGroup;
 use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, fog, session_work};
-use support::{TestWorkspace, add_done_entry, add_entry, start_session};
+use support::{TestWorkspace, add_done_entry, add_entry, mark_deleted, start_session};
 
 /// Session s1, closed, holding done entries e1 (with done child e2) and e4
 /// (in `check`) and a deleted, unfinished e3; session s2 open and acting.
@@ -29,7 +29,9 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
         test.write(|tx| entry::set_status(tx, &workspace, &s1, id, "done"));
     }
     add_entry(&mut test, &s1, "deleted", "work", "todo");
-    test.write(|tx| entry::delete(tx, &workspace, &s1, "e3"));
+    // Deleting an unfinished entry is refused, so it is deleted directly, as
+    // data written before that may hold it.
+    mark_deleted(&mut test, 3);
     add_done_entry(&mut test, &s1, "checked", "check");
     test.write(|tx| session_work::close(tx, &workspace, "s1"));
     (test, workspace, s2)

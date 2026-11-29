@@ -6,7 +6,7 @@ use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::link::{self, LinkKind};
 use crate::session::Session;
-use crate::types::StatusGroup;
+use crate::types::{Reason, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
 use crate::workflow;
 use crate::workspace::Workspace;
@@ -412,7 +412,7 @@ pub(crate) fn ensure_finished_entries_hold_no_fog(conn: &Connection, rows: &[i64
         }
         fog.push(json!({"id": fog_id, "title": fog_title, "entry": entry}));
     }
-    let resolve = "promote each fog item (`ornotes fog promote <fog> --workflow <workflow>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>]`), or remove it (`ornotes fog remove <fog>`) first";
+    let resolve = "promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>]`), or remove it (`ornotes fog remove <fog>`) first";
     let message = match blocked.as_slice() {
         [(entry, items)] => format!(
             "{entry} holds the open fog {} {}, and an entry can't be finished while it holds fog; {resolve}",
@@ -1008,35 +1008,121 @@ pub fn changes_since(
     Ok(changes)
 }
 
-/// A deleted entry, with the fog items that moved off it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Deletion {
-    pub entry: Entry,
-    /// The IDs of the fog items that were attached to the entry and now sit
-    /// at its session's top level.
-    pub moved_fog: Vec<String>,
-}
-
-/// Deletes an entry: it leaves every list and unfinished count but keeps its
-/// history, and can be restored. Its fog items move to its session's top
-/// level, so they stay on a map; restoring the entry doesn't move them back.
+/// Deletes a finished entry: it leaves every list but keeps its history, and
+/// can be restored. The reason is kept on the version it writes. Refused,
+/// before anything changes, for an unfinished entry (`ENTRY_UNFINISHED`), an
+/// entry with a live child (`ENTRY_HAS_CHILDREN`), an entry that a live
+/// unfinished entry is "blocked by" (`ENTRY_HAS_DEPENDENTS`), and an entry
+/// holding open fog (`ENTRY_HOLDS_FOG`), so deleting can't get around the
+/// rule that a session closes only when its work is finished (spec FR-023).
 pub fn delete(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
-) -> Result<Deletion> {
+    reason: &Reason,
+) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
+    ensure_deletable(conn, workspace, &entry)?;
     conn.execute(
         "UPDATE entries SET deleted_at = ?2 WHERE id = ?1",
         params![entry.row, clock::now()],
     )?;
-    let moved_fog = crate::fog::move_to_top_level(conn, entry.row)?;
-    version::write_version(conn, entry.row, acting.id)?;
-    Ok(Deletion {
-        entry: load(conn, entry.row)?,
-        moved_fog,
-    })
+    let note = version::VersionNote {
+        reason: Some(reason.as_str()),
+        also_changed: &[],
+    };
+    version::write_version_with(conn, entry.row, acting.id, note)?;
+    load(conn, entry.row)
+}
+
+/// Refuses to delete `entry` while it is unfinished, has a live child, blocks
+/// a live unfinished entry, or holds open fog, listing what blocks it.
+fn ensure_deletable(conn: &Connection, workspace: &Workspace, entry: &Entry) -> Result<()> {
+    let id = &entry.id;
+    if entry.status_group != StatusGroup::Done {
+        let workflow = workflow::get(conn, workspace, &entry.workflow)?;
+        let done: Vec<&str> = workflow
+            .statuses
+            .iter()
+            .filter(|status| status.group == StatusGroup::Done)
+            .map(|status| status.name.as_str())
+            .collect();
+        return Err(Error::new(
+            ErrorCode::EntryUnfinished,
+            format!(
+                "{id} is in '{}', which isn't finished, and only a finished entry can be deleted; to abandon it, drop it first with `ornotes entry status {id} <status>` using one of {}'s done-group statuses ({}), then delete it",
+                entry.status,
+                entry.workflow,
+                done.join(", ")
+            ),
+        )
+        .with_details(json!({"entry": id, "status": entry.status})));
+    }
+    let (children, listed) = listed_entries(
+        conn,
+        "SELECT number, title FROM entries
+          WHERE parent_id = ?1 AND deleted_at IS NULL ORDER BY number",
+        entry.row,
+    )?;
+    if !children.is_empty() {
+        return Err(Error::new(
+            ErrorCode::EntryHasChildren,
+            format!(
+                "{id} has the live {} {}; delete each child first, or remove it from {id} with `ornotes entry unlink <child> --part-of {id}`",
+                if children.len() == 1 { "child" } else { "children" },
+                children.join(", ")
+            ),
+        )
+        .with_details(json!({"entry": id, "children": listed})));
+    }
+    let (dependents, listed) = listed_entries(
+        conn,
+        "SELECT d.number, d.title FROM links l
+           JOIN entries d ON d.id = l.entry_id
+           JOIN statuses st ON st.id = d.status_id
+          WHERE l.target_id = ?1 AND l.kind = 'blocked_by'
+            AND d.deleted_at IS NULL AND st.status_group != 'done'
+          ORDER BY d.number",
+        entry.row,
+    )?;
+    if !dependents.is_empty() {
+        return Err(Error::new(
+            ErrorCode::EntryHasDependents,
+            format!(
+                "{} {} blocked by {id} and {} finished; finish or drop each of them first, or remove each link with `ornotes entry unlink <entry> --blocked-by {id}`",
+                dependents.join(", "),
+                if dependents.len() == 1 { "is" } else { "are" },
+                if dependents.len() == 1 { "isn't" } else { "aren't" },
+            ),
+        )
+        .with_details(json!({"entry": id, "dependents": listed})));
+    }
+    let fog: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT number, title FROM fog_items
+              WHERE entry_id = ?1 AND resolution IS NULL ORDER BY number",
+        )?;
+        stmt.query_map([entry.row], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    if !fog.is_empty() {
+        let ids: Vec<String> = fog.iter().map(|(number, _)| format!("f{number}")).collect();
+        let listed: Vec<Value> = fog
+            .iter()
+            .map(|(number, title)| json!({"id": format!("f{number}"), "title": title}))
+            .collect();
+        return Err(Error::new(
+            ErrorCode::EntryHoldsFog,
+            format!(
+                "{id} holds the open fog {} {}, and an entry can't be deleted while it holds fog; promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>]`), or remove it (`ornotes fog remove <fog>`) first",
+                if ids.len() == 1 { "item" } else { "items" },
+                ids.join(", ")
+            ),
+        )
+        .with_details(json!({"entry": id, "fog": listed})));
+    }
+    Ok(())
 }
 
 /// Restores a deleted entry.
