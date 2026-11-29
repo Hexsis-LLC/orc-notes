@@ -405,7 +405,16 @@ pub fn edit(
         params![entry.row, body],
     )?;
     write_human_note(conn, entry.row, edit.human_note.as_ref())?;
-    version::write_version(conn, entry.row, acting.id)?;
+    if version::write_version(conn, entry.row, acting.id)?.is_none() {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "this edit leaves {} as it is: its title, body, and human note already read so; nothing changed",
+                entry.id
+            ),
+        )
+        .with_details(json!({"entry": entry.id})));
+    }
     load(conn, entry.row)
 }
 
@@ -811,22 +820,36 @@ pub fn set_status_with(
     ensure_in_acting_session(conn, &entry, acting)?;
     let workflow = workflow::get(conn, workspace, &entry.workflow)?;
     let target = workflow.status(status)?.clone();
+    if target.name == entry.status {
+        let advice = if notes.human_note.is_some() {
+            format!(
+                "; to rewrite its human note, run `ornotes entry human-note set {} --text <text>`",
+                entry.id
+            )
+        } else {
+            String::new()
+        };
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{} is already in '{}'; nothing changed{advice}",
+                entry.id, entry.status
+            ),
+        )
+        .with_details(json!({"entry": entry.id, "status": entry.status})));
+    }
     let allowed = workflow.allowed_from(&entry.status);
     if !allowed.contains(&target.name) {
-        let message = if target.name == entry.status {
-            format!("{id} is already in '{}'", entry.status)
-        } else {
-            format!(
-                "{id} can't move from '{}' to '{}'; it can move to {}",
-                entry.status,
-                target.name,
-                if allowed.is_empty() {
-                    "no other status".to_owned()
-                } else {
-                    allowed.join(", ")
-                }
-            )
-        };
+        let message = format!(
+            "{id} can't move from '{}' to '{}'; it can move to {}",
+            entry.status,
+            target.name,
+            if allowed.is_empty() {
+                "no other status".to_owned()
+            } else {
+                allowed.join(", ")
+            }
+        );
         return Err(
             Error::new(ErrorCode::TransitionNotAllowed, message).with_details(json!({
                 "entry": id,
@@ -907,6 +930,20 @@ pub fn set_workflow_with(
     ensure_in_acting_session(conn, &entry, acting)?;
     let target = workflow::get(conn, workspace, workflow)?;
     let target_status = target.status(status)?;
+    if target.name == entry.workflow && target_status.name == entry.status {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{} is already in '{}' of '{}'; nothing changed",
+                entry.id, entry.status, entry.workflow
+            ),
+        )
+        .with_details(json!({
+            "entry": entry.id,
+            "workflow": entry.workflow,
+            "status": entry.status,
+        })));
+    }
     refuse_done_target(&target, target_status, |unfinished| {
         format!(
             "move {} into one of its unfinished statuses ({unfinished}), then run `ornotes entry status {} {}`",
@@ -1606,6 +1643,21 @@ pub fn move_to_session(
             ),
             ..error
         })?;
+    }
+    let owner: i64 = conn.query_row(
+        "SELECT session_id FROM entries WHERE id = ?1",
+        [entry.row],
+        |r| r.get(0),
+    )?;
+    if owner == target.id {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{} is already in the session '{}'; nothing changed",
+                entry.id, entry.session
+            ),
+        )
+        .with_details(json!({"entry": entry.id, "session": entry.session})));
     }
     conn.execute(
         "UPDATE entries SET session_id = ?2 WHERE id = ?1",

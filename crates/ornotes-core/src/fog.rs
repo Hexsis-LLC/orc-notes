@@ -331,6 +331,13 @@ pub fn edit(
     let fog = get_open(conn, workspace, id)?;
     ensure_in_acting_session(conn, &fog, acting)?;
     validate_title(title)?;
+    if fog.title == title {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!("{} is already titled '{title}'; nothing changed", fog.id),
+        )
+        .with_details(json!({"fog": fog.id})));
+    }
     conn.execute(
         "UPDATE fog_items SET title = ?2, updated_at = ?3 WHERE id = ?1",
         params![fog.row, title, clock::now()],
@@ -435,6 +442,22 @@ pub fn move_to(
         }
         None => None,
     };
+    let here: (i64, Option<i64>) = conn.query_row(
+        "SELECT session_id, entry_id FROM fog_items WHERE id = ?1",
+        [fog.row],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if here == (target.id, entry_row) {
+        let place = match &fog.entry {
+            Some(entry) => format!("on {entry} in the session '{}'", fog.session),
+            None => format!("at the top level of the session '{}'", fog.session),
+        };
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!("{} is already {place}; nothing changed", fog.id),
+        )
+        .with_details(json!({"fog": fog.id, "session": fog.session, "entry": fog.entry})));
+    }
     conn.execute(
         "UPDATE fog_items SET session_id = ?2, entry_id = ?3, updated_at = ?4 WHERE id = ?1",
         params![fog.row, target.id, entry_row, clock::now()],

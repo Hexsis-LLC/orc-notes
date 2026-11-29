@@ -402,6 +402,18 @@ pub fn edit(
         ));
     }
     let text = text.map(validate_text).transpose()?;
+    if text.is_none_or(|text| text == instruction.text)
+        && cadence.is_none_or(|cadence| cadence == instruction.cadence)
+    {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{} already has this text and cadence; nothing changed",
+                instruction.id
+            ),
+        )
+        .with_details(serde_json::json!({"instruction": instruction.id})));
+    }
     conn.execute(
         "UPDATE instructions SET text = COALESCE(?2, text), cadence = COALESCE(?3, cadence),
                 updated_at = ?4 WHERE id = ?1",
