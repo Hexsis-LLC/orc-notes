@@ -1,8 +1,8 @@
 # Plan: Strict CLI for agents
 
 - Track: `strict-cli`
-- Spec revision: 2
-- Plan revision: 3
+- Spec revision: 3
+- Plan revision: 4
 - Status: proposed
 
 Phase 1 rebases onto `main` after PRs #21, #23, #24, and #25 merge, then lands the docs and ADRs. Phase 2 lands schema version 3, every new error code, and the shared plumbing, so no later phase adds a migration or an error code. After Phase 2, three lanes run in parallel, split by the area of code they change:
@@ -352,20 +352,68 @@ The four Medium findings of review cycle 1 (`bugs/review-1.md`, round 1 of the P
 
 The Medium finding of round 2 of the PR #27 review (review 6101318575) is fixed: a refused `session close` stores the session's unacknowledged close instructions as pending, so they can't be removed or edited to dodge the close, and they block the session's writes until acknowledged. Manual verification: `task check` passes, and after a refused close, removing the close instruction or changing its cadence is refused with `INSTRUCTIONS_PENDING` naming the session.
 
-- [ ] T15.1 Store the unacknowledged close instructions of a refused `session close` as pending (moment `close`; schema 4 lets `pending_instructions.moment` hold it), so the pending-instruction refusal of T14.4 covers them for `instructions remove` and edits of text or cadence; `instructions ack` clears them and the next close succeeds; with no close attempted, editing or removing a close instruction stays allowed; update ADR 0006 and the skill's Closing a session section; tests written first: the dodge (remove, edit to another cadence) refused after a refused close and nothing changed (no version, event, or write count), edit allowed with no close attempted, ack then close succeeds (FR-017, FR-019, AC-023).
+- [x] T15.1 Store the unacknowledged close instructions of a refused `session close` as pending (moment `close`; schema 4 lets `pending_instructions.moment` hold it), so the pending-instruction refusal of T14.4 covers them for `instructions remove` and edits of text or cadence; `instructions ack` clears them and the next close succeeds; with no close attempted, editing or removing a close instruction stays allowed; update ADR 0006 and the skill's Closing a session section; tests written first: the dodge (remove, edit to another cadence) refused after a refused close and nothing changed (no version, event, or write count), edit allowed with no close attempted, ack then close succeeds (FR-017, FR-019, AC-023). <!-- commit: 4485deb575abb5969b2648feeceb25e7bddfeb60 -->
   - Task dependencies: none
   - Commit group: close-instructions-pending
-- [ ] T15.2 User Manual Verification
+- [x] T15.2 User Manual Verification <!-- commit: 4485deb575abb5969b2648feeceb25e7bddfeb60 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `4485deb575abb5969b2648feeceb25e7bddfeb60`
 
-## Phase 16: Track-level User Manual Verification
+## Phase 16: Review remediation 3
+
+- Phase dependencies: P15
 
 ### Outcome
 
-The complete track, including review remediations 1 and 2, is verified against the approved specification and acceptance criteria: `task check` passes on the final head, and the strict loop still works with the remediated rules.
+Round 3 of the PR #27 review (review 6101383530) and the twelve deferred round-1 Lows (reviews 6101201941, 6101207078, 6101208011) are fixed in one push, one commit per Low or small group, together with the flaky `output_failure` test; round 3's spec Low is fixed by this revision. Manual verification: `task check` passes, and each Low's reproduction behaves as its fix describes.
 
-- [ ] T16.1 User Manual Verification
+- [ ] T16.1 Make stored close-moment pending rows hold only `session close` and edits or removals of that instruction, not the session's other writes; update the refusal text, ADR 0006, and SKILL.md; test that after a refused close a `log add` and an entry move succeed, a remove or edit of the close instruction is still refused, and a second close is refused until the ack (round 3 Low 2, FR-016, FR-017, AC-023).
+  - Task dependencies: none
+  - Commit group: close-rows-scope
+- [ ] T16.2 Print `human note changed` in `entry diff`'s text when only the human note changed, and `no changes` only when nothing changed (round 1, review 6101201941 Low 3).
+  - Task dependencies: none
+  - Commit group: diff-human-note
+- [ ] T16.3 Refuse `--session` with `INVALID_INPUT` on commands that neither act in a session nor filter by one, on `session` subcommands, and together with `map --entry` (round 1, review 6101201941 Low 4 and review 6101208011 Low 3; FR-011).
+  - Task dependencies: none
+  - Commit group: session-flag-scope
+- [ ] T16.4 Keep the stricter reason mark when a status merge redirects a transition onto an existing one (round 1, review 6101207078 Low 2).
+  - Task dependencies: none
+  - Commit group: merge-reason-mark
+- [ ] T16.5 Resolve `--move-to` on `status remove` and `workflow delete` even when nothing moves, refusing a target that doesn't exist (round 1, review 6101207078 Low 3).
+  - Task dependencies: none
+  - Commit group: move-to-validated
+- [ ] T16.6 List each workflow's stranded statuses in `workflow show` and the workflow reference (JSON `stranded`), and record the NO_PATH_TO_DONE exemption for already-stranded statuses in ADR 0005 (round 1, review 6101207078 Low 4; FR-036).
+  - Task dependencies: none
+  - Commit group: stranded-statuses
+- [ ] T16.7 Refuse duplicate keys in a `--human-notes` file with `INVALID_INPUT` (round 1, review 6101207078 Low 5).
+  - Task dependencies: none
+  - Commit group: human-notes-duplicates
+- [ ] T16.8 Match the transition keyword `any` exactly, and refuse `any` in any case as a status name on add and rename with `INVALID_NAME` (round 1, review 6101207078 Low 6; FR-034).
+  - Task dependencies: none
+  - Commit group: any-keyword
+- [ ] T16.9 Accept only `todo`, `in_progress`, `waiting`, and `done` for `--group`, refusing other spellings with `INVALID_INPUT` (round 1, review 6101207078 Low 7; FR-034).
+  - Task dependencies: none
+  - Commit group: group-spellings
+- [ ] T16.10 When a refresh restores a version and content hash that are already acknowledged, say no acknowledgement is needed instead of asking for `skills ack`, and have `skills ack` check for an existing acknowledgement first (round 1, review 6101208011 Low 2).
+  - Task dependencies: none
+  - Commit group: refresh-notice-acked
+- [ ] T16.11 Amend ADR 0006 so argument parsing and validation come before the pending check, and reword SKILL.md and `docs/development/cli.md` so reads, `skills install`, and `skills status` always pass the skill gate while `skills ack` needs a current copy (round 1, review 6101208011 Lows 4 and 5).
+  - Task dependencies: none
+  - Commit group: gate-docs
+- [ ] T16.12 Make the `output_failure` tests give the CLI a read-only file as standard output instead of a closed pipe, removing the race behind the flaky `then_it_exits_1`.
+  - Task dependencies: none
+  - Commit group: output-failure-test
+- [ ] T16.13 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 17: Track-level User Manual Verification
+
+### Outcome
+
+The complete track, including review remediations 1 to 3, is verified against the approved specification and acceptance criteria: `task check` passes on the final head, and the strict loop still works with the remediated rules.
+
+- [ ] T17.1 User Manual Verification
 
 - Phase completion commit: pending
 

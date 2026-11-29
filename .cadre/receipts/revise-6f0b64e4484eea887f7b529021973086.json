@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "operationId": "revise-6f0b64e4484eea887f7b529021973086",
+  "kind": "revise",
+  "status": "completed",
+  "approvalDigest": "486696030be6ecf3707daf1603aff5a17a3670808f9ee3ca937e83b05ab4519b",
+  "baseCommit": "fc08ec91c76b1481b98012c9754db41aedfbc486",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "4026928c9d892fc891f3225b81421c04b51b810f3509388d783f8f125483312d"
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/dependency-context.json",
+      "sha256": "90210e0e6af66296ccf8ca3a96aafe4751186119981200614cc13efdbb22000f"
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/executions/execution-2026-11-29T03-59-52-700Z.json",
+      "sha256": "d72d453c0c947ec3e6f683cc1885c625b79b0a9c0d1d87c9b49a6ae4b22359d3"
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/learning.md",
+      "sha256": "97e65f5ad47e0fbd65edb92723aa6ca879f82f5813e2c726f06fd3d672dda084"
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/plan.md",
+      "sha256": "0c6156c238e48947fcc484fb1faef458871b26af2134fdedc6d5e50e546d01b1"
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/revisions/revision-3.md",
+      "sha256": "5b3fd25a1d404723975b7cbf592b93ef5aa892bba854b28783b2cc38f6ea876b"
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/spec.md",
+      "sha256": "3c030694f21197cd4106f40c93de1f4124a741d71cccd591675e38bc17ce9f25"
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/state.json",
+      "sha256": "81644a0833b47003c759d1937eb05031f2c114657d66ff0ac19c6b477445a4a4"
+    }
+  ]
+}
