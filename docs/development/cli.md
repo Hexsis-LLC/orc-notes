@@ -10,7 +10,7 @@ How to build, check, and try the `ornotes` CLI and its skill. Read this before y
 
 ## Check your work
 
-- `task check` runs `cargo fmt --check`, clippy with warnings denied, and every test. Run it before you push.
+- `task check` checks and builds the desktop app's front end first, which needs pnpm, as [desktop-app.md](desktop-app.md#check-and-format) says; then it runs `cargo fmt --check`, clippy with warnings denied, and every test. Run it before you push.
 - `task bench` builds a release binary and times reads and writes against a workspace of 1,000 entries and 5,000 log lines: `entry list` and `entry show`, `entry add` and `entry status`, a `log add` with two follow-ups, and a `log add` that opens a checkpoint. It fails when any read averages 50 ms or more, any write 100 ms or more, or a timed write didn't take effect. At 0.3.0 the slowest, the write that opens a checkpoint, averaged about 28 ms on an Apple silicon Mac. It then benchmarks the desktop app's read commands, as [desktop-app.md](desktop-app.md#measure-performance) says.
 
 ## Try it without touching real data

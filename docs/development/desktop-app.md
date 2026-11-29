@@ -6,6 +6,7 @@ How to run, check, and build the OR Notes desktop app in `apps/desktop`. Read th
 
 - A machine set up as [setup.md](setup.md) says: asdf, then `scripts/bootstrap.sh` and `task setup`. They install Rust, Node.js, and pnpm at the versions `.tool-versions` pins.
 - **Xcode's command line tools** (`xcode-select --install`). Tauri builds against macOS's WebKit and links through the system's compiler, which asdf can't provide.
+- **Xcode 26 or later**, only to [build a bundle](#build-a-bundle). The bundle's icon includes `Icon.icon`, which Tauri's bundler compiles with Xcode's `actool`; the command line tools don't include it. Running and checking the app need only the command line tools.
 
 Every front-end tool, including Tauri's CLI, comes from the app's pnpm devDependencies, installed from the committed `apps/desktop/pnpm-lock.yaml`. Don't install anything globally; run Tauri's CLI as `pnpm tauri` from `apps/desktop`.
 
@@ -82,7 +83,7 @@ cd apps/desktop
 pnpm tauri build --bundles app
 ```
 
-The bundle lands in `target/release/bundle/macos/OR Notes.app`. It isn't signed or notarised; the release track adds that.
+It needs Xcode 26 or later, whose `actool` compiles the icon from `Icon.icon` ([brand README](../design/brand/README.md)). The bundle lands in `target/release/bundle/macos/OR Notes.app`. It isn't signed or notarised; the release track adds that.
 
 ## Test deep links
 
