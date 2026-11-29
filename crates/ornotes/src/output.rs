@@ -44,6 +44,11 @@ impl Output {
 pub struct Failure {
     pub error: Error,
     pub instructions: Vec<Instruction>,
+    /// Whether `instructions` are close instructions that no refused close
+    /// has stored, so they can't be acknowledged yet: the text then says to
+    /// close again first ([`close_first_hint`]) instead of how to
+    /// acknowledge them.
+    pub unstored_close: bool,
     /// The session the refused command acted in, once it was known.
     pub session: Option<String>,
 }
@@ -53,6 +58,7 @@ impl From<Error> for Failure {
         Failure {
             error,
             instructions: Vec::new(),
+            unstored_close: false,
             session: None,
         }
     }
@@ -89,7 +95,11 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                 if !output.text.is_empty() {
                     push_line(&mut out, output.text.trim_end());
                 }
-                push_instructions(&mut out, &output.instructions, output.session.as_deref());
+                push_instructions(
+                    &mut out,
+                    &output.instructions,
+                    &ack_hint(output.session.as_deref()),
+                );
                 if let Some(session) = &output.session {
                     if !output.instructions.is_empty() {
                         push_line(&mut out, "");
@@ -121,11 +131,13 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                 }
                 write_stderr(&error);
                 let mut after = String::new();
-                push_instructions(
-                    &mut after,
-                    &failure.instructions,
-                    failure.session.as_deref(),
-                );
+                let session = failure.session.as_deref();
+                let hint = if failure.unstored_close {
+                    close_first_hint(session)
+                } else {
+                    ack_hint(session)
+                };
+                push_instructions(&mut after, &failure.instructions, &hint);
                 write_stdout(&after)?;
             }
             Ok(ExitCode::from(1))
@@ -226,8 +238,8 @@ fn push_notices(out: &mut String, notices: &[String]) {
 }
 
 /// Prints due instructions, each of which the session acknowledges before it
-/// writes again or closes, and how to acknowledge them (ADR 0006).
-fn push_instructions(out: &mut String, instructions: &[Instruction], session: Option<&str>) {
+/// writes again or closes, and `hint`, what to do with them (ADR 0006).
+fn push_instructions(out: &mut String, instructions: &[Instruction], hint: &str) {
     if instructions.is_empty() {
         return;
     }
@@ -235,13 +247,23 @@ fn push_instructions(out: &mut String, instructions: &[Instruction], session: Op
     for instruction in instructions {
         push_line(out, &instruction_line(instruction));
     }
-    push_line(out, &ack_hint(session));
+    push_line(out, hint);
 }
 
 /// How to acknowledge each due or pending instruction in `session`.
 pub fn ack_hint(session: Option<&str>) -> String {
     format!(
         "Do what each says, then acknowledge it with `ornotes instructions ack <id> --session {}` (add --note <text> to say what you did).",
+        session.unwrap_or("<name>")
+    )
+}
+
+/// What to do with close instructions in `session` that no refused close
+/// has stored: a close instruction can be acknowledged only once a close is
+/// refused over it (spec FR-016, FR-017).
+fn close_first_hint(session: Option<&str>) -> String {
+    format!(
+        "Do what each says. A close instruction can be acknowledged only once `ornotes session close {}` is refused over it, so settle the refusal above, then close again.",
         session.unwrap_or("<name>")
     )
 }

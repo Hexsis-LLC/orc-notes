@@ -104,17 +104,28 @@ impl Env {
     }
 
     /// Acknowledges every close instruction that applies to `session`, so
-    /// it can close once it holds nothing unfinished.
+    /// its next close succeeds. A close instruction is pending only once a
+    /// close is refused over it, so when any applies this runs `session
+    /// close`, which `session`, empty by then, must refuse over them, then
+    /// acknowledges each.
     pub fn ack_close(&self, session: &str) {
         let view = self.json(&["--session", session, "instructions"]);
-        for layer in ["global", "harness", "workspace"] {
-            for instruction in view["data"][layer].as_array().unwrap() {
-                if instruction["cadence"] == "close" {
-                    let id = instruction["id"].as_str().unwrap();
-                    self.ok(&["--session", session, "instructions", "ack", id]);
-                }
-            }
+        let any_close = ["global", "harness", "workspace"].iter().any(|layer| {
+            view["data"][layer]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|instruction| instruction["cadence"] == "close")
+        });
+        if !any_close {
+            return;
         }
+        let refused = self.json(&["session", "close", session]);
+        assert_eq!(
+            refused["error"]["code"], "INSTRUCTIONS_PENDING",
+            "the close of {session} wasn't refused over its close instructions: {refused}"
+        );
+        self.ack_pending(session);
     }
 
     /// Runs the CLI in `dir` with extra environment variables.
