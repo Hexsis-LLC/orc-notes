@@ -3,8 +3,8 @@
   "trackId": "strict-cli",
   "title": "Strict CLI for agents",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 4,
   "dependencies": [],
   "commits": {
@@ -314,6 +314,10 @@
     {
       "action": "review",
       "commit": "op:review-0d7681ba8f86bcb2c9de87c69c7ea108"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-015ce229e8a6063bea489a85c9dc4e92"
     }
   ],
   "autonomousReview": {
