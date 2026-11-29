@@ -13,6 +13,7 @@
 	import RefreshControl from '$lib/components/shell/RefreshControl.svelte';
 	import Sidebar from '$lib/components/shell/Sidebar.svelte';
 	import Toolbar from '$lib/components/shell/Toolbar.svelte';
+	import { announceCountChanges } from '$lib/nav/announce.svelte';
 	import { copyReference } from '$lib/nav/copy';
 	import { currentView } from '$lib/nav/current.svelte';
 	import { listenForMenuRefresh } from '$lib/api';
@@ -28,6 +29,12 @@
 	const database = live(() => api.databaseStatus());
 	const cards = live(() => api.workspaces());
 	const waiting = live(() => api.waitingOnYou());
+
+	// The sidebar's count is announced politely when it changes (FR-015).
+	announceCountChanges(
+		() => waiting.value?.total,
+		(n) => (n === 1 ? '1 entry waiting on you' : `${n} entries waiting on you`)
+	);
 
 	let ready = $derived(database.value?.state === 'ready');
 	let sidebarWorkspaces = $derived(

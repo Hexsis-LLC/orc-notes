@@ -1,0 +1,118 @@
+import { render, screen, within } from '@testing-library/svelte';
+import { flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearMocks, mockBackend } from '$lib/api/testing';
+import { settle, summary, testSessions } from '$lib/testing/entries';
+import Page from './+page.svelte';
+
+vi.mock('$app/state', () => ({ page: { params: {}, url: new URL('http://app/waiting') } }));
+
+const hours = (n: number) => new Date(Date.UTC(2026, 10, 28, n)).toISOString();
+const asked = { status_group: 'waiting' as const, status: 'needs-human', needs_human: true };
+
+// Three entries need the human: two in or-notes, one in skills. Only e2 has a note.
+const waiting = {
+	total: 3,
+	workspaces: [
+		{
+			workspace: 'or-notes',
+			entries: [
+				summary('e1', { ...asked, title: 'Older ask', updated_at: hours(1), session: 's1' }),
+				summary('e2', {
+					...asked,
+					title: 'Newer ask',
+					updated_at: hours(5),
+					session: 's1',
+					has_human_note: true
+				})
+			]
+		},
+		{
+			workspace: 'skills',
+			entries: [
+				summary('e1', { ...asked, title: 'Skills ask', updated_at: hours(3), session: 's1' })
+			]
+		}
+	]
+};
+
+const workspace = (args: Record<string, unknown>) => ({
+	workspace: { name: args.workspace, repo_root: null, created_at: '', last_activity_at: null },
+	sessions: testSessions,
+	workflows: [],
+	reference: `ornotes://${args.workspace}`
+});
+
+const entry = (args: Record<string, unknown>) => ({
+	entry: {
+		...summary(String(args.entry), asked),
+		body: `Body of ${args.workspace}/${args.entry}.`,
+		blocked_by: [],
+		related_to: [],
+		created_at: hours(0)
+	},
+	children: [],
+	blocks: [],
+	fog: [],
+	deleted_links: []
+});
+
+const humanNote = (args: Record<string, unknown>) => ({
+	entry: args.entry,
+	version: 2,
+	human_note: 'Pick **one** of two designs.'
+});
+
+describe('Given entries needing the human in two workspaces', () => {
+	afterEach(() => clearMocks());
+
+	describe('When Waiting on you opens', () => {
+		beforeEach(async () => {
+			mockBackend({
+				waiting_on_you: () => waiting,
+				workspace,
+				entry,
+				human_note: humanNote
+			});
+			render(Page);
+			await settle();
+			flushSync();
+		});
+
+		it('Then each workspace lists its entries, most recently changed first', () => {
+			const groups = screen.getAllByRole('heading', { level: 2 }).map((h) => ({
+				workspace: h.querySelector('a')!.textContent,
+				entries: within(h.closest('section')!)
+					.getAllByRole('heading', { level: 3 })
+					.map((e) => e.textContent)
+			}));
+
+			expect(groups).toEqual([
+				{ workspace: 'or-notes', entries: ['Newer ask', 'Older ask'] },
+				{ workspace: 'skills', entries: ['Skills ask'] }
+			]);
+		});
+
+		it('Then the page shows the total', () => {
+			expect(screen.getByRole('heading', { level: 1 }).nextElementSibling!.textContent).toBe('3');
+		});
+
+		it('Then an entry with a human note leads with it, its agent notes collapsed', () => {
+			const item = screen.getByRole('article', { name: 'Newer ask' });
+
+			expect({
+				note: within(item).getByRole('strong').textContent,
+				agentNotesOpen: item.querySelector('details')!.open
+			}).toEqual({ note: 'one', agentNotesOpen: false });
+		});
+
+		it('Then an entry without a human note says so, its agent notes expanded', () => {
+			const item = screen.getByRole('article', { name: 'Older ask' });
+
+			expect({
+				missing: within(item).queryByText('No human note yet.') !== null,
+				agentNotesOpen: item.querySelector('details')!.open
+			}).toEqual({ missing: true, agentNotesOpen: true });
+		});
+	});
+});

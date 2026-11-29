@@ -12,7 +12,8 @@
 		harness = null,
 		written = null,
 		requested = false,
-		focus = false
+		focus = false,
+		level = 2
 	}: {
 		note: string | null;
 		body: string;
@@ -23,11 +24,12 @@
 		written?: { version: number; at: string } | null;
 		requested?: boolean;
 		focus?: boolean;
+		level?: 2 | 3 | 4;
 	} = $props();
 </script>
 
 <div class="notes">
-	<HumanNote {note} {workspace} {entry} {session} {harness} {written} {requested} {focus} />
+	<HumanNote {note} {workspace} {entry} {session} {harness} {written} {requested} {focus} {level} />
 	<AgentNotes {body} collapsed={note !== null} />
 </div>
 

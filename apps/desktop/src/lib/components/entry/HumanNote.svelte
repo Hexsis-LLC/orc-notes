@@ -19,7 +19,8 @@
 		session,
 		harness = null,
 		requested = false,
-		focus = false
+		focus = false,
+		level = 2
 	}: {
 		note: string | null;
 		workspace: string;
@@ -29,7 +30,11 @@
 		harness?: string | null;
 		requested?: boolean;
 		focus?: boolean;
+		/** The heading level of "Note for you", under the page's own headings. */
+		level?: 2 | 3 | 4;
 	} = $props();
+
+	let headingId = $derived(`note-${workspace}-${entry}`);
 
 	function focusNote(section: HTMLElement) {
 		if (focus) {
@@ -40,9 +45,11 @@
 </script>
 
 {#if note}
-	<section class="note" aria-labelledby={`note-${entry}`} tabindex="-1" {@attach focusNote}>
+	<section class="note" aria-labelledby={headingId} tabindex="-1" {@attach focusNote}>
 		<header>
-			<h2 id={`note-${entry}`}><Icon name="person" /><span>Note for you</span></h2>
+			<svelte:element this={`h${level}`} class="title" id={headingId}>
+				<Icon name="person" /><span>Note for you</span>
+			</svelte:element>
 			{#if written}
 				<span class="meta">
 					Written in {session} · v{written.version} · <RelativeTime iso={written.at} />
@@ -95,7 +102,7 @@
 		gap: var(--space-4);
 		margin-bottom: var(--space-3);
 	}
-	h2 {
+	.title {
 		margin: 0;
 		display: flex;
 		align-items: center;
