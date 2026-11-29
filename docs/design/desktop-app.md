@@ -2,7 +2,7 @@
 
 How the OR Notes desktop app is built: its structure, its routes, and the contract between its Rust backend and its Svelte front end. Read this before you change `apps/desktop`. The product side is in [overview.md](../product/overview.md#the-desktop-app); the boundary, live updates, and routing are in ADRs [0007](../adr/0007-desktop-app-read-only-boundary.md), [0008](../adr/0008-desktop-app-live-updates.md), and [0009](../adr/0009-desktop-app-deep-links-and-routes.md).
 
-The app is a read-only view for people ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)). It reads everything through `ornotes-core` over a read-only connection, and writes only the skill copy, its log, and its view preferences.
+The app is a read-only view for people ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)). It reads everything through `ornotes-core` over a read-only connection, and writes only the skill copy, the update-check switch in the data folder's `settings.json` (`set_update_check`), its log, and its view preferences.
 
 ## Structure
 

@@ -18,6 +18,8 @@ status: accepted
 
 > Amended on 2026-11-29: a navigation guard keeps the webview on the app's own pages, since the CSP doesn't restrict top-level navigation and WebKit's context menu on a link ("Open Link", "Download Linked File") would load a remote page in place. `src-tauri/src/navigation.rs` registers an `on_navigation` plugin that loads only `tauri://localhost` and `http(s)://tauri.localhost`, plus the dev server's origin in a debug build; it hands any other http, https, or mailto address to the opener, as the app's own link handler does, and refuses everything else. The front end also turns off the context menu on links (`src/lib/nav/links.ts`). `tests/navigation.rs` pins the rule.
 
+> Amended on 2026-11-29: to show the CLI's version, Settings (`app_versions`) starts two processes. First the login shell, `$SHELL -l -c "command -v ornotes"` (`/bin/zsh` when `SHELL` is unset), because an app opened from the Finder doesn't inherit the shell's `PATH`; then the absolute path it prints, with `--version`. Each gets no input, its errors are discarded, and it's stopped after 3 seconds. `--version` returns before the CLI's installed-CLI check and skill gate (`crates/ornotes/src/main.rs`), so it opens no database and writes nothing. Tests give the app's state a fixed host instead, so no test starts either process (`tests/isolation.rs`).
+
 The desktop app is a read-only view for people: it changes no workspace, session, entry, fog item, workflow, or instruction ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)), and it makes no network connection ([decision](../product-decisions.md#keep-or-notes-offline-only-and-open-source)). A rule that only the views keep would break the first time a view gains a careless control, so the app enforces it in three layers, each of which holds on its own.
 
 ## The connection
@@ -39,7 +41,7 @@ The app opens the database through `ornotes-core` with `SQLITE_OPEN_READ_ONLY` a
 
 ## The writes the app does make
 
-The app writes four things only: the skill copy, when the person installs, updates, or removes it from Settings; the update-check switch in the data folder's `settings.json`, which the CLI shares; its log file in the app-data folder; and its own view preferences in the webview's storage. The skill commands are the only commands that write, because managing OR Notes itself is part of the read-only decision; they call the same `ornotes_core::skill` rules as the CLI, which refuse to write through a symbolic link, inside a repository, or anywhere except by an install. Instructions stay read-only like all other work: a person asks an agent to change one.
+The app writes four things only: the skill copy, when the person installs, updates, or removes it from Settings; the update-check switch in the data folder's `settings.json`, which the CLI shares; its log file in the app-data folder; and its own view preferences in the webview's storage. The skill commands and `set_update_check` are the only commands that write, because managing OR Notes itself is part of the read-only decision; the skill commands call the same `ornotes_core::skill` rules as the CLI, which refuse to write through a symbolic link, inside a repository, or anywhere except by an install. Instructions stay read-only like all other work: a person asks an agent to change one.
 
 ## Considered Options
 
