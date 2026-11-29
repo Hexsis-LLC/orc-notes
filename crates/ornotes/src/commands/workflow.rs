@@ -5,7 +5,10 @@ use crate::commands::entry::read_text;
 use crate::commands::instructions::workflow_text;
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
-use ornotes_core::workflow::{self, ChangeOptions, HumanNotes, NewStatus, StatusChange, Workflow};
+use crate::render;
+use ornotes_core::workflow::{
+    self, AffectedEntry, ChangeOptions, EntryChange, HumanNotes, NewStatus, StatusChange, Workflow,
+};
 use ornotes_core::workflow_reference::{StatusReference, TransitionReference, WorkflowReference};
 use ornotes_core::{Error, ErrorCode};
 use serde_json::json;
@@ -59,8 +62,12 @@ pub fn run(command: &WorkflowCommand, ctx: &mut Context) -> CommandResult {
                 )
             })?;
             Ok(Output::new(
-                json!({"workflow": to_value(&deleted)}),
-                format!("Deleted the workflow {}.", deleted.name),
+                json!({"workflow": to_value(&deleted.workflow), "affected": to_value(&deleted.affected)}),
+                format!(
+                    "Deleted the workflow {}.\n{}",
+                    deleted.workflow.name,
+                    affected_text(&deleted.affected)
+                ),
             )
             .with_instructions(due))
         }
@@ -81,10 +88,15 @@ pub fn run(command: &WorkflowCommand, ctx: &mut Context) -> CommandResult {
                 )
             })?;
             Ok(Output::new(
-                json!({"moved": moved}),
+                json!({"moved": moved.len(), "affected": to_value(&moved)}),
                 format!(
-                    "Moved {moved} entries from {}:{} to {}:{}.",
-                    from.0, from.1, to.0, to.1
+                    "Moved {} entries from {}:{} to {}:{}.\n{}",
+                    moved.len(),
+                    from.0,
+                    from.1,
+                    to.0,
+                    to.1,
+                    affected_text(&moved)
                 ),
             )
             .with_instructions(due))
@@ -145,7 +157,7 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
             let needs = flag(*needs_human, *not_needs_human);
             let reason = flag(*requires_reason, *not_requires_reason);
             let inputs = EntryChangeInputs::read(entry_change)?;
-            change(
+            entries_change(
                 ctx,
                 |tx, workspace, session| {
                     workflow::set_status_with(
@@ -173,7 +185,7 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
             change: entry_change,
         } => {
             let inputs = EntryChangeInputs::read(entry_change)?;
-            change(
+            entries_change(
                 ctx,
                 |tx, workspace, session| {
                     workflow::merge_status_with(
@@ -196,7 +208,7 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
             change: entry_change,
         } => {
             let inputs = EntryChangeInputs::read(entry_change)?;
-            change(
+            entries_change(
                 ctx,
                 |tx, workspace, session| {
                     workflow::remove_status_with(
@@ -339,6 +351,40 @@ fn change(
         format!("{verb} the workflow {}:\n{}", changed.name, text(&changed)),
     )
     .with_instructions(due))
+}
+
+/// Runs a workflow change that can move or regroup entries, showing the
+/// workflow and listing each live entry it moved or regrouped (spec FR-035).
+fn entries_change(
+    ctx: &mut Context,
+    f: impl FnOnce(
+        &rusqlite::Transaction<'_>,
+        &ornotes_core::workspace::Workspace,
+        &ornotes_core::session::Session,
+    ) -> ornotes_core::Result<EntryChange>,
+    verb: &str,
+) -> CommandResult {
+    let (changed, due) = ctx.session_write(f)?;
+    Ok(Output::new(
+        json!({"workflow": to_value(&changed.workflow), "affected": to_value(&changed.affected)}),
+        format!(
+            "{verb} the workflow {}:\n{}\n{}",
+            changed.workflow.name,
+            text(&changed.workflow),
+            affected_text(&changed.affected)
+        ),
+    )
+    .with_instructions(due))
+}
+
+/// The entries a change moved or regrouped, one per line.
+fn affected_text(affected: &[AffectedEntry]) -> String {
+    render::section(
+        "Entries affected",
+        affected
+            .iter()
+            .map(|entry| format!("{}  {}", entry.id, entry.title)),
+    )
 }
 
 fn shown(workflow: &Workflow, text: String) -> Output {

@@ -5,7 +5,7 @@
 //! workflow's history, and writes a new version for every entry it affects.
 
 use crate::clock;
-use crate::entry::ensure_finished_entries_hold_no_fog;
+use crate::entry::ensure_finish_checks_all;
 use crate::error::{Error, ErrorCode, Result};
 use crate::session::Session;
 use crate::types::{HumanNote, StatusGroup, validate_name};
@@ -421,6 +421,84 @@ fn entry_count(conn: &Connection, sql: &str, id: i64) -> Result<i64> {
     Ok(conn.query_row(sql, [id], |row| row.get(0))?)
 }
 
+/// A live entry a workflow-level change moved or regrouped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AffectedEntry {
+    pub id: String,
+    pub title: String,
+}
+
+/// A workflow after a change that can move or regroup entries, with each
+/// live entry it moved or regrouped (spec FR-035).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EntryChange {
+    pub workflow: Workflow,
+    pub affected: Vec<AffectedEntry>,
+}
+
+/// The live entries among `rows`, by entry number.
+fn affected_entries(conn: &Connection, rows: &[i64]) -> Result<Vec<AffectedEntry>> {
+    let mut stmt = conn.prepare(
+        "SELECT number, title FROM entries
+          WHERE id IN (SELECT value FROM json_each(?1)) AND deleted_at IS NULL
+          ORDER BY number",
+    )?;
+    Ok(stmt
+        .query_map([serde_json::to_string(rows)?], |r| {
+            Ok(AffectedEntry {
+                id: version::entry_id(r.get(0)?),
+                title: r.get(1)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Refuses a regroup that would change whether any live entry in `status`
+/// is finished: moving a status into or out of the done group would finish
+/// or reopen its entries around the finish checks and the transitions
+/// (spec FR-035). A regroup of a status with no live entries is allowed.
+/// It runs after the change, so a refusal rolls it back, and after the
+/// closed-session rule, whose advice is more specific.
+fn ensure_regroup_keeps_done(
+    conn: &Connection,
+    workflow: &Workflow,
+    status: &Status,
+    group: StatusGroup,
+) -> Result<()> {
+    if (status.group == StatusGroup::Done) == (group == StatusGroup::Done) {
+        return Ok(());
+    }
+    let affected = affected_entries(conn, &entry_rows(conn, "status_id", status.id)?)?;
+    if affected.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<&str> = affected.iter().map(|entry| entry.id.as_str()).collect();
+    let verb = if group == StatusGroup::Done {
+        "finish"
+    } else {
+        "reopen"
+    };
+    Err(Error::new(
+        ErrorCode::RegroupChangesDone,
+        format!(
+            "regrouping '{}' from {} to {} would {verb} {}, and a regroup can't change whether an entry is finished; move each entry out first, along its transitions (`ornotes entry status <entry> <status>`) or all at once (`ornotes workflow move-entries --from {}:{} --to <workflow>:<status> --reason <text>`), then regroup",
+            status.name,
+            status.group.as_str(),
+            group.as_str(),
+            ids.join(", "),
+            workflow.name,
+            status.name,
+        ),
+    )
+    .with_details(json!({
+        "workflow": workflow.name,
+        "status": status.name,
+        "from": status.group,
+        "to": group,
+        "entries": affected,
+    })))
+}
+
 /// The human notes for a workflow-level change that puts entries into a
 /// status that needs the human: one note per entry, by entry number
 /// (spec FR-047).
@@ -669,9 +747,11 @@ pub fn delete(
         move_to,
         ChangeOptions::default(),
     )
+    .map(|changed| changed.workflow)
 }
 
-/// [`delete`] with the options a change that moves entries takes.
+/// [`delete`] with the options a change that moves entries takes, returning
+/// the deleted workflow and each live entry it moved.
 pub fn delete_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -679,13 +759,14 @@ pub fn delete_with(
     name: &str,
     move_to: Option<(&str, &str)>,
     options: ChangeOptions<'_>,
-) -> Result<Workflow> {
+) -> Result<EntryChange> {
     let workflow = get(conn, workspace, name)?;
     let entries = entry_count(
         conn,
         "SELECT COUNT(*) FROM entries WHERE workflow_id = ?1",
         workflow.id,
     )?;
+    let mut affected = Vec::new();
     if entries > 0 {
         let Some((target_workflow, target_status)) = move_to else {
             return Err(Error::new(
@@ -706,7 +787,7 @@ pub fn delete_with(
         let status = target.status(target_status)?;
         let rows = entry_rows(conn, "workflow_id", workflow.id)?;
         write_human_notes(conn, &rows, &status.name, status.needs_human, options)?;
-        move_rows(
+        affected = move_rows(
             conn,
             "workflow_id",
             workflow.id,
@@ -725,11 +806,12 @@ pub fn delete_with(
         json!({"action": "delete", "name": workflow.name}),
     )?;
     conn.execute("DELETE FROM workflows WHERE id = ?1", [workflow.id])?;
-    Ok(workflow)
+    Ok(EntryChange { workflow, affected })
 }
 
 /// Moves every entry whose `column` equals `value` to a status of `target`,
-/// writing a version for each.
+/// runs the finish checks on each, and writes a version for each, returning
+/// the live entries it moved.
 fn move_rows(
     conn: &Connection,
     column: &str,
@@ -737,7 +819,7 @@ fn move_rows(
     target: &Workflow,
     status_id: i64,
     session: &Session,
-) -> Result<usize> {
+) -> Result<Vec<AffectedEntry>> {
     let rows = entry_rows(conn, column, value)?;
     for row in &rows {
         conn.execute(
@@ -746,11 +828,11 @@ fn move_rows(
         )?;
     }
     ensure_closed_sessions_stay_done(conn, target.id)?;
-    ensure_finished_entries_hold_no_fog(conn, &rows)?;
+    ensure_finish_checks_all(conn, &rows)?;
     for row in &rows {
         version::write_version(conn, *row, session.id)?;
     }
-    Ok(rows.len())
+    affected_entries(conn, &rows)
 }
 
 /// Options for a new status.
@@ -906,12 +988,15 @@ pub fn set_status(
         change,
         ChangeOptions::default(),
     )
+    .map(|changed| changed.workflow)
 }
 
 /// [`set_status`] with the options a change that regroups or marks entries
-/// takes. Marking a status that holds live entries as needing the human
-/// puts those entries in a status that needs the human, so it needs their
-/// human notes.
+/// takes, returning each live entry it regrouped or marked. Marking a status
+/// that holds live entries as needing the human puts those entries in a
+/// status that needs the human, so it needs their human notes. A regroup
+/// that would change whether any live entry is finished is refused with
+/// `REGROUP_CHANGES_DONE` (spec FR-035).
 pub fn set_status_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -920,7 +1005,7 @@ pub fn set_status_with(
     name: &str,
     change: StatusChange,
     options: ChangeOptions<'_>,
-) -> Result<Workflow> {
+) -> Result<EntryChange> {
     let workflow = get(conn, workspace, workflow)?;
     let status = workflow.status(name)?.clone();
     if change.group.is_none()
@@ -940,8 +1025,12 @@ pub fn set_status_with(
         Vec::new()
     };
     write_human_notes(conn, &marked, &status.name, marks_needs_human, options)?;
-    // Regrouping a status into the done group finishes its entries.
-    let finished = if change.group == Some(StatusGroup::Done) && status.group != StatusGroup::Done {
+    // Its entries change with its group or needs-the-human mark.
+    let changes_entries = change.group.is_some_and(|group| group != status.group)
+        || change
+            .needs_human
+            .is_some_and(|needs_human| needs_human != status.needs_human);
+    let regrouped = if changes_entries {
         entry_rows(conn, "status_id", status.id)?
     } else {
         Vec::new()
@@ -984,14 +1073,19 @@ pub fn set_status_with(
         renumber(conn, order.into_iter())?;
     }
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
-    ensure_finished_entries_hold_no_fog(conn, &finished)?;
-    finish(
+    if let Some(group) = change.group {
+        ensure_regroup_keeps_done(conn, &workflow, &status, group)?;
+    }
+    ensure_finish_checks_all(conn, &regrouped)?;
+    let affected = affected_entries(conn, &regrouped)?;
+    let workflow = finish(
         conn,
         workspace,
         workflow.id,
         session,
         json!({"action": "set_status", "status": status.name, "group": change.group, "needs_human": change.needs_human, "requires_reason": change.requires_reason, "position": change.position}),
-    )
+    )?;
+    Ok(EntryChange { workflow, affected })
 }
 
 /// Merges `from` into `into`: its entries move to `into`, its transitions are
@@ -1013,9 +1107,11 @@ pub fn merge_status(
         into,
         ChangeOptions::default(),
     )
+    .map(|changed| changed.workflow)
 }
 
-/// [`merge_status`] with the options a change that moves entries takes.
+/// [`merge_status`] with the options a change that moves entries takes,
+/// returning each live entry it moved.
 pub fn merge_status_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -1024,7 +1120,7 @@ pub fn merge_status_with(
     from: &str,
     into: &str,
     options: ChangeOptions<'_>,
-) -> Result<Workflow> {
+) -> Result<EntryChange> {
     let workflow = get(conn, workspace, workflow)?;
     let source = workflow.status(from)?.clone();
     let target = workflow.status(into)?.clone();
@@ -1075,14 +1171,16 @@ pub fn merge_status_with(
         .collect();
     renumber(conn, order.into_iter())?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
-    ensure_finished_entries_hold_no_fog(conn, &merged)?;
-    finish(
+    ensure_finish_checks_all(conn, &merged)?;
+    let affected = affected_entries(conn, &merged)?;
+    let workflow = finish(
         conn,
         workspace,
         workflow.id,
         session,
         json!({"action": "merge_status", "from": source.name, "into": target.name}),
-    )
+    )?;
+    Ok(EntryChange { workflow, affected })
 }
 
 /// Removes a status, moving its entries to `move_to` in the same workflow,
@@ -1104,9 +1202,11 @@ pub fn remove_status(
         move_to,
         ChangeOptions::default(),
     )
+    .map(|changed| changed.workflow)
 }
 
-/// [`remove_status`] with the options a change that moves entries takes.
+/// [`remove_status`] with the options a change that moves entries takes,
+/// returning each live entry it moved.
 pub fn remove_status_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -1115,7 +1215,7 @@ pub fn remove_status_with(
     name: &str,
     move_to: Option<&str>,
     options: ChangeOptions<'_>,
-) -> Result<Workflow> {
+) -> Result<EntryChange> {
     let workflow = get(conn, workspace, workflow)?;
     let status = workflow.status(name)?.clone();
     let moved = entry_rows(conn, "status_id", status.id)?;
@@ -1158,14 +1258,16 @@ pub fn remove_status_with(
         .collect();
     renumber(conn, order.into_iter())?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
-    ensure_finished_entries_hold_no_fog(conn, &moved)?;
-    finish(
+    ensure_finish_checks_all(conn, &moved)?;
+    let affected = affected_entries(conn, &moved)?;
+    let workflow = finish(
         conn,
         workspace,
         workflow.id,
         session,
         json!({"action": "remove_status", "status": status.name, "move_to": move_to}),
-    )
+    )?;
+    Ok(EntryChange { workflow, affected })
 }
 
 /// Adds a transition; a `from` of `None` means from any status.
@@ -1321,7 +1423,7 @@ pub fn remove_transition(
 }
 
 /// Moves every entry in one status of one workflow to a status of another
-/// workflow (or the same one), returning how many moved.
+/// workflow (or the same one), returning how many live entries moved.
 pub fn move_entries(
     conn: &Connection,
     workspace: &Workspace,
@@ -1330,9 +1432,11 @@ pub fn move_entries(
     to: (&str, &str),
 ) -> Result<usize> {
     move_entries_with(conn, workspace, session, from, to, ChangeOptions::default())
+        .map(|moved| moved.len())
 }
 
-/// [`move_entries`] with the options a change that moves entries takes.
+/// [`move_entries`] with the options a change that moves entries takes,
+/// returning each live entry it moved.
 pub fn move_entries_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -1340,7 +1444,7 @@ pub fn move_entries_with(
     from: (&str, &str),
     to: (&str, &str),
     options: ChangeOptions<'_>,
-) -> Result<usize> {
+) -> Result<Vec<AffectedEntry>> {
     let source = get(conn, workspace, from.0)?;
     let source_status = source.status(from.1)?.clone();
     let target = get(conn, workspace, to.0)?;
@@ -1365,7 +1469,7 @@ pub fn move_entries_with(
         "action": "move_entries",
         "from": {"workflow": source.name, "status": source_status.name},
         "to": {"workflow": target.name, "status": target_status.name},
-        "count": moved,
+        "count": moved.len(),
     });
     record(conn, workspace, &source, session, change.clone())?;
     if target.id != source.id {

@@ -92,7 +92,7 @@ mod given_a_closed_session_and_a_workflow_change {
             workflow::set_status_with(tx, &workspace, &s2, "work", "done", change, options)
         });
 
-        assert!(work.status("done").unwrap().needs_human);
+        assert!(work.workflow.status("done").unwrap().needs_human);
     }
 
     #[test]

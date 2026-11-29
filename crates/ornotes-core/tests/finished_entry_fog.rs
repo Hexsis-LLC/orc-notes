@@ -5,7 +5,6 @@ mod support;
 
 use ornotes_core::entry;
 use ornotes_core::session::Session;
-use ornotes_core::types::StatusGroup;
 use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode, fog};
@@ -113,52 +112,6 @@ mod given_an_entry_holding_fog {
 mod given_entries_holding_fog_and_a_workflow_change {
     use super::*;
 
-    mod when_their_status_is_regrouped_as_done {
-        use super::*;
-
-        fn act() -> (TestWorkspace, Workspace, Error) {
-            let (mut test, workspace, session) = setup();
-            let change = StatusChange {
-                group: Some(StatusGroup::Done),
-                ..Default::default()
-            };
-            let error = test.write_err(|tx| {
-                workflow::set_status(tx, &workspace, &session, "work", "doing", change)
-            });
-            (test, workspace, error)
-        }
-
-        #[test]
-        fn then_it_is_refused_as_holding_fog() {
-            assert_eq!(act().2.code, ErrorCode::EntryHoldsFog);
-        }
-
-        #[test]
-        fn then_the_details_list_every_blocked_entry() {
-            let error = act().2;
-            let entries: Vec<&str> = error.details.as_ref().unwrap()["entries"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|entry| entry["id"].as_str().unwrap())
-                .collect();
-            assert_eq!(entries, ["e1", "e2"]);
-        }
-
-        #[test]
-        fn then_the_status_stays_in_progress() {
-            let (mut test, workspace, _) = act();
-            let work = test.read(|tx| workflow::get(tx, &workspace, "work"));
-            assert_eq!(work.status("doing").unwrap().group, StatusGroup::InProgress);
-        }
-
-        #[test]
-        fn then_no_version_is_written() {
-            let (mut test, workspace, _) = act();
-            assert_eq!(state(&mut test, &workspace, "e1").1, 1);
-        }
-    }
-
     #[test]
     fn when_their_status_is_marked_as_needing_the_human_then_it_is_allowed() {
         let (mut test, workspace, session) = setup();
@@ -176,7 +129,7 @@ mod given_entries_holding_fog_and_a_workflow_change {
             workflow::set_status_with(tx, &workspace, &session, "work", "doing", change, options)
         });
 
-        assert!(work.status("doing").unwrap().needs_human);
+        assert!(work.workflow.status("doing").unwrap().needs_human);
     }
 
     mod when_their_status_is_merged_into_done {

@@ -762,6 +762,115 @@ pub(crate) fn ensure_finish_checks(conn: &Connection, row: i64) -> Result<()> {
     ensure_finished_entry_children_finished(conn, row)
 }
 
+/// Runs every finish check on each of `rows` after a workflow-level change
+/// that moves entries, and before any version, so a refusal rolls the whole
+/// change back (spec FR-020, FR-035). It runs the same checks as
+/// [`ensure_finish_checks`] on every row, but a refusal that covers several
+/// entries lists each blocking entry in its message and details.
+pub(crate) fn ensure_finish_checks_all(conn: &Connection, rows: &[i64]) -> Result<()> {
+    for row in rows {
+        ensure_closed_session_stays_done(conn, *row)?;
+    }
+    let finished: Vec<i64> = {
+        let mut stmt = conn.prepare(
+            "SELECT e.id FROM entries e JOIN statuses st ON st.id = e.status_id
+              WHERE e.id IN (SELECT value FROM json_each(?1))
+                AND e.deleted_at IS NULL AND st.status_group = 'done'
+              ORDER BY e.number",
+        )?;
+        stmt.query_map([serde_json::to_string(rows)?], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    ensure_finished_entries_hold_no_fog(conn, &finished)?;
+    ensure_none_held_back(
+        conn,
+        &finished,
+        UNFINISHED_BLOCKERS,
+        ensure_finished_entry_not_blocked,
+        |entries, held| {
+            Error::new(
+                ErrorCode::EntryBlocked,
+                format!(
+                    "this change would finish {entries}, which are blocked by entries that aren't finished ({held}); finish each blocker first, or remove each link with `ornotes entry unlink <entry> --blocked-by <blocker> --reason <text>`"
+                ),
+            )
+        },
+        "blocked_by",
+    )?;
+    ensure_none_held_back(
+        conn,
+        &finished,
+        UNFINISHED_CHILDREN,
+        ensure_finished_entry_children_finished,
+        |entries, held| {
+            Error::new(
+                ErrorCode::EntryHasUnfinishedChildren,
+                format!(
+                    "this change would finish {entries}, which have unfinished children ({held}); finish or drop each child first, or remove each from its parent with `ornotes entry unlink <child> --part-of <entry> --reason <text>`"
+                ),
+            )
+        },
+        "children",
+    )
+}
+
+/// Refuses when any of `finished` has an entry `sql` selects for it, such as
+/// an unfinished blocker or child. One such entry gets the refusal `single`
+/// gives it; several get `several`'s, given the held entries' IDs and
+/// `e1: e2, e3; e4: e5`, with each
+/// entry and what holds it back under `key` in `details.entries`.
+fn ensure_none_held_back(
+    conn: &Connection,
+    finished: &[i64],
+    sql: &str,
+    single: fn(&Connection, i64) -> Result<()>,
+    several: impl Fn(&str, &str) -> Error,
+    key: &str,
+) -> Result<()> {
+    let mut held: Vec<(i64, Vec<String>, Vec<Value>)> = Vec::new();
+    for row in finished {
+        let (ids, listed) = listed_entries(conn, sql, *row)?;
+        if !ids.is_empty() {
+            held.push((*row, ids, listed));
+        }
+    }
+    match held.as_slice() {
+        [] => Ok(()),
+        [(row, _, _)] => single(conn, *row),
+        _ => {
+            let mut ids_held = Vec::new();
+            let mut parts = Vec::new();
+            let mut entries = Vec::new();
+            for (row, ids, listed) in held {
+                let (id, title): (String, String) = conn.query_row(
+                    "SELECT number, title FROM entries WHERE id = ?1",
+                    [row],
+                    |r| Ok((entry_id(r.get(0)?), r.get(1)?)),
+                )?;
+                parts.push(format!("{id}: {}", ids.join(", ")));
+                ids_held.push(id.clone());
+                entries.push(json!({"id": id, "title": title, key: listed}));
+            }
+            Err(several(&ids_held.join(", "), &parts.join("; "))
+                .with_details(json!({"entries": entries})))
+        }
+    }
+}
+
+/// The live unfinished entries an entry is "blocked by".
+const UNFINISHED_BLOCKERS: &str = "SELECT t.number, t.title FROM links l
+       JOIN entries t ON t.id = l.target_id
+       JOIN statuses st ON st.id = t.status_id
+      WHERE l.entry_id = ?1 AND l.kind = 'blocked_by'
+        AND t.deleted_at IS NULL AND st.status_group != 'done'
+      ORDER BY t.number";
+
+/// The live unfinished children of an entry.
+const UNFINISHED_CHILDREN: &str = "SELECT c.number, c.title FROM entries c
+       JOIN statuses st ON st.id = c.status_id
+      WHERE c.parent_id = ?1 AND c.deleted_at IS NULL AND st.status_group != 'done'
+      ORDER BY c.number";
+
 /// The ID and title of each entry `sql` selects for `row`, as `(id, title)`
 /// pairs and as the JSON objects a refusal's details list.
 fn listed_entries(conn: &Connection, sql: &str, row: i64) -> Result<(Vec<String>, Vec<Value>)> {
@@ -780,16 +889,7 @@ fn listed_entries(conn: &Connection, sql: &str, row: i64) -> Result<(Vec<String>
 /// Refuses a finished entry that is "blocked by" a live entry that isn't
 /// finished. A deleted blocker doesn't block.
 fn ensure_finished_entry_not_blocked(conn: &Connection, row: i64) -> Result<()> {
-    let (blockers, listed) = listed_entries(
-        conn,
-        "SELECT t.number, t.title FROM links l
-           JOIN entries t ON t.id = l.target_id
-           JOIN statuses st ON st.id = t.status_id
-          WHERE l.entry_id = ?1 AND l.kind = 'blocked_by'
-            AND t.deleted_at IS NULL AND st.status_group != 'done'
-          ORDER BY t.number",
-        row,
-    )?;
+    let (blockers, listed) = listed_entries(conn, UNFINISHED_BLOCKERS, row)?;
     if blockers.is_empty() {
         return Ok(());
     }
@@ -809,14 +909,7 @@ fn ensure_finished_entry_not_blocked(conn: &Connection, row: i64) -> Result<()> 
 
 /// Refuses a finished entry with a live child that isn't finished.
 fn ensure_finished_entry_children_finished(conn: &Connection, row: i64) -> Result<()> {
-    let (children, listed) = listed_entries(
-        conn,
-        "SELECT c.number, c.title FROM entries c
-           JOIN statuses st ON st.id = c.status_id
-          WHERE c.parent_id = ?1 AND c.deleted_at IS NULL AND st.status_group != 'done'
-          ORDER BY c.number",
-        row,
-    )?;
+    let (children, listed) = listed_entries(conn, UNFINISHED_CHILDREN, row)?;
     if children.is_empty() {
         return Ok(());
     }

@@ -236,6 +236,48 @@ fn shapes() -> Vec<(String, String)> {
             "work:review",
         ]),
     );
+    record(
+        "workflow status set",
+        env.write(&[
+            "workflow", "status", "set", "work", "review", "--group", "waiting",
+        ]),
+    );
+    record(
+        "workflow status merge",
+        env.write(&[
+            "workflow", "status", "merge", "work", "review", "--into", "doing",
+        ]),
+    );
+    env.ack_pending("s1");
+    env.write(&[
+        "workflow", "status", "add", "work", "parked", "--group", "waiting",
+    ]);
+    env.write(&[
+        "workflow",
+        "move-entries",
+        "--from",
+        "work:doing",
+        "--to",
+        "work:parked",
+    ]);
+    env.ack_pending("s1");
+    record(
+        "workflow status remove",
+        env.write(&[
+            "workflow",
+            "status",
+            "remove",
+            "work",
+            "parked",
+            "--move-to",
+            "doing",
+        ]),
+    );
+    record(
+        "workflow delete",
+        env.write(&["workflow", "delete", "check", "--move-to", "work:todo"]),
+    );
+    env.ack_pending("s1");
     record("link", env.json(&["link", "entry", "e1"]));
     record("show entry", env.json(&["show", "ornotes://repo/entry/e1"]));
     record(
@@ -612,7 +654,26 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "workflow status add",
         "{workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
-    ("workflow move-entries", "{moved:_}"),
+    (
+        "workflow move-entries",
+        "{affected:[{id:_,title:_}],moved:_}",
+    ),
+    (
+        "workflow status set",
+        "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
+    ),
+    (
+        "workflow status merge",
+        "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
+    ),
+    (
+        "workflow status remove",
+        "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
+    ),
+    (
+        "workflow delete",
+        "{affected:[{id:_,title:_}],workflow:{name:_,statuses:[{group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
+    ),
     ("link", "{reference:_}"),
     (
         "show entry",

@@ -488,6 +488,7 @@ mod given_entries_in_waiting {
                 ..Default::default()
             };
             workflow::set_status_with(tx, workspace, session, "work", "waiting", change, options)
+                .map(|changed| changed.workflow)
         }
     }
 
