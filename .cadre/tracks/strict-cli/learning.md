@@ -233,3 +233,29 @@ Phase 4 learning (and earlier), spec FR-029 to FR-034, `entry.rs`, `fog.rs`, `in
 ### Phase completion
 
 - Commit: `d74d1b288c91646ca897a88b7a64998c4ee49344`, integrated by fast-forward; task check passed (1298).
+
+## Phase 9: Workflow integrity
+
+### Inputs read
+
+Phase 5 learning (and earlier), spec FR-029, FR-035 to FR-037, `workflow.rs`, `entry.rs`, `commands/workflow.rs`.
+
+### Task observations
+
+- T9.1 (`fc371ff`): `entry::ensure_finish_checks_all(conn, rows)` aggregates; `REGROUP_CHANGES_DONE` after the change and after `ensure_closed_sessions_stay_done`; `affected: [{id, title}]` on workflow-level changes; `EntryChange{workflow, affected}`.
+- T9.2 (`e008df9`): `Workflow::stranded()`; `ensure_path_to_done(conn, before)` refuses only statuses the change strands; core helper `support::build_workflow`.
+- T9.3 (`bc9b7fd`): `ChangeOptions.reason`; `--reason` required on merge, remove/delete with `--move-to`, and move-entries; `NO_CHANGE` for same-name renames, empty `status set`, and move-entries with no live entry.
+
+### Decisions and corrections
+
+- `status set` takes no `--reason` (a regroup can't move or finish entries); it uses `HumanNotesArgs`.
+- The `moved` count of move-entries counts live entries only.
+- P10 extends `StatusChange::is_empty` and `changes_nothing` with the check-within fields.
+
+### Reusable pattern candidates
+
+- For a guard over a derived graph property, compare before and after so older violations don't block repairs.
+
+### Phase completion
+
+- Commit: `bc9b7fd9a89fe14d45d64146c67b73d41c45bae6`, integrated by fast-forward; task check passed (1391).
