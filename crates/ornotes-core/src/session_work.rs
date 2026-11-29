@@ -129,8 +129,11 @@ impl<'a> WriteOptions<'a> {
         }
     }
 
-    /// These options for a write that gives its subject entry `next_step`,
-    /// when it gives one.
+    /// These options for `entry next`, which gives its subject entry
+    /// `next_step`: the one write that passes an open checkpoint for an entry
+    /// no pending item is about, when the next step is new, so an entry that
+    /// started drifting or lost its next step can always be given one (spec
+    /// FR-043). No other write uses it.
     pub fn giving_next_step(self, next_step: Option<&'a NextStep>) -> WriteOptions<'a> {
         WriteOptions { next_step, ..self }
     }
@@ -168,8 +171,8 @@ impl<T> Written<T> {
 /// pending in the acting session (close instructions a refused close stored
 /// hold only its close; check 3), then while a friction key is pending in it
 /// (check 4), then while a checkpoint of it has pending items, unless the
-/// write's subject is a pending item's entry or fog item, it gives its
-/// subject entry a new next step, it skips the checkpoint, or it resolves an
+/// write's subject is a pending item's entry or fog item, it is `entry next`
+/// giving its entry a new next step, it skips the checkpoint, or it resolves an
 /// overdue entry of the session (check 5), then while it holds an overdue
 /// entry other than `options.resolving` (check 6), then does `work`, settles
 /// the items the write resolved, counts the write,

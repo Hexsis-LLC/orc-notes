@@ -1,10 +1,10 @@
 //! A checkpoint's `log_line` item about a line naming e1 can always be
 //! settled with a follow-up, even when e1 starts drifting or loses its next
-//! step while the checkpoint is open: `entry next`, and any write that gives
-//! its subject a new next step, goes through the checkpoint hold for that
-//! entry, and a follow-up only links to the line's entries, so their drift
-//! doesn't refuse it (spec FR-043 as revised, AC-058; PR #38 review
-//! 6103602668, `log.rs:218`).
+//! step while the checkpoint is open: `entry next` itself goes through the
+//! checkpoint hold for its entry, and a follow-up only links to the line's
+//! entries, so their drift doesn't refuse it. Any other write that carries a
+//! next step stays held (spec FR-043 revision 3, AC-058, AC-059; PR #38
+//! review 6103602668, `log.rs:218`).
 //!
 //! Every test here turns off the helpers that fill in next steps and settle
 //! a session's first checkpoint, so the advice is followed as written.
@@ -35,7 +35,7 @@ mod given_a_pending_log_line_item_naming_e1_which_then_drifts {
     }
 
     #[test]
-    fn when_s1_edits_e1_with_a_new_next_step_then_the_checkpoint_lets_it_through() {
+    fn when_s1_edits_e1_with_a_new_next_step_then_it_is_refused_as_checkpoint_pending() {
         let env = setup();
 
         let run = attempt(
@@ -53,7 +53,7 @@ mod given_a_pending_log_line_item_naming_e1_which_then_drifts {
             ],
         );
 
-        assert_eq!(run.code, 0, "{}", run.stdout);
+        assert_eq!(code(&run), "CHECKPOINT_PENDING");
     }
 
     #[test]
@@ -92,6 +92,77 @@ mod given_a_pending_log_line_item_naming_e1_which_then_drifts {
         let env = setup();
 
         let run = attempt(&env, &SETTLE_WITH_FOLLOW_UP);
+
+        assert_eq!(run.code, 0, "{}", run.stdout);
+    }
+}
+
+mod given_a_checkpoint_open_with_no_pending_item_about_e1 {
+    use super::*;
+
+    fn edit_with_a_new_next_step(env: &Env) -> Run {
+        attempt(
+            env,
+            &[
+                "entry",
+                "edit",
+                "e1",
+                "--append",
+                "More on A.",
+                "--next-step",
+                "Finish A",
+                "--next-by",
+                "agent",
+            ],
+        )
+    }
+
+    #[test]
+    fn when_s1_edits_e1_with_a_new_next_step_then_it_is_refused_as_checkpoint_pending() {
+        let env = open_c2_about_a_line_naming_e1();
+
+        assert_eq!(code(&edit_with_a_new_next_step(&env)), "CHECKPOINT_PENDING");
+    }
+
+    #[test]
+    fn when_s1_edits_e1_with_a_new_next_step_then_e1_keeps_its_version() {
+        let env = open_c2_about_a_line_naming_e1();
+        let before = env.json(&["entry", "show", "e1"])["data"]["entry"]["version"].clone();
+
+        edit_with_a_new_next_step(&env);
+
+        assert_eq!(
+            env.json(&["entry", "show", "e1"])["data"]["entry"]["version"],
+            before
+        );
+    }
+
+    #[test]
+    fn when_s1_moves_e1_to_doing_with_a_new_next_step_then_it_is_refused_as_checkpoint_pending() {
+        let env = open_c2_about_a_line_naming_e1();
+
+        let run = attempt(
+            &env,
+            &[
+                "entry",
+                "status",
+                "e1",
+                "doing",
+                "--next-step",
+                "Do A",
+                "--next-by",
+                "agent",
+            ],
+        );
+
+        assert_eq!(code(&run), "CHECKPOINT_PENDING");
+    }
+
+    #[test]
+    fn when_s1_runs_entry_next_on_e1_then_the_checkpoint_lets_it_through() {
+        let env = open_c2_about_a_line_naming_e1();
+
+        let run = attempt(&env, &next_e1("Finish A"));
 
         assert_eq!(run.code, 0, "{}", run.stdout);
     }
