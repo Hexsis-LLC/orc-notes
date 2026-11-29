@@ -7,7 +7,7 @@
 use ornotes_core::instruction::Instruction;
 use ornotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
-use std::io::Write;
+use std::io::{self, Write};
 use std::process::ExitCode;
 
 /// A command's successful result.
@@ -60,11 +60,20 @@ impl From<Error> for Failure {
 pub type CommandResult = Result<Output, Failure>;
 
 /// Prints a result and returns the exit code: 0 on success, 1 on failure.
+/// When standard output can't be written, such as a closed pipe, it exits 1
+/// and says so on standard error, even when the command already committed
+/// (FR-010).
 pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
-    let stdout = std::io::stdout();
-    let mut out = stdout.lock();
+    match print_result(result, json, notices) {
+        Ok(code) => code,
+        Err(error) => output_failed(&error),
+    }
+}
+
+fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Result<ExitCode> {
     match result {
         Ok(output) => {
+            let mut out = String::new();
             if json {
                 let envelope = json!({
                     "ok": true,
@@ -73,48 +82,84 @@ pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
                     "notices": notices,
                     "session": output.session,
                 });
-                let _ = writeln!(out, "{envelope}");
+                push_line(&mut out, &envelope.to_string());
             } else {
-                print_notices(&mut out, notices);
+                push_notices(&mut out, notices);
                 if !output.text.is_empty() {
-                    let _ = writeln!(out, "{}", output.text.trim_end());
+                    push_line(&mut out, output.text.trim_end());
                 }
-                print_instructions(&mut out, &output.instructions, output.session.as_deref());
+                push_instructions(&mut out, &output.instructions, output.session.as_deref());
                 if let Some(session) = &output.session {
                     if !output.instructions.is_empty() {
-                        let _ = writeln!(out);
+                        push_line(&mut out, "");
                     }
-                    let _ = writeln!(out, "{}", session_line(session));
+                    push_line(&mut out, &session_line(session));
                 }
             }
-            ExitCode::SUCCESS
+            write_stdout(&out)?;
+            Ok(ExitCode::SUCCESS)
         }
         Err(failure) => {
             if json {
-                let _ = writeln!(
-                    out,
-                    "{}",
-                    error_envelope(
-                        &failure.error,
-                        &failure.instructions,
-                        notices,
-                        failure.session.as_deref()
-                    )
+                let envelope = error_envelope(
+                    &failure.error,
+                    &failure.instructions,
+                    notices,
+                    failure.session.as_deref(),
                 );
+                write_stdout(&format!("{envelope}\n"))?;
             } else {
-                print_notices(&mut out, notices);
-                let _ = out.flush();
-                eprintln!("error: {}", failure.error.message);
+                let mut before = String::new();
+                push_notices(&mut before, notices);
+                write_stdout(&before)?;
+                let mut error = format!("error: {}\n", failure.error.message);
                 if let Some(details) = &failure.error.details {
                     for line in detail_lines(details) {
-                        eprintln!("  {line}");
+                        push_line(&mut error, &format!("  {line}"));
                     }
                 }
-                print_instructions(&mut out, &failure.instructions, failure.session.as_deref());
+                write_stderr(&error);
+                let mut after = String::new();
+                push_instructions(
+                    &mut after,
+                    &failure.instructions,
+                    failure.session.as_deref(),
+                );
+                write_stdout(&after)?;
             }
-            ExitCode::from(1)
+            Ok(ExitCode::from(1))
         }
     }
+}
+
+/// Writes `text` to standard output and flushes it, so a failed write is
+/// reported instead of lost.
+fn write_stdout(text: &str) -> io::Result<()> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    let mut out = io::stdout().lock();
+    out.write_all(text.as_bytes())?;
+    out.flush()
+}
+
+/// Writes `text` to standard error. A failure there has nowhere left to be
+/// reported, so it is ignored rather than allowed to panic.
+pub fn write_stderr(text: &str) {
+    let mut err = io::stderr().lock();
+    let _ = err.write_all(text.as_bytes());
+    let _ = err.flush();
+}
+
+/// Reports that standard output couldn't be written and returns exit code 1.
+pub fn output_failed(error: &io::Error) -> ExitCode {
+    write_stderr(&format!("error: couldn't write the output: {error}\n"));
+    ExitCode::from(1)
+}
+
+fn push_line(out: &mut String, line: &str) {
+    out.push_str(line);
+    out.push('\n');
 }
 
 /// The JSON error envelope; `session` is the session the refused command
@@ -147,30 +192,33 @@ pub fn session_line(session: &str) -> String {
 pub fn usage_error(message: &str, json: bool) -> ExitCode {
     if json {
         let error = Error::new(ErrorCode::Usage, message.trim().to_owned());
-        println!("{}", error_envelope(&error, &[], &[], None));
+        if let Err(failure) = write_stdout(&format!("{}\n", error_envelope(&error, &[], &[], None)))
+        {
+            return output_failed(&failure);
+        }
     } else {
-        eprint!("{message}");
+        write_stderr(message);
     }
     ExitCode::from(2)
 }
 
-fn print_notices(out: &mut impl Write, notices: &[String]) {
+fn push_notices(out: &mut String, notices: &[String]) {
     for notice in notices {
-        let _ = writeln!(out, "notice: {notice}");
+        push_line(out, &format!("notice: {notice}"));
     }
 }
 
 /// Prints due instructions, each of which the session acknowledges before it
 /// writes again or closes, and how to acknowledge them (ADR 0006).
-fn print_instructions(out: &mut impl Write, instructions: &[Instruction], session: Option<&str>) {
+fn push_instructions(out: &mut String, instructions: &[Instruction], session: Option<&str>) {
     if instructions.is_empty() {
         return;
     }
-    let _ = writeln!(out, "\nInstructions due:");
+    push_line(out, "\nInstructions due:");
     for instruction in instructions {
-        let _ = writeln!(out, "{}", instruction_line(instruction));
+        push_line(out, &instruction_line(instruction));
     }
-    let _ = writeln!(out, "{}", ack_hint(session));
+    push_line(out, &ack_hint(session));
 }
 
 /// How to acknowledge each due or pending instruction in `session`.

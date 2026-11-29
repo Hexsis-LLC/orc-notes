@@ -38,7 +38,7 @@ impl Context {
 
     pub fn log(&self, message: impl AsRef<str>) {
         if self.verbose {
-            eprintln!("[ornotes] {}", message.as_ref());
+            crate::output::write_stderr(&format!("[ornotes] {}\n", message.as_ref()));
         }
     }
 
