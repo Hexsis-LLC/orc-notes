@@ -4,6 +4,7 @@ use crate::cli::{InstructionsArgs, InstructionsCommand};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, instruction_line, to_value};
 use crate::render::section;
+use ornotes_core::carry_out::{self, CarryOut};
 use ornotes_core::clock;
 use ornotes_core::detect::Locator;
 use ornotes_core::instruction::{self, Instruction, InstructionsView, Layer, PendingInstruction};
@@ -150,7 +151,8 @@ fn listed_line(instruction: &Instruction) -> String {
 /// are pending in it or it holds an overdue entry, counted, and checked for
 /// due instructions (`session_work::session_write`). A global or harness
 /// change needs no session; given `--session`, it is a write in that session
-/// the same way, which it records as the actor.
+/// the same way, which it records as the actor. Given `--for`, any change
+/// is a session write, so it needs `--session`.
 fn change<T>(
     ctx: &mut Context,
     layer_of: impl FnOnce(&Transaction<'_>, Option<&Workspace>) -> ornotes_core::Result<Layer>,
@@ -159,6 +161,8 @@ fn change<T>(
     let locator = ctx.locator();
     let acting = ctx.acting_name();
     let named = ctx.session_flag.clone();
+    let carry_out = ctx.carry_out.clone();
+    let command = ctx.command.clone();
     let mut known = None;
     let result = ctx.store()?.write(|tx| {
         let workspace = optional_workspace(tx, &locator)?;
@@ -166,6 +170,7 @@ fn change<T>(
         let name = match (layer, named) {
             (Layer::Workspace, _) => acting?,
             (_, Some(name)) => name,
+            (_, None) if !carry_out.is_empty() => acting?,
             (_, None) => {
                 let value = f(tx, workspace.as_ref().ok(), None)?;
                 return Ok((value, Vec::new()));
@@ -174,7 +179,9 @@ fn change<T>(
         let workspace = workspace?;
         let acting = session::acting(tx, &workspace, &name)?;
         known = Some(acting.name.clone());
-        ornotes_core::session_work::session_write(tx, &workspace, &acting, None, || {
+        let ids: Vec<&str> = carry_out.iter().map(String::as_str).collect();
+        let carry_out = CarryOut::new(&command, &ids);
+        carry_out::session_write_for(tx, &workspace, &acting, None, &carry_out, || {
             f(tx, Some(&workspace), Some(&acting))
         })
     });

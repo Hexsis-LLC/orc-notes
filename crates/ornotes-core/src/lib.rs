@@ -6,6 +6,7 @@
 //! lives here once.
 
 pub mod baseline;
+pub mod carry_out;
 pub mod clock;
 pub mod detect;
 pub mod entry;

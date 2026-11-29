@@ -2,10 +2,10 @@
 //! the acting session for writes, which the output names.
 
 use crate::cli::Cli;
+use ornotes_core::carry_out::{self, CarryOut};
 use ornotes_core::detect::{self, Locator};
 use ornotes_core::instruction::Instruction;
 use ornotes_core::session::{self, Session};
-use ornotes_core::session_work;
 use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{Error, ErrorCode, Result, Store};
 use rusqlite::Transaction;
@@ -19,6 +19,12 @@ pub struct Context {
     pub verbose: bool,
     pub workspace_flag: Option<String>,
     pub session_flag: Option<String>,
+    /// The pending instructions `--for` names, which the session write
+    /// carries out.
+    pub carry_out: Vec<String>,
+    /// The command as a `--for` acknowledgement's evidence names it, such
+    /// as `log add`.
+    pub command: String,
     store: Option<Store>,
     /// The session the command acts in, once it is known: the envelope's
     /// `session` field and the text's `Session: <name>.` line.
@@ -26,11 +32,13 @@ pub struct Context {
 }
 
 impl Context {
-    pub fn new(cli: &Cli) -> Context {
+    pub fn new(cli: &Cli, command: String) -> Context {
         Context {
             verbose: cli.verbose,
             workspace_flag: cli.workspace.clone(),
             session_flag: cli.session.clone(),
+            carry_out: cli.carry_out.clone(),
+            command,
             store: None,
             acting: None,
         }
@@ -114,8 +122,9 @@ impl Context {
     }
 
     /// Runs a write in the acting session, in one transaction: refuses it
-    /// while instructions are pending in the session, then while the session
-    /// holds an overdue entry, then does its work, counts the write, and
+    /// while instructions are pending in the session, unless it names each
+    /// with `--for`, then while the session holds an overdue entry, then does
+    /// its work, counts the write, acknowledges what `--for` names, and
     /// returns the `every:<N>` instructions it makes pending. Once the
     /// session is found, the output names it, even when the write is
     /// refused.
@@ -143,8 +152,12 @@ impl Context {
         resolving: Option<&str>,
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
+        let carry_out = self.carry_out.clone();
+        let command = self.command.clone();
         self.in_acting_session(|tx, workspace, acting| {
-            session_work::session_write(tx, workspace, acting, resolving, || {
+            let ids: Vec<&str> = carry_out.iter().map(String::as_str).collect();
+            let carry_out = CarryOut::new(&command, &ids);
+            carry_out::session_write_for(tx, workspace, acting, resolving, &carry_out, || {
                 f(tx, workspace, acting)
             })
         })

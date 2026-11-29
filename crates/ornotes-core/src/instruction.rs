@@ -880,7 +880,7 @@ pub(crate) fn pending_error(session: &Session, instructions: &[Instruction], wha
     Error::new(
         ErrorCode::InstructionsPending,
         format!(
-            "the session '{}' has instructions to acknowledge before it can {what}: {}; do what each says, then run `ornotes instructions ack <id> --session {}` for each (reads still work)",
+            "the session '{}' has instructions to acknowledge before it can {what}: {}; do what each says, then run `ornotes instructions ack <id> --session {}` for each, or name each with `--for <id>` on the write that carries it out (reads still work)",
             session.name,
             joined_ids(instructions),
             session.name
@@ -970,15 +970,65 @@ pub fn ack_many(
     let note = note.map(|note| note.as_str().to_owned());
     named
         .into_iter()
-        .map(|pending| acknowledge(conn, session, pending, note.clone()))
+        .map(|pending| {
+            remove_pending(conn, session, &pending)?;
+            record_ack(conn, session, pending, note.clone(), None)
+        })
         .collect()
 }
 
 /// A named instruction's pending row in a session.
-struct Named {
+pub(crate) struct Named {
     instruction: Instruction,
     moment: String,
     due_at: String,
+}
+
+/// Takes the instructions `ids` that a session write carries out (`--for`)
+/// off the session's pending instructions, so the write passes the pending
+/// check, and returns them for [`record_carried_out`] to acknowledge once
+/// the write is done, in the same transaction. Refuses as [`ack_many`] does
+/// an ID that names nothing, one named twice, or one that isn't pending, and
+/// with `INSTRUCTIONS_PENDING`, listing each, while any start or write
+/// instruction pending in the session isn't named (spec FR-052).
+pub(crate) fn take_carried_out(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    ids: &[&str],
+) -> Result<Vec<Named>> {
+    let named = pending_named(conn, workspace, session, ids)?;
+    let unnamed: Vec<Instruction> = pending(conn, session)?
+        .into_iter()
+        .filter(|pending| pending.moment != Moment::Close.as_str())
+        .filter(|pending| {
+            !named
+                .iter()
+                .any(|named| named.instruction.row_id == pending.instruction.row_id)
+        })
+        .map(|pending| pending.instruction)
+        .collect();
+    if !unnamed.is_empty() {
+        return Err(pending_error(session, &unnamed, "write again"));
+    }
+    for pending in &named {
+        remove_pending(conn, session, pending)?;
+    }
+    Ok(named)
+}
+
+/// Acknowledges each instruction [`take_carried_out`] took, with `evidence`,
+/// what the write that carried it out did.
+pub(crate) fn record_carried_out(
+    conn: &Connection,
+    session: &Session,
+    named: Vec<Named>,
+    evidence: &serde_json::Value,
+) -> Result<()> {
+    for pending in named {
+        record_ack(conn, session, pending, None, Some(evidence))?;
+    }
+    Ok(())
 }
 
 /// Finds the pending row of each named instruction in `session`, in the
@@ -1042,35 +1092,43 @@ fn pending_named(
     Ok(named)
 }
 
-/// Moves one named instruction from the session's pending instructions to
-/// its acknowledgements.
-fn acknowledge(
+/// Deletes one named instruction's pending row in the session.
+fn remove_pending(conn: &Connection, session: &Session, named: &Named) -> Result<()> {
+    conn.execute(
+        "DELETE FROM pending_instructions WHERE session_id = ?1 AND instruction_id = ?2",
+        params![session.id, named.instruction.row_id],
+    )?;
+    Ok(())
+}
+
+/// Records the acknowledgement of one named instruction whose pending row
+/// [`remove_pending`] deleted, with its note and `evidence`, if any.
+fn record_ack(
     conn: &Connection,
     session: &Session,
     named: Named,
     note: Option<String>,
+    evidence: Option<&serde_json::Value>,
 ) -> Result<Acknowledgement> {
     let Named {
         instruction,
         moment,
         due_at,
     } = named;
-    conn.execute(
-        "DELETE FROM pending_instructions WHERE session_id = ?1 AND instruction_id = ?2",
-        params![session.id, instruction.row_id],
-    )?;
     let due_at = Some(due_at);
     let acked_at = clock::now();
     conn.execute(
-        "INSERT INTO instruction_acks (session_id, instruction_id, moment, due_at, acked_at, note)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO instruction_acks
+             (session_id, instruction_id, moment, due_at, acked_at, note, evidence)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         params![
             session.id,
             instruction.row_id,
             moment,
             due_at,
             acked_at,
-            note
+            note,
+            evidence.map(|evidence| evidence.to_string())
         ],
     )?;
     Ok(Acknowledgement {
