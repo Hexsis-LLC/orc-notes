@@ -343,3 +343,49 @@ Every earlier phase's learning; the three patterns; ADR 0006, 0010; `scripts/ben
 
 - Commit: `bf61f54b34f1b79871f6df08887d7c8cf43bb880` (integrated as `de86042`)
 - Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 16: Review remediation 1, skill, docs, and coverage
+
+### Inputs read
+
+`bugs/review-1.md`; learning of Phases 13 to 15; the skill, ADRs 0004, 0006, 0010, the overview, and `docs/development/cli.md`.
+
+### Task observations
+
+- T16.1 (`0223477`): the skill names no instruction ID; `NEXT_STEP_REQUIRED` advice adds the pair only on the six commands that take it.
+- T16.2 (`26e6622`, `4968e84`): the skill, ADRs 0004, 0006, 0010, the overview, and the upgrade steps match the remediated CLI; `checkpoint::GOES_THROUGH` also names the overdue-resolving write; bench with 106,102 settled items: reads 9.2 ms, writes 13.0 ms, checkpoint-opening write 22.0 ms.
+- T16.3 (`ba39f91`): AC-011 and AC-027 tests; `skill_text.rs` checks the 14 new subcommands; the contract pins `instructions ack <id>...`, `checkpoint settle <items>...`, and the friction states.
+
+### Decisions and corrections
+
+- The skill is 61.7 KB. Progressive disclosure is a later choice.
+
+### Agreement-search record (AC-001, from Phase 1's T1.2)
+
+Searched every tracked Markdown file outside `.cadre/` for: threshold, checkpoint, friction, drift, follow-up, next step, every 10, list unfinished, never change an existing, routine check, roll-up, session show, instructions ack, refusal order, resume.
+
+| Doc | Topic | Result |
+| --- | --- | --- |
+| `docs/product-decisions.md`, Let agents define and evolve their own workflows | no built-in threshold; CLI updates never change a workspace | Changed note (both narrowings) |
+| same, Enforce the staleness rules agents declare | built-in thresholds rejected; overdue order | Changed note |
+| same, Keep the orchestrator's log in OR Notes | resume summary; follow-ups; "checkpoint file" | Changed notes (O2, summary) |
+| same, Organise work into resumable orchestration sessions | close refusals | Changed note |
+| same, Give each session harness-aware instructions | D6; cadence | Changed notes (D6, O4) |
+| same, Have agents acknowledge due instructions | acknowledgement | Changed notes (O1, O3) |
+| same, Borrow wayfinder's map and fog | map | Changed note (O5) |
+| same, Version every change to an entry; Make the CLI as strict as possible; Build a CLI proof of concept and dogfood it; Let the orchestrator approve routine changes; Keep the desktop app read-only; Require a reason; Make every write explicit; Add human notes | related | Agree |
+| `docs/product/overview.md` | Sessions, Entries, Workflows, Instructions, Maps and fog, The CLI, desktop app, Out of scope | Amended, plus "Checkpoints and friction" |
+| `GLOSSARY.md` | Session log, Cadence, Staleness rule, six new terms | Amended |
+| `docs/README.md` | overview description | Amended |
+| ADR 0002 | snapshot fields | Note |
+| ADR 0004 | codes, JSON fields | Note |
+| ADR 0005 | entry-level change list; "CLI updates never change…" | Note |
+| ADR 0006 | refusal order, exemptions, acknowledgement, cadence | Notes; order and exemptions rewritten |
+| ADRs 0001, 0003; `docs/agents/*`; `docs/development/setup.md`, `writing-tests.md`, `manage-agent-skills.md`; `AGENTS.md` | none | Agree |
+| `skills/ornotes/SKILL.md` | baseline, thresholds, resume, acknowledgement | Rewritten in Phase 10, corrected in Phase 16 |
+| `docs/development/cli.md` | upgrade steps, bench | Changed in Phases 10, 11, and 16 |
+
+### Phase completion
+
+- Commit: `4968e840630fadf29f7ff5ef6c2e64dde82989b2`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
