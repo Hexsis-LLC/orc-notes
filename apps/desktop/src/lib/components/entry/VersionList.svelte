@@ -38,7 +38,6 @@
 						entry,
 						n: String(v.version)
 					})}
-					aria-label={`Version ${v.version}`}
 				>
 					v{v.version}
 				</a>

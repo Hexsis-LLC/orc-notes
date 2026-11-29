@@ -1,0 +1,131 @@
+// Every view of the app, as the router reaches it, for tests that render each
+// one inside the app's layouts with the dev fixtures' sample data.
+import type { Component } from 'svelte';
+
+export type View = {
+	/** The view's name in test names. */
+	name: string;
+	/** The route ID, as SvelteKit names it. */
+	route: string;
+	/** The URL the view opens at. */
+	url: string;
+	params: Record<string, string>;
+	load: () => Promise<{ default: Component }>;
+};
+
+const ws = { workspace: 'or-notes' };
+
+export const views: View[] = [
+	{
+		name: 'the workspace cards',
+		route: '/',
+		url: '/',
+		params: {},
+		load: () => import('../../routes/+page.svelte')
+	},
+	{
+		name: 'Waiting on you',
+		route: '/waiting',
+		url: '/waiting',
+		params: {},
+		load: () => import('../../routes/waiting/+page.svelte')
+	},
+	{
+		name: 'the Instructions screen',
+		route: '/instructions',
+		url: '/instructions',
+		params: {},
+		load: () => import('../../routes/instructions/+page.svelte')
+	},
+	{
+		name: 'Settings',
+		route: '/about',
+		url: '/about',
+		params: {},
+		load: () => import('../../routes/about/+page.svelte')
+	},
+	{
+		name: 'the list',
+		route: '/w/[workspace]/list',
+		url: '/w/or-notes/list',
+		params: ws,
+		load: () => import('../../routes/w/[workspace]/list/+page.svelte')
+	},
+	{
+		name: 'Kanban',
+		route: '/w/[workspace]/kanban',
+		url: '/w/or-notes/kanban',
+		params: ws,
+		load: () => import('../../routes/w/[workspace]/kanban/+page.svelte')
+	},
+	{
+		name: 'the map',
+		route: '/w/[workspace]/map',
+		url: '/w/or-notes/map',
+		params: ws,
+		load: () => import('../../routes/w/[workspace]/map/+page.svelte')
+	},
+	{
+		name: "an entry's map",
+		route: '/w/[workspace]/map/entry/[entry]',
+		url: '/w/or-notes/map/entry/e4',
+		params: { ...ws, entry: 'e4' },
+		load: () => import('../../routes/w/[workspace]/map/entry/[entry]/+page.svelte')
+	},
+	{
+		name: "a session's map",
+		route: '/w/[workspace]/map/session/[session]',
+		url: '/w/or-notes/map/session/orchestrator',
+		params: { ...ws, session: 'orchestrator' },
+		load: () => import('../../routes/w/[workspace]/map/session/[session]/+page.svelte')
+	},
+	{
+		name: 'the activity feed',
+		route: '/w/[workspace]/activity',
+		url: '/w/or-notes/activity',
+		params: ws,
+		load: () => import('../../routes/w/[workspace]/activity/+page.svelte')
+	},
+	{
+		name: "a workspace's Instructions tab",
+		route: '/w/[workspace]/instructions',
+		url: '/w/or-notes/instructions',
+		params: ws,
+		load: () => import('../../routes/w/[workspace]/instructions/+page.svelte')
+	},
+	{
+		name: "a session's Log tab",
+		route: '/w/[workspace]/session/[session]/log',
+		url: '/w/or-notes/session/orchestrator/log',
+		params: { ...ws, session: 'orchestrator' },
+		load: () => import('../../routes/w/[workspace]/session/[session]/log/+page.svelte')
+	},
+	{
+		name: 'an entry',
+		route: '/w/[workspace]/entry/[entry]',
+		url: '/w/or-notes/entry/e30',
+		params: { ...ws, entry: 'e30' },
+		load: () => import('../../routes/w/[workspace]/entry/[entry]/+page.svelte')
+	},
+	{
+		name: "an entry's human note",
+		route: '/w/[workspace]/entry/[entry]/human-note',
+		url: '/w/or-notes/entry/e30/human-note',
+		params: { ...ws, entry: 'e30' },
+		load: () => import('../../routes/w/[workspace]/entry/[entry]/human-note/+page.svelte')
+	},
+	{
+		name: 'a past version',
+		route: '/w/[workspace]/entry/[entry]/version/[n]',
+		url: '/w/or-notes/entry/e30/version/1',
+		params: { ...ws, entry: 'e30', n: '1' },
+		load: () => import('../../routes/w/[workspace]/entry/[entry]/version/[n]/+page.svelte')
+	},
+	{
+		name: 'a comparison',
+		route: '/w/[workspace]/entry/[entry]/compare/[range]',
+		url: '/w/or-notes/entry/e30/compare/1..2',
+		params: { ...ws, entry: 'e30', range: '1..2' },
+		load: () => import('../../routes/w/[workspace]/entry/[entry]/compare/[range]/+page.svelte')
+	}
+];

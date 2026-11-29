@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SkillStatus } from '$lib/api';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
 import { settle } from '$lib/testing/entries';
@@ -29,16 +29,6 @@ const updateStatus = (checkForUpdates = true) => ({
 	settings_path: '/data/settings.json',
 	availability: { state: 'unknown' },
 	repository: 'exaby73/or-notes'
-});
-
-beforeAll(() => {
-	// jsdom has no modal dialogs; these stand in for the browser's.
-	HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
-		this.open = true;
-	};
-	HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
-		this.open = false;
-	};
 });
 
 const skill = (installed: boolean, version: string | null): SkillStatus => ({

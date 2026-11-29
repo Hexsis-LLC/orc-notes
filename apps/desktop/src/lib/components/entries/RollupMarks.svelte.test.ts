@@ -110,7 +110,7 @@ describe('Given the roll-up on a list row, in a workspace shown as the list', ()
 	});
 
 	it("Then its done of total opens the list of e4's children, a level inside it", () => {
-		expect(screen.getByRole('link', { name: "Show what's inside e4" }).getAttribute('href')).toBe(
+		expect(screen.getByRole('link', { name: /show what's inside e4$/ }).getAttribute('href')).toBe(
 			'/w/or-notes/list?parent=e4'
 		);
 	});

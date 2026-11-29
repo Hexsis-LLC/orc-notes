@@ -45,7 +45,13 @@
 </script>
 
 {#if note}
-	<section class="note" aria-labelledby={headingId} tabindex="-1" {@attach focusNote}>
+	<!-- Named for its entry, so Waiting on you's notes are told apart. -->
+	<section
+		class="note"
+		aria-label={`Note for you on ${workspace} ${entry}`}
+		tabindex="-1"
+		{@attach focusNote}
+	>
 		<header>
 			<svelte:element this={`h${level}`} class="title" id={headingId}>
 				<Icon name="person" /><span>Note for you</span>

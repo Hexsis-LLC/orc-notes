@@ -43,7 +43,7 @@ describe('Given a view reading the workspaces and Waiting on you', () => {
 
 	describe('When the refresh button is pressed', () => {
 		beforeEach(async () => {
-			await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+			await userEvent.click(screen.getByRole('button', { name: 'Refresh ⌘R' }));
 			await settle();
 		});
 

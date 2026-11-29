@@ -113,7 +113,9 @@ describe("Given e4's crumb with 2 waiting on you inside", () => {
 		flushSync();
 	});
 
-	it('Then the crumb shows 2 waiting on you', () => {
-		expect(screen.getByLabelText('2 waiting on you inside').textContent?.trim()).toBe('2');
+	it('Then the crumb shows 2, read out as 2 waiting on you inside', () => {
+		expect(
+			document.querySelector('.crumb .waiting')?.textContent?.replace(/\s+/g, ' ').trim()
+		).toBe('2 waiting on you inside');
 	});
 });

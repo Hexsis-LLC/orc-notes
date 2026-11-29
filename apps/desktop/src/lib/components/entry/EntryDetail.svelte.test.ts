@@ -105,7 +105,7 @@ describe('Given an entry with a human note and a body', () => {
 
 	describe('When its detail renders', () => {
 		it('Then the human note renders first as Markdown', () => {
-			const note = screen.getByRole('region', { name: 'Note for you' });
+			const note = screen.getByRole('region', { name: /^Note for you on / });
 
 			expect(note.querySelector('strong')?.textContent).toBe('one');
 		});
@@ -177,7 +177,7 @@ describe("Given e1's human-note link when e1 has a note", () => {
 	afterEach(() => clearMocks());
 
 	it('Then the human note takes focus', () => {
-		expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Note for you' }));
+		expect(document.activeElement).toBe(screen.getByRole('region', { name: /^Note for you on / }));
 	});
 });
 

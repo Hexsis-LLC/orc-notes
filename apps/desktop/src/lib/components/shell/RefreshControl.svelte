@@ -30,7 +30,7 @@
 <button
 	class="refresh"
 	type="button"
-	aria-label="Refresh"
+	aria-label={`Refresh ${shortcutText('Cmd+R')}`}
 	title={`Refresh (${shortcutText('Cmd+R')})`}
 	aria-busy={manualRefresh.running}
 	onclick={() => manualRefresh.run()}

@@ -76,8 +76,10 @@
 				<StatusGlyph state="you" />{waiting}
 			</button>
 		{:else}
-			<span class="waiting" title={summary} aria-label={`${waiting} waiting on you inside`}>
-				<StatusGlyph state="you" />{waiting}
+			<span class="waiting" title={summary}>
+				<StatusGlyph state="you" />{waiting}<span class="visually-hidden">
+					&nbsp;waiting on you inside
+				</span>
 			</span>
 		{/if}
 	{/if}
@@ -88,16 +90,27 @@
 		>
 			{#if insideHref}
 				<!-- A resolved list route filtered to this entry's children. -->
-				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-				<a class="done inside" href={insideHref} aria-label={`Show what's inside ${entry}`}>
+				<!-- eslint-disable svelte/no-navigation-without-resolve -->
+				<a
+					class="done inside"
+					href={insideHref}
+					aria-label={`${rollup.done}/${rollup.total} inside done: show what's inside ${entry}`}
+				>
 					{rollup.done}/{rollup.total}
 				</a>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
 			{:else}
-				<span class="done">{rollup.done}/{rollup.total}</span>
+				<span class="done">{rollup.done}/{rollup.total}</span><span class="visually-hidden">
+					&nbsp;inside done
+				</span>
 			{/if}
-			{#if rollup.open_fog}<Icon name="fog" />{rollup.open_fog}{/if}
-			{#if rollup.blocked}<span class="blocked" aria-label={`${rollup.blocked} blocked inside`}>
-					<StatusGlyph state="blocked" />
+			{#if rollup.open_fog}<Icon name="fog" />{rollup.open_fog}<span class="visually-hidden">
+					&nbsp;open fog
+				</span>{/if}
+			{#if rollup.blocked}<span class="blocked">
+					<StatusGlyph state="blocked" /><span class="visually-hidden">
+						{rollup.blocked} blocked inside
+					</span>
 				</span>{/if}
 		</span>
 	{/if}

@@ -66,13 +66,15 @@ describe('Given an entry edited twice', () => {
 		});
 
 		it('Then versions 1 to 3 appear, newest first', () => {
-			expect(
-				screen.getAllByRole('link', { name: /^Version \d$/ }).map((a) => a.textContent)
-			).toEqual(['v3', 'v2', 'v1']);
+			expect(screen.getAllByRole('link', { name: /^v\d$/ }).map((a) => a.textContent)).toEqual([
+				'v3',
+				'v2',
+				'v1'
+			]);
 		});
 
 		it('Then each version shows its session and changed fields', () => {
-			const v3 = screen.getByRole('link', { name: 'Version 3' }).closest('li')!;
+			const v3 = screen.getByRole('link', { name: 'v3' }).closest('li')!;
 
 			expect(v3.textContent).toMatch(/status, status group.*s2/);
 		});

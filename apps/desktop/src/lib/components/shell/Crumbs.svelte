@@ -53,9 +53,10 @@
 			</span>{#if item.waiting}<span
 					class="waiting"
 					title={`${item.waiting} waiting on you inside ${item.id ?? item.label}`}
-					aria-label={`${item.waiting} waiting on you inside`}
 				>
-					<StatusGlyph state="you" />{item.waiting}
+					<StatusGlyph state="you" />{item.waiting}<span class="visually-hidden">
+						&nbsp;waiting on you inside
+					</span>
 				</span>{/if}
 		</a>
 	{:else}
@@ -69,9 +70,10 @@
 			</span>{#if item.waiting}<span
 					class="waiting"
 					title={`${item.waiting} waiting on you inside ${item.id ?? item.label}`}
-					aria-label={`${item.waiting} waiting on you inside`}
 				>
-					<StatusGlyph state="you" />{item.waiting}
+					<StatusGlyph state="you" />{item.waiting}<span class="visually-hidden">
+						&nbsp;waiting on you inside
+					</span>
 				</span>{/if}
 		</span>
 	{/if}
@@ -113,11 +115,10 @@
 					>
 						{#if item.id}<span class="id">{item.id}</span>{/if}<span class="text">
 							{item.label}
-						</span>{#if item.waiting}<span
-								class="waiting"
-								aria-label={`${item.waiting} waiting on you inside`}
-							>
-								<StatusGlyph state="you" />{item.waiting}
+						</span>{#if item.waiting}<span class="waiting">
+								<StatusGlyph state="you" />{item.waiting}<span class="visually-hidden">
+									&nbsp;waiting on you inside
+								</span>
 							</span>{/if}
 					</a>
 				{/each}
