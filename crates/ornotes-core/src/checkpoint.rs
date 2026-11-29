@@ -781,17 +781,24 @@ pub fn changes_since(
 }
 
 /// A session's checkpoints as the desktop app reads them: the open one, if
-/// any, with its items, and every checkpoint, oldest first (ADR 0010).
+/// any, with its items, and every checkpoint, oldest first (ADR 0010). The
+/// field names are the CLI's: `checkpoint show` and `session resume` call
+/// the open checkpoint `checkpoint`, and `checkpoint list` lists
+/// `checkpoints` (spec FR-049).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SessionCheckpoints {
-    pub open: Option<Checkpoint>,
+    /// The open checkpoint, the latest one while any of its items is
+    /// pending; `None` when every checkpoint is settled.
+    pub checkpoint: Option<Checkpoint>,
+    /// Every checkpoint of the session, the open one included, oldest
+    /// first.
     pub checkpoints: Vec<CheckpointSummary>,
 }
 
 /// The session's open checkpoint and its checkpoints (spec FR-048).
 pub fn for_session(conn: &Connection, session: &Session) -> Result<SessionCheckpoints> {
     Ok(SessionCheckpoints {
-        open: open_checkpoint(conn, session)?,
+        checkpoint: open_checkpoint(conn, session)?,
         checkpoints: list(conn, session)?,
     })
 }

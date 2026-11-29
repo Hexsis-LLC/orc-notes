@@ -92,15 +92,22 @@ Pending friction keys and checkpoint items hold the session's writes inside `ses
 
 ## Read contract for the desktop app
 
-The desktop app reads the core directly, so these are changes to its command contract (`docs/design/desktop-app.md` in the `desktop-app` track), which that track or a successor adopts:
+The desktop app reads the core directly, so these are changes to its command contract (`docs/design/desktop-app.md` in the `desktop-app` track), which that track or a successor adopts. Every field below exists in the core with this name, and the CLI's `--json` gives the same data under the same names:
 
-- Schema version 5 is the core's version, so `database_status` must read it as `ready`. Until the app accepts 5, it reports `DATABASE_TOO_NEW`.
-- `EntrySummary` and every map node gain `next_step`, `next_by`, `next_step_changed_at`, and `drifting`. Map nodes also gain `rollup`: `{waiting_on_human, open_fog, done, total}` over the entry's live descendants, or null for an entry without children.
-- History's `changed` can name `next_step` and `next_by`, and a session log line gains `follow_ups`, an array of entry IDs, empty when there are none.
-- `friction::overview(workspace)` returns the workspace's keys, each with its kind, count since the last settlement, total occurrences, threshold, state (below the threshold, or pending in a named session), and settlements, and the effective policy of every kind with where it comes from.
-- `checkpoint::for_session(session)` returns the open checkpoint, if any, with each item's ID, kind, subject, state, outcome, and note, and the session's past checkpoints with when each opened, why, and when it was settled.
+- **Schema version 5.** `schema::SCHEMA_VERSION` is 5, so `database_status` must read a version-5 database as `ready`. Until the app accepts 5, it reports `DATABASE_TOO_NEW`.
+- **`EntrySummary`** gains `next_step` (text or null), `next_by` (`agent`, `subagent`, `human`, or null), `next_step_changed_at` (time or null), and `drifting` (true or false).
+- **Map nodes** (`map::MapNode`) gain the same four fields, and `rollup`: `{waiting_on_human, open_fog, done, total}` over the entry's live descendants (unfinished descendants in a status that needs the human, open fog on the entry and its descendants, finished descendants, and all of them), or null for an entry without children.
+- **History.** A version's `changed` can name `next_step` and `next_by`, and its snapshot carries both (null in versions from before version 5).
+- **Session log.** A log line (`log::LogLine`) gains `follow_ups`, the IDs of the entries it created, empty when there are none.
+- **Session summary.** The summary `session resume` and `session show` print (`session_work::SessionSummary`) gains `checkpoint`, the open checkpoint as `checkpoint::for_session` gives it, or null, and `pending_friction`, the keys pending in the session, each `{key, kind, count, threshold, notes, policy: {mode, source}, settle}`.
+- **`friction::overview(conn, workspace)`**, new, returns `{keys, policies}`:
+  - `keys`: every key of the workspace, ordered by key, each `{key, kind, count, total, threshold, state, pending_session, last_outcome, settlements}`: its count since the last settlement, all its occurrences, the workspace's friction after, `state` `below_threshold` or `pending`, the session it is pending in or null, its latest settlement's outcome or null, and its settlements, oldest first, each `{key, kind, session, outcome, note, link, instruction, reason, count, settled_at}`. These are the fields of `friction list` and of `friction show`'s settlements.
+  - `policies`: the effective policy of every kind, each `{kind, mode, source}`, where `source` is `workspace_kind`, `workspace_all`, `global_kind`, `global_all`, or `default`, the fields of `friction policy`.
+- **`checkpoint::for_session(conn, session)`**, new, returns `{checkpoint, checkpoints}`:
+  - `checkpoint`: the open checkpoint, or null, `{id, session, opened_at, opened_reason, settled_at, items}`, where `opened_reason` is `cadence` or `run` and each item is `{id, kind, subject, text, state, outcome, note, settled_by, settled_at, settle, alternatives}`: `subject` the entry or fog item it is about (null for a log line or the friction question), `state` `pending` or `settled`, and `settle` and `alternatives` the commands that settle a pending item (null and empty once settled). These are the fields of `checkpoint show`.
+  - `checkpoints`: every checkpoint of the session, the open one included, oldest first, each `{id, session, opened_at, opened_reason, settled_at, items, pending}`, with `items` and `pending` counts. These are the fields of `checkpoint list`.
 
-The CLI's `--json` output uses the same field names and shapes for the same data, so the app and the CLI describe next steps, checkpoints, and friction the same way. Until the app adopts the new fields, they are additive JSON it ignores; only the schema version stops it.
+Until the app adopts the new fields, they are additive JSON it ignores; only the schema version stops it.
 
 ## Considered Options
 

@@ -1107,6 +1107,42 @@ pub fn list(
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// A key as the desktop app reads it: the fields `friction list` gives it,
+/// with every settlement, oldest first, as `friction show` gives them
+/// (spec FR-048, FR-049).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct KeyOverview {
+    #[serde(flatten)]
+    pub key: KeySummary,
+    pub settlements: Vec<Settlement>,
+}
+
+/// A workspace's friction as the desktop app reads it: every key, ordered
+/// by key, and the effective policy of every kind with where it comes
+/// from, under the field names `friction list` and `friction policy` use
+/// (ADR 0010).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FrictionOverview {
+    pub keys: Vec<KeyOverview>,
+    pub policies: Vec<KindPolicy>,
+}
+
+/// The workspace's friction keys with their settlements, and the effective
+/// policy of every kind (spec FR-048).
+pub fn overview(conn: &Connection, workspace: &Workspace) -> Result<FrictionOverview> {
+    let keys = list(conn, workspace, false, None)?
+        .into_iter()
+        .map(|key| {
+            let settlements = settlements(conn, "st.key_id = ?1", params![key.row])?;
+            Ok(KeyOverview { key, settlements })
+        })
+        .collect::<Result<_>>()?;
+    Ok(FrictionOverview {
+        keys,
+        policies: policies(conn, workspace)?,
+    })
+}
+
 /// A key with every occurrence and settlement, oldest first, as `friction
 /// show` prints it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
