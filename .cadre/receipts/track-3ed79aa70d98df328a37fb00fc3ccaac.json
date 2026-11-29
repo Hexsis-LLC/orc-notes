@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "operationId": "track-3ed79aa70d98df328a37fb00fc3ccaac",
+  "kind": "track",
+  "status": "completed",
+  "approvalDigest": "28350da02cdc4e4e11ebe779d17a93cb6fa6e63f18bc4d8cf1279d36703675f6",
+  "baseCommit": "fd41db0c8d059973118740c7d5560e6e12b9021a",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "3bc57cbf84bdd28009ce49eae970c8cbb03262d9d4b4b821b81c41fa48566c59"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/dependency-context.json",
+      "sha256": "5ef92e90ca82274d86688aabc34b6d0e2f0998d55f305ff3aa51389fd7f7a4de"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/learning.md",
+      "sha256": "f04efa7a2c02ddf450baa62b8e62e77bc1abc623f224901406374efc3d10576a"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/plan.md",
+      "sha256": "92adf4857e088fc3cca819471ff466e55f8f1fbc3ca12ce3e47253e2a710b63c"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/spec.md",
+      "sha256": "a76eb400303b7e9605e34da8fa8d81745177f8e2e1abe382de9a05e3ef72a7a6"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/state.json",
+      "sha256": "2f822f30c07cfd6fd156a0ccc4db720ad86f0c5265dd095a2e8a972b9bd76f01"
+    }
+  ]
+}

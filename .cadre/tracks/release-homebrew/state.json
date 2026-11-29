@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "release-homebrew",
+  "title": "Release Orc Notes through Homebrew",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-3ed79aa70d98df328a37fb00fc3ccaac",
+    "plan": "op:track-3ed79aa70d98df328a37fb00fc3ccaac",
+    "dependencyContext": "op:track-3ed79aa70d98df328a37fb00fc3ccaac"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-3ed79aa70d98df328a37fb00fc3ccaac"
+    }
+  ]
+}
