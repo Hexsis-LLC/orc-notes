@@ -4,7 +4,7 @@
   "title": "Desktop app (read-only)",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
+  "checkpoint": "executing",
   "revision": 15,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,25 @@
     "dependencyContext": "op:revise-0b243dcce57d2d968cc53e8969d4d985"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "08523a2306cfacc2efb0a1c0ad687c9aa1fe075a",
+    "expectedCommit": "cadre(implement): start desktop-app",
+    "approvedArtifacts": [
+      "executions/execution-2026-11-29T17-09-11-032Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-11-29T17:09:11.032Z",
+    "executionId": "2026-11-29T17-09-11-032Z",
+    "journal": "executions/execution-2026-11-29T17-09-11-032Z.json",
+    "mode": "parallel",
+    "approvalMode": "autonomous",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "20b29070865ecbfd57e5d836852fbcde71eaed748a7f1f6d0b35aeee32312328",
+    "planRevision": 15
+  },
   "lastExecution": {
     "executionId": "2026-11-29T14-40-13-698Z",
     "journal": "executions/execution-2026-11-29T14-40-13-698Z.json",
@@ -551,7 +569,7 @@
     "authorizedAt": "2026-11-28T23:43:24.319Z",
     "initialBaseCommit": "1e9a4273e14d9061ee639efb2148a650232dede2",
     "specCommit": "op:revise-0b243dcce57d2d968cc53e8969d4d985",
-    "checkpoint": "remediating",
+    "checkpoint": "implementing",
     "findings": []
   }
 }
