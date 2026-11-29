@@ -1,22 +1,155 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import type { ReferenceTarget } from '$lib/api';
-	import Placeholder from '$lib/components/Placeholder.svelte';
-	import { setCurrentTarget } from '$lib/nav/current.svelte';
+	import { api, live } from '$lib/api';
+	import { fieldName, fieldValue } from '$lib/components/entry/diff';
+	import DiffView from '$lib/components/entry/DiffView.svelte';
+	import '$lib/components/entry/entry-page.css';
+	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
 
-	function compareTarget(): ReferenceTarget | null {
+	let workspace = $derived(page.params.workspace ?? '');
+	let entry = $derived(page.params.entry ?? '');
+	let range = $derived.by(() => {
 		const [from, to] = (page.params.range ?? '').split('..').map(Number);
-		if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
-		return {
-			kind: 'compare',
-			workspace: page.params.workspace!,
-			entry: page.params.entry!,
-			from,
-			to
-		};
-	}
+		return { from, to };
+	});
 
-	setCurrentTarget(() => compareTarget());
+	// Two versions compared: changed fields, the body's line diff, and the human note's (FR-014).
+	const data = live(async () => {
+		const ws = page.params.workspace ?? '';
+		const id = page.params.entry ?? '';
+		const [from, to] = (page.params.range ?? '').split('..').map(Number);
+		const [diff, history] = await Promise.all([api.compare(ws, id, from, to), api.history(ws, id)]);
+		return { diff: diff.diff, versions: history.versions.map((v) => v.version) };
+	});
+
+	setCurrentTarget(() =>
+		Number.isInteger(range.from) && Number.isInteger(range.to)
+			? { kind: 'compare', workspace, entry, from: range.from, to: range.to }
+			: null
+	);
+	setCrumbs(() => [
+		{ label: 'Workspaces', href: resolve('/') },
+		{ label: workspace, href: resolve('/w/[workspace]', { workspace }) },
+		{ label: entry, href: resolve('/w/[workspace]/entry/[entry]', { workspace, entry }) },
+		{ label: `v${range.from} to v${range.to}` }
+	]);
+
+	function choose(from: number, to: number) {
+		void goto(
+			resolve('/w/[workspace]/entry/[entry]/compare/[range]', {
+				workspace,
+				entry,
+				range: `${from}..${to}`
+			}),
+			{ replaceState: true, keepFocus: true }
+		);
+	}
 </script>
 
-<Placeholder title="Comparison" about="Two versions of the entry, compared." />
+{#if data.error && !data.value}
+	<p class="entry-page">Couldn't compare {entry}: {data.error.message}</p>
+{:else if data.value}
+	{@const diff = data.value.diff}
+	<div class="entry-page">
+		<header class="page-head">
+			<h1><span class="id">{entry}</span>Compare versions</h1>
+			<div class="facts">
+				<label class="pick">
+					From <select
+						value={String(range.from)}
+						onchange={(e) => choose(Number(e.currentTarget.value), range.to)}
+					>
+						{#each data.value.versions as v (v)}<option value={String(v)}>v{v}</option>{/each}
+					</select>
+				</label>
+				<label class="pick">
+					to <select
+						value={String(range.to)}
+						onchange={(e) => choose(range.from, Number(e.currentTarget.value))}
+					>
+						{#each data.value.versions as v (v)}<option value={String(v)}>v{v}</option>{/each}
+					</select>
+				</label>
+			</div>
+		</header>
+
+		<section aria-labelledby="fields-title">
+			<h2 id="fields-title">Changed fields</h2>
+			{#if diff.fields.length === 0}
+				<p class="none">No field changed.</p>
+			{:else}
+				<table>
+					<thead>
+						<tr>
+							<th scope="col">Field</th><th scope="col">v{diff.from}</th><th scope="col">
+								v{diff.to}
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{#each diff.fields as change (change.field)}
+							<tr>
+								<td>{fieldName(change.field)}</td>
+								<td class="before">{fieldValue(change.before)}</td>
+								<td>{fieldValue(change.after)}</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			{/if}
+		</section>
+
+		<section aria-labelledby="note-diff-title">
+			<h2 id="note-diff-title">Human note</h2>
+			<DiffView unified={diff.human_note_diff} label="Human note changes" />
+		</section>
+
+		<section aria-labelledby="body-diff-title">
+			<h2 id="body-diff-title">Agent notes</h2>
+			<DiffView unified={diff.body_diff} label="Agent notes changes" />
+		</section>
+	</div>
+{/if}
+
+<style>
+	.pick {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	select {
+		height: var(--control);
+		padding: 0 var(--space-2);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		background: var(--bg);
+		color: var(--text);
+		font: inherit;
+	}
+	table {
+		width: 100%;
+		border-collapse: collapse;
+		table-layout: fixed;
+	}
+	th {
+		padding: 6px 0;
+		border-bottom: 1px solid var(--line);
+		text-align: left;
+		font: 500 12px/16px var(--font-ui);
+		color: var(--text-3);
+	}
+	td {
+		height: 32px;
+		padding: 0 var(--space-3) 0 0;
+		border-bottom: 1px solid var(--line);
+	}
+	.before {
+		color: var(--text-3);
+	}
+	.none {
+		margin: 0;
+		color: var(--text-3);
+	}
+</style>

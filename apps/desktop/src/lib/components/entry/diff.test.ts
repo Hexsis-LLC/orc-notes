@@ -1,0 +1,33 @@
+import { describe, expect, it } from 'vitest';
+import { diffLines, fieldName, fieldValue } from './diff';
+
+describe("Given the core's unified diff of a body", () => {
+	const unified =
+		'--- version 1\n+++ version 3\n@@ -1,2 +1,2 @@\n Keep this.\n-Old line.\n+New line.\n';
+
+	it('When it is read, then the headers are dropped and each line keeps its kind', () => {
+		expect(diffLines(unified)).toEqual([
+			{ kind: 'same', text: 'Keep this.' },
+			{ kind: 'removed', text: 'Old line.' },
+			{ kind: 'added', text: 'New line.' }
+		]);
+	});
+
+	it('When there is no diff, then there are no lines', () => {
+		expect(diffLines(null)).toEqual([]);
+	});
+});
+
+describe('Given changed fields', () => {
+	it('When the field is needs_human, then it reads as needs you', () => {
+		expect(fieldName('needs_human')).toBe('needs you');
+	});
+
+	it('When a value is true, then it reads as yes', () => {
+		expect(fieldValue(true)).toBe('yes');
+	});
+
+	it('When a value is an empty list, then it reads as none', () => {
+		expect(fieldValue([])).toBe('none');
+	});
+});

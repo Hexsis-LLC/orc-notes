@@ -1,15 +1,110 @@
 <script lang="ts">
+	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import type { ReferenceTarget } from '$lib/api';
-	import Placeholder from '$lib/components/Placeholder.svelte';
-	import { setCurrentTarget } from '$lib/nav/current.svelte';
+	import { api, live } from '$lib/api';
+	import '$lib/components/entry/entry-page.css';
+	import EntryNotes from '$lib/components/entry/EntryNotes.svelte';
+	import { glyphFor } from '$lib/components/entries/state';
+	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
+	import { getWorkspace } from '$lib/components/workspace/context';
+	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
 
-	setCurrentTarget((): ReferenceTarget => ({
-		kind: 'version',
-		workspace: page.params.workspace!,
-		entry: page.params.entry!,
-		version: Number(page.params.n)
-	}));
+	const context = getWorkspace();
+	let workspace = $derived(page.params.workspace ?? '');
+	let entry = $derived(page.params.entry ?? '');
+	let n = $derived(Number(page.params.n));
+
+	// The entry as it was at version n, with its human note then (FR-014, FR-024).
+	const data = live(async () => {
+		const ws = page.params.workspace ?? '';
+		const id = page.params.entry ?? '';
+		const version = Number(page.params.n);
+		const [v, note, history] = await Promise.all([
+			api.version(ws, id, version),
+			api.humanNote(ws, id, version),
+			api.history(ws, id)
+		]);
+		return { version: v.version, note: note.human_note, total: history.versions.length };
+	});
+
+	setCurrentTarget(() => ({ kind: 'version', workspace, entry, version: n }));
+	setCrumbs(() => [
+		{ label: 'Workspaces', href: resolve('/') },
+		{ label: workspace, href: resolve('/w/[workspace]', { workspace }) },
+		{ label: entry, href: resolve('/w/[workspace]/entry/[entry]', { workspace, entry }) },
+		{ label: `v${n}` }
+	]);
+
+	let snapshot = $derived(data.value?.version.snapshot);
+	let harness = $derived(
+		context?.value?.sessions.find((s) => s.name === data.value?.version.session)?.harness ?? null
+	);
 </script>
 
-<Placeholder title="Version" about="The entry as it was at this version." />
+{#if data.error && !data.value}
+	<p class="entry-page">Couldn't open version {n} of {entry}: {data.error.message}</p>
+{:else if data.value && snapshot}
+	{@const v = data.value.version}
+	<div class="entry-page">
+		<header class="page-head">
+			<h1><span class="id">{entry}</span>{String(snapshot.title)}</h1>
+			<div class="facts">
+				<span>Version {v.version} of {data.value.total}</span>
+				<span>
+					<StatusGlyph
+						state={glyphFor({
+							needs_human: Boolean(snapshot.needs_human),
+							status_group: snapshot.status_group as 'todo'
+						})}
+					/>{String(snapshot.status)}
+				</span>
+				<span>{String(snapshot.workflow)}</span>
+				<span>{v.session} · <RelativeTime iso={v.written_at} /></span>
+				{#if snapshot.deleted}<span>Deleted</span>{/if}
+			</div>
+			<nav class="nav" aria-label="Versions">
+				{#if v.version > 1}
+					<a
+						href={resolve('/w/[workspace]/entry/[entry]/version/[n]', {
+							workspace,
+							entry,
+							n: String(v.version - 1)
+						})}
+					>
+						Previous version
+					</a>
+					<a
+						href={resolve('/w/[workspace]/entry/[entry]/compare/[range]', {
+							workspace,
+							entry,
+							range: `${v.version - 1}..${v.version}`
+						})}
+					>
+						Compare with v{v.version - 1}
+					</a>
+				{/if}
+				{#if v.version < data.value.total}
+					<a
+						href={resolve('/w/[workspace]/entry/[entry]/version/[n]', {
+							workspace,
+							entry,
+							n: String(v.version + 1)
+						})}
+					>
+						Next version
+					</a>
+				{/if}
+				<a href={resolve('/w/[workspace]/entry/[entry]', { workspace, entry })}>Current entry</a>
+			</nav>
+		</header>
+		<EntryNotes
+			note={data.value.note}
+			body={String(snapshot.body ?? '')}
+			{workspace}
+			{entry}
+			session={v.session}
+			{harness}
+		/>
+	</div>
+{/if}

@@ -5,7 +5,6 @@
 	the note (FR-025).
 -->
 <script lang="ts">
-	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { api, live } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
@@ -16,13 +15,13 @@
 	import EntryNotes from './EntryNotes.svelte';
 	import EntryRef from './EntryRef.svelte';
 	import FogList from './FogList.svelte';
+	import VersionList from './VersionList.svelte';
 
 	let {
 		workspace,
 		entry,
-		focusNote = false,
-		side
-	}: { workspace: string; entry: string; focusNote?: boolean; side?: Snippet<[number]> } = $props();
+		focusNote = false
+	}: { workspace: string; entry: string; focusNote?: boolean } = $props();
 
 	const context = getWorkspace();
 
@@ -41,6 +40,7 @@
 			...detail,
 			note: note.human_note,
 			written: wrote ? { version: wrote.version, at: wrote.written_at } : null,
+			versions: history.versions,
 			titles
 		};
 	});
@@ -138,7 +138,7 @@
 					<dd><RelativeTime iso={e.updated_at} /></dd>
 				</div>
 			</dl>
-			{#if side}{@render side(e.version)}{/if}
+			<VersionList {workspace} entry={e.id} versions={data.value.versions} current={e.version} />
 		</aside>
 	</div>
 {/if}

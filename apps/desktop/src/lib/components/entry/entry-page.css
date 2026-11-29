@@ -1,0 +1,61 @@
+/* Shared by the version and comparison pages. */
+.entry-page {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: var(--space-5) var(--gutter) var(--space-7);
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-5);
+}
+.entry-page > * {
+	max-width: 880px;
+}
+.entry-page .page-head {
+	display: flex;
+	flex-direction: column;
+	gap: var(--space-2);
+}
+.entry-page h1 {
+	margin: 0;
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-3);
+	font: var(--type-title);
+	letter-spacing: -0.01em;
+}
+.entry-page .id {
+	font: 400 13px/20px var(--font-mono);
+	color: var(--text-3);
+	letter-spacing: 0;
+}
+.entry-page .facts {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--space-2) var(--space-4);
+	color: var(--text-2);
+}
+.entry-page .facts > span {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.entry-page .nav {
+	display: flex;
+	gap: var(--space-4);
+	font: var(--type-meta);
+}
+.entry-page .nav a {
+	color: var(--text-2);
+	text-decoration: none;
+}
+.entry-page .nav a:hover {
+	color: var(--text);
+	text-decoration: underline;
+	text-underline-offset: 3px;
+}
+.entry-page h2 {
+	margin: 0 0 var(--space-3);
+	font: 600 13px/20px var(--font-ui);
+}

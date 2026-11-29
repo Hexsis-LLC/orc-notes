@@ -1,0 +1,157 @@
+import { render, screen, within } from '@testing-library/svelte';
+import { flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearMocks, mockBackend } from '$lib/api/testing';
+import VersionList from '$lib/components/entry/VersionList.svelte';
+import { workspaceContext } from '$lib/components/workspace/context';
+import { settle, testSessions, testWorkflows } from '$lib/testing/entries';
+import ComparePage from './compare/[range]/+page.svelte';
+import VersionPage from './version/[n]/+page.svelte';
+
+const state = vi.hoisted(() => ({ params: {} as Record<string, string> }));
+vi.mock('$app/state', () => ({
+	page: {
+		get params() {
+			return state.params;
+		},
+		url: new URL('http://app/')
+	}
+}));
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+
+// e1, edited twice: created, then its body changed, then its status.
+const history = {
+	entry: 'e1',
+	versions: [
+		{
+			version: 1,
+			written_at: '2026-11-28T00:00:00.000Z',
+			session: 's1',
+			changed: ['created'],
+			reason: null
+		},
+		{
+			version: 2,
+			written_at: '2026-11-28T01:00:00.000Z',
+			session: 's1',
+			changed: ['body'],
+			reason: null
+		},
+		{
+			version: 3,
+			written_at: '2026-11-28T02:00:00.000Z',
+			session: 's2',
+			changed: ['status', 'status_group'],
+			reason: null
+		}
+	]
+};
+
+const context = () =>
+	workspaceContext({
+		value: {
+			workspace: { name: 'ws', repo_root: null, created_at: '', last_activity_at: null },
+			sessions: testSessions,
+			workflows: testWorkflows,
+			reference: 'ornotes://ws'
+		}
+	});
+
+describe('Given an entry edited twice', () => {
+	afterEach(() => clearMocks());
+
+	describe('When its versions are listed', () => {
+		beforeEach(() => {
+			render(VersionList, { workspace: 'ws', entry: 'e1', versions: history.versions, current: 3 });
+		});
+
+		it('Then versions 1 to 3 appear, newest first', () => {
+			expect(
+				screen.getAllByRole('link', { name: /^Version \d$/ }).map((a) => a.textContent)
+			).toEqual(['v3', 'v2', 'v1']);
+		});
+
+		it('Then each version shows its session and changed fields', () => {
+			const v3 = screen.getByRole('link', { name: 'Version 3' }).closest('li')!;
+
+			expect(v3.textContent).toMatch(/status, status group.*s2/);
+		});
+	});
+
+	describe('When version 1 is shown', () => {
+		beforeEach(async () => {
+			state.params = { workspace: 'ws', entry: 'e1', n: '1' };
+			mockBackend({
+				version: () => ({
+					version: {
+						entry: 'e1',
+						version: 1,
+						written_at: '2026-11-28T00:00:00.000Z',
+						session: 's1',
+						changed: ['created'],
+						snapshot: {
+							title: 'Ship it',
+							body: 'The original body.',
+							workflow: 'work',
+							status: 'todo',
+							status_group: 'todo',
+							needs_human: false,
+							session: 's1',
+							parent: null,
+							blocked_by: [],
+							related_to: [],
+							deleted: false,
+							has_human_note: false
+						}
+					}
+				}),
+				human_note: () => ({ entry: 'e1', version: 1, human_note: null }),
+				history: () => history
+			});
+			render(VersionPage, { context: context() });
+			await settle();
+			flushSync();
+		});
+
+		it('Then it shows its original body', () => {
+			expect(screen.getByText('The original body.')).toBeTruthy();
+		});
+	});
+
+	describe('When version 1 is compared with version 3', () => {
+		beforeEach(async () => {
+			state.params = { workspace: 'ws', entry: 'e1', range: '1..3' };
+			mockBackend({
+				compare: () => ({
+					diff: {
+						entry: 'e1',
+						from: 1,
+						to: 3,
+						fields: [{ field: 'status', before: 'todo', after: 'doing' }],
+						body_diff:
+							'--- version 1\n+++ version 3\n@@ -1 +1 @@\n-The original body.\n+The new body.\n',
+						human_note_diff: null
+					}
+				}),
+				history: () => history
+			});
+			render(ComparePage, { context: context() });
+			await settle();
+			flushSync();
+		});
+
+		it('Then it shows the changed fields', () => {
+			const row = within(screen.getByRole('table')).getByText('status').closest('tr')!;
+
+			expect(row.textContent).toBe('statustododoing');
+		});
+
+		it("Then it shows the body's changed lines", () => {
+			const diff = screen.getByRole('list', { name: 'Agent notes changes' });
+
+			expect(diff.textContent?.replace(/\s+/g, ' ')).toMatch(
+				/Removed: The original body\..*Added: The new body\./
+			);
+		});
+	});
+});
