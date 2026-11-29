@@ -203,3 +203,23 @@ Learning of Phases 3 to 6 and 8; ADR 0010, 0006, 0004; `session_work.rs`, `frict
 
 - Commit: `f9727f8956447340bcd01155c36d3ab7ec49316b`
 - Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 9: Read views
+
+### Inputs read
+
+Phase 7 learning; `session_work.rs`, `map.rs`, CLI session and map commands.
+
+### Task observations
+
+- T9.1 (`e6d54b5`): `session show <name>`, a read sharing `SessionView` with resume (`Resumption` = view + harness change); it reads closed sessions too and skips the stale-sessions refusal; JSON is resume's minus `harness_changed`.
+- T9.2 (`82cce8f`): map nodes with children carry `rollup {waiting_on_human, open_fog, done, total}` over live descendants in one recursive pass; `waiting_on_human` counts unfinished needs-human entries, matching the resume summary.
+
+### Decisions and corrections
+
+- For Phase 10: the skill and ADR 0004 must mention `session show` (resume starts a conversation, show re-reads), `rollup`, and the `checkpoint`/`friction_due` envelope fields' item shape.
+
+### Phase completion
+
+- Commit: `82cce8f95a507e735a89d9aa76a5225237307b0c`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
