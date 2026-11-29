@@ -5,22 +5,22 @@
   "type": "feature",
   "status": "in_progress",
   "checkpoint": "ready",
-  "revision": 5,
+  "revision": 6,
   "dependencies": [],
   "commits": {
     "spec": "op:revise-b6320b7c6214bc76f3717373be222aee",
-    "plan": "op:revise-774b68a84faa97abf15c479e62faddac",
-    "dependencyContext": "op:revise-774b68a84faa97abf15c479e62faddac"
+    "plan": "op:revise-831e209a774654b933a04dca4623b0f9",
+    "dependencyContext": "op:revise-831e209a774654b933a04dca4623b0f9"
   },
   "artifactProgress": [],
   "operation": null,
   "lastExecution": {
-    "executionId": "2026-11-29T00-16-14-382Z",
-    "journal": "executions/execution-2026-11-29T00-16-14-382Z.json",
+    "executionId": "2026-11-29T00-58-40-328Z",
+    "journal": "executions/execution-2026-11-29T00-58-40-328Z.json",
     "approvalMode": "autonomous",
     "approvalPolicyVersion": 2,
-    "planRevision": 4,
-    "graphDigest": "5fa400bd37cd34edef95da5b519f1a982e75eb7fd76e3de80413b3e8473cfe20"
+    "planRevision": 5,
+    "graphDigest": "7dc4364961a100b91f664f9ab7c884641d34060f83623bcdbcc53763fba73e5e"
   },
   "reviewCycles": [],
   "history": [
@@ -142,6 +142,46 @@
         "approvalPolicyVersion": 2,
         "planRevision": 3,
         "graphDigest": "a34d4e976020faa0bf2234fa4ea56831008deced0d20057a87334322f41e1b6c"
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-831e209a774654b933a04dca4623b0f9",
+      "previousAutonomousReview": {
+        "policyVersion": 2,
+        "originExecutionId": "2026-11-28T23-43-24-319Z",
+        "authorizedAt": "2026-11-28T23:43:24.319Z",
+        "initialBaseCommit": "1e9a4273e14d9061ee639efb2148a650232dede2",
+        "specCommit": "op:revise-b6320b7c6214bc76f3717373be222aee",
+        "checkpoint": "implementing",
+        "findings": []
+      },
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "4867fb0d80be970bc20324515b9bb36be7900102",
+        "expectedCommit": "cadre(implement): start desktop-app",
+        "approvedArtifacts": [
+          "executions/execution-2026-11-29T00-58-40-328Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-11-29T00:58:40.328Z",
+        "executionId": "2026-11-29T00-58-40-328Z",
+        "journal": "executions/execution-2026-11-29T00-58-40-328Z.json",
+        "mode": "parallel",
+        "approvalMode": "autonomous",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "7dc4364961a100b91f664f9ab7c884641d34060f83623bcdbcc53763fba73e5e",
+        "planRevision": 5
+      },
+      "previousLastExecution": {
+        "executionId": "2026-11-29T00-16-14-382Z",
+        "journal": "executions/execution-2026-11-29T00-16-14-382Z.json",
+        "approvalMode": "autonomous",
+        "approvalPolicyVersion": 2,
+        "planRevision": 4,
+        "graphDigest": "5fa400bd37cd34edef95da5b519f1a982e75eb7fd76e3de80413b3e8473cfe20"
       }
     }
   ],

@@ -2,7 +2,7 @@
 
 - Track: `desktop-app`
 - Spec revision: 4
-- Plan revision: 5
+- Plan revision: 6
 - Status: proposed
 
 Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phase 2, then Phase 3) and the front-end foundation (Phase 4), which builds against the command contract that Phase 1 writes in `docs/design/desktop-app.md`, with Tauri's IPC mocked.
@@ -11,7 +11,7 @@ Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phas
 - **The front-end line waits for the design pick:** Phase 4 starts only after the orchestrator sends the owner's pick among the three prototype treatments (NFR-012), including in Autonomous mode, where this is a pause for an external prerequisite. Phase 4 ends with the owner's first look at the visual design (T4.7): the views in Phases 5 to 8 wait until the owner approves the look.
 - **`task app:dev`** exists from Phase 1 and opens the owner's real database read-only once Phase 3's commands exist; Phase 4's verification barrier waits for Phase 3 to be integrated, so the command works on the real database by the end of Phase 4 (NFR-013).
 
-Once Phase 4 finishes, Phases 5, 6, 7, and 8 run in parallel, built and tested against the command contract through the typed API client and the dev-only fixture backend, whose data keeps the contract's shapes exactly, so swapping in the real commands in Phase 3 changes no view code. Each of them owns its own routes and components, and they share only the API client, the navigation model, the view preferences, and the workspace shell from Phase 4. Each phase's User Manual Verification runs in `task app:dev` against the read-only database, so, like T4.8, it waits for Phase 3 to be integrated. Phase 9 hardens and hands off.
+Once Phase 4's build tasks (T4.1 to T4.7) are done, Phases 5, 6, 7, and 8 run in parallel. They're declared on P1 because a phase dependency would also wait for Phase 4's own manual verification, which needs Phase 3; their code builds on Phase 4's completed client, navigation, preferences, and shell. They're built and tested against the command contract through the typed API client and the dev-only fixture backend, whose data keeps the contract's shapes exactly, so swapping in the real commands in Phase 3 changes no view code. Each of them owns its own routes and components, and they share only the API client, the navigation model, the view preferences, and the workspace shell from Phase 4. Each phase's User Manual Verification runs in `task app:dev` against the read-only database, so, like T4.8, it waits for Phase 3 to be integrated. Phase 9 hardens and hands off.
 
 Rules for every phase:
 
@@ -243,11 +243,11 @@ This phase starts only after the orchestrator sends the owner's design pick. Man
 
 ## Phase 5: List, Kanban, and filters
 
-- Phase dependencies: P4
+- Phase dependencies: P1
 
 ### Outcome
 
-When this phase is done, a workspace shows its entries in the grouped list and the Kanban view, narrowed by every filter, and the filters round-trip through references. The build tasks need only Phase 4; this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a temporary seeded data folder, apply each filter, switch between list and Kanban, copy the filtered view's link, and open it again through Open reference.
+When this phase is done, a workspace shows its entries in the grouped list and the Kanban view, narrowed by every filter, and the filters round-trip through references. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a temporary seeded data folder, apply each filter, switch between list and Kanban, copy the filtered view's link, and open it again through Open reference.
 
 - [ ] T5.1 Build the filter bar for session, workflow, status group, status, needing the human, text, include done, and deleted. It reads and writes the Phase 4 filter model, so the URL always matches the reference (FR-009, AC-014).
   - Task dependencies: none
@@ -264,11 +264,11 @@ When this phase is done, a workspace shows its entries in the grouped list and t
 
 ## Phase 6: Map
 
-- Phase dependencies: P4
+- Phase dependencies: P1
 
 ### Outcome
 
-When this phase is done, the map shows the workspace, a session, or an entry in wayfinder-pane's layout, with chains, open fog, the dismissed-fog toggle, drill-down, and filter dimming. The build tasks need only Phase 4; this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder with blocked-by chains, nested entries, and open and dismissed fog, highlight a chain by mouse and by keyboard, show and hide dismissed fog, drill into an entry's map and back, and turn on reduced motion.
+When this phase is done, the map shows the workspace, a session, or an entry in wayfinder-pane's layout, with chains, open fog, the dismissed-fog toggle, drill-down, and filter dimming. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder with blocked-by chains, nested entries, and open and dismissed fog, highlight a chain by mouse and by keyboard, show and hide dismissed fog, drill into an entry's map and back, and turn on reduced motion.
 
 - [ ] T6.1 Write the map's layout model as pure TypeScript over the map command's result: depth columns from "blocked by" links within the map, lanes per session, card states in FR-006's order, chains upstream and downstream, where fog sits, open fog only unless dismissed fog is asked for, blockers outside the map, and child and open fog counts. Unit tests cover each rule (FR-006, FR-026, AC-009, AC-011).
   - Task dependencies: none
@@ -291,11 +291,11 @@ When this phase is done, the map shows the workspace, a session, or an entry in 
 
 ## Phase 7: Entry detail, human notes, versions, activity, session logs, and Waiting on you
 
-- Phase dependencies: P4
+- Phase dependencies: P1
 
 ### Outcome
 
-When this phase is done, people can read any entry with its human note first, its agent's notes, links, versions, and comparisons; follow the activity feed and each session's log; and see everything waiting on them, led by human notes. The build tasks need only Phase 4; this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder, open an entry with hostile Markdown in its body and its human note, expand its "Agent notes", open an entry's human-note reference with and without a note, step through its versions and a comparison, scroll the activity feed past 100 items, read a session's Log tab past 100 lines and follow an entry ID from it, and open Waiting on you.
+When this phase is done, people can read any entry with its human note first, its agent's notes, links, versions, and comparisons; follow the activity feed and each session's log; and see everything waiting on them, led by human notes. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: in `task app:dev` against a seeded data folder, open an entry with hostile Markdown in its body and its human note, expand its "Agent notes", open an entry's human-note reference with and without a note, step through its versions and a comparison, scroll the activity feed past 100 items, read a session's Log tab past 100 lines and follow an entry ID from it, and open Waiting on you.
 
 - [ ] T7.1 Build the Markdown renderer: parse with `mdast-util-from-markdown` and the GFM extensions, and render each node with Svelte components. Raw HTML nodes show as text, images as links, `ornotes://` links route in the app, `http`, `https`, and `mailto` links go to the opener, and other links show as text. Tests use AC-018's hostile body, as a body and as a human note (FR-013, NFR-003, AC-018).
   - Task dependencies: none
@@ -321,11 +321,11 @@ When this phase is done, people can read any entry with its human note first, it
 
 ## Phase 8: About, settings, and instructions
 
-- Phase dependencies: P4
+- Phase dependencies: P1
 
 ### Outcome
 
-When this phase is done, the About and settings screen shows the app, CLI, and skill versions, and installs, updates, and removes the skill; the Instructions screen and each workspace's Instructions tab show instructions, read-only. The build tasks need only Phase 4; this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: launch the dev app with `CLAUDE_CONFIG_DIR` set to a temporary folder, then install, update (after editing the marker to an older version), and remove the skill, and see the versions and any mismatch reported; against a seeded data folder, read global, harness, and workspace instructions and a workspace's workflow reference, and copy an instruction's link and open it again.
+When this phase is done, the About and settings screen shows the app, CLI, and skill versions, and installs, updates, and removes the skill; the Instructions screen and each workspace's Instructions tab show instructions, read-only. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: launch the dev app with `CLAUDE_CONFIG_DIR` set to a temporary folder, then install, update (after editing the marker to an older version), and remove the skill, and see the versions and any mismatch reported; against a seeded data folder, read global, harness, and workspace instructions and a workspace's workflow reference, and copy an instruction's link and open it again.
 
 - [ ] T8.1 Build the versions section: the app's version, the CLI's version and path or that none was found, the skill's path and installed version per harness (Claude Code for now), and the mismatches pointed out (FR-021, AC-024).
   - Task dependencies: none
@@ -345,7 +345,7 @@ When this phase is done, the About and settings screen shows the app, CLI, and s
 
 ## Phase 9: Accessibility, read-only and offline checks, performance, and handoff
 
-- Phase dependencies: P5, P6, P7, P8
+- Phase dependencies: P3, P4, P5, P6, P7, P8
 
 ### Outcome
 
