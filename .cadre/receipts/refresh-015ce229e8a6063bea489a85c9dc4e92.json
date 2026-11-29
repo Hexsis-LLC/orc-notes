@@ -1,0 +1,246 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-015ce229e8a6063bea489a85c9dc4e92",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "ccc96520a6dbebb4ec3ae13605872f644ac0cbaabc42495e64a42d3ed69f4207",
+  "baseCommit": "b8e2837650b13f8d1f12b66be1e8fcdd2ec5a949",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/archive/.quick/asdf-install-old-shim.json",
+      "sha256": "70c5b616597b2cd7c747aa01a9bc4e01f7bbc82ae7d06d1ae1adf472cfdc9ebf"
+    },
+    {
+      "path": ".cadre/archive/.quick/fog-cannot-slip.json",
+      "sha256": "105f4f2d17f43728240bdcbefb670d3b66b3e4298e9cb34af761000b095d43ab"
+    },
+    {
+      "path": ".cadre/archive/.quick/install-old-ornotes-any-rust.json",
+      "sha256": "b1ca69083e4e017127ad8a20607b2eaca10da1e04c34eddf9b0902db0d51c8fe"
+    },
+    {
+      "path": ".cadre/archive/.quick/install-old-ornotes-review.json",
+      "sha256": "e768b20d71db34341b0ba42e8ba53cb698cc96907aa2851b6d1184a779ef5a86"
+    },
+    {
+      "path": ".cadre/archive/.quick/session-log-backup-cleanup.json",
+      "sha256": "cc3ae73fc7e04bfeafb0debe84434b6b4d09c4b554be32bd141f46dbc67c08c3"
+    },
+    {
+      "path": ".cadre/archive/.quick/session-log-review.json",
+      "sha256": "bfe89bcbef7b673dbaab9f448fb10deb8fca5eb2fe1b527874be9adf7e7aee86"
+    },
+    {
+      "path": ".cadre/archive/.quick/session-log.json",
+      "sha256": "0acfed5b91f366a19c5fe565a8b37baf2c98a5cc81f2050c49e5c5af2eda5d21"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/bugs/review-1.md",
+      "sha256": "1ff0ef20467a39e6a53544e53d176f7759bf4187d6387fe1d13b25510747d631"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/bugs/review-2.md",
+      "sha256": "c382dbdc30329197c19c0dc755aaab3bc7dabc97d4c522fc891a696eb703c36a"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/dependency-context.json",
+      "sha256": "370b4568594632e340750ff38d7a6d3951eb2dae4a0ca381a2586b5b30a48978"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/executions/execution-2026-11-28T23-32-42-174Z.json",
+      "sha256": "a13ec6318a793c3adc3a15ab445a2fc44dba83e7a466b96bd3653ef724a2f1e1"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/executions/execution-2026-11-29T03-19-09-408Z.json",
+      "sha256": "c39af6acdd97dbcadff6b6dca6d5e13884e7fceca8933b12cfbd6bb099306d5d"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/executions/execution-2026-11-29T03-59-52-700Z.json",
+      "sha256": "d72d453c0c947ec3e6f683cc1885c625b79b0a9c0d1d87c9b49a6ae4b22359d3"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/executions/execution-2026-11-29T04-25-03-547Z.json",
+      "sha256": "dc4ce8309c7bdcb5b8051d383e2eeebef73a39c7df96ebaf604db6217967a962"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/executions/execution-2026-11-29T06-01-39-706Z.json",
+      "sha256": "2daf7d2ee2c02b3493f28bc345becacd8a6e9bbcbce2c6c76eef11c6d484e09d"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/executions/execution-2026-11-29T06-46-29-767Z.json",
+      "sha256": "d46eb4855d1536855a27dc04ad9fdce35efac14d4c6d96c358f8c8471af1c9d6"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/learning.md",
+      "sha256": "8f8d179e90002ba90feffff6a62f0027434f10ba4ca0c072ca8fcae0746fe01c"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/plan.md",
+      "sha256": "d3e820748b5568c6c12ec44619426d6f285e6410f769587a9c7baba8983a9914"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/reviews/loop-1.json",
+      "sha256": "ba8bf25c4123ff68d1915e1054e5f4ef1f7bbc69d4a19403fe164188368e4a60"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/reviews/loop-2.json",
+      "sha256": "49e0c99beab4802c760c98ec0294aeb7d5ff285a8a36de02fc8be1040994f930"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/revisions/revision-2.md",
+      "sha256": "8f3c87a6ece9af0db9c97806f05da8d51310a33194eb99f482c364f9ec9d26b4"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/revisions/revision-3.md",
+      "sha256": "5b3fd25a1d404723975b7cbf592b93ef5aa892bba854b28783b2cc38f6ea876b"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/revisions/revision-4.md",
+      "sha256": "9b670874cf4f699856830acf0c86b8afa67c52cb9e22278efb8c48bbd9eb4ae7"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/spec.md",
+      "sha256": "ac54ecaa75e7d631f4d68c2241a8cb1b293d16794e5f2739700870d4e0edcbbd"
+    },
+    {
+      "path": ".cadre/archive/strict-cli/state.json",
+      "sha256": "0337a899962bafdb316cd8b74558509ea7cbdf94210c5c4cc2ec565df76298db"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "f88f068b5dbe9e3f24555b3aaea3b47a60e7c1859c785c5cff26b5f80319464b"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "fcbdd0370f4862a1e961accbaf8a5456a9e8a94168b8d898b8e18bac663545b2"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "177919cba6a742d8c457efe267a5432f22b5fad172f627d212c0ab840bff9c45"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "47f31e354596f4421469e86b0a6af2db4cc063bf8213ae3a5ac847de955b2d20"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "84ab5d592a004c3d3af813ea4b378e95fb5f03c0be880c4c10c4b40e8835df76"
+    },
+    {
+      "path": ".cadre/quick/asdf-install-old-shim.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/fog-cannot-slip.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/install-old-ornotes-any-rust.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/install-old-ornotes-review.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/session-log-backup-cleanup.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/session-log-review.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/session-log.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261129j.md",
+      "sha256": "ec9230c202ad5e43e7084b65a55e7365c3a2d0c7281ed7c27ccd11b8a099ab9f"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "ce78bec3fa5329f1fad4720734a080270d293a4b1967969048260dbceb945f4b"
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/bugs/review-1.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/bugs/review-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/executions/execution-2026-11-28T23-32-42-174Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/executions/execution-2026-11-29T03-19-09-408Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/executions/execution-2026-11-29T03-59-52-700Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/executions/execution-2026-11-29T04-25-03-547Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/executions/execution-2026-11-29T06-01-39-706Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/executions/execution-2026-11-29T06-46-29-767Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/reviews/loop-1.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/reviews/loop-2.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/revisions/revision-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/revisions/revision-4.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/state.json",
+      "sha256": null
+    }
+  ]
+}
