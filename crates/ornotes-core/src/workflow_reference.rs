@@ -7,12 +7,45 @@ use crate::workspace::Workspace;
 use rusqlite::Connection;
 use serde::Serialize;
 
-/// One workflow: its statuses in order and its transitions.
+/// One workflow: its statuses in order, its transitions, and its stranded
+/// statuses: the unfinished ones with no path along transitions to a
+/// done-group status, which a workflow from before that rule can still hold
+/// (spec FR-036).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WorkflowReference {
     pub name: String,
     pub statuses: Vec<StatusReference>,
     pub transitions: Vec<TransitionReference>,
+    pub stranded: Vec<String>,
+}
+
+impl WorkflowReference {
+    /// The reference for `statuses` and `transitions`, with the stranded
+    /// statuses computed from them.
+    pub fn new(
+        name: String,
+        statuses: Vec<StatusReference>,
+        transitions: Vec<TransitionReference>,
+    ) -> WorkflowReference {
+        let groups: Vec<(&str, StatusGroup)> = statuses
+            .iter()
+            .map(|status| (status.name.as_str(), status.group))
+            .collect();
+        let edges: Vec<(Option<&str>, &str)> = transitions
+            .iter()
+            .map(|transition| (transition.from.as_deref(), transition.to.as_str()))
+            .collect();
+        let stranded = crate::workflow::stranded(&groups, &edges)
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        WorkflowReference {
+            name,
+            statuses,
+            transitions,
+            stranded,
+        }
+    }
 }
 
 /// One status: its name, group, whether it needs the human, whether moving
@@ -89,11 +122,7 @@ pub fn workflow_reference(
                 })
             })?
             .collect::<rusqlite::Result<_>>()?;
-        references.push(WorkflowReference {
-            name,
-            statuses,
-            transitions,
-        });
+        references.push(WorkflowReference::new(name, statuses, transitions));
     }
     Ok(references)
 }

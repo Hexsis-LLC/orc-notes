@@ -727,7 +727,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "instructions",
-        "{global:[],harness:[],workflows:[{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,text:_}]}",
+        "{global:[],harness:[],workflows:[{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],stranded:[],transitions:[{from:_,requires_reason:_,to:_}]}],workspace:[{cadence:_,harness:_,id:_,layer:_,text:_}]}",
     ),
     (
         "instructions add",
@@ -755,7 +755,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "workflow show",
-        "{workflow:{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],transitions:[{from:_,requires_reason:_,to:_}]}}",
+        "{workflow:{name:_,statuses:[{check_within:_,group:_,name:_,needs_human:_,requires_reason:_}],stranded:[],transitions:[{from:_,requires_reason:_,to:_}]}}",
     ),
     (
         "workflow status add",

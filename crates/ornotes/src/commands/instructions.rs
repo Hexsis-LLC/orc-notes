@@ -322,7 +322,7 @@ fn view_text(view: &InstructionsView) -> String {
     parts.join("\n")
 }
 
-/// A workflow's statuses and transitions as text.
+/// A workflow's statuses, transitions, and any stranded statuses as text.
 pub fn workflow_text(workflow: &WorkflowReference) -> String {
     let statuses: Vec<String> = workflow
         .statuses
@@ -365,7 +365,7 @@ pub fn workflow_text(workflow: &WorkflowReference) -> String {
             )
         })
         .collect();
-    format!(
+    let mut text = format!(
         "  {}\n    statuses: {}\n    transitions: {}",
         workflow.name,
         statuses.join(", "),
@@ -374,5 +374,12 @@ pub fn workflow_text(workflow: &WorkflowReference) -> String {
         } else {
             transitions.join(", ")
         }
-    )
+    );
+    if !workflow.stranded.is_empty() {
+        text.push_str(&format!(
+            "\n    stranded (no path to a done status): {}",
+            workflow.stranded.join(", ")
+        ));
+    }
+    text
 }

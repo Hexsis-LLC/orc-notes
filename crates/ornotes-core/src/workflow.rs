@@ -52,6 +52,45 @@ pub struct Transition {
     pub requires_reason: bool,
 }
 
+/// Of `statuses` (each name with its group, in order), the unfinished ones
+/// with no path along `transitions` (each `from`, `None` for any status, and
+/// `to`) to a done-group status, in order (spec FR-036).
+pub(crate) fn stranded<'a>(
+    statuses: &[(&'a str, StatusGroup)],
+    transitions: &[(Option<&str>, &str)],
+) -> Vec<&'a str> {
+    let mut reaches: Vec<&str> = statuses
+        .iter()
+        .filter(|(_, group)| *group == StatusGroup::Done)
+        .map(|(name, _)| *name)
+        .collect();
+    loop {
+        let before = reaches.len();
+        for (from, to) in transitions {
+            if !reaches.contains(to) {
+                continue;
+            }
+            let sources: Vec<&str> = match from {
+                Some(from) => vec![*from],
+                None => statuses.iter().map(|(name, _)| *name).collect(),
+            };
+            for source in sources {
+                if !reaches.contains(&source) {
+                    reaches.push(source);
+                }
+            }
+        }
+        if reaches.len() == before {
+            break;
+        }
+    }
+    statuses
+        .iter()
+        .filter(|(name, _)| !reaches.contains(name))
+        .map(|(name, _)| *name)
+        .collect()
+}
+
 impl Workflow {
     /// Finds a status by its exact name, including case. A name that differs
     /// only in case is refused with `STATUS_NOT_FOUND`, naming the stored
@@ -152,37 +191,17 @@ impl Workflow {
     /// done-group status, in status order. A transition from any status
     /// leads to its target from every status (spec FR-036).
     pub fn stranded(&self) -> Vec<&str> {
-        let mut reaches: Vec<&str> = self
+        let statuses: Vec<(&str, StatusGroup)> = self
             .statuses
             .iter()
-            .filter(|status| status.group == StatusGroup::Done)
-            .map(|status| status.name.as_str())
+            .map(|status| (status.name.as_str(), status.group))
             .collect();
-        loop {
-            let before = reaches.len();
-            for transition in &self.transitions {
-                if !reaches.contains(&transition.to.as_str()) {
-                    continue;
-                }
-                let sources: Vec<&str> = match &transition.from {
-                    Some(from) => vec![from.as_str()],
-                    None => self.statuses.iter().map(|s| s.name.as_str()).collect(),
-                };
-                for source in sources {
-                    if !reaches.contains(&source) {
-                        reaches.push(source);
-                    }
-                }
-            }
-            if reaches.len() == before {
-                break;
-            }
-        }
-        self.statuses
+        let transitions: Vec<(Option<&str>, &str)> = self
+            .transitions
             .iter()
-            .filter(|status| !reaches.contains(&status.name.as_str()))
-            .map(|status| status.name.as_str())
-            .collect()
+            .map(|transition| (transition.from.as_deref(), transition.to.as_str()))
+            .collect();
+        stranded(&statuses, &transitions)
     }
 
     /// Whether a move from `from` to `to` needs a reason: the target status
