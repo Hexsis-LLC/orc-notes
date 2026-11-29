@@ -75,3 +75,51 @@ None yet.
 
 - Commit: `f153d2b9c54dd3658278a55789855a51709d8097`
 - Human verification: not claimed; Autonomous phase verification by the agent (a real v2 database upgraded with backup; task check 571 passed).
+
+## Phase 3: Finish checks
+
+### Inputs read
+
+Pattern Seed, Phase 2 learning, spec FR-020 to FR-023, `entry.rs`, `fog.rs`, the CLI entry commands and tests.
+
+### Task observations
+
+- T3.1 (`94399a9`): `entry::ensure_finish_checks(conn, row)` (pub(crate)) runs the closed-session rule always and, for a live done-group entry, `ENTRY_HOLDS_FOG`, `ENTRY_BLOCKED`, `ENTRY_HAS_UNFINISHED_CHILDREN`; it replaces the paired calls in `set_status`, `set_workflow`, `restore`.
+- T3.2 (`0f14289`): `NewEntry.status` is a `String`; a done-group starting status is refused in `entry::insert` (`STATUS_DONE_NOT_ALLOWED`); `--status` required on `entry add` and `fog promote`.
+- T3.3 (`b550c63`): `entry::delete(.., &Reason)`; refusal order `ENTRY_UNFINISHED`, `ENTRY_HAS_CHILDREN`, `ENTRY_HAS_DEPENDENTS`, `ENTRY_HOLDS_FOG`; fog no longer moves to the top level on delete.
+
+### Decisions and corrections
+
+- `..Default::default()` on `NewEntry` fills an empty status, which fails at run time with `STATUS_NOT_FOUND`, not at compile time: search for call sites.
+- Open item for P4: `ensure_finished_entries_hold_no_fog` must filter `resolution IS NULL`; refusal advice still names `fog remove` and `entry unlink` without `--reason`.
+- Not guarded (outside FR-020): linking a finished entry to an unfinished blocker or child afterwards.
+
+### Phase completion
+
+- Commit: `b550c63dea9e62080f710529b320f547bac517ec`, integrated as `1b9c93a`; task check on the merged tree passed (622).
+
+## Phase 8: Skill strictness and notices
+
+### Inputs read
+
+Pattern Seed, Phase 2 learning, ADR 0006, spec FR-005 to FR-009, `main.rs`, `skill.rs`, `output.rs`, `commands/skills.rs`, the skills tests.
+
+### Task observations
+
+- T8.1 (`6c5a8b5`): `skill::ensure_installed_cli` in `main.rs` after parsing.
+- T8.2 (`05ed9c6`): `cli::Kind {Read, Write, Skills}` via an exhaustive `Command::kind()` (no wildcard: every new subcommand must be classified); `skill::check`; `ornotes_core::semver`; `Env::new` installs the skill, `Env::without_skill` doesn't.
+- T8.3 (`d58680e`): `ornotes_core::skill_ack`; `skills ack`; `Env::new` also acknowledges the skill.
+- T8.4 (`ef35b51`): notices on standard output; macOS-only offline test under `sandbox-exec`.
+
+### Decisions and corrections
+
+- `skills install` refuses to overwrite a newer copy; `skills ack` refuses with `SKILL_ACK_REQUIRED` when it refreshed the copy in the same run; a failed refresh is silent on reads.
+- New commands in later phases (`instructions ack`, `fog dismiss`, `entry touch`, `entry human-note`, `workspace set`, `session keep`, `transition set`, `instructions pending`) must be added to `Command::kind()`; `instructions ack` is a write (not exempt from the skill gate).
+
+### Reusable pattern candidates
+
+- An exhaustive match with no wildcard to classify every subcommand, so a new command can't skip a gate.
+
+### Phase completion
+
+- Commit: `ef35b510713c94b1f27987acdd206f31a6ec32b9`, integrated as `a527abb`; task check on the merged P3+P8 tree passed (697).
