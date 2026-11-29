@@ -103,36 +103,165 @@ mod given_a_new_repository {
     }
 }
 
-mod given_two_repositories_with_the_same_folder_name {
+mod given_a_repository_whose_folder_name_another_repository_has_taken {
     use super::*;
 
+    fn setup() -> TestStore {
+        let mut test = TestStore::new();
+        test.store
+            .write(|tx| workspace::init(tx, &repo_at("/a/app"), None, &InitSource::Empty))
+            .unwrap();
+        test
+    }
+
+    mod when_it_is_initialised_without_a_name {
+        use super::*;
+
+        fn act() -> (TestStore, ornotes_core::Error) {
+            let mut test = setup();
+            let error = test
+                .store
+                .write(|tx| workspace::init(tx, &repo_at("/b/app"), None, &InitSource::Empty))
+                .unwrap_err();
+            (test, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_a_taken_name() {
+            assert_eq!(act().1.code, ErrorCode::WorkspaceNameTaken);
+        }
+
+        #[test]
+        fn then_the_refusal_says_to_pass_a_name() {
+            let (_, error) = act();
+            assert!(error.message.contains("--name"), "{}", error.message);
+        }
+
+        #[test]
+        fn then_no_workspace_is_created_for_it() {
+            let (mut test, _) = act();
+            let error = test
+                .store
+                .read(|tx| workspace::find(tx, &repo_at("/b/app")))
+                .unwrap_err();
+            assert_eq!(error.code, ErrorCode::WorkspaceNotInitialised);
+        }
+    }
+
     #[test]
-    fn when_both_are_initialised_then_the_second_name_gets_a_suffix() {
+    fn when_it_is_initialised_with_a_name_then_it_has_that_name() {
+        let mut test = setup();
+
+        let created = test
+            .store
+            .write(|tx| workspace::init(tx, &repo_at("/b/app"), Some("app-b"), &InitSource::Empty))
+            .unwrap();
+
+        assert_eq!(created.name, "app-b");
+    }
+}
+
+mod given_a_repository_whose_workspace_is_alpha {
+    use super::*;
+
+    fn setup() -> TestStore {
         let mut test = TestStore::new();
         test.store
             .write(|tx| {
-                workspace::init(
-                    tx,
-                    &Locator::Repository("/a/app".into()),
-                    None,
-                    &InitSource::Empty,
-                )
+                workspace::init(tx, &repo_at("/r/alpha"), Some("alpha"), &InitSource::Empty)
             })
             .unwrap();
+        test.store
+            .write(|tx| workspace::init(tx, &named("beta"), None, &InitSource::Empty))
+            .unwrap();
+        test
+    }
 
-        let second = test
+    fn inside_naming(name: &str) -> Locator {
+        Locator::RepositoryNamed {
+            root: "/r/alpha".into(),
+            name: name.to_owned(),
+        }
+    }
+
+    #[test]
+    fn when_found_naming_beta_then_it_is_refused_as_a_mismatch() {
+        let mut test = setup();
+
+        let error = test
             .store
-            .write(|tx| {
-                workspace::init(
-                    tx,
-                    &Locator::Repository("/b/app".into()),
-                    None,
-                    &InitSource::Empty,
-                )
-            })
+            .read(|tx| workspace::find(tx, &inside_naming("beta")))
+            .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::WorkspaceMismatch);
+    }
+
+    #[test]
+    fn when_found_naming_beta_then_the_refusal_names_both_workspaces() {
+        let mut test = setup();
+
+        let error = test
+            .store
+            .read(|tx| workspace::find(tx, &inside_naming("beta")))
+            .unwrap_err();
+
+        assert!(
+            error.message.contains("'alpha'") && error.message.contains("'beta'"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn when_found_naming_alpha_then_it_is_alpha() {
+        let mut test = setup();
+
+        let found = test
+            .store
+            .read(|tx| workspace::find(tx, &inside_naming("alpha")))
             .unwrap();
 
-        assert_eq!(second.name, "app-2");
+        assert_eq!(found.name, "alpha");
+    }
+}
+
+mod given_a_repository_with_no_workspace {
+    use super::*;
+
+    fn inside_naming_notes() -> Locator {
+        Locator::RepositoryNamed {
+            root: "/r/new".into(),
+            name: "notes".to_owned(),
+        }
+    }
+
+    mod when_initialised_with_a_workspace_name {
+        use super::*;
+
+        fn act() -> (TestStore, ornotes_core::Error) {
+            let mut test = TestStore::new();
+            let error = test
+                .store
+                .write(|tx| workspace::init(tx, &inside_naming_notes(), None, &InitSource::Empty))
+                .unwrap_err();
+            (test, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_a_mismatch() {
+            assert_eq!(act().1.code, ErrorCode::WorkspaceMismatch);
+        }
+
+        #[test]
+        fn then_no_workspace_is_created() {
+            let (mut test, _) = act();
+            assert!(
+                test.store
+                    .read(|tx| workspace::list(tx))
+                    .unwrap()
+                    .is_empty()
+            );
+        }
     }
 }
 
@@ -338,4 +467,12 @@ fn expected_instructions() -> Vec<(String, String)> {
         .iter()
         .map(|instruction| (instruction.text.to_owned(), instruction.cadence.to_owned()))
         .collect()
+}
+
+fn repo_at(root: &str) -> Locator {
+    Locator::Repository(root.into())
+}
+
+fn named(name: &str) -> Locator {
+    Locator::Named(name.to_owned())
 }

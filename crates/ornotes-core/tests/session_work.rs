@@ -57,7 +57,7 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
         fn act() -> (TestWorkspace, Workspace, Session) {
             let (mut test, workspace, session) = setup();
             test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "dropped"));
-            test.write(|tx| fog::remove(tx, &workspace, "f1"));
+            test.write(|tx| fog::remove(tx, &workspace, &session, "f1"));
             let closed = test.write(|tx| session_work::close(tx, &workspace, "s1"));
             (test, workspace, closed)
         }
@@ -71,7 +71,9 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
         #[test]
         fn then_the_session_can_be_reopened() {
             let (mut test, workspace, _) = act();
-            let reopened = test.write(|tx| session::reopen(tx, &workspace, "s1"));
+            let reopened = test.write(|tx| {
+                session::reopen(tx, &workspace, "s1", &support::reason_of("tidying up"))
+            });
             assert_eq!(reopened.state, SessionState::Open);
         }
     }
@@ -190,7 +192,7 @@ mod given_an_entry_whose_parent_is_in_another_session {
             ..Default::default()
         };
         test.write(|tx| entry::add(tx, &workspace, &session, &child));
-        test.write(|tx| entry::move_to_session(tx, &workspace, &session, "e2", "s2"));
+        test.write(|tx| entry::move_to_session(tx, &workspace, &session, "e2", "s2", &reason()));
         (test, workspace)
     }
 
@@ -216,4 +218,8 @@ mod given_an_entry_whose_parent_is_in_another_session {
             .unwrap();
         assert_eq!(s1.entries[0].children[0].id, "e2");
     }
+}
+
+fn reason() -> ornotes_core::types::Reason {
+    ornotes_core::types::Reason::new("handing over", "reason").unwrap()
 }

@@ -196,22 +196,36 @@ fn shapes() -> Vec<(String, String)> {
         "show view",
         env.json(&["show", "ornotes://repo/entries?all=true"]),
     );
+    // e3 and f2 move to s2, so s2 writes to them from then on.
+    let in_s2 = |args: &[&str]| {
+        let mut all = vec!["--json", "--session", "s2"];
+        all.extend_from_slice(args);
+        env.run(&all).json()
+    };
     record("entry move", {
         env.ok(&["session", "start", "s2", "--harness", "codex"]);
-        env.write(&["entry", "move", "e3", "--to-session", "s2"])
+        env.write(&[
+            "entry",
+            "move",
+            "e3",
+            "--to-session",
+            "s2",
+            "--reason",
+            "s2 owns the question",
+        ])
     });
     record(
         "fog move",
         env.write(&["fog", "move", "f2", "--to-session", "s2"]),
     );
-    record("fog remove", env.write(&["fog", "remove", "f2"]));
+    record("fog remove", in_s2(&["fog", "remove", "f2"]));
     // Only a finished entry can be deleted.
-    env.write(&["entry", "status", "e3", "answered"]);
+    in_s2(&["entry", "status", "e3", "answered"]);
     record(
         "entry delete",
-        env.write(&["entry", "delete", "e3", "--reason", "answered"]),
+        in_s2(&["entry", "delete", "e3", "--reason", "answered"]),
     );
-    record("entry restore", env.write(&["entry", "restore", "e3"]));
+    record("entry restore", in_s2(&["entry", "restore", "e3"]));
     record("skills install", env.json(&["skills", "install"]));
     // The environment acknowledged this skill already; forget that, so
     // `skills ack` records it again.
@@ -243,14 +257,14 @@ mod given_the_envelopes {
 
     // The envelope keys are the contract every agent parses first.
     #[test]
-    fn then_a_success_envelope_has_exactly_ok_data_instructions_and_notices() {
+    fn then_a_success_envelope_has_exactly_ok_data_instructions_notices_and_session() {
         let env = Env::with_session();
 
         let envelope = env.json(&["session", "resume", "s1"]);
 
         let mut keys: Vec<&String> = envelope.as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["data", "instructions", "notices", "ok"]);
+        assert_eq!(keys, ["data", "instructions", "notices", "ok", "session"]);
     }
 
     // The error envelope's shape is the contract agents branch on.
@@ -262,7 +276,7 @@ mod given_the_envelopes {
 
         assert_eq!(
             shape(&envelope),
-            "{error:{code:_,details:_,message:_},instructions:[],notices:[],ok:_}"
+            "{error:{code:_,details:_,message:_},instructions:[],notices:[],ok:_,session:_}"
         );
     }
 
@@ -460,7 +474,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes",
-        "{changes:[{changed:[_],deleted:_,id:_,session:_,status:_,title:_,version:_,written_at:_}],since:_}",
+        "{changes:[{changed:[_],deleted:_,id:_,session:_,status:_,title:_,version:_,written_at:_}],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_}",
     ),
     (
         "log add",
@@ -472,7 +486,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "session resume",
-        "{fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],session:_,text:_,written_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],session:_,text:_,written_at:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{deleted:_,id:_,needs_human:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session list",

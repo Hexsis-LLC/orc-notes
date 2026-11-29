@@ -239,7 +239,8 @@ mod given_a_started_session {
         fn then_it_can_be_reopened() {
             let (env, _) = act();
             assert_eq!(
-                env.json(&["session", "reopen", "s1"])["data"]["session"]["state"],
+                env.json(&["session", "reopen", "s1", "--reason", "tidying up"])["data"]["session"]
+                    ["state"],
                 "open"
             );
         }
@@ -251,7 +252,7 @@ mod given_a_started_session {
         fn act() -> (Env, serde_json::Value) {
             let env = Env::with_session();
             env.ok(&["session", "close", "s1"]);
-            env.ok(&["session", "delete", "s1"]);
+            env.ok(&["session", "delete", "s1", "--reason", "tidying up"]);
             let listed = env.json(&["session", "list", "--all"]);
             (env, listed)
         }
@@ -266,7 +267,8 @@ mod given_a_started_session {
         fn then_restoring_it_brings_it_back() {
             let (env, _) = act();
             assert_eq!(
-                env.json(&["session", "restore", "s1"])["data"]["session"]["state"],
+                env.json(&["session", "restore", "s1", "--reason", "tidying up"])["data"]["session"]
+                    ["state"],
                 "closed"
             );
         }
@@ -276,7 +278,11 @@ mod given_a_started_session {
     fn when_it_is_deleted_while_open_then_it_exits_1() {
         let env = Env::with_session();
 
-        assert_eq!(env.run(&["session", "delete", "s1"]).code, 1);
+        assert_eq!(
+            env.run(&["session", "delete", "s1", "--reason", "tidying up"])
+                .code,
+            1
+        );
     }
 }
 

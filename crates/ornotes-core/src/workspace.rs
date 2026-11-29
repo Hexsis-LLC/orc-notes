@@ -61,7 +61,45 @@ pub fn find(conn: &Connection, locator: &Locator) -> Result<Workspace> {
                 )
             }),
         Locator::Named(name) => find_by_name(conn, name),
+        Locator::RepositoryNamed { root, name } => {
+            let own = find_by_root(conn, root)?;
+            match own {
+                Some(own) if own.name == *name => Ok(own),
+                own => Err(mismatch(root, name, own.as_ref())),
+            }
+        }
     }
+}
+
+fn find_by_root(conn: &Connection, root: &Path) -> Result<Option<Workspace>> {
+    Ok(conn
+        .query_row(
+            &format!("{SELECT} WHERE w.repo_root = ?1"),
+            [path_text(root)],
+            from_row,
+        )
+        .optional()?)
+}
+
+/// The refusal for `--workspace` naming another workspace than the
+/// repository's: the override is only for work outside any repository.
+fn mismatch(root: &Path, named: &str, own: Option<&Workspace>) -> Error {
+    let own_text = match own {
+        Some(own) => format!("whose workspace is '{}'", own.name),
+        None => "which has no workspace yet".to_owned(),
+    };
+    Error::new(
+        ErrorCode::WorkspaceMismatch,
+        format!(
+            "--workspace names '{named}', but this folder is inside the repository at {} {own_text}; --workspace is only for work outside any repository, so leave it out here",
+            root.display()
+        ),
+    )
+    .with_details(serde_json::json!({
+        "workspace": named,
+        "repository_workspace": own.map(|own| own.name.clone()),
+        "repo_root": path_text(root),
+    }))
 }
 
 /// Finds a workspace by name.
@@ -125,6 +163,16 @@ pub fn init(
             }
             (named.clone(), None)
         }
+        Locator::RepositoryNamed { root, name: named } => {
+            let own = find_by_root(conn, root)?;
+            return Err(match own {
+                Some(own) if own.name == *named => Error::new(
+                    ErrorCode::WorkspaceExists,
+                    format!("this repository already has the workspace '{}'", own.name),
+                ),
+                own => mismatch(root, named, own.as_ref()),
+            });
+        }
         Locator::Repository(root) => {
             let root_text = path_text(root);
             let existing: Option<String> = conn
@@ -151,7 +199,11 @@ pub fn init(
                     }
                     requested.to_owned()
                 }
-                None => free_name(conn, &default_name(root))?,
+                None => {
+                    let default = default_name(root);
+                    refuse_taken_default(conn, &default)?;
+                    default
+                }
             };
             (name, Some(root_text))
         }
@@ -198,18 +250,30 @@ fn default_name(root: &Path) -> String {
     )
 }
 
-fn free_name(conn: &Connection, base: &str) -> Result<String> {
-    if !exists_by_name(conn, base)? {
-        return Ok(base.to_owned());
-    }
-    let mut suffix = 2;
-    loop {
-        let candidate = format!("{base}-{suffix}");
-        if !exists_by_name(conn, &candidate)? {
-            return Ok(candidate);
-        }
-        suffix += 1;
-    }
+/// Refuses a default name another workspace already has: workspace names
+/// match exactly, and the agent names this one with `--name` instead.
+fn refuse_taken_default(conn: &Connection, name: &str) -> Result<()> {
+    let holder: Option<Option<String>> = conn
+        .query_row(
+            "SELECT repo_root FROM workspaces WHERE name = ?1",
+            [name],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(holder) = holder else {
+        return Ok(());
+    };
+    let by = match &holder {
+        Some(root) => format!("the repository at {root}"),
+        None => "a workspace outside any repository".to_owned(),
+    };
+    Err(Error::new(
+        ErrorCode::WorkspaceNameTaken,
+        format!(
+            "this repository's default workspace name '{name}' is already taken by {by}; pass --name <name> to name this repository's workspace"
+        ),
+    )
+    .with_details(serde_json::json!({"name": name, "repo_root": holder})))
 }
 
 fn create_baseline(conn: &Connection, workspace_id: i64) -> Result<()> {

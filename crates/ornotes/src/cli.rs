@@ -18,8 +18,8 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "NAME")]
     pub workspace: Option<String>,
 
-    /// The session: the acting session for a write (or the ORNOTES_SESSION
-    /// environment variable), or a filter for a read.
+    /// The session: the acting session, which every session write requires,
+    /// or a filter for a read.
     #[arg(long, global = true, value_name = "NAME")]
     pub session: Option<String>,
 
@@ -181,12 +181,12 @@ pub enum SessionCommand {
     /// Start a session in the harness its orchestrator runs in.
     Start {
         name: String,
-        /// The harness, such as claude-code, codex, or t3-code.
+        /// The harness: claude-code, codex, or t3-code.
         #[arg(long)]
         harness: String,
     },
     /// Resume a session: its unfinished entries, those waiting on the human,
-    /// fog, recent log lines, and recent versions.
+    /// fog, recent log lines, recent versions, and recent session events.
     Resume {
         name: String,
         /// Record that the session now runs in this harness.
@@ -202,11 +202,26 @@ pub enum SessionCommand {
     /// Close a session that holds no unfinished entries or fog items.
     Close { name: String },
     /// Reopen a closed session.
-    Reopen { name: String },
+    Reopen {
+        name: String,
+        /// Why it reopens, kept on its events.
+        #[arg(long)]
+        reason: String,
+    },
     /// Delete a closed session, hiding it and its entries.
-    Delete { name: String },
+    Delete {
+        name: String,
+        /// Why it is deleted, kept on its events.
+        #[arg(long)]
+        reason: String,
+    },
     /// Restore a deleted session.
-    Restore { name: String },
+    Restore {
+        name: String,
+        /// Why it is restored, kept on its events.
+        #[arg(long)]
+        reason: String,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -446,11 +461,16 @@ pub enum EntryCommand {
         #[arg(long)]
         status: String,
     },
-    /// Move an entry, and its fog, to another session.
+    /// Move an entry, and its fog, to another session: one of the acting
+    /// session's entries to any open session, or another session's entry to
+    /// the acting session, taking it over.
     Move {
         entry: String,
         #[arg(long, value_name = "SESSION")]
         to_session: String,
+        /// Why the entry moves, kept on its version.
+        #[arg(long)]
+        reason: String,
     },
     /// List an entry's versions.
     History { entry: String },

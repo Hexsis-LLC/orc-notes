@@ -6,7 +6,7 @@ use crate::entry::{self, EntrySummary, ListFilter};
 use crate::error::{Error, ErrorCode, Result};
 use crate::fog::{self, FogItem};
 use crate::log::{self, LogLine};
-use crate::session::{self, Session, SessionState};
+use crate::session::{self, EventKind, HarnessChange, Session, SessionEvent, SessionState};
 use crate::version::{Snapshot, entry_id};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, params};
@@ -50,6 +50,7 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Ses
         "UPDATE sessions SET closed_at = ?2, last_activity_at = ?2 WHERE id = ?1",
         params![found.id, now],
     )?;
+    session::record_event(conn, found.id, EventKind::Closed, None, None)?;
     session::get(conn, found.id)
 }
 
@@ -153,5 +154,31 @@ pub fn summary(
         fog: fog::list(conn, workspace, Some(&session.name), None)?,
         log_lines: log::recent(conn, session, RECENT_LOG_LINES)?,
         recent,
+    })
+}
+
+/// What an agent reads when it resumes a session: the summary, the harness
+/// change the resume recorded, if any, and the session's most recent events,
+/// newest first, this resume's among them.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Resumption {
+    #[serde(flatten)]
+    pub summary: SessionSummary,
+    pub harness_changed: Option<HarnessChange>,
+    pub events: Vec<SessionEvent>,
+}
+
+/// Resumes a session (see [`session::resume`]) and reads where it stands.
+pub fn resume(
+    conn: &Connection,
+    workspace: &Workspace,
+    name: &str,
+    harness: Option<&str>,
+) -> Result<Resumption> {
+    let (resumed, harness_changed) = session::resume(conn, workspace, name, harness)?;
+    Ok(Resumption {
+        summary: summary(conn, workspace, &resumed)?,
+        harness_changed,
+        events: session::recent_events(conn, &resumed, session::RECENT_EVENTS)?,
     })
 }

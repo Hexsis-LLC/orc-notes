@@ -326,21 +326,34 @@ mod given_a_workspace {
     }
 
     #[test]
-    fn when_a_harness_instruction_is_added_with_an_invalid_harness_then_it_is_refused() {
+    fn when_a_harness_instruction_is_added_with_a_harness_outside_the_set_then_it_is_refused() {
         let mut test = TestWorkspace::new();
 
         let error = test.write_err(|tx| {
             instruction::add(
                 tx,
                 Layer::Harness,
-                Some("Claude Code"),
+                Some("claude"),
                 None,
                 Cadence::Start,
                 "x",
             )
         });
 
-        assert_eq!(error.code, ErrorCode::InvalidName);
+        assert_eq!(error.code, ErrorCode::HarnessUnknown);
+    }
+
+    #[test]
+    fn when_instructions_are_listed_for_a_harness_outside_the_set_then_it_is_refused() {
+        let mut test = TestWorkspace::new();
+
+        let error = test
+            .test
+            .store
+            .read(|tx| instruction::list(tx, None, None, Some("claude")))
+            .unwrap_err();
+
+        assert_eq!(error.code, ErrorCode::HarnessUnknown);
     }
 
     #[test]

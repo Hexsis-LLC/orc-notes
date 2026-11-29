@@ -28,8 +28,9 @@ pub fn run(command: &FogCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(json!({"fog": to_value(&items)}), text))
         }
         FogCommand::Edit { fog: id, title } => {
-            let (edited, due) =
-                ctx.session_write(|tx, workspace, _| fog::edit(tx, workspace, title, id))?;
+            let (edited, due) = ctx.session_write(|tx, workspace, session| {
+                fog::edit(tx, workspace, session, title, id)
+            })?;
             Ok(item("Retitled", &edited).with_instructions(due))
         }
         FogCommand::Promote {
@@ -59,14 +60,14 @@ pub fn run(command: &FogCommand, ctx: &mut Context) -> CommandResult {
             to_session,
             entry,
         } => {
-            let (moved, due) = ctx.session_write(|tx, workspace, _| {
-                fog::move_to(tx, workspace, id, to_session, entry.as_deref())
+            let (moved, due) = ctx.session_write(|tx, workspace, session| {
+                fog::move_to(tx, workspace, session, id, to_session, entry.as_deref())
             })?;
             Ok(item("Moved", &moved).with_instructions(due))
         }
         FogCommand::Remove { fog: id } => {
-            let (removed, due) =
-                ctx.session_write(|tx, workspace, _| fog::remove(tx, workspace, id))?;
+            let (removed, due) = ctx
+                .session_write(|tx, workspace, session| fog::remove(tx, workspace, session, id))?;
             Ok(item("Removed", &removed).with_instructions(due))
         }
     }

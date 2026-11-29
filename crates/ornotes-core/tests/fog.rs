@@ -149,7 +149,7 @@ mod given_an_entry_without_children {
         let other = start_session(&mut test, "s2");
         test.write(|tx| fog::add(tx, &workspace, &other, "unknown", None));
 
-        let moved = test.write(|tx| fog::move_to(tx, &workspace, "f1", "s1", Some("e3")));
+        let moved = test.write(|tx| fog::move_to(tx, &workspace, &other, "f1", "s1", Some("e3")));
 
         assert_eq!(
             (moved.session.as_str(), moved.entry.as_deref()),
@@ -170,9 +170,9 @@ mod given_a_top_level_fog_item {
 
     #[test]
     fn when_it_moves_to_another_session_then_it_belongs_there() {
-        let (mut test, workspace, _) = setup_fog();
+        let (mut test, workspace, session) = setup_fog();
 
-        let moved = test.write(|tx| fog::move_to(tx, &workspace, "f1", "s2", None));
+        let moved = test.write(|tx| fog::move_to(tx, &workspace, &session, "f1", "s2", None));
 
         assert_eq!(
             (moved.session.as_str(), moved.entry.as_deref()),
@@ -182,17 +182,17 @@ mod given_a_top_level_fog_item {
 
     #[test]
     fn when_it_is_retitled_then_it_has_the_new_title() {
-        let (mut test, workspace, _) = setup_fog();
+        let (mut test, workspace, session) = setup_fog();
 
-        let edited = test.write(|tx| fog::edit(tx, &workspace, "known now", "f1"));
+        let edited = test.write(|tx| fog::edit(tx, &workspace, &session, "known now", "f1"));
 
         assert_eq!(edited.title, "known now");
     }
 
     #[test]
     fn when_it_is_removed_then_the_session_lists_no_fog() {
-        let (mut test, workspace, _) = setup_fog();
-        test.write(|tx| fog::remove(tx, &workspace, "f1"));
+        let (mut test, workspace, session) = setup_fog();
+        test.write(|tx| fog::remove(tx, &workspace, &session, "f1"));
 
         let listed = test.read(|tx| fog::list(tx, &workspace, Some("s1"), None));
 

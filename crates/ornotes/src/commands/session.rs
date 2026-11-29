@@ -4,13 +4,15 @@ use crate::cli::SessionCommand;
 use crate::context::Context;
 use crate::output::{CommandResult, Failure, Output, to_value};
 use crate::render::{
-    EntryState, describe_changes, entry_line, fog_line, log_line, section, session_line,
+    EntryState, describe_changes, entry_line, fog_line, log_line, section, session_event_line,
+    session_line,
 };
 use ornotes_core::clock;
 use ornotes_core::detect::Locator;
 use ornotes_core::instruction::{self, Moment};
 use ornotes_core::session::{self, Session};
-use ornotes_core::session_work::{self, SessionSummary};
+use ornotes_core::session_work::{self, Resumption};
+use ornotes_core::types::Reason;
 use ornotes_core::{Error, ErrorCode};
 use serde_json::json;
 
@@ -22,20 +24,28 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                 let due = instruction::due(tx, workspace, &started.harness, Moment::Start)?;
                 Ok((started, due))
             })?;
+            ctx.act_in(&started.name);
             let text = format!(
-                "Started the session {} in {}.\nPass --session {} (or set ORNOTES_SESSION) on every write.",
+                "Started the session {} in {}.\nPass --session {} on every write.",
                 started.name, started.harness, started.name
             );
             Ok(Output::new(json!({"session": to_value(&started)}), text).with_instructions(due))
         }
         SessionCommand::Resume { name, harness } => {
-            let (summary, due) = ctx.write(|tx, workspace| {
-                let resumed = session::resume(tx, workspace, name, harness.as_deref())?;
-                let summary = session_work::summary(tx, workspace, &resumed)?;
-                let due = instruction::due(tx, workspace, &resumed.harness, Moment::Start)?;
-                Ok((summary, due))
+            let (resumption, due) = ctx.session_command(name, |tx, workspace| {
+                let resumption = session_work::resume(tx, workspace, name, harness.as_deref())?;
+                let due = instruction::due(
+                    tx,
+                    workspace,
+                    &resumption.summary.session.harness,
+                    Moment::Start,
+                )?;
+                Ok((resumption, due))
             })?;
-            Ok(Output::new(to_value(&summary), summary_text(&summary)).with_instructions(due))
+            Ok(
+                Output::new(to_value(&resumption), resumption_text(&resumption))
+                    .with_instructions(due),
+            )
         }
         SessionCommand::List { all } => {
             let sessions = ctx
@@ -54,25 +64,34 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(json!({"sessions": to_value(&sessions)}), text))
         }
         SessionCommand::Close { name } => close(name, ctx),
-        SessionCommand::Reopen { name } => {
-            let reopened = ctx.write(|tx, workspace| session::reopen(tx, workspace, name))?;
+        SessionCommand::Reopen { name, reason } => {
+            let reason = Reason::new(reason, "reason")?;
+            let reopened = ctx.session_command(name, |tx, workspace| {
+                session::reopen(tx, workspace, name, &reason)
+            })?;
             Ok(simple(
                 &reopened,
                 format!("Reopened the session {}.", reopened.name),
             ))
         }
-        SessionCommand::Delete { name } => {
-            let deleted = ctx.write(|tx, workspace| session::delete(tx, workspace, name))?;
+        SessionCommand::Delete { name, reason } => {
+            let reason = Reason::new(reason, "reason")?;
+            let deleted = ctx.session_command(name, |tx, workspace| {
+                session::delete(tx, workspace, name, &reason)
+            })?;
             Ok(simple(
                 &deleted,
                 format!(
-                    "Deleted the session {}; `ornotes session restore {}` brings it back.",
+                    "Deleted the session {}; `ornotes session restore {} --reason <text>` brings it back.",
                     deleted.name, deleted.name
                 ),
             ))
         }
-        SessionCommand::Restore { name } => {
-            let restored = ctx.write(|tx, workspace| session::restore(tx, workspace, name))?;
+        SessionCommand::Restore { name, reason } => {
+            let reason = Reason::new(reason, "reason")?;
+            let restored =
+                ctx.write(|tx, workspace| session::restore(tx, workspace, name, &reason))?;
+            ctx.act_in(&restored.name);
             Ok(simple(
                 &restored,
                 format!("Restored the session {} (closed).", restored.name),
@@ -108,7 +127,7 @@ fn simple(session: &Session, text: String) -> Output {
 /// Closes a session; the close instructions are due on every attempt,
 /// including one the rule refuses.
 fn close(name: &str, ctx: &mut Context) -> CommandResult {
-    let (result, due) = ctx.write(|tx, workspace| {
+    let (result, due) = ctx.session_command(name, |tx, workspace| {
         let found = session::find(tx, workspace, name)?;
         let due = instruction::due(tx, workspace, &found.harness, Moment::Close)?;
         Ok((session_work::close(tx, workspace, name), due))
@@ -120,11 +139,13 @@ fn close(name: &str, ctx: &mut Context) -> CommandResult {
         Err(error) => Err(Failure {
             error,
             instructions: due,
+            session: None,
         }),
     }
 }
 
-fn summary_text(summary: &SessionSummary) -> String {
+fn resumption_text(resumption: &Resumption) -> String {
+    let summary = &resumption.summary;
     let session = &summary.session;
     let recent = summary.recent.iter().map(|version| {
         format!(
@@ -137,11 +158,17 @@ fn summary_text(summary: &SessionSummary) -> String {
             version.session
         )
     });
-    [
-        format!(
-            "Resumed the session {} in {}.",
-            session.name, session.harness
-        ),
+    let mut lines = vec![format!(
+        "Resumed the session {} in {}.",
+        session.name, session.harness
+    )];
+    if let Some(change) = &resumption.harness_changed {
+        lines.push(format!(
+            "Harness changed from {} to {}.",
+            change.from, change.to
+        ));
+    }
+    lines.extend([
         section(
             "Unfinished entries",
             summary.unfinished.iter().map(entry_line),
@@ -153,6 +180,10 @@ fn summary_text(summary: &SessionSummary) -> String {
         section("Fog", summary.fog.iter().map(fog_line)),
         section("Recent log", summary.log_lines.iter().map(log_line)),
         section("Recent versions", recent),
-    ]
-    .join("\n")
+        section(
+            "Session events",
+            resumption.events.iter().map(session_event_line),
+        ),
+    ]);
+    lines.join("\n")
 }

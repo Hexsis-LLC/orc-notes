@@ -7,6 +7,7 @@ use crate::render::section;
 use ornotes_core::detect::Locator;
 use ornotes_core::instruction::{self, Instruction, InstructionsView, Layer, Moment};
 use ornotes_core::session;
+use ornotes_core::types;
 use ornotes_core::workflow_reference::WorkflowReference;
 use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{Error, ErrorCode};
@@ -113,7 +114,8 @@ fn change<T>(
 ) -> Result<(T, Vec<Instruction>), Error> {
     let locator = ctx.locator();
     let acting = ctx.acting_name();
-    ctx.store()?.write(|tx| {
+    let mut known = None;
+    let result = ctx.store()?.write(|tx| {
         let workspace = optional_workspace(tx, &locator)?;
         let layer = layer_of(tx, workspace.as_ref().ok())?;
         if layer != Layer::Workspace {
@@ -123,11 +125,16 @@ fn change<T>(
         let workspace = workspace?;
         let name = acting?;
         let acting = session::acting(tx, &workspace, &name)?;
+        known = Some(acting.name.clone());
         let value = f(tx, Some(&workspace))?;
         let count = session::record_write(tx, acting.id)?;
         let due = instruction::due(tx, &workspace, &acting.harness, Moment::Write { count })?;
         Ok((value, due))
-    })
+    });
+    if let Some(name) = known {
+        ctx.act_in(name);
+    }
+    result
 }
 
 /// One changed instruction as text, as the other commands name what they
@@ -143,11 +150,10 @@ fn instruction_summary(instruction: &Instruction) -> String {
 }
 
 fn view(harness: Option<&str>, ctx: &mut Context) -> CommandResult {
-    let session_name = ctx.session_flag.clone().or_else(|| {
-        std::env::var(crate::context::SESSION_ENV)
-            .ok()
-            .filter(|s| !s.is_empty())
-    });
+    if let Some(harness) = harness {
+        types::validate_harness(harness)?;
+    }
+    let session_name = ctx.session_flag.clone();
     let view = ctx.read(|tx, workspace| {
         let harness = match (&session_name, harness) {
             (Some(name), _) => Some(session::find(tx, workspace, name)?.harness),

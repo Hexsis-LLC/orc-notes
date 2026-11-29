@@ -121,9 +121,11 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
         EntryCommand::Move {
             entry: id,
             to_session,
+            reason,
         } => {
+            let reason = Reason::new(reason, "reason")?;
             let (moved, due) = ctx.session_write(|tx, workspace, session| {
-                entry::move_to_session(tx, workspace, session, id, to_session)
+                entry::move_to_session(tx, workspace, session, id, to_session, &reason)
             })?;
             Ok(changed("Moved", &moved).with_instructions(due))
         }

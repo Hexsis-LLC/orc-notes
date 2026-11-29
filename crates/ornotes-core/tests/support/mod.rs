@@ -160,3 +160,7 @@ pub fn mark_deleted(test: &mut TestWorkspace, number: i64) {
         Ok(())
     });
 }
+/// A reason with this text, for the changes that require one.
+pub fn reason_of(text: &str) -> ornotes_core::types::Reason {
+    ornotes_core::types::Reason::new(text, "reason").unwrap()
+}

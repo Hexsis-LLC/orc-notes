@@ -235,7 +235,7 @@ mod given_two_sessions_with_log_lines {
     fn when_the_log_is_listed_after_one_session_is_deleted_then_its_lines_are_left_out() {
         let (mut test, workspace) = two_logs();
         test.write(|tx| session_work::close(tx, &workspace, "s2"));
-        test.write(|tx| session::delete(tx, &workspace, "s2"));
+        test.write(|tx| session::delete(tx, &workspace, "s2", &support::reason_of("tidying up")));
 
         let page = test.read(|tx| log::list(tx, &workspace, &LogFilter::default()));
 

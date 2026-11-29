@@ -179,7 +179,15 @@ mod given_a_fog_item_attached_to_an_entry_with_children {
         fn act() -> Env {
             let env = setup_fog();
             env.ok(&["session", "start", "s2", "--harness", "codex"]);
-            env.write(&["entry", "move", "e1", "--to-session", "s2"]);
+            env.write(&[
+                "entry",
+                "move",
+                "e1",
+                "--to-session",
+                "s2",
+                "--reason",
+                "handing over",
+            ]);
             env
         }
 
@@ -369,7 +377,8 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
         fn then_it_can_be_reopened() {
             let (env, _) = act();
             assert_eq!(
-                env.json(&["session", "reopen", "s1"])["data"]["session"]["state"],
+                env.json(&["session", "reopen", "s1", "--reason", "tidying up"])["data"]["session"]
+                    ["state"],
                 "open"
             );
         }
