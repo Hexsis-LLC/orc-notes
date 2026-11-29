@@ -66,6 +66,7 @@ fn line(change: &Change) -> String {
             status: &change.status,
             session: &change.session,
             deleted: change.deleted,
+            has_next_step: change.next_step.is_some(),
         },
     );
     let marker = if change.deleted && !change.changed.iter().any(|field| field == "deleted") {

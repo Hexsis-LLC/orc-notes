@@ -187,6 +187,7 @@ mod given_a_session {
             workflow: "work".to_owned(),
             status: "todo".to_owned(),
             body: Some("   ".to_owned()),
+            next_step: Some(crate::support::next_step()),
             ..Default::default()
         };
 

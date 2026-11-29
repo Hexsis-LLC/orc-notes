@@ -79,8 +79,9 @@ mod given_a_dropped_entry {
         #[test]
         fn then_changing_its_status_is_refused_as_deleted() {
             let (mut test, workspace, session) = act();
-            let error =
-                test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e2", "doing"));
+            let error = test.write_err(|tx| {
+                crate::support::set_status(tx, &workspace, &session, "e2", "doing")
+            });
             assert_eq!(error.code, ErrorCode::EntryDeleted);
         }
 
@@ -139,6 +140,7 @@ mod given_an_entry_with_children_and_attached_fog {
             workflow: "work".into(),
             status: "todo".into(),
             parent: Some("e1".into()),
+            next_step: Some(crate::support::next_step()),
             ..Default::default()
         };
         test.write(|tx| entry::add(tx, &workspace, &session, &child));

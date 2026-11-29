@@ -720,6 +720,31 @@ pub struct HumanNoteFlags {
     pub human_note_file: Option<String>,
 }
 
+/// The flags that give an entry's next step where a command requires one.
+#[derive(Debug, Args)]
+pub struct RequiredNextStep {
+    /// The entry's next step: one line of up to 200 characters saying what
+    /// moves it on.
+    #[arg(long)]
+    pub next_step: String,
+    /// Who takes the next step: agent, subagent, or human.
+    #[arg(long, value_name = "OWNER")]
+    pub next_by: String,
+}
+
+/// The flags that give an entry's next step, together or not at all.
+#[derive(Debug, Args)]
+pub struct NextStepFlags {
+    /// The entry's next step: one line of up to 200 characters saying what
+    /// moves it on. Required when the entry lands in an unfinished status;
+    /// refused when it lands in a done-group status.
+    #[arg(long, requires = "next_by")]
+    pub next_step: Option<String>,
+    /// Who takes the next step: agent, subagent, or human.
+    #[arg(long, value_name = "OWNER", requires = "next_step")]
+    pub next_by: Option<String>,
+}
+
 #[derive(Debug, Args)]
 pub struct ListArgs {
     #[arg(long)]
@@ -771,6 +796,8 @@ pub enum EntryCommand {
         body: BodyArgs,
         #[command(flatten)]
         human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: RequiredNextStep,
         #[arg(long, value_name = "ENTRY")]
         part_of: Option<String>,
         #[arg(long, value_name = "ENTRY")]
@@ -812,6 +839,8 @@ pub enum EntryCommand {
         reason: Option<String>,
         #[command(flatten)]
         human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: NextStepFlags,
     },
     /// List the statuses an entry can move to.
     Transitions { entry: String },
@@ -828,6 +857,8 @@ pub enum EntryCommand {
         reason: Option<String>,
         #[command(flatten)]
         human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: NextStepFlags,
     },
     /// Move an entry, and its fog, to another session: one of the acting
     /// session's entries to any open session, or another session's entry to
@@ -871,6 +902,8 @@ pub enum EntryCommand {
         reason: String,
         #[command(flatten)]
         human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: NextStepFlags,
     },
     /// Show an entry's human note, or set it.
     HumanNote(HumanNoteArgs),
@@ -976,6 +1009,8 @@ pub enum FogCommand {
         status: String,
         #[command(flatten)]
         human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: RequiredNextStep,
     },
     /// Move a fog item to another session.
     Move {

@@ -50,6 +50,7 @@ mod given_a_baseline_workspace {
             title: "x".into(),
             workflow: "nope".into(),
             status: "todo".into(),
+            next_step: Some(crate::support::next_step()),
             ..Default::default()
         };
 
@@ -65,6 +66,7 @@ mod given_a_baseline_workspace {
             title: "  ".into(),
             workflow: "work".into(),
             status: "todo".into(),
+            next_step: Some(crate::support::next_step()),
             ..Default::default()
         };
 
@@ -88,7 +90,7 @@ mod given_an_entry_in_todo {
 
         fn act() -> ornotes_core::Error {
             let (mut test, workspace, session) = setup_entry();
-            test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"))
+            test.write_err(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"))
         }
 
         #[test]
@@ -107,7 +109,8 @@ mod given_an_entry_in_todo {
     fn when_it_moves_to_doing_then_it_is_in_doing() {
         let (mut test, workspace, session) = setup_entry();
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "doing"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "doing"));
 
         assert_eq!(moved.status, "doing");
     }
@@ -127,7 +130,7 @@ mod given_an_entry_in_todo {
 
         let note = human_note("Please answer.");
         let moved = test.write(|tx| {
-            entry::set_workflow_with(
+            crate::support::set_workflow_with(
                 tx,
                 &workspace,
                 &session,
@@ -180,6 +183,7 @@ mod given_an_entry_edited_twice {
             workflow: "work".into(),
             status: "todo".into(),
             body: Some("line one\nline two\n".into()),
+            next_step: Some(crate::support::next_step()),
             ..Default::default()
         };
         test.write(|tx| entry::add(tx, &workspace, &session, &new));
@@ -277,7 +281,7 @@ mod given_entries_changed_before_and_after_a_version {
     fn setup_changes() -> (TestWorkspace, Workspace) {
         let (mut test, workspace, session) = setup();
         add_entry(&mut test, &session, "first", "work", "todo");
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "doing"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "doing"));
         add_entry(&mut test, &session, "second", "work", "todo");
         add_entry(&mut test, &session, "third", "check", "todo");
         (test, workspace)

@@ -36,6 +36,7 @@ fn add_in(status: &str) -> (TestWorkspace, Workspace, Error) {
         title: "x".into(),
         workflow: "work".into(),
         status: status.into(),
+        next_step: Some(crate::support::next_step()),
         ..Default::default()
     };
     let error = test.write_err(|tx| entry::add(tx, &workspace, &session, &new));
@@ -100,7 +101,7 @@ mod given_an_entry_in_work {
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_entry();
             let error = test.write_err(|tx| {
-                entry::set_workflow(tx, &workspace, &session, "e1", "check", "done")
+                crate::support::set_workflow(tx, &workspace, &session, "e1", "check", "done")
             });
             (test, workspace, error)
         }
@@ -136,8 +137,17 @@ mod given_a_fog_item {
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
             test.write(|tx| fog::add(tx, &workspace, &session, "which API?", None));
-            let error = test
-                .write_err(|tx| fog::promote(tx, &workspace, &session, "f1", "work", "dropped"));
+            let error = test.write_err(|tx| {
+                fog::promote(
+                    tx,
+                    &workspace,
+                    &session,
+                    "f1",
+                    "work",
+                    "dropped",
+                    &crate::support::next_step(),
+                )
+            });
             (test, workspace, error)
         }
 

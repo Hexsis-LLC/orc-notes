@@ -1,7 +1,7 @@
 //! `ornotes fog`.
 
 use crate::cli::FogCommand;
-use crate::commands::entry::read_human_note;
+use crate::commands::entry::{read_human_note, required_next_step};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{fog_event_line, fog_line};
@@ -40,8 +40,10 @@ pub fn run(command: &FogCommand, ctx: &mut Context) -> CommandResult {
             workflow,
             status,
             human_note,
+            next_step,
         } => {
             let human_note = read_human_note(human_note)?;
+            let next_step = required_next_step(next_step)?;
             let (promoted, due) = ctx.session_write(|tx, workspace, session| {
                 fog::promote_with(
                     tx,
@@ -50,6 +52,7 @@ pub fn run(command: &FogCommand, ctx: &mut Context) -> CommandResult {
                     id,
                     workflow,
                     status,
+                    &next_step,
                     human_note.as_ref(),
                 )
             })?;

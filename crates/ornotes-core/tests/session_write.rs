@@ -179,7 +179,7 @@ mod given_a_session_able_to_write {
 
         test.write_err(|tx| {
             session_work::session_write(tx, &workspace, &session, Some("e1"), || {
-                entry::set_status(tx, &workspace, &session, "e1", "todo")
+                crate::support::set_status(tx, &workspace, &session, "e1", "todo")
             })
         });
 
@@ -193,6 +193,7 @@ fn new_entry() -> NewEntry {
         title: "ship".to_owned(),
         workflow: "work".to_owned(),
         status: "todo".to_owned(),
+        next_step: Some(crate::support::next_step()),
         ..Default::default()
     }
 }

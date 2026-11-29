@@ -167,6 +167,138 @@ pub fn entry_state(conn: &rusqlite::Connection, row: i64) -> (String, i64) {
     .unwrap()
 }
 
+/// The next step the helpers give an entry that needs one.
+pub const NEXT_STEP: &str = "Carry on.";
+
+/// The next step [`NEXT_STEP`], taken by the agent, for commands that
+/// require one.
+pub fn next_step() -> ornotes_core::next_step::NextStep {
+    ornotes_core::next_step::NextStep::new(NEXT_STEP, "agent").unwrap()
+}
+
+/// Whether `status` is in the done group of the workflow of entry `id`.
+fn finishes(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    id: &str,
+    workflow: Option<&str>,
+    status: &str,
+) -> Result<bool> {
+    let workflow = match workflow {
+        Some(name) => name.to_owned(),
+        None => ornotes_core::entry::get(tx, workspace, id)?.workflow,
+    };
+    let workflow = ornotes_core::workflow::get(tx, workspace, &workflow)?;
+    Ok(workflow
+        .status(status)
+        .is_ok_and(|found| found.group == ornotes_core::types::StatusGroup::Done))
+}
+
+/// `notes` with the next step [`next_step`] when the entry lands in an
+/// unfinished `status` of `workflow` (its own when `None`), which needs one,
+/// and as they are when it finishes, which takes none.
+pub fn with_next_step<'a>(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    id: &str,
+    workflow: Option<&str>,
+    status: &str,
+    notes: ornotes_core::entry::ChangeNotes<'a>,
+    next: &'a ornotes_core::next_step::NextStep,
+) -> Result<ornotes_core::entry::ChangeNotes<'a>> {
+    Ok(if finishes(tx, workspace, id, workflow, status)? {
+        notes
+    } else {
+        notes.with_next_step(next)
+    })
+}
+
+/// Moves an entry to `status`, giving it the next step [`next_step`] when
+/// `status` is unfinished, as a move there needs.
+pub fn set_status(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    status: &str,
+) -> Result<ornotes_core::entry::Entry> {
+    set_status_with(tx, workspace, session, id, status, Default::default())
+}
+
+/// [`set_status`] with `notes`.
+pub fn set_status_with(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    status: &str,
+    notes: ornotes_core::entry::ChangeNotes<'_>,
+) -> Result<ornotes_core::entry::Entry> {
+    let next = next_step();
+    let notes = with_next_step(tx, workspace, id, None, status, notes, &next)?;
+    ornotes_core::entry::set_status_with(tx, workspace, session, id, status, notes)
+}
+
+/// Moves an entry to `status` of `workflow` with `notes` and the next step
+/// [`next_step`], which a move to another workflow always needs.
+pub fn set_workflow_with(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    workflow: &str,
+    status: &str,
+    notes: ornotes_core::entry::ChangeNotes<'_>,
+) -> Result<ornotes_core::entry::Entry> {
+    let next = next_step();
+    ornotes_core::entry::set_workflow_with(
+        tx,
+        workspace,
+        session,
+        id,
+        workflow,
+        status,
+        notes.with_next_step(&next),
+    )
+}
+
+/// Restores an entry with the reason `why`, giving it the next step
+/// [`next_step`] when it comes back unfinished, as only data from before
+/// deletion was guarded can.
+pub fn restore(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    why: &ornotes_core::types::Reason,
+) -> Result<ornotes_core::entry::Entry> {
+    let next = next_step();
+    let status = ornotes_core::entry::get(tx, workspace, id)?.status;
+    let notes = ornotes_core::entry::ChangeNotes::reason(why);
+    let notes = with_next_step(tx, workspace, id, None, &status, notes, &next)?;
+    ornotes_core::entry::restore_with(tx, workspace, session, id, notes)
+}
+
+/// [`set_workflow_with`] with no other notes.
+pub fn set_workflow(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    workflow: &str,
+    status: &str,
+) -> Result<ornotes_core::entry::Entry> {
+    set_workflow_with(
+        tx,
+        workspace,
+        session,
+        id,
+        workflow,
+        status,
+        Default::default(),
+    )
+}
+
 /// Adds an entry through the entry API in the acting session, in `status`.
 pub fn add_entry(
     test: &mut TestWorkspace,
@@ -180,6 +312,7 @@ pub fn add_entry(
         title: title.to_owned(),
         workflow: workflow.to_owned(),
         status: status.to_owned(),
+        next_step: Some(next_step()),
         ..Default::default()
     };
     test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))
@@ -195,7 +328,7 @@ pub fn add_done_entry(
 ) -> ornotes_core::entry::Entry {
     let added = add_entry(test, session, title, workflow, "doing");
     let workspace = test.workspace.clone();
-    test.write(|tx| ornotes_core::entry::set_status(tx, &workspace, session, &added.id, "done"))
+    test.write(|tx| set_status(tx, &workspace, session, &added.id, "done"))
 }
 
 /// A reason, for commands that require one.
@@ -230,7 +363,7 @@ pub fn set_status_because(
     why: &str,
 ) -> Result<ornotes_core::entry::Entry> {
     let reason = reason(why);
-    ornotes_core::entry::set_status_with(
+    set_status_with(
         tx,
         workspace,
         session,
@@ -283,7 +416,7 @@ pub fn set_status_noted(
     note: &str,
 ) -> Result<ornotes_core::entry::Entry> {
     let note = human_note(note);
-    ornotes_core::entry::set_status_with(
+    set_status_with(
         tx,
         workspace,
         session,
@@ -309,6 +442,7 @@ pub fn add_entry_noted(
         workflow: workflow.to_owned(),
         status: status.to_owned(),
         human_note: Some(human_note(note)),
+        next_step: Some(next_step()),
         ..Default::default()
     };
     test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))

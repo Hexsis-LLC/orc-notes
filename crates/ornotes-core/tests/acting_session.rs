@@ -29,6 +29,7 @@ fn setup() -> Scenario {
         title: title.into(),
         workflow: "work".into(),
         status: "todo".into(),
+        next_step: Some(crate::support::next_step()),
         ..Default::default()
     };
     test.write(|tx| entry::add(tx, &workspace, &a, &todo("one")));
@@ -122,7 +123,7 @@ mod given_an_entry_of_session_a {
 
         fn act() -> (Scenario, Error) {
             refused_for_b(|tx, workspace, b| {
-                entry::set_status(tx, workspace, b, "e1", "doing").map(drop)
+                crate::support::set_status(tx, workspace, b, "e1", "doing").map(drop)
             })
         }
 
@@ -142,7 +143,7 @@ mod given_an_entry_of_session_a {
 
         fn act() -> (Scenario, Error) {
             refused_for_b(|tx, workspace, b| {
-                entry::set_workflow(tx, workspace, b, "e1", "check", "todo").map(drop)
+                crate::support::set_workflow(tx, workspace, b, "e1", "check", "todo").map(drop)
             })
         }
 
@@ -441,7 +442,16 @@ mod given_a_fog_item_of_session_a {
 
         fn act() -> (Scenario, Error) {
             refused_for_b(|tx, workspace, b| {
-                fog::promote(tx, workspace, b, "f2", "work", "todo").map(drop)
+                fog::promote(
+                    tx,
+                    workspace,
+                    b,
+                    "f2",
+                    "work",
+                    "todo",
+                    &crate::support::next_step(),
+                )
+                .map(drop)
             })
         }
 

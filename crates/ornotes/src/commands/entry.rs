@@ -2,7 +2,7 @@
 
 use crate::cli::{
     BodyArgs, EntryCommand, EntryListArgs, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags,
-    LinkArgs, LinkTarget, ListArgs, UnlinkArgs,
+    LinkArgs, LinkTarget, ListArgs, NextStepFlags, RequiredNextStep, UnlinkArgs,
 };
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
@@ -13,6 +13,7 @@ use ornotes_core::entry::{
 };
 use ornotes_core::fog::{self, FogItem};
 use ornotes_core::link::{self, LinkKind};
+use ornotes_core::next_step::NextStep;
 use ornotes_core::staleness;
 use ornotes_core::types::{HumanNote, Reason};
 use ornotes_core::{Error, ErrorCode};
@@ -27,11 +28,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             status,
             body,
             human_note,
+            next_step,
             part_of,
             blocked_by,
             related_to,
         } => {
             refuse_two_stdin_reads(body, human_note)?;
+            let next_step = required_next_step(next_step)?;
             let new = NewEntry {
                 title: title.clone(),
                 workflow: workflow.clone(),
@@ -41,6 +44,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 blocked_by: blocked_by.clone(),
                 related_to: related_to.clone(),
                 human_note: read_human_note(human_note)?,
+                next_step: Some(next_step),
             };
             let (added, due) = ctx
                 .session_write(|tx, workspace, session| entry::add(tx, workspace, session, &new))?;
@@ -88,6 +92,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 append: append.clone(),
                 human_note: read_human_note(human_note)?,
                 clear_body: *clear_body,
+                next_step: None,
             };
             let (edited, due) = ctx.session_write(|tx, workspace, session| {
                 entry::edit(tx, workspace, session, id, &edit)
@@ -99,12 +104,15 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             status,
             reason,
             human_note,
+            next_step,
         } => {
             let reason = optional_reason(reason)?;
             let human_note = read_human_note(human_note)?;
+            let next_step = optional_next_step(next_step)?;
             let notes = ChangeNotes {
                 reason: reason.as_ref(),
                 human_note: human_note.as_ref(),
+                next_step: next_step.as_ref(),
             };
             let (moved, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
                 entry::set_status_with(tx, workspace, session, id, status, notes)
@@ -161,12 +169,15 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             status,
             reason,
             human_note,
+            next_step,
         } => {
             let reason = optional_reason(reason)?;
             let human_note = read_human_note(human_note)?;
+            let next_step = optional_next_step(next_step)?;
             let notes = ChangeNotes {
                 reason: reason.as_ref(),
                 human_note: human_note.as_ref(),
+                next_step: next_step.as_ref(),
             };
             let (moved, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
                 entry::set_workflow_with(tx, workspace, session, id, workflow, status, notes)
@@ -232,12 +243,15 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             entry: id,
             reason,
             human_note,
+            next_step,
         } => {
             let reason = Reason::new(reason, "reason")?;
             let human_note = read_human_note(human_note)?;
+            let next_step = optional_next_step(next_step)?;
             let notes = ChangeNotes {
                 reason: Some(&reason),
                 human_note: human_note.as_ref(),
+                next_step: next_step.as_ref(),
             };
             let (restored, due) = ctx.session_write(|tx, workspace, session| {
                 entry::restore_with(tx, workspace, session, id, notes)
@@ -381,6 +395,21 @@ pub fn read_text(path: &str) -> Result<String, Error> {
     }
     std::fs::read_to_string(path)
         .map_err(|error| Error::new(ErrorCode::Io, format!("couldn't read {path}: {error}")))
+}
+
+/// The next step `--next-step` and `--next-by` give, where a command
+/// requires them.
+pub fn required_next_step(flags: &RequiredNextStep) -> Result<NextStep, Error> {
+    NextStep::new(&flags.next_step, &flags.next_by)
+}
+
+/// The next step `--next-step` and `--next-by` give, if they are given;
+/// clap requires each with the other.
+fn optional_next_step(flags: &NextStepFlags) -> Result<Option<NextStep>, Error> {
+    match (&flags.next_step, &flags.next_by) {
+        (Some(text), Some(by)) => NextStep::new(text, by).map(Some),
+        _ => Ok(None),
+    }
 }
 
 /// An optional `--reason`, refused when blank.

@@ -43,8 +43,8 @@ mod given_an_entry_blocked_by_an_unfinished_entry {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_blocked();
-            let error =
-                test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+            let error = test
+                .write_err(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
             (test, workspace, error)
         }
 
@@ -88,7 +88,8 @@ mod given_an_entry_blocked_by_an_unfinished_entry {
     fn when_it_moves_to_an_unfinished_status_then_it_is_allowed() {
         let (mut test, workspace, session) = setup_blocked();
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "waiting"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "waiting"));
 
         assert_eq!(moved.status, "waiting");
     }
@@ -96,9 +97,10 @@ mod given_an_entry_blocked_by_an_unfinished_entry {
     #[test]
     fn when_its_blocker_is_finished_and_it_moves_to_done_then_it_is_allowed() {
         let (mut test, workspace, session) = setup_blocked();
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "done"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e2", "done"));
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
 
         assert_eq!(moved.status, "done");
     }
@@ -108,7 +110,8 @@ mod given_an_entry_blocked_by_an_unfinished_entry {
         let (mut test, workspace, session) = setup_blocked();
         mark_deleted(&mut test, 2);
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
 
         assert_eq!(moved.status, "done");
     }
@@ -164,7 +167,8 @@ mod given_an_entry_with_an_unfinished_child {
     fn when_it_moves_to_done_then_it_is_refused_as_having_unfinished_children() {
         let (mut test, workspace, session) = setup_parent();
 
-        let error = test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        let error =
+            test.write_err(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
 
         assert_eq!(error.code, ErrorCode::EntryHasUnfinishedChildren);
     }
@@ -172,9 +176,10 @@ mod given_an_entry_with_an_unfinished_child {
     #[test]
     fn when_its_child_is_finished_and_it_moves_to_done_then_it_is_allowed() {
         let (mut test, workspace, session) = setup_parent();
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "done"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e2", "done"));
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
 
         assert_eq!(moved.status, "done");
     }
@@ -184,7 +189,8 @@ mod given_an_entry_with_an_unfinished_child {
         let (mut test, workspace, session) = setup_parent();
         mark_deleted(&mut test, 2);
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
 
         assert_eq!(moved.status, "done");
     }
@@ -198,8 +204,8 @@ mod given_a_deleted_finished_entry_blocked_by_an_unfinished_entry {
     fn setup_deleted() -> (TestWorkspace, Workspace, Session) {
         let (mut test, workspace, session) = setup();
         test.write(|tx| link::link(tx, &workspace, &session, "e1", LinkKind::BlockedBy, "e2"));
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "done"));
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e2", "done"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
         test.write(|tx| entry::delete(tx, &workspace, &session, "e1", &reason("shipped")));
         test.write(|tx| set_status_because(tx, &workspace, &session, "e2", "doing", "reopened"));
         (test, workspace, session)
@@ -238,8 +244,8 @@ mod given_a_deleted_finished_entry_with_an_unfinished_child {
     fn setup_deleted() -> (TestWorkspace, Workspace, Session) {
         let (mut test, workspace, session) = setup();
         test.write(|tx| link::link(tx, &workspace, &session, "e2", LinkKind::PartOf, "e1"));
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "done"));
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e2", "done"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
         test.write(|tx| entry::delete(tx, &workspace, &session, "e2", &reason("shipped")));
         test.write(|tx| entry::delete(tx, &workspace, &session, "e1", &reason("shipped")));
         test.write(|tx| entry::restore(tx, &workspace, &session, "e2", &reason("still needed")));

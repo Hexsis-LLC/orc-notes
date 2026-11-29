@@ -4,6 +4,7 @@
 use crate::entry;
 use crate::error::Result;
 use crate::fog::Resolution;
+use crate::next_step::NextBy;
 use crate::types::StatusGroup;
 use crate::version::entry_id;
 use crate::workspace::Workspace;
@@ -35,6 +36,14 @@ pub struct MapNode {
     pub status_group: StatusGroup,
     pub needs_human: bool,
     pub has_human_note: bool,
+    /// Its next step, or `None` when it has none (spec FR-011).
+    pub next_step: Option<String>,
+    /// Who takes the next step.
+    pub next_by: Option<NextBy>,
+    /// When the next step last changed, clearing included.
+    pub next_step_changed_at: Option<String>,
+    /// Whether the entry is drifting (spec FR-014).
+    pub drifting: bool,
     pub session: String,
     pub blocked_by: Vec<String>,
     pub fog: Vec<MapFog>,
@@ -74,6 +83,9 @@ struct Row {
     group: StatusGroup,
     needs_human: bool,
     has_human_note: bool,
+    next_step: Option<String>,
+    next_by: Option<NextBy>,
+    next_step_changed_at: Option<String>,
     session: String,
     parent: Option<i64>,
 }
@@ -84,7 +96,7 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
     {
         let mut stmt = conn.prepare(
             "SELECT e.id, e.number, e.title, st.name, st.status_group, st.needs_human, s.name, e.parent_id,
-                    e.human_note IS NOT NULL
+                    e.human_note IS NOT NULL, e.next_step, e.next_by, e.next_step_changed_at
                FROM entries e
                JOIN statuses st ON st.id = e.status_id
                JOIN sessions s ON s.id = e.session_id
@@ -103,6 +115,11 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
                     session: row.get(6)?,
                     parent: row.get(7)?,
                     has_human_note: row.get(8)?,
+                    next_step: row.get(9)?,
+                    next_by: row
+                        .get::<_, Option<String>>(10)?
+                        .and_then(|by| by.parse().ok()),
+                    next_step_changed_at: row.get(11)?,
                 },
             ))
         })?;
@@ -257,6 +274,11 @@ fn node(
         status_group: row.group,
         needs_human: row.needs_human,
         has_human_note: row.has_human_note,
+        next_step: row.next_step.clone(),
+        next_by: row.next_by,
+        next_step_changed_at: row.next_step_changed_at.clone(),
+        // Drift isn't computed yet, so no entry is drifting (ADR 0010).
+        drifting: false,
         session: row.session.clone(),
         blocked_by: blocked
             .get(&id)

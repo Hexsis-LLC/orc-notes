@@ -126,6 +126,7 @@ mod given_a_session_with_nested_entries_a_blocker_and_fog {
                 workflow: "work".into(),
                 status: "todo".into(),
                 parent: Some("e1".into()),
+                next_step: Some(crate::support::next_step()),
                 ..Default::default()
             };
             test.write(|tx| entry::add(tx, &workspace, &session, &child));
@@ -193,6 +194,7 @@ mod given_an_entry_whose_parent_is_in_another_session {
             workflow: "work".into(),
             status: "todo".into(),
             parent: Some("e1".into()),
+            next_step: Some(crate::support::next_step()),
             ..Default::default()
         };
         test.write(|tx| entry::add(tx, &workspace, &session, &child));

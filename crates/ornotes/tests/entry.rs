@@ -51,7 +51,7 @@ mod given_an_open_session {
         let env = Env::with_session();
         let mut command = env.command(&env.repo);
         command
-            .args([
+            .args(env.args_with_next_step(&[
                 "--json",
                 "--session",
                 "s1",
@@ -64,7 +64,7 @@ mod given_an_open_session {
                 "todo",
                 "--body-file",
                 "-",
-            ])
+            ]))
             .write_stdin("# Plan\n\nSteps.\n");
 
         let output = command.output().unwrap();

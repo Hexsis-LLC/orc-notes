@@ -173,6 +173,7 @@ pub struct EntryState<'a> {
     pub status: &'a str,
     pub session: &'a str,
     pub deleted: bool,
+    pub has_next_step: bool,
 }
 
 impl<'a> From<&'a Snapshot> for EntryState<'a> {
@@ -182,6 +183,7 @@ impl<'a> From<&'a Snapshot> for EntryState<'a> {
             status: &snapshot.status,
             session: &snapshot.session,
             deleted: snapshot.deleted,
+            has_next_step: snapshot.next_step.is_some(),
         }
     }
 }
@@ -192,6 +194,7 @@ impl<'a> From<&'a Snapshot> for EntryState<'a> {
 /// workflow change, such as a status rename, changed the entry.
 pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<String> {
     let status_changed = changed.iter().any(|field| field == "status");
+    let next_step_changed = changed.iter().any(|field| field == "next_step");
     changed
         .iter()
         .filter_map(|field| match field.as_str() {
@@ -211,6 +214,10 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "deleted" => Some("restored".to_owned()),
             "human_note" => Some("human note changed".to_owned()),
             "touched" => Some("touched".to_owned()),
+            "next_step" if state.has_next_step => Some("next step changed".to_owned()),
+            "next_step" => Some("next step cleared".to_owned()),
+            "next_by" if next_step_changed => None,
+            "next_by" => Some("next step's owner changed".to_owned()),
             other => Some(format!("{other} changed")),
         })
         .collect()

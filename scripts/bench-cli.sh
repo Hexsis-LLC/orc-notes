@@ -34,7 +34,7 @@ cd "$WORK/repo"
 
 echo "Seeding 1,000 entries..."
 for n in $(seq 1 1000); do
-  "$BIN" --session bench entry add "Seeded entry $n" --workflow work --status todo --body "Body of entry $n." >/dev/null
+  "$BIN" --session bench entry add "Seeded entry $n" --workflow work --status todo --next-step "Start it." --next-by agent --body "Body of entry $n." >/dev/null
 done
 
 TIMEFORMAT=%R
@@ -48,8 +48,8 @@ average_ms() {
 
 list() { "$BIN" entry list --all >/dev/null; }
 show() { "$BIN" entry show "e$1"; }
-add() { "$BIN" --session bench entry add "Timed entry $1" --workflow work --status todo; }
-status() { "$BIN" --session bench entry status "e$1" doing; }
+add() { "$BIN" --session bench entry add "Timed entry $1" --workflow work --status todo --next-step "Start it." --next-by agent; }
+status() { "$BIN" --session bench entry status "e$1" doing --next-step "Finish it." --next-by agent; }
 
 list_ms=$(average_ms list)
 show_ms=$(average_ms show)

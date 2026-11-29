@@ -5,6 +5,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::link::{self, LinkKind};
+use crate::next_step::{self, NextBy, NextStep};
 use crate::note_shape;
 use crate::session::Session;
 use crate::types::{HumanNote, Reason, StatusGroup};
@@ -50,6 +51,15 @@ pub struct Entry {
     /// Whether it has a human note; the note itself shows only through
     /// `entry human-note` (spec FR-049).
     pub has_human_note: bool,
+    /// Its next step, or `None` when it has none, as a finished entry never
+    /// does (spec FR-011).
+    pub next_step: Option<String>,
+    /// Who takes the next step.
+    pub next_by: Option<NextBy>,
+    /// When the next step last changed, clearing included.
+    pub next_step_changed_at: Option<String>,
+    /// Whether the entry is drifting (spec FR-014).
+    pub drifting: bool,
     pub version: i64,
     pub created_at: String,
     pub updated_at: String,
@@ -68,6 +78,14 @@ pub struct EntrySummary {
     pub parent: Option<String>,
     pub deleted: bool,
     pub has_human_note: bool,
+    /// Its next step, or `None` when it has none (spec FR-011).
+    pub next_step: Option<String>,
+    /// Who takes the next step.
+    pub next_by: Option<NextBy>,
+    /// When the next step last changed, clearing included.
+    pub next_step_changed_at: Option<String>,
+    /// Whether the entry is drifting (spec FR-014).
+    pub drifting: bool,
     pub version: i64,
     pub updated_at: String,
 }
@@ -94,17 +112,28 @@ pub fn find_row(conn: &Connection, workspace: &Workspace, id: &str) -> Result<i6
 /// Loads an entry by its row ID.
 pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
     let snapshot = version::snapshot(conn, row)?;
-    let (number, version, created_at, updated_at, has_human_note): (
+    let (number, version, created_at, updated_at, has_human_note, next_step_changed_at): (
         i64,
         i64,
         String,
         String,
         bool,
+        Option<String>,
     ) = conn.query_row(
-        "SELECT number, version, created_at, updated_at, human_note IS NOT NULL
+        "SELECT number, version, created_at, updated_at, human_note IS NOT NULL,
+                next_step_changed_at
                FROM entries WHERE id = ?1",
         [row],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        },
     )?;
     Ok(Entry {
         row,
@@ -121,11 +150,19 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         related_to: snapshot.related_to,
         deleted: snapshot.deleted,
         has_human_note,
+        next_step: snapshot.next_step,
+        next_by: snapshot.next_by,
+        next_step_changed_at,
+        drifting: DRIFTING,
         version,
         created_at,
         updated_at,
     })
 }
+
+/// Whether an entry is drifting. Drift isn't computed yet, so no entry is;
+/// an entry with no next step never is (ADR 0010).
+const DRIFTING: bool = false;
 
 /// Finds an entry by ID.
 pub fn get(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Entry> {
@@ -223,6 +260,9 @@ pub struct NewEntry {
     pub related_to: Vec<String>,
     /// Its human note, written in the same command.
     pub human_note: Option<HumanNote>,
+    /// Its next step and who takes it, which every new entry needs (spec
+    /// FR-008); `None` is refused with `NEXT_STEP_REQUIRED`.
+    pub next_step: Option<NextStep>,
 }
 
 /// Refuses a done-group `status` of `workflow` as where an entry starts or
@@ -280,6 +320,20 @@ pub(crate) fn insert(
             status.name
         )
     })?;
+    next_step::check_for_target(
+        "the new entry",
+        &status.name,
+        false,
+        new.next_step.as_ref(),
+        || {
+            format!(
+                "ornotes entry add <title> --workflow {} --status {} {}",
+                workflow.name,
+                status.name,
+                next_step::FLAGS
+            )
+        },
+    )?;
     let number: i64 = conn.query_row(
         "UPDATE workspaces SET next_entry_number = next_entry_number + 1 WHERE id = ?1
          RETURNING next_entry_number - 1",
@@ -289,8 +343,10 @@ pub(crate) fn insert(
     let now = clock::now();
     conn.execute(
         "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, body,
-                              human_note, version, created_at, updated_at, checked_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?9, ?9)",
+                              human_note, version, created_at, updated_at, checked_at,
+                              next_step, next_by, next_step_changed_at, next_step_log_mark)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?9, ?9, ?10, ?11, ?9,
+                 (SELECT MAX(id) FROM log_lines))",
         params![
             workspace.id,
             number,
@@ -300,7 +356,9 @@ pub(crate) fn insert(
             new.title,
             new.body.clone().unwrap_or_default(),
             new.human_note.as_ref().map(HumanNote::as_str),
-            now
+            now,
+            new.next_step.as_ref().map(NextStep::text),
+            new.next_step.as_ref().map(|next| next.by().as_str())
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -374,6 +432,8 @@ pub struct EntryEdit {
     pub human_note: Option<HumanNote>,
     /// Empties the body; it can't go with `body` or `append`.
     pub clear_body: bool,
+    /// Changes the next step, which a finished entry can't have.
+    pub next_step: Option<NextStep>,
 }
 
 impl EntryEdit {
@@ -396,11 +456,18 @@ pub fn edit(
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
-    if edit.title.is_none() && !edit.changes_body() && edit.human_note.is_none() {
+    if edit.title.is_none()
+        && !edit.changes_body()
+        && edit.human_note.is_none()
+        && edit.next_step.is_none()
+    {
         return Err(Error::new(
             ErrorCode::InvalidInput,
-            "give at least one of --title, --body, --body-file, --append, --clear-body, --human-note, or --human-note-file",
+            "give at least one of --title, --body, --body-file, --append, --clear-body, --human-note, --human-note-file, or --next-step with --next-by",
         ));
+    }
+    if edit.next_step.is_some() {
+        refuse_next_step_when_finished(&entry)?;
     }
     if edit.clear_body && (edit.body.is_some() || edit.append.is_some()) {
         return Err(Error::new(
@@ -449,16 +516,93 @@ pub fn edit(
         params![entry.row, body],
     )?;
     write_human_note(conn, entry.row, edit.human_note.as_ref())?;
-    if version::write_entry_version(conn, entry.row, acting.id, Default::default())?.is_none() {
+    let changed_next = match &edit.next_step {
+        Some(next) => write_next_step_if_new(conn, entry.row, next)?,
+        None => false,
+    };
+    if version::write_entry_version(conn, entry.row, acting.id, next_step_note(changed_next))?
+        .is_none()
+    {
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
-                "this edit leaves {} as it is: its title, body, and human note already read so; nothing changed",
+                "this edit leaves {} as it is: its title, body, human note, and next step already read so; nothing changed",
                 entry.id
             ),
         )
         .with_details(json!({"entry": entry.id})));
     }
+    load(conn, entry.row)
+}
+
+/// Refuses a next step for a finished entry with `INVALID_INPUT`: finishing
+/// clears it, so the entry must be reopened with one first (spec FR-009).
+fn refuse_next_step_when_finished(entry: &Entry) -> Result<()> {
+    if entry.status_group != StatusGroup::Done {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::InvalidInput,
+        format!(
+            "{id} is finished in '{status}', and a finished entry has no next step; to give it one, reopen it with `ornotes entry status {id} <status> --reason <text> {flags}`",
+            id = entry.id,
+            status = entry.status,
+            flags = next_step::FLAGS
+        ),
+    )
+    .with_details(json!({"entry": entry.id, "status": entry.status})))
+}
+
+/// Writes `next` as the entry's next step unless it already has it, and
+/// says whether it wrote it.
+fn write_next_step_if_new(conn: &Connection, row: i64, next: &NextStep) -> Result<bool> {
+    if next_step::is_current(conn, row, next)? {
+        return Ok(false);
+    }
+    next_step::write(conn, row, Some(next))?;
+    Ok(true)
+}
+
+/// The version note of a change that changed the next step when `changed`:
+/// it names `next_step` even when only its owner changed, since the pair is
+/// one next step (spec FR-009).
+fn next_step_note(changed: bool) -> version::VersionNote<'static> {
+    version::VersionNote {
+        reason: None,
+        also_changed: if changed { &[NEXT_STEP_FIELD] } else { &[] },
+    }
+}
+
+/// The changed-field name of a version that changed the next step.
+pub const NEXT_STEP_FIELD: &str = "next_step";
+
+/// Changes an unfinished entry's next step, writing a version whose changed
+/// fields include `next_step`, and `next_by` when the owner changed. The pair
+/// it already has is refused with `NO_CHANGE`, and a finished entry with
+/// `INVALID_INPUT`. It is an entry-level change, so it restarts the entry's
+/// staleness clock (spec FR-009).
+pub fn set_next_step(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    next: &NextStep,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
+    refuse_next_step_when_finished(&entry)?;
+    if !write_next_step_if_new(conn, entry.row, next)? {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{} already has this next step, taken by {}; nothing changed",
+                entry.id,
+                next.by()
+            ),
+        )
+        .with_details(json!({"entry": entry.id})));
+    }
+    version::write_entry_version(conn, entry.row, acting.id, next_step_note(true))?;
     load(conn, entry.row)
 }
 
@@ -618,6 +762,8 @@ pub fn allowed_moves(
 pub struct ChangeNotes<'a> {
     pub reason: Option<&'a Reason>,
     pub human_note: Option<&'a HumanNote>,
+    /// The next step a change into an unfinished status gives the entry.
+    pub next_step: Option<&'a NextStep>,
 }
 
 impl<'a> ChangeNotes<'a> {
@@ -626,6 +772,7 @@ impl<'a> ChangeNotes<'a> {
         ChangeNotes {
             reason: Some(reason),
             human_note: None,
+            next_step: None,
         }
     }
 
@@ -634,6 +781,47 @@ impl<'a> ChangeNotes<'a> {
         ChangeNotes {
             reason: None,
             human_note: Some(human_note),
+            next_step: None,
+        }
+    }
+
+    /// Notes that carry only `next_step`.
+    pub fn next_step(next_step: &'a NextStep) -> ChangeNotes<'a> {
+        ChangeNotes {
+            reason: None,
+            human_note: None,
+            next_step: Some(next_step),
+        }
+    }
+
+    /// These notes with `next_step` too.
+    pub fn with_next_step(self, next_step: &'a NextStep) -> ChangeNotes<'a> {
+        ChangeNotes {
+            next_step: Some(next_step),
+            ..self
+        }
+    }
+
+    /// The flags that repeat these notes in refusal advice, such as
+    /// ` --reason <text>`, with the next step's flags last.
+    fn advice_flags(&self) -> String {
+        let mut flags = String::new();
+        if self.reason.is_some() {
+            flags.push_str(" --reason <text>");
+        }
+        if self.human_note.is_some() {
+            flags.push_str(" --human-note-file <path>");
+        }
+        flags.push(' ');
+        flags.push_str(next_step::FLAGS);
+        flags
+    }
+
+    /// Writes the next step these notes carry, if any, onto the entry.
+    fn write_next_step(&self, conn: &Connection, row: i64) -> Result<()> {
+        match self.next_step {
+            Some(next) => next_step::write(conn, row, Some(next)),
+            None => Ok(()),
         }
     }
 
@@ -1323,8 +1511,8 @@ fn refuse_held(
 }
 
 /// Moves an entry to another status of its workflow, refusing a change that
-/// no transition allows. A move that needs a reason is refused; see
-/// [`set_status_with`].
+/// no transition allows. A move that needs a reason, or into an unfinished
+/// status, which needs a next step, is refused; see [`set_status_with`].
 pub fn set_status(
     conn: &Connection,
     workspace: &Workspace,
@@ -1337,7 +1525,10 @@ pub fn set_status(
 
 /// [`set_status`] with the notes the change records. A move into a status
 /// that requires a reason, or along a transition that does, is refused with
-/// `REASON_REQUIRED` unless `notes` carries one (spec FR-024).
+/// `REASON_REQUIRED` unless `notes` carries one (spec FR-024). A move into an
+/// unfinished status is refused with `NEXT_STEP_REQUIRED` unless `notes`
+/// carries a next step, and one into a done-group status with
+/// `INVALID_INPUT` if it does; finishing clears the next step (spec FR-008).
 pub fn set_status_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -1411,10 +1602,25 @@ pub fn set_status_with(
             "to": target.name,
         })));
     }
+    next_step::check_for_target(
+        &entry.id,
+        &target.name,
+        target.group == StatusGroup::Done,
+        notes.next_step,
+        || {
+            format!(
+                "ornotes entry status {} {}{}",
+                entry.id,
+                target.name,
+                notes.advice_flags()
+            )
+        },
+    )?;
     conn.execute(
         "UPDATE entries SET status_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
     )?;
+    notes.write_next_step(conn, entry.row)?;
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
@@ -1429,8 +1635,8 @@ pub fn set_status_with(
 /// be in the done group (spec FR-021). A move within the entry's own
 /// workflow is refused with `INVALID_INPUT`, since `entry status` moves it
 /// there along the workflow's transitions. Reopening a finished entry, or
-/// landing in a status that requires a reason, is refused without one; see
-/// [`set_workflow_with`].
+/// landing in a status that requires a reason, is refused without one, and
+/// every move without a next step; see [`set_workflow_with`].
 pub fn set_workflow(
     conn: &Connection,
     workspace: &Workspace,
@@ -1453,7 +1659,9 @@ pub fn set_workflow(
 /// [`set_workflow`] with the notes the change records. Moving a finished
 /// entry reopens it, and landing in a status that requires a reason needs
 /// one: each is refused with `REASON_REQUIRED` unless `notes` carries a
-/// reason (spec FR-021, FR-024). Both are refused before the change.
+/// reason (spec FR-021, FR-024). Both are refused before the change, as is
+/// a move whose `notes` carry no next step, with `NEXT_STEP_REQUIRED` (spec
+/// FR-008).
 pub fn set_workflow_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -1529,10 +1737,26 @@ pub fn set_workflow_with(
             "to": {"workflow": target.name, "status": target_status.name},
         })));
     }
+    next_step::check_for_target(
+        &entry.id,
+        &target_status.name,
+        false,
+        notes.next_step,
+        || {
+            format!(
+                "ornotes entry workflow {} {} --status {}{}",
+                entry.id,
+                target.name,
+                target_status.name,
+                notes.advice_flags()
+            )
+        },
+    )?;
     conn.execute(
         "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
         params![entry.row, target.id, target_status.id],
     )?;
+    notes.write_next_step(conn, entry.row)?;
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
@@ -1769,7 +1993,8 @@ pub struct ListFilter {
 
 const SUMMARY_SELECT: &str =
     "SELECT e.number, e.title, w.name, st.name, st.status_group, st.needs_human, s.name,
-        p.number, e.deleted_at IS NOT NULL, e.version, e.updated_at, e.human_note IS NOT NULL
+        p.number, e.deleted_at IS NOT NULL, e.version, e.updated_at, e.human_note IS NOT NULL,
+        e.next_step, e.next_by, e.next_step_changed_at
    FROM entries e
    JOIN workflows w ON w.id = e.workflow_id
    JOIN statuses st ON st.id = e.status_id
@@ -1789,6 +2014,12 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
         parent: row.get::<_, Option<i64>>(7)?.map(entry_id),
         deleted: row.get(8)?,
         has_human_note: row.get(11)?,
+        next_step: row.get(12)?,
+        next_by: row
+            .get::<_, Option<String>>(13)?
+            .and_then(|by| by.parse().ok()),
+        next_step_changed_at: row.get(14)?,
+        drifting: DRIFTING,
         version: row.get(9)?,
         updated_at: row.get(10)?,
     })
@@ -1976,6 +2207,14 @@ pub struct Change {
     pub session: String,
     pub deleted: bool,
     pub has_human_note: bool,
+    /// Its next step now, or `None` when it has none (spec FR-011).
+    pub next_step: Option<String>,
+    /// Who takes the next step.
+    pub next_by: Option<NextBy>,
+    /// When the next step last changed, clearing included.
+    pub next_step_changed_at: Option<String>,
+    /// Whether the entry is drifting now (spec FR-014).
+    pub drifting: bool,
     pub version: i64,
     pub written_at: String,
     pub changed: Vec<String>,
@@ -2073,6 +2312,10 @@ pub fn changes_since(
             session: entry.session,
             deleted: entry.deleted,
             has_human_note: entry.has_human_note,
+            next_step: entry.next_step,
+            next_by: entry.next_by,
+            next_step_changed_at: entry.next_step_changed_at,
+            drifting: entry.drifting,
             version: entry.version,
             written_at,
             changed: fields,
@@ -2262,7 +2505,9 @@ pub fn restore(
 
 /// [`restore`] with the notes the change records. Restoring always needs a
 /// reason, as deleting does, so `notes` without one is refused with
-/// `REASON_REQUIRED` before anything changes.
+/// `REASON_REQUIRED` before anything changes. Restoring into an unfinished
+/// status needs a next step and into a done-group status takes none, as
+/// [`set_status_with`] does (spec FR-008).
 pub fn restore_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -2287,10 +2532,18 @@ pub fn restore_with(
             format!("{id} isn't deleted"),
         ));
     }
+    next_step::check_for_target(
+        &entry.id,
+        &entry.status,
+        entry.status_group == StatusGroup::Done,
+        notes.next_step,
+        || format!("ornotes entry restore {}{}", entry.id, notes.advice_flags()),
+    )?;
     conn.execute(
         "UPDATE entries SET deleted_at = NULL WHERE id = ?1",
         [entry.row],
     )?;
+    notes.write_next_step(conn, entry.row)?;
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;

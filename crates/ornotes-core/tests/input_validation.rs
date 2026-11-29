@@ -26,6 +26,7 @@ fn add_code(title: &str) -> ErrorCode {
         title: title.to_owned(),
         workflow: "work".to_owned(),
         status: "todo".to_owned(),
+        next_step: Some(crate::support::next_step()),
         ..Default::default()
     };
     test.write_err(|tx| entry::add(tx, &workspace, &session, &new))
@@ -62,6 +63,7 @@ mod given_a_session {
             title: "Ship  the CLI".to_owned(),
             workflow: "work".to_owned(),
             status: "todo".to_owned(),
+            next_step: Some(crate::support::next_step()),
             ..Default::default()
         };
 
@@ -136,8 +138,17 @@ mod given_a_fog_item {
             Ok(())
         });
 
-        let error =
-            test.write_err(|tx| fog::promote(tx, &workspace, &session, "f1", "work", "todo"));
+        let error = test.write_err(|tx| {
+            fog::promote(
+                tx,
+                &workspace,
+                &session,
+                "f1",
+                "work",
+                "todo",
+                &crate::support::next_step(),
+            )
+        });
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
     }
