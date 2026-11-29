@@ -189,6 +189,8 @@ mod given_entries_in_waiting {
                 "waiting",
                 "--move-to",
                 "doing",
+                "--reason",
+                "reshaping the workflow",
             ]);
             env
         }
@@ -236,6 +238,8 @@ mod given_entries_in_waiting {
                 "waiting",
                 "--move-to",
                 "nowhere",
+                "--reason",
+                "reshaping the workflow",
             ]);
             (env, run)
         }

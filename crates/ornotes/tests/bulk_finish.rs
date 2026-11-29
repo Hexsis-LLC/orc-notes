@@ -137,6 +137,8 @@ mod given_entries_in_waiting {
             "work:waiting",
             "--to",
             "work:doing",
+            "--reason",
+            "reshaping the workflow",
         ]);
 
         assert!(run.stdout.contains("e1  one") && run.stdout.contains("e2  two"));
@@ -162,6 +164,8 @@ mod given_an_entry_in_waiting_holding_fog {
                     "waiting",
                     "--move-to",
                     "done",
+                    "--reason",
+                    "reshaping the workflow",
                 ],
             );
             (env, run)

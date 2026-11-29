@@ -314,3 +314,51 @@ pub fn build_workflow(
     }
     workflow::get(tx, workspace, name)
 }
+
+/// The reason the helpers below give for a workflow change that moves
+/// entries, which needs one.
+pub const MOVE_REASON: &str = "reshaping the workflow";
+
+/// Removes the status `status` of `workflow`, moving its entries to `to`
+/// with the reason [`MOVE_REASON`].
+pub fn remove_status_moving(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    workflow: &str,
+    status: &str,
+    to: &str,
+) -> Result<ornotes_core::workflow::Workflow> {
+    let why = reason(MOVE_REASON);
+    ornotes_core::workflow::remove_status_with(
+        tx,
+        workspace,
+        session,
+        workflow,
+        status,
+        Some(to),
+        ornotes_core::workflow::ChangeOptions::reason(&why),
+    )
+    .map(|changed| changed.workflow)
+}
+
+/// Deletes the workflow `workflow`, moving its entries to `to` with the
+/// reason [`MOVE_REASON`].
+pub fn delete_moving(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    workflow: &str,
+    to: (&str, &str),
+) -> Result<ornotes_core::workflow::Workflow> {
+    let why = reason(MOVE_REASON);
+    ornotes_core::workflow::delete_with(
+        tx,
+        workspace,
+        session,
+        workflow,
+        Some(to),
+        ornotes_core::workflow::ChangeOptions::reason(&why),
+    )
+    .map(|changed| changed.workflow)
+}

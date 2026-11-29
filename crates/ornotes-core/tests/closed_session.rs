@@ -7,7 +7,8 @@ use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, session_work};
 use support::{
-    TestWorkspace, ack_all, add_done_entry, add_entry, human_notes, mark_deleted, start_session,
+    MOVE_REASON, TestWorkspace, ack_all, add_done_entry, add_entry, delete_moving, human_notes,
+    mark_deleted, reason, remove_status_moving, start_session,
 };
 
 /// Session s1, closed, holding done entries e1 (with done child e2) and e4
@@ -86,6 +87,7 @@ mod given_a_closed_session_and_a_workflow_change {
         let notes = human_notes(r#"{"e1": "For a person.", "e2": "For a person."}"#);
         let options = workflow::ChangeOptions {
             human_notes: Some(&notes),
+            ..Default::default()
         };
 
         let work = test.write(|tx| {
@@ -99,9 +101,8 @@ mod given_a_closed_session_and_a_workflow_change {
     fn when_its_done_status_is_removed_moving_entries_to_doing_then_it_is_refused() {
         let (mut test, workspace, s2) = setup();
 
-        let error = test.write_err(|tx| {
-            workflow::remove_status(tx, &workspace, &s2, "work", "done", Some("doing"))
-        });
+        let error =
+            test.write_err(|tx| remove_status_moving(tx, &workspace, &s2, "work", "done", "doing"));
 
         assert_eq!(error.code, ErrorCode::SessionClosed);
     }
@@ -110,8 +111,17 @@ mod given_a_closed_session_and_a_workflow_change {
     fn when_its_done_status_is_merged_into_doing_then_it_is_refused() {
         let (mut test, workspace, s2) = setup();
 
-        let error = test
-            .write_err(|tx| workflow::merge_status(tx, &workspace, &s2, "work", "done", "doing"));
+        let error = test.write_err(|tx| {
+            workflow::merge_status(
+                tx,
+                &workspace,
+                &s2,
+                "work",
+                "done",
+                "doing",
+                &reason(MOVE_REASON),
+            )
+        });
 
         assert_eq!(error.code, ErrorCode::SessionClosed);
     }
@@ -121,7 +131,14 @@ mod given_a_closed_session_and_a_workflow_change {
         let (mut test, workspace, s2) = setup();
 
         let error = test.write_err(|tx| {
-            workflow::move_entries(tx, &workspace, &s2, ("work", "done"), ("work", "doing"))
+            workflow::move_entries(
+                tx,
+                &workspace,
+                &s2,
+                ("work", "done"),
+                ("work", "doing"),
+                &reason(MOVE_REASON),
+            )
         });
 
         assert_eq!(error.code, ErrorCode::SessionClosed);
@@ -131,8 +148,8 @@ mod given_a_closed_session_and_a_workflow_change {
     fn when_its_entrys_workflow_is_deleted_moving_entries_to_todo_then_it_is_refused() {
         let (mut test, workspace, s2) = setup();
 
-        let error = test
-            .write_err(|tx| workflow::delete(tx, &workspace, &s2, "check", Some(("work", "todo"))));
+        let error =
+            test.write_err(|tx| delete_moving(tx, &workspace, &s2, "check", ("work", "todo")));
 
         assert_eq!(error.code, ErrorCode::SessionClosed);
     }
@@ -141,7 +158,14 @@ mod given_a_closed_session_and_a_workflow_change {
     fn when_a_refused_move_rolls_back_then_no_entry_gets_a_version() {
         let (mut test, workspace, s2) = setup();
         test.write_err(|tx| {
-            workflow::move_entries(tx, &workspace, &s2, ("work", "done"), ("work", "doing"))
+            workflow::move_entries(
+                tx,
+                &workspace,
+                &s2,
+                ("work", "done"),
+                ("work", "doing"),
+                &reason(MOVE_REASON),
+            )
         });
 
         let e1 = test.read(|tx| entry::get(tx, &workspace, "e1"));

@@ -495,7 +495,9 @@ mod given_entries_in_doing {
                 "work",
                 "doing",
                 "--into",
-                "needs-human"
+                "needs-human",
+                "--reason",
+                "reshaping the workflow"
             ]),
             expected()
         );
@@ -512,7 +514,9 @@ mod given_entries_in_doing {
                 "work",
                 "doing",
                 "--move-to",
-                "needs-human"
+                "needs-human",
+                "--reason",
+                "reshaping the workflow"
             ]),
             expected()
         );
@@ -527,7 +531,9 @@ mod given_entries_in_doing {
                 "--from",
                 "work:doing",
                 "--to",
-                "question:asked"
+                "question:asked",
+                "--reason",
+                "reshaping the workflow"
             ]),
             expected()
         );
@@ -537,7 +543,15 @@ mod given_entries_in_doing {
     fn when_work_is_deleted_moving_its_entries_to_question_asked_then_it_is_refused_and_nothing_moves()
      {
         assert_eq!(
-            refused(&["workflow", "delete", "work", "--move-to", "question:asked"]),
+            refused(&[
+                "workflow",
+                "delete",
+                "work",
+                "--move-to",
+                "question:asked",
+                "--reason",
+                "reshaping the workflow"
+            ]),
             expected()
         );
     }
@@ -554,6 +568,8 @@ mod given_entries_in_doing {
             "work:doing",
             "--to",
             "question:asked",
+            "--reason",
+            "reshaping the workflow",
             "--human-notes",
             &path,
         ]);

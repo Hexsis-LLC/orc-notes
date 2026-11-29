@@ -9,13 +9,14 @@ mod support;
 use ornotes_core::entry::{self, ChangeNotes, EntryEdit, NewEntry};
 use ornotes_core::fog::{self, Resolution};
 use ornotes_core::session::Session;
-use ornotes_core::types::StatusGroup;
+use ornotes_core::types::{Reason, StatusGroup};
 use ornotes_core::workflow::{self, ChangeOptions, HumanNotes, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode};
+use std::sync::LazyLock;
 use support::{
-    TestWorkspace, add_entry, human_note, human_notes, mark_deleted, set_status_noted,
-    start_session,
+    MOVE_REASON, TestWorkspace, add_entry, delete_moving, human_note, human_notes, mark_deleted,
+    reason, remove_status_moving, set_status_noted, start_session,
 };
 
 /// Session s1 holding e1 in `work`/`doing`.
@@ -44,9 +45,14 @@ fn version_count(test: &mut TestWorkspace) -> i64 {
     test.read(|tx| Ok(tx.query_row("SELECT COUNT(*) FROM entry_versions", [], |r| r.get(0))?))
 }
 
+/// The reason the workflow changes here give, for those that move entries.
+static WHY: LazyLock<Reason> = LazyLock::new(|| reason(MOVE_REASON));
+
+/// Options carrying `notes`, and a reason for a change that moves entries.
 fn with_notes(notes: &HumanNotes) -> ChangeOptions<'_> {
     ChangeOptions {
         human_notes: Some(notes),
+        reason: Some(&WHY),
     }
 }
 
@@ -666,8 +672,16 @@ mod given_entries_in_doing {
 
         fn act() -> (Error, Vec<String>, i64) {
             refused(|tx, workspace, session| {
-                workflow::merge_status(tx, workspace, session, "work", "doing", "needs-human")
-                    .map(|_| ())
+                workflow::merge_status(
+                    tx,
+                    workspace,
+                    session,
+                    "work",
+                    "doing",
+                    "needs-human",
+                    &reason(MOVE_REASON),
+                )
+                .map(|_| ())
             })
         }
 
@@ -688,15 +702,8 @@ mod given_entries_in_doing {
 
         fn act() -> (Error, Vec<String>, i64) {
             refused(|tx, workspace, session| {
-                workflow::remove_status(
-                    tx,
-                    workspace,
-                    session,
-                    "work",
-                    "doing",
-                    Some("needs-human"),
-                )
-                .map(|_| ())
+                remove_status_moving(tx, workspace, session, "work", "doing", "needs-human")
+                    .map(|_| ())
             })
         }
 
@@ -723,6 +730,7 @@ mod given_entries_in_doing {
                     session,
                     ("work", "doing"),
                     ("question", "asked"),
+                    &reason(MOVE_REASON),
                 )
                 .map(|_| ())
             })
@@ -745,8 +753,7 @@ mod given_entries_in_doing {
 
         fn act() -> (Error, Vec<String>, i64) {
             refused(|tx, workspace, session| {
-                workflow::delete(tx, workspace, session, "check", Some(("question", "asked")))
-                    .map(|_| ())
+                delete_moving(tx, workspace, session, "check", ("question", "asked")).map(|_| ())
             })
         }
 

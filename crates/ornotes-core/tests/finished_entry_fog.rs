@@ -10,8 +10,8 @@ use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode, fog};
 use serde_json::json;
 use support::{
-    TestWorkspace, add_done_entry, add_entry, human_notes, reason, set_status_because,
-    start_session,
+    MOVE_REASON, TestWorkspace, add_done_entry, add_entry, delete_moving, human_notes, reason,
+    remove_status_moving, set_status_because, start_session,
 };
 
 /// Session s1 holding e1 and e2 in `work`/`doing` with fog items f1 and f2
@@ -123,6 +123,7 @@ mod given_entries_holding_fog_and_a_workflow_change {
         let notes = human_notes(r#"{"e1": "For a person.", "e2": "For a person."}"#);
         let options = workflow::ChangeOptions {
             human_notes: Some(&notes),
+            ..Default::default()
         };
 
         let work = test.write(|tx| {
@@ -138,7 +139,15 @@ mod given_entries_holding_fog_and_a_workflow_change {
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
             let error = test.write_err(|tx| {
-                workflow::merge_status(tx, &workspace, &session, "work", "doing", "done")
+                workflow::merge_status(
+                    tx,
+                    &workspace,
+                    &session,
+                    "work",
+                    "doing",
+                    "done",
+                    &reason(MOVE_REASON),
+                )
             });
             (test, workspace, error)
         }
@@ -161,7 +170,7 @@ mod given_entries_holding_fog_and_a_workflow_change {
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
             let error = test.write_err(|tx| {
-                workflow::remove_status(tx, &workspace, &session, "work", "doing", Some("done"))
+                remove_status_moving(tx, &workspace, &session, "work", "doing", "done")
             });
             (test, workspace, error)
         }
@@ -190,6 +199,7 @@ mod given_entries_holding_fog_and_a_workflow_change {
                     &session,
                     ("work", "doing"),
                     ("work", "done"),
+                    &reason(MOVE_REASON),
                 )
             });
             (test, workspace, error)
@@ -212,9 +222,8 @@ mod given_entries_holding_fog_and_a_workflow_change {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup();
-            let error = test.write_err(|tx| {
-                workflow::delete(tx, &workspace, &session, "check", Some(("work", "done")))
-            });
+            let error = test
+                .write_err(|tx| delete_moving(tx, &workspace, &session, "check", ("work", "done")));
             (test, workspace, error)
         }
 

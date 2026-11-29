@@ -91,6 +91,8 @@ mod given_the_baseline {
                 "work:TODO",
                 "--to",
                 "check:todo",
+                "--reason",
+                "reshaping the workflow",
             ],
         );
 

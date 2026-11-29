@@ -307,10 +307,11 @@ pub enum WorkflowCommand {
     /// Rename a workflow.
     Rename { workflow: String, new_name: String },
     /// Delete a workflow, moving its entries.
+    #[command(mut_arg("reason", |arg| arg.requires("move_to")))]
     Delete {
         workflow: String,
-        /// Where its entries move, as <workflow>:<status>.
-        #[arg(long, value_name = "WORKFLOW:STATUS")]
+        /// Where its entries move, as <workflow>:<status>; needs --reason.
+        #[arg(long, value_name = "WORKFLOW:STATUS", requires = "reason")]
         move_to: Option<String>,
         #[command(flatten)]
         change: EntryChangeArgs,
@@ -322,6 +323,7 @@ pub enum WorkflowCommand {
     #[command(subcommand)]
     Transition(TransitionCommand),
     /// Move every entry in one status to a status of another workflow.
+    #[command(mut_arg("reason", |arg| arg.required(true)))]
     MoveEntries {
         /// <workflow>:<status>
         #[arg(long, value_name = "WORKFLOW:STATUS")]
@@ -334,10 +336,25 @@ pub enum WorkflowCommand {
     },
 }
 
-/// What a workflow change that moves or regroups entries takes beside the
-/// change itself.
+/// What a workflow change that moves entries takes beside the change
+/// itself. Each command that flattens it says when `--reason` is required.
 #[derive(Debug, Args)]
 pub struct EntryChangeArgs {
+    /// A JSON file mapping each entry the change puts into a status that
+    /// needs the human to its human note, such as {"e12": "..."}, or `-` for
+    /// standard input.
+    #[arg(long, value_name = "PATH")]
+    pub human_notes: Option<String>,
+    /// Why the entries move, kept on the workflow change and on each moved
+    /// entry's version.
+    #[arg(long)]
+    pub reason: Option<String>,
+}
+
+/// What a workflow change that regroups or marks entries, but moves none,
+/// takes beside the change itself.
+#[derive(Debug, Args)]
+pub struct HumanNotesArgs {
     /// A JSON file mapping each entry the change puts into a status that
     /// needs the human to its human note, such as {"e12": "..."}, or `-` for
     /// standard input.
@@ -390,9 +407,10 @@ pub enum StatusCommand {
         #[arg(long)]
         position: Option<usize>,
         #[command(flatten)]
-        change: EntryChangeArgs,
+        change: HumanNotesArgs,
     },
-    /// Merge a status into another.
+    /// Merge a status into another, moving its entries.
+    #[command(mut_arg("reason", |arg| arg.required(true)))]
     Merge {
         workflow: String,
         status: String,
@@ -402,10 +420,12 @@ pub enum StatusCommand {
         change: EntryChangeArgs,
     },
     /// Remove a status, moving its entries.
+    #[command(mut_arg("reason", |arg| arg.requires("move_to")))]
     Remove {
         workflow: String,
         status: String,
-        #[arg(long)]
+        /// Where its entries move; needs --reason.
+        #[arg(long, requires = "reason")]
         move_to: Option<String>,
         #[command(flatten)]
         change: EntryChangeArgs,

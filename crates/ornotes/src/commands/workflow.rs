@@ -1,11 +1,12 @@
 //! `ornotes workflow`.
 
-use crate::cli::{EntryChangeArgs, StatusCommand, TransitionCommand, WorkflowCommand};
+use crate::cli::{StatusCommand, TransitionCommand, WorkflowCommand};
 use crate::commands::entry::read_text;
 use crate::commands::instructions::workflow_text;
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render;
+use ornotes_core::types::Reason;
 use ornotes_core::workflow::{
     self, AffectedEntry, ChangeOptions, EntryChange, HumanNotes, NewStatus, StatusChange, Workflow,
 };
@@ -50,7 +51,8 @@ pub fn run(command: &WorkflowCommand, ctx: &mut Context) -> CommandResult {
             change,
         } => {
             let target = move_to.as_deref().map(split_target).transpose()?;
-            let inputs = EntryChangeInputs::read(change)?;
+            let inputs =
+                EntryChangeInputs::read(change.human_notes.as_deref(), change.reason.as_deref())?;
             let (deleted, due) = ctx.session_write(|tx, workspace, session| {
                 workflow::delete_with(
                     tx,
@@ -76,7 +78,8 @@ pub fn run(command: &WorkflowCommand, ctx: &mut Context) -> CommandResult {
         WorkflowCommand::MoveEntries { from, to, change } => {
             let from = split_target(from)?;
             let to = split_target(to)?;
-            let inputs = EntryChangeInputs::read(change)?;
+            let inputs =
+                EntryChangeInputs::read(change.human_notes.as_deref(), change.reason.as_deref())?;
             let (moved, due) = ctx.session_write(|tx, workspace, session| {
                 workflow::move_entries_with(
                     tx,
@@ -156,7 +159,7 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
         } => {
             let needs = flag(*needs_human, *not_needs_human);
             let reason = flag(*requires_reason, *not_requires_reason);
-            let inputs = EntryChangeInputs::read(entry_change)?;
+            let inputs = EntryChangeInputs::read(entry_change.human_notes.as_deref(), None)?;
             entries_change(
                 ctx,
                 |tx, workspace, session| {
@@ -184,7 +187,10 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
             into,
             change: entry_change,
         } => {
-            let inputs = EntryChangeInputs::read(entry_change)?;
+            let inputs = EntryChangeInputs::read(
+                entry_change.human_notes.as_deref(),
+                entry_change.reason.as_deref(),
+            )?;
             entries_change(
                 ctx,
                 |tx, workspace, session| {
@@ -207,7 +213,10 @@ fn status(command: &StatusCommand, ctx: &mut Context) -> CommandResult {
             move_to,
             change: entry_change,
         } => {
-            let inputs = EntryChangeInputs::read(entry_change)?;
+            let inputs = EntryChangeInputs::read(
+                entry_change.human_notes.as_deref(),
+                entry_change.reason.as_deref(),
+            )?;
             entries_change(
                 ctx,
                 |tx, workspace, session| {
@@ -288,22 +297,27 @@ fn transition(command: &TransitionCommand, ctx: &mut Context) -> CommandResult {
 /// from its flags before the change runs.
 struct EntryChangeInputs {
     human_notes: Option<HumanNotes>,
+    reason: Option<Reason>,
 }
 
 impl EntryChangeInputs {
-    /// Reads `--human-notes` (a file, or `-` for standard input).
-    fn read(args: &EntryChangeArgs) -> Result<EntryChangeInputs, Error> {
-        let human_notes = args
-            .human_notes
-            .as_deref()
+    /// Reads `--human-notes` (a file, or `-` for standard input) and
+    /// `--reason`, refusing a blank reason.
+    fn read(human_notes: Option<&str>, reason: Option<&str>) -> Result<EntryChangeInputs, Error> {
+        let human_notes = human_notes
             .map(|path| HumanNotes::parse(&read_text(path)?))
             .transpose()?;
-        Ok(EntryChangeInputs { human_notes })
+        let reason = reason.map(|text| Reason::new(text, "reason")).transpose()?;
+        Ok(EntryChangeInputs {
+            human_notes,
+            reason,
+        })
     }
 
     fn options(&self) -> ChangeOptions<'_> {
         ChangeOptions {
             human_notes: self.human_notes.as_ref(),
+            reason: self.reason.as_ref(),
         }
     }
 }

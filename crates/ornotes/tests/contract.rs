@@ -234,6 +234,8 @@ fn shapes() -> Vec<(String, String)> {
             "work:doing",
             "--to",
             "work:review",
+            "--reason",
+            "reshaping the workflow",
         ]),
     );
     record(
@@ -245,7 +247,15 @@ fn shapes() -> Vec<(String, String)> {
     record(
         "workflow status merge",
         env.write(&[
-            "workflow", "status", "merge", "work", "review", "--into", "doing",
+            "workflow",
+            "status",
+            "merge",
+            "work",
+            "review",
+            "--into",
+            "doing",
+            "--reason",
+            "reshaping the workflow",
         ]),
     );
     env.ack_pending("s1");
@@ -259,6 +269,8 @@ fn shapes() -> Vec<(String, String)> {
         "work:doing",
         "--to",
         "work:parked",
+        "--reason",
+        "reshaping the workflow",
     ]);
     env.ack_pending("s1");
     record(
@@ -271,11 +283,21 @@ fn shapes() -> Vec<(String, String)> {
             "parked",
             "--move-to",
             "doing",
+            "--reason",
+            "reshaping the workflow",
         ]),
     );
     record(
         "workflow delete",
-        env.write(&["workflow", "delete", "check", "--move-to", "work:todo"]),
+        env.write(&[
+            "workflow",
+            "delete",
+            "check",
+            "--move-to",
+            "work:todo",
+            "--reason",
+            "reshaping the workflow",
+        ]),
     );
     env.ack_pending("s1");
     record("link", env.json(&["link", "entry", "e1"]));

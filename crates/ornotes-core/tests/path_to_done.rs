@@ -4,11 +4,12 @@
 mod support;
 
 use ornotes_core::session::Session;
-use ornotes_core::types::StatusGroup;
-use ornotes_core::workflow::{self, NewStatus, StatusChange, Workflow};
+use ornotes_core::types::{Reason, StatusGroup};
+use ornotes_core::workflow::{self, ChangeOptions, NewStatus, StatusChange, Workflow};
 use ornotes_core::workspace::{InitSource, Workspace};
 use ornotes_core::{Error, ErrorCode};
-use support::{TestWorkspace, build_workflow, start_session};
+use std::sync::LazyLock;
+use support::{MOVE_REASON, TestWorkspace, build_workflow, reason, start_session};
 
 /// Session s1 in a workspace created from the Baseline.
 fn setup() -> (TestWorkspace, Workspace, Session) {
@@ -178,15 +179,7 @@ mod given_work_whose_only_way_to_done_is_from_doing {
         let (mut test, workspace, session) = setup_without_any();
 
         let error = test.write_err(|tx| {
-            workflow::merge_status_with(
-                tx,
-                &workspace,
-                &session,
-                "work",
-                "done",
-                "doing",
-                workflow::ChangeOptions::default(),
-            )
+            workflow::merge_status_with(tx, &workspace, &session, "work", "done", "doing", moving())
         });
 
         assert_eq!(error.code, ErrorCode::NoPathToDone);
@@ -342,4 +335,12 @@ mod given_a_workflow_already_without_a_path_to_done {
 
         assert!(changed.status("busy").is_ok());
     }
+}
+
+/// The reason the workflow changes here give, for those that move entries.
+static WHY: LazyLock<Reason> = LazyLock::new(|| reason(MOVE_REASON));
+
+/// Options carrying a reason, for a change that moves entries.
+fn moving() -> ChangeOptions<'static> {
+    ChangeOptions::reason(&WHY)
 }

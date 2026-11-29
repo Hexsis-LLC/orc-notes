@@ -8,11 +8,14 @@ mod support;
 use ornotes_core::entry::{self, NewEntry};
 use ornotes_core::link::{self, LinkKind};
 use ornotes_core::session::Session;
-use ornotes_core::types::StatusGroup;
+use ornotes_core::types::{Reason, StatusGroup};
 use ornotes_core::workflow::{self, AffectedEntry, ChangeOptions, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode};
-use support::{TestWorkspace, add_done_entry, add_entry, mark_deleted, start_session};
+use std::sync::LazyLock;
+use support::{
+    MOVE_REASON, TestWorkspace, add_done_entry, add_entry, mark_deleted, reason, start_session,
+};
 
 /// Session s1 in a fresh workspace.
 fn setup() -> (TestWorkspace, Workspace, Session) {
@@ -86,7 +89,7 @@ mod given_entries_in_doing_blocked_by_unfinished_entries {
                     "work",
                     "doing",
                     "done",
-                    ChangeOptions::default(),
+                    moving(),
                 )
             });
             (test, workspace, error)
@@ -128,7 +131,7 @@ mod given_entries_in_doing_blocked_by_unfinished_entries {
                     "work",
                     "doing",
                     Some("done"),
-                    ChangeOptions::default(),
+                    moving(),
                 )
             });
             (test, workspace, error)
@@ -158,7 +161,7 @@ mod given_entries_in_doing_blocked_by_unfinished_entries {
                     &session,
                     ("work", "doing"),
                     ("work", "done"),
-                    ChangeOptions::default(),
+                    moving(),
                 )
             });
             (test, workspace, error)
@@ -202,7 +205,7 @@ mod given_an_entry_in_check_blocked_by_an_unfinished_entry {
                     &session,
                     "check",
                     Some(("work", "done")),
-                    ChangeOptions::default(),
+                    moving(),
                 )
             });
             (test, workspace, error)
@@ -252,7 +255,7 @@ mod given_a_parent_in_doing_with_an_unfinished_child {
                 session,
                 ("work", "doing"),
                 ("work", "done"),
-                ChangeOptions::default(),
+                moving(),
             )
         })
     }
@@ -399,7 +402,7 @@ mod given_waiting_holding_entries {
                 "work",
                 "waiting",
                 "doing",
-                ChangeOptions::default(),
+                moving(),
             )
         });
 
@@ -418,7 +421,7 @@ mod given_waiting_holding_entries {
                 "work",
                 "waiting",
                 Some("doing"),
-                ChangeOptions::default(),
+                moving(),
             )
         });
 
@@ -436,7 +439,7 @@ mod given_waiting_holding_entries {
                 &session,
                 ("work", "waiting"),
                 ("check", "doing"),
-                ChangeOptions::default(),
+                moving(),
             )
         });
 
@@ -466,7 +469,7 @@ mod given_waiting_holding_entries {
                 &session,
                 "work",
                 Some(("check", "todo")),
-                ChangeOptions::default(),
+                moving(),
             )
         });
 
@@ -537,4 +540,12 @@ mod given_an_empty_waiting_status {
             StatusGroup::Done
         );
     }
+}
+
+/// The reason the workflow changes here give, for those that move entries.
+static WHY: LazyLock<Reason> = LazyLock::new(|| reason(MOVE_REASON));
+
+/// Options carrying a reason, for a change that moves entries.
+fn moving() -> ChangeOptions<'static> {
+    ChangeOptions::reason(&WHY)
 }

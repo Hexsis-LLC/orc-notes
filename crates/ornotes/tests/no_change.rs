@@ -324,6 +324,95 @@ mod given_a_workspace_instruction {
     }
 }
 
+mod given_the_baseline_workflows {
+    use super::*;
+
+    mod when_work_is_renamed_to_its_own_name {
+        use super::*;
+
+        fn act() -> (Env, i64, Value) {
+            let env = setup();
+            let count = write_count(&env, "s1");
+            let refused = refusal(&env, &["workflow", "rename", "work", "work"]);
+            (env, count, refused)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_no_change() {
+            assert_eq!(act().2["error"]["code"], "NO_CHANGE");
+        }
+
+        #[test]
+        fn then_the_write_count_is_unchanged() {
+            let (env, count, _) = act();
+            assert_eq!(write_count(&env, "s1"), count);
+        }
+    }
+
+    #[test]
+    fn when_a_status_is_renamed_to_its_own_name_then_it_is_refused_with_no_change() {
+        let env = setup();
+
+        let refused = refusal(
+            &env,
+            &["workflow", "status", "rename", "work", "todo", "todo"],
+        );
+
+        assert_eq!(refused["error"]["code"], "NO_CHANGE");
+    }
+
+    mod when_a_status_is_set_to_its_own_values {
+        use super::*;
+
+        fn act() -> (Env, i64, Value) {
+            let env = setup();
+            let count = write_count(&env, "s1");
+            let refused = refusal(
+                &env,
+                &[
+                    "workflow",
+                    "status",
+                    "set",
+                    "work",
+                    "todo",
+                    "--group",
+                    "todo",
+                    "--not-needs-human",
+                    "--position",
+                    "1",
+                ],
+            );
+            (env, count, refused)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_no_change() {
+            assert_eq!(act().2["error"]["code"], "NO_CHANGE");
+        }
+
+        #[test]
+        fn then_its_entrys_version_is_unchanged() {
+            let (env, _, _) = act();
+            assert_eq!(version(&env, "e1"), 1);
+        }
+
+        #[test]
+        fn then_the_write_count_is_unchanged() {
+            let (env, count, _) = act();
+            assert_eq!(write_count(&env, "s1"), count);
+        }
+    }
+
+    #[test]
+    fn when_a_status_is_set_with_no_flags_then_it_is_refused_with_no_change() {
+        let env = setup();
+
+        let refused = refusal(&env, &["workflow", "status", "set", "work", "todo"]);
+
+        assert_eq!(refused["error"]["code"], "NO_CHANGE");
+    }
+}
+
 /// Runs a write with `--session s1` and `--json` that must fail, returning
 /// its envelope.
 fn refusal(env: &Env, args: &[&str]) -> Value {
