@@ -3,8 +3,8 @@
   "trackId": "strict-cli",
   "title": "Strict CLI for agents",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "ready",
+  "status": "ready_for_review",
+  "checkpoint": "ready_for_review",
   "revision": 4,
   "dependencies": [],
   "commits": {
@@ -15,14 +15,14 @@
   "artifactProgress": [],
   "operation": null,
   "lastExecution": {
-    "executionId": "2026-11-29T06-01-39-706Z",
-    "journal": "executions/execution-2026-11-29T06-01-39-706Z.json",
+    "executionId": "2026-11-29T06-46-29-767Z",
+    "journal": "executions/execution-2026-11-29T06-46-29-767Z.json",
     "approvalMode": "autonomous",
     "approvalPolicyVersion": 2,
-    "planRevision": 5,
-    "graphDigest": "e7de37bc464aeb2d0caa6636ee5a0213f639a59c9483ccc6a7f09df71f49f278",
-    "headCommit": "ab4f22806f01bfcead54b0ce617276fc8efc7f9a",
-    "completedAt": "2026-11-29T06:34:08.121Z"
+    "planRevision": 6,
+    "graphDigest": "ca283a5e58eaf75ef1e4b9ece4704693aec769e981be746d0d471806f4c67c74",
+    "headCommit": "6085b13261c54f430889feb34f921176b378d5db",
+    "completedAt": "2026-11-29T06:55:32.531Z"
   },
   "reviewCycles": [
     {
@@ -289,6 +289,10 @@
     {
       "action": "review",
       "commit": "op:review-56c35ab67c5d206f127cf50542a96f08"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-2c1d3866cd1902a2ed5582237cc97f16"
     }
   ],
   "autonomousReview": {
@@ -297,7 +301,7 @@
     "authorizedAt": "2026-11-28T23:32:42.174Z",
     "initialBaseCommit": "f586fbdc85c995f8c7cdb802b98a5750791f1aba",
     "specCommit": "op:revise-4d847135c313859086aa21a6dcb81ecc",
-    "checkpoint": "remediating",
+    "checkpoint": "reviewing",
     "reviewedExecutionId": "2026-11-29T06-01-39-706Z",
     "reviewedHead": "ab4f22806f01bfcead54b0ce617276fc8efc7f9a",
     "findings": [
