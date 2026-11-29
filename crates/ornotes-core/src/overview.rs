@@ -118,7 +118,7 @@ pub fn waiting_on_you(conn: &Connection) -> Result<Waiting> {
             },
         ));
     }
-    groups.sort_by(|a, b| b.0.cmp(&a.0));
+    groups.sort_by_key(|group| std::cmp::Reverse(group.0));
     let workspaces: Vec<WaitingGroup> = groups.into_iter().map(|(_, group)| group).collect();
     Ok(Waiting {
         total: workspaces.iter().map(|g| g.entries.len()).sum(),
