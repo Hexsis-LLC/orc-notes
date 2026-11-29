@@ -122,14 +122,18 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
             } else {
                 let mut before = String::new();
                 push_notices(&mut before, notices);
-                write_stdout(&before)?;
+                let notices_written = write_stdout(&before);
                 let mut error = format!("error: {}\n", failure.error.message);
                 if let Some(details) = &failure.error.details {
                     for line in detail_lines(details) {
                         push_line(&mut error, &format!("  {line}"));
                     }
                 }
+                // The refusal reaches standard error even when its notices
+                // couldn't be written; the output failure is reported after
+                // it (FR-010).
                 write_stderr(&error);
+                notices_written?;
                 let mut after = String::new();
                 let session = failure.session.as_deref();
                 let hint = if failure.unstored_close {

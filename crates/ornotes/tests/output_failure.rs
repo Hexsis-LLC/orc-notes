@@ -122,6 +122,53 @@ mod given_an_open_session_s1 {
     }
 }
 
+// In text mode a refusal reaches standard error even when writing its
+// notices to standard output fails (FR-010, AC-013).
+mod given_a_skill_refresh_due {
+    use super::*;
+
+    /// A workspace with the session s1 whose installed skill an older CLI
+    /// wrote, so the next command refreshes it and prints a notice.
+    fn setup() -> Env {
+        let env = Env::with_session();
+        std::fs::write(
+            env.claude.join("skills").join("ornotes").join("SKILL.md"),
+            "---\nname: ornotes\ndescription: An older skill.\n---\nAn older body.\n<!-- ornotes-skill-version: 0.0.0-old -->\n",
+        )
+        .unwrap();
+        env
+    }
+
+    mod when_a_refused_read_runs_in_text_mode_with_standard_output_read_only {
+        use super::*;
+
+        fn act() -> Failed {
+            run_with_read_only_stdout(&setup(), &["entry", "show", "e9"])
+        }
+
+        #[test]
+        fn then_it_exits_1() {
+            assert_eq!(act().code, 1);
+        }
+
+        #[test]
+        fn then_standard_error_holds_the_refusal() {
+            let stderr = act().stderr;
+            assert!(stderr.starts_with("error: no entry is e9"), "{stderr}");
+        }
+
+        #[test]
+        fn then_standard_error_then_says_the_output_couldnt_be_written() {
+            let stderr = act().stderr;
+            let last = stderr.lines().last().unwrap_or_default();
+            assert!(
+                last.starts_with("error: couldn't write the output: "),
+                "{stderr}"
+            );
+        }
+    }
+}
+
 /// The exit code and standard error of a run whose standard output failed.
 struct Failed {
     code: i32,

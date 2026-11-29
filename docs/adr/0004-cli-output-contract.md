@@ -12,6 +12,8 @@ status: accepted
 
 > Amended on 2026-11-29: "a failed write to standard output exits 1" (FR-010) can't cover a closed standard output. Before `main` runs, the Rust runtime reopens a closed descriptor 0, 1, or 2 on `/dev/null`, so the CLI's writes to it succeed: the command succeeds and its output is lost. A read-only standard output, a full device, or a pipe whose reader has gone still fail the write, and the CLI exits 1 with `error: couldn't write the output: <cause>`. Telling a reopened `/dev/null` from one the caller chose was rejected as fragile (PR #27 round 4 review, [decision](../product-decisions.md#make-the-cli-as-strict-as-possible-for-agents)).
 
+> Amended on 2026-11-29: in text mode, a refusal still reaches standard error when writing its notices to standard output fails: the CLI prints `error: <message>` and its details, then `error: couldn't write the output: <cause>`, and exits 1 (FR-010, PR #27 round 4 review).
+
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 
 ## Text
