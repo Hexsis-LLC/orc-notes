@@ -129,9 +129,9 @@ pub fn marker(text: &str) -> Option<Marker<'_>> {
 
 /// Writes the skill at `path`, creating its folders and replacing any copy.
 /// It writes a temporary file beside it and renames it into place, so a
-/// reader never sees a half-written copy. It refuses to write when the skill
-/// folder or the file is a symbolic link, which may point into a repository
-/// (NFR-006).
+/// reader never sees a half-written copy. It refuses to write when the
+/// `skills` folder, the skill's folder, or the file is a symbolic link, which
+/// may point into a repository (NFR-006).
 pub fn write(path: &Path) -> Result<()> {
     let _held = WRITES
         .lock()
@@ -147,10 +147,7 @@ fn write_held(path: &Path) -> Result<()> {
     let folder = path
         .parent()
         .expect("the skill path always has a parent folder");
-    if let Some(link) = [folder, path]
-        .into_iter()
-        .find(|candidate| is_symlink(candidate))
-    {
+    if let Some(link) = linked_part(path) {
         return Err(Error::new(
             ErrorCode::Io,
             format!(
@@ -162,6 +159,14 @@ fn write_held(path: &Path) -> Result<()> {
     std::fs::create_dir_all(folder)?;
     whole_file::replace(path, contents().as_bytes())?;
     Ok(())
+}
+
+/// The first part of the skill's path below the Claude Code folder that is a
+/// symbolic link: `skills`, `skills/ornotes`, or `SKILL.md`. Any of them may
+/// point into a repository, such as a dotfiles checkout (NFR-006). The
+/// Claude Code folder itself is Claude Code's to place.
+fn linked_part(path: &Path) -> Option<&Path> {
+    path.ancestors().take(3).find(|part| is_symlink(part))
 }
 
 /// Whether a path is itself a symbolic link (not followed).
@@ -321,8 +326,9 @@ pub fn install(path: &Path) -> Result<()> {
 }
 
 /// Removes the skill at `path`, and its folder once that's empty. It refuses
-/// when the skill folder or the file is a symbolic link, which may point into
-/// a repository, and refuses with `NO_CHANGE` when no copy is there.
+/// when the `skills` folder, the skill's folder, or the file is a symbolic
+/// link, which may point into a repository, and refuses with `NO_CHANGE` when
+/// no copy is there.
 pub fn remove(path: &Path) -> Result<()> {
     let _held = WRITES
         .lock()
@@ -330,10 +336,7 @@ pub fn remove(path: &Path) -> Result<()> {
     let folder = path
         .parent()
         .expect("the skill path always has a parent folder");
-    if let Some(link) = [folder, path]
-        .into_iter()
-        .find(|candidate| is_symlink(candidate))
-    {
+    if let Some(link) = linked_part(path) {
         return Err(Error::new(
             ErrorCode::Io,
             format!(

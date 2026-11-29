@@ -168,6 +168,56 @@ mod given_a_skill_folder_that_is_a_symbolic_link {
     }
 }
 
+#[cfg(unix)]
+mod given_a_skills_folder_that_is_a_symbolic_link {
+    use super::*;
+
+    /// `<config>/skills` links to a folder elsewhere, such as a dotfiles
+    /// repository, which holds a copy of the skill.
+    fn linked() -> (TempDir, PathBuf, PathBuf) {
+        let (dir, path) = skill_path();
+        let target = dir.path().join("dotfiles");
+        std::fs::create_dir_all(target.join("ornotes")).unwrap();
+        std::fs::write(target.join("ornotes").join("SKILL.md"), "kept").unwrap();
+        std::os::unix::fs::symlink(&target, path.parent().unwrap().parent().unwrap()).unwrap();
+        (dir, path, target)
+    }
+
+    mod when_the_skill_is_removed {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_and_the_linked_copy_is_kept() {
+            let (_dir, path, target) = linked();
+            let error = skill::remove(&path).unwrap_err();
+            assert_eq!(
+                (
+                    error.code,
+                    std::fs::read_to_string(target.join("ornotes").join("SKILL.md")).unwrap()
+                ),
+                (ErrorCode::Io, "kept".to_owned())
+            );
+        }
+    }
+
+    mod when_the_skill_is_installed {
+        use super::*;
+
+        #[test]
+        fn then_it_is_refused_and_the_linked_copy_is_kept() {
+            let (_dir, path, target) = linked();
+            let error = skill::install(&path).unwrap_err();
+            assert_eq!(
+                (
+                    error.code,
+                    std::fs::read_to_string(target.join("ornotes").join("SKILL.md")).unwrap()
+                ),
+                (ErrorCode::Io, "kept".to_owned())
+            );
+        }
+    }
+}
+
 mod given_many_installs_at_once {
     use super::*;
 
