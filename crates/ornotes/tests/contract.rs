@@ -145,8 +145,6 @@ fn shapes() -> Vec<(String, String)> {
         "fog edit",
         env.write(&["fog", "edit", "f1", "--title", "Known unknown"]),
     );
-    // The tenth write brought the baseline's every:10 instruction due.
-    env.ack_pending("s1");
     record(
         "fog promote",
         env.write(&[
@@ -744,6 +742,219 @@ mod given_two_drifting_entries {
             shape(&envelope["error"]["details"]),
             "{entries:[{drift_count:_,id:_,lines:[{row:_,text:_,written_at:_}],next_by:_,next_step:_,session:_,threshold:_,title:_}],owners:[_]}"
         );
+    }
+}
+
+/// Session s1 with an open checkpoint, c2 from `checkpoint run`, and the
+/// friction key `shell:quote` pending, recorded three times after it
+/// opened.
+mod given_an_open_checkpoint_and_a_pending_friction_key {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        env.write(&["checkpoint", "run"]);
+        for _ in 0..3 {
+            env.write(&[
+                "friction",
+                "add",
+                "shell",
+                "--key",
+                "shell:quote",
+                "--note",
+                "quote broke",
+            ]);
+        }
+        env
+    }
+
+    // The resume summary is where an agent finds what holds its writes after
+    // compaction (FR-038, FR-051), so the shapes of its open checkpoint and
+    // pending friction are pinned exactly, not only when they're empty.
+    mod when_the_session_is_shown {
+        use super::*;
+
+        fn act() -> Value {
+            let env = setup();
+            env.json(&["session", "show", "s1"])
+        }
+
+        #[test]
+        fn then_its_checkpoint_has_exactly_the_contract_fields() {
+            assert_eq!(
+                shape(&act()["data"]["checkpoint"]),
+                "{id:_,items:[{alternatives:[_],id:_,kind:_,note:_,outcome:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}],opened_at:_,opened_reason:_,session:_,settled_at:_}"
+            );
+        }
+
+        #[test]
+        fn then_its_pending_friction_has_exactly_the_contract_fields() {
+            assert_eq!(
+                shape(&act()["data"]["pending_friction"][0]),
+                "{count:_,key:_,kind:_,notes:[_],policy:{mode:_,source:_},settle:_,threshold:_}"
+            );
+        }
+    }
+
+    // Agents settle a hold from its refusal's details (the actionable-refusals
+    // pattern), so each new refusal's details are pinned exactly.
+    #[test]
+    fn when_a_log_line_is_written_then_the_friction_pending_details_have_exactly_the_contract_fields()
+     {
+        let env = setup();
+
+        let envelope = env.json(&["--session", "s1", "log", "add", "A line."]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{friction:[{count:_,key:_,kind:_,notes:[_],policy:{mode:_,source:_},settle:_,threshold:_}]}"
+        );
+    }
+
+    #[test]
+    fn when_it_is_settled_as_filed_then_the_outcome_not_allowed_details_have_exactly_the_contract_fields()
+     {
+        let env = setup();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "friction",
+            "settle",
+            "shell:quote",
+            "--outcome",
+            "filed",
+            "--link",
+            "#40",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{allowed:[_],dismiss:_,key:_,kind:_,outcome:_,policy:{mode:_,source:_},settle:_}"
+        );
+    }
+
+    #[test]
+    fn when_a_log_line_is_written_after_settling_the_key_then_the_checkpoint_pending_details_have_exactly_the_contract_fields()
+     {
+        let env = setup();
+        env.write(&[
+            "friction",
+            "settle",
+            "shell:quote",
+            "--outcome",
+            "dismissed",
+            "--reason",
+            "rare",
+        ]);
+
+        let envelope = env.json(&["--session", "s1", "log", "add", "A line."]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{checkpoint:_,items:[{alternatives:[_],id:_,kind:_,settle:_,subject:_,text:_}],session:_}"
+        );
+    }
+}
+
+mod given_the_tracking_health_refusals {
+    use super::*;
+
+    // Each new refusal's details are pinned exactly, as agents read them.
+    #[test]
+    fn when_an_entry_moves_into_doing_without_a_next_step_then_the_details_have_exactly_the_contract_fields()
+     {
+        let mut env = Env::with_session();
+        env.write(&[
+            "entry",
+            "add",
+            "Ship",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+        env.fill_next_steps = false;
+
+        let envelope = env.json(&["--session", "s1", "entry", "status", "e1", "doing"]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{entry:_,owners:[_],status:_}"
+        );
+    }
+
+    #[test]
+    fn when_a_settled_item_is_settled_again_then_the_details_have_exactly_the_contract_fields() {
+        let env = Env::with_session();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "checkpoint",
+            "settle",
+            "c1.1",
+            "--outcome",
+            "none",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{items:[{id:_,kind:_,outcome:_,outcomes:[_],state:_}]}"
+        );
+    }
+
+    #[test]
+    fn when_a_key_below_its_threshold_is_settled_then_the_details_have_exactly_the_contract_fields()
+    {
+        let env = Env::with_session();
+        env.write(&["friction", "add", "shell", "--key", "shell:quote"]);
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "friction",
+            "settle",
+            "shell:quote",
+            "--outcome",
+            "dismissed",
+            "--reason",
+            "rare",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{count:_,key:_,kind:_,threshold:_}"
+        );
+    }
+
+    #[test]
+    fn when_an_unknown_kind_is_recorded_then_the_details_have_exactly_the_contract_fields() {
+        let env = Env::with_session();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "friction",
+            "add",
+            "teleport",
+            "--key",
+            "x",
+        ]);
+
+        assert_eq!(shape(&envelope["error"]["details"]), "{kind:_,kinds:[_]}");
+    }
+
+    #[test]
+    fn when_two_instructions_are_acknowledged_and_one_isnt_pending_then_the_details_have_exactly_the_contract_fields()
+     {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+
+        let envelope = env.json(&["--session", "s1", "instructions", "ack", "i1", "i2"]);
+
+        assert_eq!(shape(&envelope["error"]["details"]), "{not_pending:[_]}");
     }
 }
 
