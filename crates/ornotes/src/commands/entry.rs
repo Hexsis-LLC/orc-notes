@@ -8,6 +8,7 @@ use ornotes_core::clock;
 use ornotes_core::entry::{self, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail};
 use ornotes_core::fog;
 use ornotes_core::link::{self, LinkKind};
+use ornotes_core::types::Reason;
 use ornotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -155,23 +156,12 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             let diff = ctx.read(|tx, workspace| entry::diff(tx, workspace, id, *from, *to))?;
             Ok(diff_output(&diff))
         }
-        EntryCommand::Delete { entry: id } => {
+        EntryCommand::Delete { entry: id, reason } => {
+            let reason = Reason::new(reason, "reason")?;
             let (deleted, due) = ctx.session_write(|tx, workspace, session| {
-                entry::delete(tx, workspace, session, id)
+                entry::delete(tx, workspace, session, id, &reason)
             })?;
-            let mut output = changed("Deleted", &deleted.entry);
-            if !deleted.moved_fog.is_empty() {
-                let noun = if deleted.moved_fog.len() == 1 {
-                    "fog item"
-                } else {
-                    "fog items"
-                };
-                output.text.push_str(&format!(
-                    "\nMoved its {noun} {} to the session's top level.",
-                    deleted.moved_fog.join(", ")
-                ));
-            }
-            Ok(output.with_instructions(due))
+            Ok(changed("Deleted", &deleted).with_instructions(due))
         }
         EntryCommand::Restore { entry: id } => {
             let (restored, due) = ctx.session_write(|tx, workspace, session| {

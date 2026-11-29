@@ -11,6 +11,8 @@ fn setup() -> Env {
         "Plan",
         "--workflow",
         "work",
+        "--status",
+        "todo",
         "--body",
         "one\n",
     ]);

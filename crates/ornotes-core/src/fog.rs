@@ -169,15 +169,16 @@ pub fn edit(conn: &Connection, workspace: &Workspace, title: &str, id: &str) -> 
     load(conn, fog.row)
 }
 
-/// Turns a fog item into an entry in its session, part of the entry it was
-/// attached to, and removes the fog item.
+/// Turns a fog item into an entry in its session, in `status` (not a
+/// done-group status), part of the entry it was attached to, and removes the
+/// fog item.
 pub fn promote(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
     workflow: &str,
-    status: Option<&str>,
+    status: &str,
 ) -> Result<Entry> {
     let fog = get(conn, workspace, id)?;
     let owner: i64 = conn.query_row(
@@ -188,7 +189,7 @@ pub fn promote(
     let new = NewEntry {
         title: fog.title.clone(),
         workflow: workflow.to_owned(),
-        status: status.map(str::to_owned),
+        status: status.to_owned(),
         parent: fog.entry.clone(),
         ..Default::default()
     };
@@ -229,19 +230,6 @@ pub fn move_to(
         params![fog.row, target.id, entry_row, clock::now()],
     )?;
     load(conn, fog.row)
-}
-
-/// Moves every fog item attached to an entry to its session's top level, as
-/// deleting the entry does, and returns their IDs in order.
-pub(crate) fn move_to_top_level(conn: &Connection, entry_row: i64) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare(
-        "UPDATE fog_items SET entry_id = NULL, updated_at = ?2 WHERE entry_id = ?1 RETURNING number",
-    )?;
-    let mut numbers = stmt
-        .query_map(params![entry_row, clock::now()], |row| row.get::<_, i64>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
-    numbers.sort_unstable();
-    Ok(numbers.into_iter().map(|n| format!("f{n}")).collect())
 }
 
 /// Removes a fog item.

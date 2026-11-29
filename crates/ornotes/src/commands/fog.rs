@@ -38,7 +38,7 @@ pub fn run(command: &FogCommand, ctx: &mut Context) -> CommandResult {
             status,
         } => {
             let (promoted, due) = ctx.session_write(|tx, workspace, session| {
-                fog::promote(tx, workspace, session, id, workflow, status.as_deref())
+                fog::promote(tx, workspace, session, id, workflow, status)
             })?;
             let text = format!(
                 "Promoted {id} to {}  [{}/{}]  {}{}.",

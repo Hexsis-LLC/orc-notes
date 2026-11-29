@@ -15,10 +15,34 @@ fn ids(envelope: &Value) -> Vec<String> {
 /// e1 changed twice, then e2 and e3 added.
 fn setup() -> Env {
     let env = Env::with_session();
-    env.write(&["entry", "add", "first", "--workflow", "work"]);
+    env.write(&[
+        "entry",
+        "add",
+        "first",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ]);
     env.write(&["entry", "status", "e1", "doing"]);
-    env.write(&["entry", "add", "second", "--workflow", "work"]);
-    env.write(&["entry", "add", "third", "--workflow", "check"]);
+    env.write(&[
+        "entry",
+        "add",
+        "second",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ]);
+    env.write(&[
+        "entry",
+        "add",
+        "third",
+        "--workflow",
+        "check",
+        "--status",
+        "todo",
+    ]);
     env
 }
 
@@ -99,28 +123,38 @@ mod given_an_entry_in_doing {
 
     fn setup() -> Env {
         let env = Env::with_session();
-        env.write(&["entry", "add", "first", "--workflow", "work"]);
+        env.write(&[
+            "entry",
+            "add",
+            "first",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
         env.write(&["entry", "status", "e1", "doing"]);
         env
     }
 
     #[test]
-    fn when_it_is_deleted_then_changes_say_deleted() {
+    fn when_it_is_finished_and_deleted_then_changes_say_deleted() {
         let env = setup();
-        env.write(&["entry", "delete", "e1"]);
+        env.write(&["entry", "status", "e1", "done"]);
+        env.write(&["entry", "delete", "e1", "--reason", "shipped"]);
 
-        let line = line_about(&env, "e1@2", "e1");
+        let line = line_about(&env, "e1@3", "e1");
 
         assert!(line.contains("  deleted  ("), "{line}");
     }
 
     #[test]
-    fn when_it_is_deleted_and_restored_then_changes_say_restored() {
+    fn when_it_is_finished_deleted_and_restored_then_changes_say_restored() {
         let env = setup();
-        env.write(&["entry", "delete", "e1"]);
+        env.write(&["entry", "status", "e1", "done"]);
+        env.write(&["entry", "delete", "e1", "--reason", "shipped"]);
         env.write(&["entry", "restore", "e1"]);
 
-        let line = line_about(&env, "e1@2", "e1");
+        let line = line_about(&env, "e1@4", "e1");
 
         assert!(line.contains("  restored  ("), "{line}");
     }
@@ -159,7 +193,15 @@ mod given_an_entry_in_doing {
     #[test]
     fn when_it_is_made_part_of_another_entry_then_changes_name_the_part_of_link() {
         let env = setup();
-        env.write(&["entry", "add", "parent", "--workflow", "work"]);
+        env.write(&[
+            "entry",
+            "add",
+            "parent",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
         env.write(&["entry", "link", "e1", "--part-of", "e2"]);
 
         let line = line_about(&env, "e1@2", "e1");

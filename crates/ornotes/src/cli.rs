@@ -316,8 +316,9 @@ pub enum EntryCommand {
         title: String,
         #[arg(long)]
         workflow: String,
+        /// Where it starts: any status not in the done group.
         #[arg(long)]
-        status: Option<String>,
+        status: String,
         #[command(flatten)]
         body: BodyArgs,
         #[arg(long, value_name = "ENTRY")]
@@ -354,6 +355,7 @@ pub enum EntryCommand {
     Workflow {
         entry: String,
         workflow: String,
+        /// Where it lands: any status not in the done group.
         #[arg(long)]
         status: String,
     },
@@ -371,8 +373,13 @@ pub enum EntryCommand {
         from: i64,
         to: Option<i64>,
     },
-    /// Delete an entry, keeping its history.
-    Delete { entry: String },
+    /// Delete a finished entry, keeping its history.
+    Delete {
+        entry: String,
+        /// Why it is deleted, kept in its history.
+        #[arg(long)]
+        reason: String,
+    },
     /// Restore a deleted entry.
     Restore { entry: String },
     /// Link an entry to another.
@@ -423,8 +430,9 @@ pub enum FogCommand {
         fog: String,
         #[arg(long)]
         workflow: String,
+        /// Where the new entry starts: any status not in the done group.
         #[arg(long)]
-        status: Option<String>,
+        status: String,
     },
     /// Move a fog item to another session.
     Move {

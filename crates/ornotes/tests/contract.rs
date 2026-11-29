@@ -46,6 +46,8 @@ fn shapes() -> Vec<(String, String)> {
             "Parent",
             "--workflow",
             "work",
+            "--status",
+            "todo",
             "--body",
             "one\n",
         ]),
@@ -58,6 +60,8 @@ fn shapes() -> Vec<(String, String)> {
             "Child",
             "--workflow",
             "work",
+            "--status",
+            "todo",
             "--part-of",
             "e1",
             "--blocked-by",
@@ -107,7 +111,15 @@ fn shapes() -> Vec<(String, String)> {
     );
     record(
         "fog promote",
-        env.write(&["fog", "promote", "f1", "--workflow", "question"]),
+        env.write(&[
+            "fog",
+            "promote",
+            "f1",
+            "--workflow",
+            "question",
+            "--status",
+            "open",
+        ]),
     );
     record("fog add top level", env.write(&["fog", "add", "Later"]));
     record("entry list with fog", env.json(&["entry", "list"]));
@@ -193,7 +205,12 @@ fn shapes() -> Vec<(String, String)> {
         env.write(&["fog", "move", "f2", "--to-session", "s2"]),
     );
     record("fog remove", env.write(&["fog", "remove", "f2"]));
-    record("entry delete", env.write(&["entry", "delete", "e3"]));
+    // Only a finished entry can be deleted.
+    env.write(&["entry", "status", "e3", "answered"]);
+    record(
+        "entry delete",
+        env.write(&["entry", "delete", "e3", "--reason", "answered"]),
+    );
     record("entry restore", env.write(&["entry", "restore", "e3"]));
     record("skills install", env.json(&["skills", "install"]));
     record("skills status", env.json(&["skills", "status"]));

@@ -5,7 +5,15 @@ use support::{Env, instruction_texts};
 /// Session s1 with the entry e1.
 fn setup() -> Env {
     let env = Env::with_session();
-    env.write(&["entry", "add", "Ship it", "--workflow", "work"]);
+    env.write(&[
+        "entry",
+        "add",
+        "Ship it",
+        "--workflow",
+        "work",
+        "--status",
+        "todo",
+    ]);
     env
 }
 
@@ -142,7 +150,15 @@ mod given_an_instruction_due_every_second_write {
 /// human, and the log line `Merged #12`.
 fn session_to_resume() -> Env {
     let env = setup();
-    env.write(&["entry", "add", "Which colour?", "--workflow", "question"]);
+    env.write(&[
+        "entry",
+        "add",
+        "Which colour?",
+        "--workflow",
+        "question",
+        "--status",
+        "open",
+    ]);
     env.write(&["entry", "status", "e2", "asked"]);
     env.write(&["log", "add", "Merged #12"]);
     env

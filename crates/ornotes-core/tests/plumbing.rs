@@ -57,7 +57,7 @@ mod given_an_entry {
     fn setup() -> (TestWorkspace, ornotes_core::session::Session, i64) {
         let mut test = TestWorkspace::new();
         let session = start_session(&mut test, "s1");
-        let entry = add_entry(&mut test, &session, "Ship it", "work", Some("todo"));
+        let entry = add_entry(&mut test, &session, "Ship it", "work", "todo");
         (test, session, entry.row)
     }
 

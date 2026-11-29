@@ -88,7 +88,15 @@ mod given_a_session_with_an_entry_moved_to_doing {
 
         fn act() -> String {
             let env = Env::with_session();
-            env.write(&["entry", "add", "first", "--workflow", "work"]);
+            env.write(&[
+                "entry",
+                "add",
+                "first",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ]);
             env.write(&["entry", "status", "e1", "doing"]);
             env.ok(&["session", "resume", "s1"]).stdout
         }
@@ -122,7 +130,15 @@ mod given_a_started_session {
 
         fn act() -> serde_json::Value {
             let env = Env::with_session();
-            env.write(&["entry", "add", "Unfinished", "--workflow", "work"]);
+            env.write(&[
+                "entry",
+                "add",
+                "Unfinished",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+            ]);
             env.write(&["fog", "add", "Unknown"]);
             env.json(&["session", "resume", "s1"])
         }

@@ -13,15 +13,16 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let session = start_session(&mut test, "s1");
     let workspace = test.workspace.clone();
-    add_entry(&mut test, &session, "map", "work", None);
+    add_entry(&mut test, &session, "map", "work", "todo");
     let child = NewEntry {
         title: "child".into(),
         workflow: "work".into(),
+        status: "todo".into(),
         parent: Some("e1".into()),
         ..Default::default()
     };
     test.write(|tx| entry::add(tx, &workspace, &session, &child));
-    add_entry(&mut test, &session, "leaf", "work", None);
+    add_entry(&mut test, &session, "leaf", "work", "todo");
     (test, workspace, session)
 }
 
@@ -54,7 +55,7 @@ mod given_an_entry_with_children {
             let (mut test, workspace, session) = setup();
             test.write(|tx| fog::add(tx, &workspace, &session, "who reviews?", Some("e1")));
             let promoted =
-                test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "check", None));
+                test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "check", "todo"));
             (test, workspace, promoted)
         }
 
@@ -65,7 +66,7 @@ mod given_an_entry_with_children {
         }
 
         #[test]
-        fn then_the_new_entry_is_in_checks_first_status() {
+        fn then_the_new_entry_is_in_the_workflow_and_status_given() {
             let (_, _, promoted) = act();
             assert_eq!(
                 (promoted.workflow.as_str(), promoted.status.as_str()),
@@ -136,7 +137,8 @@ mod given_an_entry_without_children {
         let (mut test, workspace, session) = setup();
         test.write(|tx| fog::add(tx, &workspace, &session, "unknown", Some("e3")));
 
-        let promoted = test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "check", None));
+        let promoted =
+            test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "check", "todo"));
 
         assert_eq!(promoted.parent.as_deref(), Some("e3"));
     }
@@ -153,60 +155,6 @@ mod given_an_entry_without_children {
             (moved.session.as_str(), moved.entry.as_deref()),
             ("s1", Some("e3"))
         );
-    }
-}
-
-mod given_a_fog_item_attached_to_an_entry_without_children {
-    use super::*;
-
-    fn setup_fog() -> (TestWorkspace, Workspace, Session) {
-        let (mut test, workspace, session) = setup();
-        test.write(|tx| fog::add(tx, &workspace, &session, "unknown", Some("e3")));
-        (test, workspace, session)
-    }
-
-    mod when_the_entry_is_deleted {
-        use super::*;
-
-        fn act() -> (TestWorkspace, Workspace, entry::Deletion) {
-            let (mut test, workspace, session) = setup_fog();
-            let deletion = test.write(|tx| entry::delete(tx, &workspace, &session, "e3"));
-            (test, workspace, deletion)
-        }
-
-        #[test]
-        fn then_the_deletion_names_the_moved_fog_item() {
-            let (_, _, deletion) = act();
-            assert_eq!(deletion.moved_fog, vec!["f1"]);
-        }
-
-        #[test]
-        fn then_the_fog_item_is_at_its_sessions_top_level() {
-            let (mut test, workspace, _) = act();
-            let moved = test.read(|tx| fog::get(tx, &workspace, "f1"));
-            assert_eq!(
-                (moved.session.as_str(), moved.entry.as_deref()),
-                ("s1", None)
-            );
-        }
-
-        #[test]
-        fn then_the_session_map_shows_it_at_the_top_level() {
-            let (mut test, workspace, _) = act();
-            let map = test.read(|tx| map::map(tx, &workspace, MapScope::Session("s1")));
-            assert!(map.sessions[0].fog.iter().any(|f| f.id == "f1"));
-        }
-    }
-
-    #[test]
-    fn when_the_entry_is_deleted_and_restored_then_the_fog_item_stays_at_the_top_level() {
-        let (mut test, workspace, session) = setup_fog();
-        test.write(|tx| entry::delete(tx, &workspace, &session, "e3"));
-        test.write(|tx| entry::restore(tx, &workspace, &session, "e3"));
-
-        let fog_item = test.read(|tx| fog::get(tx, &workspace, "f1"));
-
-        assert_eq!(fog_item.entry, None);
     }
 }
 

@@ -5,7 +5,7 @@ use ornotes_core::entry::{self, EntryEdit, ListFilter, Since, parse_since};
 use ornotes_core::session::Session;
 use ornotes_core::types::StatusGroup;
 use ornotes_core::workspace::Workspace;
-use support::{TestWorkspace, add_entry, start_session};
+use support::{TestWorkspace, add_done_entry, add_entry, start_session};
 
 fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
@@ -17,22 +17,17 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
 mod given_a_baseline_workspace {
     use super::*;
 
-    mod when_an_entry_is_added_without_a_status {
+    mod when_an_entry_is_added {
         use super::*;
 
         fn act() -> entry::Entry {
             let (mut test, _, session) = setup();
-            add_entry(&mut test, &session, "Ship the CLI", "work", None)
+            add_entry(&mut test, &session, "Ship the CLI", "work", "todo")
         }
 
         #[test]
         fn then_it_gets_the_first_id() {
             assert_eq!(act().id, "e1");
-        }
-
-        #[test]
-        fn then_it_starts_in_the_workflows_first_status() {
-            assert_eq!(act().status, "todo");
         }
 
         #[test]
@@ -52,6 +47,7 @@ mod given_a_baseline_workspace {
         let new = entry::NewEntry {
             title: "x".into(),
             workflow: "nope".into(),
+            status: "todo".into(),
             ..Default::default()
         };
 
@@ -66,6 +62,7 @@ mod given_a_baseline_workspace {
         let new = entry::NewEntry {
             title: "  ".into(),
             workflow: "work".into(),
+            status: "todo".into(),
             ..Default::default()
         };
 
@@ -80,7 +77,7 @@ mod given_an_entry_in_todo {
 
     fn setup_entry() -> (TestWorkspace, Workspace, Session) {
         let (mut test, workspace, session) = setup();
-        add_entry(&mut test, &session, "Ship", "work", None);
+        add_entry(&mut test, &session, "Ship", "work", "todo");
         (test, workspace, session)
     }
 
@@ -169,6 +166,7 @@ mod given_an_entry_edited_twice {
         let new = entry::NewEntry {
             title: "Plan".into(),
             workflow: "work".into(),
+            status: "todo".into(),
             body: Some("line one\nline two\n".into()),
             ..Default::default()
         };
@@ -266,10 +264,10 @@ mod given_entries_changed_before_and_after_a_version {
 
     fn setup_changes() -> (TestWorkspace, Workspace) {
         let (mut test, workspace, session) = setup();
-        add_entry(&mut test, &session, "first", "work", None);
+        add_entry(&mut test, &session, "first", "work", "todo");
         test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "doing"));
-        add_entry(&mut test, &session, "second", "work", None);
-        add_entry(&mut test, &session, "third", "check", None);
+        add_entry(&mut test, &session, "second", "work", "todo");
+        add_entry(&mut test, &session, "third", "check", "todo");
         (test, workspace)
     }
 
@@ -346,9 +344,9 @@ mod given_done_and_unfinished_entries {
 
     fn setup_list() -> (TestWorkspace, Workspace) {
         let (mut test, workspace, session) = setup();
-        add_entry(&mut test, &session, "unfinished", "work", None);
-        add_entry(&mut test, &session, "finished", "work", Some("done"));
-        add_entry(&mut test, &session, "asked", "question", Some("asked"));
+        add_entry(&mut test, &session, "unfinished", "work", "todo");
+        add_done_entry(&mut test, &session, "finished", "work");
+        add_entry(&mut test, &session, "asked", "question", "asked");
         test.write(|tx| {
             entry::edit(
                 tx,

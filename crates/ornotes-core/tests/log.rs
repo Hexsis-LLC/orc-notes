@@ -7,14 +7,14 @@ use ornotes_core::session_work::{self, RECENT_LOG_LINES, SessionSummary};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode};
 use std::time::Duration;
-use support::{TestWorkspace, add_entry, start_session};
+use support::{TestWorkspace, add_entry, reason, start_session};
 
 /// Session s1 with one entry, e1.
 fn one_entry() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let session = start_session(&mut test, "s1");
     let workspace = test.workspace.clone();
-    add_entry(&mut test, &session, "Ship it", "work", None);
+    add_entry(&mut test, &session, "Ship it", "work", "todo");
     (test, workspace, session)
 }
 
@@ -102,10 +102,11 @@ mod given_a_session_with_an_entry {
     }
 }
 
-/// Session s1 whose entry e1 is deleted.
+/// Session s1 whose entry e1 is dropped and deleted.
 fn deleted_entry() -> (TestWorkspace, Workspace, Session) {
     let (mut test, workspace, session) = one_entry();
-    test.write(|tx| entry::delete(tx, &workspace, &session, "e1"));
+    test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "dropped"));
+    test.write(|tx| entry::delete(tx, &workspace, &session, "e1", &reason("not needed")));
     (test, workspace, session)
 }
 
@@ -293,7 +294,7 @@ mod given_log_lines_before_and_after_a_version {
 /// a summary shows, numbered `line 1` onwards.
 fn session_to_resume() -> (TestWorkspace, Workspace, Session) {
     let (mut test, workspace, session) = one_entry();
-    add_entry(&mut test, &session, "Which colour?", "question", None);
+    add_entry(&mut test, &session, "Which colour?", "question", "open");
     test.write(|tx| entry::set_status(tx, &workspace, &session, "e2", "asked"));
     for number in 1..=RECENT_LOG_LINES + 2 {
         let text = format!("line {number}");

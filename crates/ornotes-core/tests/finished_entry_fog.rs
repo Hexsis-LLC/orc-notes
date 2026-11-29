@@ -10,7 +10,7 @@ use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode, fog};
 use serde_json::json;
-use support::{TestWorkspace, add_entry, start_session};
+use support::{TestWorkspace, add_done_entry, add_entry, reason, start_session};
 
 /// Session s1 holding e1 and e2 in `work`/`doing` with fog items f1 and f2
 /// attached, e3 in `check`/`doing` with fog item f3, and e4 in `work`/`done`
@@ -19,10 +19,10 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let session = start_session(&mut test, "s1");
     let workspace = test.workspace.clone();
-    add_entry(&mut test, &session, "first", "work", Some("doing"));
-    add_entry(&mut test, &session, "second", "work", Some("doing"));
-    add_entry(&mut test, &session, "checked", "check", Some("doing"));
-    add_entry(&mut test, &session, "finished", "work", Some("done"));
+    add_entry(&mut test, &session, "first", "work", "doing");
+    add_entry(&mut test, &session, "second", "work", "doing");
+    add_entry(&mut test, &session, "checked", "check", "doing");
+    add_done_entry(&mut test, &session, "finished", "work");
     for (title, id) in [("who reviews?", "e1"), ("which API?", "e2"), ("how?", "e3")] {
         test.write(|tx| fog::add(tx, &workspace, &session, title, Some(id)));
     }
@@ -94,37 +94,15 @@ mod given_an_entry_holding_fog {
     }
 
     #[test]
-    fn when_its_fog_item_is_promoted_and_it_moves_to_done_then_it_is_allowed() {
+    fn when_its_fog_item_is_promoted_and_answered_and_it_moves_to_done_then_it_is_allowed() {
         let (mut test, workspace, session) = setup();
-        test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "question", None));
+        test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "question", "open"));
+        // The promoted entry e5 is e1's child, which must be finished too.
+        test.write(|tx| entry::set_status(tx, &workspace, &session, "e5", "answered"));
 
         let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
 
         assert_eq!(moved.status, "done");
-    }
-
-    mod when_it_moves_to_another_workflows_done_status {
-        use super::*;
-
-        fn act() -> (TestWorkspace, Workspace, Error) {
-            let (mut test, workspace, session) = setup();
-            let error = test.write_err(|tx| {
-                entry::set_workflow(tx, &workspace, &session, "e1", "check", "done")
-            });
-            (test, workspace, error)
-        }
-
-        #[test]
-        fn then_it_is_refused_as_holding_fog() {
-            assert_eq!(act().2.code, ErrorCode::EntryHoldsFog);
-        }
-
-        #[test]
-        fn then_the_entry_keeps_its_workflow_and_version() {
-            let (mut test, workspace, _) = act();
-            let e1 = test.read(|tx| entry::get(tx, &workspace, "e1"));
-            assert_eq!((e1.workflow.as_str(), e1.version), ("work", 1));
-        }
     }
 }
 
@@ -352,11 +330,11 @@ mod given_a_finished_entry {
 mod given_a_deleted_finished_entry_still_holding_fog {
     use super::*;
 
-    /// Deleting an entry now moves its fog to the top level, so this state
-    /// only exists in data written before that; it is set up directly.
+    /// Deleting an entry that holds fog is refused, so this state only
+    /// exists in data written before that; the fog is attached directly.
     fn setup_deleted() -> (TestWorkspace, Workspace, Session) {
         let (mut test, workspace, session) = setup();
-        test.write(|tx| entry::delete(tx, &workspace, &session, "e4"));
+        test.write(|tx| entry::delete(tx, &workspace, &session, "e4", &reason("shipped")));
         test.write(|tx| {
             tx.execute(
                 "UPDATE fog_items SET entry_id = (SELECT id FROM entries WHERE number = 4)
@@ -386,7 +364,7 @@ mod given_a_deleted_finished_entry_still_holding_fog {
         fn then_it_stays_deleted_without_a_new_version() {
             let (mut test, workspace, _) = act();
             let e4 = test.read(|tx| entry::get(tx, &workspace, "e4"));
-            assert_eq!((e4.deleted, e4.version), (true, 2));
+            assert_eq!((e4.deleted, e4.version), (true, 3));
         }
     }
 }

@@ -6,7 +6,7 @@ use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::link::{self, LinkKind};
 use crate::session::Session;
-use crate::types::StatusGroup;
+use crate::types::{Reason, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
 use crate::workflow;
 use crate::workspace::Workspace;
@@ -146,8 +146,9 @@ pub(crate) fn validate_title(title: &str) -> Result<()> {
 pub struct NewEntry {
     pub title: String,
     pub workflow: String,
-    /// Its status; the workflow's first status when `None`.
-    pub status: Option<String>,
+    /// Its status, which must not be in the done group: an entry finishes
+    /// only along a transition (spec FR-022).
+    pub status: String,
     pub body: Option<String>,
     /// The entry it is part of.
     pub parent: Option<String>,
@@ -157,8 +158,43 @@ pub struct NewEntry {
     pub related_to: Vec<String>,
 }
 
+/// Refuses a done-group `status` of `workflow` as where an entry starts or
+/// lands without a transition: an entry finishes only along a transition
+/// with `ornotes entry status` (spec FR-021, FR-022). `advice` says what to
+/// do with the unfinished statuses, which it names.
+fn refuse_done_target(
+    workflow: &workflow::Workflow,
+    status: &workflow::Status,
+    advice: impl FnOnce(&str) -> String,
+) -> Result<()> {
+    if status.group != StatusGroup::Done {
+        return Ok(());
+    }
+    let unfinished: Vec<&str> = workflow
+        .statuses
+        .iter()
+        .filter(|other| other.group != StatusGroup::Done)
+        .map(|other| other.name.as_str())
+        .collect();
+    Err(Error::new(
+        ErrorCode::StatusDoneNotAllowed,
+        format!(
+            "'{}' is a done-group status of '{}', and an entry finishes only along a transition with `ornotes entry status`; {}",
+            status.name,
+            workflow.name,
+            advice(&unfinished.join(", "))
+        ),
+    )
+    .with_details(json!({
+        "workflow": workflow.name,
+        "status": status.name,
+        "unfinished": unfinished,
+    })))
+}
+
 /// Creates an entry in `owner` (its session), written by `acting`, without
-/// writing its first version, and returns its row ID.
+/// writing its first version, and returns its row ID. A done-group status is
+/// refused before anything is written.
 pub(crate) fn insert(
     conn: &Connection,
     workspace: &Workspace,
@@ -167,10 +203,13 @@ pub(crate) fn insert(
 ) -> Result<i64> {
     validate_title(&new.title)?;
     let workflow = workflow::get(conn, workspace, &new.workflow)?;
-    let status = match &new.status {
-        Some(status) => workflow.status(status)?,
-        None => workflow.first_status()?,
-    };
+    let status = workflow.status(&new.status)?;
+    refuse_done_target(&workflow, status, |unfinished| {
+        format!(
+            "start the entry in one of its unfinished statuses ({unfinished}), then finish it with `ornotes entry status <entry> {}`",
+            status.name
+        )
+    })?;
     let number: i64 = conn.query_row(
         "UPDATE workspaces SET next_entry_number = next_entry_number + 1 WHERE id = ?1
          RETURNING next_entry_number - 1",
@@ -373,7 +412,7 @@ pub(crate) fn ensure_finished_entries_hold_no_fog(conn: &Connection, rows: &[i64
         }
         fog.push(json!({"id": fog_id, "title": fog_title, "entry": entry}));
     }
-    let resolve = "promote each fog item (`ornotes fog promote <fog> --workflow <workflow>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>]`), or remove it (`ornotes fog remove <fog>`) first";
+    let resolve = "promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>]`), or remove it (`ornotes fog remove <fog>`) first";
     let message = match blocked.as_slice() {
         [(entry, items)] => format!(
             "{entry} holds the open fog {} {}, and an entry can't be finished while it holds fog; {resolve}",
@@ -396,6 +435,102 @@ pub(crate) fn ensure_finished_entries_hold_no_fog(conn: &Connection, rows: &[i64
     };
     Err(Error::new(ErrorCode::EntryHoldsFog, message)
         .with_details(json!({"entries": entries, "fog": fog})))
+}
+
+/// Runs every finish check on an entry after a change to its status,
+/// workflow, or deletion, and before its version, so a refusal rolls the
+/// change back (spec FR-020). The closed-session rule always applies; while
+/// the entry is live and in a done-group status (`dropped` included), it
+/// also may not hold open fog, be blocked by a live unfinished entry, or have
+/// a live unfinished child. It reads only the one entry, so any path that
+/// can finish entries calls it once per entry row.
+pub(crate) fn ensure_finish_checks(conn: &Connection, row: i64) -> Result<()> {
+    ensure_closed_session_stays_done(conn, row)?;
+    let finished: bool = conn.query_row(
+        "SELECT e.deleted_at IS NULL AND st.status_group = 'done'
+           FROM entries e JOIN statuses st ON st.id = e.status_id
+          WHERE e.id = ?1",
+        [row],
+        |r| r.get(0),
+    )?;
+    if !finished {
+        return Ok(());
+    }
+    ensure_finished_entries_hold_no_fog(conn, &[row])?;
+    ensure_finished_entry_not_blocked(conn, row)?;
+    ensure_finished_entry_children_finished(conn, row)
+}
+
+/// The ID and title of each entry `sql` selects for `row`, as `(id, title)`
+/// pairs and as the JSON objects a refusal's details list.
+fn listed_entries(conn: &Connection, sql: &str, row: i64) -> Result<(Vec<String>, Vec<Value>)> {
+    let mut stmt = conn.prepare_cached(sql)?;
+    let pairs = stmt
+        .query_map([row], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let ids = pairs.iter().map(|(number, _)| entry_id(*number)).collect();
+    let listed = pairs
+        .into_iter()
+        .map(|(number, title)| json!({"id": entry_id(number), "title": title}))
+        .collect();
+    Ok((ids, listed))
+}
+
+/// Refuses a finished entry that is "blocked by" a live entry that isn't
+/// finished. A deleted blocker doesn't block.
+fn ensure_finished_entry_not_blocked(conn: &Connection, row: i64) -> Result<()> {
+    let (blockers, listed) = listed_entries(
+        conn,
+        "SELECT t.number, t.title FROM links l
+           JOIN entries t ON t.id = l.target_id
+           JOIN statuses st ON st.id = t.status_id
+          WHERE l.entry_id = ?1 AND l.kind = 'blocked_by'
+            AND t.deleted_at IS NULL AND st.status_group != 'done'
+          ORDER BY t.number",
+        row,
+    )?;
+    if blockers.is_empty() {
+        return Ok(());
+    }
+    let id = canonical_id(conn, row)?;
+    let message = match blockers.as_slice() {
+        [blocker] => format!(
+            "{id} is blocked by {blocker}, which isn't finished; finish {blocker} first, or remove the link with `ornotes entry unlink {id} --blocked-by {blocker}`"
+        ),
+        _ => format!(
+            "{id} is blocked by {}, which aren't finished; finish each of them first, or remove each link with `ornotes entry unlink {id} --blocked-by <entry>`",
+            blockers.join(", ")
+        ),
+    };
+    Err(Error::new(ErrorCode::EntryBlocked, message)
+        .with_details(json!({"entry": id, "blocked_by": listed})))
+}
+
+/// Refuses a finished entry with a live child that isn't finished.
+fn ensure_finished_entry_children_finished(conn: &Connection, row: i64) -> Result<()> {
+    let (children, listed) = listed_entries(
+        conn,
+        "SELECT c.number, c.title FROM entries c
+           JOIN statuses st ON st.id = c.status_id
+          WHERE c.parent_id = ?1 AND c.deleted_at IS NULL AND st.status_group != 'done'
+          ORDER BY c.number",
+        row,
+    )?;
+    if children.is_empty() {
+        return Ok(());
+    }
+    let id = canonical_id(conn, row)?;
+    let message = match children.as_slice() {
+        [child] => format!(
+            "{id} has the unfinished child {child}; finish or drop {child} first, or remove it from {id} with `ornotes entry unlink {child} --part-of {id}`"
+        ),
+        _ => format!(
+            "{id} has the unfinished children {}; finish or drop each of them first, or remove each from {id} with `ornotes entry unlink <child> --part-of {id}`",
+            children.join(", ")
+        ),
+    };
+    Err(Error::new(ErrorCode::EntryHasUnfinishedChildren, message)
+        .with_details(json!({"entry": id, "children": listed})))
 }
 
 /// Moves an entry to another status of its workflow, refusing a change that
@@ -439,13 +574,13 @@ pub fn set_status(
         "UPDATE entries SET status_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
     )?;
-    ensure_closed_session_stays_done(conn, entry.row)?;
-    ensure_finished_entries_hold_no_fog(conn, &[entry.row])?;
+    ensure_finish_checks(conn, entry.row)?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }
 
-/// Moves an entry to another workflow, in the status named.
+/// Moves an entry to another workflow, in the status named, which must not
+/// be in the done group (spec FR-021).
 pub fn set_workflow(
     conn: &Connection,
     workspace: &Workspace,
@@ -457,12 +592,17 @@ pub fn set_workflow(
     let entry = get_live(conn, workspace, id)?;
     let target = workflow::get(conn, workspace, workflow)?;
     let target_status = target.status(status)?;
+    refuse_done_target(&target, target_status, |unfinished| {
+        format!(
+            "move {} into one of its unfinished statuses ({unfinished}), then run `ornotes entry status {} {}`",
+            entry.id, entry.id, target_status.name
+        )
+    })?;
     conn.execute(
         "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
         params![entry.row, target.id, target_status.id],
     )?;
-    ensure_closed_session_stays_done(conn, entry.row)?;
-    ensure_finished_entries_hold_no_fog(conn, &[entry.row])?;
+    ensure_finish_checks(conn, entry.row)?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }
@@ -868,35 +1008,121 @@ pub fn changes_since(
     Ok(changes)
 }
 
-/// A deleted entry, with the fog items that moved off it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Deletion {
-    pub entry: Entry,
-    /// The IDs of the fog items that were attached to the entry and now sit
-    /// at its session's top level.
-    pub moved_fog: Vec<String>,
-}
-
-/// Deletes an entry: it leaves every list and unfinished count but keeps its
-/// history, and can be restored. Its fog items move to its session's top
-/// level, so they stay on a map; restoring the entry doesn't move them back.
+/// Deletes a finished entry: it leaves every list but keeps its history, and
+/// can be restored. The reason is kept on the version it writes. Refused,
+/// before anything changes, for an unfinished entry (`ENTRY_UNFINISHED`), an
+/// entry with a live child (`ENTRY_HAS_CHILDREN`), an entry that a live
+/// unfinished entry is "blocked by" (`ENTRY_HAS_DEPENDENTS`), and an entry
+/// holding open fog (`ENTRY_HOLDS_FOG`), so deleting can't get around the
+/// rule that a session closes only when its work is finished (spec FR-023).
 pub fn delete(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
-) -> Result<Deletion> {
+    reason: &Reason,
+) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
+    ensure_deletable(conn, workspace, &entry)?;
     conn.execute(
         "UPDATE entries SET deleted_at = ?2 WHERE id = ?1",
         params![entry.row, clock::now()],
     )?;
-    let moved_fog = crate::fog::move_to_top_level(conn, entry.row)?;
-    version::write_version(conn, entry.row, acting.id)?;
-    Ok(Deletion {
-        entry: load(conn, entry.row)?,
-        moved_fog,
-    })
+    let note = version::VersionNote {
+        reason: Some(reason.as_str()),
+        also_changed: &[],
+    };
+    version::write_version_with(conn, entry.row, acting.id, note)?;
+    load(conn, entry.row)
+}
+
+/// Refuses to delete `entry` while it is unfinished, has a live child, blocks
+/// a live unfinished entry, or holds open fog, listing what blocks it.
+fn ensure_deletable(conn: &Connection, workspace: &Workspace, entry: &Entry) -> Result<()> {
+    let id = &entry.id;
+    if entry.status_group != StatusGroup::Done {
+        let workflow = workflow::get(conn, workspace, &entry.workflow)?;
+        let done: Vec<&str> = workflow
+            .statuses
+            .iter()
+            .filter(|status| status.group == StatusGroup::Done)
+            .map(|status| status.name.as_str())
+            .collect();
+        return Err(Error::new(
+            ErrorCode::EntryUnfinished,
+            format!(
+                "{id} is in '{}', which isn't finished, and only a finished entry can be deleted; to abandon it, drop it first with `ornotes entry status {id} <status>` using one of {}'s done-group statuses ({}), then delete it",
+                entry.status,
+                entry.workflow,
+                done.join(", ")
+            ),
+        )
+        .with_details(json!({"entry": id, "status": entry.status})));
+    }
+    let (children, listed) = listed_entries(
+        conn,
+        "SELECT number, title FROM entries
+          WHERE parent_id = ?1 AND deleted_at IS NULL ORDER BY number",
+        entry.row,
+    )?;
+    if !children.is_empty() {
+        return Err(Error::new(
+            ErrorCode::EntryHasChildren,
+            format!(
+                "{id} has the live {} {}; delete each child first, or remove it from {id} with `ornotes entry unlink <child> --part-of {id}`",
+                if children.len() == 1 { "child" } else { "children" },
+                children.join(", ")
+            ),
+        )
+        .with_details(json!({"entry": id, "children": listed})));
+    }
+    let (dependents, listed) = listed_entries(
+        conn,
+        "SELECT d.number, d.title FROM links l
+           JOIN entries d ON d.id = l.entry_id
+           JOIN statuses st ON st.id = d.status_id
+          WHERE l.target_id = ?1 AND l.kind = 'blocked_by'
+            AND d.deleted_at IS NULL AND st.status_group != 'done'
+          ORDER BY d.number",
+        entry.row,
+    )?;
+    if !dependents.is_empty() {
+        return Err(Error::new(
+            ErrorCode::EntryHasDependents,
+            format!(
+                "{} {} blocked by {id} and {} finished; finish or drop each of them first, or remove each link with `ornotes entry unlink <entry> --blocked-by {id}`",
+                dependents.join(", "),
+                if dependents.len() == 1 { "is" } else { "are" },
+                if dependents.len() == 1 { "isn't" } else { "aren't" },
+            ),
+        )
+        .with_details(json!({"entry": id, "dependents": listed})));
+    }
+    let fog: Vec<(i64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT number, title FROM fog_items
+              WHERE entry_id = ?1 AND resolution IS NULL ORDER BY number",
+        )?;
+        stmt.query_map([entry.row], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    if !fog.is_empty() {
+        let ids: Vec<String> = fog.iter().map(|(number, _)| format!("f{number}")).collect();
+        let listed: Vec<Value> = fog
+            .iter()
+            .map(|(number, title)| json!({"id": format!("f{number}"), "title": title}))
+            .collect();
+        return Err(Error::new(
+            ErrorCode::EntryHoldsFog,
+            format!(
+                "{id} holds the open fog {} {}, and an entry can't be deleted while it holds fog; promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>]`), or remove it (`ornotes fog remove <fog>`) first",
+                if ids.len() == 1 { "item" } else { "items" },
+                ids.join(", ")
+            ),
+        )
+        .with_details(json!({"entry": id, "fog": listed})));
+    }
+    Ok(())
 }
 
 /// Restores a deleted entry.
@@ -917,8 +1143,7 @@ pub fn restore(
         "UPDATE entries SET deleted_at = NULL WHERE id = ?1",
         [entry.row],
     )?;
-    ensure_closed_session_stays_done(conn, entry.row)?;
-    ensure_finished_entries_hold_no_fog(conn, &[entry.row])?;
+    ensure_finish_checks(conn, entry.row)?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }

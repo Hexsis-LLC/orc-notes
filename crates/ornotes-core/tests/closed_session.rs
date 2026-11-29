@@ -6,38 +6,33 @@ use ornotes_core::types::StatusGroup;
 use ornotes_core::workflow::{self, StatusChange};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, fog, session_work};
-use support::{TestWorkspace, start_session};
+use support::{TestWorkspace, add_done_entry, add_entry, mark_deleted, start_session};
 
 /// Session s1, closed, holding done entries e1 (with done child e2) and e4
 /// (in `check`) and a deleted, unfinished e3; session s2 open and acting.
+/// Each done entry was added in `doing` and finished at version 2.
 fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     let s1 = start_session(&mut test, "s1");
     let s2 = start_session(&mut test, "s2");
     let workspace = test.workspace.clone();
-    let done = |title: &str, parent: Option<&str>| NewEntry {
-        title: title.into(),
+    add_entry(&mut test, &s1, "parent", "work", "doing");
+    let child = NewEntry {
+        title: "child".into(),
         workflow: "work".into(),
-        status: Some("done".into()),
-        parent: parent.map(str::to_owned),
+        status: "doing".into(),
+        parent: Some("e1".into()),
         ..Default::default()
     };
-    test.write(|tx| entry::add(tx, &workspace, &s1, &done("parent", None)));
-    test.write(|tx| entry::add(tx, &workspace, &s1, &done("child", Some("e1"))));
-    let unfinished = NewEntry {
-        title: "deleted".into(),
-        workflow: "work".into(),
-        ..Default::default()
-    };
-    test.write(|tx| entry::add(tx, &workspace, &s1, &unfinished));
-    test.write(|tx| entry::delete(tx, &workspace, &s1, "e3"));
-    let check = NewEntry {
-        title: "checked".into(),
-        workflow: "check".into(),
-        status: Some("done".into()),
-        ..Default::default()
-    };
-    test.write(|tx| entry::add(tx, &workspace, &s1, &check));
+    test.write(|tx| entry::add(tx, &workspace, &s1, &child));
+    for id in ["e2", "e1"] {
+        test.write(|tx| entry::set_status(tx, &workspace, &s1, id, "done"));
+    }
+    add_entry(&mut test, &s1, "deleted", "work", "todo");
+    // Deleting an unfinished entry is refused, so it is deleted directly, as
+    // data written before that may hold it.
+    mark_deleted(&mut test, 3);
+    add_done_entry(&mut test, &s1, "checked", "check");
     test.write(|tx| session_work::close(tx, &workspace, "s1"));
     (test, workspace, s2)
 }
@@ -64,7 +59,7 @@ mod given_a_closed_session_holding_done_entries {
         fn then_the_entry_stays_done() {
             let (mut test, workspace, _) = act();
             let e1 = test.read(|tx| entry::get(tx, &workspace, "e1"));
-            assert_eq!((e1.status.as_str(), e1.version), ("done", 1));
+            assert_eq!((e1.status.as_str(), e1.version), ("done", 2));
         }
     }
 
@@ -206,7 +201,7 @@ mod given_a_closed_session_and_a_workflow_change {
 
         let e1 = test.read(|tx| entry::get(tx, &workspace, "e1"));
 
-        assert_eq!((e1.status.as_str(), e1.version), ("done", 1));
+        assert_eq!((e1.status.as_str(), e1.version), ("done", 2));
     }
 }
 

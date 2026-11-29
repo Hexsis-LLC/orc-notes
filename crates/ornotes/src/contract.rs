@@ -100,7 +100,7 @@ mod tests {
         "ornotes entry move <entry> --to-session",
         "ornotes entry history <entry>",
         "ornotes entry diff <entry> <from> <to>",
-        "ornotes entry delete <entry>",
+        "ornotes entry delete <entry> --reason",
         "ornotes entry restore <entry>",
         "ornotes entry link <entry> --part-of --blocked-by --related-to",
         "ornotes entry unlink <entry> --part-of --blocked-by --related-to",
