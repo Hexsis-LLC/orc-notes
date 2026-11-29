@@ -124,7 +124,7 @@ mod tests {
         "ornotes map --entry",
         "ornotes changes --since",
         "ornotes log --since --limit",
-        "ornotes log add <text> --entry",
+        "ornotes log add <text> --entry --follow-up --follow-up-next --follow-up-by --follow-up-workflow --follow-up-status",
         "ornotes friction",
         "ornotes friction add <kind> --key --note",
         "ornotes friction settle <key> --outcome --note --link --add-instruction --layer --harness --cadence --reason",

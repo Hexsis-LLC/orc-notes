@@ -18,7 +18,11 @@ fn main() -> ExitCode {
     let json = args.iter().any(|arg| arg == "--json");
     let parsed = cli::Cli::command()
         .try_get_matches_from(&args)
-        .and_then(|matches| Ok((cli::Cli::from_arg_matches(&matches)?, matches)));
+        .and_then(|matches| Ok((cli::Cli::from_arg_matches(&matches)?, matches)))
+        .and_then(|(cli, matches)| match cli::usage_error(&cli) {
+            Some(error) => Err(error),
+            None => Ok((cli, matches)),
+        });
     let (cli, matches) = match parsed {
         Ok(parsed) => parsed,
         Err(error) => {

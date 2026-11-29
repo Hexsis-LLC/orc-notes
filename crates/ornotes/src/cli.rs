@@ -1208,13 +1208,66 @@ pub struct LogArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum LogCommand {
-    /// Write a line in the acting session's log.
+    /// Write a line in the acting session's log. A line that defers,
+    /// promises, or hands off something creates each follow-up as an entry
+    /// in the same command with --follow-up.
     Add {
         text: String,
         /// An entry the line is about; repeat for several.
         #[arg(long, value_name = "ENTRY")]
         entry: Vec<String>,
+        #[command(flatten)]
+        follow_ups: FollowUpFlags,
     },
+}
+
+/// The flags of `log add` that create follow-ups: the n-th `--follow-up`
+/// takes the n-th `--follow-up-next` and `--follow-up-by`, and every
+/// follow-up starts in `--follow-up-workflow` and `--follow-up-status`
+/// (spec FR-018).
+#[derive(Debug, Args)]
+pub struct FollowUpFlags {
+    /// The title of a follow-up entry the line creates, in the acting
+    /// session, related to each entry the line names and with the line's
+    /// text as its body; repeat for several.
+    #[arg(
+        long = "follow-up",
+        value_name = "TITLE",
+        requires_all = ["follow_up_workflow", "follow_up_status"]
+    )]
+    pub follow_up: Vec<String>,
+    /// The next step of a follow-up, one per --follow-up, in the same order.
+    #[arg(long, value_name = "TEXT", requires = "follow_up")]
+    pub follow_up_next: Vec<String>,
+    /// Who takes a follow-up's next step (agent, subagent, or human), one
+    /// per --follow-up, in the same order.
+    #[arg(long, value_name = "OWNER", requires = "follow_up")]
+    pub follow_up_by: Vec<String>,
+    /// The workflow every follow-up starts in.
+    #[arg(long, value_name = "WORKFLOW", requires = "follow_up")]
+    pub follow_up_workflow: Option<String>,
+    /// The unfinished status every follow-up starts in.
+    #[arg(long, value_name = "STATUS", requires = "follow_up")]
+    pub follow_up_status: Option<String>,
+}
+
+impl FollowUpFlags {
+    /// Why the counts of `--follow-up`, `--follow-up-next`, and
+    /// `--follow-up-by` can't be paired by order, or `None` when they can.
+    pub fn count_mismatch(&self) -> Option<String> {
+        let counts = [
+            self.follow_up.len(),
+            self.follow_up_next.len(),
+            self.follow_up_by.len(),
+        ];
+        if counts.iter().all(|count| *count == counts[0]) {
+            return None;
+        }
+        Some(format!(
+            "each --follow-up takes its own --follow-up-next and --follow-up-by, paired by order, but got {} --follow-up, {} --follow-up-next, and {} --follow-up-by",
+            counts[0], counts[1], counts[2]
+        ))
+    }
 }
 
 #[derive(Debug, Subcommand)]
@@ -1392,6 +1445,27 @@ fn parse_group(text: &str) -> Result<StatusGroup, String> {
 
 /// The subcommand path `matches` names, such as `log add` or `workflow
 /// status add`: the command a `--for` acknowledgement's evidence names.
+/// A usage error clap's argument rules can't express, such as follow-up
+/// flags whose counts differ, rendered as clap renders its own, so it exits
+/// 2 the same way.
+pub fn usage_error(cli: &Cli) -> Option<clap::Error> {
+    use clap::CommandFactory;
+    let Command::Log(LogArgs {
+        command: Some(LogCommand::Add { follow_ups, .. }),
+        ..
+    }) = &cli.command
+    else {
+        return None;
+    };
+    let message = follow_ups.count_mismatch()?;
+    let mut command = Cli::command();
+    command.build();
+    let add = command
+        .find_subcommand_mut("log")?
+        .find_subcommand_mut("add")?;
+    Some(add.error(clap::error::ErrorKind::WrongNumberOfValues, message))
+}
+
 pub fn command_name(matches: &clap::ArgMatches) -> String {
     let mut names = Vec::new();
     let mut current = matches;

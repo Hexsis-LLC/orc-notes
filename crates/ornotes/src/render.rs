@@ -141,8 +141,9 @@ pub fn fog_event_line(event: &FogEvent) -> String {
     line
 }
 
-/// One log line: its age, session, text, and the entries it names. Further
-/// lines of a multi-line text are indented under it.
+/// One log line: its age, session, text, and the entries it names, then
+/// the follow-ups it created on a line of their own. Further lines of a
+/// multi-line text are indented under it.
 pub fn log_line(line: &LogLine) -> String {
     let mut rendered = format!(
         "{}  {}  {}",
@@ -152,6 +153,12 @@ pub fn log_line(line: &LogLine) -> String {
     );
     if !line.entries.is_empty() {
         rendered.push_str(&format!("  ({})", line.entries.join(", ")));
+    }
+    if !line.follow_ups.is_empty() {
+        rendered.push_str(&format!(
+            "\n    → follow-ups: {}",
+            line.follow_ups.join(", ")
+        ));
     }
     rendered
 }
