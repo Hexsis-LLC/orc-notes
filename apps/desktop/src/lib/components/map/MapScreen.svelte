@@ -133,16 +133,37 @@
 {/if}
 
 <div class="screen">
+	{#if matching.error && narrows(filter)}
+		<!-- The filter read failed: say so, since no card is dimmed. -->
+		<p class="filter-error" role="status">
+			Couldn't apply the filters: {matching.error.message}. Every card shows undimmed.
+		</p>
+	{/if}
 	{#if result.error && !result.value}
 		<p class="empty">Couldn't read the map: {result.error.message}</p>
 	{:else if layout && layout.lanes.length === 0}
 		<p class="empty">Nothing on this map yet.</p>
 	{:else if layout}
-		<MapView {layout} {workspace} {label} {view} {focus} matches={matching.value ?? null} />
+		<MapView
+			{layout}
+			{workspace}
+			{label}
+			{view}
+			{focus}
+			matches={matching.error ? null : (matching.value ?? null)}
+		/>
 	{/if}
 </div>
 
 <style>
+	.filter-error {
+		flex: none;
+		margin: 0;
+		padding: var(--space-2) var(--gutter);
+		border-bottom: 1px solid var(--line);
+		font: var(--type-meta);
+		color: var(--text-2);
+	}
 	.root {
 		flex: none;
 		display: flex;

@@ -165,3 +165,36 @@ describe('Given a session with open fog f1 and dismissed fog f2 with the reason 
 		});
 	});
 });
+
+describe("Given AC-009's session map filtered by text, whose filter read fails", () => {
+	beforeEach(async () => {
+		mockBackend({
+			map: () => chainSession,
+			entries: (args) => {
+				if ((args.filter as Filter).text) {
+					throw { code: 'IO', message: 'the database is busy', details: null };
+				}
+				return { entries: everything, fog: [] };
+			}
+		});
+		render(MapScreen, {
+			props: {
+				workspace: 'ws',
+				scope: { session: 's1' },
+				filter: { text: 'deploy' },
+				path: '/w/ws/map'
+			},
+			context: context()
+		});
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it("When the map shows, then it says the filters couldn't be applied, and why", () => {
+		expect(document.querySelector('.filter-error')?.textContent?.trim()).toBe(
+			"Couldn't apply the filters: the database is busy. Every card shows undimmed."
+		);
+	});
+});
