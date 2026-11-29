@@ -5,7 +5,12 @@ import { settle } from '$lib/testing/entries';
 import { listenForMenu } from './menu';
 
 describe('Given the app menu being listened for', () => {
-	const actions = { about: vi.fn(), 'open-reference': vi.fn(), 'copy-link': vi.fn() };
+	const actions = {
+		about: vi.fn(),
+		settings: vi.fn(),
+		'open-reference': vi.fn(),
+		'copy-link': vi.fn()
+	};
 	let stop: () => void;
 
 	beforeEach(async () => {

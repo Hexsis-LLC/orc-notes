@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
 	import { openUrl } from '@tauri-apps/plugin-opener';
+	import { page } from '$app/state';
 	import { api, ApiError, live, type Availability } from '$lib/api';
 	import SkillManager from '$lib/components/about/SkillManager.svelte';
 	import { mismatchMessage } from '$lib/components/about/versions';
@@ -23,6 +24,11 @@
 	const updates = live(() => api.updateStatus());
 
 	setCrumbs(() => [{ label: 'Settings' }]);
+
+	// The menu's About OR Notes opens Settings at its About section.
+	function scrollWhenAsked(section: HTMLElement) {
+		if (page.url.hash === '#about') section.scrollIntoView({ block: 'start' });
+	}
 
 	let skillMessage = $state<{ kind: 'ack' | 'error'; text: string } | null>(null);
 	let updateError = $state<string | null>(null);
@@ -232,36 +238,38 @@
 
 		{#if v.about}
 			{@const about = v.about}
-			<SettingsGroup id="about-title" title="About">
-				<SettingsRow label="Version">
-					{#snippet value()}<span class="v">OR Notes {v.app.version}</span>{/snippet}
-				</SettingsRow>
-				<SettingsRow label="Licence">
-					{#snippet value()}<span>{about.license}</span>{/snippet}
-				</SettingsRow>
-				<SettingsRow label="Repository">
-					{#snippet value()}
-						<!-- The repository is a web page the opener shows in the browser, not an app route. -->
-						<!-- eslint-disable svelte/no-navigation-without-resolve -->
-						<a
-							href={about.repository}
-							onclick={(event) => {
-								event.preventDefault();
-								void openUrl(about.repository);
-							}}
-						>
-							{about.repository.replace(/^https:\/\//, '')}
-						</a>
-						<!-- eslint-enable svelte/no-navigation-without-resolve -->
-					{/snippet}
-				</SettingsRow>
-				<SettingsRow label="Data folder">
-					{#snippet value()}<span class="path">{about.data_dir}</span>{/snippet}
-					{#snippet control()}
-						<ActionButton onclick={() => void reveal()}>Reveal in Finder</ActionButton>
-					{/snippet}
-				</SettingsRow>
-			</SettingsGroup>
+			<div class="about" {@attach scrollWhenAsked}>
+				<SettingsGroup id="about-title" title="About">
+					<SettingsRow label="Version">
+						{#snippet value()}<span class="v">OR Notes {v.app.version}</span>{/snippet}
+					</SettingsRow>
+					<SettingsRow label="Licence">
+						{#snippet value()}<span>{about.license}</span>{/snippet}
+					</SettingsRow>
+					<SettingsRow label="Repository">
+						{#snippet value()}
+							<!-- The repository is a web page the opener shows in the browser, not an app route. -->
+							<!-- eslint-disable svelte/no-navigation-without-resolve -->
+							<a
+								href={about.repository}
+								onclick={(event) => {
+									event.preventDefault();
+									void openUrl(about.repository);
+								}}
+							>
+								{about.repository.replace(/^https:\/\//, '')}
+							</a>
+							<!-- eslint-enable svelte/no-navigation-without-resolve -->
+						{/snippet}
+					</SettingsRow>
+					<SettingsRow label="Data folder">
+						{#snippet value()}<span class="path">{about.data_dir}</span>{/snippet}
+						{#snippet control()}
+							<ActionButton onclick={() => void reveal()}>Reveal in Finder</ActionButton>
+						{/snippet}
+					</SettingsRow>
+				</SettingsGroup>
+			</div>
 		{/if}
 	{/if}
 </div>

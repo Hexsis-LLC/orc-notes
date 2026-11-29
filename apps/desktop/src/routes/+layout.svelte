@@ -21,6 +21,7 @@
 	import { copyReference } from '$lib/nav/copy';
 	import { currentView } from '$lib/nav/current.svelte';
 	import { journey } from '$lib/nav/journey.svelte';
+	import { followModality } from '$lib/nav/modality.svelte';
 	import { listenForMenuRefresh } from '$lib/api';
 	import { listenForDeepLinks } from '$lib/nav/deep-links';
 	import { listenForMenu } from '$lib/nav/menu';
@@ -49,13 +50,19 @@
 
 	// macOS opened an ornotes:// reference: route it like the field does (ADR 0009).
 	onMount(listenForDeepLinks);
+	// Containers that take focus ring only after keyboard input.
+	onMount(followModality);
 	// The app menu's Refresh (Cmd+R) runs the same manual refresh.
 	onMount(() => listenForMenuRefresh(() => void manualRefresh.run()));
 	// About, Open Reference, and Copy Link from the app menu do what their
 	// shortcuts do in the window.
 	onMount(() =>
 		listenForMenu({
-			about: () => void goto(resolve('/about')),
+			// About OR Notes opens Settings at its About section; Settings… (⌘,) at the top.
+			// A resolved route with the About section's fragment.
+			// eslint-disable-next-line svelte/no-navigation-without-resolve
+			about: () => void goto(resolve('/about') + '#about'),
+			settings: () => void goto(resolve('/about')),
 			'open-reference': () => (focusOpenReference += 1),
 			'copy-link': () => {
 				if (currentView.target) void copyReference(currentView.target).catch(() => {});

@@ -13,7 +13,7 @@ export const eventNames = {
 } as const;
 
 /** The app menu's items the front end acts on, besides Refresh. */
-export type MenuItem = 'about' | 'open-reference' | 'copy-link';
+export type MenuItem = 'about' | 'settings' | 'open-reference' | 'copy-link';
 
 export function onDataChanged(handler: () => void): Promise<UnlistenFn> {
 	return listen(eventNames.dataChanged, () => handler());

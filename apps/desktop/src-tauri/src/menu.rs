@@ -1,5 +1,5 @@
-//! The app menu (FR-020, FR-027): About, Open reference, Copy link, Refresh,
-//! and Quit, plus the standard Edit and Window items macOS expects. A menu
+//! The app menu (FR-020, FR-027, FR-036): About, Settings, Open reference,
+//! Copy link, Refresh, and Quit, plus the standard Edit and Window items macOS expects. A menu
 //! shortcut takes its key before the webview sees it, so the items the front
 //! end acts on reach it as events: `refresh` for Refresh, and `menu` with
 //! the item for the others.
@@ -13,14 +13,16 @@ use tauri::{AppHandle, Emitter, Runtime};
 #[serde(rename_all = "kebab-case")]
 pub enum Item {
     About,
+    Settings,
     OpenReference,
     CopyLink,
     Refresh,
 }
 
 impl Item {
-    pub const ALL: [Item; 4] = [
+    pub const ALL: [Item; 5] = [
         Item::About,
+        Item::Settings,
         Item::OpenReference,
         Item::CopyLink,
         Item::Refresh,
@@ -30,6 +32,7 @@ impl Item {
     pub fn id(self) -> &'static str {
         match self {
             Item::About => "about",
+            Item::Settings => "settings",
             Item::OpenReference => "open-reference",
             Item::CopyLink => "copy-link",
             Item::Refresh => "refresh",
@@ -72,6 +75,9 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, id: &str) {
 /// Builds the app menu.
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let about = MenuItemBuilder::with_id(Item::About.id(), "About OR Notes").build(app)?;
+    let settings = MenuItemBuilder::with_id(Item::Settings.id(), "Settings…")
+        .accelerator("CmdOrCtrl+,")
+        .build(app)?;
     let open = MenuItemBuilder::with_id(Item::OpenReference.id(), "Open Reference…")
         .accelerator("CmdOrCtrl+L")
         .build(app)?;
@@ -83,6 +89,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         .build(app)?;
     let app_menu = SubmenuBuilder::new(app, "OR Notes")
         .item(&about)
+        .separator()
+        .item(&settings)
         .separator()
         .hide()
         .hide_others()

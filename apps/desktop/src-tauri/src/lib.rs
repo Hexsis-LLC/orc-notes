@@ -60,6 +60,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
                 macos::unify_toolbar(&window)?;
+                macos::allow_swipe_navigation(&window)?;
                 // Debug builds measure the chrome once AppKit has laid it out.
                 #[cfg(debug_assertions)]
                 std::thread::spawn(move || {

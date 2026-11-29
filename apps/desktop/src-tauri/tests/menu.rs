@@ -15,18 +15,23 @@ mod given_the_menu_items {
 
     #[test]
     fn when_the_others_are_chosen_then_each_is_named_in_a_menu_event() {
-        let sent: Vec<(&str, serde_json::Value)> =
-            [Item::About, Item::OpenReference, Item::CopyLink]
-                .into_iter()
-                .map(|item| {
-                    let (name, payload) = event_for(item);
-                    (name, serde_json::to_value(payload).unwrap())
-                })
-                .collect();
+        let sent: Vec<(&str, serde_json::Value)> = [
+            Item::About,
+            Item::Settings,
+            Item::OpenReference,
+            Item::CopyLink,
+        ]
+        .into_iter()
+        .map(|item| {
+            let (name, payload) = event_for(item);
+            (name, serde_json::to_value(payload).unwrap())
+        })
+        .collect();
         assert_eq!(
             sent,
             [
                 ("menu", json!({"item": "about"})),
+                ("menu", json!({"item": "settings"})),
                 ("menu", json!({"item": "open-reference"})),
                 ("menu", json!({"item": "copy-link"})),
             ]
@@ -35,14 +40,22 @@ mod given_the_menu_items {
 
     #[test]
     fn when_an_id_is_looked_up_then_it_names_its_item_and_no_other() {
-        let found: Vec<Option<Item>> = ["about", "open-reference", "copy-link", "refresh", "quit"]
-            .into_iter()
-            .map(Item::from_id)
-            .collect();
+        let found: Vec<Option<Item>> = [
+            "about",
+            "settings",
+            "open-reference",
+            "copy-link",
+            "refresh",
+            "quit",
+        ]
+        .into_iter()
+        .map(Item::from_id)
+        .collect();
         assert_eq!(
             found,
             [
                 Some(Item::About),
+                Some(Item::Settings),
                 Some(Item::OpenReference),
                 Some(Item::CopyLink),
                 Some(Item::Refresh),

@@ -9,6 +9,10 @@ import Page from './+page.svelte';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
 
+// The page's address; the menu's About OR Notes adds #about.
+const address = vi.hoisted(() => ({ url: new URL('http://app/about') }));
+vi.mock('$app/state', () => ({ page: address }));
+
 const disabledReason =
 	"Updates aren't available yet: OR Notes isn't published, so there's no release to check for or download.";
 
@@ -283,5 +287,30 @@ describe('Given this build, with updates switched off until OR Notes is publishe
 		it('Then the app shows the data folder', () => {
 			expect(calls.calls.map((c) => c.command)).toContain('reveal_data_folder');
 		});
+	});
+});
+
+describe('Given About OR Notes chosen from the app menu', () => {
+	let scrolled: string[];
+
+	beforeEach(async () => {
+		address.url = new URL('http://app/about#about');
+		scrolled = [];
+		vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+			scrolled.push(this.id);
+		});
+		backend(found, skill(true, '0.2.0'));
+		await show();
+		await settle();
+	});
+
+	afterEach(() => {
+		address.url = new URL('http://app/about');
+		vi.restoreAllMocks();
+		clearMocks();
+	});
+
+	it('When Settings opens, then it scrolls to its About section', () => {
+		expect(scrolled.length).toBe(1);
 	});
 });

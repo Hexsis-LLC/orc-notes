@@ -4,11 +4,15 @@
 //! vertically centres the window controls in the standard 52 pt band. The
 //! toolbar is empty; the app draws its own toolbar in that band, beneath it.
 //!
+//! It also turns on the trackpad's two-finger swipe back and forward in the
+//! webview (FR-038), which Tauri doesn't expose.
+//!
 //! AppKit is reached through the window's raw `NSWindow` handle, which needs
 //! `unsafe`. This is the only module of the crate that allows it.
 #![allow(unsafe_code)]
 
-use objc2::{MainThreadMarker, MainThreadOnly};
+use objc2::runtime::AnyObject;
+use objc2::{MainThreadMarker, MainThreadOnly, msg_send};
 use objc2_app_kit::{
     NSToolbar, NSToolbarDisplayMode, NSWindow, NSWindowStyleMask, NSWindowTitleVisibility,
     NSWindowToolbarStyle,
@@ -37,6 +41,24 @@ fn with_ns_window<R: Runtime, T>(
         return Ok(None);
     };
     Ok(Some(f(ns_window, mtm)))
+}
+
+/// Lets a two-finger swipe on the trackpad go back and forward through the
+/// webview's history, as in Safari: WebKit's own gesture, which pops the
+/// app's history like ⌘[ and ⌘]. A page that takes the wheel itself, such
+/// as the map's canvas, keeps it for panning.
+pub fn allow_swipe_navigation<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()> {
+    window.with_webview(|webview| {
+        let pointer = webview.inner().cast::<AnyObject>();
+        // SAFETY: on macOS `inner` is the live `WKWebView` behind this window,
+        // and `with_webview` runs this on the main thread, where WebKit
+        // requires it. `setAllowsBackForwardNavigationGestures:` takes a BOOL
+        // and returns nothing.
+        if let Some(wk_webview) = unsafe { pointer.as_ref() } {
+            let _: () =
+                unsafe { msg_send![wk_webview, setAllowsBackForwardNavigationGestures: true] };
+        }
+    })
 }
 
 /// Gives the window a unified title bar and toolbar with the title hidden
