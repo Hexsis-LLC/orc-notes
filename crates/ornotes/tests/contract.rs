@@ -213,6 +213,10 @@ fn shapes() -> Vec<(String, String)> {
     );
     record("entry restore", env.write(&["entry", "restore", "e3"]));
     record("skills install", env.json(&["skills", "install"]));
+    // The environment acknowledged this skill already; forget that, so
+    // `skills ack` records it again.
+    env.sql("DELETE FROM skill_acks");
+    record("skills ack", env.json(&["skills", "ack"]));
     record("skills status", env.json(&["skills", "status"]));
     rows
 }
@@ -545,8 +549,9 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,id:_,needs_human:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     ("skills install", "{path:_,version:_}"),
+    ("skills ack", "{acknowledged_at:_,content_hash:_,version:_}"),
     (
         "skills status",
-        "{cli_version:_,installed:_,installed_version:_,path:_}",
+        "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_}",
     ),
 ];

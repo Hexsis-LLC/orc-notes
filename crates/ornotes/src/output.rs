@@ -1,5 +1,7 @@
 //! The output contract (ADR 0004): readable text by default, one JSON
 //! envelope with `--json`, due instructions and notices beside the result.
+//! In text, notices print on standard output as `notice:` lines before the
+//! command's output, never on standard error.
 
 use ornotes_core::instruction::Instruction;
 use ornotes_core::{Error, ErrorCode};
@@ -64,7 +66,7 @@ pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
                 });
                 let _ = writeln!(out, "{envelope}");
             } else {
-                print_notices(notices);
+                print_notices(&mut out, notices);
                 if !output.text.is_empty() {
                     let _ = writeln!(out, "{}", output.text.trim_end());
                 }
@@ -80,7 +82,8 @@ pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
                     error_envelope(&failure.error, &failure.instructions, notices)
                 );
             } else {
-                print_notices(notices);
+                print_notices(&mut out, notices);
+                let _ = out.flush();
                 eprintln!("error: {}", failure.error.message);
                 if let Some(details) = &failure.error.details {
                     for line in detail_lines(details) {
@@ -119,9 +122,9 @@ pub fn usage_error(message: &str, json: bool) -> ExitCode {
     ExitCode::from(2)
 }
 
-fn print_notices(notices: &[String]) {
+fn print_notices(out: &mut impl Write, notices: &[String]) {
     for notice in notices {
-        eprintln!("notice: {notice}");
+        let _ = writeln!(out, "notice: {notice}");
     }
 }
 

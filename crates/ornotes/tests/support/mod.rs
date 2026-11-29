@@ -29,7 +29,8 @@ impl Run {
 /// A temporary environment: data folder, Claude Code folder, a `bin` folder
 /// that is the whole PATH, and a repository (a folder with a `.git`
 /// directory). The `bin` folder's `ornotes` links to the built binary, so
-/// every run is the installed CLI unless a test sets PATH itself.
+/// every run is the installed CLI unless a test sets PATH itself. Both
+/// folders are always set, so every run also passes the installed-CLI check.
 pub struct Env {
     pub root: TempDir,
     pub data: PathBuf,
@@ -39,7 +40,18 @@ pub struct Env {
 }
 
 impl Env {
+    /// A new environment with the skill installed and acknowledged, so writes
+    /// pass the skill gate.
     pub fn new() -> Env {
+        let env = Env::without_skill();
+        env.ok(&["skills", "install"]);
+        env.ok(&["skills", "ack"]);
+        env
+    }
+
+    /// A new environment with no copy of the skill installed, for the tests
+    /// of the skill itself.
+    pub fn without_skill() -> Env {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().join("data");
         let claude = root.path().join("claude");

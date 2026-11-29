@@ -28,12 +28,28 @@ fn main() -> ExitCode {
             };
         }
     };
-    let mut ctx = context::Context::new(&cli);
-    let mut notices: Vec<String> = Vec::new();
-    // `skills install` and `skills status` handle the installed copy themselves.
-    if !matches!(cli.command, cli::Command::Skills(_)) {
-        notices.extend(skill::refresh());
+    // Before anything else, so a build that isn't the installed CLI never
+    // reads or writes real data (FR-005). `--help` and `--version` return above.
+    if let Err(error) = skill::ensure_installed_cli() {
+        return output::emit(Err(error.into()), cli.json, &[]);
     }
+    let mut ctx = context::Context::new(&cli);
+    let kind = cli.command.kind();
+    // The `skills` commands handle the installed copy themselves.
+    let refresh = match kind {
+        cli::Kind::Skills => skill::Refresh::Nothing,
+        cli::Kind::Read | cli::Kind::Write => skill::refresh(),
+    };
+    if kind == cli::Kind::Write
+        && let Err(error) = ctx
+            .cwd()
+            .and_then(|cwd| skill::check(&refresh, &cwd))
+            .and_then(|copy| commands::skills::ensure_acknowledged(&mut ctx, &copy))
+    {
+        // The refusal stands in for the refresh's notice.
+        return output::emit(Err(error.into()), cli.json, &[]);
+    }
+    let notices: Vec<String> = refresh.notice().into_iter().collect();
     let result = commands::run(&cli.command, &mut ctx);
     output::emit(result, cli.json, &notices)
 }
