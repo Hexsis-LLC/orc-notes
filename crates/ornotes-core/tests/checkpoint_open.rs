@@ -593,3 +593,167 @@ fn line_count(test: &mut TestWorkspace) -> i64 {
 fn checkpoint_count(test: &mut TestWorkspace) -> i64 {
     test.read(|tx| Ok(tx.query_row("SELECT COUNT(*) FROM checkpoints", [], |row| row.get(0))?))
 }
+
+mod given_an_open_checkpoint_with_an_item_of_every_settled_kind {
+    use super::*;
+
+    /// c2 raises e1 as entry_not_updated, e2 as next_step_stale, the open
+    /// fog item f1, the line naming e1, and the friction question.
+    fn setup() -> Checkpoint {
+        let (mut test, s1) = fresh("s1");
+        add_entry(&mut test, &s1, "not updated", "work", "todo");
+        add_entry(&mut test, &s1, "stale", "work", "todo");
+        let workspace = test.workspace.clone();
+        test.write(|tx| {
+            entry::edit(
+                tx,
+                &workspace,
+                &s1,
+                "e2",
+                &EntryEdit {
+                    body: Some("more detail".to_owned()),
+                    ..Default::default()
+                },
+            )
+        });
+        log_line(&mut test, &s1, "opens c1", &[]);
+        settle_all_by_sql(&mut test, &s1, DAY);
+        age_entry(&mut test, 1, MINUTE);
+        test.write(|tx| {
+            fog::add(tx, &workspace, &s1, "Which DB?", None)?;
+            log::add(
+                tx,
+                &workspace,
+                &s1,
+                "Will follow up on docs",
+                &["e1".to_owned()],
+            )?;
+            checkpoint::run(tx, &workspace, &s1)
+        })
+    }
+
+    #[test]
+    fn then_a_log_line_item_says_to_create_its_follow_up_first_or_settle_it_as_no_promise() {
+        let line = ways_of(&setup(), ItemKind::LogLine);
+        assert_eq!(
+            line,
+            (
+                "ornotes checkpoint settle c2.4 --outcome follow-up --follow-up <title> --follow-up-next <text> --follow-up-by <owner> --follow-up-workflow <workflow> --follow-up-status <status> --session s1".to_owned(),
+                vec!["ornotes checkpoint settle c2.4 --outcome no-promise --session s1".to_owned()]
+            )
+        );
+    }
+
+    #[test]
+    fn then_an_entry_not_updated_item_says_to_update_the_entry_first_or_settle_it_as_no_update_needed()
+     {
+        assert_eq!(
+            ways_of(&setup(), ItemKind::EntryNotUpdated),
+            (
+                "ornotes entry edit e1 --append <text> --session s1".to_owned(),
+                vec![
+                    "ornotes checkpoint settle c2.1 --outcome no-update-needed --note <text> --session s1"
+                        .to_owned()
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn then_a_next_step_stale_item_says_to_give_a_new_next_step_first_or_settle_it_as_still_current()
+     {
+        assert_eq!(
+            ways_of(&setup(), ItemKind::NextStepStale),
+            (
+                "ornotes entry next e2 --next-step <text> --next-by <owner> --session s1"
+                    .to_owned(),
+                vec![
+                    "ornotes checkpoint settle c2.2 --outcome still-current --session s1"
+                        .to_owned()
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn then_an_open_fog_item_says_to_promote_or_dismiss_it_first_or_settle_it_as_still_open() {
+        assert_eq!(
+            ways_of(&setup(), ItemKind::OpenFog),
+            (
+                "ornotes fog promote f1 --workflow <workflow> --status <status> --next-step <text> --next-by <owner> --session s1".to_owned(),
+                vec![
+                    "ornotes fog dismiss f1 --reason <text> --session s1".to_owned(),
+                    "ornotes checkpoint settle c2.3 --outcome still-open --note <text> --session s1"
+                        .to_owned()
+                ]
+            )
+        );
+    }
+
+    #[test]
+    fn then_the_friction_item_says_none_or_recorded() {
+        assert_eq!(
+            ways_of(&setup(), ItemKind::Friction),
+            (
+                "ornotes checkpoint settle c2.5 --outcome none --session s1".to_owned(),
+                vec!["ornotes checkpoint settle c2.5 --outcome recorded --session s1".to_owned()]
+            )
+        );
+    }
+
+    #[test]
+    fn then_its_ways_say_to_record_friction_before_settling_it_as_recorded() {
+        let open = setup();
+        let question = open
+            .items
+            .iter()
+            .find(|item| item.kind == ItemKind::Friction)
+            .unwrap();
+        let message = checkpoint::ways_text(
+            question.kind,
+            question.settle.as_deref().unwrap(),
+            &question.alternatives,
+            "s1",
+        );
+        assert!(
+            message.contains("`ornotes friction add <kind> --key <key> --session s1`"),
+            "{message}"
+        );
+    }
+}
+
+mod given_an_open_checkpoint_with_a_next_step_missing_item {
+    use super::*;
+
+    #[test]
+    fn then_it_says_to_give_a_next_step_first_or_finish_the_entry() {
+        let (mut test, s1) = fresh("s1");
+        add_entry(&mut test, &s1, "missing", "work", "todo");
+        log_line(&mut test, &s1, "opens c1", &[]);
+        settle_all_by_sql(&mut test, &s1, DAY);
+        let workspace = test.workspace.clone();
+        let open = test.write(|tx| {
+            tx.execute("UPDATE entries SET next_step = NULL, next_by = NULL", [])?;
+            checkpoint::run(tx, &workspace, &s1)
+        });
+
+        assert_eq!(
+            ways_of(&open, ItemKind::NextStepMissing),
+            (
+                "ornotes entry next e1 --next-step <text> --next-by <owner> --session s1"
+                    .to_owned(),
+                vec!["ornotes entry status e1 <done-status> --session s1".to_owned()]
+            )
+        );
+    }
+}
+
+/// The settle command and the alternatives of the first item of `kind`.
+fn ways_of(checkpoint: &Checkpoint, kind: ItemKind) -> (String, Vec<String>) {
+    let item = checkpoint
+        .items
+        .iter()
+        .find(|item| item.kind == kind)
+        .unwrap_or_else(|| panic!("no {kind} item in {checkpoint:?}"));
+    (item.settle.clone().unwrap(), item.alternatives.clone())
+}

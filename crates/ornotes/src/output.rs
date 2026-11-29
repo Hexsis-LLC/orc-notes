@@ -5,7 +5,7 @@
 //! output as `notice:` lines before the command's output, never on standard
 //! error.
 
-use ornotes_core::checkpoint::{CheckpointDue, ItemKind};
+use ornotes_core::checkpoint::{CheckpointDue, ItemKind, ways_text};
 use ornotes_core::clock;
 use ornotes_core::friction::{self, FrictionDue};
 use ornotes_core::instruction::Instruction;
@@ -124,7 +124,11 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                     output.session.as_deref().unwrap_or("<name>"),
                 );
                 if let Some(checkpoint) = &output.checkpoint {
-                    push_checkpoint_due(&mut out, checkpoint);
+                    push_checkpoint_due(
+                        &mut out,
+                        checkpoint,
+                        output.session.as_deref().unwrap_or("<name>"),
+                    );
                 }
                 if let Some(session) = &output.session {
                     if !output.instructions.is_empty()
@@ -313,16 +317,17 @@ fn push_friction_due(out: &mut String, due: &[FrictionDue], session: &str) {
 }
 
 /// Prints the checkpoint a command's write opened, which holds the
-/// session's writes until each item is settled, with the command that
-/// settles each (spec FR-032, ADR 0004).
-fn push_checkpoint_due(out: &mut String, checkpoint: &CheckpointDue) {
+/// session's writes until each item is settled, with every way to settle
+/// each, the action first (spec FR-032, ADR 0004).
+fn push_checkpoint_due(out: &mut String, checkpoint: &CheckpointDue, session: &str) {
     push_line(out, &format!("\nCheckpoint {} due:", checkpoint.id));
     for item in &checkpoint.items {
         push_line(
             out,
             &checkpoint_item_line(&item.id, item.kind, item.subject.as_deref(), &item.text),
         );
-        push_line(out, &format!("    Settle it with `{}`.", item.settle));
+        let ways = ways_text(item.kind, &item.settle, &item.alternatives, session);
+        push_line(out, &format!("    To settle it, {ways}."));
     }
     push_line(
         out,

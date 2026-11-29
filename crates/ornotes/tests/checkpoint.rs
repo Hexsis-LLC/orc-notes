@@ -80,6 +80,21 @@ mod given_a_session_with_no_checkpoint {
                 "{stdout}"
             );
         }
+
+        #[test]
+        fn then_it_prints_creating_the_log_lines_follow_up_before_no_promise() {
+            let stdout = act();
+            let follow_up = stdout
+                .find("`ornotes checkpoint settle c1.1 --outcome follow-up")
+                .unwrap_or(usize::MAX);
+            let no_promise = stdout
+                .find("`ornotes checkpoint settle c1.1 --outcome no-promise --session s1`")
+                .unwrap_or(usize::MAX);
+            assert!(
+                follow_up < no_promise && no_promise < usize::MAX,
+                "{stdout}"
+            );
+        }
     }
 
     #[test]
@@ -132,11 +147,41 @@ mod given_an_open_checkpoint_with_an_item_of_each_settled_kind {
         }
 
         #[test]
-        fn then_following_its_advice_lets_the_line_be_written() {
-            let (env, run, _) = act();
-            let advice = advised(&run);
+        fn then_its_message_names_each_way_to_settle_the_log_line_action_first() {
+            let message = act().1.json()["error"]["message"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            let follow_up = message
+                .find("`ornotes checkpoint settle c2.4 --outcome follow-up --follow-up <title>")
+                .unwrap_or(usize::MAX);
+            let no_promise = message
+                .find("`ornotes checkpoint settle c2.4 --outcome no-promise --session s1`")
+                .unwrap_or(usize::MAX);
+            assert!(
+                follow_up < no_promise && no_promise < usize::MAX,
+                "{message}"
+            );
+        }
 
-            let again = after(&env, &advice, &["log", "add", "Another line."]);
+        #[test]
+        fn then_following_the_first_way_of_each_item_lets_the_line_be_written() {
+            let (env, run, _) = act();
+            let first_ways: Vec<String> = run.json()["error"]["details"]["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["settle"].as_str().unwrap().to_owned())
+                .collect();
+            let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
+            assert!(
+                first_ways
+                    .iter()
+                    .all(|way| message.contains(&format!("`{way}`"))),
+                "{message}"
+            );
+
+            let again = after(&env, &first_ways, &["log", "add", "Another line."]);
 
             assert_eq!(again.code, 0, "{}{}", again.stdout, again.stderr);
         }
@@ -629,8 +674,8 @@ fn advised(run: &Run) -> Vec<String> {
         .collect()
 }
 
-/// Runs each advised command, requiring success, with text for each
-/// `<text>` and `agent` for each `<owner>`.
+/// Runs each advised command, requiring success, with a value for each
+/// placeholder: text, an owner, a title, and the `check` workflow's `todo`.
 fn follow(env: &Env, advice: &[String]) {
     assert!(!advice.is_empty(), "the refusal gave no advice");
     for command in advice {
@@ -638,6 +683,9 @@ fn follow(env: &Env, advice: &[String]) {
         words.extend(command.split_whitespace().skip(1).map(|word| match word {
             "<text>" => "following the advice",
             "<owner>" => "agent",
+            "<title>" => "Follow the advice up",
+            "<workflow>" => "check",
+            "<status>" => "todo",
             word => word,
         }));
         let run = env.run(&words);

@@ -251,8 +251,14 @@ pub struct Item {
     /// the occurrences a `recorded` outcome found; `None` otherwise.
     pub settled_by: Option<Value>,
     pub settled_at: Option<String>,
-    /// The command that settles it, while it is pending.
+    /// While it is pending, the first way to settle it, as one command:
+    /// the action it asks for when it asks for one, such as creating a log
+    /// line's follow-up or promoting a fog item.
     pub settle: Option<String>,
+    /// While it is pending, every other way to settle it, each one command,
+    /// such as the outcome that says no action was needed; empty once it is
+    /// settled.
+    pub alternatives: Vec<String>,
 }
 
 /// A checkpoint with its items, as reads give it.
@@ -300,6 +306,7 @@ pub struct DueItem {
     pub subject: Option<String>,
     pub text: String,
     pub settle: String,
+    pub alternatives: Vec<String>,
 }
 
 /// The checkpoint a command opened: the envelope's `checkpoint`, and the
@@ -324,6 +331,7 @@ impl From<&Checkpoint> for CheckpointDue {
                     subject: item.subject.clone(),
                     text: item.text.clone(),
                     settle: item.settle.clone().unwrap_or_default(),
+                    alternatives: item.alternatives.clone(),
                 })
                 .collect(),
         }
@@ -859,8 +867,13 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
         } else {
             ItemState::Pending
         };
-        let settle = (state == ItemState::Pending)
-            .then(|| settle_command(kind, &id, subject.as_deref(), &session));
+        let (settle, alternatives) = match state {
+            ItemState::Pending => {
+                let ways = Ways::of(kind, &id, subject.as_deref(), &session);
+                (Some(ways.settle), ways.alternatives)
+            }
+            ItemState::Settled => (None, Vec::new()),
+        };
         Ok(Item {
             id,
             kind,
@@ -872,6 +885,7 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
             settled_by,
             settled_at: r.get(10)?,
             settle,
+            alternatives,
         })
     })?;
     let items = items.collect::<rusqlite::Result<_>>()?;
@@ -886,31 +900,108 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
     })
 }
 
-/// The one command that settles a pending item of `kind`: the write that
-/// clears an `overdue`, `drifting`, or `next_step_missing` item, and the
-/// `checkpoint settle` form for every other kind (spec FR-035).
-pub fn settle_command(kind: ItemKind, id: &str, subject: Option<&str>, session: &str) -> String {
-    let subject = subject.unwrap_or("<entry>");
+/// Every way to settle a pending item, each one command: the first is the
+/// action the item asks for, where it asks for one, and the rest are the
+/// other ways, such as the outcome that says no action was needed (spec
+/// FR-035).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ways {
+    pub settle: String,
+    pub alternatives: Vec<String>,
+}
+
+impl Ways {
+    /// The ways to settle the item `id` of `kind`, about `subject`, in
+    /// `session`. An `overdue`, `drifting`, or `next_step_missing` item takes
+    /// no outcome: the write that clears it, or finishing its entry, settles
+    /// it.
+    pub fn of(kind: ItemKind, id: &str, subject: Option<&str>, session: &str) -> Ways {
+        let subject = subject.unwrap_or("<entry>");
+        let outcome = |outcome: &str| {
+            format!("ornotes checkpoint settle {id} --outcome {outcome} --session {session}")
+        };
+        let finish = format!("ornotes entry status {subject} <done-status> --session {session}");
+        let (settle, alternatives) = match kind {
+            ItemKind::Overdue => (
+                format!("ornotes entry touch {subject} --note <text> --session {session}"),
+                vec![finish],
+            ),
+            ItemKind::Drifting | ItemKind::NextStepMissing => {
+                (next_step::next_command(subject, session), vec![finish])
+            }
+            ItemKind::EntryNotUpdated => (
+                format!("ornotes entry edit {subject} --append <text> --session {session}"),
+                vec![outcome("no-update-needed --note <text>")],
+            ),
+            ItemKind::NextStepStale => (
+                next_step::next_command(subject, session),
+                vec![outcome("still-current")],
+            ),
+            ItemKind::OpenFog => (
+                format!(
+                    "ornotes fog promote {subject} --workflow <workflow> --status <status> {} --session {session}",
+                    next_step::FLAGS
+                ),
+                vec![
+                    format!("ornotes fog dismiss {subject} --reason <text> --session {session}"),
+                    outcome("still-open --note <text>"),
+                ],
+            ),
+            ItemKind::LogLine => (
+                outcome(
+                    "follow-up --follow-up <title> --follow-up-next <text> --follow-up-by <owner> --follow-up-workflow <workflow> --follow-up-status <status>",
+                ),
+                vec![outcome("no-promise")],
+            ),
+            ItemKind::Friction => (outcome("none"), vec![outcome("recorded")]),
+        };
+        Ways {
+            settle,
+            alternatives,
+        }
+    }
+}
+
+/// Every way to settle a pending item, as prose with each command in
+/// backticks, the action first: what `Checkpoint c<N> due:`,
+/// `CHECKPOINT_PENDING`, `checkpoint show`, and `session resume` print.
+pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session: &str) -> String {
+    let alternative = |index: usize| {
+        alternatives
+            .get(index)
+            .map(String::as_str)
+            .unwrap_or_default()
+    };
     match kind {
-        ItemKind::Overdue => {
-            format!("ornotes entry touch {subject} --note <text> --session {session}")
-        }
-        ItemKind::Drifting | ItemKind::NextStepMissing => next_step::next_command(subject, session),
+        ItemKind::Overdue => format!(
+            "touch it with a note on where it stands, `{settle}`, or finish it, `{}`, which also settles it",
+            alternative(0)
+        ),
+        ItemKind::Drifting | ItemKind::NextStepMissing => format!(
+            "give it a next step with `{settle}`, or finish it, `{}`, which also settles it",
+            alternative(0)
+        ),
         ItemKind::EntryNotUpdated => format!(
-            "ornotes checkpoint settle {id} --outcome no-update-needed --note <text> --session {session}"
+            "update the entry with any entry-level change, such as `{settle}`, which settles it, or, if it needs no update, `{}`",
+            alternative(0)
         ),
-        ItemKind::NextStepStale => {
-            format!("ornotes checkpoint settle {id} --outcome still-current --session {session}")
-        }
+        ItemKind::NextStepStale => format!(
+            "give it a new next step with `{settle}`, which settles it, or, if its next step is still current, `{}`",
+            alternative(0)
+        ),
         ItemKind::OpenFog => format!(
-            "ornotes checkpoint settle {id} --outcome still-open --note <text> --session {session}"
+            "promote it with `{settle}` or dismiss it with `{}`, either of which settles it, or, if it stays open, `{}`",
+            alternative(0),
+            alternative(1)
         ),
-        ItemKind::LogLine => {
-            format!("ornotes checkpoint settle {id} --outcome no-promise --session {session}")
-        }
-        ItemKind::Friction => {
-            format!("ornotes checkpoint settle {id} --outcome none --session {session}")
-        }
+        ItemKind::LogLine => format!(
+            "create the follow-up it promised with `{settle}`, or, if the line promised nothing, `{}`",
+            alternative(0)
+        ),
+        ItemKind::Friction => format!(
+            "if there was no friction since the last check, `{settle}`, or else record each with `ornotes friction add <kind> --key <key> --session {session}` and then run `{}`",
+            alternative(0)
+        ),
     }
 }
 
@@ -971,7 +1062,9 @@ fn subject_is_pending(
 
 /// The `CHECKPOINT_PENDING` refusal of what `acting` tried (`write again`,
 /// `close`, or `open another checkpoint`) while `open` has pending items,
-/// listing each with the one command that settles it (spec FR-037).
+/// listing each with every way to settle it, the action first; its details
+/// give each item's first way as `settle` and the rest as `alternatives`
+/// (spec FR-037).
 pub(crate) fn pending_error(acting: &Session, open: &Checkpoint, what: &str) -> Error {
     let pending: Vec<&Item> = open.pending().collect();
     let listed: Vec<String> = pending
@@ -981,11 +1074,13 @@ pub(crate) fn pending_error(acting: &Session, open: &Checkpoint, what: &str) -> 
                 Some(subject) => format!("{}, {subject}", item.kind),
                 None => item.kind.to_string(),
             };
-            format!(
-                "{} ({about}): `{}`",
-                item.id,
-                item.settle.as_deref().unwrap_or_default()
-            )
+            let ways = ways_text(
+                item.kind,
+                item.settle.as_deref().unwrap_or_default(),
+                &item.alternatives,
+                &acting.name,
+            );
+            format!("{} ({about}): {ways}", item.id)
         })
         .collect();
     let items: Vec<Value> = pending
@@ -997,6 +1092,7 @@ pub(crate) fn pending_error(acting: &Session, open: &Checkpoint, what: &str) -> 
                 "subject": item.subject,
                 "text": item.text,
                 "settle": item.settle,
+                "alternatives": item.alternatives,
             })
         })
         .collect();

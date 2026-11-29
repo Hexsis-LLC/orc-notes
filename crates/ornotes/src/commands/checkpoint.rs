@@ -5,7 +5,7 @@ use crate::commands::log::follow_ups_from;
 use crate::context::Context;
 use crate::output::{CommandResult, Output, checkpoint_item_line, to_value};
 use ornotes_core::checkpoint::{
-    self, Checkpoint, CheckpointDue, CheckpointSummary, Item, ItemId, ItemState, Settle,
+    self, Checkpoint, CheckpointDue, CheckpointSummary, Item, ItemId, ItemState, Settle, ways_text,
 };
 use ornotes_core::clock;
 use ornotes_core::session;
@@ -179,13 +179,14 @@ pub fn checkpoint_text(checkpoint: &Checkpoint) -> String {
         reason_label(checkpoint.opened_reason)
     )];
     for item in &checkpoint.items {
-        lines.extend(item_lines(item));
+        lines.extend(item_lines(item, &checkpoint.session));
     }
     lines.join("\n")
 }
 
-/// One item and, beneath it, how to settle it or how it was settled.
-pub fn item_lines(item: &Item) -> Vec<String> {
+/// One item of a checkpoint of `session` and, beneath it, every way to
+/// settle it, the action first, or how it was settled.
+pub fn item_lines(item: &Item, session: &str) -> Vec<String> {
     let mut lines = vec![checkpoint_item_line(
         &item.id,
         item.kind,
@@ -194,8 +195,13 @@ pub fn item_lines(item: &Item) -> Vec<String> {
     )];
     match item.state {
         ItemState::Pending => lines.push(format!(
-            "    pending: settle it with `{}`",
-            item.settle.as_deref().unwrap_or_default()
+            "    pending: to settle it, {}",
+            ways_text(
+                item.kind,
+                item.settle.as_deref().unwrap_or_default(),
+                &item.alternatives,
+                session
+            )
         )),
         ItemState::Settled => lines.push(format!("    {}", settled_text(item))),
     }
@@ -226,7 +232,7 @@ fn remaining(checkpoint: &Checkpoint) -> String {
     }
     let mut lines = vec![format!("Still pending in {}:", checkpoint.id)];
     for item in pending {
-        lines.extend(item_lines(item));
+        lines.extend(item_lines(item, &checkpoint.session));
     }
     lines.join("\n")
 }

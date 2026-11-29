@@ -264,7 +264,7 @@ pub fn open_checkpoint_section(open: Option<&ornotes_core::checkpoint::Checkpoin
     section(
         &format!("Open checkpoint {}", open.id),
         open.pending()
-            .flat_map(crate::commands::checkpoint::item_lines)
+            .flat_map(|item| crate::commands::checkpoint::item_lines(item, &open.session))
             .map(|line| line.strip_prefix("- ").map(str::to_owned).unwrap_or(line)),
     )
 }
