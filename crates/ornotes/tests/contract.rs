@@ -512,6 +512,41 @@ mod given_two_deleted_sessions_sharing_a_name {
     }
 }
 
+/// Two deleted sessions named `t` that were deleted in the same millisecond.
+mod given_two_deleted_sessions_sharing_a_deletion_time {
+    use super::*;
+
+    // An agent can't pick between tied sessions by time, so it reports
+    // `details.tied_sessions` to the user (PR #39); the shape is pinned
+    // exactly.
+    #[test]
+    fn when_one_is_restored_by_that_time_then_the_refusals_details_have_exactly_the_contract_fields()
+     {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "t", "--harness", "codex"]);
+        env.ok(&["session", "start", "u", "--harness", "claude-code"]);
+        env.sql(
+            "UPDATE sessions SET name = 't', closed_at = '2026-01-01T00:00:00.000Z', deleted_at = '2026-01-01T00:00:00.000Z' WHERE name IN ('t', 'u');",
+        );
+
+        let envelope = env.json(&[
+            "session",
+            "restore",
+            "t",
+            "--deleted-at",
+            "2026-01-01T00:00:00.000Z",
+            "--reason",
+            "back",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{deleted_at:_,session:_,tied_sessions:[{created_at:_,deleted_at:_,entry_count:_,harness:_,session:_}]}"
+        );
+    }
+}
+
 mod given_an_entry {
     use super::*;
 
