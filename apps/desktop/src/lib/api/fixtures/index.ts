@@ -581,9 +581,14 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	'plugin:clipboard-manager|write_text': () => null
 };
 
-export function installFixtures(): void {
+/**
+ * Answers the app's commands from the sample data. `onCall` hears each
+ * command and its arguments first, for tests that check what a view calls.
+ */
+export function installFixtures(onCall?: (command: string, args: Args) => void): void {
 	mockIPC(
 		(command, payload) => {
+			onCall?.(command, (payload ?? {}) as Args);
 			const handler = handlers[command];
 			if (!handler)
 				throw {

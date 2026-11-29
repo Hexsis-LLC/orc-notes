@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import type { Component } from 'svelte';
@@ -102,6 +102,44 @@ describe.each(views)('Given $name with the sample data', (view) => {
 		});
 	});
 
+	describe('When every button in it, and in any menu one opens, is pressed', () => {
+		let commands: Set<string>;
+		let names: string[];
+
+		beforeEach(async () => {
+			commands = new Set();
+			installFixtures((command) => commands.add(command));
+			await show(View);
+			names = [];
+			const pressed = new Set<Element>();
+			// A menu's buttons appear once it opens, so look again after each press.
+			for (let round = 0; round < 50; round += 1) {
+				const next = [...document.body.querySelectorAll('button:not(:disabled)')].find(
+					(b) => !pressed.has(b)
+				);
+				if (!next) break;
+				pressed.add(next);
+				// A toast's dismiss button closes the toast, not work.
+				if (!next.closest('.toaster')) names.push(controlName(next));
+				await fireEvent.click(next);
+				await settle();
+			}
+		});
+
+		it('Then no command it reaches changes a session, an entry, a fog item, or an instruction', () => {
+			expect([...commands].filter((c) => !ALLOWED_COMMANDS.has(c))).toEqual([]);
+		});
+
+		it('Then no button is named for changing work', () => {
+			expect(
+				names.filter(
+					(name) =>
+						CHANGES_WORK.test(name) && !(view.name === 'Settings' && SKILL_ACTIONS.test(name))
+				)
+			).toEqual([]);
+		});
+	});
+
 	describe('When Tab moves through the window', () => {
 		let controls: Element[];
 		let reached: Set<Element>;
@@ -135,6 +173,62 @@ describe.each(views)('Given $name with the sample data', (view) => {
 		});
 	});
 });
+
+/**
+ * The commands a control may reach (AC-006): reading work, building and
+ * resolving references, and the app's own settings, skill copy, and data
+ * folder. None changes a session, an entry, a fog item, or an instruction.
+ */
+const ALLOWED_COMMANDS = new Set([
+	'database_status',
+	'workspaces',
+	'waiting_on_you',
+	'workspace',
+	'entries',
+	'map',
+	'entry',
+	'human_note',
+	'history',
+	'version',
+	'compare',
+	'activity',
+	'session_log',
+	'machine_instructions',
+	'workspace_instructions',
+	'build_reference',
+	'resolve_reference',
+	'app_versions',
+	'skill_install',
+	'skill_update',
+	'skill_remove',
+	'update_status',
+	'set_update_check',
+	'check_for_updates',
+	'reveal_data_folder',
+	'plugin:clipboard-manager|write_text',
+	'plugin:opener|open_url',
+	'plugin:deep-link|get_current',
+	'plugin:event|listen',
+	'plugin:event|unlisten'
+]);
+
+/** Names that would change work, as a control's first word. */
+const CHANGES_WORK =
+	/^(add|create|new|edit|rename|delete|move|set|mark|dismiss|resolve|restore|archive|close|reopen|assign|save|change|write|answer|approve|reject)\b/i;
+
+/** Settings' controls for the app's own skill copy, which isn't work. */
+const SKILL_ACTIONS = /^(Install|Update to .+|Remove…|Remove|Keep it)$/;
+
+function controlName(element: Element): string {
+	const text = (e: Element | null) => e?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+	const labelledBy = element.getAttribute('aria-labelledby');
+	if (labelledBy)
+		return labelledBy
+			.split(' ')
+			.map((id) => text(document.getElementById(id)))
+			.join(' ');
+	return element.getAttribute('aria-label') ?? text(element);
+}
 
 async function axeViolations() {
 	const results = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
