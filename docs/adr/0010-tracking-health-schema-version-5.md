@@ -50,6 +50,7 @@ Indexes keep drift counts and checkpoint computation within the CLI's speed targ
 - A live unfinished entry with a next step is drifting when its drift count is at least its workspace's effective `drift_after`. An entry with no next step is never drifting; it meets `NEXT_STEP_REQUIRED` instead.
 - Drift is computed from rows on every check and never stored, so the same database always gives the same answer, with no clock.
 - `ENTRY_DRIFTING` lists the counted lines in `details.lines`.
+- A change that gives the next step and owner the entry already has doesn't change its next step: it writes neither `next_step_changed_at` nor `next_step_log_mark`, so it clears no drift, and on a drifting entry it is refused with `ENTRY_DRIFTING` like any other write. Only a new pair, or finishing, goes through.
 
 ### Checkpoints
 

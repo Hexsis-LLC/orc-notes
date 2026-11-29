@@ -842,9 +842,18 @@ impl<'a> ChangeNotes<'a> {
         flags
     }
 
-    /// Writes the next step these notes carry, if any, onto the entry.
+    /// Writes the next step these notes carry, if any, onto the entry. One
+    /// that repeats the pair the entry has changes nothing, so it writes
+    /// neither `next_step_changed_at` nor `next_step_log_mark`, and clears no
+    /// drift: the change is then refused like any other write to a drifting
+    /// entry, with `ENTRY_DRIFTING` (spec FR-015). Called after the change of
+    /// status, deletion, or workflow, so a restored entry's drift counts, and
+    /// a refusal rolls the change back.
     fn write_next_step(&self, conn: &Connection, row: i64) -> Result<()> {
         match self.next_step {
+            Some(next) if next_step::is_current(conn, row, next)? => {
+                next_step::ensure_current(conn, &[row])
+            }
             Some(next) => next_step::write(conn, row, Some(next)),
             None => Ok(()),
         }

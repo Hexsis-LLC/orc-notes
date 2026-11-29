@@ -511,6 +511,200 @@ mod given_an_entry_the_log_named_three_times_since_its_next_step_changed {
 
         assert_eq!(done.status, "done");
     }
+
+    mod when_it_moves_to_an_unfinished_status_with_the_next_step_it_has {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, Error) {
+            let (mut test, workspace, session) = setup_drifting();
+            let same = support::next_step();
+            let error = test.write_err(|tx| {
+                entry::set_status_with(
+                    tx,
+                    &workspace,
+                    &session,
+                    "e1",
+                    "waiting",
+                    ChangeNotes::next_step(&same),
+                )
+            });
+            (test, workspace, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_entry_drifting() {
+            assert_eq!(act().2.code, ErrorCode::EntryDrifting);
+        }
+
+        #[test]
+        fn then_no_version_is_written() {
+            let (mut test, workspace, _) = act();
+            assert_eq!(get(&mut test, &workspace, "e1").version, 2);
+        }
+
+        #[test]
+        fn then_it_stays_in_its_status() {
+            let (mut test, workspace, _) = act();
+            assert_eq!(get(&mut test, &workspace, "e1").status, "doing");
+        }
+
+        #[test]
+        fn then_the_refusal_says_a_new_next_step_goes_through() {
+            let message = act().2.message;
+            assert!(
+                message.contains("A change that gives a new `--next-step`"),
+                "{message}"
+            );
+        }
+    }
+
+    mod when_it_moves_to_another_workflow_with_the_next_step_it_has {
+        use super::*;
+
+        fn act() -> (TestWorkspace, Workspace, Error) {
+            let (mut test, workspace, session) = setup_drifting();
+            let same = support::next_step();
+            let error = test.write_err(|tx| {
+                entry::set_workflow_with(
+                    tx,
+                    &workspace,
+                    &session,
+                    "e1",
+                    "check",
+                    "doing",
+                    ChangeNotes::next_step(&same),
+                )
+            });
+            (test, workspace, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_entry_drifting() {
+            assert_eq!(act().2.code, ErrorCode::EntryDrifting);
+        }
+
+        #[test]
+        fn then_it_stays_in_its_workflow() {
+            let (mut test, workspace, _) = act();
+            assert_eq!(get(&mut test, &workspace, "e1").workflow, "work");
+        }
+    }
+
+    mod when_it_is_restored_with_the_next_step_it_has {
+        use super::*;
+
+        /// [`setup_drifting`] with e1 marked deleted in the tables while it
+        /// keeps its unfinished status and next step, which no command
+        /// leaves, so a restore that repeats the pair meets its drift.
+        fn act() -> (TestWorkspace, Workspace, Error) {
+            let (mut test, workspace, session) = setup_drifting();
+            test.write(|tx| {
+                tx.execute(
+                    "UPDATE entries SET deleted_at = ?1 WHERE number = 1",
+                    [clock::now()],
+                )?;
+                Ok(())
+            });
+            let same = support::next_step();
+            let why = reason("back");
+            let error = test.write_err(|tx| {
+                entry::restore_with(
+                    tx,
+                    &workspace,
+                    &session,
+                    "e1",
+                    ChangeNotes::reason(&why).with_next_step(&same),
+                )
+            });
+            (test, workspace, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_entry_drifting() {
+            assert_eq!(act().2.code, ErrorCode::EntryDrifting);
+        }
+
+        #[test]
+        fn then_it_stays_deleted() {
+            let (mut test, workspace, _) = act();
+            assert!(get(&mut test, &workspace, "e1").deleted);
+        }
+    }
+
+    #[test]
+    fn when_it_moves_to_another_workflow_with_a_new_next_step_then_it_is_no_longer_drifting() {
+        let (mut test, workspace, session) = setup_drifting();
+        let next = next_step("Check it.");
+
+        let moved = test.write(|tx| {
+            entry::set_workflow_with(
+                tx,
+                &workspace,
+                &session,
+                "e1",
+                "check",
+                "doing",
+                ChangeNotes::next_step(&next),
+            )
+        });
+
+        assert!(!moved.drifting);
+    }
+}
+
+mod given_an_entry_whose_next_step_changed_before_a_log_line_named_it {
+    use super::*;
+
+    /// [`setup`] with e1's next step dated a day ago and one log line naming
+    /// it since, so a rewrite of the next step would move both its date and
+    /// its log mark.
+    fn setup_named_once() -> (TestWorkspace, Workspace, Session) {
+        let (mut test, workspace, session) = setup();
+        test.write(|tx| {
+            tx.execute(
+                "UPDATE entries SET next_step_changed_at = ?1 WHERE number = 1",
+                [clock::seconds_ago(86_400)],
+            )?;
+            Ok(())
+        });
+        name_in_log(&mut test, &session, "e1", 1);
+        (test, workspace, session)
+    }
+
+    mod when_it_moves_to_an_unfinished_status_with_the_next_step_it_has {
+        use super::*;
+
+        /// Returns e1's `next_step_changed_at` and `next_step_log_mark`
+        /// before and after the move.
+        fn act() -> (Marks, Marks) {
+            let (mut test, workspace, session) = setup_named_once();
+            let before = next_step_marks(&mut test);
+            let same = support::next_step();
+            test.write(|tx| {
+                entry::set_status_with(
+                    tx,
+                    &workspace,
+                    &session,
+                    "e1",
+                    "waiting",
+                    ChangeNotes::next_step(&same),
+                )
+            });
+            (before, next_step_marks(&mut test))
+        }
+
+        #[test]
+        fn then_its_next_step_changed_at_stays() {
+            let (before, after) = act();
+            assert_eq!(after.0, before.0);
+        }
+
+        #[test]
+        fn then_its_next_step_log_mark_stays() {
+            let (before, after) = act();
+            assert_eq!(after.1, before.1);
+        }
+    }
 }
 
 mod given_two_drifting_entries {
@@ -744,6 +938,20 @@ fn next_step(text: &str) -> ornotes_core::next_step::NextStep {
 /// Entry `id` as it is now.
 fn get(test: &mut TestWorkspace, workspace: &Workspace, id: &str) -> Entry {
     test.read(|tx| entry::get(tx, workspace, id))
+}
+
+/// An entry's `next_step_changed_at` and `next_step_log_mark`.
+type Marks = (Option<String>, Option<i64>);
+
+/// Entry e1's `next_step_changed_at` and `next_step_log_mark`.
+fn next_step_marks(test: &mut TestWorkspace) -> Marks {
+    test.read(|tx| {
+        Ok(tx.query_row(
+            "SELECT next_step_changed_at, next_step_log_mark FROM entries WHERE number = 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?)
+    })
 }
 
 /// How many log lines the database holds.
