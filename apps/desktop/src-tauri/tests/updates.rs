@@ -108,8 +108,13 @@ mod given_a_workspace_whose_repository_holds_an_old_skill_copy {
     use super::*;
 
     /// A data folder with workspace `repo`, whose repository holds a copy of
-    /// the skill written by version 0.0.1.
-    fn with_old_copy() -> (tempfile::TempDir, tempfile::TempDir, AppState) {
+    /// the skill written by version 0.0.1, and Claude Code's folder.
+    fn with_old_copy() -> (
+        tempfile::TempDir,
+        tempfile::TempDir,
+        AppState,
+        tempfile::TempDir,
+    ) {
         let data = tempfile::tempdir().unwrap();
         let repo = tempfile::tempdir().unwrap();
         let root = repo.path().canonicalize().unwrap();
@@ -132,8 +137,8 @@ mod given_a_workspace_whose_repository_holds_an_old_skill_copy {
             "# OR Notes\n<!-- ornotes-skill-version: 0.0.1 content: 0000000000000000 -->\n",
         )
         .unwrap();
-        let state = AppState::new(data.path());
-        (data, repo, state)
+        let (state, home) = support::state(data.path());
+        (data, repo, state, home)
     }
 
     mod when_settings_reads_the_versions {
@@ -141,7 +146,7 @@ mod given_a_workspace_whose_repository_holds_an_old_skill_copy {
 
         #[test]
         fn then_the_copy_is_listed_as_outdated() {
-            let (_data, repo, state) = with_old_copy();
+            let (_data, repo, state, _home) = with_old_copy();
             let versions = commands::app_versions(&state).unwrap();
             let copies = versions["project_copies"].as_array().unwrap();
             assert_eq!(
@@ -159,7 +164,7 @@ mod given_a_workspace_whose_repository_holds_an_old_skill_copy {
 
         #[test]
         fn then_the_bundled_skills_hash_and_acknowledgement_show() {
-            let (_data, _repo, state) = with_old_copy();
+            let (_data, _repo, state, _home) = with_old_copy();
             let skill = commands::app_versions(&state).unwrap()["skill"].clone();
             assert_eq!(
                 (skill["content"].clone(), skill["acknowledged"].clone()),
@@ -169,7 +174,7 @@ mod given_a_workspace_whose_repository_holds_an_old_skill_copy {
 
         #[test]
         fn then_the_about_details_name_the_licence_and_the_data_folder() {
-            let (data, _repo, state) = with_old_copy();
+            let (data, _repo, state, _home) = with_old_copy();
             let about = commands::app_versions(&state).unwrap()["about"].clone();
             assert_eq!(
                 (about["license"].clone(), about["data_dir"].clone()),

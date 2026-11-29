@@ -9,9 +9,27 @@ use ornotes_core::types::{HumanNote, Reason};
 use ornotes_core::workspace::{self, InitSource};
 use ornotes_core::{Store, fog, log, session};
 use ornotes_desktop::commands::{self, FilterArgs, ScopeArgs};
-use ornotes_desktop::state::AppState;
+use ornotes_desktop::state::{AppState, Host};
+use ornotes_desktop::versions::CliVersion;
 use serde_json::Value;
+use std::path::Path;
 use tempfile::TempDir;
+
+/// A host that reaches nothing on the person's machine: Claude Code's
+/// folder is `claude_config`, and no CLI is found.
+pub fn host(claude_config: &Path) -> Host {
+    Host::Fixed {
+        claude_config: claude_config.to_path_buf(),
+        cli: CliVersion::not_found(),
+    }
+}
+
+/// The state for the data folder `dir`, with Claude Code's folder in the
+/// temporary folder returned beside it.
+pub fn state(dir: &Path) -> (AppState, TempDir) {
+    let home = tempfile::tempdir().unwrap();
+    (AppState::new(dir, host(home.path())), home)
+}
 
 /// The next step every seeded unfinished entry carries, as schema 5 needs.
 pub const NEXT_STEP: &str = "Ask the owner.";
@@ -33,8 +51,11 @@ pub const SECOND_NOTE: &str = "## What this is\nPick a design, A or B.\n\n## Wha
 /// - session fog f2, dismissed as "answered";
 /// - a log line naming e1;
 /// - a global instruction, `global`.
+///
+/// Claude Code's folder for the state is `home`, apart from the data folder.
 pub struct Seeded {
     pub dir: TempDir,
+    pub home: TempDir,
     pub state: AppState,
     pub global: String,
 }
@@ -93,8 +114,13 @@ pub fn seeded() -> Seeded {
             .id)
         })
         .unwrap();
-    let state = AppState::new(dir.path());
-    Seeded { dir, state, global }
+    let (state, home) = state(dir.path());
+    Seeded {
+        dir,
+        home,
+        state,
+        global,
+    }
 }
 
 /// The seeded workspace as an older OR Notes left it: a database created
@@ -141,9 +167,10 @@ pub fn at_schema(version: i64) -> Seeded {
     }
     conn.execute_batch("DETACH DATABASE seeded").unwrap();
     drop(conn);
-    let state = AppState::new(dir.path());
+    let (state, home) = state(dir.path());
     Seeded {
         dir,
+        home,
         state,
         global: seeded.global,
     }

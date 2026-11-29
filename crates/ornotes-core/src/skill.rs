@@ -71,7 +71,12 @@ pub fn path() -> Result<PathBuf> {
                 )
             })?,
     };
-    Ok(config.join("skills").join("ornotes").join("SKILL.md"))
+    Ok(path_in(&config))
+}
+
+/// Where the skill is installed under the Claude Code folder `config`.
+pub fn path_in(config: &Path) -> PathBuf {
+    config.join("skills").join("ornotes").join("SKILL.md")
 }
 
 /// The installed copy's text: the skill followed by the marker line, which

@@ -17,7 +17,7 @@ pub mod updater;
 pub mod versions;
 pub mod watcher;
 
-use state::AppState;
+use state::{AppState, Host};
 use tauri::{Emitter, Manager};
 use tauri_plugin_deep_link::DeepLinkExt;
 
@@ -28,7 +28,7 @@ pub fn run() {
         // Without an app-data folder there's nothing to read; the commands
         // report the missing database at a placeholder path.
         eprintln!("[ornotes] {}", error.message);
-        AppState::new(std::env::temp_dir().join("ornotes-missing"))
+        AppState::new(std::env::temp_dir().join("ornotes-missing"), Host::System)
     });
     if applog::open(state.dir()).is_ok() {
         applog::line(format!(

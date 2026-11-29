@@ -18,7 +18,8 @@ use ornotes_core::workspace::{self, InitSource};
 use ornotes_core::{Store, fog, log, session};
 use ornotes_desktop::commands::{self, FilterArgs, ScopeArgs};
 use ornotes_desktop::error::CommandResult;
-use ornotes_desktop::state::AppState;
+use ornotes_desktop::state::{AppState, Host};
+use ornotes_desktop::versions::CliVersion;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -252,7 +253,14 @@ fn main() -> ExitCode {
         ENTRIES * VERSIONS_PER_ENTRY
     );
     seed(dir.path());
-    let state = AppState::new(dir.path());
+    // Settings isn't timed, so the host reaches nothing outside the folder.
+    let state = AppState::new(
+        dir.path(),
+        Host::Fixed {
+            claude_config: dir.path().join("claude"),
+            cli: CliVersion::not_found(),
+        },
+    );
 
     let mut missed = false;
     for (name, read) in reads() {

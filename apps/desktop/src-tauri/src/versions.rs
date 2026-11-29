@@ -31,6 +31,18 @@ pub struct CliVersion {
     pub matches: bool,
 }
 
+impl CliVersion {
+    /// No CLI found.
+    pub fn not_found() -> CliVersion {
+        CliVersion {
+            found: false,
+            version: None,
+            path: None,
+            matches: false,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkillStatus {
     pub harness: String,
@@ -93,11 +105,6 @@ fn copy_name(copy: &Copy) -> &'static str {
     }
 }
 
-/// The skill's status for `harness`, at its usual path.
-pub fn skill_status(harness: &str) -> ornotes_core::Result<SkillStatus> {
-    skill_status_at(harness, &skill::path()?)
-}
-
 /// The skill's status for `harness`, at `path`.
 pub fn skill_status_at(harness: &str, path: &std::path::Path) -> ornotes_core::Result<SkillStatus> {
     let status = skill::status_at(path)?;
@@ -141,7 +148,7 @@ fn output_of(program: &str, args: &[&str]) -> Option<String> {
 
 /// The CLI on the login shell's `PATH`, which a GUI app doesn't inherit,
 /// and its version.
-fn cli() -> CliVersion {
+pub fn cli_on_login_shell() -> CliVersion {
     let shell = std::env::var("SHELL")
         .ok()
         .filter(|shell| !shell.is_empty())
@@ -195,9 +202,13 @@ fn acknowledged(state: &AppState) -> Option<bool> {
 
 /// Every version the Settings screen shows.
 pub fn app_versions(state: &AppState) -> Versions {
-    let skills: Vec<SkillStatus> = skill_status(CLAUDE_CODE).into_iter().collect();
-    let cli = cli();
-    versions_with(state, cli, skills)
+    let host = state.host();
+    let skills: Vec<SkillStatus> = host
+        .skill_path()
+        .and_then(|path| skill_status_at(CLAUDE_CODE, &path))
+        .into_iter()
+        .collect();
+    versions_with(state, host.cli(), skills)
 }
 
 /// Every version, with the CLI and the skills already found.

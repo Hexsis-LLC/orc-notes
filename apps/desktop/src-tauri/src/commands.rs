@@ -557,7 +557,7 @@ pub fn reveal_data_folder(state: &AppState) -> CommandResult {
 }
 
 /// The harness whose skill the app manages; only Claude Code has one.
-fn skill_path(harness: &str) -> CommandResult<PathBuf> {
+fn skill_path(state: &AppState, harness: &str) -> CommandResult<PathBuf> {
     if harness != versions::CLAUDE_CODE {
         return Err(CommandError::new(
             "HARNESS_UNKNOWN",
@@ -567,12 +567,12 @@ fn skill_path(harness: &str) -> CommandResult<PathBuf> {
             ),
         ));
     }
-    Ok(skill::path()?)
+    Ok(state.host().skill_path()?)
 }
 
 /// Installs the skill for `harness` (FR-022).
-pub fn skill_install(harness: &str) -> CommandResult {
-    skill_install_at(harness, &skill_path(harness)?)
+pub fn skill_install(state: &AppState, harness: &str) -> CommandResult {
+    skill_install_at(harness, &skill_path(state, harness)?)
 }
 
 /// Installs the skill at `path`, refusing to downgrade a newer copy.
@@ -582,8 +582,8 @@ pub fn skill_install_at(harness: &str, path: &Path) -> CommandResult {
 }
 
 /// Updates the installed skill for `harness` to the app's version.
-pub fn skill_update(harness: &str) -> CommandResult {
-    skill_update_at(harness, &skill_path(harness)?)
+pub fn skill_update(state: &AppState, harness: &str) -> CommandResult {
+    skill_update_at(harness, &skill_path(state, harness)?)
 }
 
 /// Updates the copy at `path`, refusing when there's none to update.
@@ -602,8 +602,8 @@ pub fn skill_update_at(harness: &str, path: &Path) -> CommandResult {
 }
 
 /// Removes the skill for `harness`.
-pub fn skill_remove(harness: &str) -> CommandResult {
-    skill_remove_at(harness, &skill_path(harness)?)
+pub fn skill_remove(state: &AppState, harness: &str) -> CommandResult {
+    skill_remove_at(harness, &skill_path(state, harness)?)
 }
 
 /// Removes the copy at `path`, refusing a symbolic link or a missing copy.

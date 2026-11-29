@@ -1,6 +1,8 @@
 //! Live updates (ADR 0008, FR-019, NFR-004, AC-023): the watcher sees
 //! another connection's commit, and the database appearing, within a second.
 
+mod support;
+
 use ornotes_core::Store;
 use ornotes_core::detect::Locator;
 use ornotes_core::workspace::{self, InitSource};
@@ -130,7 +132,6 @@ mod given_the_watcher_on_a_database_that_is_replaced {
 mod given_the_app_reading_a_database_that_is_replaced {
     use super::*;
     use ornotes_desktop::commands;
-    use ornotes_desktop::state::AppState;
 
     mod when_another_database_is_renamed_over_it {
         use super::*;
@@ -139,7 +140,7 @@ mod given_the_app_reading_a_database_that_is_replaced {
         fn then_the_next_read_reads_the_new_file() {
             let dir = tempfile::tempdir().unwrap();
             init(dir.path(), "one");
-            let state = AppState::new(dir.path());
+            let (state, _home) = support::state(dir.path());
             commands::workspaces(&state).unwrap();
             let other = replacement(dir.path(), "two");
             std::fs::rename(
@@ -166,7 +167,7 @@ mod given_the_app_reading_a_database_that_is_replaced {
         fn then_the_next_read_says_the_database_is_missing() {
             let dir = tempfile::tempdir().unwrap();
             init(dir.path(), "one");
-            let state = AppState::new(dir.path());
+            let (state, _home) = support::state(dir.path());
             commands::workspaces(&state).unwrap();
 
             std::fs::remove_file(dir.path().join("ornotes.db")).unwrap();

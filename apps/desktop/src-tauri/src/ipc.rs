@@ -176,8 +176,8 @@ pub async fn app_versions(state: State<'_, AppState>) -> CommandResult {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn skill_install(harness: String) -> CommandResult {
-    let result = commands::skill_install(&harness);
+pub async fn skill_install(state: State<'_, AppState>, harness: String) -> CommandResult {
+    let result = commands::skill_install(&state, &harness);
     if result.is_ok() {
         crate::applog::line(format!("installed the {harness} skill"));
     }
@@ -185,8 +185,8 @@ pub async fn skill_install(harness: String) -> CommandResult {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn skill_update(harness: String) -> CommandResult {
-    let result = commands::skill_update(&harness);
+pub async fn skill_update(state: State<'_, AppState>, harness: String) -> CommandResult {
+    let result = commands::skill_update(&state, &harness);
     if result.is_ok() {
         crate::applog::line(format!("updated the {harness} skill"));
     }
@@ -194,8 +194,8 @@ pub async fn skill_update(harness: String) -> CommandResult {
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn skill_remove(harness: String) -> CommandResult {
-    let result = commands::skill_remove(&harness);
+pub async fn skill_remove(state: State<'_, AppState>, harness: String) -> CommandResult {
+    let result = commands::skill_remove(&state, &harness);
     if result.is_ok() {
         crate::applog::line(format!("removed the {harness} skill"));
     }

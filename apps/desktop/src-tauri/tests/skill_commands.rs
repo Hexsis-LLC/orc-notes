@@ -1,8 +1,19 @@
 //! The skill commands, the only ones that write, and only the skill's file
 //! (FR-022, AC-025). They run against a temporary skill path.
 
+mod support;
+
 use ornotes_desktop::commands;
+use ornotes_desktop::state::AppState;
 use std::path::PathBuf;
+
+/// A state with no database, on a host whose Claude Code folder is
+/// temporary.
+fn state() -> (tempfile::TempDir, AppState, tempfile::TempDir) {
+    let data = tempfile::tempdir().unwrap();
+    let (state, home) = support::state(data.path());
+    (data, state, home)
+}
 
 fn skill_path() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
@@ -82,8 +93,9 @@ mod given_a_harness_without_a_skill {
 
     #[test]
     fn when_its_skill_is_installed_then_it_is_refused_as_unknown() {
+        let (_data, state, _home) = state();
         assert_eq!(
-            commands::skill_install("codex").unwrap_err().code,
+            commands::skill_install(&state, "codex").unwrap_err().code,
             "HARNESS_UNKNOWN"
         );
     }
