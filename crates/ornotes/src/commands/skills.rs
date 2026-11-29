@@ -87,11 +87,15 @@ fn status(ctx: &mut Context) -> CommandResult {
 /// Records that the agent reread the skill, once the copy it reads is
 /// current (FR-007). Like every command but `skills install` and `skills
 /// status`, it first refreshes an out-of-date global copy; one it refreshes
-/// now hasn't been read yet, so it isn't acknowledged until the next run.
+/// now hasn't been read yet, so it isn't acknowledged until the next run,
+/// unless this version and content hash are already acknowledged, which the
+/// acknowledgement then refuses with `NO_CHANGE`.
 fn ack(ctx: &mut Context) -> CommandResult {
     let refresh = skill::refresh();
     let copy = skill::check(&refresh, &ctx.cwd()?)?;
-    if let Refresh::Refreshed(path) = &refresh {
+    if let Refresh::Refreshed(path) = &refresh
+        && !acknowledged(ctx)?
+    {
         return Err(Error::new(
             ErrorCode::SkillAckRequired,
             format!(
@@ -139,7 +143,7 @@ pub fn ensure_acknowledged(ctx: &mut Context, copy: &Path) -> Result<()> {
 
 /// Whether this CLI's version and skill content hash are acknowledged,
 /// without creating a database that doesn't exist yet.
-fn acknowledged(ctx: &mut Context) -> Result<bool> {
+pub fn acknowledged(ctx: &mut Context) -> Result<bool> {
     if !store::data_dir()?.join(store::DATABASE_FILE).exists() {
         return Ok(false);
     }

@@ -145,6 +145,55 @@ mod given_an_older_copy_and_no_acknowledgement_of_this_cli {
     }
 }
 
+// An older copy over this CLI's acknowledged version and content, as after
+// switching installed builds A, B, then A again at one version: the refresh
+// restores a copy already acknowledged (PR #27 round 1, review 6101208011
+// Low 2).
+mod given_an_older_copy_and_this_clis_skill_acknowledged {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        place(&global_path(&env), &copy_at("0.0.1"));
+        env
+    }
+
+    mod when_a_write_runs {
+        use super::*;
+
+        fn act() -> Run {
+            write(&setup())
+        }
+
+        #[test]
+        fn then_it_succeeds() {
+            let run = act();
+            assert_eq!(run.code, 0, "{}", run.stdout);
+        }
+
+        #[test]
+        fn then_the_notice_says_the_copy_needs_no_acknowledgement() {
+            let notices = act().json()["notices"].to_string();
+            assert!(notices.contains("needs no acknowledgement"), "{notices}");
+        }
+
+        #[test]
+        fn then_the_notice_does_not_ask_for_skills_ack() {
+            let notices = act().json()["notices"].to_string();
+            assert!(!notices.contains("skills ack"), "{notices}");
+        }
+    }
+
+    #[test]
+    fn when_the_skill_is_acknowledged_then_it_is_refused_with_no_change() {
+        let env = setup();
+
+        let run = env.run(&["--json", "skills", "ack"]);
+
+        assert_eq!(code(&run), "NO_CHANGE");
+    }
+}
+
 mod given_a_freshly_installed_skill {
     use super::*;
 

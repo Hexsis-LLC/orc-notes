@@ -59,7 +59,9 @@ fn main() -> ExitCode {
         // The refusal stands in for the refresh's notice.
         return output::emit(Err(error.into()), cli.json, &[]);
     }
-    let notices: Vec<String> = refresh.notice().into_iter().collect();
+    let acknowledged = matches!(refresh, skill::Refresh::Refreshed(_))
+        && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
+    let notices: Vec<String> = refresh.notice(acknowledged).into_iter().collect();
     let result = commands::run(&cli.command, &mut ctx);
     output::emit(result, cli.json, &notices)
 }

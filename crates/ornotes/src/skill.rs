@@ -202,10 +202,16 @@ pub enum Refresh {
 impl Refresh {
     /// The notice a command prints about the refresh, if any. A failed
     /// refresh prints none: it refuses every write instead
-    /// (`SKILL_REFRESH_FAILED`).
-    pub fn notice(&self) -> Option<String> {
+    /// (`SKILL_REFRESH_FAILED`). When this CLI's version and content hash
+    /// are already `acknowledged`, the refresh only restored a copy the agent
+    /// has read, so the notice says it needs no acknowledgement.
+    pub fn notice(&self, acknowledged: bool) -> Option<String> {
         match self {
             Refresh::Nothing | Refresh::Failed { .. } => None,
+            Refresh::Refreshed(path) if acknowledged => Some(format!(
+                "Restored the OR Notes skill at {} to {CLI_VERSION} (content {CONTENT_HASH}), which is already acknowledged, so it needs no acknowledgement.",
+                path.display()
+            )),
             Refresh::Refreshed(path) => Some(format!(
                 "Refreshed the OR Notes skill at {} to {CLI_VERSION} (content {CONTENT_HASH}). Reread it, then run `ornotes skills ack` before your next write.",
                 path.display()
