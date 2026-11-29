@@ -4,7 +4,7 @@
   "executionId": "2026-11-29T14-40-13-698Z",
   "trackId": "desktop-app",
   "status": "in_progress",
-  "checkpoint": "T7.7:blocked",
+  "checkpoint": "T9.4:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "autonomous",
@@ -628,15 +628,15 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "e631b7d",
+      "mergeCommit": "e631b7d",
+      "verification": "Every Phase 3 task is complete with its recorded commit, and T3.6 passed on the owner's sign-off of 2026-11-29 at e631b7d; task check exit 0 at e631b7d.",
+      "approval": "The owner's sign-off, relayed by the orchestrator on 2026-11-29; persisted Autonomous mode (policy v2).",
       "blocker": null
     },
     "T3.1": {
@@ -807,16 +807,16 @@
         "T3.4",
         "T3.5"
       ],
-      "status": "blocked",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "e631b7d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": "Waits on the owner's hands-on pass in task app:dev against the real database, read-only.",
+      "verification": "Passed on the owner's sign-off of 2026-11-29: \"For the desktop hands-on pass … for now, I will use it myself, and if any issues arise, I will let you know, but for now, consider it a pass.\" Owner sign-off; issues will be reported in use.",
+      "approval": "The owner's sign-off, relayed by the orchestrator on 2026-11-29.",
+      "blocker": null,
       "handoff": {
         "decisions": [
           "Carried over from the superseded execution 2026-11-29T13-55-18-184Z."
@@ -839,15 +839,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "e631b7d",
+      "mergeCommit": "e631b7d",
+      "verification": "Every Phase 4 task is complete with its recorded commit, and T4.8 passed on the owner's sign-off of 2026-11-29 at e631b7d; task check exit 0 at e631b7d.",
+      "approval": "The owner's sign-off, relayed by the orchestrator on 2026-11-29; persisted Autonomous mode (policy v2).",
       "blocker": null
     },
     "T4.1": {
@@ -1237,16 +1237,16 @@
         "T4.6",
         "T4.7"
       ],
-      "status": "blocked",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "e631b7d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": "Waits on the owner's hands-on pass in task app:dev against the real database, read-only.",
+      "verification": "Passed on the owner's sign-off of 2026-11-29: \"For the desktop hands-on pass … for now, I will use it myself, and if any issues arise, I will let you know, but for now, consider it a pass.\" Owner sign-off; issues will be reported in use. The owner's real testing happens on the first Homebrew release, and issues get reported there.",
+      "approval": "The owner's sign-off, relayed by the orchestrator on 2026-11-29.",
+      "blocker": null,
       "handoff": {
         "decisions": [
           "Carried over from the superseded execution 2026-11-29T13-55-18-184Z."
@@ -1269,15 +1269,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "e631b7d",
+      "mergeCommit": "e631b7d",
+      "verification": "Every Phase 5 task is complete with its recorded commit, and T5.4 passed on the owner's sign-off of 2026-11-29 at e631b7d; task check exit 0 at e631b7d.",
+      "approval": "The owner's sign-off, relayed by the orchestrator on 2026-11-29; persisted Autonomous mode (policy v2).",
       "blocker": null
     },
     "T5.1": {
@@ -1419,16 +1419,16 @@
         "T5.2",
         "T5.3"
       ],
-      "status": "blocked",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "e631b7d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": "Waits on the owner's hands-on pass in task app:dev against the real database, read-only.",
+      "verification": "Passed on the owner's sign-off of 2026-11-29: \"For the desktop hands-on pass … for now, I will use it myself, and if any issues arise, I will let you know, but for now, consider it a pass.\" Owner sign-off; issues will be reported in use. The owner's real testing happens on the first Homebrew release, and issues get reported there.",
+      "approval": "The owner's sign-off, relayed by the orchestrator on 2026-11-29.",
+      "blocker": null,
       "handoff": {
         "decisions": [
           "Carried over from the superseded execution 2026-11-29T13-55-18-184Z."
@@ -1451,15 +1451,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "e631b7d",
+      "mergeCommit": "e631b7d",
+      "verification": "Every Phase 6 task is complete with its recorded commit, and T6.12 passed on the owner's sign-off of 2026-11-29 at e631b7d; task check exit 0 at e631b7d.",
+      "approval": "The owner's sign-off, relayed by the orchestrator on 2026-11-29; persisted Autonomous mode (policy v2).",
       "blocker": null
     },
     "T6.1": {
@@ -1897,16 +1897,16 @@
         "T6.10",
         "T6.11"
       ],
-      "status": "blocked",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "e631b7d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": "Waits on the owner's hands-on pass in task app:dev against the real database, read-only: the canvas, the journeys and lineage, the key, ring, and dots, the roll-up, the same getting around in the list, and a narrow window's filter row wrapping with no scroll bar, with reduced motion on and off.",
+      "verification": "Passed on the owner's sign-off of 2026-11-29: \"For the desktop hands-on pass … for now, I will use it myself, and if any issues arise, I will let you know, but for now, consider it a pass.\" Owner sign-off; issues will be reported in use. The owner's real testing happens on the first Homebrew release, and issues get reported there.",
+      "approval": "The owner's sign-off, relayed by the orchestrator on 2026-11-29.",
+      "blocker": null,
       "handoff": {
         "decisions": [
           "Carried over from the superseded execution 2026-11-29T13-55-18-184Z."
@@ -1929,15 +1929,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "e631b7d",
+      "mergeCommit": "e631b7d",
+      "verification": "Every Phase 7 task is complete with its recorded commit, and T7.7 passed on the owner's sign-off of 2026-11-29 at e631b7d; task check exit 0 at e631b7d.",
+      "approval": "The owner's sign-off, relayed by the orchestrator on 2026-11-29; persisted Autonomous mode (policy v2).",
       "blocker": null
     },
     "T7.1": {
@@ -2182,16 +2182,16 @@
         "T7.5",
         "T7.6"
       ],
-      "status": "blocked",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "e631b7d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": "Waits on the owner's hands-on pass in task app:dev against the real database, read-only.",
+      "verification": "Passed on the owner's sign-off of 2026-11-29: \"For the desktop hands-on pass … for now, I will use it myself, and if any issues arise, I will let you know, but for now, consider it a pass.\" Owner sign-off; issues will be reported in use. The owner's real testing happens on the first Homebrew release, and issues get reported there.",
+      "approval": "The owner's sign-off, relayed by the orchestrator on 2026-11-29.",
+      "blocker": null,
       "handoff": {
         "decisions": [
           "Carried over from the superseded execution 2026-11-29T13-55-18-184Z."
@@ -2214,15 +2214,15 @@
       "dependencies": [
         "P1"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "e631b7d",
+      "mergeCommit": "e631b7d",
+      "verification": "Every Phase 8 task is complete with its recorded commit, and T8.11 passed on the owner's sign-off of 2026-11-29 at e631b7d; task check exit 0 at e631b7d.",
+      "approval": "The owner's sign-off, relayed by the orchestrator on 2026-11-29; persisted Autonomous mode (policy v2).",
       "blocker": null
     },
     "T8.1": {
@@ -2643,16 +2643,16 @@
         "T8.9",
         "T8.10"
       ],
-      "status": "blocked",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "e631b7d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": "Waits on the owner's hands-on pass in task app:dev: Settings, the update switch, the disabled release actions, Reveal in Finder, the skill actions with CLAUDE_CONFIG_DIR set to a temporary folder, the app menu, the toasts, the built bundle's Info.plist and icon, and Add a project with a pasted prompt run in a fresh repository.",
+      "verification": "Passed on the owner's sign-off of 2026-11-29: \"For the desktop hands-on pass … for now, I will use it myself, and if any issues arise, I will let you know, but for now, consider it a pass.\" Owner sign-off; issues will be reported in use. The owner's real testing happens on the first Homebrew release, and issues get reported there.",
+      "approval": "The owner's sign-off, relayed by the orchestrator on 2026-11-29.",
+      "blocker": null,
       "handoff": {
         "decisions": [
           "Carried over from the superseded execution 2026-11-29T13-55-18-184Z, with the Add a project check added in revision 14."
@@ -2680,7 +2680,7 @@
         "P7",
         "P8"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -2704,16 +2704,35 @@
         "P7",
         "P8"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "7b3db93",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "task check passed before push (520 Vitest, 2108 Rust tests). views.svelte.test.ts renders every view in the app's layouts over the sample data: axe-core reports no violations and no prohibited ARIA attribute, Tab reaches every control, and every control but the map's canvas is native; axe-core also runs with the roll-up popover and the Remove skill dialog open. Fixed the names it found (duplicate note landmarks, aria-label on spans, Label in Name for Refresh, version links, and roll-up links). By hand: axe-core with color-contrast in headless Brave on all 17 routes in light and dark, no violations; focus visible in both themes; reduced motion covered by its tests (NFR-006, AC-028).",
+      "approval": "Orchestrator's go for Phase 9, 2026-11-29, under standing rule 4.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Every view renders inside the real layouts in jsdom over the dev fixtures, with $app modules mocked.",
+          "Visually hidden text names what only a glyph or a number shows, never aria-label on a span."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/views.svelte.test.ts",
+            "sha256": "c7dc0b42d8695835d96bd45817a5542370dd1008e9f1b85b1d75bd64f66f88a5"
+          },
+          {
+            "path": "apps/desktop/src/lib/testing/views.ts",
+            "sha256": "13a1c5cf9abe96b84e5a80fea27590a790c2e9c6c910fc8bf85755362f6b2249"
+          }
+        ]
+      }
     },
     "T9.2": {
       "commitGroup": "boundary-ui",
@@ -2728,16 +2747,35 @@
         "P7",
         "P8"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "e3034bc",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "task check passed before push (558 Vitest, 2108 Rust tests). Every view presses every button, including those in menus it opens, and reaches no command outside the read-only set, with no button named for changing work (AC-006); boundary.test.ts lints planted fetch, window.fetch, WebSocket, XMLHttpRequest, EventSource, and {@html} with the project's ESLint config and each fails (AC-026); the Rust side pins the commands, capability, and CSP (NFR-001, NFR-002, NFR-003).",
+      "approval": "Orchestrator's go for Phase 9, 2026-11-29, under standing rule 4.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "installFixtures takes an optional recorder so a test sees every command a view reaches.",
+          "The ESLint test lints a planted .svelte file without type information, since the boundary rules need none."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/boundary.test.ts",
+            "sha256": "3d9032ab5e225fcc56a2b2422f7e2dd1d6ca3e680733fb2d6b2d599d93f897e4"
+          },
+          {
+            "path": "apps/desktop/src/routes/views.svelte.test.ts",
+            "sha256": "c7dc0b42d8695835d96bd45817a5542370dd1008e9f1b85b1d75bd64f66f88a5"
+          }
+        ]
+      }
     },
     "T9.3": {
       "commitGroup": "performance",
@@ -2752,16 +2790,34 @@
         "P7",
         "P8"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b9c207f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "task check passed before push. task bench runs bench-cli.sh then bench-desktop.sh: the bench_reads example seeds NFR-005's reference workspace (1,000 entries, 10,000 versions, 20 sessions, 200 top-level in s01, checked in SQLite) and times each read command 20 times with a release build; every command averaged under 5 ms against the 50 ms target, slowest activity 4.3 ms and entries 4.2 ms (AC-027). --seed <dir> leaves the workspace for the hand check.",
+      "approval": "Orchestrator's go for Phase 9, 2026-11-29, under standing rule 4.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The benchmark is an ornotes-desktop example seeding through the core, so it times the app's own commands with no window."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "The interaction targets are checked by hand in T9.5.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/examples/bench_reads.rs",
+            "sha256": "6bef23b0946847f794806ecfb467da215bba6297d30d1671ad94a3d11434d4d5"
+          },
+          {
+            "path": "scripts/bench-desktop.sh",
+            "sha256": "6b3566c71ff1621ec661866420b1b8693937ccdde0dd8f4a047433534d9b2c06"
+          }
+        ]
+      }
     },
     "T9.4": {
       "commitGroup": "handoff",
@@ -2779,16 +2835,34 @@
         "T9.2",
         "T9.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "6343547",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "task check passed before push. The design doc's structure, menu event, and accessible-names sections and the development doc's view checks and benchmark match the built app. A fresh clone from GitHub at b9c207f ran scripts/bootstrap.sh, task setup, and task check with exit 0 (558 Vitest, 2108 Rust tests), on a machine whose asdf tools were already installed (NFR-008, NFR-011, NFR-013, AC-001, AC-029).",
+      "approval": "Orchestrator's go for Phase 9, 2026-11-29, under standing rule 4.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Refresh changes for the next Cadre refresh, not made in .cadre/: guidelines.md: task check runs the front end's checks first, task fmt formats the front end, task bench also benchmarks the desktop app, add task app:dev, and the CSP names no remote origin with updates switched off (ADR 0011); tech-stack.md: the Tauri clipboard, deep-link, opener, and updater plugins, the objc2 crates, the mdast and micromark libraries, axe-core 4.14.0, and the bundled Hanken Grotesk and Fragment Mono; product.md: NFR-005's rendering target, and drop 'The desktop app doesn't exist yet.'"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T9.5, then the Cadre refresh with these changes.",
+        "sources": [
+          {
+            "path": "docs/development/desktop-app.md",
+            "sha256": "4682594de5263c9a3bb1e846d456bcf51527d000358138ac7281dac9501e3026"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "7863c930f0cb8a309af60b7bcbe061e5dee8741269f3c47bb46eb46072ff96bd"
+          }
+        ]
+      }
     },
     "T9.5": {
       "id": "T9.5",
