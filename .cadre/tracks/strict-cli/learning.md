@@ -386,3 +386,27 @@ All phase learning, `bugs/review-1.md` (round 1 of the PR #27 review, four Mediu
 ### Phase completion
 
 - Commit: `311e08b3979640db407042b8e02e7b0f09866b72`, integrated by fast-forward; task check passed (1656).
+
+## Phase 15: Review remediation 2
+
+### Inputs read
+
+Phase 14 learning, `revisions/revision-2.md` (spec revision 2, plan revision 3), ADR 0006, `instruction.rs`, `session_work.rs`, `schema.rs`.
+
+### Task observations
+
+- T15.1 (`4485deb`): a refused `session close` over unacknowledged close instructions stores them as pending (moment `close`) and returns the refusal as a value (`session_work::CloseAttempt::Refused`), committed before `into_result`; other close refusals roll back fully. `MIGRATION_4` rebuilds `pending_instructions` to allow `close`. Test-first counts are in the execution handoff.
+
+### Decisions and corrections
+
+- Owner's rule-4 decision: store on a refused close, not "refuse edits while any open session hasn't acknowledged", which would freeze close instructions under long-lived sessions.
+- The no-row acknowledgement path for close instructions stays, for acknowledging before any close stored them.
+- Desktop app: `pending_instructions.moment` can now be `close` (in `session resume`'s `pending_instructions`, `instructions pending`, `instructions ack`); no serialized type changed shape.
+
+### Reusable pattern candidates
+
+- Return a refusal as a value from inside the transaction (a `must_use` enum, `into_result` after commit) when one refusal must persist exactly the rows it needs.
+
+### Phase completion
+
+- Commit: `4485deb575abb5969b2648feeceb25e7bddfeb60`, integrated by fast-forward; task check passed (1693).
