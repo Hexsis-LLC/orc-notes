@@ -113,11 +113,18 @@ describe.each(views)('Given $name with the sample data', (view) => {
 			names = [];
 			const pressed = new Set<Element>();
 			// A menu's buttons appear once it opens, so look again after each press.
-			for (let round = 0; round < 50; round += 1) {
+			// A view with more buttons than the cap fails rather than passing with
+			// some left unpressed.
+			for (let round = 0; ; round += 1) {
 				const next = [...document.body.querySelectorAll('button:not(:disabled)')].find(
 					(b) => !pressed.has(b)
 				);
 				if (!next) break;
+				if (round === PRESS_CAP) {
+					throw new Error(
+						`${view.name} still has buttons to press after ${PRESS_CAP}; raise PRESS_CAP`
+					);
+				}
 				pressed.add(next);
 				// A toast's dismiss button closes the toast, not work.
 				if (!next.closest('.toaster')) names.push(controlName(next));
@@ -220,6 +227,9 @@ const CHANGES_WORK =
 
 /** Settings' controls for the app's own skill copy, which isn't work. */
 const SKILL_ACTIONS = /^(Install|Update to .+|Remove…|Remove|Keep it)$/;
+
+/** The most buttons one view's press loop presses before it fails. */
+const PRESS_CAP = 50;
 
 function controlName(element: Element): string {
 	const text = (e: Element | null) => e?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
