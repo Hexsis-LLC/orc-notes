@@ -5,10 +5,20 @@
 
 import type { AfterNavigate, OnNavigate } from '@sveltejs/kit';
 import { goto } from '$app/navigation';
+import { readsPending } from '$lib/api/live.svelte';
 import { announce } from './announce.svelte';
 import { shortcutFor } from './shortcuts';
 import { freeze, grow, screenElement, settled, shrink, thaw, type Frozen } from './morph';
-import { addressOf, findPlace, highlight, opener, trail, whenPresent, type Trail } from './places';
+import {
+	addressOf,
+	findPlace,
+	highlight,
+	opener,
+	trail,
+	WAIT_FOR_PLACE,
+	whenPresent,
+	type Trail
+} from './places';
 import { restoreScrolls, saveScrolls, type Scroll } from './scrolls';
 import { arrival } from './arrival';
 import { currentView, describeCrumbs } from './current.svelte';
@@ -143,10 +153,15 @@ class Journey {
 	async show(link: HTMLAnchorElement, key: string): Promise<void> {
 		const label = link.dataset.placeLabel ?? key;
 		const frozen = freeze();
-		// The link's href is a resolved map route.
-		// eslint-disable-next-line svelte/no-navigation-without-resolve
-		await goto(link.getAttribute('href')!);
-		await this.#land(key, `Showing ${label}`, frozen);
+		try {
+			// The link's href is a resolved map route.
+			// eslint-disable-next-line svelte/no-navigation-without-resolve
+			await goto(link.getAttribute('href')!);
+		} catch (error) {
+			thaw(frozen);
+			throw error;
+		}
+		await this.#land(key, label, `Showing ${label}`, frozen);
 	}
 
 	/**
@@ -190,23 +205,32 @@ class Journey {
 		const restored = scrolls ? restoreScrolls(screenElement, scrolls) : Promise.resolve();
 		if (returning) {
 			const { key, label, frozen } = returning;
-			void restored.then(() => this.#land(key, `Back to ${label}`, frozen));
+			void restored.then(() => this.#land(key, label, `Back to ${label}`, frozen));
 		}
 	};
 
 	/**
 	 * Lands on a place once the page shows it: gives it focus, which brings
 	 * it into view, shrinks the page left behind into it, then highlights it
-	 * and announces it.
+	 * and announces it. When the page has loaded and the place isn't on it,
+	 * such as a done entry in a list hiding done entries, the page left behind
+	 * goes at once and the announcement says so.
 	 */
-	async #land(key: string, message: string, frozen: Frozen | null): Promise<void> {
-		const place = await whenPresent(() => findPlace(key));
-		if (place) {
-			opener(place).focus();
-			await settled();
+	async #land(key: string, label: string, message: string, frozen: Frozen | null): Promise<void> {
+		const place = await whenPresent(
+			() => findPlace(key),
+			WAIT_FOR_PLACE,
+			() => !readsPending()
+		);
+		if (!place) {
+			thaw(frozen);
+			announce(`${label} isn't on this page`);
+			return;
 		}
+		opener(place).focus();
+		await settled();
 		await shrink(frozen, place);
-		if (place) highlight(place);
+		highlight(place);
 		announce(message);
 	}
 }

@@ -165,6 +165,14 @@ export async function refreshAll(): Promise<void> {
 	if (failed?.error) throw failed.error;
 }
 
+/**
+ * Whether a live query on screen is still loading its first data, so a
+ * place the page will show may not be drawn yet.
+ */
+export function readsPending(): boolean {
+	return [...active].some((query) => query.loading);
+}
+
 /** Runs a manual refresh whenever the app menu's Refresh (Cmd+R) fires. */
 export function listenForMenuRefresh(handler: () => void): () => void {
 	if (!inTauri()) return () => {};

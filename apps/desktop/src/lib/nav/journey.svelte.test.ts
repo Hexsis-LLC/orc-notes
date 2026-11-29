@@ -140,6 +140,27 @@ describe("Given e12 opened from its item, and Back to the item's page", () => {
 	});
 });
 
+describe('Given e12 opened from its item, and Back to a page that no longer holds it', () => {
+	let took: number;
+
+	beforeEach(async () => {
+		motion(false);
+		document.body.innerHTML = `<div data-screen><p>Nothing waits on you.</p></div>`;
+		trail.left(addressOf(location), key, label);
+		const start = performance.now();
+		await comeBack();
+		took = performance.now() - start;
+	});
+
+	it('Then the page left behind goes at once, without waiting for the place', () => {
+		expect([document.querySelectorAll('[inert]').length, took < 500]).toEqual([0, true]);
+	});
+
+	it("Then it announces that e12 isn't on this page", () => {
+		expect(announcements.message).toBe("e12, Pick a design isn't on this page");
+	});
+});
+
 describe('Given a page reached by a link from the first page the app showed', () => {
 	let back: ReturnType<typeof vi.spyOn>;
 

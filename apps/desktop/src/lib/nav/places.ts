@@ -79,15 +79,26 @@ export class Trail {
 /** The app's one trail. */
 export const trail = new Trail();
 
-/** Resolves with the element `find` returns once it's there, or null after `within` ms. */
-export function whenPresent<T>(find: () => T | null, within = WAIT_FOR_PLACE): Promise<T | null> {
+/**
+ * Resolves with the element `find` returns once it's there, or null after
+ * `within` ms, or sooner once `settledWithout` says the page has finished
+ * loading and the element still isn't there.
+ */
+export function whenPresent<T>(
+	find: () => T | null,
+	within = WAIT_FOR_PLACE,
+	settledWithout: () => boolean = () => false
+): Promise<T | null> {
 	const found = find();
 	if (found) return Promise.resolve(found);
 	return new Promise((resolve) => {
 		const start = Date.now();
+		// The page has drawn its data twice in a row without the place: it's gone.
+		let idle = 0;
 		const timer = setInterval(() => {
 			const now = find();
-			if (now || Date.now() - start >= within) {
+			idle = !now && settledWithout() ? idle + 1 : 0;
+			if (now || idle >= 2 || Date.now() - start >= within) {
 				clearInterval(timer);
 				resolve(now ?? null);
 			}
