@@ -960,6 +960,82 @@ mod given_the_tracking_health_refusals {
 
 /// Two deleted sessions named `a1`, which only a database from before
 /// `session start` refused a deleted session's name can hold.
+// The settle commands that create something return it, and agents read
+// its ID from there, so the shape of what each returns is pinned exactly.
+mod given_the_tracking_health_settlements {
+    use super::*;
+
+    #[test]
+    fn when_a_log_line_item_is_settled_with_a_follow_up_then_each_follow_up_has_exactly_the_contract_fields()
+     {
+        let env = Env::with_session();
+        env.write(&["log", "add", "Will check CI later."]);
+        env.write(&["checkpoint", "run"]);
+
+        let settled = env.write(&[
+            "checkpoint",
+            "settle",
+            "c2.1",
+            "--outcome",
+            "follow-up",
+            "--follow-up",
+            "Check CI",
+            "--follow-up-next",
+            "Read the CI run",
+            "--follow-up-by",
+            "agent",
+            "--follow-up-workflow",
+            "check",
+            "--follow-up-status",
+            "todo",
+        ]);
+
+        assert_eq!(
+            shape(&settled["data"]["follow_ups"][0]),
+            "{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}"
+        );
+    }
+
+    #[test]
+    fn when_a_key_is_settled_with_an_instruction_then_the_instruction_has_exactly_the_contract_fields()
+     {
+        let env = Env::with_session();
+        env.ok(&[
+            "friction",
+            "policy",
+            "set",
+            "all",
+            "instruct",
+            "--scope",
+            "global",
+            "--user-said",
+            "make yourself an instruction",
+        ]);
+        for _ in 0..3 {
+            env.write(&["friction", "add", "shell", "--key", "shell:quote"]);
+        }
+
+        let settled = env.write(&[
+            "friction",
+            "settle",
+            "shell:quote",
+            "--outcome",
+            "instruction",
+            "--add-instruction",
+            "Quote log text with single quotes",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+
+        assert_eq!(
+            shape(&settled["data"]["instruction"]),
+            "{cadence:_,harness:_,id:_,layer:_,text:_}"
+        );
+    }
+}
+
 mod given_two_deleted_sessions_sharing_a_name {
     use super::*;
 

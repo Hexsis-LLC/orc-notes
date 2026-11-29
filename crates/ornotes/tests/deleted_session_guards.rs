@@ -503,8 +503,9 @@ fn advised(run: &Run) -> Vec<String> {
 }
 
 /// Runs each advised command from s1, requiring success, with a reason for
-/// each `<text>` and `doing` for each `<status>`, then runs `args` as s1. A
-/// `session` command names its session, so it runs without `--session`.
+/// each `<text>`, `doing` for each `<status>`, and `agent` for each
+/// `<owner>`, then runs `args` as s1. A `session` command names its session,
+/// so it runs without `--session`.
 fn after(env: &Env, advice: &[&String], args: &[&str]) -> Run {
     for command in advice {
         let words: Vec<&str> = command
@@ -513,6 +514,7 @@ fn after(env: &Env, advice: &[&String], args: &[&str]) -> Run {
             .map(|word| match word {
                 "<text>" => "following the advice",
                 "<status>" => "doing",
+                "<owner>" => "agent",
                 word => word,
             })
             .collect();

@@ -625,7 +625,7 @@ fn ensure_regroup_keeps_done(
     Err(Error::new(
         ErrorCode::RegroupChangesDone,
         format!(
-            "regrouping '{}' from {} to {} would {verb} {}, and a regroup can't change whether an entry is finished; move each entry out first, along its transitions (`ornotes entry status <entry> <status>`) or all at once (`ornotes workflow move-entries --from {}:{} --to <workflow>:<status> --reason <text>`), then regroup",
+            "regrouping '{}' from {} to {} would {verb} {}, and a regroup can't change whether an entry is finished; move each entry out first, along its transitions (`ornotes entry status <entry> <status> --next-step <text> --next-by <owner>`, leaving out the next step for a done-group status) or all at once (`ornotes workflow move-entries --from {}:{} --to <workflow>:<status> --reason <text>`), then regroup",
             status.name,
             status.group.as_str(),
             group.as_str(),

@@ -1506,16 +1506,27 @@ fn offender_text(item: &Named, outcome: Outcome) -> String {
         (None, _, _) => format!("{} isn't an item of this session", item.id),
         (Some(_), Some(settled), _) => format!("{} is already settled ({settled})", item.id),
         (Some(_), None, Some(kind)) if kind.outcomes().is_empty() => format!(
-            "{} is a {kind} item, which only the write that clears it settles, not --outcome {outcome}",
-            item.id
+            "{} is {} item, which only the write that clears it settles, not --outcome {outcome}",
+            item.id,
+            with_article(kind.as_str())
         ),
         (Some(_), None, kind) => format!(
-            "{} is a {} item, which takes {}, not {outcome}",
+            "{} is {} item, which takes --outcome {}, not --outcome {outcome}",
             item.id,
-            kind.map_or("checkpoint", ItemKind::as_str),
+            with_article(kind.map_or("checkpoint", ItemKind::as_str)),
             outcome_names(kind).join(" or ")
         ),
     }
+}
+
+/// `word` after the indefinite article it takes: "an open_fog", "a log_line".
+fn with_article(word: &str) -> String {
+    let article = if word.starts_with(['a', 'e', 'i', 'o', 'u']) {
+        "an"
+    } else {
+        "a"
+    };
+    format!("{article} {word}")
 }
 
 /// The `CHECKPOINT_ITEM_NOT_PENDING` refusal: names each item that isn't

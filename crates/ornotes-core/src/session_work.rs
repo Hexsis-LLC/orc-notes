@@ -253,7 +253,7 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Clo
         return Err(Error::new(
             ErrorCode::SessionNotEmpty,
             format!(
-                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> --reason <text>`), or dismiss it (`ornotes fog dismiss <fog> --reason <text>`)",
+                "the session '{}' still holds {}; move each unfinished entry to another session or to a done status, and promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status> --next-step <text> --next-by <owner>`), move it (`ornotes fog move <fog> --to-session <session> --reason <text>`), or dismiss it (`ornotes fog dismiss <fog> --reason <text>`)",
                 found.name,
                 parts.join(" and ")
             ),

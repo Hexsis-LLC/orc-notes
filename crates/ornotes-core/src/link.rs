@@ -112,7 +112,8 @@ pub(crate) fn apply(
                 return Err(Error::new(
                     ErrorCode::EntryHasUnfinishedChildren,
                     format!(
-                        "{target} is finished in '{status}', and a finished entry can't have an unfinished child; reopen {target} first with `ornotes entry status {target} <status> --reason <text>`, then add or link the child"
+                        "{target} is finished in '{status}', and a finished entry can't have an unfinished child; reopen {target} first with `ornotes entry status {target} <status> --reason <text> {flags}`, then add or link the child",
+                        flags = next_step::FLAGS
                     ),
                 )
                 .with_details(json!({"entry": target, "status": status})));
@@ -139,7 +140,8 @@ pub(crate) fn apply(
                 return Err(Error::new(
                     ErrorCode::EntryBlocked,
                     format!(
-                        "{id} is finished in '{status}', and a finished entry can't be blocked by an entry that isn't finished, as {target} is; reopen {id} first with `ornotes entry status {id} <status> --reason <text>`, or finish {target} before linking"
+                        "{id} is finished in '{status}', and a finished entry can't be blocked by an entry that isn't finished, as {target} is; reopen {id} first with `ornotes entry status {id} <status> --reason <text> {flags}`, or finish {target} before linking",
+                        flags = next_step::FLAGS
                     ),
                 )
                 .with_details(json!({"entry": id, "status": status, "blocked_by": target})));

@@ -164,7 +164,7 @@ pub fn ensure_none_overdue(
     Err(Error::new(
         ErrorCode::EntriesOverdue,
         format!(
-            "the session '{}' holds overdue entries: {}; before any other write, resolve each: move it along its transitions (`ornotes entry status <entry> <status>`), touch it with a note on where it stands (`ornotes entry touch <entry> --note <text>`), or move it to another session (`ornotes entry move <entry> --to-session <session> --reason <text>`)",
+            "the session '{}' holds overdue entries: {}; before any other write, resolve each: move it along its transitions (`ornotes entry status <entry> <status> --next-step <text> --next-by <owner>`, leaving out the next step for a done-group status), touch it with a note on where it stands (`ornotes entry touch <entry> --note <text>`), or move it to another session (`ornotes entry move <entry> --to-session <session> --reason <text>`)",
             acting.name,
             listed.join(", ")
         ),

@@ -180,9 +180,16 @@ pub fn get(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Entry> 
 pub fn get_live(conn: &Connection, workspace: &Workspace, id: &str) -> Result<Entry> {
     let entry = get(conn, workspace, id)?;
     if entry.deleted {
+        let flags = if entry.status_group == StatusGroup::Done {
+            String::new()
+        } else {
+            format!(" {}", next_step::FLAGS)
+        };
         return Err(Error::new(
             ErrorCode::EntryDeleted,
-            format!("{id} is deleted; run `ornotes entry restore {id} --reason <text>` first"),
+            format!(
+                "{id} is deleted; run `ornotes entry restore {id} --reason <text>{flags}` first"
+            ),
         ));
     }
     Ok(entry)
@@ -878,7 +885,7 @@ pub(crate) fn ensure_closed_session_stays_done(conn: &Connection, row: i64) -> R
 
 /// What to do with an open fog item that blocks a change: each way it can
 /// end or leave.
-pub(crate) const FOG_RESOLUTION_ADVICE: &str = "promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>] --reason <text>`), or dismiss it (`ornotes fog dismiss <fog> --reason <text>`) first";
+pub(crate) const FOG_RESOLUTION_ADVICE: &str = "promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status> --next-step <text> --next-by <owner>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>] --reason <text>`), or dismiss it (`ornotes fog dismiss <fog> --reason <text>`) first";
 
 /// Refuses a change that leaves any of `rows` in the done group while it
 /// holds open fog items: an entry can't be finished while it holds fog.
@@ -1175,9 +1182,24 @@ pub(crate) fn finished_rows(conn: &Connection, rows: &[i64]) -> Result<Vec<i64>>
         .collect::<rusqlite::Result<_>>()?)
 }
 
-/// What to run to reopen a finished entry.
+/// The next-step flags, with a leading space, that a move into `status`
+/// needs in refusal advice: none into a done-group status, which takes no
+/// next step (spec FR-008).
+fn next_step_flags_into(status: &workflow::Status) -> String {
+    if status.group == StatusGroup::Done {
+        String::new()
+    } else {
+        format!(" {}", next_step::FLAGS)
+    }
+}
+
+/// What to run to reopen a finished entry, into one of its unfinished
+/// statuses, which needs a next step.
 fn reopen_advice(id: &str) -> String {
-    format!("`ornotes entry status {id} <status> --reason <text>`")
+    format!(
+        "`ornotes entry status {id} <status> --reason <text> {}`",
+        next_step::FLAGS
+    )
 }
 
 /// Refuses a change that left any of `rows` live and unfinished while it is
@@ -1603,7 +1625,7 @@ pub fn set_status_with(
         return Err(Error::new(
             ErrorCode::ReasonRequired,
             format!(
-                "moving {id} from '{}' to '{}' needs a reason, because {}; run `ornotes entry status {id} {} --reason <text>`",
+                "moving {id} from '{}' to '{}' needs a reason, because {}; run `ornotes entry status {id} {} --reason <text>{}`",
                 entry.status,
                 target.name,
                 if by_status {
@@ -1611,7 +1633,8 @@ pub fn set_status_with(
                 } else {
                     "the transition requires one".to_owned()
                 },
-                target.name
+                target.name,
+                next_step_flags_into(&target)
             ),
         )
         .with_details(json!({
@@ -1711,8 +1734,11 @@ pub fn set_workflow_with(
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "{id} is already in the workflow '{}', and `ornotes entry workflow` moves an entry only to another workflow; to move it within '{}', run `ornotes entry status {id} {}`, which follows the workflow's transitions",
-                entry.workflow, entry.workflow, target_status.name
+                "{id} is already in the workflow '{}', and `ornotes entry workflow` moves an entry only to another workflow; to move it within '{}', run `ornotes entry status {id} {}{}`, which follows the workflow's transitions",
+                entry.workflow,
+                entry.workflow,
+                target_status.name,
+                next_step_flags_into(target_status)
             ),
         )
         .with_details(json!({
@@ -1731,8 +1757,11 @@ pub fn set_workflow_with(
         return Err(Error::new(
             ErrorCode::ReasonRequired,
             format!(
-                "{id} is finished in '{}', and moving it to another workflow reopens it, which needs a reason; run `ornotes entry workflow {id} {} --status {} --reason <text>`",
-                entry.status, target.name, target_status.name
+                "{id} is finished in '{}', and moving it to another workflow reopens it, which needs a reason; run `ornotes entry workflow {id} {} --status {} --reason <text> {}`",
+                entry.status,
+                target.name,
+                target_status.name,
+                next_step::FLAGS
             ),
         )
         .with_details(json!({
@@ -1745,8 +1774,13 @@ pub fn set_workflow_with(
         return Err(Error::new(
             ErrorCode::ReasonRequired,
             format!(
-                "moving {id} into '{}' of '{}' needs a reason, because the status '{}' requires one; run `ornotes entry workflow {id} {} --status {} --reason <text>`",
-                target_status.name, target.name, target_status.name, target.name, target_status.name
+                "moving {id} into '{}' of '{}' needs a reason, because the status '{}' requires one; run `ornotes entry workflow {id} {} --status {} --reason <text> {}`",
+                target_status.name,
+                target.name,
+                target_status.name,
+                target.name,
+                target_status.name,
+                next_step::FLAGS
             ),
         )
         .with_details(json!({
