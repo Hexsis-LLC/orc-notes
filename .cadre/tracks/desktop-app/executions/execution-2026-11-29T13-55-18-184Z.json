@@ -4,7 +4,7 @@
   "executionId": "2026-11-29T13-55-18-184Z",
   "trackId": "desktop-app",
   "status": "in_progress",
-  "checkpoint": "T7.7:blocked",
+  "checkpoint": "T8.9:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "autonomous",
@@ -2541,29 +2541,43 @@
         "P1",
         "T8.8"
       ],
-      "status": "blocked",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "0d3e4bd",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": "Waits for the owner's pick among the three branding concepts the orchestrator is publishing.",
+      "verification": "task check passed (560 Vitest, 2871 Rust tests); config.rs pins the icon list, that every listed icon exists, and Icon.icon's dark fill and dark mark. pnpm tauri build --bundles app: Info.plist has CFBundleIconFile icon.icns and CFBundleIconName Icon, Resources holds icon.icns and Assets.car; assetutil lists Aqua, DarkAqua, and tintable renditions with mark-light and mark-dark. icon.icns holds 16 to 1024 px, the 16 and 32 px images hand-tuned; Finder renders (NSWorkspace) at 16, 32, and 128 pt in light and dark, and .icns renders, in .scratch/app-icon/ (AC-062). Quick Look's qlmanage hung in this session, so no thumbnail.",
+      "approval": "Orchestrator under standing rule 4: the owner picked concept C, Lookout, on 2026-11-29.",
+      "blocker": null,
       "handoff": {
         "decisions": [
-          "Concepts are prototypes in .scratch/branding/, outside Git."
+          "Brand masters live in docs/design/brand/ beside the prototypes, with the Hanken Grotesk OFL notice and the wordmark outlined.",
+          "16 and 32 px icons are redrawn on their own pixel grids for the .icns; macOS 26 and later scale the one Icon Composer vector instead.",
+          "actool keeps a dark variant only when each specialization list carries the default as its first, appearance-less entry."
         ],
-        "failedApproaches": [],
-        "openQuestions": [
-          "Which concept, A Tusk, B Scribe, or C Lookout, does the owner pick?"
+        "failedApproaches": [
+          "A separate fill and image-name beside their dark specializations: actool dropped the dark fill and mark."
         ],
-        "nextAction": "Build the 1024 px SVG master, the .icns and PNG set with pnpm tauri icon, and an Icon Composer file from the pick.",
+        "openQuestions": [],
+        "nextAction": "The owner checks the icon in the built bundle in T8.10.",
         "sources": [
           {
-            "path": "docs/product-decisions.md",
-            "sha256": "192f3a4c75f7e48f5463fc74220fbd48d511440c6538495efdd61a4f0ba27af5"
+            "path": "docs/design/brand/README.md",
+            "sha256": "736ae4e3cca1e7548d0dbffe77504017f4b4c40ed5ad0606b6cba339ff70e9b4"
+          },
+          {
+            "path": "docs/design/brand/icon-light.svg",
+            "sha256": "56bce903d0cfa71d400c879d90c9af9f544f8180ca3344e7ab6aa849c4afa895"
+          },
+          {
+            "path": "apps/desktop/src-tauri/icons/Icon.icon/icon.json",
+            "sha256": "b392e7d0ad8e6f743f02cce348b5037823233232e6d53308e95e066bdb3750e7"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/config.rs",
+            "sha256": "25c03c5ed917abf9074d8c4fa1bc981cd2b99096b7dde13bc424644ceb747548"
           }
         ]
       }
