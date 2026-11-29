@@ -1,7 +1,8 @@
 //! The writes an open checkpoint lets through: `entry` commands on the
 //! entry a pending item is about, `entry delete` among them, and `fog`
-//! commands on the fog item one is about; `log add` and `fog add` stay
-//! held even when they name that entry, and the refusal says exactly that
+//! commands on the fog item one is about, and a write that resolves an
+//! overdue entry of the session; `log add` and `fog add` stay held even
+//! when they name that entry, and the refusal says exactly that
 //! (spec FR-037, AC-034; review finding `subject-writes-held-by-checkpoint`).
 //!
 //! Every test here turns off the helpers that fill in next steps and settle
@@ -86,6 +87,19 @@ mod given_a_pending_item_about_the_unfinished_entry_e1 {
             let message = act();
             assert!(
                 message.contains("a `fog` command on the fog item a pending item is about"),
+                "{message}"
+            );
+        }
+
+        // An entry that went overdue after the checkpoint opened has no
+        // item, and the write that resolves it passes the hold (ADR 0006).
+        #[test]
+        fn then_its_message_says_a_write_resolving_an_overdue_entry_goes_through() {
+            let message = act();
+            assert!(
+                message.contains(
+                    "`entry status`, `entry workflow`, `entry move`, `entry touch`, `entry next`, or `entry edit` with a next step on an overdue entry of the session"
+                ),
                 "{message}"
             );
         }
