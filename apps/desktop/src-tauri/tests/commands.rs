@@ -48,7 +48,10 @@ mod given_no_database {
         let (dir, state) = state();
         let _ = commands::workspaces(&state);
         ornotes_core::Store::open(&dir.path().join("data")).unwrap();
-        assert_eq!(commands::workspaces(&state).unwrap()["workspaces"], json!([]));
+        assert_eq!(
+            commands::workspaces(&state).unwrap()["workspaces"],
+            json!([])
+        );
     }
 
     #[test]
