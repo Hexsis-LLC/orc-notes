@@ -5,6 +5,7 @@
 use crate::entry::{self, EntrySummary, ListFilter};
 use crate::error::{Error, ErrorCode, Result};
 use crate::fog::{self, FogItem};
+use crate::friction;
 use crate::instruction::{self, Instruction, PendingInstruction};
 use crate::log::{self, LogLine};
 use crate::session::{self, EventKind, HarnessChange, Session, SessionEvent, SessionState};
@@ -17,14 +18,16 @@ use serde_json::json;
 /// Runs one session write in the caller's transaction, following the write
 /// protocol of ADR 0006: refuses while any start or write instruction is
 /// pending in the acting session (close instructions a refused close stored
-/// hold only its close), then while it holds an overdue entry other than
-/// `resolving` (the entry an `entry status`, `entry workflow`, `entry move`,
-/// or `entry touch` acts on), then does `work`, counts the write, and returns
+/// hold only its close; check 3), then while a friction key is pending in it
+/// (check 4), then while it holds an overdue entry other than `resolving`
+/// (the entry an `entry status`, `entry workflow`, `entry move`, or `entry
+/// touch` acts on; check 6), then does `work`, counts the write, and returns
 /// the `every:<N>` instructions it makes pending. A refusal, or an error from
 /// `work`, returns before the write is counted, so the caller's transaction
 /// rolls the whole command back. Every session write goes through it, so
-/// every adapter enforces the protocol the same way; `instructions ack` is
-/// the one exemption and doesn't.
+/// every adapter enforces the protocol the same way; `instructions ack`
+/// skips it, and `friction settle` runs through [`settle_friction`]
+/// instead.
 pub fn session_write<T>(
     conn: &Connection,
     workspace: &Workspace,
@@ -33,6 +36,8 @@ pub fn session_write<T>(
     work: impl FnOnce() -> Result<T>,
 ) -> Result<(T, Vec<Instruction>)> {
     instruction::ensure_none_pending(conn, acting)?;
+    friction::ensure_none_pending(conn, workspace, acting, "write again")?;
+    // Check 5, CHECKPOINT_PENDING, belongs here (ADR 0006).
     crate::staleness::ensure_none_overdue(conn, workspace, acting, resolving)?;
     let value = work()?;
     let due = instruction::count_write(conn, workspace, acting)?;
@@ -77,15 +82,16 @@ impl CloseAttempt {
     }
 }
 
-/// Closes a session, refusing, in this order (FR-017): with
+/// Closes a session, refusing, in this order (FR-017, FR-040): with
 /// `INSTRUCTIONS_PENDING` while any instruction is pending (start, write,
-/// or close instructions an earlier attempt stored), with
+/// or close instructions an earlier attempt stored), with `FRICTION_PENDING`
+/// while a friction key is pending in it, with
 /// `SESSION_NOT_EMPTY` while it holds any open fog item or unfinished entry,
 /// listing each one, and with `INSTRUCTIONS_PENDING` while any close
 /// instruction that applies has no acknowledgement since its latest start
 /// (see [`instruction::close_due`]).
 ///
-/// The first two refusals return an error, so the caller's transaction
+/// The first three refusals return an error, so the caller's transaction
 /// rolls the attempt back. The last stores those close instructions as
 /// pending in the session (moment `close`) and returns
 /// [`CloseAttempt::Refused`] as a value, so the caller commits the pending
@@ -101,6 +107,8 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Clo
         ));
     }
     instruction::ensure_none_pending_before_close(conn, &found)?;
+    friction::ensure_none_pending(conn, workspace, &found, "close")?;
+    // CHECKPOINT_PENDING belongs here, before SESSION_NOT_EMPTY (ADR 0006).
     let unfinished = unfinished(conn, workspace, &found)?;
     let fog = fog::list_open(conn, workspace, Some(&found.name), None)?;
     if !unfinished.is_empty() || !fog.is_empty() {

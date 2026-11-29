@@ -1015,3 +1015,71 @@ pub fn policies(conn: &Connection, workspace: &Workspace) -> Result<Vec<KindPoli
         })
         .collect()
 }
+
+/// The keys pending in `session`, each as due there, ordered by key.
+pub fn pending(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+) -> Result<Vec<FrictionDue>> {
+    let threshold = workspace::settings(conn, workspace)?.friction_after();
+    let keys: Vec<KeySummary> = {
+        let mut stmt = conn.prepare_cached(&format!(
+            "{SUMMARY_SELECT} WHERE k.pending_session_id = ?1 ORDER BY k.key"
+        ))?;
+        stmt.query_map([session.id], |row| summary_from_row(row, threshold))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    keys.iter()
+        .map(|key| due(conn, workspace, key, &session.name))
+        .collect()
+}
+
+/// Refuses with `FRICTION_PENDING` while any friction key is pending in
+/// `session`, listing each with its effective policy and the settle command
+/// it allows in `details.friction`, so the agent settles it before it can
+/// do `what` ("write again", or "close"). Every session write meets it
+/// inside its transaction, after `INSTRUCTIONS_PENDING` and before
+/// `ENTRIES_OVERDUE`, and `session close` before its emptiness check;
+/// `friction settle` and `instructions ack` skip it (spec FR-024, FR-040,
+/// ADR 0006).
+pub fn ensure_none_pending(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    what: &str,
+) -> Result<()> {
+    let pending = pending(conn, workspace, session)?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let name = &session.name;
+    let listed: Vec<String> = pending
+        .iter()
+        .map(|due| {
+            format!(
+                "{} ({}, {} of {} occurrences, policy `{}` from {}): `{}`",
+                due.key,
+                due.kind,
+                due.count,
+                due.threshold,
+                due.policy.mode,
+                due.policy.source.label(due.kind),
+                due.settle
+            )
+        })
+        .collect();
+    let again = if what == "close" {
+        format!("then run `ornotes session close {name}` again")
+    } else {
+        "then run the command again".to_owned()
+    };
+    Err(Error::new(
+        ErrorCode::FrictionPending,
+        format!(
+            "the session '{name}' has friction to settle before it can {what}; settle each key with the command its policy allows: {}; {again} (any key can instead be settled with --outcome dismissed --reason <text>; reads still work)",
+            listed.join("; ")
+        ),
+    )
+    .with_details(serde_json::json!({ "friction": pending })))
+}
