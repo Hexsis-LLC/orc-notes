@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-0d7681ba8f86bcb2c9de87c69c7ea108",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "2b909f92bd201d043abf16d908969efda52eb409e54ad900b83f697b6e3713e8",
+  "baseCommit": "1cc07e724d1531393cf165812f3d80c5dab345e1",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "be702d834f6c01ba11c91489969c9a2be8837ce1aec435b408f0ae3fbae2a143"
+    },
+    {
+      "path": ".cadre/tracks/strict-cli/state.json",
+      "sha256": "75d0391098334660fb577252dc902142841df8d92f0e5261cdfe5a7e384e2c15"
+    }
+  ]
+}

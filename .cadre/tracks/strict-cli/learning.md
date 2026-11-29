@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":4,"planRevision":5,"patterns":[{"path":"patterns/core-invariant-guards.md","sha256":"7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"}]}
+{"schemaVersion":1,"specRevision":4,"planRevision":6,"patterns":[{"path":"patterns/core-invariant-guards.md","sha256":"7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
 - Spec revision: 4
-- Plan revision: 5
+- Plan revision: 6
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -491,3 +491,27 @@ Phase 16 learning, `revisions/revision-4.md`, review 6101552819, `session.rs`, `
 ### Phase completion
 
 - Commit: `886062e2023a0bd3a7ada0a06e94de2f6d1aa2a7`, integrated by merge `760804af0f4c2ccda81fa307edf869c9c6c45f9c` with no conflicts; task check passed on the merged tree (1835).
+
+## Phase 20: Review remediation 5
+
+### Inputs read
+
+Phase 17 and 18 learning, `bugs/review-2.md` (review cycle 2, PR #27 review 6101788789), `entry.rs`, `workflow.rs`, `crates/ornotes/tests/deleted_session_guards.rs`.
+
+### Task observations
+
+- T20.1 (`ec6dfe3`): `entry::DeletedSession` carries a deleted session's name, deletion time, and whether another deleted session shares the name. `details.deleted_sessions` items are `{session, deleted_at}`, and the advised restore adds `--deleted-at` when the name is shared. `workflow::ensure_closed_sessions_stay_done` uses the same handle, so the key has one shape.
+- T20.2 (`6085b13`): the deleted-session advice ends by hiding the restored session again with `session delete`.
+
+### Decisions and corrections
+
+- Correction: T20.1's checkpoint handoff recorded an all-zero placeholder SHA-256 for `crates/ornotes-core/src/workflow.rs`. Cadre has no event to amend a recorded handoff, so T20.2's handoff records the real hash (`1db9353209a5101c22ce8aebcfcd15b5582d46bee83b2a4f93531ae14a60c11e`, unchanged between the two commits). Compute source hashes before writing a checkpoint, never after.
+- Review cycle 2's loop snapshot attributes the cycle 1 findings to the reviewed completed execution, because the runtime refused the superseded execution that did the work as an unverified attempt.
+
+### Reusable pattern candidates
+
+- Advice that restores hidden data to reach something also says how to hide it again, so following it leaves no side effect the agent didn't ask for.
+
+### Phase completion
+
+- Commit: `6085b13261c54f430889feb34f921176b378d5db`, direct in main; task check passed (1844).

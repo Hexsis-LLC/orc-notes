@@ -2,7 +2,7 @@
 
 - Track: `strict-cli`
 - Spec revision: 4
-- Plan revision: 5
+- Plan revision: 6
 - Status: proposed
 
 Phase 1 rebases onto `main` after PRs #21, #23, #24, and #25 merge, then lands the docs and ADRs. Phase 2 lands schema version 3, every new error code, and the shared plumbing, so no later phase adds a migration or an error code. After Phase 2, three lanes run in parallel, split by the area of code they change:
@@ -473,6 +473,34 @@ The complete track, including review remediations 1 to 4, is verified against th
 - [x] T19.1 User Manual Verification <!-- commit: ab4f22806f01bfcead54b0ce617276fc8efc7f9a -->
 
 - Phase completion commit: `ab4f22806f01bfcead54b0ce617276fc8efc7f9a`
+
+## Phase 20: Review remediation 5
+
+- Phase dependencies: P19
+
+### Outcome
+
+The two Low findings of review cycle 2 (`bugs/review-2.md`, review 6101788789 of the round 4 fix range) are fixed, each in its own `fix:` commit with a test that fails before the fix: the deleted-session advice names an exact `--deleted-at` when the session's name is shared, and it ends by hiding the restored session again. Manual verification: `task check` passes, and each finding's reproduction follows the advice to the end.
+
+- [x] T20.1 Give each item of `details.deleted_sessions` its `deleted_at` (`{session, deleted_at}`) on `ENTRY_BLOCKED`, `ENTRY_HAS_UNFINISHED_CHILDREN`, and `ENTRY_HAS_CHILDREN`, and add `--deleted-at <time>` to the advised `session restore` whenever another deleted session shares the name; test with two deleted sessions of one name made the way the reviewer did (a database that already holds a duplicate), following the advice to the end (review 6101788789 Low on `entry.rs:1127`; FR-020, FR-023, AC-066). <!-- commit: ec6dfe328030022e5d2cfdd639bcc113a0c10cdc -->
+  - Task dependencies: none
+  - Commit group: deleted-session-handle
+- [x] T20.2 End the deleted-session advice with "then hide it again with `ornotes session delete <session> --reason <text>`"; the AC-066 sequence tests run that step and check that the session is hidden again and the taken-over entry stays in the acting session (review 6101788789 Low on `entry.rs:1101`; FR-020, FR-023, AC-066). <!-- commit: 6085b13261c54f430889feb34f921176b378d5db -->
+  - Task dependencies: T20.1
+  - Commit group: deleted-session-rehide
+- [x] T20.3 User Manual Verification <!-- commit: 6085b13261c54f430889feb34f921176b378d5db -->
+
+- Phase completion commit: `6085b13261c54f430889feb34f921176b378d5db`
+
+## Phase 21: Track-level User Manual Verification
+
+### Outcome
+
+The complete track, including review remediations 1 to 5, is verified against the approved specification and acceptance criteria: `task check` passes on the final head, and the strict loop still works with the remediated rules.
+
+- [x] T21.1 User Manual Verification <!-- commit: 6085b13261c54f430889feb34f921176b378d5db -->
+
+- Phase completion commit: `6085b13261c54f430889feb34f921176b378d5db`
 
 ## Approval
 

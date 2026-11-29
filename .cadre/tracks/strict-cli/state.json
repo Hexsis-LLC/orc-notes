@@ -3,26 +3,26 @@
   "trackId": "strict-cli",
   "title": "Strict CLI for agents",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 4,
   "dependencies": [],
   "commits": {
     "spec": "op:revise-4d847135c313859086aa21a6dcb81ecc",
-    "plan": "op:revise-4d847135c313859086aa21a6dcb81ecc",
-    "dependencyContext": "op:revise-4d847135c313859086aa21a6dcb81ecc"
+    "plan": "op:review-56c35ab67c5d206f127cf50542a96f08",
+    "dependencyContext": "op:review-56c35ab67c5d206f127cf50542a96f08"
   },
   "artifactProgress": [],
   "operation": null,
   "lastExecution": {
-    "executionId": "2026-11-29T06-01-39-706Z",
-    "journal": "executions/execution-2026-11-29T06-01-39-706Z.json",
+    "executionId": "2026-11-29T06-46-29-767Z",
+    "journal": "executions/execution-2026-11-29T06-46-29-767Z.json",
     "approvalMode": "autonomous",
     "approvalPolicyVersion": 2,
-    "planRevision": 5,
-    "graphDigest": "e7de37bc464aeb2d0caa6636ee5a0213f639a59c9483ccc6a7f09df71f49f278",
-    "headCommit": "ab4f22806f01bfcead54b0ce617276fc8efc7f9a",
-    "completedAt": "2026-11-29T06:34:08.121Z"
+    "planRevision": 6,
+    "graphDigest": "ca283a5e58eaf75ef1e4b9ece4704693aec769e981be746d0d471806f4c67c74",
+    "headCommit": "6085b13261c54f430889feb34f921176b378d5db",
+    "completedAt": "2026-11-29T06:55:32.531Z"
   },
   "reviewCycles": [
     {
@@ -46,6 +46,44 @@
         "kind": "persisted-mode",
         "originExecutionId": "2026-11-28T23-32-42-174Z",
         "operation": "op:review-48cedacb28dbb9e5b743217ba73d3319"
+      }
+    },
+    {
+      "cycle": 2,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-29T06-01-39-706Z",
+      "planRevision": 5,
+      "graphDigest": "e7de37bc464aeb2d0caa6636ee5a0213f639a59c9483ccc6a7f09df71f49f278",
+      "reviewedHead": "ab4f22806f01bfcead54b0ce617276fc8efc7f9a",
+      "commitRange": "f586fbdc85c995f8c7cdb802b98a5750791f1aba..ab4f22806f01bfcead54b0ce617276fc8efc7f9a",
+      "bugs": [
+        "tracks/strict-cli/bugs/review-2.md"
+      ],
+      "attemptedFindingIds": [
+        "deleted-session-advice-ambiguous-name",
+        "deleted-session-left-restored"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-28T23-32-42-174Z",
+        "operation": "op:review-56c35ab67c5d206f127cf50542a96f08"
+      }
+    },
+    {
+      "cycle": 3,
+      "reviewedAt": "2026-11-29T06:57:51.754Z",
+      "outcome": "clean",
+      "executionId": "2026-11-29T06-46-29-767Z",
+      "planRevision": 6,
+      "graphDigest": "ca283a5e58eaf75ef1e4b9ece4704693aec769e981be746d0d471806f4c67c74",
+      "reviewedHead": "6085b13261c54f430889feb34f921176b378d5db",
+      "commitRange": "f586fbdc85c995f8c7cdb802b98a5750791f1aba..6085b13261c54f430889feb34f921176b378d5db",
+      "reviewEvidence": "Clean Autonomous review of the cumulative range f586fbdc85c995f8c7cdb802b98a5750791f1aba..6085b13261c54f430889feb34f921176b378d5db (execution 2026-11-29T06-46-29-767Z) against spec revision 4 and plan revision 6. No unresolved findings: cycle 1's four Mediums were fixed in Phase 14; PR #27 rounds 2 to 4 were fixed through revisions 2 to 4 (Phases 15 to 18); cycle 2's two Lows (deleted-session-advice-ambiguous-name, deleted-session-left-restored) are fixed in ec6dfe3 and 6085b13 with tests that failed before the fix and a manual reproduction of review 6101788789's scenario. Main reviewed the cycle 2 product delta (entry.rs DeletedSession handle and advice, workflow.rs SESSION_CLOSED details, tests, skill text) and found nothing. PR #27 review 6101788789 of the round 4 fix range found 0 High and 0 Medium. Verification: task check exit 0 on 6085b13 with temporary ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, 1844 tests passed, 0 failed, fmt and clippy -D warnings clean; the strict loop, migration, and every end-to-end advice test pass. Completion requires the owner's explicit approval.",
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "2b909f92bd201d043abf16d908969efda52eb409e54ad900b83f697b6e3713e8",
+        "confirmedAt": "2026-11-29T07:01:22.523Z",
+        "method": "explicit-apply"
       }
     }
   ],
@@ -264,6 +302,18 @@
     {
       "action": "implement",
       "commit": "op:implement-e38b5805fc43c1d87cf6d3918b856e6f"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-56c35ab67c5d206f127cf50542a96f08"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-2c1d3866cd1902a2ed5582237cc97f16"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-0d7681ba8f86bcb2c9de87c69c7ea108"
     }
   ],
   "autonomousReview": {
@@ -272,31 +322,57 @@
     "authorizedAt": "2026-11-28T23:32:42.174Z",
     "initialBaseCommit": "f586fbdc85c995f8c7cdb802b98a5750791f1aba",
     "specCommit": "op:revise-4d847135c313859086aa21a6dcb81ecc",
-    "checkpoint": "reviewing",
+    "checkpoint": "completed",
+    "reviewedExecutionId": "2026-11-29T06-46-29-767Z",
+    "reviewedHead": "6085b13261c54f430889feb34f921176b378d5db",
     "findings": [
       {
         "id": "entry-workflow-skips-transitions",
         "summary": "entry workflow moves within the entry's own workflow without a transition, and into a reason-requiring status without a reason, against FR-013 and FR-024.",
-        "status": "open",
-        "attemptExecutionIds": []
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T06-01-39-706Z"
+        ]
       },
       {
         "id": "finished-entry-under-unfinished-work",
         "summary": "Links, adds, promotes, reopens, restores, and workflow moves can leave a finished entry blocked by or holding unfinished work, against FR-020's invariant on every path.",
-        "status": "open",
-        "attemptExecutionIds": []
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T06-01-39-706Z"
+        ]
       },
       {
         "id": "overdue-clock-moves-on-unrelated-changes",
         "summary": "Overdue is measured from updated_at, so workflow-wide sweeps and links from other entries clear overdue entries, bypassing FR-040.",
-        "status": "open",
-        "attemptExecutionIds": []
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T06-01-39-706Z"
+        ]
       },
       {
         "id": "pending-instruction-removable",
         "summary": "A pending global or harness instruction can be removed instead of acknowledged, with no actor recorded, against FR-016 and FR-019.",
-        "status": "open",
-        "attemptExecutionIds": []
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T06-01-39-706Z"
+        ]
+      },
+      {
+        "id": "deleted-session-advice-ambiguous-name",
+        "summary": "With several deleted sessions of one name, the deleted-session refusals of FR-020 and FR-023 name only the session, so the advised session restore is refused and nothing says which deleted session holds the entry.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T06-46-29-767Z"
+        ]
+      },
+      {
+        "id": "deleted-session-left-restored",
+        "summary": "Following the deleted-session advice of FR-020 and FR-023 leaves the restored session restored for good, undoing another session's delete; the advice never says to hide it again.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T06-46-29-767Z"
+        ]
       }
     ]
   }
