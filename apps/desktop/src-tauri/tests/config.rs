@@ -45,9 +45,26 @@ mod given_the_tauri_config {
 
     #[test]
     fn then_the_copyright_matches_the_licence() {
+        // The holder and year live in `LICENSE`, so a new holder changes
+        // `LICENSE` and `bundle.copyright` together.
+        let licence =
+            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../LICENSE"))
+                .expect("LICENSE is readable");
+        let holder = licence
+            .lines()
+            .find_map(|line| line.strip_prefix("Copyright (c) "))
+            .expect("LICENSE names its copyright holder");
         assert_eq!(
             config()["bundle"]["copyright"],
-            "© 2026 exaby73. MIT License."
+            format!("© {holder}. MIT License.")
+        );
+    }
+
+    #[test]
+    fn then_the_window_title_is_the_product_name() {
+        assert_eq!(
+            config()["app"]["windows"][0]["title"],
+            config()["productName"]
         );
     }
 

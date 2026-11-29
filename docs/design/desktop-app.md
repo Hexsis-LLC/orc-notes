@@ -286,14 +286,14 @@ Motion shows state only, in 150 ms with an ease-out curve, such as the "Agent no
 
 ### The bundle
 
-Tauri writes the bundle's `Info.plist` from `tauri.conf.json` ([decision](../product-decisions.md#give-the-app-bundle-real-metadata-and-an-icon-the-owner-picks)); `src-tauri/tests/config.rs` pins each value.
+The name people see is `productName` and the copyright is `bundle.copyright`, both in `tauri.conf.json`, so a rename or a new holder changes one place (and `LICENSE`). Tauri writes the bundle's `Info.plist` from `tauri.conf.json` ([decision](../product-decisions.md#give-the-app-bundle-real-metadata-and-an-icon-the-owner-picks)); `src-tauri/tests/config.rs` pins each value.
 
 | Key | Value | From |
 | --- | --- | --- |
 | `CFBundleName`, `CFBundleDisplayName` | OR Notes | `productName` |
 | `CFBundleIdentifier` | `com.exaby73.ornotes` | `identifier` (ADR 0002) |
 | `CFBundleShortVersionString`, `CFBundleVersion` | The workspace's version, such as 0.3.0 | The crate's `version.workspace = true`; the config sets no `version` or `bundleVersion` |
-| `NSHumanReadableCopyright` | © 2026 exaby73. MIT License. | `bundle.copyright`, matching `LICENSE` |
+| `NSHumanReadableCopyright` | © 2026 exaby73. MIT License. | `bundle.copyright`, which a test keeps equal to `LICENSE`'s holder and year |
 | `LSApplicationCategoryType` | `public.app-category.developer-tools` | `bundle.category`, `DeveloperTool` |
 | `LSMinimumSystemVersion` | 13.0 | `bundle.macOS.minimumSystemVersion` |
 | `CFBundleURLTypes` | The `ornotes` scheme | The deep-link plugin's `schemes` (ADR 0009) |
