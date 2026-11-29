@@ -359,6 +359,41 @@ mod given_two_deleted_sessions_named_a1 {
         env
     }
 
+    mod when_a_session_starts_as_a1 {
+        use super::*;
+
+        fn act() -> (Env, serde_json::Value) {
+            let env = setup();
+            let refused = env.json(&["session", "start", "a1", "--harness", "codex"]);
+            (env, refused)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_existing() {
+            let (_, refused) = act();
+            assert_eq!(refused["error"]["code"], "SESSION_EXISTS");
+        }
+
+        #[test]
+        fn then_the_refusal_lists_both_deletion_times_oldest_first() {
+            let (_, refused) = act();
+            assert_eq!(
+                listed(&refused, "deleted_sessions", "deleted_at"),
+                [OLDER, NEWER]
+            );
+        }
+
+        #[test]
+        fn then_restoring_the_older_as_the_refusal_says_brings_it_back() {
+            let (env, refused) = act();
+            let advice = advised_restore(&refused, OLDER);
+
+            let restored = env.json(&advice.iter().map(String::as_str).collect::<Vec<_>>());
+
+            assert_eq!(restored["data"]["session"]["harness"], "codex");
+        }
+    }
+
     mod when_a1_is_restored {
         use super::*;
 
@@ -460,6 +495,220 @@ mod given_two_deleted_sessions_named_a1 {
     }
 }
 
+/// Three deleted sessions whose names match `a1` ignoring case, which only a
+/// database from before `session start` refused a deleted session's name can
+/// hold: `a1` in `codex`, deleted at [`OLDER`], `a1` in `claude-code`, deleted
+/// at [`NEWER`], and `A1` in `t3-code`, deleted at [`NEWEST`].
+mod given_deleted_sessions_named_a1_in_two_cases {
+    use super::*;
+
+    const OLDER: &str = "2026-01-01T00:00:00.000Z";
+    const NEWER: &str = "2026-02-01T00:00:00.000Z";
+    const NEWEST: &str = "2026-03-01T00:00:00.000Z";
+
+    fn setup() -> Env {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "a1", "--harness", "codex"]);
+        env.ok(&["session", "start", "b1", "--harness", "claude-code"]);
+        env.ok(&["session", "start", "c1", "--harness", "t3-code"]);
+        env.sql(&format!(
+            "UPDATE sessions SET closed_at = '{OLDER}', deleted_at = '{OLDER}' WHERE name = 'a1';
+             UPDATE sessions SET name = 'a1', closed_at = '{NEWER}', deleted_at = '{NEWER}' WHERE name = 'b1';
+             UPDATE sessions SET name = 'A1', closed_at = '{NEWEST}', deleted_at = '{NEWEST}' WHERE name = 'c1';"
+        ));
+        env
+    }
+
+    mod when_a_session_starts_as_a1 {
+        use super::*;
+
+        fn act() -> (Env, serde_json::Value) {
+            let env = setup();
+            let refused = env.json(&["session", "start", "a1", "--harness", "codex"]);
+            (env, refused)
+        }
+
+        #[test]
+        fn then_the_refusal_lists_all_three_deletion_times_oldest_first() {
+            let (_, refused) = act();
+            assert_eq!(
+                listed(&refused, "deleted_sessions", "deleted_at"),
+                [OLDER, NEWER, NEWEST]
+            );
+        }
+
+        #[test]
+        fn then_each_listed_session_has_its_stored_name() {
+            let (_, refused) = act();
+            assert_eq!(
+                listed(&refused, "deleted_sessions", "session"),
+                ["a1", "a1", "A1"]
+            );
+        }
+
+        #[test]
+        fn then_restoring_the_newer_a1_as_the_refusal_says_brings_it_back() {
+            let (env, refused) = act();
+            let advice = advised_restore(&refused, NEWER);
+
+            let restored = env.json(&advice.iter().map(String::as_str).collect::<Vec<_>>());
+
+            assert_eq!(restored["data"]["session"]["harness"], "claude-code");
+        }
+
+        #[test]
+        fn then_restoring_the_upper_case_a1_as_the_refusal_says_brings_it_back() {
+            let (env, refused) = act();
+            let advice = advised_restore(&refused, NEWEST);
+
+            let restored = env.json(&advice.iter().map(String::as_str).collect::<Vec<_>>());
+
+            assert_eq!(restored["data"]["session"]["harness"], "t3-code");
+        }
+    }
+}
+
+/// Three deleted sessions named `t`: two deleted in the same millisecond,
+/// [`TIED`], in `codex` and `claude-code`, and one in `t3-code` deleted at
+/// [`LATER`].
+mod given_three_deleted_sessions_named_t_two_with_one_deletion_time {
+    use super::*;
+
+    const TIED: &str = "2026-01-01T00:00:00.000Z";
+    const LATER: &str = "2026-02-01T00:00:00.000Z";
+
+    fn setup() -> Env {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "t", "--harness", "codex"]);
+        env.ok(&["session", "start", "u", "--harness", "claude-code"]);
+        env.ok(&["session", "start", "v", "--harness", "t3-code"]);
+        env.sql(&format!(
+            "UPDATE sessions SET name = 't', closed_at = '{TIED}', deleted_at = '{TIED}'
+               WHERE name IN ('t', 'u');
+             UPDATE sessions SET name = 't', closed_at = '{LATER}', deleted_at = '{LATER}'
+               WHERE name = 'v';"
+        ));
+        env
+    }
+
+    mod when_a_session_starts_as_t {
+        use super::*;
+
+        fn act() -> (Env, serde_json::Value) {
+            let env = setup();
+            let refused = env.json(&["session", "start", "t", "--harness", "codex"]);
+            (env, refused)
+        }
+
+        #[test]
+        fn then_the_refusal_quotes_no_restore_for_the_tied_time() {
+            let (_, refused) = act();
+            let message = refused["error"]["message"].as_str().unwrap();
+            assert!(
+                !message.contains(&format!("--deleted-at {TIED} ")),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_the_refusal_says_restoring_a_tied_session_needs_the_user() {
+            let (_, refused) = act();
+            let message = refused["error"]["message"].as_str().unwrap();
+            assert!(
+                message.contains(&format!(
+                    "2 of them, named 't', were deleted at {TIED} together"
+                )) && message.contains("needs the user"),
+                "{message}"
+            );
+        }
+
+        #[test]
+        fn then_restoring_the_later_as_the_refusal_says_brings_it_back() {
+            let (env, refused) = act();
+            let advice = advised_restore(&refused, LATER);
+
+            let restored = env.json(&advice.iter().map(String::as_str).collect::<Vec<_>>());
+
+            assert_eq!(restored["data"]["session"]["harness"], "t3-code");
+        }
+    }
+}
+
+/// Two deleted sessions named `t` that were deleted in the same millisecond,
+/// [`TIED`]: one in `codex` and one in `claude-code`.
+mod given_two_deleted_sessions_named_t_with_one_deletion_time {
+    use super::*;
+
+    const TIED: &str = "2026-01-01T00:00:00.000Z";
+
+    fn setup() -> Env {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "t", "--harness", "codex"]);
+        env.ok(&["session", "start", "u", "--harness", "claude-code"]);
+        env.sql(&format!(
+            "UPDATE sessions SET name = 't', closed_at = '{TIED}', deleted_at = '{TIED}'
+               WHERE name IN ('t', 'u');"
+        ));
+        env
+    }
+
+    mod when_t_is_restored_with_that_deletion_time {
+        use super::*;
+
+        fn act() -> (Env, serde_json::Value) {
+            let env = setup();
+            let refused = env.json(&[
+                "session",
+                "restore",
+                "t",
+                "--deleted-at",
+                TIED,
+                "--reason",
+                "back",
+            ]);
+            (env, refused)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_invalid_input() {
+            let (_, refused) = act();
+            assert_eq!(refused["error"]["code"], "INVALID_INPUT");
+        }
+
+        #[test]
+        fn then_the_refusal_lists_both_sessions_by_harness() {
+            let (_, refused) = act();
+            assert_eq!(
+                listed(&refused, "tied_sessions", "harness"),
+                ["codex", "claude-code"]
+            );
+        }
+
+        #[test]
+        fn then_the_refusal_says_it_needs_the_user() {
+            let (_, refused) = act();
+            let message = refused["error"]["message"].as_str().unwrap();
+            assert!(message.contains("needs the user"), "{message}");
+        }
+
+        #[test]
+        fn then_neither_session_is_restored() {
+            let (env, _) = act();
+            let sessions = env.json(&["session", "list", "--all"]);
+            let names: Vec<&str> = sessions["data"]["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|session| session["name"].as_str().unwrap())
+                .collect();
+            assert!(!names.contains(&"t"), "{names:?}");
+        }
+    }
+}
+
 /// The deletion times a refused restore lists in `details.deleted`.
 fn deletion_times(refused: &serde_json::Value) -> Vec<String> {
     refused["error"]["details"]["deleted"]
@@ -467,6 +716,41 @@ fn deletion_times(refused: &serde_json::Value) -> Vec<String> {
         .unwrap_or_else(|| panic!("no deleted sessions listed: {refused}"))
         .iter()
         .map(|deleted| deleted["deleted_at"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The arguments of the one `ornotes session restore` command a refusal's
+/// message quotes for the session deleted at `deleted_at`, with a reason for
+/// `<text>`.
+fn advised_restore(refused: &serde_json::Value, deleted_at: &str) -> Vec<String> {
+    let message = refused["error"]["message"].as_str().unwrap();
+    let restores: Vec<&str> = message
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|quoted| {
+            quoted.starts_with("ornotes session restore ")
+                && quoted.contains(&format!("--deleted-at {deleted_at} "))
+        })
+        .collect();
+    assert_eq!(restores.len(), 1, "{message}");
+    restores[0]
+        .split_whitespace()
+        .skip(1)
+        .map(|word| match word {
+            "<text>" => "following the advice".to_owned(),
+            word => word.to_owned(),
+        })
+        .collect()
+}
+
+/// The items of a refusal's `details.<key>` list, each reduced to `field`.
+fn listed(refused: &serde_json::Value, key: &str, field: &str) -> Vec<String> {
+    refused["error"]["details"][key]
+        .as_array()
+        .unwrap_or_else(|| panic!("no {key} listed: {refused}"))
+        .iter()
+        .map(|item| item[field].as_str().unwrap().to_owned())
         .collect()
 }
 
