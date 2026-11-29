@@ -4,7 +4,7 @@
   "executionId": "2026-11-29T00-59-44-832Z",
   "trackId": "desktop-app",
   "status": "in_progress",
-  "checkpoint": "T3.5:completed",
+  "checkpoint": "T8.5:blocked",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "autonomous",
@@ -807,7 +807,7 @@
         "T3.4",
         "T3.5"
       ],
-      "status": "pending",
+      "status": "blocked",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -816,7 +816,19 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": null
+      "blocker": "Needs hands on the native window, which this agent can't drive or capture (the terminal has no Screen Recording or Accessibility permission): in `task app:dev`, close the window and see it hide, click the Dock icon and see it return, and watch a view update within a second of an `ornotes` write; then the owner's read-only check of the live database (AC-041). Done here: every Rust test passes against temporary data folders (watcher reports a commit within 1 s), and `task app:dev` was launched against a migrated copy of the real database (ORNOTES_DATA_DIR in scratch) and logged its start; the live database kept schema 2 and changed only by the orchestrator's own log line.",
+      "handoff": {
+        "decisions": [
+          "The copy was made with SQLite's backup API reading the live file read-only and immutable (no -wal existed), then migrated to schema 3 by the strict-cli build in the temporary folder only."
+        ],
+        "failedApproaches": [
+          "sqlite3 -readonly can't open a WAL database without its -shm file; the backup API with immutable=1 works when no -wal is pending.",
+          "screencapture can't capture the app window without Screen Recording permission."
+        ],
+        "openQuestions": [],
+        "nextAction": "Owner or orchestrator runs the hands-on window checks and the live-database check, then resumes T3.6 and records them.",
+        "sources": []
+      }
     },
     "P4": {
       "id": "P4",
@@ -1232,7 +1244,14 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": "Phase 4's User Manual Verification waits for Phase 3 to be integrated, so task app:dev opens the owner's real database read-only (NFR-013, AC-041). Phase 3 depends on Phase 2, which starts only after track strict-cli (#26, PR #27) merges into main. T4.1 to T4.7 are complete."
+      "blocker": "Phase 3 is integrated (on strict-cli's branch); what remains needs the native window: `task app:dev` opening the owner's real database read-only (AC-041, the owner's check). Done against a migrated copy of the real database through the real Rust command functions (headless browser, scratch-only HTTP bridge, never committed): the workspace list showed or-notes with its path, last activity, 1 open session, and 0 waiting, and the workspace shell, sessions menu, and Log tab rendered with real data.",
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Resume after the owner's read-only check of the live database in task app:dev.",
+        "sources": []
+      }
     },
     "P5": {
       "id": "P5",
@@ -1400,7 +1419,14 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": "Phase 5's User Manual Verification runs in task app:dev against the read-only database, so, like T4.8, it waits for Phase 3 to be integrated. Phase 3 depends on Phase 2, which starts after track strict-cli merges. T5.1 to T5.3 are complete."
+      "blocker": "Needs hands in `task app:dev`: apply each filter, switch list and Kanban, copy a filtered view's link, and open it through Open reference. Done against a migrated copy of the real database through the real command functions: the list grouped 6 in progress and 3 waiting with done hidden, a group filter and the Kanban view rendered, every entry-list filter is covered by automated tests, and resolve_reference routed the session reference to the list filtered to that session.",
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Resume after the hands-on filter and reference checks in the native window.",
+        "sources": []
+      }
     },
     "P6": {
       "id": "P6",
@@ -1536,14 +1562,14 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": "Phase 6's User Manual Verification runs in task app:dev against a seeded real data folder through Phase 3's backend commands, which wait for track strict-cli (#26, PR #27). Every Phase 6 build task (T6.1 to T6.3) is complete and verified against the contract-shaped fixture backend.",
+      "blocker": "Needs hands in `task app:dev`: highlight a chain by keyboard, show and hide dismissed fog, drill into an entry's map and back, and turn on reduced motion. Done against a migrated copy of the real database through the real command functions: the workspace map laid out 18 top-level entries in depth columns with real blocked-by arrows (e1 to e3, e4, e8; e14 to e28; e16 to e17), pointing at e3 lit e1 and e3 and faded the rest, and e4's own map rendered its 7 children. The real data has no fog, so the toggle shows 0; fog and keyboard highlighting are covered by automated tests.",
       "handoff": {
-        "decisions": [
-          "Phase 6's code is complete at 7ba6128: the layout model, the rendered map with chains and fog, drill-down, filter dimming, and the dismissed-fog toggle."
+        "decisions": [],
+        "failedApproaches": [
+          "Programmatic focus in a headless page without window focus doesn't fire focusin, so keyboard highlighting couldn't be shown there; the component tests cover it."
         ],
-        "failedApproaches": [],
         "openQuestions": [],
-        "nextAction": "After Phase 3 is integrated, resume T6.4: seed blocked-by chains, nested entries, and open and dismissed fog; highlight a chain by mouse and keyboard, toggle dismissed fog, drill into an entry's map and back, and turn on reduced motion.",
+        "nextAction": "Resume after the hands-on map checks in the native window.",
         "sources": []
       }
     },
@@ -1816,14 +1842,14 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": "Phase 7's User Manual Verification runs against the real database through the backend commands of Phase 3, which waits for track strict-cli (#26, PR #27). Every Phase 7 build task (T7.1 to T7.6) is complete and verified against the contract-shaped fixture backend.",
+      "blocker": "Needs hands in `task app:dev` with seeded data: hostile Markdown in a body and a note, a human-note reference with and without a note, scrolling the activity feed past 100 and a Log tab past 100 lines (the real copy has 171 versions but only 50 log lines), and following an entry ID from the log. Done against a migrated copy of the real database through the real command functions: every one of 36 entries' entry, human_note, history, version, comparison, entry map, and reference reads succeeded; e14's detail rendered its agent notes and 10 versions; v9 to v10 compared status and group; activity paged 171 versions in 2 pages; the orchestrator's Log tab showed 50 lines newest first with entry IDs linked; Waiting on you showed none.",
       "handoff": {
         "decisions": [
-          "Phase 7's code is complete at 971ead7: Markdown rendering, entry detail, versions and comparisons, the activity feed, Waiting on you, and each session's Log tab."
+          "Fixed at e9ef803 after the real data showed them: entry detail no longer repeats a group equal to its status, and comparisons read a status group as words."
         ],
         "failedApproaches": [],
         "openQuestions": [],
-        "nextAction": "After Phase 3 is integrated, resume T7.7 and check entry detail, versions, activity, Waiting on you, and a session's Log tab against a seeded real database in task app:dev.",
+        "nextAction": "Resume after the hands-on checks with seeded hostile Markdown and long feeds.",
         "sources": []
       }
     },
@@ -2015,7 +2041,16 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": "Phase 8's User Manual Verification runs in task app:dev against the read-only database and a temporary CLAUDE_CONFIG_DIR, so, like T4.8, it waits for Phase 3 to be integrated. T8.1 to T8.4 are complete."
+      "blocker": "Needs hands in the dev app with CLAUDE_CONFIG_DIR set to a temporary folder: install, update (after editing the marker to an older version), and remove the skill from the About screen, and copy an instruction's link and open it again. Done: the skill commands' install, update, and remove are covered by automated tests at a temporary path, and against a migrated copy of the real database through the real command functions the Instructions screen showed 3 global and 2 T3 Code instructions with cadences, the workspace tab its 5 instructions and 3 workflows, and About showed the app 0.2.0, the CLI 0.2.0 found through the login shell at ~/.local/bin, and the skill not installed in the temporary folder.",
+      "handoff": {
+        "decisions": [
+          "Fixed at e9ef803: About keeps 'Not installed' on one line."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Resume after the hands-on skill and instruction-link checks in the native window.",
+        "sources": []
+      }
     },
     "P9": {
       "id": "P9",
