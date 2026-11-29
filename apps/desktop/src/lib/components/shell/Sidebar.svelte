@@ -99,9 +99,9 @@
 		background: var(--side);
 		border-right: 1px solid var(--line);
 	}
-	/* The band the macOS traffic lights sit in, as tall as the toolbar. */
+	/* The band macOS places the traffic lights in: the unified toolbar's height. */
 	.lights {
-		height: var(--bar);
+		height: var(--titlebar);
 		flex: none;
 	}
 	.nav {

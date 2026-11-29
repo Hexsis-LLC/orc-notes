@@ -1,7 +1,7 @@
 <!--
 	The top toolbar of the main column: the breadcrumb on the left and the
-	view's actions on the right, on the 24 px gutter, 44 px tall, level with
-	the traffic lights. With no title bar, it drags the window and a double
+	view's actions on the right, on the 24 px gutter, as tall as macOS's
+	unified toolbar band (52 px), so its contents centre on the traffic lights. With no title bar, it drags the window and a double
 	click zooms it, as a Mac title bar does; its links and buttons still click.
 -->
 <script lang="ts">
@@ -19,7 +19,7 @@
 
 <style>
 	.top {
-		height: var(--bar);
+		height: var(--titlebar);
 		flex: none;
 		display: flex;
 		align-items: center;

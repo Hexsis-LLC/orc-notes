@@ -217,6 +217,8 @@ Accepted on 2026-11-29. Asked "should the desktop app show each session's log?",
 
 Accepted on 2026-11-29. The owner asked: "can we get rid of the title bar and have the traffic lights in the app itself, like every single other Mac app? The title bar is kind of ugly." The window has no title bar. macOS's traffic lights sit in the sidebar's top band, level with the toolbar, as the [treatment A](#design-the-desktop-app-with-treatment-a-quiet-neutral) prototypes show, and the toolbar and that band drag the window, with a double click zooming it. This reverses the standard title bar the owner approved as a departure from the prototypes when reviewing the built app's first look earlier that day ([design](design/desktop-app.md#visual-design)). Dragging and zooming need two window permissions, which [ADR 0007](adr/0007-desktop-app-read-only-boundary.md) now allows because they move or zoom the window and nothing else ([track](https://github.com/exaby73/or-notes/issues/17)).
 
+Changed on 2026-11-29: after running the app, the owner said: "The positioning of the traffic lights is not good. It seems like there's too little padding on top. Please fix that according to Apple guidelines on how this should be working and how other apps do it. I want it to look like a native macOS app." The window now has a unified title bar and toolbar, as Finder, Notes, and Mail do, so macOS places the lights itself in its 52 pt band instead of at a hand-picked offset, and the app's toolbar and the sidebar's top band match that height ([design](design/desktop-app.md#the-window)).
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.

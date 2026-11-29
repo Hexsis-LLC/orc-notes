@@ -55,6 +55,9 @@
 
 	/* fixed heights, so rows and controls share edges */
 	--bar: 44px;
+	/* The window's top band: macOS's unified title bar and toolbar height,
+	   which places the traffic lights. The system's, so it's off the scale. */
+	--titlebar: 52px;
 	--row: 40px;
 	--control: 28px;
 	--sidebar: 240px;

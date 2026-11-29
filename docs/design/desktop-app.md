@@ -178,12 +178,13 @@ A unit test checks that every text colour reaches 4.5:1 on every surface it's se
 - **Faces:** Hanken Grotesk (variable, 100 to 900) for the interface, and Fragment Mono for IDs, paths, and references. Both are bundled in `apps/desktop/static/fonts` under the SIL Open Font License, and a test fails if a stylesheet loads a font or anything else from a remote origin.
 - **Sizes:** 13/20 base, 12/16 meta, 15/20 card names, 20/28 titles. A human note is 14/22, with a 16/24 lead.
 - **Numbers:** every number uses tabular numerals, set on `body`.
+- **Shortcut hints:** every hint, such as ⌘L and ⇧⌘C, is one `Shortcut` component drawn as a macOS menu draws one: the system font (`-apple-system`), since Hanken Grotesk and Fragment Mono have no ⌃ ⌥ ⇧ ⌘ glyphs; macOS's order (⌃ ⌥ ⇧ ⌘, then the key); the key in uppercase; each glyph its own element, tightly spaced; meta size and the hint's colour.
 
 ### Spacing and alignment
 
 - **One scale:** 4, 8, 12, 16, 24, 32, and 48 px (`--space-1` to `--space-7`). No other spacing value.
 - **One gutter:** every main-column element (breadcrumb, title, view tabs, filters, the ID column, and map cards) starts on the 24 px gutter.
-- **Fixed heights:** the toolbar is 44 px, list rows 40 px, and controls 28 px, so rows and controls share edges.
+- **Fixed heights:** the window's top band (the toolbar and the sidebar's top) is 52 px, other bars 44 px, list rows 40 px, and controls 28 px, so rows and controls share edges. The band's 52 px is off the scale on purpose: it's macOS's own unified title bar and toolbar height, in which the system centres the traffic lights (`--titlebar`).
 - **One column template per view:** the column header and every row of a view share one `grid-template-columns`, so ID, Status, Workflow, Session, and Changed line up down the whole list, and Changed is right-aligned.
 - **Surfaces:** hairline rules and no shadows. Corners are 6 px on controls and 8 px on cards.
 
@@ -197,8 +198,12 @@ Motion shows state only, in 150 ms with an ease-out curve, such as the "Agent no
 
 ### The window
 
-The window has no title bar (`titleBarStyle: "Overlay"`, `hiddenTitle: true` in `tauri.conf.json`), as the prototypes show ([decision](../product-decisions.md#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)).
+The window has no title bar, as the prototypes show ([decision](../product-decisions.md#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)). It has a unified title bar and toolbar, as Finder, Notes, and Mail do, so macOS itself places the traffic lights.
 
-- macOS's traffic lights sit in the sidebar's top band, which is as tall as the 44 px toolbar. `trafficLightPosition` (x 19, y 15) centres them on the toolbar's middle and starts the first light's circle 20 px in, on the sidebar items' icon edge.
-- The band and the toolbar drag the window, and a double click on either zooms it, as a Mac title bar does. The toolbar's drag region is `deep`, so its text drags while its links and buttons still click.
+- `tauri.conf.json` sets `titleBarStyle: "Overlay"` and `hiddenTitle: true`. At launch, `src-tauri/src/macos.rs` gives the window an empty, icon-only `NSToolbar` with the unified style, a transparent title bar, and a full-size content view. The system then sizes the band at 52 pt and centres the lights in it, with the close button 19 pt in. No offset is hand-picked.
+- The app's toolbar and the sidebar's top band are 52 px too, so the toolbar's contents and the lights share one centre line, and the sidebar's first row starts below the band.
+- Clicks in the band reach the webview, not the empty system toolbar, so the toolbar's links and buttons work. For the same reason the system doesn't drag or zoom from the band; the app's drag regions do. The band and the toolbar drag the window, and a double click on either zooms it, as a Mac title bar does. The toolbar's drag region is `deep`, so its text drags while its links and buttons still click.
+- In full screen, macOS hides the lights and the band stays as the toolbar, as Finder's does.
+- Debug builds measure the chrome after launch and log, to stderr and the app's log, the band's height, each button's left edge and vertical centre, whether the centres match the band's within 1 pt, and which view a click in the band lands on.
+- Calling AppKit needs the window's raw handle, so `macos.rs` is the one module that allows `unsafe`. The crate denies `unsafe_code` instead of forbidding it, so that module can allow it; every other crate keeps the workspace's `forbid`.
 - Dragging and zooming use [ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)'s two window permissions, which move or zoom the window and nothing else.

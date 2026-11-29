@@ -124,18 +124,19 @@ mod given_the_main_windows_capability {
 mod given_the_window {
     use super::*;
 
-    // The owner's decision of 2026-11-29: no title bar; the traffic lights
-    // sit in the sidebar's top band, level with the toolbar.
+    // The owner's decisions of 2026-11-29: no title bar, and macOS places the
+    // traffic lights in the unified toolbar band (src/macos.rs), not a
+    // hand-picked offset.
     #[test]
-    fn then_it_has_no_title_bar_and_places_the_traffic_lights() {
+    fn then_it_has_no_title_bar_and_lets_macos_place_the_traffic_lights() {
         let window = &config()["app"]["windows"][0];
         assert_eq!(
             (
                 &window["titleBarStyle"],
                 &window["hiddenTitle"],
-                &window["trafficLightPosition"]
+                window.get("trafficLightPosition")
             ),
-            (&json!("Overlay"), &json!(true), &json!({"x": 19, "y": 15}))
+            (&json!("Overlay"), &json!(true), None)
         );
     }
 }

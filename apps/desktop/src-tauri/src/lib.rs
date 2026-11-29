@@ -8,6 +8,8 @@ pub mod commands;
 pub mod deep_link;
 pub mod error;
 pub mod ipc;
+#[cfg(target_os = "macos")]
+pub mod macos;
 pub mod menu;
 pub mod state;
 pub mod versions;
@@ -47,6 +49,29 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            // macOS places the window controls in a unified toolbar band.
+            #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window("main") {
+                macos::unify_toolbar(&window)?;
+                // Debug builds measure the chrome once AppKit has laid it out.
+                #[cfg(debug_assertions)]
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                    let measured = window.clone();
+                    let _ = window.run_on_main_thread(move || {
+                        if let Ok(Some(chrome)) = macos::measure(&measured) {
+                            let verdict = if chrome.centred() {
+                                "centred"
+                            } else {
+                                "NOT CENTRED"
+                            };
+                            let line = format!("chrome (debug): {verdict} {chrome:?}");
+                            eprintln!("[ornotes] {line}");
+                            applog::line(line);
+                        }
+                    });
+                });
+            }
             // Every commit, from the CLI or anywhere, reaches the views (ADR 0008).
             let handle = app.handle().clone();
             let dir = app.state::<AppState>().dir().to_path_buf();
