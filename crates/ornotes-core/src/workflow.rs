@@ -639,6 +639,26 @@ fn ensure_regroup_keeps_done(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HumanNotes(Vec<(i64, HumanNote)>);
 
+/// The keyword a transition's `--from` takes for every status (spec
+/// FR-034).
+pub const ANY: &str = "any";
+
+/// Refuses a status name that isn't a valid name, or that is the transition
+/// keyword `any` in any case, with `INVALID_NAME`: such a status could never
+/// be a transition's source, and `Any` beside `any` would read as the keyword.
+fn validate_status_name(name: &str) -> Result<()> {
+    validate_name(name, "status name")?;
+    if name.eq_ignore_ascii_case(ANY) {
+        return Err(Error::new(
+            ErrorCode::InvalidName,
+            format!(
+                "'{name}' can't be a status name: `{ANY}` is the transition keyword for every status; pick another name"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// A JSON object's members in document order, a repeated key kept each
 /// time, so [`HumanNotes::parse`] can refuse it.
 struct Members(Vec<(String, Value)>);
@@ -1098,7 +1118,7 @@ pub fn add_status(
     new: NewStatus<'_>,
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
-    validate_name(new.name, "status name")?;
+    validate_status_name(new.name)?;
     if let Some(other) = workflow.status_ignoring_case(new.name) {
         return Err(Error::new(
             ErrorCode::StatusExists,
@@ -1184,7 +1204,7 @@ pub fn rename_status(
 ) -> Result<Workflow> {
     let workflow = get(conn, workspace, workflow)?;
     let status = workflow.status(name)?.clone();
-    validate_name(new_name, "status name")?;
+    validate_status_name(new_name)?;
     if new_name == status.name {
         return Err(Error::new(
             ErrorCode::NoChange,
@@ -1539,7 +1559,7 @@ pub fn merge_status_with(
                 let from_label = match from_name {
                     Some(name) if name == source.name => target.name.as_str(),
                     Some(name) => name,
-                    None => "any",
+                    None => ANY,
                 };
                 let to_label = if transition.to == source.name {
                     target.name.as_str()

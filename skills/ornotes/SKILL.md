@@ -57,7 +57,7 @@ This is only where a workspace starts. Agents reshape workflows as they learn ho
 - Every change writes a version, which carries its reason. `ornotes entry history <entry>` lists them, `ornotes entry show <entry> --version <n>` reads one, and `ornotes entry diff <entry> <from> [<to>]` compares two. `ornotes changes --since <point>` lists what changed since a time (`2026-11-29T10:00:00Z`), a duration (`30m`, `2h`, `3d`), or a version (`e12@3`), with fog events and session events; a future time or a zero duration is refused.
 - To abandon work, move it to `dropped` with a reason. `ornotes entry delete <entry> --reason <text>` hides a finished entry and keeps its history. It is refused for an unfinished entry (`ENTRY_UNFINISHED`: drop it first), an entry with a live child (`ENTRY_HAS_CHILDREN`), an entry an unfinished entry is blocked by (`ENTRY_HAS_DEPENDENTS`), and an entry holding open fog (`ENTRY_HOLDS_FOG`). `ornotes entry restore <entry>` brings one back.
 
-Names match exactly, including case: a workflow, status, or session name that differs only in case is refused with the usual not-found code, and `details.did_you_mean` names the stored spelling. Titles take no surrounding whitespace or control characters, and at most 300 characters.
+Names match exactly, including case: a workflow, status, or session name that differs only in case is refused with the usual not-found code, and `details.did_you_mean` names the stored spelling. The transition keyword `any` (`--from any`) matches only in lowercase, and no status can be named `any` in any case (`INVALID_NAME`). Titles take no surrounding whitespace or control characters, and at most 300 characters.
 
 ## Reasons
 

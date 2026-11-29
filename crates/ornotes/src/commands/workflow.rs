@@ -351,9 +351,10 @@ fn check_within_rule(text: Option<&str>) -> Result<Option<StalenessRule>, Error>
         .transpose()
 }
 
-/// `any` means a transition from every status.
+/// `any`, exactly in lowercase, means a transition from every status (spec
+/// FR-034); any other spelling names a status.
 fn any(from: &str) -> Option<&str> {
-    (!from.eq_ignore_ascii_case("any")).then_some(from)
+    (from != workflow::ANY).then_some(from)
 }
 
 /// Splits `<workflow>:<status>`.
