@@ -334,8 +334,16 @@ pub(crate) fn insert(
             status.name
         )
     })?;
+    let session: String =
+        conn.query_row("SELECT name FROM sessions WHERE id = ?1", [owner], |r| {
+            r.get(0)
+        })?;
     next_step::check_for_target(
-        "the new entry",
+        next_step::Changing {
+            id: None,
+            title: &new.title,
+            session: &session,
+        },
         &status.name,
         false,
         new.next_step.as_ref(),
@@ -1653,7 +1661,11 @@ pub fn set_status_with(
         })));
     }
     next_step::check_for_target(
-        &entry.id,
+        next_step::Changing {
+            id: Some(&entry.id),
+            title: &entry.title,
+            session: &entry.session,
+        },
         &target.name,
         target.group == StatusGroup::Done,
         notes.next_step,
@@ -1800,7 +1812,11 @@ pub fn set_workflow_with(
         })));
     }
     next_step::check_for_target(
-        &entry.id,
+        next_step::Changing {
+            id: Some(&entry.id),
+            title: &entry.title,
+            session: &entry.session,
+        },
         &target_status.name,
         false,
         notes.next_step,
@@ -2607,7 +2623,11 @@ pub fn restore_with(
         ));
     }
     next_step::check_for_target(
-        &entry.id,
+        next_step::Changing {
+            id: Some(&entry.id),
+            title: &entry.title,
+            session: &entry.session,
+        },
         &entry.status,
         entry.status_group == StatusGroup::Done,
         notes.next_step,

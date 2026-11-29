@@ -796,6 +796,75 @@ mod given_two_drifting_entries {
     }
 }
 
+/// Session s1 holding e1 and e2 in `work`/`doing`, each with its next step
+/// cleared, as data from before schema version 5 leaves it.
+mod given_two_entries_with_no_next_step {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        for title in ["ship", "test"] {
+            env.write(&[
+                "entry",
+                "add",
+                title,
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+            ]);
+        }
+        env.sql("UPDATE entries SET next_step = NULL, next_by = NULL");
+        env
+    }
+
+    // Agents read the entry or entries, and who can take a next step, from
+    // `NEXT_STEP_REQUIRED` as they do from `ENTRY_DRIFTING` (FR-012, ADR
+    // 0010), so the details' shape is pinned exactly for one entry and for
+    // several.
+    #[test]
+    fn when_one_is_edited_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let env = setup();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "entry",
+            "edit",
+            "e1",
+            "--title",
+            "Ship it",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{entry:_,owners:[_],session:_,title:_}"
+        );
+    }
+
+    #[test]
+    fn when_a_log_line_names_both_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let env = setup();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "log",
+            "add",
+            "Both.",
+            "--entry",
+            "e1",
+            "--entry",
+            "e2",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{entries:[{id:_,session:_,title:_}],owners:[_]}"
+        );
+    }
+}
+
 /// Session s1 with an open checkpoint, c2 from `checkpoint run`, and the
 /// friction key `shell:quote` pending, recorded three times after it
 /// opened.
@@ -931,7 +1000,7 @@ mod given_the_tracking_health_refusals {
 
         assert_eq!(
             shape(&envelope["error"]["details"]),
-            "{entry:_,owners:[_],status:_}"
+            "{entry:_,owners:[_],session:_,status:_,title:_}"
         );
     }
 

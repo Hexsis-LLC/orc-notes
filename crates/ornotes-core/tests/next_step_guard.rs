@@ -63,7 +63,7 @@ mod given_an_unfinished_entry_with_no_next_step {
         #[test]
         fn then_the_details_name_the_entry() {
             let details = act().2.details.unwrap();
-            assert_eq!(details["entries"][0]["id"], "e1");
+            assert_eq!(details["entry"], "e1");
         }
 
         #[test]
