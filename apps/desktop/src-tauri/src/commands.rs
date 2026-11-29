@@ -427,9 +427,16 @@ pub fn build_reference(target: &TargetArgs) -> CommandResult {
             Target::Instruction(instruction.clone()),
         ),
     };
-    // A reference always parses back, so one built from bad input fails here.
+    // A reference always parses back to what it was built from, so one built
+    // from bad input fails here: either it doesn't parse, or a part holding
+    // `/` or `?` makes it read as another target.
     let text = built.to_string();
-    reference::parse(&text)?;
+    if reference::parse(&text)? != built {
+        return Err(CommandError::new(
+            "INVALID_REFERENCE",
+            format!("{text} reads as another target than the one it was built from"),
+        ));
+    }
     Ok(json!({ "reference": text }))
 }
 

@@ -367,6 +367,18 @@ mod given_targets_of_every_kind {
             "INVALID_REFERENCE"
         );
     }
+
+    #[test]
+    fn when_an_entry_target_holds_a_path_that_reads_as_another_target_then_it_is_refused() {
+        let target: TargetArgs = serde_json::from_value(
+            json!({"kind": "entry", "workspace": "ws", "entry": "e1/version/2"}),
+        )
+        .unwrap();
+        assert_eq!(
+            commands::build_reference(&target).unwrap_err().code,
+            "INVALID_REFERENCE"
+        );
+    }
 }
 
 mod given_references_to_what_the_workspace_holds {
