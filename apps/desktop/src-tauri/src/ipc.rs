@@ -10,7 +10,7 @@ use tauri::State;
 /// Every command the app registers, in the contract's order. The front end
 /// pins the same list (ADR 0007): adding one needs review against the
 /// read-only boundary.
-pub const COMMANDS: [&str; 21] = [
+pub const COMMANDS: [&str; 25] = [
     "database_status",
     "workspaces",
     "waiting_on_you",
@@ -32,6 +32,10 @@ pub const COMMANDS: [&str; 21] = [
     "skill_install",
     "skill_update",
     "skill_remove",
+    "update_status",
+    "set_update_check",
+    "check_for_updates",
+    "reveal_data_folder",
 ];
 
 #[tauri::command(rename_all = "snake_case")]
@@ -161,8 +165,8 @@ pub async fn resolve_reference(state: State<'_, AppState>, reference: String) ->
 }
 
 #[tauri::command(rename_all = "snake_case")]
-pub async fn app_versions() -> CommandResult {
-    commands::app_versions()
+pub async fn app_versions(state: State<'_, AppState>) -> CommandResult {
+    commands::app_versions(&state)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -192,6 +196,33 @@ pub async fn skill_remove(harness: String) -> CommandResult {
     result
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub async fn update_status(state: State<'_, AppState>) -> CommandResult {
+    commands::update_status(&state)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn set_update_check(state: State<'_, AppState>, enabled: bool) -> CommandResult {
+    let result = commands::set_update_check(&state, enabled);
+    if result.is_ok() {
+        crate::applog::line(format!(
+            "turned update checks {}",
+            if enabled { "on" } else { "off" }
+        ));
+    }
+    result
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn check_for_updates(state: State<'_, AppState>) -> CommandResult {
+    commands::check_for_updates(&state)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn reveal_data_folder(state: State<'_, AppState>) -> CommandResult {
+    commands::reveal_data_folder(&state)
+}
+
 /// The invoke handler for every command in [`COMMANDS`].
 pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
 {
@@ -217,5 +248,9 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         skill_install,
         skill_update,
         skill_remove,
+        update_status,
+        set_update_check,
+        check_for_updates,
+        reveal_data_folder,
     ]
 }

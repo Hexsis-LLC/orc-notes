@@ -35,7 +35,7 @@ Every route is a SvelteKit path. Filtered views carry [ADR 0003](../adr/0003-ref
 | `/` | The workspace list, or the screen for a missing, older, or newer database. |
 | `/waiting` | Waiting on you, across every workspace. |
 | `/instructions` | The machine's instructions; `?focus=<instruction>` brings one into view. |
-| `/about` | About and settings: versions and the skill. |
+| `/about` | Settings: updates, versions with their update actions, and About. The sidebar names it Settings. |
 | `/w/<workspace>` | Redirects to the workspace's remembered view. |
 | `/w/<workspace>/list` | The grouped list, with filters as search parameters. |
 | `/w/<workspace>/kanban` | The Kanban view, with filters as search parameters. |
@@ -70,10 +70,19 @@ Every card, row, and item that opens an entry is a place, `data-place="<workspac
 
 - **Waiting on you:** each item, on its page and on the workspace list, is a link to the entry with its own copy link. Following it goes through the map the entry's card is on, `?focus=<entry>` (a child's card is on its parent's own map), and then to the entry, so the history is the item, the map, and the entry.
 - **Show on map:** entry detail links to the same map, centred on the card, and highlights it.
-- **Back:** ⌘[ (and ⌘] forward), the toolbar's back control, or Esc on an entry's page when no menu is open. The control is off on the first page the app showed.
+- **Back:** ⌘[ (and ⌘] forward), the toolbar's back and forward controls, or Esc on an entry's page when no menu is open. The two controls lead the toolbar as one fixed-width group, always shown and dimmed when there's nowhere to go, so the breadcrumb starts on the same line on every page; the first control's icon starts on the gutter.
 - **The trail:** opening a place records the page it was opened from. Going back to that page finds the same place in the live screen, gives its link focus (an off-screen map card centres itself at the zoom it had), highlights it, and announces "Back to <id>, <title>" politely.
 - **The transition:** opening grows the new screen out of the place's rectangle into the whole screen by `clip-path`, over a frozen copy of the page left behind; going back shrinks a frozen copy of the page into the place, fading at the end. 220 ms, eased, no bounce. It clips a copy with the Web Animations API rather than using the View Transitions API, which needs Safari 18's WebKit and so isn't on every Mac at the app's macOS 13 floor. With reduced motion, nothing animates and pages switch at once.
 - **The highlight:** `data-returned` draws an accent ring and a soft accent tint inside the place for 1.5 s, fading after the first 40%. With reduced motion it shows still and goes when the time is up, so it never depends on motion.
+
+### Settings
+
+Settings lays out like a macOS settings pane: a heading over each group, a bordered box of rows, the label on the left in one 200 px column, the value in the next, and the control on the right ([decision](../product-decisions.md#show-every-update-setting-built-and-switched-off)).
+
+- **Updates:** "Check for updates automatically", the switch the CLI shares, written to the data folder's `settings.json`; the status, which today says plainly that updates aren't available because OR Notes isn't published; when the last check ran; and Check now, disabled with that reason as its description.
+- **Versions:** the desktop app, with Update app; the `ornotes` CLI on the login shell's `PATH`, its path, and whether it matches the app, with Install CLI or Update CLI; the Claude Code skill's version, content hash, whether an agent has acknowledged it, and its path, with Install, Update, and Remove, which work today from the bundled copy; and each workspace repository's per-project copy that's out of date. Update app and the CLI's action need a release, so they're disabled, and the group's footer gives the reason they're described by.
+- **About:** the version, the MIT licence, the repository (opened in the browser), and the data folder, with Reveal in Finder.
+- Updates are built and switched off ([ADR 0010](../adr/0010-desktop-app-updater.md)): nothing on this screen reaches the network.
 
 ## The command contract
 
@@ -148,14 +157,18 @@ type Instruction = {
 | `workspace_instructions` | `{ workspace }` | `{ instructions: Instruction[], workflows: Workflow[] }`, the workflows as the generated reference shows them |
 | `build_reference` | `{ target }` | `{ reference: string }`; `target` names a workspace, session, entry, human note, version, comparison, filtered view, or instruction |
 | `resolve_reference` | `{ reference }` | `{ route: string }`, the app path from the table above, after checking that what it names exists |
-| `app_versions` | none | `{ app: { version }, cli: { found: boolean; version: string \| null; path: string \| null }, skills: { harness: string; path: string; installed: boolean; version: string \| null }[], mismatch: boolean }` |
+| `app_versions` | none | `{ app: { version }, cli: { found: boolean; version: string \| null; path: string \| null; matches: boolean }, skills: { harness; path; installed: boolean; version: string \| null; content: string \| null; copy: 'missing' \| 'current' \| 'newer' \| 'outdated' \| 'unreadable' }[], skill: { version; content; acknowledged: boolean \| null }, project_copies: { workspace; path; copy }[], about: { license; repository; data_dir }, mismatch: boolean }`. `project_copies` lists each workspace repository's `.claude/skills/ornotes/SKILL.md` that isn't the app's; `acknowledged` is null when the database can't be read. |
 | `skill_install` | `{ harness }` | The `skills` entry for that harness after the install. |
 | `skill_update` | `{ harness }` | The `skills` entry after the update. |
 | `skill_remove` | `{ harness }` | The `skills` entry after the removal. |
+| `update_status` | none | `{ enabled: boolean, reason: string \| null, settings: { check_for_updates: boolean; last_checked_at; latest_release; acknowledged_releases: string[] }, settings_path, availability: { state: 'unknown' \| 'up_to_date' } \| { state: 'newer'; version }, repository }` from `ornotes_core::updates` |
+| `set_update_check` | `{ enabled: boolean }` | The `update_status` result after writing the switch to `settings.json`. |
+| `check_for_updates` | none | `{ check: { outcome: 'disabled'; reason } \| { outcome: 'off' } \| { outcome: 'not_due' } \| { outcome: 'checked'; availability }, status }`. While updates are switched off it's always `disabled`, and nothing is asked. |
+| `reveal_data_folder` | none | `null`, after Finder shows the data folder. |
 
 The app shows no overdue or stale state. One that's added comes from `ornotes_core::staleness`, which measures overdue from `entries.checked_at`, never from `updated_at`.
 
-Only the three skill commands write anything (ADR 0007), and they write only the skill's file, never the database. The skill gate from [ADR 0006](../adr/0006-acknowledgement-model.md) applies to a copy the app installs or updates as to one the CLI writes: the CLI holds writes until an agent rereads it and runs `ornotes skills ack`, which the About screen says after an install or update. `machine_instructions` and `workspace_instructions` leave out instructions removed with `ornotes instructions remove`. The human note's text appears only in `human_note` and in `compare`'s `human_note_diff`; every other command carries `has_human_note` alone, as the CLI's reads do.
+Only OR Notes' own management writes anything (ADR 0007): the three skill commands write only the skill's file, and `set_update_check` writes only the update-check switch in the data folder's `settings.json`, which the CLI shares; none writes the database. The skill gate from [ADR 0006](../adr/0006-acknowledgement-model.md) applies to a copy the app installs or updates as to one the CLI writes: the CLI holds writes until an agent rereads it and runs `ornotes skills ack`, which Settings says after an install or update. `machine_instructions` and `workspace_instructions` leave out instructions removed with `ornotes instructions remove`. The human note's text appears only in `human_note` and in `compare`'s `human_note_diff`; every other command carries `has_human_note` alone, as the CLI's reads do.
 
 ### Errors
 

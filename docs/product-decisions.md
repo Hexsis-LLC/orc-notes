@@ -229,6 +229,12 @@ Accepted on 2026-11-29. After trying the app, the owner said: "On the 'Waiting f
 
 So every Waiting on you item, on its page and on the workspace list, opens its entry by way of the entry's card on the map, centred on it: Back returns to the map with the card highlighted, and Back again to the item, highlighted. Back is ⌘[, the toolbar's back control, or Esc on an entry. Entry detail has Show on map. Opening a card, row, or item grows the new page out of it, and going back shrinks the page into it, in about 220 ms; the place you come back to is highlighted for 1.5 s and announced. With reduced motion, pages switch instantly and the highlight still shows, still. Glass Page was studied for the approach only ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
 
+## Show every update setting, built and switched off
+
+Accepted on 2026-11-29. After trying the app, the owner said: "There's an item called 'About and Settings.' That's extremely weird. Just have it say 'Settings.'" And: "The settings should include all the things that we decided on, which are the update, skill updates, CLI updates, desktop updates, all of those things. Those are not there right now. I understand that right now it's not a published product, so updates can't really happen, but I would like to see that implemented here, even though it's switched off in the background, in the backend."
+
+So the sidebar item is Settings. Settings shows updates, with the update-check switch the CLI shares; the app's, the CLI's, and the skill's versions with their update actions; and About. The update code is built in the core and the app, behind one release switch that's off: while it's off, nothing reaches the network, and every action that needs a release is disabled with the reason. The release track turns it on, and the CLI's `ornotes update` follows on the same core module ([design](design/desktop-app.md#settings), [ADR 0010](adr/0010-desktop-app-updater.md), [track](https://github.com/exaby73/or-notes/issues/17)).
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.

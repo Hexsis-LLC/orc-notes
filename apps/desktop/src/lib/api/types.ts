@@ -151,12 +151,58 @@ export type ActivityItem = {
 
 export type LogLine = { row: number; text: string; written_at: string; entries: string[] };
 
+/** How a copy of the skill compares with the app's. */
+export type SkillCopy = 'missing' | 'current' | 'newer' | 'outdated' | 'unreadable';
+
 export type SkillStatus = {
 	harness: string;
 	path: string;
 	installed: boolean;
 	version: string | null;
+	/** The installed copy's content hash, when its marker records one. */
+	content?: string | null;
+	copy?: SkillCopy;
 };
+
+/** Everything the Settings screen shows about versions and the app (FR-021, FR-036). */
+export type AppVersions = {
+	app: { version: string };
+	cli: { found: boolean; version: string | null; path: string | null; matches?: boolean };
+	skills: SkillStatus[];
+	/** The skill the app bundles, and whether an agent has acknowledged it. */
+	skill?: { version: string; content: string; acknowledged: boolean | null };
+	/** Per-project copies of the skill that aren't the app's. */
+	project_copies?: { workspace: string; path: string; copy: SkillCopy }[];
+	about?: { license: string; repository: string; data_dir: string };
+	mismatch: boolean;
+};
+
+/** The settings the CLI and the app share (FR-037). */
+export type UpdateSettings = {
+	check_for_updates: boolean;
+	last_checked_at: string | null;
+	latest_release: string | null;
+	acknowledged_releases: string[];
+};
+
+export type Availability =
+	{ state: 'unknown' } | { state: 'up_to_date' } | { state: 'newer'; version: string };
+
+/** Whether this build can update, and what the last check found (FR-037). */
+export type UpdateStatus = {
+	enabled: boolean;
+	reason: string | null;
+	settings: UpdateSettings;
+	settings_path: string;
+	availability: Availability;
+	repository: string;
+};
+
+export type UpdateCheck =
+	| { outcome: 'disabled'; reason: string }
+	| { outcome: 'off' }
+	| { outcome: 'not_due' }
+	| { outcome: 'checked'; availability: Availability };
 
 /** What a reference can name, for build_reference. */
 export type ReferenceTarget =

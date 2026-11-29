@@ -12,6 +12,7 @@ pub mod ipc;
 pub mod macos;
 pub mod menu;
 pub mod state;
+pub mod updater;
 pub mod versions;
 pub mod watcher;
 
@@ -35,10 +36,16 @@ pub fn run() {
             state.dir().display()
         ));
     }
-    let app = tauri::Builder::default()
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_opener::init());
+    // The updater loads only once the release track turns updates on; until
+    // then nothing in the app reaches the network (ADR 0007, ADR 0010).
+    if ornotes_core::updates::ENABLED {
+        builder = builder.plugin(updater::plugin());
+    }
+    let app = builder
         .menu(menu::build)
         .on_menu_event(|handle, event| menu::handle(handle, event.id().as_ref()))
         .on_window_event(|window, event| {

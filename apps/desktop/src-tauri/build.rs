@@ -25,6 +25,10 @@ const COMMANDS: &[&str] = &[
     "skill_install",
     "skill_update",
     "skill_remove",
+    "update_status",
+    "set_update_check",
+    "check_for_updates",
+    "reveal_data_folder",
 ];
 
 fn main() {

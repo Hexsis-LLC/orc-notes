@@ -42,7 +42,7 @@ mod given_the_registered_commands {
 
     // Pinned: every command is a door through the read-only boundary.
     #[test]
-    fn then_they_are_exactly_the_contracts_21() {
+    fn then_they_are_exactly_the_contracts_25() {
         assert_eq!(
             COMMANDS,
             [
@@ -67,6 +67,10 @@ mod given_the_registered_commands {
                 "skill_install",
                 "skill_update",
                 "skill_remove",
+                "update_status",
+                "set_update_check",
+                "check_for_updates",
+                "reveal_data_folder",
             ]
         );
     }
@@ -220,7 +224,9 @@ fn run_every_read(state: &AppState) {
         serde_json::from_value(json!({"kind": "workspace", "workspace": "ws"})).unwrap();
     let _ = commands::build_reference(&target);
     let _ = commands::resolve_reference(state, "ornotes://ws/entry/e1");
-    let _ = commands::app_versions();
+    let _ = commands::app_versions(state);
+    let _ = commands::update_status(state);
+    let _ = commands::check_for_updates(state);
 }
 
 mod given_a_seeded_database {

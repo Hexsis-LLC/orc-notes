@@ -8,6 +8,8 @@ status: accepted
 
 > Amended on 2026-11-29: the main window also gets `core:window:allow-start-dragging` and `core:window:allow-internal-toggle-maximize`, so that once the window has no title bar its toolbar and the sidebar's top band drag it and a double click zooms it, as a Mac title bar does. Both move or zoom the window and nothing else: no network, no data access, and no write. The capability test pins them with the rest ([decision](../product-decisions.md#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)).
 
+> Amended on 2026-11-29: the app gains four commands for Settings: `update_status` reads the update settings; `set_update_check` writes the update-check switch the CLI shares, in the data folder's `settings.json`, which is OR Notes' own management like the skill copy; `check_for_updates`; and `reveal_data_folder`, which shows the data folder in Finder. Updates are the only path to the network OR Notes has, and they're switched off (`ornotes_core::updates::ENABLED` is false) until the release track turns them on ([ADR 0010](0010-desktop-app-updater.md)): while off, no check asks for a release, the updater plugin isn't registered, and the webview has no updater permission. The capability and command tests pin the four with the rest ([decision](../product-decisions.md#show-every-update-setting-built-and-switched-off)).
+
 The desktop app is a read-only view for people: it changes no workspace, session, entry, fog item, workflow, or instruction ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)), and it makes no network connection ([decision](../product-decisions.md#keep-or-notes-offline-only-and-open-source)). A rule that only the views keep would break the first time a view gains a careless control, so the app enforces it in three layers, each of which holds on its own.
 
 ## The connection
@@ -29,7 +31,7 @@ The app opens the database through `ornotes-core` with `SQLITE_OPEN_READ_ONLY` a
 
 ## The writes the app does make
 
-The app writes three things only: the skill copy, when the person installs, updates, or removes it from the About screen; its log file in the app-data folder; and its own view preferences in the webview's storage. The skill commands are the only commands that write, because managing OR Notes itself is part of the read-only decision; they call the same `ornotes_core::skill` rules as the CLI, which refuse to write through a symbolic link, inside a repository, or anywhere except by an install. Instructions stay read-only like all other work: a person asks an agent to change one.
+The app writes four things only: the skill copy, when the person installs, updates, or removes it from Settings; the update-check switch in the data folder's `settings.json`, which the CLI shares; its log file in the app-data folder; and its own view preferences in the webview's storage. The skill commands are the only commands that write, because managing OR Notes itself is part of the read-only decision; they call the same `ornotes_core::skill` rules as the CLI, which refuse to write through a symbolic link, inside a repository, or anywhere except by an install. Instructions stay read-only like all other work: a person asks an agent to change one.
 
 ## Considered Options
 

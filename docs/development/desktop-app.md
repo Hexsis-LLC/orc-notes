@@ -25,7 +25,7 @@ ornotes init   # then add sessions and entries with the same variables set
 task app:dev
 ```
 
-`CLAUDE_CONFIG_DIR` keeps the About screen's skill install and removal away from your real skill copy.
+`CLAUDE_CONFIG_DIR` keeps Settings' skill install and removal away from your real skill copy, and `ORNOTES_DATA_DIR` keeps its update-check switch away from your real settings file.
 
 ## View the screens in a browser
 

@@ -29,7 +29,11 @@ describe('Given the command list', () => {
 			'app_versions',
 			'skill_install',
 			'skill_update',
-			'skill_remove'
+			'skill_remove',
+			'update_status',
+			'set_update_check',
+			'check_for_updates',
+			'reveal_data_folder'
 		]);
 	});
 });

@@ -1,11 +1,30 @@
 import { render, screen } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { flushSync } from 'svelte';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SkillStatus } from '$lib/api';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
 import { settle } from '$lib/testing/entries';
 import Page from './+page.svelte';
+
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
+
+const disabledReason =
+	"Updates aren't available yet: OR Notes isn't published, so there's no release to check for or download.";
+
+const updateStatus = (checkForUpdates = true) => ({
+	enabled: false,
+	reason: disabledReason,
+	settings: {
+		check_for_updates: checkForUpdates,
+		last_checked_at: null,
+		latest_release: null,
+		acknowledged_releases: []
+	},
+	settings_path: '/data/settings.json',
+	availability: { state: 'unknown' },
+	repository: 'exaby73/or-notes'
+});
 
 beforeAll(() => {
 	// jsdom has no modal dialogs; these stand in for the browser's.
@@ -21,7 +40,9 @@ const skill = (installed: boolean, version: string | null): SkillStatus => ({
 	harness: 'claude-code',
 	path: '/tmp/claude/skills/ornotes/SKILL.md',
 	installed,
-	version
+	version,
+	content: installed ? 'abcdef0123456789' : null,
+	copy: !installed ? 'missing' : version === '0.2.0' ? 'current' : 'outdated'
 });
 
 function backend(
@@ -29,7 +50,32 @@ function backend(
 	status: SkillStatus
 ) {
 	return mockBackend({
-		app_versions: () => ({ app: { version: '0.2.0' }, cli, skills: [status], mismatch: false }),
+		app_versions: () => ({
+			app: { version: '0.2.0' },
+			cli,
+			skills: [status],
+			skill: { version: '0.2.0', content: 'abcdef0123456789', acknowledged: false },
+			project_copies: [
+				{
+					workspace: 'skills',
+					path: '/dev/skills/.claude/skills/ornotes/SKILL.md',
+					copy: 'outdated'
+				}
+			],
+			about: {
+				license: 'MIT',
+				repository: 'https://github.com/exaby73/or-notes',
+				data_dir: '/data'
+			},
+			mismatch: false
+		}),
+		update_status: () => updateStatus(),
+		set_update_check: (args) => updateStatus(Boolean(args.enabled)),
+		check_for_updates: () => ({
+			check: { outcome: 'disabled', reason: disabledReason },
+			status: updateStatus()
+		}),
+		reveal_data_folder: () => null,
 		skill_install: () => skill(true, '0.2.0'),
 		skill_update: () => skill(true, '0.2.0'),
 		skill_remove: () => skill(false, null)
@@ -128,7 +174,7 @@ describe('Given no CLI', () => {
 	afterEach(() => clearMocks());
 
 	it('Then the screen says no CLI was found', () => {
-		expect(screen.getByText(/CLI found/)).toBeTruthy();
+		expect(screen.getByText(/Not found on your login shell/)).toBeTruthy();
 	});
 });
 
@@ -159,5 +205,83 @@ describe('Given a skill folder the core refuses to touch', () => {
 
 	it("When removal is refused, then the core's message shows", () => {
 		expect(screen.getByRole('alert').textContent).toContain('symbolic link');
+	});
+});
+
+describe('Given this build, with updates switched off until OR Notes is published', () => {
+	let calls: Backend;
+
+	beforeEach(async () => {
+		calls = backend(found, skill(true, '0.2.0'));
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When Settings opens', () => {
+		it('Then Check now is disabled, described by the reason', () => {
+			const button = screen.getByRole('button', { name: 'Check now' }) as HTMLButtonElement;
+			const reason = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+
+			expect([button.disabled, reason?.textContent]).toEqual([true, disabledReason]);
+		});
+
+		it('Then updating the app and the CLI are disabled, described by the reason', () => {
+			const buttons = ['Update app', 'Update CLI'].map(
+				(name) => screen.getByRole('button', { name }) as HTMLButtonElement
+			);
+			const described = buttons.map(
+				(b) => document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent
+			);
+
+			expect([
+				buttons.map((b) => b.disabled),
+				described.every((d) => d?.includes(disabledReason))
+			]).toEqual([[true, true], true]);
+		});
+
+		it('Then the automatic check switch shows on, as the shared settings say', () => {
+			const toggle = screen.getByRole('switch', { name: 'Check for updates automatically' });
+
+			expect(toggle.getAttribute('aria-checked')).toBe('true');
+		});
+
+		it("Then the skill's content hash shows, and that no agent has acknowledged it", () => {
+			expect([
+				screen.queryByText('abcdef0123456789') !== null,
+				screen.queryByText('not yet acknowledged by an agent') !== null
+			]).toEqual([true, true]);
+		});
+
+		it('Then the out-of-date project copy is listed with its workspace', () => {
+			expect(screen.getByText('/dev/skills/.claude/skills/ornotes/SKILL.md')).toBeTruthy();
+		});
+
+		it('Then About names the MIT licence and the repository', () => {
+			expect([
+				screen.queryByText('MIT') !== null,
+				screen.getByRole('link', { name: 'github.com/exaby73/or-notes' }).getAttribute('href')
+			]).toEqual([true, 'https://github.com/exaby73/or-notes']);
+		});
+	});
+
+	describe('When the automatic check is switched off', () => {
+		beforeEach(() =>
+			userEvent.click(screen.getByRole('switch', { name: 'Check for updates automatically' }))
+		);
+
+		it('Then the shared setting is written off', () => {
+			expect(calls.calls.find((c) => c.command === 'set_update_check')?.args).toEqual({
+				enabled: false
+			});
+		});
+	});
+
+	describe('When Reveal in Finder is pressed', () => {
+		beforeEach(() => userEvent.click(screen.getByRole('button', { name: 'Reveal in Finder' })));
+
+		it('Then the app shows the data folder', () => {
+			expect(calls.calls.map((c) => c.command)).toContain('reveal_data_folder');
+		});
 	});
 });

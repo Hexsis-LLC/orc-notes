@@ -304,8 +304,9 @@ mod given_a_seeded_workspace {
 
     #[test]
     fn when_app_versions_are_read_then_the_app_is_the_cores_version() {
+        let seeded = seeded();
         assert_eq!(
-            commands::app_versions().unwrap()["app"]["version"],
+            commands::app_versions(&seeded.state).unwrap()["app"]["version"],
             json!(ornotes_core::VERSION)
         );
     }

@@ -14,7 +14,10 @@ import type {
 	MapScope,
 	ReferenceTarget,
 	Session,
+	AppVersions,
 	SkillStatus,
+	UpdateCheck,
+	UpdateStatus,
 	Version,
 	Workflow,
 	Workspace,
@@ -47,7 +50,11 @@ export const commandNames = [
 	'app_versions',
 	'skill_install',
 	'skill_update',
-	'skill_remove'
+	'skill_remove',
+	'update_status',
+	'set_update_check',
+	'check_for_updates',
+	'reveal_data_folder'
 ] as const;
 
 export type CommandName = (typeof commandNames)[number];
@@ -127,14 +134,12 @@ export const api = {
 		call<{ reference: string }>('build_reference', { target }),
 	resolveReference: (reference: string) =>
 		call<{ route: string }>('resolve_reference', { reference }),
-	appVersions: () =>
-		call<{
-			app: { version: string };
-			cli: { found: boolean; version: string | null; path: string | null };
-			skills: SkillStatus[];
-			mismatch: boolean;
-		}>('app_versions'),
+	appVersions: () => call<AppVersions>('app_versions'),
 	skillInstall: (harness: string) => call<SkillStatus>('skill_install', { harness }),
 	skillUpdate: (harness: string) => call<SkillStatus>('skill_update', { harness }),
-	skillRemove: (harness: string) => call<SkillStatus>('skill_remove', { harness })
+	skillRemove: (harness: string) => call<SkillStatus>('skill_remove', { harness }),
+	updateStatus: () => call<UpdateStatus>('update_status'),
+	setUpdateCheck: (enabled: boolean) => call<UpdateStatus>('set_update_check', { enabled }),
+	checkForUpdates: () => call<{ check: UpdateCheck; status: UpdateStatus }>('check_for_updates'),
+	revealDataFolder: () => call<null>('reveal_data_folder')
 };

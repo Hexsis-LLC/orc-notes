@@ -26,6 +26,7 @@ pub mod skill_ack;
 pub mod staleness;
 pub mod store;
 pub mod types;
+pub mod updates;
 pub mod version;
 pub mod workflow;
 pub mod workspace;

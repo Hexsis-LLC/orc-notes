@@ -1,16 +1,20 @@
 //! The app's commands as plain functions over [`AppState`], one per command
 //! in the contract (`docs/design/desktop-app.md`). Every one reads through
-//! the read-only store except the three skill commands, which write only the
-//! skill's file (ADR 0007). `ipc.rs` wraps each as a Tauri command.
+//! the read-only store except OR Notes' own management: the three skill
+//! commands, which write only the skill's file, and the update-check
+//! switch, which writes only the shared settings file (ADR 0007). `ipc.rs`
+//! wraps each as a Tauri command.
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
+use crate::updater::AppReleaseSource;
 use crate::versions;
 use ornotes_core::entry::{self, ListFilter};
 use ornotes_core::map::{self, MapScope};
 use ornotes_core::overview::{self, FogView};
 use ornotes_core::reference::{self, Reference, Target, ViewFilter};
 use ornotes_core::types::StatusGroup;
+use ornotes_core::updates::{self, ReleaseSource};
 use ornotes_core::workflow_reference::workflow_reference;
 use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{instruction_read, note_history, session, skill};
@@ -455,9 +459,53 @@ pub fn resolve_reference(state: &AppState, text: &str) -> CommandResult {
     Ok(json!({ "route": route }))
 }
 
-/// The app's, the CLI's, and the skill's versions (FR-021).
-pub fn app_versions() -> CommandResult {
-    value(versions::app_versions())
+/// The app's, the CLI's, and the skill's versions, and the About details
+/// (FR-021, FR-036).
+pub fn app_versions(state: &AppState) -> CommandResult {
+    value(versions::app_versions(state))
+}
+
+fn settings_path(state: &AppState) -> PathBuf {
+    updates::settings_path(state.dir())
+}
+
+/// Whether this build can update, the shared update-check switch, and what
+/// the last check found (FR-037).
+pub fn update_status(state: &AppState) -> CommandResult {
+    value(updates::status(
+        &settings_path(state),
+        ornotes_core::VERSION,
+    )?)
+}
+
+/// Turns the update-check switch the CLI and the app share on or off. It
+/// writes only the settings file in the data folder, OR Notes' own
+/// management (ADR 0007).
+pub fn set_update_check(state: &AppState, enabled: bool) -> CommandResult {
+    updates::set_check_for_updates(&settings_path(state), enabled)?;
+    update_status(state)
+}
+
+/// Checks for a newer release by hand (FR-037). While updates are switched
+/// off for this build, nothing is asked and nothing reaches the network.
+pub fn check_for_updates(state: &AppState) -> CommandResult {
+    check_for_updates_with(state, &AppReleaseSource)
+}
+
+/// [`check_for_updates`] against `source`.
+pub fn check_for_updates_with(state: &AppState, source: &dyn ReleaseSource) -> CommandResult {
+    let check = updates::check_now(&settings_path(state), source, ornotes_core::VERSION, true)?;
+    Ok(json!({
+        "check": check,
+        "status": updates::status(&settings_path(state), ornotes_core::VERSION)?,
+    }))
+}
+
+/// Shows the data folder in Finder (FR-036).
+pub fn reveal_data_folder(state: &AppState) -> CommandResult {
+    tauri_plugin_opener::reveal_item_in_dir(state.dir())
+        .map_err(|error| CommandError::new("IO", error.to_string()))?;
+    Ok(Value::Null)
 }
 
 /// The harness whose skill the app manages; only Claude Code has one.

@@ -30,12 +30,31 @@ import {
 } from './data';
 
 const APP_VERSION = '0.1.0';
+const SKILL_HASH = '4f1c2a9e7b3d5c80';
 const skill: SkillStatus = {
 	harness: 'claude-code',
 	path: '~/.claude/skills/ornotes/SKILL.md',
 	installed: true,
-	version: '0.0.9'
+	version: '0.0.9',
+	content: '0be7a41d93c2e6f5',
+	copy: 'outdated'
 };
+// The settings the CLI and the app share, as the core keeps them.
+const updateSettings = {
+	check_for_updates: true,
+	last_checked_at: null as string | null,
+	latest_release: null as string | null,
+	acknowledged_releases: [] as string[]
+};
+const updateStatus = () => ({
+	enabled: false,
+	reason:
+		"Updates aren't available yet: OR Notes isn't published, so there's no release to check for or download.",
+	settings: { ...updateSettings },
+	settings_path: '~/Library/Application Support/com.exaby73.ornotes/settings.json',
+	availability: { state: 'unknown' as const },
+	repository: 'exaby73/or-notes'
+});
 
 class Refusal {
 	constructor(
@@ -488,13 +507,49 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	resolve_reference: ({ reference }) => resolveReference(String(reference)),
 	app_versions: () => ({
 		app: { version: APP_VERSION },
-		cli: { found: true, version: APP_VERSION, path: '~/.local/bin/ornotes' },
+		cli: { found: true, version: APP_VERSION, path: '~/.local/bin/ornotes', matches: true },
 		skills: [{ ...skill }],
+		skill: { version: APP_VERSION, content: SKILL_HASH, acknowledged: skill.copy === 'current' },
+		project_copies: [
+			{
+				workspace: 'skills',
+				path: '~/dev/skills/.claude/skills/ornotes/SKILL.md',
+				copy: 'outdated' as const
+			}
+		],
+		about: {
+			license: 'MIT',
+			repository: 'https://github.com/exaby73/or-notes',
+			data_dir: '~/Library/Application Support/com.exaby73.ornotes'
+		},
 		mismatch: skill.installed && skill.version !== APP_VERSION
 	}),
-	skill_install: () => Object.assign(skill, { installed: true, version: APP_VERSION }),
-	skill_update: () => Object.assign(skill, { installed: true, version: APP_VERSION }),
-	skill_remove: () => Object.assign(skill, { installed: false, version: null }),
+	skill_install: () =>
+		Object.assign(skill, {
+			installed: true,
+			version: APP_VERSION,
+			content: SKILL_HASH,
+			copy: 'current'
+		}),
+	skill_update: () =>
+		Object.assign(skill, {
+			installed: true,
+			version: APP_VERSION,
+			content: SKILL_HASH,
+			copy: 'current'
+		}),
+	skill_remove: () =>
+		Object.assign(skill, { installed: false, version: null, content: null, copy: 'missing' }),
+	update_status: () => updateStatus(),
+	set_update_check: ({ enabled }) => {
+		updateSettings.check_for_updates = Boolean(enabled);
+		return updateStatus();
+	},
+	check_for_updates: () => ({
+		check: { outcome: 'disabled', reason: updateStatus().reason },
+		status: updateStatus()
+	}),
+	reveal_data_folder: () => null,
 	'plugin:clipboard-manager|write_text': () => null
 };
 

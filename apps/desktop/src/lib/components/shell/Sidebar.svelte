@@ -1,6 +1,6 @@
 <!--
 	The app's sidebar: the Open reference field, the main navigation, the
-	workspaces, and About and settings. 240 px wide on the side surface.
+	workspaces, and Settings. 240 px wide on the side surface.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
@@ -84,7 +84,7 @@
 			aria-current={current(resolve('/about')) ? 'page' : undefined}
 		>
 			<Icon name="settings" />
-			<span class="label">About and settings</span>
+			<span class="label">Settings</span>
 			{#if version}<span class="count">v{version}</span>{/if}
 		</a>
 	</div>

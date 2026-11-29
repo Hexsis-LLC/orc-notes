@@ -1,45 +1,273 @@
+<!--
+	Settings (FR-036, FR-037): updates, with the update-check switch the CLI
+	shares; the app's, the CLI's, and the skill's versions with their update
+	actions; and About. Updates are built and switched off until OR Notes is
+	published, so every action that needs a release is disabled and says why.
+	Changing anything here touches only OR Notes itself (ADR 0007).
+-->
 <script lang="ts">
-	import { api, live } from '$lib/api';
+	import { openUrl } from '@tauri-apps/plugin-opener';
+	import { api, ApiError, live, type Availability } from '$lib/api';
 	import SkillManager from '$lib/components/about/SkillManager.svelte';
-	import Versions from '$lib/components/about/Versions.svelte';
+	import { mismatchMessage } from '$lib/components/about/versions';
+	import ActionButton from '$lib/components/settings/ActionButton.svelte';
+	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
+	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
+	import Switch from '$lib/components/settings/Switch.svelte';
+	import { harnessName } from '$lib/format/harness';
+	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { announce } from '$lib/nav/announce.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 
 	const versions = live(() => api.appVersions());
+	const updates = live(() => api.updateStatus());
 
-	setCrumbs(() => [{ label: 'About and settings' }]);
+	setCrumbs(() => [{ label: 'Settings' }]);
+
+	let skillMessage = $state<{ kind: 'ack' | 'error'; text: string } | null>(null);
+	let updateError = $state<string | null>(null);
+
+	let mismatch = $derived(versions.value ? mismatchMessage(versions.value) : null);
+	/** Why updating the app or the CLI is off, when it is. */
+	let releaseReason = $derived(
+		updates.value && !updates.value.enabled ? updates.value.reason : null
+	);
+
+	function describe(availability: Availability): string {
+		if (availability.state === 'newer') return `OR Notes ${availability.version} is available.`;
+		if (availability.state === 'up_to_date') return 'OR Notes is up to date.';
+		return 'No check has run yet.';
+	}
+
+	async function setCheck(enabled: boolean) {
+		updateError = null;
+		try {
+			await api.setUpdateCheck(enabled);
+			announce(enabled ? 'Update checks turned on' : 'Update checks turned off');
+			void updates.refetch();
+		} catch (reason) {
+			updateError = ApiError.from(reason).message;
+		}
+	}
+
+	async function checkNow() {
+		updateError = null;
+		try {
+			const { check } = await api.checkForUpdates();
+			announce(check.outcome === 'disabled' ? check.reason : 'Checked for updates');
+			void updates.refetch();
+		} catch (reason) {
+			updateError = ApiError.from(reason).message;
+		}
+	}
+
+	async function reveal() {
+		try {
+			await api.revealDataFolder();
+		} catch (reason) {
+			announce(ApiError.from(reason).message);
+		}
+	}
 </script>
 
-<div class="about">
+<div class="settings">
 	<header>
-		<h1>About and settings</h1>
-		<p class="sub">OR Notes, a read-only view of what your orchestrators track</p>
+		<h1>Settings</h1>
 	</header>
 
 	{#if versions.error && !versions.value}
 		<p class="sub">Couldn't read the versions: {versions.error.message}</p>
-	{:else if versions.value}
-		<Versions versions={versions.value} />
-		<section aria-labelledby="skill-title">
-			<h2 id="skill-title">Skill</h2>
-			<p class="sub">
-				The OR Notes skill tells agents how to use the CLI. Changing it here touches only the skill
-				copy, never your workspaces.
-			</p>
-			<div class="list">
-				{#each versions.value.skills as skill (skill.harness)}
-					<SkillManager
-						{skill}
-						appVersion={versions.value.app.version}
-						onchange={() => void versions.refetch()}
-					/>
-				{/each}
-			</div>
-		</section>
+	{/if}
+
+	<SettingsGroup id="updates-title" title="Updates">
+		<SettingsRow id="auto-check" label="Check for updates automatically">
+			{#snippet value()}
+				<span>At most once a day. The <code>ornotes</code> CLI shares this setting.</span>
+			{/snippet}
+			{#snippet control()}
+				<Switch
+					labelledby="auto-check"
+					checked={updates.value?.settings.check_for_updates ?? true}
+					disabled={!updates.value}
+					onchange={(on) => void setCheck(on)}
+				/>
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow label="Status">
+			{#snippet value()}
+				<span id="update-reason" class={{ off: releaseReason }}>
+					{#if releaseReason}{releaseReason}{:else if updates.value}{describe(
+							updates.value.availability
+						)}{/if}
+				</span>
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow label="Last checked">
+			{#snippet value()}
+				{#if updates.value?.settings.last_checked_at}
+					<RelativeTime iso={updates.value.settings.last_checked_at} />
+				{:else}
+					<span>Never</span>
+				{/if}
+			{/snippet}
+			{#snippet control()}
+				<ActionButton
+					disabled={!updates.value?.enabled}
+					describedby={releaseReason ? 'update-reason' : undefined}
+					onclick={() => void checkNow()}
+				>
+					Check now
+				</ActionButton>
+			{/snippet}
+			{#snippet note()}
+				{#if updateError}<span role="alert">{updateError}</span>{/if}
+			{/snippet}
+		</SettingsRow>
+	</SettingsGroup>
+
+	{#if versions.value}
+		{@const v = versions.value}
+		<SettingsGroup id="versions-title" title="Versions">
+			<SettingsRow label="Desktop app">
+				{#snippet value()}<span class="v">{v.app.version}</span>{/snippet}
+				{#snippet control()}
+					<ActionButton disabled describedby={releaseReason ? 'release-reason' : undefined}>
+						Update app
+					</ActionButton>
+				{/snippet}
+			</SettingsRow>
+			<SettingsRow label="ornotes CLI">
+				{#snippet value()}
+					{#if v.cli.found}
+						<span class="v">{v.cli.version ?? 'unknown version'}</span>
+						<span class={['state', { warn: v.cli.matches === false }]}>
+							{v.cli.matches === false ? `not the app's ${v.app.version}` : 'matches the app'}
+						</span>
+					{:else}
+						<span>Not found on your login shell's <code>PATH</code></span>
+					{/if}
+				{/snippet}
+				{#snippet control()}
+					<ActionButton disabled describedby={releaseReason ? 'release-reason' : undefined}>
+						{v.cli.found ? 'Update CLI' : 'Install CLI'}
+					</ActionButton>
+				{/snippet}
+				{#snippet note()}
+					{#if v.cli.path}<span class="path">{v.cli.path}</span>{/if}
+				{/snippet}
+			</SettingsRow>
+			{#each v.skills as skill (skill.harness)}
+				<SettingsRow label={`${harnessName(skill.harness)} skill`}>
+					{#snippet value()}
+						{#if skill.installed}
+							<span class="v">{skill.version ?? 'unknown version'}</span>
+							{#if skill.content}<span class="hash">{skill.content}</span>{/if}
+							{#if skill.copy === 'current' && v.skill}
+								<span class={['state', { warn: v.skill.acknowledged === false }]}>
+									{v.skill.acknowledged === false
+										? 'not yet acknowledged by an agent'
+										: v.skill.acknowledged
+											? 'acknowledged'
+											: ''}
+								</span>
+							{:else if skill.copy === 'outdated'}
+								<span class="state warn">older than the app's {v.app.version}</span>
+							{:else if skill.copy === 'newer'}
+								<span class="state">newer than the app's {v.app.version}</span>
+							{/if}
+						{:else}
+							<span>Not installed</span>
+						{/if}
+					{/snippet}
+					{#snippet control()}
+						<SkillManager
+							{skill}
+							appVersion={v.app.version}
+							onchange={() => void versions.refetch()}
+							onmessage={(message) => (skillMessage = message)}
+						/>
+					{/snippet}
+					{#snippet note()}
+						<span class="path">{skill.path}</span>
+						{#if skillMessage}
+							<span class="message" role={skillMessage.kind === 'error' ? 'alert' : undefined}>
+								{skillMessage.text}
+							</span>
+						{/if}
+					{/snippet}
+				</SettingsRow>
+			{/each}
+			<SettingsRow label="Project copies">
+				{#snippet value()}
+					{#if (v.project_copies ?? []).length === 0}
+						<span>None out of date</span>
+					{:else}
+						<ul class="copies">
+							{#each v.project_copies ?? [] as copy (copy.path)}
+								<li>
+									<span class="ws">{copy.workspace}</span>
+									<span class="state warn">{copy.copy}</span>
+									<span class="path">{copy.path}</span>
+								</li>
+							{/each}
+						</ul>
+					{/if}
+				{/snippet}
+				{#snippet note()}
+					{#if (v.project_copies ?? []).length > 0}
+						The CLI refuses writes in these repositories until each copy is replaced with the app's
+						skill or removed.
+					{/if}
+				{/snippet}
+			</SettingsRow>
+			{#snippet footer()}
+				{#if mismatch}<p role="note">{mismatch}</p>{/if}
+				{#if releaseReason}
+					<p id="release-reason">
+						Updating the app and the CLI needs a published release. {releaseReason}
+					</p>
+				{/if}
+			{/snippet}
+		</SettingsGroup>
+
+		{#if v.about}
+			{@const about = v.about}
+			<SettingsGroup id="about-title" title="About">
+				<SettingsRow label="Version">
+					{#snippet value()}<span class="v">OR Notes {v.app.version}</span>{/snippet}
+				</SettingsRow>
+				<SettingsRow label="Licence">
+					{#snippet value()}<span>{about.license}</span>{/snippet}
+				</SettingsRow>
+				<SettingsRow label="Repository">
+					{#snippet value()}
+						<!-- The repository is a web page the opener shows in the browser, not an app route. -->
+						<!-- eslint-disable svelte/no-navigation-without-resolve -->
+						<a
+							href={about.repository}
+							onclick={(event) => {
+								event.preventDefault();
+								void openUrl(about.repository);
+							}}
+						>
+							{about.repository.replace(/^https:\/\//, '')}
+						</a>
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->
+					{/snippet}
+				</SettingsRow>
+				<SettingsRow label="Data folder">
+					{#snippet value()}<span class="path">{about.data_dir}</span>{/snippet}
+					{#snippet control()}
+						<ActionButton onclick={() => void reveal()}>Reveal in Finder</ActionButton>
+					{/snippet}
+				</SettingsRow>
+			</SettingsGroup>
+		{/if}
 	{/if}
 </div>
 
 <style>
-	.about {
+	.settings {
 		flex: 1;
 		min-height: 0;
 		overflow: auto;
@@ -47,31 +275,75 @@
 		flex-direction: column;
 		gap: var(--space-6);
 		padding: var(--space-6) var(--gutter) var(--space-7);
-		max-width: calc(720px + 2 * var(--gutter));
-	}
-	header {
-		display: flex;
-		align-items: baseline;
-		gap: var(--space-3);
+		max-width: calc(760px + 2 * var(--gutter));
 	}
 	h1 {
 		margin: 0;
 		font: var(--type-title);
 		letter-spacing: -0.01em;
 	}
-	h2 {
-		margin: 0;
-		font: 600 15px/24px var(--font-ui);
-	}
 	.sub {
 		margin: 0;
 		color: var(--text-3);
 	}
-	section .sub {
-		margin-top: var(--space-1);
+	.v {
+		color: var(--text);
+		font-weight: 500;
+		font-variant-numeric: tabular-nums;
 	}
-	.list {
-		margin-top: var(--space-3);
-		border-top: 1px solid var(--line);
+	.state {
+		margin-left: var(--space-2);
+		color: var(--text-3);
+	}
+	/* Something to act on; the accent stays for what needs you. */
+	.state.warn {
+		color: var(--text);
+		font-weight: 500;
+	}
+	.off {
+		color: var(--text-2);
+	}
+	.hash,
+	.path {
+		font: var(--type-id);
+		color: var(--text-3);
+		overflow-wrap: anywhere;
+	}
+	.hash {
+		margin-left: var(--space-2);
+	}
+	.message {
+		display: block;
+		margin-top: var(--space-1);
+		color: var(--text-2);
+	}
+	code {
+		font: var(--type-id);
+		color: var(--text);
+	}
+	a {
+		color: var(--text);
+		text-underline-offset: 3px;
+		text-decoration-color: var(--line-2);
+	}
+	.copies {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.copies li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 var(--space-2);
+	}
+	.copies .state {
+		margin-left: 0;
+	}
+	.ws {
+		color: var(--text);
+	}
+	p {
+		margin: 0 0 var(--space-1);
 	}
 </style>
