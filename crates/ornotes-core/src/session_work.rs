@@ -194,15 +194,11 @@ pub fn session_write<T>(
         )?;
     }
     crate::staleness::ensure_none_overdue(conn, workspace, acting, options.resolving)?;
-    let first_mark: i64 =
-        conn.query_row("SELECT COALESCE(MAX(id), 0) FROM log_lines", [], |row| {
-            row.get(0)
-        })?;
     let marks = checkpoint::WriteMarks::read(conn)?;
     let value = work()?;
     let due = instruction::count_write(conn, workspace, acting)?;
     checkpoint::resolve_by_write(conn, &marks)?;
-    let checkpoint = checkpoint::open_if_due(conn, workspace, acting, first_mark)?;
+    let checkpoint = checkpoint::open_if_due(conn, workspace, acting, &marks)?;
     Ok(Written {
         value,
         due,

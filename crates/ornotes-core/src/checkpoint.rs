@@ -392,14 +392,15 @@ fn positive(text: &str) -> Option<i64> {
 /// due (spec FR-032): the session has no checkpoint, or its latest one is
 /// fully settled, at least `checkpoint_every` writes have been counted since
 /// it opened, and at least `checkpoint_min_interval_secs` have passed since
-/// it was settled. `first_mark` is the highest log line row before the
-/// write began, so a session's first checkpoint covers only the lines that
-/// write added. Called by the session write after its work and count.
+/// it was settled. `marks` were read before the write began, so a
+/// session's first checkpoint covers only the log lines that write added,
+/// and its `friction` item counts the friction occurrences that write
+/// recorded. Called by the session write after its work and count.
 pub(crate) fn open_if_due(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
-    first_mark: i64,
+    marks: &WriteMarks,
 ) -> Result<Option<CheckpointDue>> {
     let latest: Option<(i64, Option<String>)> = conn
         .query_row(
@@ -423,7 +424,7 @@ pub(crate) fn open_if_due(
     if !due {
         return Ok(None);
     }
-    let opened = open(conn, workspace, acting, OpenedBy::Cadence, first_mark)?;
+    let opened = open(conn, workspace, acting, OpenedBy::Cadence, marks)?;
     Ok(Some(CheckpointDue::from(&opened)))
 }
 
@@ -441,10 +442,8 @@ pub fn run(conn: &Connection, workspace: &Workspace, acting: &Session) -> Result
             Retry::Command,
         ));
     }
-    let mark: i64 = conn.query_row("SELECT COALESCE(MAX(id), 0) FROM log_lines", [], |row| {
-        row.get(0)
-    })?;
-    open(conn, workspace, acting, OpenedBy::Run, mark)
+    let marks = WriteMarks::read(conn)?;
+    open(conn, workspace, acting, OpenedBy::Run, &marks)
 }
 
 fn write_count(conn: &Connection, session: &Session) -> Result<i64> {
@@ -465,13 +464,17 @@ struct NewItem {
 
 /// Opens the session's next checkpoint and stores its items as pending.
 /// It covers the session's log lines above the previous checkpoint's log
-/// mark, or above `first_mark` for the session's first.
+/// mark, or above `marks.log_line` for the session's first. Its `friction`
+/// item keeps `marks.friction` in its details as `occurrence_mark`, so a
+/// `recorded` outcome counts the occurrences above it, those the write that
+/// opened it recorded included; reads leave the mark out while the item is
+/// pending.
 fn open(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     opened_by: OpenedBy,
-    first_mark: i64,
+    marks: &WriteMarks,
 ) -> Result<Checkpoint> {
     let previous: Option<(i64, Option<i64>)> = conn
         .query_row(
@@ -483,7 +486,7 @@ fn open(
         .optional()?;
     let (number, covered_after) = match previous {
         Some((number, mark)) => (number + 1, mark.unwrap_or(0)),
-        None => (1, first_mark),
+        None => (1, marks.log_line),
     };
     let items = compute(conn, workspace, acting, covered_after)?;
     conn.execute(
@@ -496,17 +499,21 @@ fn open(
     )?;
     let row = conn.last_insert_rowid();
     let mut insert = conn.prepare_cached(
-        "INSERT INTO checkpoint_items (checkpoint_id, number, kind, entry_id, fog_id, log_line_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO checkpoint_items
+             (checkpoint_id, number, kind, entry_id, fog_id, log_line_id, details)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )?;
+    let occurrence_mark = json!({ OCCURRENCE_MARK: marks.friction }).to_string();
     for (index, item) in items.iter().enumerate() {
+        let details = (item.kind == ItemKind::Friction).then_some(occurrence_mark.as_str());
         insert.execute(params![
             row,
             index as i64 + 1,
             item.kind.as_str(),
             item.entry,
             item.fog,
-            item.log_line
+            item.log_line,
+            details
         ])?;
     }
     load(conn, row)
@@ -863,6 +870,8 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
             (_, _, Some(fog), Some(event)) => {
                 Some(json!({"fog": format!("f{fog}"), "event": event}))
             }
+            // A pending item's details are bookkeeping, not what settled it.
+            _ if outcome.is_none() => None,
             _ => details.and_then(|text| serde_json::from_str(&text).ok()),
         };
         let text = match kind {
@@ -1132,30 +1141,41 @@ pub(crate) fn pending_error(
     }))
 }
 
-/// The highest row of the tables a write that resolves items adds to, read
-/// before the write's work, so the rows above it are the ones it added: the
-/// command's transaction holds the database's write lock.
+/// The highest row of the tables a write that resolves items or opens a
+/// checkpoint adds to, read before the write's work, so the rows above it
+/// are the ones it added: the command's transaction holds the database's
+/// write lock.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct WriteMarks {
     version: i64,
     fog_event: i64,
+    log_line: i64,
+    friction: i64,
 }
 
 impl WriteMarks {
     pub(crate) fn read(conn: &Connection) -> Result<WriteMarks> {
         Ok(conn.query_row(
             "SELECT (SELECT COALESCE(MAX(id), 0) FROM entry_versions),
-                    (SELECT COALESCE(MAX(id), 0) FROM fog_events)",
+                    (SELECT COALESCE(MAX(id), 0) FROM fog_events),
+                    (SELECT COALESCE(MAX(id), 0) FROM log_lines),
+                    (SELECT COALESCE(MAX(id), 0) FROM friction_occurrences)",
             [],
             |row| {
                 Ok(WriteMarks {
                     version: row.get(0)?,
                     fog_event: row.get(1)?,
+                    log_line: row.get(2)?,
+                    friction: row.get(3)?,
                 })
             },
         )?)
     }
 }
+
+/// The key, in a pending `friction` item's details, of the highest friction
+/// occurrence row before the write that opened its checkpoint.
+const OCCURRENCE_MARK: &str = "occurrence_mark";
 
 /// Settles, as `resolved`, every pending item of an open checkpoint whose
 /// condition the write just made cleared, with the version or fog event
@@ -1290,6 +1310,7 @@ struct Named {
     log_line: Option<i64>,
     checkpoint: i64,
     opened_at: String,
+    details: Option<String>,
 }
 
 /// Settles each item `ids` names, of `acting`'s checkpoints, with
@@ -1429,7 +1450,7 @@ pub fn settle(
 fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
     let found = conn
         .query_row(
-            "SELECT i.id, i.kind, i.outcome, i.log_line_id, c.id, c.opened_at
+            "SELECT i.id, i.kind, i.outcome, i.log_line_id, c.id, c.opened_at, i.details
                FROM checkpoints c JOIN checkpoint_items i ON i.checkpoint_id = c.id
               WHERE c.session_id = ?1 AND c.number = ?2 AND i.number = ?3",
             params![acting.id, id.checkpoint, id.item],
@@ -1444,6 +1465,7 @@ fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
                     log_line: row.get(3)?,
                     checkpoint: row.get(4)?,
                     opened_at: row.get(5)?,
+                    details: row.get(6)?,
                 })
             },
         )
@@ -1456,20 +1478,30 @@ fn named(conn: &Connection, acting: &Session, id: ItemId) -> Result<Named> {
         log_line: None,
         checkpoint: 0,
         opened_at: String::new(),
+        details: None,
     }))
 }
 
-/// The friction occurrences `acting` recorded after the checkpoint of
-/// `item` opened, refusing a `recorded` outcome with `INVALID_INPUT` when
-/// there are none.
+/// The friction occurrences `acting` recorded since the checkpoint of
+/// `item` opened, those the write that opened it recorded included: the
+/// rows above the item's occurrence mark, or, for an item stored without
+/// one, those recorded after the checkpoint opened. Refuses a `recorded`
+/// outcome with `INVALID_INPUT` when there are none.
 fn recorded_since(conn: &Connection, acting: &Session, item: &Named) -> Result<Vec<Value>> {
+    let mark: Option<i64> = item
+        .details
+        .as_deref()
+        .and_then(|text| serde_json::from_str::<Value>(text).ok())
+        .and_then(|details| details.get(OCCURRENCE_MARK).and_then(Value::as_i64));
     let mut stmt = conn.prepare_cached(
         "SELECT k.key, o.recorded_at FROM friction_occurrences o
            JOIN friction_keys k ON k.id = o.key_id
-          WHERE o.session_id = ?1 AND o.recorded_at > ?2 ORDER BY o.id",
+          WHERE o.session_id = ?1
+            AND (CASE WHEN ?3 IS NULL THEN o.recorded_at > ?2 ELSE o.id > ?3 END)
+          ORDER BY o.id",
     )?;
     let found: Vec<Value> = stmt
-        .query_map(params![acting.id, item.opened_at], |row| {
+        .query_map(params![acting.id, item.opened_at, mark], |row| {
             Ok(json!({"key": row.get::<_, String>(0)?, "recorded_at": row.get::<_, String>(1)?}))
         })?
         .collect::<rusqlite::Result<_>>()?;

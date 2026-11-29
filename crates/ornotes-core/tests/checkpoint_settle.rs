@@ -508,6 +508,65 @@ mod given_a_checkpoint_with_an_overdue_entry {
     }
 }
 
+mod given_a_session_whose_first_write_records_friction {
+    use super::*;
+
+    /// s1's first write, `friction add`, records the occurrence and opens
+    /// c1, whose one item, c1.1, asks about friction.
+    fn setup() -> (TestWorkspace, Session) {
+        let (mut test, s1) = session_without_checkpoint("s1");
+        record_friction(&mut test, &s1, "shell", "shell:quote-in-log-text");
+        (test, s1)
+    }
+
+    #[test]
+    fn then_the_pending_friction_item_has_no_settled_by() {
+        let (mut test, s1) = setup();
+
+        let item = open(&mut test, &s1).unwrap().items.remove(0);
+
+        assert_eq!(item.settled_by, None);
+    }
+
+    mod when_its_friction_item_is_settled_as_recorded {
+        use super::*;
+
+        fn act() -> (Result<Settled>, TestWorkspace) {
+            let (mut test, s1) = setup();
+            let settled = settle(
+                &mut test,
+                &s1,
+                &["c1.1".to_owned()],
+                Outcome::Recorded,
+                None,
+            );
+            (settled, test)
+        }
+
+        #[test]
+        fn then_it_records_the_occurrence_of_the_opening_write() {
+            let settled = act().0.unwrap();
+            assert_eq!(
+                settled.items[0].settled_by.as_ref().unwrap()["friction"][0]["key"],
+                "shell:quote-in-log-text"
+            );
+        }
+
+        #[test]
+        fn then_no_other_occurrence_is_recorded() {
+            let (_, mut test) = act();
+            let occurrences: i64 = test.read(|tx| {
+                Ok(
+                    tx.query_row("SELECT COUNT(*) FROM friction_occurrences", [], |row| {
+                        row.get(0)
+                    })?,
+                )
+            });
+            assert_eq!(occurrences, 1);
+        }
+    }
+}
+
 /// s1 holds, at its checkpoint c2: e1 named by a line since it last
 /// changed (entry_not_updated), e2 drifting, e3 with no next step, e4
 /// changed since its next step (next_step_stale), the open fog item f1,
