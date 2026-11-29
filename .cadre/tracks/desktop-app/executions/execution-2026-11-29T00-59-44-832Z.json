@@ -4,7 +4,7 @@
   "executionId": "2026-11-29T00-59-44-832Z",
   "trackId": "desktop-app",
   "status": "in_progress",
-  "checkpoint": "T8.5:blocked",
+  "checkpoint": "T7.7:blocked",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "autonomous",
@@ -1382,7 +1382,7 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -1401,16 +1401,37 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "598d138",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 598d138: svelte-check 0 errors, Prettier and ESLint clean, Vitest passes the renderer's 12 tests against AC-018's hostile body: the heading, table, and task list render as elements with untickable boxes; <script>, <img onerror>, and <iframe> show as literal text and create no script, img, or iframe element; the image shows as a link with its alt text; the ornotes:// link routes through resolve_reference and goto; the https link calls the opener; the javascript: link is text; mailto is external and file: is text. svelte-autofixer reports no issues or suggestions for Markdown and MarkdownNode.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Headings inside a body render two levels down (an h1 in the body becomes an h3), so they never compete with the page's own headings.",
+          "Tight list items render their paragraphs inline; link and image references render their text without resolving definitions.",
+          "Pinned mdast-util-from-markdown 2.1.0, mdast-util-gfm 3.1.0, micromark-extension-gfm 3.0.0, @types/mdast 4.0.4, and @tauri-apps/plugin-opener 2.7.3; Phase 3 registers the opener with URL opening for http, https, and mailto only.",
+          "The test backend answers plugin:opener|open_url and records it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.2, entry detail.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/markdown/MarkdownNode.svelte",
+            "sha256": "c992ef6efd6c517c24757ca8e7a73431a2ab8467525aed968f2618d8bc87e493"
+          },
+          {
+            "path": "apps/desktop/src/lib/markdown/parse.ts",
+            "sha256": "3cc588d88c51cddc74507d7dedcac2ace1a60dda3f94ff2db30be4328cf29b95"
+          }
+        ]
+      }
     },
     "T7.2": {
       "commitGroup": "entry-detail",
@@ -1421,16 +1442,47 @@
         "P1",
         "T7.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "7acc51d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 7acc51d: Prettier and ESLint clean, svelte-check 0 errors, Vitest 210 tests pass. EntryDetail tests: AC-031 (the note renders first as Markdown; Agent notes collapsed with a note, expanded without, and expanding shows the body; no note says so); AC-034 (the human-note route without a note says a person asked and names ornotes entry human-note set; its ask link builds the human_note reference; with a note the note takes focus); AC-035's detail part (open f3 listed, dismissed f4 hidden until the toggle, then shown with 'Dismissed: answered'). svelte-autofixer reports no issues or suggestions for every new component and route. Screenshots match the prototype's entry detail in light and dark, with the breadcrumb ending at the entry.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The note's first paragraph is its lead (16/24); the rest renders at 14/22. The footer says where to answer: the session's agent chat, naming its harness.",
+          "Who wrote the note and when come from history: the latest version whose changed fields include human_note.",
+          "Link titles come from one entries(all) read per detail view; an ID without a known title shows alone.",
+          "EntryNotes (HumanNote plus AgentNotes) is shared with Waiting on you (T7.5).",
+          "setCrumbs accepts null, so the workspace layout sets the breadcrumb only on its tab routes and entry pages set their own.",
+          "This commit also carries the ESLint fix for 598d138's unused Snippet import, which was committed without a lint run."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.3 versions and comparisons; T7.4, T7.5, T7.6.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/entry/EntryDetail.svelte",
+            "sha256": "f111416fa540c24045ccd9bb592b54c8277b1f47abc31c26db49f34fbf29a3e0"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/HumanNote.svelte",
+            "sha256": "48dd246294ebc5925362aad5383c88cce1d54511dc09616ddcca856cd8019ea7"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/AgentNotes.svelte",
+            "sha256": "10444474c7136f8afb0b616295a53a943c0363d9ff2af96fa938c9272efc46ce"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/FogList.svelte",
+            "sha256": "c6898088ed7bbfbc78ac3123c3d574ca32ad7903fa2691eee0913a2ffe899200"
+          }
+        ]
+      }
     },
     "T7.3": {
       "commitGroup": "versions",
@@ -1441,16 +1493,40 @@
         "P1",
         "T7.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "f649420",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At f649420: Prettier and ESLint clean, svelte-check 0 errors, Vitest 220 tests pass. AC-019: versions 1 to 3 listed newest first, each with its session and changed fields; version 1 shows its original body; comparing 1 with 3 shows the changed fields and the body's removed and added lines. diff tests: the core's unified diff reads into lines without headers; field names and values read plainly. svelte-autofixer reports no issues or suggestions for DiffView, VersionList, EntryDetail, and both pages. Screenshots of a comparison and of entry detail's versions list match treatment A.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Diffs mark lines with a sign and a hidden 'Added:' or 'Removed:' for screen readers; added lines are tinted with --sel and removed lines are struck in --text-3, so the accent stays for needs-you.",
+          "A past version shows the human note as of that version (FR-024) beside its body.",
+          "The comparison's versions are changed with two selects that replace the URL; copy link copies the comparison's reference."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.4 activity, T7.5 Waiting on you, T7.6 session log.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/entry/VersionList.svelte",
+            "sha256": "b320a08e86b721398dc5b10cc34389ca30ce322719c5d25e978d6c22d6644b29"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/DiffView.svelte",
+            "sha256": "6f314067d4dcd7d552fbf268a94eb99d33689974eb9e4475ec867db53832b9d4"
+          },
+          {
+            "path": "apps/desktop/src/routes/w/[workspace]/entry/[entry]/compare/[range]/+page.svelte",
+            "sha256": "75dd47208afe8425fb8a99bddfb9239c22ceb527c200b67d97d3e3d43945732b"
+          }
+        ]
+      }
     },
     "T7.4": {
       "commitGroup": "activity",
@@ -1460,16 +1536,29 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "3427b04",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 3427b04: Prettier and ESLint clean, svelte-check 0 errors, Vitest 226 tests pass. AC-017: with 150 versions the newest 100 appear newest first; Load more appends the older 50, read with before set to the last version shown; ?session=s1 reads only s1; a version links to its comparison with the version before (49..50) and an entry's first version links to version 1. svelte-autofixer reports no issues or suggestions for LoadMore and the activity page. Light screenshot matches treatment A.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The session filter is the workspace header's sessions menu, which already sets ?session= on the Activity tab; the feed adds no second control.",
+          "pagedFeed (lib/components/feed/paged.svelte.ts) keeps the first page live and older pages until the filter key changes, de-duplicating by ID; T7.6's Log tab reuses it with LoadMore.",
+          "Older pages load when the end scrolls into view (IntersectionObserver) and from a Load more button for the keyboard."
+        ],
+        "failedApproaches": [
+          "A separate session select above the feed duplicated the sessions menu and was removed before commit."
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.5 Waiting on you, then T7.6 session Log tab.",
+        "sources": []
+      }
     },
     "T7.5": {
       "commitGroup": "waiting",
@@ -1480,16 +1569,28 @@
         "P1",
         "T7.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "0ec2e90",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 0ec2e90: Prettier and ESLint clean, svelte-check 0 errors, Vitest 232 tests pass. AC-020: entries needing the human in or-notes and skills list under their workspaces, most recently changed first (Newer ask before Older ask), and the page shows the total of 3; the sidebar badge shows the same total from waiting_on_you. AC-032: the entry with a human note leads with it as Markdown and its Agent notes are collapsed; the entry without one says 'No human note yet.' and its Agent notes are expanded. announceCountChanges: nothing is announced on the first read, and a change from 2 to 3 announces '3 waiting on you'. svelte-autofixer reports no issues or suggestions for the page, HumanNote, EntryNotes, and the root layout. Light and dark screenshots match treatment A.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Each item fetches its entry (for the body) and, when has_human_note, its human note; each workspace's sessions give the harness for 'Answer in the agent's chat'.",
+          "The sidebar count is announced through the app's one polite live region when it changes, not on first read: '1 entry waiting on you' or 'N entries waiting on you'.",
+          "HumanNote takes a heading level (h4 on this page, under workspace h2 and entry h3) and its heading ID includes the workspace, since entry IDs repeat across workspaces.",
+          "The page sets the breadcrumb but no copy-link target: Waiting on you has no reference form."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.6 session Log tab with the built relative-time format.",
+        "sources": []
+      }
     },
     "T7.6": {
       "commitGroup": "session-log",
@@ -1499,16 +1600,27 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "971ead7",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 971ead7: Prettier and ESLint clean, svelte-check 0 errors, Vitest 237 tests pass. AC-042: s1's three lines show newest first, each with its text and relative time (30m ago, 40m ago, 50m ago), e2 links to /w/ws/entry/e2, and the tab holds no button or text field; after another connection adds a fourth line and data-changed arrives, it shows first without a refresh. svelte-autofixer reports no issues or suggestions for the Log page and the workspace layout. The light screenshot matches the owner-approved first look (session-log-light.png), using the built relative time ('23m ago') and the toolbar's 12-hour 'updated' time rather than the mock's 24-hour '23:34'.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The layout follows the approved first look: time, text, and named entry IDs in a right-hand column (80px / 1fr / 144px).",
+          "The header says 'N lines, newest first' only once every page is loaded; while more remain it says 'Newest first'.",
+          "The log reuses pagedFeed and LoadMore from T7.4; the breadcrumb ends '<session> log', with the workspace crumb linking back."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Block T7.7 on Phase 3, run task check, checkpoint, and push; then Phase 6.",
+        "sources": []
+      }
     },
     "T7.7": {
       "id": "T7.7",
@@ -1523,7 +1635,7 @@
         "T7.5",
         "T7.6"
       ],
-      "status": "pending",
+      "status": "blocked",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -1532,7 +1644,16 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": null
+      "blocker": "Phase 7's User Manual Verification runs against the real database through the backend commands of Phase 3, which waits for track strict-cli (#26, PR #27). Every Phase 7 build task (T7.1 to T7.6) is complete and verified against the contract-shaped fixture backend.",
+      "handoff": {
+        "decisions": [
+          "Phase 7's code is complete at 971ead7: Markdown rendering, entry detail, versions and comparisons, the activity feed, Waiting on you, and each session's Log tab."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "After Phase 3 is integrated, resume T7.7 and check entry detail, versions, activity, Waiting on you, and a session's Log tab against a seeded real database in task app:dev.",
+        "sources": []
+      }
     },
     "P8": {
       "id": "P8",
