@@ -44,7 +44,7 @@ Publishing stops when the repository is private, since installed apps couldn't d
 A dry run builds and checks everything a release would, signs the update with a throwaway key it makes on the runner, installs the cask from a local tap, and uploads the release's files as the workflow artifact `release-bundle`, kept for 7 days. It publishes nothing and needs no secrets.
 
 - **On a branch:** push to a branch named `release-dry-run/<anything>`.
-- **By hand:** once the workflow is on `main`, run **Actions > Release > Run workflow**, or `gh workflow run release.yml --ref <branch>`.
+- **By hand:** once the workflow is on `main`, run **Actions > Release > Run workflow**, or `gh workflow run release.yml --ref <branch>`. A manual run is always a dry run, even on a tag; only pushing a `v*` tag releases.
 - **On your Mac:** with the desktop app in the checkout, both Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`), and a throwaway key from `pnpm tauri signer generate --ci --password "" --write-keys <scratch folder>/dry-run.key` run in `apps/desktop`:
 
   ```sh
@@ -56,7 +56,7 @@ A dry run builds and checks everything a release would, signs the update with a 
 
   Keep the throwaway key out of the repository. Don't run `try-cask.sh` on your own Mac.
 
-`RELEASE_APP_NAME`, `RELEASE_CLI_PACKAGE`, `RELEASE_CLI_BIN`, `RELEASE_REPOSITORY`, and `RELEASE_OUT` override the names and the output folder. Only a dry run of the app from before the rename needs them.
+`RELEASE_APP_NAME`, `RELEASE_CLI_PACKAGE`, `RELEASE_CLI_BIN`, `RELEASE_REPOSITORY`, and `RELEASE_OUT` override the names and the output folder, which must be under `target/` because the build deletes it first. Only a dry run of the app from before the rename needs them.
 
 ## The `release` environment
 

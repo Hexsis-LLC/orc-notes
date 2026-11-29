@@ -32,6 +32,16 @@ fail() {
 cd "$(git rev-parse --show-toplevel)"
 root=$(pwd)
 
+# The output folder is deleted and rebuilt, so it must be a folder under
+# target/, never a path that could hold anything else.
+case "$RELEASE_OUT" in
+  target/?*) ;;
+  *) fail "RELEASE_OUT is \"$RELEASE_OUT\"; it must be a folder under target/, such as target/release-bundle, because the build deletes it first" ;;
+esac
+case "$RELEASE_OUT" in
+  *..*) fail "RELEASE_OUT is \"$RELEASE_OUT\"; it must not contain .." ;;
+esac
+
 # --- Preflight: refuse before building anything that couldn't ship. ---
 
 [ "$(uname -s)" = Darwin ] || fail "the release builds only on macOS"
@@ -150,7 +160,8 @@ cp "$archive.sig" "$out/$asset.sig"
 sha256=$(shasum -a 256 "$out/$asset" | awk '{ print $1 }')
 (cd "$out" && shasum -a 256 "$asset" "$asset.sig" >SHA256SUMS)
 
-notes="$out/notes.md"
+notes=$(mktemp)
+trap 'rm -f "$notes"' EXIT
 printf '%s %s. See https://github.com/%s/releases/tag/v%s\n' \
   "$RELEASE_APP_NAME" "$version" "$RELEASE_REPOSITORY" "$version" >"$notes"
 cargo run --quiet --locked -p release-tools -- manifest \

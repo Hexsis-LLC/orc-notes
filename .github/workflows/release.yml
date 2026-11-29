@@ -6,7 +6,8 @@
 #   the protected `release` environment, which holds the secrets, so the
 #   owner approves each release twice: before the key signs the build, and
 #   before anything is published.
-# - A push to a `release-dry-run/**` branch, or a manual run, is a dry run:
+# - A push to a `release-dry-run/**` branch, or a manual run on any ref, is a
+#   dry run:
 #   `dry-run` builds, signs the update with a throwaway key, installs the cask
 #   from a local tap, and uploads everything as a workflow artifact. It
 #   publishes nothing, needs no secrets, and needs no approval.
@@ -31,7 +32,8 @@ concurrency:
 jobs:
   dry-run:
     name: Dry run
-    if: github.ref_type != 'tag'
+    # A manual run is always a dry run, even when started on a tag.
+    if: github.ref_type != 'tag' || github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 90
     steps:
@@ -66,7 +68,7 @@ jobs:
 
   build:
     name: Build the release
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && github.event_name == 'push'
     runs-on: macos-26
     timeout-minutes: 90
     environment: release
