@@ -7,7 +7,7 @@
 #   local tap, and uploads everything as a workflow artifact. It publishes
 #   nothing and needs no secrets.
 #
-# docs/development/release.md says how to cut a release, which secrets it
+# docs/operations/release.md says how to cut a release, which secrets it
 # needs, and how to create each one.
 name: Release
 
@@ -67,7 +67,7 @@ jobs:
           KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
         run: |
           if [ -z "$KEY" ]; then
-            echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret isn't set; docs/development/release.md#secrets says how to create it."
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret isn't set; docs/operations/release.md#secrets says how to create it."
             exit 1
           fi
 
@@ -113,7 +113,7 @@ jobs:
       - name: Refuse while the repository is private
         if: github.event.repository.private
         run: |
-          echo "::error::The repository is private, so installed apps can't download this release. Make it public first (docs/development/release.md#before-the-first-release)."
+          echo "::error::The repository is private, so installed apps can't download this release. Make it public first (docs/operations/release.md#before-the-first-release)."
           exit 1
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

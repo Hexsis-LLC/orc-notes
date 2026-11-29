@@ -17,6 +17,11 @@ Start with [AGENTS.md](../AGENTS.md), then [product-decisions.md](product-decisi
 - [product-decisions.md](product-decisions.md): the owner's decisions about OR Notes, one entry each. Read before you rely on, record, or reverse one.
 - [adr/](adr/README.md): architecture decision records, numbered. Read before you change a choice an ADR records, and add one for an engineering choice that is hard to reverse.
 
+## Operations
+
+- [operations/install.md](operations/install.md): how people install Orc Notes with Homebrew, open it the first time while releases are unsigned, update it, and remove it. Read before you change the cask, the release, or anything a person sees while installing.
+- [operations/release.md](operations/release.md): how a release is built, checked, and published, its secrets and how to create each one, and what must be true before the first release. Read before you change the release workflow, `scripts/release/`, `crates/release-tools/`, or `packaging/`, or cut a release.
+
 ## Development
 
 - [development/setup.md](development/setup.md): how to set up a fresh machine with asdf, and how to add, remove, or upgrade a pinned tool. Read before you set up a machine or change `.tool-versions`.

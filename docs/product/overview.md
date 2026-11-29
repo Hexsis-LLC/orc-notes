@@ -87,7 +87,7 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - It keeps no state between calls and never needs the desktop app running. Its settings, including the update-check switch it shares with the desktop app, and the time of its last update check live in the app-data folder.
 - `ornotes link` builds **References** (`ornotes://` links) to a workspace, session, entry, version, comparison, or filtered view, and `ornotes show` opens them.
 - It writes the OR Notes skill into the global skill folders of Claude Code and Codex and refreshes it on the first run after the CLI is upgraded. It refuses writes while the skill is missing, failed to refresh, would be downgraded, or is older in a copy installed inside the project, and after a refresh until the agent rereads the skill and runs `ornotes skills ack`. A build that isn't the installed CLI runs only against other folders.
-- At most once a day it checks for a newer release, and the agent acknowledges each newer version once and passes it on. `ornotes update` installs it. No refusal ever depends on the network.
+- At most once a day it checks for a newer release, and the agent acknowledges each newer version once and passes it on. `ornotes update` hands it to the desktop app's updater, which installs the new bundle, CLI included. No refusal ever depends on the network.
 
 ## The desktop app
 
@@ -106,7 +106,9 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 
 ## Distribution
 
-- One bundle, at one version: the desktop app, the CLI it puts on the user's PATH, and the skill. v1 has no install without the app.
+- One bundle, at one version: the desktop app, the CLI inside it, and the skill. v1 has no install without the app.
+- It installs only through Homebrew, from the Hexsis tap: `brew install --cask hexsis-llc/tap/orc-notes`. The cask puts the app in `/Applications` and links the CLI onto the user's PATH from inside the app, and the app updates itself ([operations/install.md](../operations/install.md)).
+- Releases are unsigned for now: macOS asks the person to allow the app the first time they open it.
 - Releases come from GitHub Releases, so the repository must be public before the first one.
 - macOS first; Linux and Windows later.
 - MIT licence.

@@ -1,5 +1,5 @@
 //! `release-tools`: the release workflow's checks and renderers
-//! (docs/development/release.md). Each subcommand prints its result on
+//! (docs/operations/release.md). Each subcommand prints its result on
 //! standard output, or its refusal on standard error with exit code 1.
 
 use clap::{Parser, Subcommand};
