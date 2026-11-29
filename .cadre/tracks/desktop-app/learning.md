@@ -25,3 +25,15 @@ The archived `cli-proof-of-concept` learning (`.cadre/archive/cli-proof-of-conce
 - keep `.cadre/` out of formatters, now including Prettier and ESLint;
 - compute real SHA-256 handoff hashes.
 <!-- cadre:pattern-seed:end -->
+
+## Phase 1: Scaffold, checks, architecture records, and product docs
+
+- Execution `2026-11-29T00-07-38-351Z`; completed at `e71555c`.
+- **Pin versions that pass pnpm's minimum release age.** pnpm 12 refuses packages published within its release-age window and, when you pin one exactly, writes `minimumReleaseAgeExclude` entries into a new `pnpm-workspace.yaml`. Don't keep those: pick the newest version old enough instead. Tauri is pinned to the 2.12 line (`tauri ~2.12.7`, `tauri-build ~2.7.6`, `@tauri-apps/api 2.12.5`, `@tauri-apps/cli 2.12.6`). Use tilde requirements on the Tauri crates, because a caret requirement lets Cargo pick 2.13, whose minor no longer matches `@tauri-apps/api`.
+- **Stay on SvelteKit 2 and TypeScript 6.** The spec names SvelteKit 2, though SvelteKit 3 exists; the Svelte MCP docs now describe SvelteKit 3, where the adapter goes in `vite.config.ts`, so keep the adapter in `svelte.config.js`. `svelte-check` and `typescript-eslint` don't support TypeScript 7.
+- **The front end builds before cargo.** `tauri::generate_context!` needs `apps/desktop/build`, so `task check` runs the internal `app:check` task first. A fresh checkout that runs cargo directly fails until `pnpm build` has run.
+- **An HTTP library in `Cargo.lock` is allowed.** Tauri depends on `reqwest` for Android and iOS. The owner decided on 2026-11-29 that only network requests are forbidden, and the CLI's `Cargo.lock` test was removed (revision 3). Don't add a dependency-graph check; the CSP, capabilities, and ESLint guard against requests.
+- **Vitest uses Svelte's browser build through `mode === 'test'`** in `vite.config.ts`, not `process.env.VITEST`, which `svelte-check` rejects without Node types.
+- **Commit markers in a revised plan use the short SHA the journal recorded.** A full SHA was rejected as not preserving the completed task's commit.
+- **The instruction reference is decided** (ADR 0009): `ornotes:///instruction/<i>` for a global or harness instruction and `ornotes://<workspace>/instruction/<i>` for a workspace one. Phase 2 T2.5 makes the core's `Reference.workspace` optional.
+- **The command contract follows `strict-cli`'s approved spec,** not merged code. Phase 2 T2.1 reconciles it first.
