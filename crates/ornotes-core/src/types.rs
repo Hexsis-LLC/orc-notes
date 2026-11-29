@@ -1,7 +1,9 @@
 //! Small shared domain types and name rules.
 
 use crate::error::{Error, ErrorCode, Result};
+use crate::note_shape;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::fmt;
 use std::str::FromStr;
 
@@ -173,18 +175,30 @@ impl Reason {
 }
 
 /// A human note: Markdown text on an entry, written for a person, that isn't
-/// blank (spec FR-045). It lives outside the version snapshot, so only the
-/// commands that ask for it ever read it.
+/// blank and follows the shape [`crate::note_shape`] checks (spec FR-045). It
+/// lives outside the version snapshot, so only the commands that ask for it
+/// ever read it. Notes stored before the shape rule are read as they are;
+/// only new writes go through [`HumanNote::new`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HumanNote(String);
 
 impl HumanNote {
-    /// Accepts `text`, refusing blank text with `INVALID_INPUT`.
+    /// Accepts `text`, refusing blank text with `INVALID_INPUT` and text
+    /// that doesn't follow the shape with `HUMAN_NOTE_INVALID`.
     pub fn new(text: &str) -> Result<HumanNote> {
         if text.trim().is_empty() {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
-                "a human note can't be blank; write what the entry is, why it needs the human, the options, and your recommendation",
+                blank_note_message("a human note"),
+            ));
+        }
+        if let Some(problems) = note_shape::check(text) {
+            return Err(note_shape::refusal(
+                format!(
+                    "the human note doesn't follow the required shape: {}",
+                    problems.describe()
+                ),
+                Value::Object(problems.details()),
             ));
         }
         Ok(HumanNote(text.to_owned()))
@@ -193,6 +207,19 @@ impl HumanNote {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+/// The refusal of a blank note, such as "a human note" or "the human note
+/// for e12": it names the headings to write.
+pub(crate) fn blank_note_message(subject: &str) -> String {
+    let headings: Vec<String> = note_shape::HEADINGS
+        .iter()
+        .map(|heading| format!("`## {heading}`"))
+        .collect();
+    format!(
+        "{subject} can't be blank; write it as Markdown with these level-2 headings, in this order, each with text under it: {}",
+        headings.join(", ")
+    )
 }
 
 /// A staleness rule's length: a whole number of seconds above zero, declared

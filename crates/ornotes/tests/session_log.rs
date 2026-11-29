@@ -1,6 +1,6 @@
 mod support;
 
-use support::{Env, instruction_texts};
+use support::{Env, instruction_texts, noted};
 
 /// Session s1 with the entry e1.
 fn setup() -> Env {
@@ -167,7 +167,7 @@ fn session_to_resume() -> Env {
         "e2",
         "asked",
         "--human-note",
-        "Pick a colour.",
+        &noted("Pick a colour."),
     ]);
     env.write(&["log", "add", "Merged #12"]);
     env

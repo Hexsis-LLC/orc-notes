@@ -16,7 +16,7 @@ use ornotes_core::{Error, ErrorCode};
 use std::sync::LazyLock;
 use support::{
     MOVE_REASON, TestWorkspace, add_entry, delete_moving, human_note, human_notes, mark_deleted,
-    reason, remove_status_moving, set_status_noted, start_session,
+    noted, reason, remove_status_moving, set_status_noted, start_session,
 };
 
 /// Session s1 holding e1 in `work`/`doing`.
@@ -114,8 +114,8 @@ mod given_an_entry_in_doing {
         fn then_it_has_the_note() {
             let (mut test, workspace) = act();
             assert_eq!(
-                note_of(&mut test, &workspace, "e1").as_deref(),
-                Some("Please decide.")
+                note_of(&mut test, &workspace, "e1"),
+                Some(noted("Please decide."))
             );
         }
     }
@@ -289,10 +289,7 @@ mod given_the_baseline {
 
         test.write(|tx| entry::add(tx, &workspace, &session, &new_entry(Some("Decide."))));
 
-        assert_eq!(
-            note_of(&mut test, &workspace, "e1").as_deref(),
-            Some("Decide.")
-        );
+        assert_eq!(note_of(&mut test, &workspace, "e1"), Some(noted("Decide.")));
     }
 }
 
@@ -612,14 +609,14 @@ mod given_entries_in_waiting {
                 note_of(&mut test, &workspace, "e1"),
                 note_of(&mut test, &workspace, "e2"),
             );
-            assert_eq!(notes, (Some("One.".into()), Some("Two.".into())));
+            assert_eq!(notes, (Some(noted("One.")), Some(noted("Two."))));
         }
 
         #[test]
         fn then_each_entrys_new_version_carries_its_note() {
             let (mut test, workspace) = act();
             let view = test.read(|tx| entry::human_note(tx, &workspace, "e2", Some(2)));
-            assert_eq!(view.human_note.as_deref(), Some("Two."));
+            assert_eq!(view.human_note, Some(noted("Two.")));
         }
     }
 
@@ -790,10 +787,7 @@ mod given_entries_in_doing {
             )
         });
 
-        assert_eq!(
-            note_of(&mut test, &workspace, "e2").as_deref(),
-            Some("Two.")
-        );
+        assert_eq!(note_of(&mut test, &workspace, "e2"), Some(noted("Two.")));
     }
 
     #[test]

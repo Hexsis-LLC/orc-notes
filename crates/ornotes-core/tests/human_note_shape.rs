@@ -1,0 +1,246 @@
+//! A new human note must be Markdown with the six required level-2 headings,
+//! in order, each with text under it. Anything else is refused with
+//! `HUMAN_NOTE_INVALID`, naming what is wrong and showing the template.
+
+mod support;
+
+use ornotes_core::ErrorCode;
+use ornotes_core::note_shape::TEMPLATE;
+use ornotes_core::types::HumanNote;
+use ornotes_core::workflow::HumanNotes;
+use serde_json::Value;
+use support::noted;
+
+/// The six sections in order, each `(heading, text)`, as a note.
+fn note_of(sections: &[(&str, &str)]) -> String {
+    sections
+        .iter()
+        .map(|(heading, text)| format!("## {heading}\n\n{text}\n"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The required sections, in order, each with text.
+const SECTIONS: [(&str, &str); 6] = [
+    ("What this is", "Entry e1 is the release."),
+    ("What I need from you", "Pick a channel."),
+    ("Why it needs you", "Only you decide who gets it."),
+    ("Options", "1. Stable.\n2. Beta."),
+    ("My recommendation", "Option 1."),
+    ("How to answer", "Tell me in the chat."),
+];
+
+/// A refused note's details as a list of heading lines under `key`.
+fn listed(details: &Option<Value>, key: &str) -> Vec<String> {
+    details.as_ref().unwrap()[key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|heading| heading.as_str().unwrap().to_owned())
+        .collect()
+}
+
+mod given_a_note_in_the_required_shape {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        assert!(HumanNote::new(&note_of(&SECTIONS)).is_ok());
+    }
+
+    #[test]
+    fn when_other_headings_and_markdown_are_between_its_sections_then_it_is_accepted() {
+        let mut sections = SECTIONS.to_vec();
+        sections.insert(1, ("Background", "Some history.\n\n### More\n\n- a list"));
+        let note = format!("Intro text.\n\n{}", note_of(&sections));
+
+        assert!(HumanNote::new(&note).is_ok());
+    }
+
+    #[test]
+    fn when_a_section_holds_only_a_fenced_code_block_then_it_is_accepted() {
+        let mut sections = SECTIONS.to_vec();
+        sections[5] = ("How to answer", "```sh\nornotes entry show e1\n```");
+
+        assert!(HumanNote::new(&note_of(&sections)).is_ok());
+    }
+}
+
+mod given_the_template_a_refusal_shows {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        assert!(HumanNote::new(TEMPLATE).is_ok());
+    }
+}
+
+mod given_a_note_missing_a_heading {
+    use super::*;
+
+    mod when_it_is_made_a_human_note {
+        use super::*;
+
+        fn act() -> ornotes_core::Error {
+            let without: Vec<(&str, &str)> = SECTIONS
+                .iter()
+                .copied()
+                .filter(|(heading, _)| *heading != "How to answer")
+                .collect();
+            HumanNote::new(&note_of(&without)).unwrap_err()
+        }
+
+        #[test]
+        fn then_it_is_refused_as_human_note_invalid() {
+            assert_eq!(act().code, ErrorCode::HumanNoteInvalid);
+        }
+
+        #[test]
+        fn then_the_details_name_the_missing_heading() {
+            assert_eq!(listed(&act().details, "missing"), ["## How to answer"]);
+        }
+
+        #[test]
+        fn then_the_message_names_the_missing_heading() {
+            assert!(act().message.contains("`## How to answer`"));
+        }
+
+        #[test]
+        fn then_the_message_shows_the_template() {
+            assert!(act().message.contains(TEMPLATE));
+        }
+    }
+}
+
+mod given_a_note_with_two_headings_swapped {
+    use super::*;
+
+    mod when_it_is_made_a_human_note {
+        use super::*;
+
+        fn act() -> ornotes_core::Error {
+            let mut sections = SECTIONS.to_vec();
+            sections.swap(3, 4);
+            HumanNote::new(&note_of(&sections)).unwrap_err()
+        }
+
+        #[test]
+        fn then_it_is_refused_as_human_note_invalid() {
+            assert_eq!(act().code, ErrorCode::HumanNoteInvalid);
+        }
+
+        #[test]
+        fn then_the_details_name_one_heading_out_of_order() {
+            assert_eq!(listed(&act().details, "out_of_order").len(), 1);
+        }
+
+        #[test]
+        fn then_the_heading_named_out_of_order_is_one_of_the_swapped_pair() {
+            let named = listed(&act().details, "out_of_order");
+            assert!(
+                ["## Options", "## My recommendation"].contains(&named[0].as_str()),
+                "{named:?}"
+            );
+        }
+    }
+}
+
+mod given_a_note_with_an_empty_section {
+    use super::*;
+
+    mod when_it_is_made_a_human_note {
+        use super::*;
+
+        fn act() -> ornotes_core::Error {
+            let mut sections = SECTIONS.to_vec();
+            sections[2] = ("Why it needs you", "   ");
+            HumanNote::new(&note_of(&sections)).unwrap_err()
+        }
+
+        #[test]
+        fn then_it_is_refused_as_human_note_invalid() {
+            assert_eq!(act().code, ErrorCode::HumanNoteInvalid);
+        }
+
+        #[test]
+        fn then_the_details_name_the_empty_heading() {
+            assert_eq!(listed(&act().details, "empty"), ["## Why it needs you"]);
+        }
+    }
+}
+
+mod given_a_note_with_a_heading_repeated {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_details_name_the_repeated_heading() {
+        let mut sections = SECTIONS.to_vec();
+        sections.push(("Options", "3. Wait."));
+
+        let error = HumanNote::new(&note_of(&sections)).unwrap_err();
+
+        assert_eq!(listed(&error.details, "repeated"), ["## Options"]);
+    }
+}
+
+mod given_a_note_whose_last_heading_is_inside_a_code_block {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_details_name_that_heading_missing() {
+        let mut note = note_of(&SECTIONS[..5]);
+        note.push_str("\n```markdown\n## How to answer\n\nTell me.\n```\n");
+
+        let error = HumanNote::new(&note).unwrap_err();
+
+        assert_eq!(listed(&error.details, "missing"), ["## How to answer"]);
+    }
+}
+
+mod given_a_one_line_note_with_bold_labels {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_refused_as_human_note_invalid() {
+        let note = "**What this is:** Entry e1. **Why it needs you:** Money. **Options:** 1. Buy. 2. Don't. **My recommendation:** Buy.";
+
+        assert_eq!(
+            HumanNote::new(note).unwrap_err().code,
+            ErrorCode::HumanNoteInvalid
+        );
+    }
+}
+
+mod given_human_notes_where_one_isnt_in_the_required_shape {
+    use super::*;
+
+    mod when_they_are_parsed {
+        use super::*;
+
+        fn act() -> ornotes_core::Error {
+            let json = serde_json::json!({ "e1": noted("One."), "e2": "Two." }).to_string();
+            HumanNotes::parse(&json).unwrap_err()
+        }
+
+        #[test]
+        fn then_they_are_refused_as_human_note_invalid() {
+            assert_eq!(act().code, ErrorCode::HumanNoteInvalid);
+        }
+
+        #[test]
+        fn then_the_details_name_only_that_entry() {
+            let ids: Vec<String> = act().details.unwrap()["entries"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|entry| entry["id"].as_str().unwrap().to_owned())
+                .collect();
+            assert_eq!(ids, ["e2"]);
+        }
+
+        #[test]
+        fn then_the_message_names_that_entry() {
+            assert!(act().message.contains("the human note for e2"));
+        }
+    }
+}

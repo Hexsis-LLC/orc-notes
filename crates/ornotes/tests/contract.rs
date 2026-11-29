@@ -2,7 +2,7 @@ mod support;
 
 use ornotes_core::ErrorCode;
 use serde_json::Value;
-use support::Env;
+use support::{Env, noted};
 
 /// Describes a JSON value's structure: object keys (sorted) with the shape of
 /// each value, the shape of an array's first item, and `_` for a scalar.
@@ -116,7 +116,7 @@ fn shapes() -> Vec<(String, String)> {
             "set",
             "e1",
             "--text",
-            "For a person.",
+            &noted("For a person."),
         ]),
     );
     record("entry human-note", env.json(&["entry", "human-note", "e1"]));
@@ -171,7 +171,7 @@ fn shapes() -> Vec<(String, String)> {
         "e3",
         "asked",
         "--human-note",
-        "Please answer.",
+        &noted("Please answer."),
     ]);
     record(
         "log add",
@@ -574,6 +574,7 @@ mod given_the_error_codes {
                 "ENTRY_HAS_DEPENDENTS",
                 "REASON_REQUIRED",
                 "HUMAN_NOTE_REQUIRED",
+                "HUMAN_NOTE_INVALID",
                 "NO_CHANGE",
                 "REGROUP_CHANGES_DONE",
                 "NO_PATH_TO_DONE",
