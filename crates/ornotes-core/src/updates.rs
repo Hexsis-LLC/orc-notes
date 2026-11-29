@@ -1,4 +1,4 @@
-//! Updates (desktop-app spec FR-037, ADR 0010): the settings file the CLI and
+//! Updates (desktop-app spec FR-037, ADR 0011): the settings file the CLI and
 //! the app share, where releases come from, comparing versions, the
 //! once-a-day check, and acknowledging each newer release once.
 //!

@@ -2,18 +2,24 @@
 //! never creates, migrates, or backs up the database: it reports whether the
 //! database is missing or at another schema and waits for the CLI, which owns
 //! every write, to put it in order.
+//!
+//! A database at an older schema the app still reads is read through a copy
+//! in memory: SQLite's backup API reads the file into memory, the core's
+//! migrations bring the copy to this core's schema, and every read runs on
+//! the copy, copied again whenever another connection commits. Nothing is
+//! written to the file or beside it.
 
 use crate::error::Result;
-use crate::schema::SCHEMA_VERSION;
+use crate::schema::{self, SCHEMA_VERSION};
 use crate::store::{BUSY_TIMEOUT, DATABASE_FILE};
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-/// The oldest schema the app reads. Schema 4 only adds `entries.checked_at`,
-/// the staleness clock, which no read the app makes uses, so the app also
-/// reads a database the CLI hasn't migrated yet, one version behind. A
-/// schema change past 4 must revisit this: a test pins both numbers.
+/// The oldest schema the app reads. A database at it or later, but older
+/// than this core's schema, is read through a copy in memory brought up to
+/// this core's schema, so the app reads a database the CLI hasn't migrated
+/// yet. A test pins both numbers.
 pub const OLDEST_READABLE: i64 = 3;
 
 /// Whether the app reads a database at `version` as it is.
@@ -60,6 +66,9 @@ pub enum Opened {
 pub struct ReadOnlyStore {
     conn: Connection,
     status: DatabaseStatus,
+    /// For a database at an older schema: its copy in memory at this core's
+    /// schema, and the file's `data_version` when it was copied.
+    upgraded: Option<Box<(Connection, i64)>>,
 }
 
 /// Opens the database in `dir` read-only, creating nothing when it's
@@ -98,7 +107,11 @@ pub fn open(dir: &Path) -> Result<Opened> {
         app_schema_version: SCHEMA_VERSION,
     };
     Ok(match state {
-        DatabaseState::Ready => Opened::Ready(ReadOnlyStore { conn, status }),
+        DatabaseState::Ready => Opened::Ready(ReadOnlyStore {
+            conn,
+            status,
+            upgraded: None,
+        }),
         _ => Opened::Unavailable(status),
     })
 }
@@ -122,14 +135,37 @@ impl ReadOnlyStore {
         &self.conn
     }
 
-    /// Runs `f` in one read transaction, so it sees one consistent state.
+    /// Runs `f` in one read transaction, so it sees one consistent state. A
+    /// database at an older schema is read through its copy in memory.
     pub fn read<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
-        let tx = self
-            .conn
-            .transaction_with_behavior(TransactionBehavior::Deferred)?;
+        let conn = if self.status.schema_version == Some(SCHEMA_VERSION) {
+            &mut self.conn
+        } else {
+            self.upgraded()?
+        };
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Deferred)?;
         let value = f(&tx)?;
         tx.commit()?;
         Ok(value)
+    }
+
+    /// The copy in memory of a database at an older schema, copied again
+    /// when another connection has committed to the file since.
+    fn upgraded(&mut self) -> Result<&mut Connection> {
+        let version = self.data_version()?;
+        let fresh = matches!(self.upgraded.as_deref(), Some((_, copied)) if *copied == version);
+        if !fresh {
+            let mut copy = Connection::open_in_memory()?;
+            rusqlite::backup::Backup::new(&self.conn, &mut copy)?.run_to_completion(
+                1024,
+                std::time::Duration::ZERO,
+                None,
+            )?;
+            schema::migrate(&mut copy, |_| Ok(()))?;
+            copy.pragma_update(None, "query_only", true)?;
+            self.upgraded = Some(Box::new((copy, version)));
+        }
+        Ok(&mut self.upgraded.as_mut().expect("copied above").0)
     }
 
     /// SQLite's `data_version`, which changes when another connection

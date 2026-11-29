@@ -271,6 +271,8 @@ fn snapshot(title: &str, status: &str, group: StatusGroup) -> String {
         blocked_by: Vec::new(),
         related_to: Vec::new(),
         deleted: false,
+        next_step: None,
+        next_by: None,
     })
     .unwrap()
 }

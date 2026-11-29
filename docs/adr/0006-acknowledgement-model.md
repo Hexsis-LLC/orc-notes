@@ -14,6 +14,10 @@ status: accepted
 
 > Amended on 2026-11-29: a close instruction can be acknowledged only while it is pending, that is, after a `session close` refused over it stored it. This reverses "A close instruction can still be acknowledged before any close stored it, such as after a close refused with `SESSION_NOT_EMPTY` printed it" in the second note above, and "`instructions ack` accepts a `close` instruction that applies to the session" below. Acknowledging one earlier, such as right after the session started, let an agent get past it without the close ever showing it. Now `instructions ack` refuses a close instruction that isn't pending with `INSTRUCTION_NOT_PENDING`, and when it applies to the session and has no acknowledgement since the latest start, the refusal says to run `ornotes session close <session>` first. A close refused for another reason (a pending instruction, or `SESSION_NOT_EMPTY`) still prints the close instructions but stores none, so its text says to settle that refusal and close again rather than how to acknowledge them; once the session is empty, the close is refused over them, and they can be acknowledged (PR #27 round 4 review, [decision](../product-decisions.md#have-agents-acknowledge-due-instructions)).
 
+> Amended on 2026-11-29: pending friction keys and checkpoint items hold a session's writes too, so the order of refusals now has seven checks: `FRICTION_PENDING` (check 4) and `CHECKPOINT_PENDING` (check 5) come between `INSTRUCTIONS_PENDING` and `ENTRIES_OVERDUE` (now check 6), and the command's own rules (now check 7) include `NEXT_STEP_REQUIRED` and `ENTRY_DRIFTING`. The sections "The order of refusals" and "Exemptions that prevent a deadlock" below are rewritten to match, and take in the narrowed check 3 and the exemption of `skills ack` from the notes above; in those notes, "check 4" now means check 6, and "check 5" check 7. `session close` meets checks 4 and 5 after a stored pending instruction and before `SESSION_NOT_EMPTY` and its close instructions, so a refused close stores no close instruction while friction or a checkpoint is pending. Each new hold has a command that clears it and skips it, listed with the exemptions. [ADR 0010](0010-tracking-health-schema-version-5.md) records the tables and how each item and key is settled ([checkpoints](../product-decisions.md#run-checkpoints-for-the-agent-and-settle-each-item), [friction](../product-decisions.md#track-friction-and-bring-it-to-the-user), [drift](../product-decisions.md#refuse-writes-to-an-entry-whose-next-step-has-drifted)).
+
+> Amended on 2026-11-29: `instructions ack <id>...` takes several instructions and records nothing if any named one isn't pending, refusing with `INSTRUCTION_NOT_PENDING` and listing each. A session write given `--for <instruction>` (repeatable) passes check 3 only when it names every pending start and write instruction of the session; it then acknowledges each in the write's transaction, with the command and what it wrote as the acknowledgement's `evidence`, and naming an instruction that isn't pending refuses it. An `every:<N>/<duration>` instruction becomes pending at the first session write at which at least N writes and at least the duration have passed since it last came due in the session, counted from the session's latest start the first time; `every:<N>` is unchanged ([decision](../product-decisions.md#have-agents-acknowledge-due-instructions), [decision](../product-decisions.md#give-each-session-harness-aware-instructions)).
+
 The owner decided that due instructions and a refreshed skill must be acknowledged before an agent writes again ([instructions](../product-decisions.md#have-agents-acknowledge-due-instructions), [skill](../product-decisions.md#gate-writes-on-a-current-acknowledged-skill)). This records how the CLI tracks what is pending, what clears it, the order in which writes are refused, and how an agent can always get unstuck. The tables are in [ADR 0005](0005-schema-version-3-reasons-events-and-rules.md).
 
 ## Instructions
@@ -36,21 +40,28 @@ A command meets these checks in order, and the first that fails refuses it:
 
 1. `NOT_INSTALLED_CLI`, for every command, reads included: a build that isn't the first `ornotes` on `PATH` runs only when `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` are both set.
 2. The skill gate, for every write: `SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`, then `SKILL_ACK_REQUIRED`.
-3. `INSTRUCTIONS_PENDING`, for every session write and `session close`.
-4. `ENTRIES_OVERDUE`, for every session write while the acting session holds an overdue entry.
-5. The command's own rules.
+3. `INSTRUCTIONS_PENDING`, for every session write while a start or write instruction is pending in the acting session, and for `session close` while any instruction is pending.
+4. `FRICTION_PENDING`, for every session write and `session close` while a friction key is pending in the acting session.
+5. `CHECKPOINT_PENDING`, for every session write and `session close` while a checkpoint of the acting session has pending items.
+6. `ENTRIES_OVERDUE`, for every session write while the acting session holds an overdue entry.
+7. The command's own rules, including `NEXT_STEP_REQUIRED` and `ENTRY_DRIFTING`.
 
-Checks 3 and 4 run inside the command's transaction, so a refused command changes nothing.
+Checks 3 to 6 run inside the command's transaction in `session_work::session_write`, so a refused command changes nothing.
 
 ## Exemptions that prevent a deadlock
 
 A refusal must never block the only command that clears it:
 
-- `skills install`, `skills status`, and `skills ack` skip the skill gate.
-- `instructions ack` skips `INSTRUCTIONS_PENDING` and `ENTRIES_OVERDUE`, and isn't counted as a write.
-- `entry status`, `entry workflow`, `entry move`, and `entry touch` on an overdue entry skip `ENTRIES_OVERDUE`.
+- `skills install` and `skills status` skip the skill gate, and `skills ack` skips `SKILL_ACK_REQUIRED`.
+- `instructions ack` skips checks 3 to 6, and isn't counted as a write.
+- `friction settle` skips checks 4 to 6, and isn't counted as a write. `friction add` skips check 5, so the agent can record the friction a checkpoint's `friction` item asks about.
+- `checkpoint settle` skips checks 5 and 6, and isn't counted as a write.
+- A write whose subject is the entry or fog item of a pending checkpoint item skips check 5, so the write that resolves the item can run.
+- `entry status`, `entry workflow`, `entry move`, and `entry touch` on an overdue entry skip check 6, and check 5 too: an entry that went overdue after a checkpoint opened has no item, so without it the overdue hold would refuse every write, including the one that settles an item only a write settles, and the checkpoint hold would refuse the write that resolves the overdue entry.
+- `entry next`, and any write that sets its subject's next step, skips `ENTRY_DRIFTING` and `NEXT_STEP_REQUIRED` for that entry and skips check 6 for it, as `entry touch` does.
+- Finishing a drifting entry, or one with no next step, skips `ENTRY_DRIFTING` and `NEXT_STEP_REQUIRED`.
 - `session keep` and `session close` clear `STALE_SESSIONS`, which only `session start` and `session resume` meet, and the session being resumed doesn't count as stale.
-- Reads are never held by acknowledgements.
+- Reads are never held by acknowledgements, friction, or checkpoints.
 
 ## Considered Options
 

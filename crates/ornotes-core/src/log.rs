@@ -1,15 +1,23 @@
 //! The session log: a chronological, append-only journal belonging to one
 //! session, for decisions, approvals, merges, and other events that aren't one
 //! entry's state. Lines are never edited or removed.
+//!
+//! A line that defers, promises, or hands off something creates its
+//! follow-ups: entries made in the same command, each related to the
+//! entries the line names, and recorded on the line in `log_line_follow_ups`
+//! (spec FR-018 to FR-020, ADR 0010).
 
 use crate::clock;
-use crate::entry::{self, Since};
+use crate::entry::{self, Entry, NewEntry, Since};
 use crate::error::{Error, ErrorCode, Result};
+use crate::next_step::{self, NextStep};
 use crate::session::{self, Session};
 use crate::version::entry_id;
+use crate::workflow;
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
+use serde_json::json;
 
 /// The longest text one log line holds, in characters.
 pub const MAX_TEXT: usize = 4_000;
@@ -25,7 +33,34 @@ pub struct LogLine {
     pub text: String,
     pub session: String,
     pub entries: Vec<String>,
+    /// The IDs of the follow-up entries the line created, empty when none.
+    pub follow_ups: Vec<String>,
     pub written_at: String,
+}
+
+/// One follow-up a log line creates: the new entry's title and its next
+/// step.
+#[derive(Debug, Clone)]
+pub struct FollowUp {
+    pub title: String,
+    pub next_step: NextStep,
+}
+
+/// The follow-ups a log line creates, all in one workflow and one
+/// unfinished status of it.
+#[derive(Debug, Clone)]
+pub struct FollowUps {
+    pub workflow: String,
+    pub status: String,
+    pub items: Vec<FollowUp>,
+}
+
+/// A line just written and the follow-up entries its command created, in
+/// the order given.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Logged {
+    pub line: LogLine,
+    pub follow_ups: Vec<Entry>,
 }
 
 /// A page of log lines, oldest first, and how many earlier lines that
@@ -67,30 +102,186 @@ pub fn add(
     text: &str,
     entries: &[String],
 ) -> Result<LogLine> {
+    add_with_follow_ups(conn, workspace, acting, text, entries, None).map(|logged| logged.line)
+}
+
+/// [`add`], also creating `follow_ups`, when given, as `entry add` would in
+/// the acting session: each with the line's text as its body, related to
+/// each entry the line names, with its own next step, and recorded on the
+/// line (spec FR-018, FR-019). A named entry that has no next step or is
+/// drifting refuses the whole command before anything is written, so the
+/// line it would add isn't counted; any later refusal, such as an invalid
+/// title or a done status, rolls back the line with the transaction.
+pub fn add_with_follow_ups(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    text: &str,
+    entries: &[String],
+    follow_ups: Option<&FollowUps>,
+) -> Result<Logged> {
     validate_text(text)?;
-    let mut rows: Vec<i64> = Vec::new();
+    let mut named: Vec<Entry> = Vec::new();
     for id in entries {
-        let row = entry::get_live(conn, workspace, id)?.row;
-        if rows.contains(&row) {
+        let found = entry::get_live(conn, workspace, id)?;
+        if named.iter().any(|other| other.row == found.row) {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
                 format!("{id} is named twice; name each entry once"),
             ));
         }
-        rows.push(row);
+        named.push(found);
+    }
+    let rows: Vec<i64> = named.iter().map(|found| found.row).collect();
+    next_step::ensure_current(conn, &rows)?;
+    if let Some(follow_ups) = follow_ups {
+        check_follow_ups(conn, workspace, follow_ups)?;
     }
     conn.execute(
         "INSERT INTO log_lines (session_id, text, written_at) VALUES (?1, ?2, ?3)",
         params![acting.id, text, clock::now()],
     )?;
     let line = conn.last_insert_rowid();
-    for row in rows {
+    for row in &rows {
         conn.execute(
             "INSERT INTO log_line_entries (log_line_id, entry_id) VALUES (?1, ?2)",
             params![line, row],
         )?;
     }
-    load(conn, line)
+    let ids: Vec<String> = named.into_iter().map(|found| found.id).collect();
+    let created = match follow_ups {
+        Some(follow_ups) => {
+            create_follow_ups(conn, workspace, acting, line, text, &ids, follow_ups)?
+        }
+        None => Vec::new(),
+    };
+    Ok(Logged {
+        line: load(conn, line)?,
+        follow_ups: created,
+    })
+}
+
+/// Creates `follow_ups` for the line `line`, already written in the acting
+/// session's log, as [`add_with_follow_ups`] creates them: each with the
+/// line's text as its body, related to each live entry the line names (a
+/// named entry deleted since is left out), and recorded on the line. For
+/// settling a checkpoint's `log_line` item with a follow-up (spec FR-035).
+/// A line of another session is refused with `NOT_IN_ACTING_SESSION`, and a
+/// named entry with no next step or drifting with `NEXT_STEP_REQUIRED` or
+/// `ENTRY_DRIFTING`, since each follow-up links to it.
+pub fn follow_up(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    line: i64,
+    follow_ups: &FollowUps,
+) -> Result<Vec<Entry>> {
+    let (text, session_id, session): (String, i64, String) = conn
+        .query_row(
+            "SELECT l.text, l.session_id, s.name FROM log_lines l
+               JOIN sessions s ON s.id = l.session_id
+              WHERE l.id = ?1 AND s.workspace_id = ?2",
+            params![line, workspace.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                "no such log line in this workspace".to_owned(),
+            )
+        })?;
+    if session_id != acting.id {
+        return Err(Error::new(
+            ErrorCode::NotInActingSession,
+            format!(
+                "the log line belongs to the session '{session}', not the acting session '{}'; create its follow-ups with --session {session}",
+                acting.name
+            ),
+        )
+        .with_details(json!({"session": session})));
+    }
+    let live: Vec<(i64, i64)> = {
+        let mut stmt = conn.prepare_cached(
+            "SELECT e.id, e.number FROM log_line_entries le
+               JOIN entries e ON e.id = le.entry_id
+               JOIN sessions s ON s.id = e.session_id
+              WHERE le.log_line_id = ?1 AND e.deleted_at IS NULL AND s.deleted_at IS NULL
+              ORDER BY e.number",
+        )?;
+        stmt.query_map([line], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let rows: Vec<i64> = live.iter().map(|(row, _)| *row).collect();
+    next_step::ensure_current(conn, &rows)?;
+    check_follow_ups(conn, workspace, follow_ups)?;
+    let ids: Vec<String> = live
+        .into_iter()
+        .map(|(_, number)| entry_id(number))
+        .collect();
+    create_follow_ups(conn, workspace, acting, line, &text, &ids, follow_ups)
+}
+
+/// Refuses follow-ups that couldn't all be created before anything is
+/// written: none given, an unknown workflow or status, a done-group status,
+/// which no entry starts in, or an invalid title.
+fn check_follow_ups(
+    conn: &Connection,
+    workspace: &Workspace,
+    follow_ups: &FollowUps,
+) -> Result<()> {
+    if follow_ups.items.is_empty() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "give at least one follow-up".to_owned(),
+        ));
+    }
+    let workflow = workflow::get(conn, workspace, &follow_ups.workflow)?;
+    let status = workflow.status(&follow_ups.status)?;
+    entry::refuse_done_target(&workflow, status, |unfinished| {
+        format!(
+            "a follow-up starts unfinished, so give `--follow-up-status` one of the unfinished statuses of '{}' ({unfinished})",
+            workflow.name
+        )
+    })?;
+    for item in &follow_ups.items {
+        entry::validate_title(&item.title)?;
+    }
+    Ok(())
+}
+
+/// Creates each follow-up of the line `line` in the acting session, with
+/// `text` as its body, related to each of `related`, and records it on the
+/// line. Its log mark is the newest line, so the line that created it never
+/// counts toward its drift.
+fn create_follow_ups(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    line: i64,
+    text: &str,
+    related: &[String],
+    follow_ups: &FollowUps,
+) -> Result<Vec<Entry>> {
+    let mut created = Vec::new();
+    for item in &follow_ups.items {
+        let new = NewEntry {
+            title: item.title.clone(),
+            workflow: follow_ups.workflow.clone(),
+            status: follow_ups.status.clone(),
+            body: Some(text.to_owned()),
+            related_to: related.to_vec(),
+            next_step: Some(item.next_step.clone()),
+            ..Default::default()
+        };
+        let added = entry::add_in(conn, workspace, acting, acting.id, &new)?;
+        conn.execute(
+            "INSERT INTO log_line_follow_ups (log_line_id, entry_id) VALUES (?1, ?2)",
+            params![line, added.row],
+        )?;
+        created.push(added);
+    }
+    Ok(created)
 }
 
 fn load(conn: &Connection, row: i64) -> Result<LogLine> {
@@ -105,6 +296,7 @@ fn load(conn: &Connection, row: i64) -> Result<LogLine> {
         text,
         session,
         entries: line_entries(conn, row)?,
+        follow_ups: line_follow_ups(conn, row)?,
         written_at,
     })
 }
@@ -113,6 +305,17 @@ fn line_entries(conn: &Connection, row: i64) -> Result<Vec<String>> {
     let mut stmt = conn.prepare_cached(
         "SELECT e.number FROM log_line_entries le JOIN entries e ON e.id = le.entry_id
           WHERE le.log_line_id = ?1 ORDER BY e.number",
+    )?;
+    let numbers = stmt.query_map([row], |r| r.get::<_, i64>(0))?;
+    Ok(numbers
+        .map(|number| number.map(entry_id))
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+fn line_follow_ups(conn: &Connection, row: i64) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT e.number FROM log_line_follow_ups f JOIN entries e ON e.id = f.entry_id
+          WHERE f.log_line_id = ?1 ORDER BY e.number",
     )?;
     let numbers = stmt.query_map([row], |r| r.get::<_, i64>(0))?;
     Ok(numbers

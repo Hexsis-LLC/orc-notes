@@ -17,14 +17,14 @@ use support::{TestWorkspace, add_entry, close_session, reason_of, start_session}
 const START: &str = "i1";
 
 /// The baseline's workspace close instruction.
-const CLOSE: &str = "i3";
+const CLOSE: &str = "i2";
 
 /// The global close instruction the setup adds.
-const GLOBAL_CLOSE: &str = "i4";
+const GLOBAL_CLOSE: &str = "i3";
 
-/// A baseline workspace with a global close instruction (i4) and the empty
+/// A baseline workspace with a global close instruction (i3) and the empty
 /// session s1, its start instruction acknowledged: the close instructions
-/// i3 and i4 apply to it, and neither is acknowledged.
+/// i2 and i3 apply to it, and neither is acknowledged.
 fn setup() -> (TestWorkspace, Workspace, Session) {
     let mut test = TestWorkspace::new();
     test.write(|tx| {
@@ -211,7 +211,15 @@ mod given_a_close_refused_over_the_close_instructions {
     fn when_the_session_writes_then_the_write_is_counted() {
         let (mut test, workspace, started) = setup_refused();
 
-        test.write(|tx| session_work::session_write(tx, &workspace, &started, None, || Ok(())));
+        test.write(|tx| {
+            session_work::session_write(
+                tx,
+                &workspace,
+                &started,
+                &ornotes_core::session_work::WriteOptions::default(),
+                || Ok(()),
+            )
+        });
 
         assert_eq!(
             test.read(|tx| session::get(tx, started.id)).write_count,

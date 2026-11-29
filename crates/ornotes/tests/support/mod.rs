@@ -37,6 +37,16 @@ pub struct Env {
     pub claude: PathBuf,
     pub bin: PathBuf,
     pub repo: PathBuf,
+    /// Whether runs give the next step a command needs when it leaves it
+    /// out; see [`Env::args_with_next_step`]. On by default, so tests of other
+    /// rules don't each repeat it; the tests of next steps turn it off.
+    pub fill_next_steps: bool,
+    /// Whether a `session start` that succeeds has its first checkpoint
+    /// opened and settled at once; see [`Env::settle_first_checkpoint`]. On
+    /// by default, so the session's writes in a test, which runs well within
+    /// the checkpoint's minimum interval, never bring one due; the tests of
+    /// checkpoints turn it off.
+    pub settle_first_checkpoints: bool,
 }
 
 impl Env {
@@ -67,6 +77,8 @@ impl Env {
             claude,
             bin,
             repo,
+            fill_next_steps: true,
+            settle_first_checkpoints: true,
         }
     }
 
@@ -128,19 +140,155 @@ impl Env {
         self.ack_pending(session);
     }
 
+    /// `args` with `--next-step` and `--next-by` added when
+    /// [`Env::fill_next_steps`] is on, they aren't given, and the command
+    /// needs them: `entry add` and `fog promote` always, and `entry status`,
+    /// `entry workflow`, and `entry restore` when the entry lands in an
+    /// unfinished status, read from the database.
+    pub fn args_with_next_step<'a>(&self, args: &[&'a str]) -> Vec<&'a str> {
+        let mut all = args.to_vec();
+        if !self.fill_next_steps
+            || args
+                .iter()
+                .any(|arg| *arg == "--next-step" || *arg == "--next-by")
+        {
+            return all;
+        }
+        let Some(at) = args.windows(2).position(|pair| {
+            matches!(
+                pair,
+                ["entry", "add" | "status" | "workflow" | "restore"] | ["fog", "promote"]
+            )
+        }) else {
+            return all;
+        };
+        let rest = &args[at + 1..];
+        let positional = |index: usize| {
+            rest.iter()
+                .skip(1)
+                .filter(|arg| !arg.starts_with("--"))
+                .nth(index)
+                .copied()
+        };
+        let flag = |name: &str| {
+            rest.iter()
+                .position(|arg| *arg == name)
+                .and_then(|index| rest.get(index + 1))
+                .copied()
+        };
+        let unfinished = match rest[0] {
+            "add" | "promote" => true,
+            "status" => match (positional(0), positional(1)) {
+                (Some(entry), Some(status)) => self.lands_unfinished(
+                    "SELECT st.status_group FROM entries e
+                       JOIN statuses st ON st.workflow_id = e.workflow_id
+                      WHERE 'e' || e.number = ?1 AND st.name = ?2",
+                    &[entry, status],
+                ),
+                _ => false,
+            },
+            "workflow" => match (positional(1), flag("--status")) {
+                (Some(workflow), Some(status)) => self.lands_unfinished(
+                    "SELECT st.status_group FROM workflows w
+                       JOIN statuses st ON st.workflow_id = w.id
+                      WHERE w.name = ?1 AND st.name = ?2",
+                    &[workflow, status],
+                ),
+                _ => false,
+            },
+            "restore" => match positional(0) {
+                Some(entry) => self.lands_unfinished(
+                    "SELECT st.status_group FROM entries e
+                       JOIN statuses st ON st.id = e.status_id
+                      WHERE 'e' || e.number = ?1",
+                    &[entry],
+                ),
+                None => false,
+            },
+            _ => false,
+        };
+        if unfinished {
+            all.extend(["--next-step", NEXT_STEP, "--next-by", "agent"]);
+        }
+        all
+    }
+
+    /// Whether any status group `sql` selects for `params` is unfinished.
+    /// False before the database exists.
+    fn lands_unfinished(&self, sql: &str, params: &[&str]) -> bool {
+        let path = self.data.join("ornotes.db");
+        if !path.exists() {
+            return false;
+        }
+        let conn = rusqlite::Connection::open(path).unwrap();
+        let mut stmt = conn.prepare(sql).unwrap();
+        let groups: Vec<String> = stmt
+            .query_map(rusqlite::params_from_iter(params), |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        groups.iter().any(|group| group != "done")
+    }
+
     /// Runs the CLI in `dir` with extra environment variables.
     pub fn run_with(&self, dir: &Path, args: &[&str], envs: &[(&str, &str)]) -> Run {
+        let args = self.args_with_next_step(args);
         let mut command = self.command(dir);
-        command.args(args);
+        command.args(&args);
         for (key, value) in envs {
             command.env(key, value);
         }
         let output = command.output().unwrap();
-        Run {
+        let run = Run {
             code: output.status.code().unwrap_or(-1),
             stdout: String::from_utf8(output.stdout).unwrap(),
             stderr: String::from_utf8(output.stderr).unwrap(),
+        };
+        if run.code == 0
+            && self.settle_first_checkpoints
+            && let Some(at) = args
+                .windows(2)
+                .position(|pair| pair == ["session", "start"])
+            && let Some(name) = args.get(at + 2)
+        {
+            self.settle_first_checkpoint(name);
         }
+        run
+    }
+
+    /// Opens the first checkpoint of the session `name` just started, with
+    /// the core's `checkpoint run`, and settles its one item, the friction
+    /// question of a session that has done nothing yet, as `none`. It calls
+    /// the core directly because the session's start instructions, which
+    /// hold `ornotes checkpoint run`, are still pending.
+    pub fn settle_first_checkpoint(&self, name: &str) {
+        use ornotes_core::checkpoint::{self, ItemId, Outcome, Settle};
+        let mut store = ornotes_core::Store::open(&self.data).unwrap();
+        store
+            .write(|tx| {
+                let row: i64 = tx.query_row(
+                    "SELECT id FROM sessions WHERE name = ?1 ORDER BY id DESC LIMIT 1",
+                    [name],
+                    |row| row.get(0),
+                )?;
+                let session = ornotes_core::session::get(tx, row)?;
+                let workspace = ornotes_core::workspace::list(tx)?
+                    .into_iter()
+                    .find(|workspace| workspace.id == session.workspace_id)
+                    .expect("the session's workspace exists");
+                let opened = checkpoint::run(tx, &workspace, &session)?;
+                let ids = opened
+                    .pending()
+                    .map(|item| ItemId::parse(&item.id))
+                    .collect::<ornotes_core::Result<Vec<_>>>()?;
+                let settle = Settle {
+                    outcome: Outcome::NoFriction,
+                    note: None,
+                    follow_ups: None,
+                };
+                checkpoint::settle(tx, &workspace, &session, &ids, &settle)
+            })
+            .unwrap();
     }
 
     /// Runs the CLI in the repository.
@@ -193,6 +341,9 @@ impl Env {
         dir
     }
 }
+
+/// The next step [`Env`] gives a command that needs one and leaves it out.
+pub const NEXT_STEP: &str = "Carry on.";
 
 /// The built `ornotes` binary the tests run.
 pub fn built_binary() -> PathBuf {

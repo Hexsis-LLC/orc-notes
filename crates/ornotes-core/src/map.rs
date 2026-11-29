@@ -1,9 +1,12 @@
 //! Maps: entries nested by "part of", with their "blocked by" links and fog
-//! items, for the workspace, a session, or an entry (spec FR-023).
+//! items, for the workspace, a session, or an entry (spec FR-023), each
+//! parent rolling up what sits beneath it (spec FR-054).
 
+use crate::drift::{self, Drift};
 use crate::entry;
 use crate::error::Result;
 use crate::fog::Resolution;
+use crate::next_step::NextBy;
 use crate::types::StatusGroup;
 use crate::version::entry_id;
 use crate::workspace::Workspace;
@@ -35,10 +38,45 @@ pub struct MapNode {
     pub status_group: StatusGroup,
     pub needs_human: bool,
     pub has_human_note: bool,
+    /// Its next step, or `None` when it has none (spec FR-011).
+    pub next_step: Option<String>,
+    /// Who takes the next step.
+    pub next_by: Option<NextBy>,
+    /// When the next step last changed, clearing included.
+    pub next_step_changed_at: Option<String>,
+    /// Whether the entry is drifting (spec FR-014).
+    pub drifting: bool,
     pub session: String,
     pub blocked_by: Vec<String>,
     pub fog: Vec<MapFog>,
     pub children: Vec<MapNode>,
+    /// What its live descendants add up to, or `None` when it has no
+    /// children (spec FR-054).
+    pub rollup: Option<Rollup>,
+}
+
+/// A parent's roll-up over its live descendants at every depth: deleted
+/// entries aren't on a map, so they never count (spec FR-054).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Rollup {
+    /// The unfinished descendants in a status that needs the human.
+    pub waiting_on_human: usize,
+    /// The open fog items on the parent itself and on its descendants;
+    /// dismissed and promoted ones don't count.
+    pub open_fog: usize,
+    /// The finished descendants, those in a done-group status.
+    pub done: usize,
+    /// Every descendant.
+    pub total: usize,
+}
+
+impl Rollup {
+    fn add(&mut self, other: Rollup) {
+        self.waiting_on_human += other.waiting_on_human;
+        self.open_fog += other.open_fog;
+        self.done += other.done;
+        self.total += other.total;
+    }
 }
 
 /// One session's map: its top-level entries and top-level fog.
@@ -74,6 +112,10 @@ struct Row {
     group: StatusGroup,
     needs_human: bool,
     has_human_note: bool,
+    next_step: Option<String>,
+    next_by: Option<NextBy>,
+    next_step_changed_at: Option<String>,
+    drifting: bool,
     session: String,
     parent: Option<i64>,
 }
@@ -82,14 +124,15 @@ struct Row {
 pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Result<Map> {
     let mut rows: HashMap<i64, Row> = HashMap::new();
     {
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT e.id, e.number, e.title, st.name, st.status_group, st.needs_human, s.name, e.parent_id,
-                    e.human_note IS NOT NULL
+                    e.human_note IS NOT NULL, e.next_step, e.next_by, e.next_step_changed_at, {}
                FROM entries e
                JOIN statuses st ON st.id = e.status_id
                JOIN sessions s ON s.id = e.session_id
               WHERE e.workspace_id = ?1 AND e.deleted_at IS NULL AND s.deleted_at IS NULL",
-        )?;
+            *drift::COLUMNS
+        ))?;
         let mapped = stmt.query_map([workspace.id], |row| {
             let group: String = row.get(4)?;
             Ok((
@@ -103,6 +146,12 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
                     session: row.get(6)?,
                     parent: row.get(7)?,
                     has_human_note: row.get(8)?,
+                    next_step: row.get(9)?,
+                    next_by: row
+                        .get::<_, Option<String>>(10)?
+                        .and_then(|by| by.parse().ok()),
+                    next_step_changed_at: row.get(11)?,
+                    drifting: Drift::new(row.get(12)?, row.get(13)?).is_drifting(),
                 },
             ))
         })?;
@@ -242,6 +291,9 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
     }
 }
 
+/// The node of entry row `id` with its children, and what its subtree,
+/// itself included, adds to its ancestors' roll-ups. One pass over the rows
+/// already loaded, with no query per node (NFR-001).
 fn node(
     id: i64,
     rows: &HashMap<i64, Row>,
@@ -249,27 +301,61 @@ fn node(
     blocked: &HashMap<i64, Vec<i64>>,
     fog: &HashMap<i64, Vec<MapFog>>,
 ) -> MapNode {
+    subtree(id, rows, children, blocked, fog).0
+}
+
+fn subtree(
+    id: i64,
+    rows: &HashMap<i64, Row>,
+    children: &HashMap<i64, Vec<i64>>,
+    blocked: &HashMap<i64, Vec<i64>>,
+    fog: &HashMap<i64, Vec<MapFog>>,
+) -> (MapNode, Rollup) {
     let row = &rows[&id];
-    MapNode {
+    let own_fog = fog.get(&id).cloned().unwrap_or_default();
+    let mut below = Rollup::default();
+    let kids: Vec<MapNode> = children
+        .get(&id)
+        .map(|list| {
+            list.iter()
+                .map(|child| {
+                    let (built, counted) = subtree(*child, rows, children, blocked, fog);
+                    below.add(counted);
+                    built
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    below.open_fog += own_fog
+        .iter()
+        .filter(|item| item.resolution.is_none())
+        .count();
+    let finished = row.group == StatusGroup::Done;
+    let counted = Rollup {
+        waiting_on_human: below.waiting_on_human + usize::from(row.needs_human && !finished),
+        open_fog: below.open_fog,
+        done: below.done + usize::from(finished),
+        total: below.total + 1,
+    };
+    let built = MapNode {
         id: entry_id(row.number),
         title: row.title.clone(),
         status: row.status.clone(),
         status_group: row.group,
         needs_human: row.needs_human,
         has_human_note: row.has_human_note,
+        next_step: row.next_step.clone(),
+        next_by: row.next_by,
+        next_step_changed_at: row.next_step_changed_at.clone(),
+        drifting: row.drifting,
         session: row.session.clone(),
         blocked_by: blocked
             .get(&id)
             .map(|list| list.iter().map(|n| entry_id(*n)).collect())
             .unwrap_or_default(),
-        fog: fog.get(&id).cloned().unwrap_or_default(),
-        children: children
-            .get(&id)
-            .map(|list| {
-                list.iter()
-                    .map(|child| node(*child, rows, children, blocked, fog))
-                    .collect()
-            })
-            .unwrap_or_default(),
-    }
+        fog: own_fog,
+        rollup: (!kids.is_empty()).then_some(below),
+        children: kids,
+    };
+    (built, counted)
 }

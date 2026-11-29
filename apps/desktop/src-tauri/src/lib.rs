@@ -41,7 +41,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init());
     // The updater loads only once the release track turns updates on; until
-    // then nothing in the app reaches the network (ADR 0007, ADR 0010).
+    // then nothing in the app reaches the network (ADR 0007, ADR 0011).
     if ornotes_core::updates::ENABLED {
         builder = builder.plugin(updater::plugin());
     }

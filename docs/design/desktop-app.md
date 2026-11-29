@@ -124,7 +124,7 @@ Settings lays out like a macOS settings pane: a heading over each group, a borde
 - **Updates:** "Check for updates automatically", the switch the CLI shares, written to the data folder's `settings.json`; the status, which today says plainly that updates aren't available because OR Notes isn't published; when the last check ran; and Check now, disabled with that reason as its description.
 - **Versions:** the desktop app, with Update app; the `ornotes` CLI on the login shell's `PATH`, its path, and whether it matches the app, with Install CLI or Update CLI; the Claude Code skill's version, content hash, whether an agent has acknowledged it, and its path, with Install, Update, and Remove, which work today from the bundled copy; and each workspace repository's per-project copy that's out of date. Update app and the CLI's action need a release, so they're disabled, and the group's footer gives the reason they're described by.
 - **About:** the version, the MIT licence, the repository (opened in the browser), and the data folder, with Reveal in Finder.
-- Updates are built and switched off ([ADR 0010](../adr/0010-desktop-app-updater.md)): nothing on this screen reaches the network.
+- Updates are built and switched off ([ADR 0011](../adr/0011-desktop-app-updater.md)): nothing on this screen reaches the network.
 
 ## The command contract
 
@@ -182,7 +182,7 @@ type Instruction = {
 
 | Command | Arguments | Returns |
 | --- | --- | --- |
-| `database_status` | none | `{ state: 'ready' \| 'missing' \| 'older' \| 'newer', path: string, schema_version: number \| null, app_schema_version: number }`; the app's schema version is the core's, 4, and it also reads schema 3 as `ready`, since schema 4 only adds the staleness clock no app read uses |
+| `database_status` | none | `{ state: 'ready' \| 'missing' \| 'older' \| 'newer', path: string, schema_version: number \| null, app_schema_version: number }`; the app's schema version is the core's, 5, and it also reads schemas 3 and 4 as `ready`, through a copy in memory migrated to 5, never changing the file (ADR 0007) |
 | `workspaces` | none | `{ workspaces: (Workspace & { open_sessions: number; waiting_on_human: number; reference: string })[] }`, most recently active first, then by creation |
 | `waiting_on_you` | none | `{ total: number, workspaces: { workspace: string; entries: EntrySummary[] }[] }`, each group most recently changed first |
 | `workspace` | `{ workspace }` | `{ workspace: Workspace, sessions: Session[], workflows: Workflow[], reference: string }`, sessions including closed ones |

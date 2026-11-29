@@ -27,6 +27,7 @@ fn add(
         parent: parent.map(str::to_owned),
         blocked_by: blocked_by.iter().map(|id| (*id).to_owned()).collect(),
         human_note: asked.then(|| human_note(title)),
+        next_step: Some(support::next_step()),
         ..Default::default()
     };
     test.write(|tx| entry::add(tx, &workspace, session, &new))

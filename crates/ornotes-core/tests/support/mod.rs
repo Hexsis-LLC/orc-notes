@@ -69,10 +69,38 @@ impl TestWorkspace {
     }
 }
 
-/// Starts a session `name` in the workspace with the `claude-code` harness.
+/// Starts a session `name` in the workspace with the `claude-code` harness,
+/// then opens and settles its first checkpoint, so its session writes in a
+/// test, which runs well within the checkpoint's minimum interval, never
+/// bring one due. The tests of checkpoints use
+/// [`session_without_checkpoint`] instead.
 pub fn start_session(test: &mut TestWorkspace, name: &str) -> ornotes_core::session::Session {
     let workspace = test.workspace.clone();
-    test.write(|tx| ornotes_core::session::start(tx, &workspace, name, "claude-code"))
+    let session =
+        test.write(|tx| ornotes_core::session::start(tx, &workspace, name, "claude-code"));
+    settle_first_checkpoint(test, &session);
+    session
+}
+
+/// Opens `session`'s first checkpoint with `checkpoint run` and settles its
+/// one item, the friction question of a session that has done nothing yet,
+/// as `none`.
+pub fn settle_first_checkpoint(test: &mut TestWorkspace, session: &ornotes_core::session::Session) {
+    use ornotes_core::checkpoint::{self, ItemId, Outcome, Settle};
+    let workspace = test.workspace.clone();
+    test.write(|tx| {
+        let opened = checkpoint::run(tx, &workspace, session)?;
+        let ids = opened
+            .pending()
+            .map(|item| ItemId::parse(&item.id))
+            .collect::<Result<Vec<_>>>()?;
+        let settle = Settle {
+            outcome: Outcome::NoFriction,
+            note: None,
+            follow_ups: None,
+        };
+        checkpoint::settle(tx, &workspace, session, &ids, &settle)
+    });
 }
 
 /// Runs `session close` on the session `name` in its own transaction, as
@@ -167,6 +195,138 @@ pub fn entry_state(conn: &rusqlite::Connection, row: i64) -> (String, i64) {
     .unwrap()
 }
 
+/// The next step the helpers give an entry that needs one.
+pub const NEXT_STEP: &str = "Carry on.";
+
+/// The next step [`NEXT_STEP`], taken by the agent, for commands that
+/// require one.
+pub fn next_step() -> ornotes_core::next_step::NextStep {
+    ornotes_core::next_step::NextStep::new(NEXT_STEP, "agent").unwrap()
+}
+
+/// Whether `status` is in the done group of the workflow of entry `id`.
+fn finishes(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    id: &str,
+    workflow: Option<&str>,
+    status: &str,
+) -> Result<bool> {
+    let workflow = match workflow {
+        Some(name) => name.to_owned(),
+        None => ornotes_core::entry::get(tx, workspace, id)?.workflow,
+    };
+    let workflow = ornotes_core::workflow::get(tx, workspace, &workflow)?;
+    Ok(workflow
+        .status(status)
+        .is_ok_and(|found| found.group == ornotes_core::types::StatusGroup::Done))
+}
+
+/// `notes` with the next step [`next_step`] when the entry lands in an
+/// unfinished `status` of `workflow` (its own when `None`), which needs one,
+/// and as they are when it finishes, which takes none.
+pub fn with_next_step<'a>(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    id: &str,
+    workflow: Option<&str>,
+    status: &str,
+    notes: ornotes_core::entry::ChangeNotes<'a>,
+    next: &'a ornotes_core::next_step::NextStep,
+) -> Result<ornotes_core::entry::ChangeNotes<'a>> {
+    Ok(if finishes(tx, workspace, id, workflow, status)? {
+        notes
+    } else {
+        notes.with_next_step(next)
+    })
+}
+
+/// Moves an entry to `status`, giving it the next step [`next_step`] when
+/// `status` is unfinished, as a move there needs.
+pub fn set_status(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    status: &str,
+) -> Result<ornotes_core::entry::Entry> {
+    set_status_with(tx, workspace, session, id, status, Default::default())
+}
+
+/// [`set_status`] with `notes`.
+pub fn set_status_with(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    status: &str,
+    notes: ornotes_core::entry::ChangeNotes<'_>,
+) -> Result<ornotes_core::entry::Entry> {
+    let next = next_step();
+    let notes = with_next_step(tx, workspace, id, None, status, notes, &next)?;
+    ornotes_core::entry::set_status_with(tx, workspace, session, id, status, notes)
+}
+
+/// Moves an entry to `status` of `workflow` with `notes` and the next step
+/// [`next_step`], which a move to another workflow always needs.
+pub fn set_workflow_with(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    workflow: &str,
+    status: &str,
+    notes: ornotes_core::entry::ChangeNotes<'_>,
+) -> Result<ornotes_core::entry::Entry> {
+    let next = next_step();
+    ornotes_core::entry::set_workflow_with(
+        tx,
+        workspace,
+        session,
+        id,
+        workflow,
+        status,
+        notes.with_next_step(&next),
+    )
+}
+
+/// Restores an entry with the reason `why`, giving it the next step
+/// [`next_step`] when it comes back unfinished, as only data from before
+/// deletion was guarded can.
+pub fn restore(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    why: &ornotes_core::types::Reason,
+) -> Result<ornotes_core::entry::Entry> {
+    let next = next_step();
+    let status = ornotes_core::entry::get(tx, workspace, id)?.status;
+    let notes = ornotes_core::entry::ChangeNotes::reason(why);
+    let notes = with_next_step(tx, workspace, id, None, &status, notes, &next)?;
+    ornotes_core::entry::restore_with(tx, workspace, session, id, notes)
+}
+
+/// [`set_workflow_with`] with no other notes.
+pub fn set_workflow(
+    tx: &Transaction<'_>,
+    workspace: &Workspace,
+    session: &ornotes_core::session::Session,
+    id: &str,
+    workflow: &str,
+    status: &str,
+) -> Result<ornotes_core::entry::Entry> {
+    set_workflow_with(
+        tx,
+        workspace,
+        session,
+        id,
+        workflow,
+        status,
+        Default::default(),
+    )
+}
+
 /// Adds an entry through the entry API in the acting session, in `status`.
 pub fn add_entry(
     test: &mut TestWorkspace,
@@ -180,6 +340,7 @@ pub fn add_entry(
         title: title.to_owned(),
         workflow: workflow.to_owned(),
         status: status.to_owned(),
+        next_step: Some(next_step()),
         ..Default::default()
     };
     test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))
@@ -195,7 +356,7 @@ pub fn add_done_entry(
 ) -> ornotes_core::entry::Entry {
     let added = add_entry(test, session, title, workflow, "doing");
     let workspace = test.workspace.clone();
-    test.write(|tx| ornotes_core::entry::set_status(tx, &workspace, session, &added.id, "done"))
+    test.write(|tx| set_status(tx, &workspace, session, &added.id, "done"))
 }
 
 /// A reason, for commands that require one.
@@ -230,7 +391,7 @@ pub fn set_status_because(
     why: &str,
 ) -> Result<ornotes_core::entry::Entry> {
     let reason = reason(why);
-    ornotes_core::entry::set_status_with(
+    set_status_with(
         tx,
         workspace,
         session,
@@ -283,7 +444,7 @@ pub fn set_status_noted(
     note: &str,
 ) -> Result<ornotes_core::entry::Entry> {
     let note = human_note(note);
-    ornotes_core::entry::set_status_with(
+    set_status_with(
         tx,
         workspace,
         session,
@@ -309,6 +470,7 @@ pub fn add_entry_noted(
         workflow: workflow.to_owned(),
         status: status.to_owned(),
         human_note: Some(human_note(note)),
+        next_step: Some(next_step()),
         ..Default::default()
     };
     test.write(|tx| ornotes_core::entry::add(tx, &workspace, session, &new))
@@ -413,4 +575,154 @@ pub fn delete_moving(
         ornotes_core::workflow::ChangeOptions::reason(&why),
     )
     .map(|changed| changed.workflow)
+}
+
+/// Records one occurrence of `kind` under `key` in `session` as `friction
+/// add` does, a session write, requiring success.
+pub fn record_friction(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    kind: &str,
+    key: &str,
+) -> ornotes_core::friction::Recorded {
+    let workspace = test.workspace.clone();
+    test.write(|tx| {
+        let kind = kind.parse()?;
+        let key = ornotes_core::friction::FrictionKey::new(key)?;
+        let recorded = ornotes_core::session_work::session_write(
+            tx,
+            &workspace,
+            session,
+            &ornotes_core::session_work::WriteOptions::skipping_checkpoint(),
+            || ornotes_core::friction::add(tx, &workspace, session, kind, &key, None),
+        )?
+        .value;
+        Ok(recorded)
+    })
+}
+
+/// Settles `key` in `session` with `outcome` as `friction settle` does,
+/// returning the settlement or the refusal.
+pub fn settle_friction(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    key: &str,
+    outcome: &ornotes_core::friction::Outcome,
+) -> Result<ornotes_core::friction::Settled> {
+    let workspace = test.workspace.clone();
+    test.test.store.write(|tx| {
+        let key = ornotes_core::friction::FrictionKey::new(key)?;
+        ornotes_core::session_work::settle_friction(tx, session, || {
+            ornotes_core::friction::settle(tx, &workspace, session, &key, outcome)
+        })
+    })
+}
+
+/// Sets, or with `None` clears, a friction policy for `kind` (`None` for
+/// every kind) in `scope`, with the user's words `words`, returning the
+/// policy event or the refusal.
+pub fn set_friction_policy(
+    test: &mut TestWorkspace,
+    scope: ornotes_core::friction::Scope,
+    kind: Option<&str>,
+    mode: Option<&str>,
+    words: &str,
+) -> Result<ornotes_core::friction::PolicyEvent> {
+    let workspace = test.workspace.clone();
+    test.test.store.write(|tx| {
+        let kind = kind.map(str::parse).transpose()?;
+        let mode = mode.map(str::parse).transpose()?;
+        let words = ornotes_core::types::UserSaid::new(words)?;
+        ornotes_core::friction::set_policy(tx, scope, Some(&workspace), kind, mode, &words, None)
+    })
+}
+
+/// The number of rows in each friction table, in the order keys,
+/// occurrences, settlements, policies, policy events, plus the number of
+/// instructions.
+pub fn friction_tables(test: &mut TestWorkspace) -> [i64; 6] {
+    test.read(|tx| {
+        Ok(tx.query_row(
+            "SELECT (SELECT COUNT(*) FROM friction_keys),
+                    (SELECT COUNT(*) FROM friction_occurrences),
+                    (SELECT COUNT(*) FROM friction_settlements),
+                    (SELECT COUNT(*) FROM friction_policies),
+                    (SELECT COUNT(*) FROM friction_policy_events),
+                    (SELECT COUNT(*) FROM instructions)",
+            [],
+            |row| {
+                Ok([
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ])
+            },
+        )?)
+    })
+}
+
+/// The baseline with the session `name`, its start instructions
+/// acknowledged and no checkpoint, so its first session write opens one,
+/// and no `every:<N>` instruction, so no instruction holds its writes. For
+/// the tests of checkpoints.
+pub fn session_without_checkpoint(name: &str) -> (TestWorkspace, ornotes_core::session::Session) {
+    let mut test = TestWorkspace::new();
+    let workspace = test.workspace.clone();
+    test.write(|tx| {
+        tx.execute(
+            "UPDATE instructions SET removed_at = 'now' WHERE cadence LIKE 'every:%'",
+            [],
+        )?;
+        Ok(())
+    });
+    let session =
+        test.write(|tx| ornotes_core::session::start(tx, &workspace, name, "claude-code"));
+    ack_all(&mut test, name);
+    (test, session)
+}
+
+/// Writes a log line naming `entries` in `session`, a session write.
+pub fn log_write(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    text: &str,
+    entries: &[&str],
+) -> ornotes_core::session_work::Written<()> {
+    let workspace = test.workspace.clone();
+    let entries: Vec<String> = entries.iter().map(|id| (*id).to_owned()).collect();
+    test.write(|tx| {
+        ornotes_core::session_work::session_write(
+            tx,
+            &workspace,
+            session,
+            &ornotes_core::session_work::WriteOptions::default(),
+            || ornotes_core::log::add(tx, &workspace, session, text, &entries).map(|_| ()),
+        )
+    })
+}
+
+/// Settles every pending item of `session`'s checkpoints directly in the
+/// tables, `ago` seconds ago, as the settle commands would.
+pub fn settle_checkpoints_by_sql(
+    test: &mut TestWorkspace,
+    session: &ornotes_core::session::Session,
+    ago: i64,
+) {
+    let at = ornotes_core::clock::seconds_ago(ago);
+    test.write(|tx| {
+        tx.execute(
+            "UPDATE checkpoint_items SET outcome = 'none', settled_at = ?2
+              WHERE outcome IS NULL
+                AND checkpoint_id IN (SELECT id FROM checkpoints WHERE session_id = ?1)",
+            rusqlite::params![session.id, at],
+        )?;
+        tx.execute(
+            "UPDATE checkpoints SET settled_at = ?2 WHERE session_id = ?1 AND settled_at IS NULL",
+            rusqlite::params![session.id, at],
+        )?;
+        Ok(())
+    });
 }

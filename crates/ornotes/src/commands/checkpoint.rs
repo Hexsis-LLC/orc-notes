@@ -1,0 +1,238 @@
+//! `ornotes checkpoint`.
+
+use crate::cli::CheckpointCommand;
+use crate::commands::log::follow_ups_from;
+use crate::context::Context;
+use crate::output::{CommandResult, Output, checkpoint_item_line, to_value};
+use ornotes_core::checkpoint::{
+    self, Checkpoint, CheckpointDue, CheckpointSummary, Item, ItemId, ItemState, Settle, ways_text,
+};
+use ornotes_core::clock;
+use ornotes_core::session;
+use ornotes_core::types::Reason;
+use serde_json::json;
+
+pub fn run(command: &CheckpointCommand, ctx: &mut Context) -> CommandResult {
+    match command {
+        CheckpointCommand::Show { checkpoint } => show(checkpoint.as_deref(), ctx),
+        CheckpointCommand::List => list(ctx),
+        CheckpointCommand::Run => open(ctx),
+        CheckpointCommand::Settle {
+            items,
+            outcome,
+            note,
+            follow_ups,
+        } => {
+            let ids = items
+                .iter()
+                .map(|id| ItemId::parse(id))
+                .collect::<Result<Vec<_>, _>>()?;
+            let note = note
+                .as_deref()
+                .map(|note| Reason::new(note, "note"))
+                .transpose()?;
+            let follow_ups = follow_ups_from(follow_ups)?;
+            let settle = Settle {
+                outcome: *outcome,
+                note: note.as_ref(),
+                follow_ups: follow_ups.as_ref(),
+            };
+            let settled = ctx.session_settle_checkpoint(|tx, workspace, session| {
+                checkpoint::settle(tx, workspace, session, &ids, &settle)
+            })?;
+            let mut lines: Vec<String> = settled
+                .items
+                .iter()
+                .map(|item| {
+                    let note = item
+                        .note
+                        .as_deref()
+                        .map(|note| format!(" (note: {note})"))
+                        .unwrap_or_default();
+                    format!(
+                        "Settled {} as {}{note}.",
+                        item.id,
+                        item.outcome.map(|outcome| outcome.as_str()).unwrap_or("")
+                    )
+                })
+                .collect();
+            for created in &settled.follow_ups {
+                lines.push(format!(
+                    "Added follow-up {}  [{}/{}]  {} (version {}).",
+                    created.id, created.workflow, created.status, created.title, created.version
+                ));
+            }
+            lines.push(remaining(&settled.checkpoint));
+            Ok(Output::new(
+                json!({
+                    "settled": to_value(&settled.items),
+                    "follow_ups": to_value(&settled.follow_ups),
+                    "checkpoint": to_value(&settled.checkpoint),
+                }),
+                lines.join("\n"),
+            ))
+        }
+    }
+}
+
+/// Opens a checkpoint now; the output's `Checkpoint c<N> due:` block lists
+/// its items.
+fn open(ctx: &mut Context) -> CommandResult {
+    let opened = ctx.session_run_checkpoint()?;
+    ctx.opened(Some(CheckpointDue::from(&opened)));
+    let text = format!(
+        "Opened the checkpoint {} in {}. Settle each item below, one by one.",
+        opened.id, opened.session
+    );
+    Ok(Output::new(json!({"checkpoint": to_value(&opened)}), text))
+}
+
+/// The session's open checkpoint, or the one named.
+fn show(named: Option<&str>, ctx: &mut Context) -> CommandResult {
+    let name = ctx.acting_name()?;
+    let number = named.map(checkpoint::parse_id).transpose()?;
+    let found = ctx.read(|tx, workspace| {
+        let found = session::find(tx, workspace, &name)?;
+        match number {
+            Some(number) => checkpoint::get(tx, &found, number).map(Some),
+            None => checkpoint::open_checkpoint(tx, &found),
+        }
+    })?;
+    let text = match &found {
+        Some(checkpoint) => checkpoint_text(checkpoint),
+        None => format!(
+            "No checkpoint is open in {name}; run one with `ornotes checkpoint run --session {name}`."
+        ),
+    };
+    Ok(Output::new(json!({"checkpoint": to_value(&found)}), text))
+}
+
+/// The session's checkpoints, oldest first.
+fn list(ctx: &mut Context) -> CommandResult {
+    let name = ctx.acting_name()?;
+    let checkpoints = ctx.read(|tx, workspace| {
+        let found = session::find(tx, workspace, &name)?;
+        checkpoint::list(tx, &found)
+    })?;
+    let text = if checkpoints.is_empty() {
+        format!("The session {name} has no checkpoint yet.")
+    } else {
+        checkpoints
+            .iter()
+            .map(summary_line)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    Ok(Output::new(
+        json!({"checkpoints": to_value(&checkpoints)}),
+        text,
+    ))
+}
+
+/// A checkpoint as `checkpoint list` lists it: `<id>  opened <age> (<why>)
+/// in <session>  <state>`.
+pub fn summary_line(summary: &CheckpointSummary) -> String {
+    format!("{}  opened {}", summary.id, opening_text(summary))
+}
+
+/// A checkpoint's opening as `changes` lists it: `opened <id> <age>
+/// (<why>) in <session>  <state>`.
+pub fn opening_line(summary: &CheckpointSummary) -> String {
+    format!("opened {} {}", summary.id, opening_text(summary))
+}
+
+/// `<age> (<why>) in <session>  <state>`.
+fn opening_text(summary: &CheckpointSummary) -> String {
+    let state = match &summary.settled_at {
+        Some(at) => format!("settled {}", clock::age(at)),
+        None => format!(
+            "open, {} of {} items pending",
+            summary.pending, summary.items
+        ),
+    };
+    format!(
+        "{} ({}) in {}  {state}",
+        clock::age(&summary.opened_at),
+        reason_label(summary.opened_reason),
+        summary.session
+    )
+}
+
+fn reason_label(reason: checkpoint::OpenedBy) -> &'static str {
+    match reason {
+        checkpoint::OpenedBy::Cadence => "on the cadence",
+        checkpoint::OpenedBy::Run => "by checkpoint run",
+    }
+}
+
+/// A checkpoint with each item's kind, subject, state, outcome, and note.
+pub fn checkpoint_text(checkpoint: &Checkpoint) -> String {
+    let state = match &checkpoint.settled_at {
+        Some(at) => format!("settled {}", clock::age(at)),
+        None => "open".to_owned(),
+    };
+    let mut lines = vec![format!(
+        "Checkpoint {} in {}: opened {} ({}), {state}.",
+        checkpoint.id,
+        checkpoint.session,
+        clock::age(&checkpoint.opened_at),
+        reason_label(checkpoint.opened_reason)
+    )];
+    for item in &checkpoint.items {
+        lines.extend(item_lines(item, &checkpoint.session));
+    }
+    lines.join("\n")
+}
+
+/// One item of a checkpoint of `session` and, beneath it, every way to
+/// settle it, the action first, or how it was settled.
+pub fn item_lines(item: &Item, session: &str) -> Vec<String> {
+    let mut lines = vec![checkpoint_item_line(
+        &item.id,
+        item.kind,
+        item.subject.as_deref(),
+        &item.text,
+    )];
+    match item.state {
+        ItemState::Pending => lines.push(format!(
+            "    pending: to settle it, {}",
+            ways_text(
+                item.kind,
+                item.settle.as_deref().unwrap_or_default(),
+                &item.alternatives,
+                session
+            )
+        )),
+        ItemState::Settled => lines.push(format!("    {}", settled_text(item))),
+    }
+    lines
+}
+
+/// How an item was settled: `settled as <outcome> (<note>) <age>`.
+pub fn settled_text(item: &Item) -> String {
+    let outcome = item.outcome.map(|outcome| outcome.as_str()).unwrap_or("");
+    let note = item
+        .note
+        .as_deref()
+        .map(|note| format!(" (note: {note})"))
+        .unwrap_or_default();
+    let at = item
+        .settled_at
+        .as_deref()
+        .map(|at| format!(" {}", clock::age(at)))
+        .unwrap_or_default();
+    format!("settled as {outcome}{note}{at}")
+}
+
+/// What is still pending in a checkpoint after a settle.
+fn remaining(checkpoint: &Checkpoint) -> String {
+    let pending: Vec<&Item> = checkpoint.pending().collect();
+    if pending.is_empty() {
+        return format!("The checkpoint {} is fully settled.", checkpoint.id);
+    }
+    let mut lines = vec![format!("Still pending in {}:", checkpoint.id)];
+    for item in pending {
+        lines.extend(item_lines(item, &checkpoint.session));
+    }
+    lines.join("\n")
+}

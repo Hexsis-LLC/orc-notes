@@ -7,3 +7,4 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | `cli-proof-of-concept` CLI proof of concept | feature | archived | 1 |
 | `desktop-app` Desktop app (read-only) | feature | in_progress | 12 |
 | `strict-cli` Strict CLI for agents | feature | archived | 4 |
+| `tracking-health` Tracking health | feature | planned | 1 |

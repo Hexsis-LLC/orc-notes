@@ -22,6 +22,7 @@ fn setup() -> TestWorkspace {
         workflow: "question".to_owned(),
         status: "asked".to_owned(),
         human_note: Some(HumanNote::new(FIRST).unwrap()),
+        next_step: Some(support::next_step()),
         ..Default::default()
     };
     test.write(|tx| entry::add(tx, &workspace, &s1, &new));

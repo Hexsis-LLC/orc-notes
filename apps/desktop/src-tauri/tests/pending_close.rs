@@ -1,5 +1,5 @@
 //! A pending instruction's moment may be `close` as well as `start` or
-//! `write` in the rebuilt schema 4 table. No app read matches on it, and
+//! `write` since schema 4's rebuilt table. No app read matches on it, and
 //! every read still works with one pending.
 
 mod support;
@@ -26,12 +26,15 @@ mod given_an_instruction_pending_at_close {
     use super::*;
 
     #[test]
-    fn when_the_database_opens_read_only_then_it_is_ready_at_schema_4() {
+    fn when_the_database_opens_read_only_then_it_is_ready_at_this_cores_schema() {
         let seeded = with_close_pending();
         let status = commands::database_status(&seeded.state).unwrap();
         assert_eq!(
             (&status["state"], &status["schema_version"]),
-            (&json!("ready"), &json!(4))
+            (
+                &json!("ready"),
+                &json!(ornotes_core::schema::SCHEMA_VERSION)
+            )
         );
     }
 

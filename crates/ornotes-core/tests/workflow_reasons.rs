@@ -614,8 +614,8 @@ mod given_the_baseline_where_dropped_requires_a_reason_and_done_does_not {
         fn then_moving_an_entry_from_todo_to_done_without_a_reason_is_refused_as_reason_required() {
             let (mut test, workspace, session, _) = act();
             add_entry(&mut test, &session, "three", "work", "todo");
-            let error =
-                test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e3", "done"));
+            let error = test
+                .write_err(|tx| crate::support::set_status(tx, &workspace, &session, "e3", "done"));
             assert_eq!(error.code, ErrorCode::ReasonRequired);
         }
     }

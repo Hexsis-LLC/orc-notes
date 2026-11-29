@@ -111,7 +111,8 @@ mod given_an_open_fog_item_on_an_entry {
         fn then_the_entry_can_be_finished() {
             let (mut test, workspace, _) = act();
             let session = test.read(|tx| session::find(tx, &workspace, "s1"));
-            let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+            let moved =
+                test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
             assert_eq!(moved.status, "done");
         }
     }
@@ -121,7 +122,17 @@ mod given_an_open_fog_item_on_an_entry {
 
         fn act() -> (TestWorkspace, Workspace) {
             let (mut test, workspace, session) = setup();
-            test.write(|tx| fog::promote(tx, &workspace, &session, "f1", "check", "todo"));
+            test.write(|tx| {
+                fog::promote(
+                    tx,
+                    &workspace,
+                    &session,
+                    "f1",
+                    "check",
+                    "todo",
+                    &crate::support::next_step(),
+                )
+            });
             (test, workspace)
         }
 
@@ -208,8 +219,17 @@ mod given_a_dismissed_fog_item {
     fn when_it_is_promoted_then_it_is_refused_as_invalid_input() {
         let (mut test, workspace, session) = setup_dismissed();
 
-        let error =
-            test.write_err(|tx| fog::promote(tx, &workspace, &session, "f1", "check", "todo"));
+        let error = test.write_err(|tx| {
+            fog::promote(
+                tx,
+                &workspace,
+                &session,
+                "f1",
+                "check",
+                "todo",
+                &crate::support::next_step(),
+            )
+        });
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
     }
@@ -231,7 +251,7 @@ mod given_a_session_whose_only_fog_is_dismissed {
     fn when_its_entry_is_finished_and_it_is_closed_then_it_closes() {
         let (mut test, workspace, session) = setup_dismissed();
         test.write(|tx| fog::dismiss(tx, &workspace, &session, "f2", &reason("not needed")));
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
         ack_all(&mut test, "s1");
 
         let closed = support::close_session(&mut test, "s1").unwrap();

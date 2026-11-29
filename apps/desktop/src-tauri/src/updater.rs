@@ -1,4 +1,4 @@
-//! The app's updater (ADR 0010): Tauri's updater plugin, registered only
+//! The app's updater (ADR 0011): Tauri's updater plugin, registered only
 //! while `ornotes_core::updates::ENABLED` is on, which it isn't until the
 //! release track. Until then the plugin never loads and nothing here reaches
 //! the network.

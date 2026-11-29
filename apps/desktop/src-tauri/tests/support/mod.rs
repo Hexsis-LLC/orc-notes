@@ -4,6 +4,7 @@
 use ornotes_core::detect::Locator;
 use ornotes_core::entry::{self, NewEntry};
 use ornotes_core::instruction::{self, Cadence, Layer};
+use ornotes_core::next_step::NextStep;
 use ornotes_core::types::{HumanNote, Reason};
 use ornotes_core::workspace::{self, InitSource};
 use ornotes_core::{Store, fog, log, session};
@@ -11,6 +12,14 @@ use ornotes_desktop::commands::{self, FilterArgs, ScopeArgs};
 use ornotes_desktop::state::AppState;
 use serde_json::Value;
 use tempfile::TempDir;
+
+/// The next step every seeded unfinished entry carries, as schema 5 needs.
+pub const NEXT_STEP: &str = "Ask the owner.";
+
+/// [`NEXT_STEP`], taken by the agent, for tests that add an entry.
+pub fn next_step() -> NextStep {
+    NextStep::new(NEXT_STEP, "agent").unwrap()
+}
 
 /// The note e1 is asked with, then the note it's changed to, each in the
 /// shape every new note follows.
@@ -48,6 +57,7 @@ pub fn seeded() -> Seeded {
                 workflow: "question".to_owned(),
                 status: "asked".to_owned(),
                 human_note: Some(HumanNote::new(FIRST_NOTE)?),
+                next_step: Some(NextStep::new(NEXT_STEP, "agent")?),
                 ..Default::default()
             })?;
             entry::set_human_note(tx, &ws, &s1, "e1", &HumanNote::new(SECOND_NOTE)?)?;
@@ -56,6 +66,7 @@ pub fn seeded() -> Seeded {
                 workflow: "work".to_owned(),
                 status: "todo".to_owned(),
                 blocked_by: vec!["e1".to_owned()],
+                next_step: Some(NextStep::new(NEXT_STEP, "agent")?),
                 ..Default::default()
             })?;
             add(NewEntry {
@@ -63,6 +74,7 @@ pub fn seeded() -> Seeded {
                 workflow: "work".to_owned(),
                 status: "todo".to_owned(),
                 parent: Some("e2".to_owned()),
+                next_step: Some(NextStep::new(NEXT_STEP, "agent")?),
                 ..Default::default()
             })?;
             fog::add(tx, &ws, &s1, "Does it scale?", Some("e2"))?;
@@ -83,6 +95,58 @@ pub fn seeded() -> Seeded {
         .unwrap();
     let state = AppState::new(dir.path());
     Seeded { dir, state, global }
+}
+
+/// The seeded workspace as an older OR Notes left it: a database created
+/// at schema `version` by the core's own migrations, holding the seeded
+/// rows, each table's columns that schema has. A row an older schema's
+/// checks refuse is left out.
+pub fn at_schema(version: i64) -> Seeded {
+    let seeded = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let conn = rusqlite::Connection::open(dir.path().join("ornotes.db")).unwrap();
+    ornotes_core::schema::create_at_version(&conn, version).unwrap();
+    conn.execute(
+        "ATTACH DATABASE ?1 AS seeded",
+        [seeded.dir.path().join("ornotes.db").to_str().unwrap()],
+    )
+    .unwrap();
+    let tables: Vec<String> = conn
+        .prepare("SELECT name FROM main.sqlite_master WHERE type = 'table'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    conn.execute_batch("PRAGMA foreign_keys = OFF").unwrap();
+    for table in tables {
+        let columns: Vec<String> = conn
+            .prepare(&format!(
+                "SELECT name FROM pragma_table_info('{table}', 'main')"
+            ))
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let columns = columns
+            .iter()
+            .map(|c| format!("\"{c}\""))
+            .collect::<Vec<_>>()
+            .join(", ");
+        conn.execute_batch(&format!(
+            "INSERT OR IGNORE INTO main.\"{table}\" ({columns}) SELECT {columns} FROM seeded.\"{table}\""
+        ))
+        .unwrap();
+    }
+    conn.execute_batch("DETACH DATABASE seeded").unwrap();
+    drop(conn);
+    let state = AppState::new(dir.path());
+    Seeded {
+        dir,
+        state,
+        global: seeded.global,
+    }
 }
 
 /// Every read command over the seeded workspace, each with its result or

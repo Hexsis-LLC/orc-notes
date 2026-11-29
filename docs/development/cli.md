@@ -11,7 +11,7 @@ How to build, check, and try the `ornotes` CLI and its skill. Read this before y
 ## Check your work
 
 - `task check` runs `cargo fmt --check`, clippy with warnings denied, and every test. Run it before you push.
-- `task bench` builds a release binary and times reads and writes against a workspace of 1,000 entries. It fails when reads average 50 ms or more, or writes 100 ms or more. It then benchmarks the desktop app's read commands, as [desktop-app.md](desktop-app.md#measure-performance) says.
+- `task bench` builds a release binary and times reads and writes against a workspace of 1,000 entries and 5,000 log lines: `entry list` and `entry show`, `entry add` and `entry status`, a `log add` with two follow-ups, and a `log add` that opens a checkpoint. It fails when any read averages 50 ms or more, any write 100 ms or more, or a timed write didn't take effect. At 0.3.0 the slowest, the write that opens a checkpoint, averaged about 28 ms on an Apple silicon Mac. It then benchmarks the desktop app's read commands, as [desktop-app.md](desktop-app.md#measure-performance) says.
 
 ## Try it without touching real data
 
@@ -30,6 +30,55 @@ With both set, the build acts like the installed CLI against those folders: it r
 A notice, such as the one after a refresh, prints on standard output as a `notice: <text>` line before the command's output, never on standard error, and in the JSON `notices` array.
 
 Without `ORNOTES_DATA_DIR`, the database lives in the app-data folder ([ADR 0002](../adr/0002-storage-location-and-schema-shape.md)). `task install` installs the binary for real use into `~/.local/bin`, which must come before any other `ornotes` on your PATH ([setup.md](setup.md#install-the-cli)), so it is the installed CLI whether you run it as `ornotes` or by that path.
+
+## Upgrade an existing install to 0.3.0
+
+0.3.0 adds next steps, drift, follow-ups, checkpoints, and friction. It migrates the database to schema version 5 and refuses what 0.2.x let through: `entry add`, `fog promote`, and every move into an unfinished status need `--next-step` and `--next-by`, and checkpoints and friction keys hold a session's writes until they are settled. To move a machine from 0.2.x:
+
+1. With no `ornotes` command running, back up the database. On macOS:
+
+   ```sh
+   cp ~/Library/Application\ Support/com.exaby73.ornotes/ornotes.db ~/ornotes.db.before-0.3.0
+   ```
+
+2. From this checkout, run `task install`.
+3. Run any command, such as `ornotes session list`. It backs the database up beside itself as `ornotes.db.backup-v4-<time>`, migrates it to version 5 (`sqlite3 <that folder>/ornotes.db 'PRAGMA user_version;'` prints `5`), and refreshes the skill. The migration keeps every row and invents nothing: no next step, checkpoint, or friction.
+4. Reread the skill, then run `ornotes skills ack`. Until then every write is refused with `SKILL_ACK_REQUIRED`. Replace or remove any per-project copy in a repository's `.claude/skills/ornotes/`.
+5. Resume each open session with `ornotes session resume <name>`, then acknowledge each start instruction it lists with `ornotes instructions ack <id>... --session <name>`.
+6. Settle the first checkpoint. The session's first write after the upgrade opens it, or open it at once with `ornotes checkpoint run --session <name>`. It raises a `next_step_missing` item for each unfinished entry of the session: give each a next step with `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, or finish it, then settle the rest of its items as the skill's [Checkpoints](../../skills/ornotes/SKILL.md#checkpoints) describes. Until an entry has a next step, every write whose subject it is is refused with `NEXT_STEP_REQUIRED`.
+7. In each workspace created before 0.3.0, remove the baseline's every-10 instruction ("List the unfinished entries and the open fog, and pick up anything that has slipped."), which the checkpoint replaces: find its ID with `ornotes instructions list --layer workspace`, acknowledge it first if it is pending, then run `ornotes instructions remove <id> --reason "Replaced by the checkpoint in 0.3.0" --session <name>`, as the skill's [Workspaces from before 0.3.0](../../skills/ornotes/SKILL.md#workspaces-from-before-030) says. CLI updates never change an existing workspace, so nothing removes it for you.
+
+From 0.1.x, one install migrates straight to version 5: follow the 0.2.0 steps below as well.
+
+A 0.2.x CLI refuses the migrated database with `DATABASE_TOO_NEW`, and so does a desktop app that doesn't yet accept schema version 5. To go back, reinstall 0.2.x and copy the backup over `ornotes.db`.
+
+## Run the 0.3.0 dogfood check
+
+Track `tracking-health` ends with a manual check on the orchestrator's real database (its AC-050). The orchestrator runs it, not the agent that builds the track, and records each step in its session log with `ornotes log add <text> --session <name>`.
+
+1. Upgrade the machine as [Upgrade an existing install to 0.3.0](#upgrade-an-existing-install-to-030) says, backing up `ornotes.db` before `task install`, so the installed 0.3.0 migrates the real database. Remove the every-10 instruction in each workspace from before 0.3.0, as its step 7 says.
+2. Work one ordinary session until each of these has happened at least once, and log each as it happens:
+   - **A drift refusal.** A write to an entry is refused with `ENTRY_DRIFTING` after the log named it as many times as the drift threshold (3 by default) since its next step changed. Clear it with the advised `ornotes entry next <entry> --next-step <text> --next-by <owner> --session <name>`, then log the refusal and the fix, naming the entry with `--entry`. A refusal changes nothing, so this line and the next-step change in `ornotes entry history <entry>` are its only record.
+   - **A follow-up.** A line that defers or promises something creates its entry with `ornotes log add <text> --follow-up <title> --follow-up-next <text> --follow-up-by <owner> --follow-up-workflow <workflow> --follow-up-status <status> --session <name>`.
+   - **A fully settled checkpoint.** A checkpoint opens on the cadence or with `ornotes checkpoint run --session <name>`, and every item is settled, by the write that resolves it or with `ornotes checkpoint settle <item>... --outcome <outcome> --session <name>`.
+   - **A friction settlement.** A key reaches its threshold through `ornotes friction add <kind> --key <key> --session <name>`, and is settled with the outcome its policy allows: `ornotes friction settle <key> --outcome <outcome> --session <name>`.
+3. Show from the database that each happened, and log what you found:
+
+   | Mechanism | Read |
+   | --- | --- |
+   | Drift refusal | `ornotes log --session <name>` for the logged refusal, and `ornotes entry history <entry>` for the next-step change after it |
+   | Follow-up | `ornotes log --session <name>`, where the line shows `→ follow-ups: <entries>` |
+   | Settled checkpoint | `ornotes checkpoint list --session <name>`, where it shows `settled`, and `ornotes checkpoint show <checkpoint> --session <name>` for each item's outcome |
+   | Friction settlement | `ornotes friction list` for the key's last outcome, and `ornotes friction show <key>` for the settlement |
+
+   `ornotes changes --since <point>` lists checkpoint openings, settled items, and friction occurrences and settlements for the whole session in one place.
+4. Retire the interim instructions (the D6 decision, FR-047 of the track's spec). The orchestrator holds four that stand in for this track: global i12, i13, and i15, and workspace i16. Read each with `ornotes instructions list --layer global` and `ornotes instructions list --layer workspace`, then for each:
+   1. Name the mechanism of 0.3.0 that replaces it: next steps and drift for keeping entries current, follow-ups for promises left in the log, the checkpoint for checking that nothing slipped, or friction for repeated errors and workarounds.
+   2. Point to that mechanism's evidence from step 3. A mechanism that hasn't fired yet doesn't replace anything yet.
+   3. Show the user the instruction, the mechanism, and the evidence, and ask whether to remove it. Remove it only when the user agrees.
+   4. If it is pending in an open session, acknowledge it there first with `ornotes instructions ack <id> --session <name>`. Then run `ornotes instructions remove <id> --reason "Replaced by <mechanism> in OR Notes 0.3.0" --session <name>`.
+   5. Log the outcome. An instruction with no replacing mechanism, or one the user wants to keep, stays, and the line says why.
+5. Log the result of the whole check: which of the four instructions were removed and which stayed, with the reason for each.
 
 ## Upgrade an existing install to 0.2.0
 
@@ -56,7 +105,7 @@ A database that an earlier build of 0.2.0 already moved to version 3 migrates to
 
 ## Change the contract
 
-The commands, flags, JSON fields, and error codes are pinned by `crates/ornotes/src/contract.rs` and `crates/ornotes/tests/contract.rs`. A failing contract test means the change alters what agents depend on: update the pinned list only when that's intended, update the skill, and get the owner's approval for a breaking change. `crates/ornotes/tests/skill_text.rs` checks that the skill names every top-level command and every error code the strict CLI added.
+The commands, flags, JSON fields, and error codes are pinned by `crates/ornotes/src/contract.rs` and `crates/ornotes/tests/contract.rs`. A failing contract test means the change alters what agents depend on: update the pinned list only when that's intended, update the skill, and get the owner's approval for a breaking change. `crates/ornotes/tests/skill_text.rs` checks that the skill names every top-level command, every error code from `NOT_INSTALLED_CLI` to `STALE_SESSIONS` in `ErrorCode::ALL` (the strict CLI's and 0.3.0's), `ornotes checkpoint run` for checking that nothing slipped, and the command that removes the every-10 instruction.
 
 ## References
 

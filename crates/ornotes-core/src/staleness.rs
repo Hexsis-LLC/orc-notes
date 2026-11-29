@@ -115,10 +115,31 @@ pub fn list_overdue(
         .collect())
 }
 
+/// Whether `resolving`, the entry a resolving command acts on, is one of
+/// the acting session's overdue entries. Such a write skips the checkpoint
+/// hold as well as the overdue one: the overdue hold stops every other
+/// write, the write that resolves an overdue entry no checkpoint item is
+/// about would otherwise meet `CHECKPOINT_PENDING`, and an item only a write
+/// settles, such as `next_step_missing`, would then hold the session for
+/// good (ADR 0006).
+pub(crate) fn resolves_overdue(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    resolving: Option<&str>,
+) -> Result<bool> {
+    let Some(number) = resolving.and_then(|id| entry::parse_id(id).ok()) else {
+        return Ok(false);
+    };
+    Ok(overdue(conn, workspace.id, Some(acting.id))?
+        .iter()
+        .any(|item| item.number == number))
+}
+
 /// Refuses a session write with `ENTRIES_OVERDUE` while the acting session
 /// holds an overdue entry, listing each (spec FR-040). `resolving` is the
-/// entry an `entry status`, `entry workflow`, `entry move`, or `entry touch`
-/// acts on: when it is one of the overdue entries, the write resolves it and
+/// entry an `entry status`, `entry workflow`, `entry move`, `entry next`, or
+/// `entry touch` acts on: when it is one of the overdue entries, the write resolves it and
 /// isn't held, so an agent can always clear the refusal one entry at a time
 /// (ADR 0006). Called inside the write's transaction, after the pending
 /// instructions and before the work, since it reads nothing the work
@@ -164,7 +185,7 @@ pub fn ensure_none_overdue(
     Err(Error::new(
         ErrorCode::EntriesOverdue,
         format!(
-            "the session '{}' holds overdue entries: {}; before any other write, resolve each: move it along its transitions (`ornotes entry status <entry> <status>`), touch it with a note on where it stands (`ornotes entry touch <entry> --note <text>`), or move it to another session (`ornotes entry move <entry> --to-session <session> --reason <text>`)",
+            "the session '{}' holds overdue entries: {}; before any other write, resolve each: move it along its transitions (`ornotes entry status <entry> <status> --next-step <text> --next-by <owner>`, leaving out the next step for a done-group status), touch it with a note on where it stands (`ornotes entry touch <entry> --note <text>`), or move it to another session (`ornotes entry move <entry> --to-session <session> --reason <text>`)",
             acting.name,
             listed.join(", ")
         ),

@@ -12,6 +12,7 @@
 
 use ornotes_core::detect::Locator;
 use ornotes_core::entry::{self, EntryEdit, NewEntry};
+use ornotes_core::next_step::NextStep;
 use ornotes_core::types::HumanNote;
 use ornotes_core::workspace::{self, InitSource};
 use ornotes_core::{Store, fog, log, session};
@@ -89,6 +90,7 @@ fn seed(dir: &Path) {
                         } else {
                             None
                         },
+                        next_step: Some(NextStep::new("Carry on.", "agent")?),
                         ..Default::default()
                     },
                 )?;

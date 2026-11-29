@@ -1,4 +1,4 @@
-//! Updates in the app (FR-036, FR-037, ADR 0010): built and switched off. A
+//! Updates in the app (FR-036, FR-037, ADR 0011): built and switched off. A
 //! check never asks for a release, the switch the CLI shares lives in the
 //! data folder's settings file, and Settings shows the skill's state.
 

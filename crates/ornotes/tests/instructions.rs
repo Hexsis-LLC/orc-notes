@@ -99,7 +99,7 @@ mod given_global_and_harness_instructions {
         #[test]
         fn then_they_include_the_workspace_instructions() {
             assert!(
-                act().contains("List the unfinished entries and the open fog, and pick up anything that has slipped.")
+                act().contains("Before you close the session, move or abandon every unfinished entry and resolve every fog item.")
             );
         }
 

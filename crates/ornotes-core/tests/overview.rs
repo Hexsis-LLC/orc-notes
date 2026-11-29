@@ -19,6 +19,7 @@ fn add_asked(
         workflow: "question".to_owned(),
         status: "asked".to_owned(),
         human_note: Some(support::human_note("Pick one.")),
+        next_step: Some(support::next_step()),
         ..Default::default()
     };
     let workspace = workspace.clone();

@@ -89,10 +89,11 @@ pub fn waiting_on_you(conn: &Connection) -> Result<Waiting> {
     let mut groups = Vec::new();
     for workspace in workspace::list(conn)? {
         let mut stmt = conn.prepare(&format!(
-            "{SUMMARY_SELECT}
+            "{}
               WHERE e.workspace_id = ?1 AND e.deleted_at IS NULL AND s.deleted_at IS NULL
                 AND st.needs_human = 1
-              ORDER BY (SELECT MAX(v.id) FROM entry_versions v WHERE v.entry_id = e.id) DESC"
+              ORDER BY (SELECT MAX(v.id) FROM entry_versions v WHERE v.entry_id = e.id) DESC",
+            *SUMMARY_SELECT
         ))?;
         let entries = stmt
             .query_map([workspace.id], summary_from_row)?
@@ -196,10 +197,11 @@ pub fn activity(
 pub fn blocks(conn: &Connection, workspace: &Workspace, entry: &str) -> Result<Vec<EntrySummary>> {
     let row = entry::find_row(conn, workspace, entry)?;
     let mut stmt = conn.prepare(&format!(
-        "{SUMMARY_SELECT}
+        "{}
           JOIN links l ON l.entry_id = e.id AND l.kind = 'blocked_by'
           WHERE l.target_id = ?1 AND e.deleted_at IS NULL AND s.deleted_at IS NULL
-          ORDER BY e.number"
+          ORDER BY e.number",
+        *SUMMARY_SELECT
     ))?;
     let entries = stmt
         .query_map([row], summary_from_row)?

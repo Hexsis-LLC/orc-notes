@@ -1,58 +1,110 @@
 //! `ornotes changes`.
 
 use crate::cli::ChangesArgs;
+use crate::commands::checkpoint::{opening_line, settled_text};
+use crate::commands::friction::{
+    occurrence_change_line, policy_change_line, settlement_change_line,
+};
 use crate::context::Context;
+use crate::output::checkpoint_item_line;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{
     EntryState, describe_changes, fog_event_line, recorded_reasons, section, session_event_line,
 };
 use ornotes_core::clock;
 use ornotes_core::entry::{self, Change};
-use ornotes_core::{fog, session};
+use ornotes_core::{checkpoint, fog, friction, session};
 use serde_json::json;
 
-/// `changes`: the entries changed since a point, then the session events in
-/// the same window, each list newest first, filtered by `--session`.
+/// `changes`: the entries changed since a point, then the session events,
+/// fog events, friction (occurrences, settlements, and policy changes), and
+/// checkpoints (openings and settled items) in the same window, filtered by
+/// `--session`.
 pub fn run(args: &ChangesArgs, ctx: &mut Context) -> CommandResult {
     let since = entry::parse_since(&args.since)?;
     let session = ctx.session_flag.clone();
-    let (changes, events, fog_events) = ctx.read(|tx, workspace| {
+    let (changes, events, fog_events, friction, checkpoints) = ctx.read(|tx, workspace| {
         let changes = entry::changes_since(tx, workspace, &since, session.as_deref())?;
         let after = entry::since_time(tx, workspace, &since)?;
         let events = session::events_after(tx, workspace, &after, session.as_deref())?;
         let fog_events = fog::events_since(tx, workspace, &since, session.as_deref())?;
-        Ok((changes, events, fog_events))
+        let session_row = session::filter_row(tx, workspace, session.as_deref())?;
+        let friction = friction::changes_since(tx, workspace, &after, session_row)?;
+        let checkpoints = checkpoint::changes_since(tx, workspace, &after, session_row)?;
+        Ok((changes, events, fog_events, friction, checkpoints))
     })?;
-    let text = if changes.is_empty() && events.is_empty() && fog_events.is_empty() {
-        format!("Nothing changed since {}.", args.since)
-    } else {
-        let mut text = if changes.is_empty() {
-            format!("No entry changed since {}.", args.since)
+    let text =
+        if changes.is_empty()
+            && events.is_empty()
+            && fog_events.is_empty()
+            && friction.is_empty()
+            && checkpoints.is_empty()
+        {
+            format!("Nothing changed since {}.", args.since)
         } else {
-            changes.iter().map(line).collect::<Vec<_>>().join("\n")
+            let mut text = if changes.is_empty() {
+                format!("No entry changed since {}.", args.since)
+            } else {
+                changes.iter().map(line).collect::<Vec<_>>().join("\n")
+            };
+            if !events.is_empty() {
+                text.push_str("\n\n");
+                text.push_str(&section(
+                    "Session events",
+                    events.iter().map(session_event_line),
+                ));
+            }
+            if !fog_events.is_empty() {
+                text.push_str("\n\n");
+                text.push_str(&section(
+                    "Fog events",
+                    fog_events.iter().map(fog_event_line),
+                ));
+            }
+            if !friction.is_empty() {
+                text.push_str("\n\n");
+                text.push_str(&section(
+                    "Friction",
+                    friction
+                        .occurrences
+                        .iter()
+                        .map(occurrence_change_line)
+                        .chain(friction.settlements.iter().map(settlement_change_line))
+                        .chain(friction.policy_events.iter().map(policy_change_line)),
+                ));
+            }
+            if !checkpoints.is_empty() {
+                text.push_str("\n\n");
+                text.push_str(&section(
+                    "Checkpoints",
+                    checkpoints.opened.iter().map(opening_line).chain(
+                        checkpoints.settled.iter().map(|settled| {
+                            format!(
+                                "{} in {}: {}",
+                                checkpoint_item_line(
+                                    &settled.item.id,
+                                    settled.item.kind,
+                                    settled.item.subject.as_deref(),
+                                    &settled.item.text
+                                )[2..]
+                                    .to_owned(),
+                                settled.session,
+                                settled_text(&settled.item)
+                            )
+                        }),
+                    ),
+                ));
+            }
+            text
         };
-        if !events.is_empty() {
-            text.push_str("\n\n");
-            text.push_str(&section(
-                "Session events",
-                events.iter().map(session_event_line),
-            ));
-        }
-        if !fog_events.is_empty() {
-            text.push_str("\n\n");
-            text.push_str(&section(
-                "Fog events",
-                fog_events.iter().map(fog_event_line),
-            ));
-        }
-        text
-    };
     Ok(Output::new(
         json!({
             "since": args.since,
             "changes": to_value(&changes),
             "session_events": to_value(&events),
             "fog_events": to_value(&fog_events),
+            "friction": to_value(&friction),
+            "checkpoints": to_value(&checkpoints),
         }),
         text,
     ))
@@ -66,6 +118,7 @@ fn line(change: &Change) -> String {
             status: &change.status,
             session: &change.session,
             deleted: change.deleted,
+            has_next_step: change.next_step.is_some(),
         },
     );
     let marker = if change.deleted && !change.changed.iter().any(|field| field == "deleted") {

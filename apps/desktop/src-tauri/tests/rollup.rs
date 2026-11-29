@@ -28,6 +28,7 @@ fn with_deep_ask() -> support::Seeded {
                     status: "asked".to_owned(),
                     parent: Some("e3".to_owned()),
                     human_note: Some(HumanNote::new(support::FIRST_NOTE)?),
+                    next_step: Some(support::next_step()),
                     ..Default::default()
                 },
             )
