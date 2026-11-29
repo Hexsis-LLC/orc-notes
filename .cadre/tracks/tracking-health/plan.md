@@ -364,12 +364,12 @@ The human verifies the complete track, with review cycle 1's remediation, agains
 
 The four Low findings of review cycle 2 (`bugs/review-2.md`) are fixed in one change, each refusal's advice working as written with a test that follows it. Manual verification: `task check` passes, and the diff changes only what the four findings name.
 
-- [ ] T18.1 Add `--reason <text>` to the follow-up refusal's advice when the target status requires one; add `--session <name>` to the `NEXT_STEP_REQUIRED` advice of `entry status`, `entry workflow`, and `entry restore`; name `entry next` first in `ENTRIES_OVERDUE` for an entry with no next step or one that drifts; say in the skill and ADR 0010 that moving a fog item to another session settles its `open_fog` item, and in the skill and `docs/development/cli.md` that an overdue entry with no next step raises `overdue`; tests that follow each refusal's advice (BUG-016 `follow-up-needs-human-advice-unfollowable`, BUG-017 `next-step-required-advice-no-session`, BUG-018 `entries-overdue-advice-omits-entry-next`, BUG-019 `skill-settle-text-gaps`).
+- [x] T18.1 Add `--reason <text>` to the follow-up refusal's advice when the target status requires one; add `--session <name>` to the `NEXT_STEP_REQUIRED` advice of `entry status`, `entry workflow`, and `entry restore`; name `entry next` first in `ENTRIES_OVERDUE` for an entry with no next step or one that drifts; say in the skill and ADR 0010 that moving a fog item to another session settles its `open_fog` item, and in the skill and `docs/development/cli.md` that an overdue entry with no next step raises `overdue`; tests that follow each refusal's advice (BUG-016 `follow-up-needs-human-advice-unfollowable`, BUG-017 `next-step-required-advice-no-session`, BUG-018 `entries-overdue-advice-omits-entry-next`, BUG-019 `skill-settle-text-gaps`). <!-- commit: 8296beb500ee67d064a47600605d8b1d350bee7a -->
   - Task dependencies: none
   - Commit group: advice-gaps
-- [ ] T18.2 User Manual Verification
+- [x] T18.2 User Manual Verification <!-- commit: 8296beb500ee67d064a47600605d8b1d350bee7a -->
 
-- Phase completion commit: pending
+- Phase completion commit: `8296beb500ee67d064a47600605d8b1d350bee7a`
 
 ## Phase 19: Track-level User Manual Verification
 
@@ -377,9 +377,9 @@ The four Low findings of review cycle 2 (`bugs/review-2.md`) are fixed in one ch
 
 The human verifies the complete track, with review cycles 1 and 2's remediation, against the approved specification and acceptance criteria.
 
-- [ ] T19.1 User Manual Verification
+- [x] T19.1 User Manual Verification <!-- commit: 8296beb500ee67d064a47600605d8b1d350bee7a -->
 
-- Phase completion commit: pending
+- Phase completion commit: `8296beb500ee67d064a47600605d8b1d350bee7a`
 
 ## Approval
 
