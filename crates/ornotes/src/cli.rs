@@ -539,6 +539,9 @@ pub enum EntryCommand {
         /// Append text to the body.
         #[arg(long)]
         append: Option<String>,
+        /// Empty the body.
+        #[arg(long, conflicts_with_all = ["body", "body_file", "append"])]
+        clear_body: bool,
         #[command(flatten)]
         human_note: HumanNoteFlags,
     },

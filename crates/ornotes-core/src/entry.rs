@@ -180,6 +180,21 @@ pub(crate) fn validate_title(title: &str) -> Result<()> {
     Ok(())
 }
 
+/// Refuses a body, or text to append to one, that is empty or only
+/// whitespace: an empty body is written only with `--clear-body` (spec
+/// FR-030). `what` names the flag, such as `--body`.
+fn validate_body_text(text: &str, what: &str) -> Result<()> {
+    if text.trim().is_empty() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "{what} is empty or only whitespace; give the text, or to empty an entry's body run `ornotes entry edit <entry> --clear-body`"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 /// What a new entry starts with.
 #[derive(Debug, Clone, Default)]
 pub struct NewEntry {
@@ -243,6 +258,9 @@ pub(crate) fn insert(
     new: &NewEntry,
 ) -> Result<i64> {
     validate_title(&new.title)?;
+    if let Some(body) = &new.body {
+        validate_body_text(body, "the body")?;
+    }
     let workflow = workflow::get(conn, workspace, &new.workflow)?;
     let status = workflow.status(&new.status)?;
     refuse_done_target(&workflow, status, |unfinished| {
@@ -343,6 +361,8 @@ pub struct EntryEdit {
     pub append: Option<String>,
     /// Rewrites the human note.
     pub human_note: Option<HumanNote>,
+    /// Empties the body; it can't go with `body` or `append`.
+    pub clear_body: bool,
 }
 
 impl EntryEdit {
@@ -351,7 +371,7 @@ impl EntryEdit {
     /// human-note guard on an entry that needs the human by being added
     /// here (spec FR-048).
     pub fn changes_body(&self) -> bool {
-        self.body.is_some() || self.append.is_some()
+        self.body.is_some() || self.append.is_some() || self.clear_body
     }
 }
 
@@ -365,15 +385,23 @@ pub fn edit(
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
-    if edit.title.is_none()
-        && edit.body.is_none()
-        && edit.append.is_none()
-        && edit.human_note.is_none()
-    {
+    if edit.title.is_none() && !edit.changes_body() && edit.human_note.is_none() {
         return Err(Error::new(
             ErrorCode::InvalidInput,
-            "give at least one of --title, --body, --body-file, --append, --human-note, or --human-note-file",
+            "give at least one of --title, --body, --body-file, --append, --clear-body, --human-note, or --human-note-file",
         ));
+    }
+    if edit.clear_body && (edit.body.is_some() || edit.append.is_some()) {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "--clear-body empties the body, so it can't go with --body, --body-file, or --append",
+        ));
+    }
+    if let Some(body) = &edit.body {
+        validate_body_text(body, "the body")?;
+    }
+    if let Some(append) = &edit.append {
+        validate_body_text(append, "the text to append")?;
     }
     if entry.needs_human && edit.changes_body() && edit.human_note.is_none() {
         return Err(Error::new(
@@ -392,7 +420,11 @@ pub fn edit(
             params![entry.row, title],
         )?;
     }
-    let mut body = edit.body.clone().unwrap_or(entry.body.clone());
+    let mut body = if edit.clear_body {
+        String::new()
+    } else {
+        edit.body.clone().unwrap_or(entry.body.clone())
+    };
     if let Some(append) = &edit.append {
         body = if body.trim().is_empty() {
             append.clone()

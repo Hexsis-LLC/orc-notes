@@ -77,6 +77,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             title,
             body,
             append,
+            clear_body,
             human_note,
         } => {
             refuse_two_stdin_reads(body, human_note)?;
@@ -85,6 +86,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 body: read_body(body)?,
                 append: append.clone(),
                 human_note: read_human_note(human_note)?,
+                clear_body: *clear_body,
             };
             let (edited, due) = ctx.session_write(|tx, workspace, session| {
                 entry::edit(tx, workspace, session, id, &edit)

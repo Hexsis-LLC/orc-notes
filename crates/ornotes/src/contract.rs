@@ -96,7 +96,7 @@ mod tests {
         "ornotes entry add <title> --workflow --status --body --body-file --human-note --human-note-file --part-of --blocked-by --related-to",
         "ornotes entry show <entry> --version",
         "ornotes entry list --workflow --status --group --needs-human --parent --text --all --deleted",
-        "ornotes entry edit <entry> --title --body --body-file --append --human-note --human-note-file",
+        "ornotes entry edit <entry> --title --body --body-file --append --clear-body --human-note --human-note-file",
         "ornotes entry status <entry> <status> --reason --human-note --human-note-file",
         "ornotes entry transitions <entry>",
         "ornotes entry workflow <entry> <workflow> --status --reason --human-note --human-note-file",
