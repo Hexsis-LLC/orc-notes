@@ -457,12 +457,12 @@ The human verifies the complete track, with every review cycle's remediation and
 
 FR-043 as revised in spec revision 3: only `entry next` gets past an open checkpoint for its entry; a write that merely carries `--next-step` stays held unless its subject is a pending item's entry. Manual verification: `task check` passes, the follow-up settle deadlock test still follows its advice to success, and `entry edit e1 --next-step …` on an entry with no pending item is refused while a checkpoint is open.
 
-- [ ] T24.1 Restrict the check-5 skip to `entry next` (not `entry edit`, `entry status`, `entry workflow`, `entry restore`, or follow-ups carrying a next step); keep the deadlock test of AC-058 passing; add the AC-059 test; update ADR 0006, ADR 0010, and the skill to match (FR-043 revision 3, AC-058, AC-059).
+- [x] T24.1 Restrict the check-5 skip to `entry next` (not `entry edit`, `entry status`, `entry workflow`, `entry restore`, or follow-ups carrying a next step); keep the deadlock test of AC-058 passing; add the AC-059 test; update ADR 0006, ADR 0010, and the skill to match (FR-043 revision 3, AC-058, AC-059). <!-- commit: eaabca81267c54ef0b2e09bbb713e19355436ba4 -->
   - Task dependencies: none
   - Commit group: entry-next-only
-- [ ] T24.2 User Manual Verification
+- [x] T24.2 User Manual Verification <!-- commit: eaabca81267c54ef0b2e09bbb713e19355436ba4 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `eaabca81267c54ef0b2e09bbb713e19355436ba4`
 
 ## Phase 25: Track-level User Manual Verification
 
@@ -470,9 +470,9 @@ FR-043 as revised in spec revision 3: only `entry next` gets past an open checkp
 
 The human verifies the complete track, with spec revision 3, against the approved specification and acceptance criteria.
 
-- [ ] T25.1 User Manual Verification
+- [x] T25.1 User Manual Verification <!-- commit: eaabca81267c54ef0b2e09bbb713e19355436ba4 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `eaabca81267c54ef0b2e09bbb713e19355436ba4`
 
 ## Approval
 

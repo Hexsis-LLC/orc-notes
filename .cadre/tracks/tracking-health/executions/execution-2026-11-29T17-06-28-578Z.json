@@ -1,0 +1,3612 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-11-29T17-06-28-578Z",
+  "trackId": "tracking-health",
+  "status": "completed",
+  "checkpoint": "completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "autonomous",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 1,
+  "planRevision": 6,
+  "planCommit": "efadbbccd348ed897a997e3de7d7812efadebc29",
+  "planSource": ".cadre/tracks/tracking-health/plan.md",
+  "graphDigest": "a45120d5dbbd1ebd29c466062335e227c3cf22b69dd11d9f7d111fc9337df990",
+  "baseCommit": "efadbbccd348ed897a997e3de7d7812efadebc29",
+  "startedAt": "2026-11-29T17:06:28.578Z",
+  "completedAt": "2026-11-29T17:12:34.701Z",
+  "headCommit": "eaabca81267c54ef0b2e09bbb713e19355436ba4",
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-2dc1ef2d-5b5010336ef646bf/.cadre/.worktrees/tracking-health/2026-11-29T08-28-47-929Z/phases/P1",
+      "branch": "cadre/tracking-health/2026-11-29T08-28-47-929Z/phase-p1",
+      "workerCommit": "c3163bab6592faa6dda9aec3baa31002c042d7a5",
+      "mergeCommit": "c3163bab6592faa6dda9aec3baa31002c042d7a5",
+      "verification": "Integrated P1 into its registered parent worktree.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "register",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2b86ef56f853b5eeeaee582a36a370126be95414",
+      "mergeCommit": null,
+      "verification": "Link and anchor check over tracked docs: 0 broken; task check exit 0 (phase worker).",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z; owner approved the track with O1-O5 on 2026-11-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The D1 entry carries the shared principle and the 0.3.0 approval; D2, D4 and D5 state their narrowings"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.2",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "e0de9417c892a833bcb343ddcac7e5cdb4715ebb9fbc9568aee17fa02afc482c"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "docs-agreement",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4baff4a2cd45db9ef470ec4821fb5bdb800420c5",
+      "mergeCommit": null,
+      "verification": "Agreement search recorded in the phase report (every doc per topic: agrees, amended, or noted); link check 0 broken of 158; task check exit 0.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "New overview section 'Checkpoints and friction'",
+          "Glossary group 'Catching what slips'",
+          "Both owner-accepted narrowings recorded as Changed notes"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.3 and T1.4",
+        "sources": [
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "29e7afcccdb7d0580639227927eab08a9813213022d8d74262c405cf849a601a"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "a22a867672457ba7abb4a85d3906ca3a98ce5ac9ac5694a3a3b0b141f347ce10"
+          },
+          {
+            "path": "docs/README.md",
+            "sha256": "09ebdc3c420de671070d15bf67922d972ad779e347483450d0e10377e0b667fa"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "adrs",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c3163bab6592faa6dda9aec3baa31002c042d7a5",
+      "mergeCommit": null,
+      "verification": "ADR 0010 written per FR-003/FR-006/FR-048; link check 0 broken of 182; task check exit 0 (1,844 tests passed).",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "instruction_acks.write_count and instruction_acks.evidence added to schema v5 so O3 (--for evidence) and O4 (every:N/duration last-due count) can be built from the single Phase 2 migration; engineering detail within FR-052/FR-053",
+          "First checkpoint uses no migration mark: every session's first checkpoint opens at its first post-migration write",
+          "An entry with no next step is never drifting (it meets NEXT_STEP_REQUIRED); clearing on finish resets change time and log mark",
+          "Envelope placement decided by main: JSON envelope gains `checkpoint` (null or the opened checkpoint with items) and `friction_due` (array of newly pending keys) beside `instructions`; record in ADR 0004 when Phases 6/7 land"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 2 migration 5 exactly per ADR 0010",
+        "sources": [
+          {
+            "path": "docs/adr/0010-tracking-health-schema-version-5.md",
+            "sha256": "958be926ae9e5196193f334eb8a90776980b6eaf42c9938327bd11ec75e6e2d2"
+          },
+          {
+            "path": "docs/adr/0002-storage-location-and-schema-shape.md",
+            "sha256": "d2c6fa3c29b262b6d762c1a5f31da5198bf0ae62a1b32c0ada7d4d539aa5aa79"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "adrs",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c3163bab6592faa6dda9aec3baa31002c042d7a5",
+      "mergeCommit": null,
+      "verification": "ADRs 0004, 0005, 0006 amended (0006 order and exemptions rewritten to FR-042/FR-043), README lists 0010; link check 0 broken; task check exit 0.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR 0006 sections rewritten with a mapping of old check numbers"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5 manual verification",
+        "sources": [
+          {
+            "path": "docs/adr/0006-acknowledgement-model.md",
+            "sha256": "6a469eb97820ce5d3306e792c70b992fdffaf53be48588f8342340ae5c7e95cf"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "9063df46f68f7395310e89e098909f129f1f5f815fe2ee5e92e897cac5e7024a"
+          },
+          {
+            "path": "docs/adr/0005-schema-version-3-reasons-events-and-rules.md",
+            "sha256": "65a43e6bff1b7f127f12e47ae54c5cbb2430ab92bf37a7019c3cff75f9a1b7d9"
+          },
+          {
+            "path": "docs/adr/README.md",
+            "sha256": "155d9e1f8da7426366ec4e92a4ca13c19aea9ea95d1b8306ecda082ed0b49061"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "id": "T1.5",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c3163bab6592faa6dda9aec3baa31002c042d7a5",
+      "mergeCommit": null,
+      "verification": "Main read the register's five D1-D5 entries and Changed notes, ADR 0006's rewritten refusal order (matches FR-042) and exemptions, ADR 0010 file list and diff stat (10 docs files, no .cadre changes); worker's link check 0 broken of 182 and task check exit 0 at c3163ba.",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": "2b0856bccfb1b17ab3008e8c53089955d1398d3d",
+      "verification": "carried forward from approved plan provenance",
+      "approval": "carried forward from approved phase completion",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "schema-v5",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "35e8c35d9d69679a51c1f215f25b6cf7dd9a5310",
+      "mergeCommit": null,
+      "verification": "Store tests 6 failing -> 33 passing (v4 fixture backup, row preservation, 9 new tables, nothing invented, new DB at 5); task check passed, 1852 tests, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Migration 5 as ADR 0010; nullable FKs to log_lines for next_step_log_mark and opened_log_mark",
+          "CHECKs on closed sets ADR 0010 fixes; friction_keys.kind unchecked because the kind set grows",
+          "Extra indexes on workspace_setting_events, friction_settlements, friction_policy_events",
+          "Version-3 migration test renamed to reach the newest schema"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Checkpoint item outcomes CHECKed with hyphenated spellings (no-update-needed, still-current, still-open, no-promise, follow-up); later phases must use exactly these"
+        ],
+        "nextAction": "Phase 3 reads and writes the next_step columns",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/schema.rs",
+            "sha256": "295b104063dc21045e286658b67a24a069b1f18b66c9d1a5268d5d61b05b3c01"
+          },
+          {
+            "path": "crates/ornotes-core/tests/store.rs",
+            "sha256": "c4be6b6a4f851c5f53fd81907c4e6e686fc3facee8eca97f9e4ae60f99e18e83"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "error-codes",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "56d334fce612ddafd04035603334604bdff0dc93",
+      "mergeCommit": null,
+      "verification": "Contract test failed then passed; skill_text failed on exactly the 8 new codes then passed once the skill's error table named them; task check passed, 1852 tests, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "8 codes between INSTRUCTION_NOT_PENDING and ENTRY_BLOCKED, inside the skill_text range",
+          "Skill error table gets one-line advice per code; Phase 10 rewrites the skill"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phases 3-7 raise these codes",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/error.rs",
+            "sha256": "66dae2425268c9a39ebb560e583655545a998171b892938f7f12df0d96a7e334"
+          },
+          {
+            "path": "crates/ornotes/tests/contract.rs",
+            "sha256": "11b1fa23a7697362d48e6d99bafe17706366ab2c5d4e2f89dd325a80a1d3fba5"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "workspace-settings",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "37983aff9e878b9979b4091361ab43b627972abe",
+      "mergeCommit": null,
+      "verification": "23 new core tests and 21 new CLI tests (17 of 21 failed first, then all passed); manual run of built binary against temp folders; task check passed, 1895 tests, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workspace::settings(conn,&ws) -> TrackingSettings with drift_after(), friction_after(), checkpoint_every(), checkpoint_min_interval_secs()",
+          "workspace::set_settings replaces set_idle_after in the CLI; NO_CHANGE only when the whole command changes nothing",
+          "Default means stored NULL; setting the default value explicitly is a change",
+          "--user-said without a threshold flag is a usage error; types::UserSaid::new validates blank text (reuse for friction policy)",
+          "JSON settings keyed by threshold name: {value, default, last_change}"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "ADR 0010 names changes as showing setting events; not built yet (consider in Phase 6/7 changes sections)"
+        ],
+        "nextAction": "Phases 4/6/7 call workspace::settings",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/workspace.rs",
+            "sha256": "5cff18d7c556254d6030aada93ccebcc7989baf3c76397bc894395c918fb9609"
+          },
+          {
+            "path": "crates/ornotes-core/src/types.rs",
+            "sha256": "33f09fd24a2c442e9d7133c4903636f0e46e228d6bb10c08e604af546c2b68cc"
+          },
+          {
+            "path": "crates/ornotes/src/commands/workspace.rs",
+            "sha256": "699f101df51275145617afbe6a3e965a484e55084d4a95d1eab259570b6f151b"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "id": "T2.4",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "37983aff9e878b9979b4091361ab43b627972abe",
+      "mergeCommit": null,
+      "verification": "Main ran the built binary at 37983af against temporary ORNOTES_DATA_DIR/CLAUDE_CONFIG_DIR: new database user_version 5; workspace show lists four default thresholds; workspace set --drift-after without --user-said exits 2; with it, records a workspace_setting_events row (drift_after null->5, words kept); repeat refused with NO_CHANGE. v4 fixture migration and backup covered by store tests (33 passing); task check passed at 37983af (1895 tests).",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-2dc1ef2d-5b5010336ef646bf/.cadre/.worktrees/tracking-health/2026-11-29T08-28-47-929Z/phases/P3",
+      "branch": "cadre/tracking-health/2026-11-29T08-28-47-929Z/phase-p3",
+      "workerCommit": "51dd3e6ecce5564eb66a6841d9f0e0500ea81682",
+      "mergeCommit": "51dd3e6ecce5564eb66a6841d9f0e0500ea81682",
+      "verification": "Integrated P3 into its registered parent worktree.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "next-step-core",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7c8e6c13fc4f02507c29efbc0ad3e42b8d5418de",
+      "mergeCommit": null,
+      "verification": "54 new core tests (next_step.rs); task check passed, 2047 tests, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Finishing clears the next step inside version::write_version_with, covering every finishing path incl. workflow-level",
+          "NextStep/NextBy in new module next_step.rs",
+          "Snapshot gains next_step/next_by with serde(default)",
+          "Minimal CLI flags landed in this commit so task check stays green; CLI test support fills next steps by default (Env.fill_next_steps)",
+          "entry next skips ENTRIES_OVERDUE for its own entry (done here, not in T4.1)"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/entry.rs",
+            "sha256": "05280361496855be28cb77b8d5aa28a042fc7365af78d8416d7e1a1d2d04b3df"
+          },
+          {
+            "path": "crates/ornotes-core/src/version.rs",
+            "sha256": "272ebaf56ba2371b00dc17f02ee978b9a52da6b9b4169be8565bd35a2fc80564"
+          },
+          {
+            "path": "crates/ornotes-core/tests/next_step.rs",
+            "sha256": "5af405aa4b74ba4fd4a4fac2eb1126bd1b595bbaf0f2ec64942e44d337188088"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "commitGroup": "next-step-guard",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5a65866be8e5c93eb840f823d4d52536764db088",
+      "mergeCommit": null,
+      "verification": "28 new core tests (next_step_guard.rs); task check passed, 2075 tests, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "next_step::ensure_present(conn, rows) runs before the change, after the acting-session check, inside the transaction",
+          "Subjects are the FR-015 list: entry edit, touch, human-note set, move, link, unlink, fog add --entry, log add --entry",
+          "Exempt: entry next, edit with a next step, status/workflow changes, restore",
+          "fog move --entry not guarded (FR-015 doesn't list it)"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/next_step.rs",
+            "sha256": "d42e9d652efd5cf4f52a1776621cfafc0fd7d390c6fda9cfae8a9cae4a60c5ba"
+          },
+          {
+            "path": "crates/ornotes-core/tests/next_step_guard.rs",
+            "sha256": "2425bff60f29207731fbca67c3a1fe252c69fbf1ed7ccbfc6420dd2935cc9558"
+          }
+        ]
+      }
+    },
+    "T3.3": {
+      "commitGroup": "next-step-cli",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "51dd3e6ecce5564eb66a6841d9f0e0500ea81682",
+      "mergeCommit": null,
+      "verification": "33 new CLI tests (next_step.rs) incl. running the NEXT_STEP_REQUIRED advice for AC-007 and AC-012 then the refused command; text output for entry list/show/resume; task check passed, 2108 tests, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry next uses session_write_resolving so its own overdue entry doesn't hold it",
+          "Next-step lines from render::next_step_line; unfinished entry with no next step shows `next: none`",
+          "entry next JSON pinned after entry touch",
+          "drifting is false everywhere until Phase 4: Entry/EntrySummary via const DRIFTING in entry.rs, map.rs hard-coded"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 4 drift: call drift check at the next_step::ensure_present call sites",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/commands/entry.rs",
+            "sha256": "603ac9f05222b2539aaa84a85a861a71b481b6329eedcdb488fc3879db636975"
+          },
+          {
+            "path": "crates/ornotes/src/render.rs",
+            "sha256": "c678adf58cb2f75388fff7ba9480bb04d3e961bef6e0f401e3c020a8f7b11add"
+          },
+          {
+            "path": "crates/ornotes/tests/next_step.rs",
+            "sha256": "357d371548d22e0c2d11ee1d31fb2358dcf63f018f26b57a4b1c65f6b5880631"
+          }
+        ]
+      }
+    },
+    "T3.4": {
+      "id": "T3.4",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "51dd3e6ecce5564eb66a6841d9f0e0500ea81682",
+      "mergeCommit": null,
+      "verification": "Main ran the P3 binary in temp folders: entry add without the pair exits 2; status to doing without it refused NEXT_STEP_REQUIRED with exact advice; with it moves; entry next changes it; entry list prints `next (human): ...`; finishing clears next_step and next_by in JSON (drifting false). task check passed at 51dd3e6 (2108 tests).",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-2dc1ef2d-5b5010336ef646bf/.cadre/.worktrees/tracking-health/2026-11-29T08-28-47-929Z/phases/P4",
+      "branch": "cadre/tracking-health/2026-11-29T08-28-47-929Z/phase-p4",
+      "workerCommit": "e19c35fc3f673f833391e6dadbfb183d57a1c2ac",
+      "mergeCommit": "e19c35fc3f673f833391e6dadbfb183d57a1c2ac",
+      "verification": "Integrated P4 into its registered parent worktree.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "drift-core",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4f8585073f3dad29a62c4015070372930f41812b",
+      "mergeCommit": null,
+      "verification": "51 new core tests (drift.rs): refused paths change nothing, exemptions pass, AC-018, drift_after honoured, finished/deleted/no-next-step never drift, multi-entry refusal lists each; task check passed, 2378 tests, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "drift.rs: one COUNTED SQL fragment shared by the count and details.lines",
+          "next_step::ensure_current runs NEXT_STEP_REQUIRED then ENTRY_DRIFTING at every former ensure_present call site, log add before the line is inserted",
+          "ENTRY_DRIFTING details: one entry at top level {entry,title,session,next_step,next_by,drift_count,threshold,lines[{row,text,written_at}],owners}; several -> {entries:[...],owners}",
+          "edit skips drift only when --next-step differs from the current pair; status/workflow/restore into unfinished always reset the mark",
+          "drift count read as extra columns in existing list/map queries (no per-entry query)"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/drift.rs",
+            "sha256": "0137ba896822b407983d1fc23cd80d8dffa063b61169bef2a34809b003b67748"
+          },
+          {
+            "path": "crates/ornotes-core/src/next_step.rs",
+            "sha256": "1616d73fddf3190979a4aa2343901243dd0d6bf097d95dc724e0501114454867"
+          },
+          {
+            "path": "crates/ornotes-core/tests/drift.rs",
+            "sha256": "8e3f55b88b7a6f8d768d99e2ceabf035c0b1d86cf49c2697612dd49e16b31ebe"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "commitGroup": "drift-cli",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e19c35fc3f673f833391e6dadbfb183d57a1c2ac",
+      "mergeCommit": null,
+      "verification": "27 CLI tests (drift.rs) for AC-014/015/016/018 and AC-017's effect; advice-running test (AC-045); two contract tests pin refusal details; task check passed, 2407 tests, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "drift marker follows the next-step line in list and show",
+          "entry edit with a next step resolves its own overdue entry (FR-043) via Context::session_write_resolving_if",
+          "text refusal adds (written <age>) for detail items with written_at",
+          "only the skill's ENTRY_DRIFTING row changed"
+        ],
+        "failedApproaches": [
+          "choosing session_write vs session_write_resolving with one shared closure failed type inference; replaced by session_write_resolving_if(Option<&str>)"
+        ],
+        "openQuestions": [],
+        "nextAction": "Phase 5 follow-ups: exclude a follow-up's creating line in drift.rs COUNTED; create follow-ups after log::add's ensure_current check",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/commands/entry.rs",
+            "sha256": "ddc25b7d5d3466ff6c52438b0f90a3a6ccd992b4f4f5db6201d91f6d2aca28f6"
+          },
+          {
+            "path": "crates/ornotes/src/context.rs",
+            "sha256": "0eb19716738193134bb17eb9d7b8d9ebed3984dd97be0933e5818951b6cfd704"
+          },
+          {
+            "path": "crates/ornotes/tests/drift.rs",
+            "sha256": "d2a55620cace43ea0df34955dac26f35a7f0910cac9ddf11ad4c984b23dabd38"
+          }
+        ]
+      }
+    },
+    "T4.3": {
+      "id": "T4.3",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1",
+        "T4.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e19c35fc3f673f833391e6dadbfb183d57a1c2ac",
+      "mergeCommit": null,
+      "verification": "Main ran the P4 binary in temp folders: three log lines naming e1 make it drifting (entry list marker); entry edit and a fourth log add --entry e1 refused ENTRY_DRIFTING with all three lines and the exact entry next advice; following the advice cleared it and the edit succeeded. task check passed at e19c35f (2407 tests).",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-2dc1ef2d-5b5010336ef646bf/.cadre/.worktrees/tracking-health/2026-11-29T08-28-47-929Z/phases/P5",
+      "branch": "cadre/tracking-health/2026-11-29T08-28-47-929Z/phase-p5",
+      "workerCommit": "94b43bd5996cc0aa71dd8ddd26a30b8676c2d8f0",
+      "mergeCommit": "94b43bd5996cc0aa71dd8ddd26a30b8676c2d8f0",
+      "verification": "Integrated P5 into its registered parent worktree.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "follow-ups-core",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e201df746d3246d0204ef0288a520281d2282d0f",
+      "mergeCommit": null,
+      "verification": "36 new core tests (follow_ups.rs): AC-019 core, refusals write no line/entry (invalid title, done status, unknown workflow/status, drifting named entry), AC-021, drift exclusion proven by temporarily removing it; task check 2443 passed, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "log::add keeps its signature; add_with_follow_ups(conn,ws,acting,text,entries,Option<&FollowUps>) -> Logged{line,follow_ups}",
+          "Follow-ups created through entry::add_in, related_to the named entries",
+          "log::follow_up(conn,ws,acting,line_row,&FollowUps) for an existing line: refuses another session's line, relates only to still-live named entries, runs ensure_current on them",
+          "drift COUNTED excludes the creating line"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "log::follow_up leaves out named entries deleted since the line"
+        ],
+        "nextAction": "T5.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/log.rs",
+            "sha256": "341f4dfae1638676ec58005254f62b87dd34da28eb7395b0778056cdadb9de71"
+          },
+          {
+            "path": "crates/ornotes-core/src/drift.rs",
+            "sha256": "b649fa53338de4296c2bf4907ad60bc4ac8520bd4b71ef9bc15071a664b7eefe"
+          },
+          {
+            "path": "crates/ornotes-core/tests/follow_ups.rs",
+            "sha256": "aff1dae07773861ba9afcfba7a8b3341e2d9e7d320614c406adf98e27bf07a62"
+          }
+        ]
+      }
+    },
+    "T5.2": {
+      "commitGroup": "follow-ups-cli",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "94b43bd5996cc0aa71dd8ddd26a30b8676c2d8f0",
+      "mergeCommit": null,
+      "verification": "21 new CLI tests (follow_ups.rs): AC-019 end to end, AC-020 both failure modes write nothing, owner outside set, missing workflow/status, orphan flags exit 2; task check 2464 passed, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "FollowUpFlags flattened into LogCommand::Add",
+          "Count mismatch is a clap WrongNumberOfValues error built in main via cli::usage_error so it exits 2",
+          "Follow-ups shown on an indented `→ follow-ups:` line; log add JSON stays {log_line} with log_line.follow_ups"
+        ],
+        "failedApproaches": [
+          "ErrorCode::Usage returned from a command exits 1, not 2; the count check runs in main"
+        ],
+        "openQuestions": [
+          "Skill text for --follow-up deferred to Phase 10"
+        ],
+        "nextAction": "Phase 7: reuse log::follow_up for checkpoint settle --outcome follow-up",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/commands/log.rs",
+            "sha256": "4127c507ab8292f744a768775b896bf1c03843a1258f47fbd5285685944843f9"
+          },
+          {
+            "path": "crates/ornotes/src/cli.rs",
+            "sha256": "bc932bc4dc64df4e5e6a21061c6c9719fd55a52d4bae381913b3333bbe359236"
+          },
+          {
+            "path": "crates/ornotes/tests/follow_ups.rs",
+            "sha256": "c8ab670730d23878deaf0b8c2a0a939288215160fdb45ce28a846d9f4c1ac390"
+          }
+        ]
+      }
+    },
+    "T5.3": {
+      "id": "T5.3",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1",
+        "T5.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "94b43bd5996cc0aa71dd8ddd26a30b8676c2d8f0",
+      "mergeCommit": null,
+      "verification": "Main ran the P5 binary in temp folders: log add with two follow-ups and --entry e1 wrote the line and e2/e3 (check/todo) with their own next steps, related to e1, body = line text; `ornotes log` shows `→ follow-ups: e2, e3`; mismatched pair counts exit 2 naming each count. task check passed at 94b43bd (2464 tests).",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": "3b9320c",
+      "verification": "carried forward from approved plan provenance",
+      "approval": "carried forward from approved phase completion",
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "friction-core",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e7bcabc7a46eefdd770d7d4e1bd37e454d08d805",
+      "mergeCommit": null,
+      "verification": "31 new core tests (friction.rs); task check passed, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "FrictionKind closed set; parse refuses FRICTION_KIND_UNKNOWN with details.kinds",
+          "FrictionKey::new validates 1-120 [a-z0-9-.:/], first char letter/digit",
+          "Pending set when not pending and count >= friction_after; FrictionDue {key,kind,count,threshold,notes,policy{mode,source},settle}"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "state stays below_threshold if friction_after is lowered under the count, until the next occurrence"
+        ],
+        "nextAction": "T6.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/friction.rs",
+            "sha256": "7bb2f1910d5368bbdf63f0eb67e035cfe164c63e56633506dd7d870ad8e957e9"
+          }
+        ]
+      }
+    },
+    "T6.2": {
+      "commitGroup": "friction-settle",
+      "id": "T6.2",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "94dd96c00998b4a3595200e35054662c6118ad85",
+      "mergeCommit": null,
+      "verification": "26 friction_settle and 18 friction_policy core tests; task check passed, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Settling a key never recorded -> FRICTION_NOT_PENDING count 0; pending in another session -> NOT_IN_ACTING_SESSION pointing at --session <holder>",
+          "instruction outcome calls instruction::add(..., Some(acting)) in the same transaction",
+          "policy source serialized workspace_kind|workspace_all|global_kind|global_all|default",
+          "NO_CHANGE for same mode or clearing nothing"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/friction_settle.rs",
+            "sha256": "2d3fe75f9db897eac74e5e94964f48d31d431298aff2941371e510d66860b372"
+          },
+          {
+            "path": "crates/ornotes-core/tests/friction_policy.rs",
+            "sha256": "93dafd9bcdaa8493f8e48699dfcf58a2b03a49804a41b1f3da71c9c5295982af"
+          }
+        ]
+      }
+    },
+    "T6.3": {
+      "commitGroup": "friction-hold",
+      "id": "T6.3",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6f300f0df01094148a098fb68a5cea54d78a2200",
+      "mergeCommit": null,
+      "verification": "16 friction_hold core tests (other session not held; instruction refusal first; friction before overdue; settle passes overdue; instructions ack passes; close refused before emptiness check); task check passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Check 4 in session_write after instructions, before overdue; slot comment for check 5",
+          "close: friction check after pending instructions, before SESSION_NOT_EMPTY",
+          "friction add is held by FRICTION_PENDING in the pending session, per ADR 0006 (it skips only check 5); main confirmed this: settle first, then record more",
+          "settle_friction meets check 3 only, not counted"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.4",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/session_work.rs",
+            "sha256": "c2d679308f91c383c2a850b07c214c0a4b847e9443dc3c67c4f35c34e07b9bb9"
+          },
+          {
+            "path": "crates/ornotes-core/tests/friction_hold.rs",
+            "sha256": "21e07b6809ef20d700d88d8b2191f5ed8b77aca2b068bb05d0fc5c66a11540bd"
+          }
+        ]
+      }
+    },
+    "T6.4": {
+      "commitGroup": "friction-cli",
+      "id": "T6.4",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.2",
+        "T6.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4fa970e5a988bbc3a43e15a689f058668ac5d000",
+      "mergeCommit": null,
+      "verification": "46 new CLI tests (friction.rs) plus a friction_due contract shape test; advice for FRICTION_PENDING, FRICTION_NOT_PENDING, FRICTION_OUTCOME_NOT_ALLOWED and FRICTION_KIND_UNKNOWN run as written; task check passed (2131 passing).",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "friction_due in success and error envelopes (always [] on errors); text block after Instructions due; ADR 0004 records it",
+          "Outcome flags required via clap required_if_eq; a flag of another outcome -> INVALID_INPUT",
+          "friction show of unknown key -> INVALID_INPUT",
+          "changes gains friction {occurrences, settlements, policy_events}"
+        ],
+        "failedApproaches": [
+          "shared scratchpad log names collided with another worker; use unique names"
+        ],
+        "openQuestions": [],
+        "nextAction": "Phase 7: add a checkpoint exemption option to session_write and the `checkpoint` envelope field the same way",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/commands/friction.rs",
+            "sha256": "d7511de824ac166348c3bbca21693060f7f903815da5117b154119d9ad0cbccf"
+          },
+          {
+            "path": "crates/ornotes/src/output.rs",
+            "sha256": "73186a9d67c8c7ba28aaa271ddbe4257d4237f1a1540afdf051700c807700589"
+          },
+          {
+            "path": "crates/ornotes/tests/friction.rs",
+            "sha256": "2b5fed17eea593d37576d434199ae56a63793b25dca3af4aa966b7732ad746d4"
+          }
+        ]
+      }
+    },
+    "T6.5": {
+      "id": "T6.5",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.1",
+        "T6.2",
+        "T6.3",
+        "T6.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4fa970e5a988bbc3a43e15a689f058668ac5d000",
+      "mergeCommit": null,
+      "verification": "Main ran the P6 binary in temp folders: third friction add printed Friction due with surface policy and exact settle command; log add refused FRICTION_PENDING; filed refused FRICTION_OUTCOME_NOT_ALLOWED naming default surface; surfaced settled it and restarted the count; workspace policy set with --user-said; friction policy shows each kind's source; friction list shows state. task check passed at 4fa970e.",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P5",
+        "P6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-2dc1ef2d-5b5010336ef646bf/.cadre/.worktrees/tracking-health/2026-11-29T08-28-47-929Z/phases/P7",
+      "branch": "cadre/tracking-health/2026-11-29T08-28-47-929Z/phase-p7",
+      "workerCommit": "f9727f8956447340bcd01155c36d3ab7ec49316b",
+      "mergeCommit": "f9727f8956447340bcd01155c36d3ab7ec49316b",
+      "verification": "Integrated P7 into its registered parent worktree.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null
+    },
+    "T7.1": {
+      "commitGroup": "checkpoint-open",
+      "id": "T7.1",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P5",
+        "P6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "de3c16a5f9ec2f82c207128aa5ceb676364426e1",
+      "mergeCommit": null,
+      "verification": "29 new core tests (checkpoint_open.rs); test support settles the first checkpoint; task check 2493 passed, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "session_write(conn, ws, acting, &WriteOptions, work) -> Written<T>{value, due, checkpoint}; carry_out::session_write_for still wraps it",
+          "First checkpoint covers lines above the pre-write log mark; every session's first session write opens one (incl. new sessions, per spec)",
+          "Item numbering per session (c<N>.<M>)",
+          "next_step_stale = 2+ versions at/after next_step_changed_at or a counted line"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/carry_out.rs",
+            "sha256": "4b9d2a39255f698a6f3477c56b6fd35cf55587fac3780e84f210827717840052"
+          },
+          {
+            "path": "crates/ornotes-core/tests/checkpoint_open.rs",
+            "sha256": "28398d5e45a857ee22bae3efddd9f8cc70a4bc5fdb1cf06e3dc7df0ae3120591"
+          }
+        ]
+      }
+    },
+    "T7.2": {
+      "commitGroup": "checkpoint-settle",
+      "id": "T7.2",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P5",
+        "P6",
+        "T7.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "138daebd2fedbb564a501d5f4f83d14d256a798f",
+      "mergeCommit": null,
+      "verification": "30 new core tests (checkpoint_settle.rs); task check 2524 passed, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Resolution via version/fog-event marks taken after the work, settled in the same transaction",
+          "entry-level change = checked_at >= first new version's written_at",
+          "--outcome follow-up settles one item per call (several would duplicate follow-ups); INVALID_INPUT otherwise",
+          "Unknown item -> CHECKPOINT_ITEM_NOT_PENDING (state unknown); mixed not-pending and wrong-outcome -> CHECKPOINT_ITEM_NOT_PENDING listing both"
+        ],
+        "failedApproaches": [
+          "hooking write_version_with: no index on checkpoint_items(entry_id)"
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/checkpoint_settle.rs",
+            "sha256": "8064aac95a5bac7ba3f9766a5ce49e29d49e0a2e2a8022b7654cb50e1727ab1d"
+          }
+        ]
+      }
+    },
+    "T7.3": {
+      "commitGroup": "checkpoint-hold",
+      "id": "T7.3",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P5",
+        "P6",
+        "T7.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d35e72344e3c1c690946b7ff7555a12f91fad825",
+      "mergeCommit": null,
+      "verification": "23 new core tests (checkpoint_hold.rs) covering every pair of holds in FR-042 order and every exemption (AC-044); task check 2546 passed, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Subject::{Entry,Fog} exemption from check 5 passed by each CLI command",
+          "WriteOptions.skips_checkpoint for friction add",
+          "session_work::settle_checkpoint and run_checkpoint meet checks 3 and 4 only",
+          "Test support settles the first checkpoint via the core API (CLI Env after session start)"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.4",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/checkpoint_hold.rs",
+            "sha256": "072a3c6e5213e81e9c7f477da0f92d3fdf19f5efa0bfd4378631d1b9fd7f8ed8"
+          },
+          {
+            "path": "crates/ornotes-core/tests/support/mod.rs",
+            "sha256": "3b094dfd68f0abe7fa6610ff94e13ab27e9d250237fa6dd8508595e43552d024"
+          }
+        ]
+      }
+    },
+    "T7.4": {
+      "commitGroup": "checkpoint-cli",
+      "id": "T7.4",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P5",
+        "P6",
+        "T7.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f9727f8956447340bcd01155c36d3ab7ec49316b",
+      "mergeCommit": null,
+      "verification": "CLI checkpoint.rs 36 tests incl. advice-running for CHECKPOINT_PENDING (runs each item's first way, then log add succeeds) and CHECKPOINT_ITEM_NOT_PENDING; contract pins incl. alternatives; core checkpoint_open.rs 36; task check 2590 passed, 0 failed. Group commits 74fe7e2 (commands, baseline, envelope) and f9727f8 (every way to settle, action first).",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Envelope checkpoint item {id, kind, subject, text, settle, alternatives}: settle = action-first command, alternatives = other ways; null/[] once settled",
+          "Refusal, due block, show and resume print every way as prose, action first",
+          "Baseline drops the every-10 instruction; close instruction is now i2",
+          "SessionSummary gains checkpoint and pending_friction (also in `show <session ref>` JSON)",
+          "follow-up outcome settles one item per call"
+        ],
+        "failedApproaches": [
+          "advice test running every backticked command would run alternatives too; it runs details.items[].settle"
+        ],
+        "openQuestions": [
+          "SKILL.md:48 still describes the every-10 baseline instruction (Phase 10 rewrite)"
+        ],
+        "nextAction": "Phase 9 (session show, map roll-ups), then Phase 10",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/checkpoint.rs",
+            "sha256": "c2e13143acf24c2d38012cd1ed7554c4c3a94b2ee3133f5346e66868dbd52a0d"
+          },
+          {
+            "path": "crates/ornotes/src/commands/checkpoint.rs",
+            "sha256": "8a82e8886648d5316b05e21fdf9dfb3772fd91fd989f7d52e1c89acddc80b9d5"
+          },
+          {
+            "path": "crates/ornotes/src/output.rs",
+            "sha256": "21f5cd59d21e18d1aa86da7a7fb8b24e6fddee69b719672f3cd9ec6a9fdfca18"
+          },
+          {
+            "path": "crates/ornotes/tests/checkpoint.rs",
+            "sha256": "3b4bdba37b36b68e52e15bed36822d19835e5eeb623204bf8589b79977ce5af0"
+          },
+          {
+            "path": "crates/ornotes-core/src/baseline.rs",
+            "sha256": "d205b6d7ac677bb22b5f06ac5757348ef64a4e890eebeee55ea6eaa8fd841f91"
+          }
+        ]
+      }
+    },
+    "T7.5": {
+      "id": "T7.5",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P5",
+        "P6",
+        "T7.1",
+        "T7.2",
+        "T7.3",
+        "T7.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f9727f8956447340bcd01155c36d3ab7ec49316b",
+      "mergeCommit": null,
+      "verification": "Main ran the P7 binary in temp folders: first write opened c1 with the friction item and held the next write (CHECKPOINT_PENDING with exact settle command); settling it reopened writes; checkpoint run opened c2 with entry_not_updated, log_line and friction items, each listing every way action first; a multi-ID settle with a wrong outcome was refused naming each item and settled nothing; entry edit settled entry_not_updated as resolved; follow-up outcome created e2 and settled c2.2; friction none fully settled c2; baseline lists two instructions. task check passed at f9727f8 (2590 tests). Found for Phase 11: SESSION_NOT_EMPTY advice's fog promote lacks --next-step/--next-by; article typo 'a entry_not_updated'.",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P8": {
+      "id": "P8",
+      "kind": "phase",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": "75e4c23050d42303a5f7dd6cb1a983b8d0439cb9",
+      "verification": "carried forward from approved plan provenance",
+      "approval": "carried forward from approved phase completion",
+      "blocker": null
+    },
+    "T8.1": {
+      "commitGroup": "ack-many",
+      "id": "T8.1",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "20c9295e77f1b787a5de842895fab599a5581303",
+      "mergeCommit": null,
+      "verification": "Core instruction_acks 16 -> 26 tests, CLI 8 -> 45; AC-051 covered incl. whole-call refusal recording nothing; task check exit 0.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "core ack_many(ids,note): duplicate -> INVALID_INPUT, then INSTRUCTION_NOT_PENDING listing every such ID in details.not_pending; single-ID message and close pointer unchanged",
+          "JSON adds acknowledgements[]; acknowledgement = the one ack when one ID is named, null when several"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Phase 10: ADR 0004 note and skill text for acknowledgements and details.not_pending"
+        ],
+        "nextAction": "T8.2",
+        "sources": [
+          {
+            "path": "crates/ornotes/tests/instruction_acks.rs",
+            "sha256": "bba16d751600215119f3284d51bef54cb2a34a5b8e4fe714fc7de863d2d57a94"
+          }
+        ]
+      }
+    },
+    "T8.2": {
+      "commitGroup": "ack-for",
+      "id": "T8.2",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2",
+        "T8.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "610ff2ee3eeb6de032c083d09a456ded86856c0d",
+      "mergeCommit": null,
+      "verification": "18 core and 17 CLI tests (carry_out); AC-053 covered incl. refusals changing nothing; task check exit 0.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "--for is a global clap flag; Command::refuses_carry_out() exhaustive match; INVALID_INPUT on non-session-writes",
+          "carry_out::session_write_for wraps session_work::session_write (body unchanged)",
+          "evidence JSON: command plus rows written per kind (log_lines, versions, fog, workflow_changes, instruction_events, workspace_settings)",
+          "INSTRUCTIONS_PENDING advice adds the --for alternative",
+          "--for acks print nothing extra"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "When P6/P7 merge: classify their new commands in refuses_carry_out and add their tables to the evidence Mark if wanted"
+        ],
+        "nextAction": "T8.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/carry_out.rs",
+            "sha256": "203faa51fc75a3de987b2629ae76687698204d601b145b356240d39f92481157"
+          },
+          {
+            "path": "crates/ornotes/tests/carry_out.rs",
+            "sha256": "f1909560d7e70f0c21300c458ea9a82fea93a5852be33e2416547f76a38cef1d"
+          }
+        ]
+      }
+    },
+    "T8.3": {
+      "commitGroup": "combined-cadence",
+      "id": "T8.3",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "33bfa8fa7f74ac95e99acba26828a570991236b3",
+      "mergeCommit": null,
+      "verification": "20 new core and 6 CLI tests (combined_cadence); AC-054 covered with SQL-aged rows; task check exit 0, 2072 tests passing.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Cadence::EveryWithin{writes,within}, displayed every:N/<shortest exact duration>",
+          "last came due = latest ack in the session (write_count, due_at); with none, the latest start/resume/reopen event",
+          "start/resume/reopen events store {write_count} in session_events.details, removed on read so the public contract is unchanged; pre-change events count from the session's first write"
+        ],
+        "failedApproaches": [
+          "exposing details.write_count changed pinned resume/changes shapes; now removed on read"
+        ],
+        "openQuestions": [
+          "Skill cadence line left for Phase 10"
+        ],
+        "nextAction": "T8.4",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/session.rs",
+            "sha256": "b107839920f4f1903b57bc4df3773937f776f3828caf9db4f9de4d7adc03de94"
+          },
+          {
+            "path": "crates/ornotes-core/tests/combined_cadence.rs",
+            "sha256": "5db0c513ca2fa5c49f6b17b6a280a0dd75ff5c8c09add476b81fdd1336a700c6"
+          }
+        ]
+      }
+    },
+    "T8.4": {
+      "id": "T8.4",
+      "kind": "manual-verification",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2",
+        "T8.1",
+        "T8.2",
+        "T8.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "33bfa8fa7f74ac95e99acba26828a570991236b3",
+      "mergeCommit": null,
+      "verification": "Main ran the P8 binary in temp folders: every:3/10m accepted and displayed; every:2 came due and held writes with advice naming --for; `log add ... --for i4` wrote the line and acknowledged i4 with evidence {command: log add, log_lines:[row 1]}; nothing pending afterwards. Multi-ID ack covered by 45 CLI tests. task check passed at 33bfa8f.",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P9": {
+      "id": "P9",
+      "kind": "phase",
+      "phaseId": "P9",
+      "dependencies": [
+        "P7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-2dc1ef2d-5b5010336ef646bf/.cadre/.worktrees/tracking-health/2026-11-29T08-28-47-929Z/phases/P9",
+      "branch": "cadre/tracking-health/2026-11-29T08-28-47-929Z/phase-p9",
+      "workerCommit": "82cce8f95a507e735a89d9aa76a5225237307b0c",
+      "mergeCommit": "82cce8f95a507e735a89d9aa76a5225237307b0c",
+      "verification": "Integrated P9 into its registered parent worktree.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null
+    },
+    "T9.1": {
+      "commitGroup": "session-show",
+      "id": "T9.1",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e6d54b522ffbcdccec81b5714465db2990b60ccd",
+      "mergeCommit": null,
+      "verification": "19 new CLI tests (session_show.rs) for AC-052, 15 failing first; task check 2609 passed, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "SessionView shared by resume and show; Resumption = view + harness_changed",
+          "show reads closed sessions too; same lookup as resume; skips the stale-sessions refusal; records nothing",
+          "JSON data = resume's minus harness_changed; envelope session null, instructions []"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Phase 10 skill: resume starts a conversation, show re-reads (FR-051)"
+        ],
+        "nextAction": "T9.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/session_work.rs",
+            "sha256": "41fbf3f4455bf7b52219a2db922a55296e7387b764bbd7ad86da135bf4496cc7"
+          },
+          {
+            "path": "crates/ornotes/tests/session_show.rs",
+            "sha256": "b55d202cd4f53ae6a207c31d00c98f61993b2ebbc13fd5fe24ed388c5debd0c0"
+          }
+        ]
+      }
+    },
+    "T9.2": {
+      "commitGroup": "map-rollups",
+      "id": "T9.2",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "82cce8f95a507e735a89d9aa76a5225237307b0c",
+      "mergeCommit": null,
+      "verification": "6 core and 6 CLI tests (map_rollups.rs) incl. AC-055 in all three scopes, red first; task check 2623 passed, 0 failed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Rollup {waiting_on_human, open_fog, done, total} over live descendants; waiting counts needs-human and unfinished, matching the resume summary",
+          "open_fog = the node's own open fog plus descendants'",
+          "one recursive pass, no queries; text after the title, all three parts always shown"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Phase 10: skill and ADR 0004 mention rollup and session show"
+        ],
+        "nextAction": "T9.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/map.rs",
+            "sha256": "aedc2dd0e7da56971c9d4f79f7a7af89a3a542176e51c129ecd7d0a9df0e1668"
+          },
+          {
+            "path": "crates/ornotes-core/tests/map_rollups.rs",
+            "sha256": "1b2e5ddc368d00694e54853460382a1a6bdc5b0f262c2a79fc4081f9223ca351"
+          },
+          {
+            "path": "crates/ornotes/tests/map_rollups.rs",
+            "sha256": "37301b40498124974d865a8c4330a9b8771fa77f27c502eebf1958bb2e578fe4"
+          }
+        ]
+      }
+    },
+    "T9.3": {
+      "id": "T9.3",
+      "kind": "manual-verification",
+      "phaseId": "P9",
+      "dependencies": [
+        "P7",
+        "T9.1",
+        "T9.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "82cce8f95a507e735a89d9aa76a5225237307b0c",
+      "mergeCommit": null,
+      "verification": "Main ran the P9 binary in temp folders: map --session shows the parent's roll-up `0 waiting on you · 1 fog · 0/2 done` (fog on a child counted); session show prints the resume summary with next steps, and session_events count and pending instructions are unchanged afterwards. task check passed at 82cce8f (2623 tests).",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P10": {
+      "id": "P10",
+      "kind": "phase",
+      "phaseId": "P10",
+      "dependencies": [
+        "P4",
+        "P7",
+        "P8",
+        "P9"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-2dc1ef2d-5b5010336ef646bf/.cadre/.worktrees/tracking-health/2026-11-29T08-28-47-929Z/phases/P10",
+      "branch": "cadre/tracking-health/2026-11-29T08-28-47-929Z/phase-p10",
+      "workerCommit": "5f023cc982221ddec67465fd2a560cdac2e46eef",
+      "mergeCommit": "5f023cc982221ddec67465fd2a560cdac2e46eef",
+      "verification": "Integrated P10 into its registered parent worktree.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null
+    },
+    "T10.1": {
+      "commitGroup": "app-reads",
+      "id": "T10.1",
+      "kind": "task",
+      "phaseId": "P10",
+      "dependencies": [
+        "P4",
+        "P7",
+        "P8",
+        "P9"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c1442cf9b6455ce4d1b820378ad3bd2e4fdc8adb",
+      "mergeCommit": null,
+      "verification": "15 core tests (app_reads.rs) pin friction::overview and checkpoint::for_session fields; 6 CLI tests (app_read_names.rs) compare CLI JSON field names with the core reads; task check 2644 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "checkpoint::for_session's open field renamed to checkpoint to match checkpoint show and session resume (FR-049)",
+          "friction::overview = {keys (KeySummary + settlements), policies (KindPolicy)}",
+          "ADR 0010 read contract lists exactly what exists"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T10.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/friction.rs",
+            "sha256": "9aef78e8265704fb3562fc21457f65473a6db1e68e85dc630906e7f6cf88095f"
+          },
+          {
+            "path": "crates/ornotes-core/src/checkpoint.rs",
+            "sha256": "2c2c5f33ba562936fdcfd8506e6dcfe20505d58240c0c196e8b6d8c39bca6db0"
+          },
+          {
+            "path": "crates/ornotes-core/tests/app_reads.rs",
+            "sha256": "2b3c64ca62f4b94190263ee43a9d01151d8ee1d119e225f6928480caad7a6611"
+          },
+          {
+            "path": "docs/adr/0010-tracking-health-schema-version-5.md",
+            "sha256": "ad1f1efcea226c951b9927ce1781573daf0451a3a4de0e134fd63e6aa999f9c0"
+          }
+        ]
+      }
+    },
+    "T10.2": {
+      "commitGroup": "skill",
+      "id": "T10.2",
+      "kind": "task",
+      "phaseId": "P10",
+      "dependencies": [
+        "P4",
+        "P7",
+        "P8",
+        "P9"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b17a3173ae9c138bafd81365e7ae227312d5162a",
+      "mergeCommit": null,
+      "verification": "skill_text.rs passes with all commands and codes; new tests check the 'nothing slipped' line names `ornotes checkpoint run` and the pre-0.3.0 section has the FR-045 removal command (AC-047); behaviours spot-checked against a built binary in temp folders; task check 2646 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Skill rewritten for 0.3.0 with sections for next steps, drift, checkpoints, friction, refusal order, pre-0.3.0 workspaces; untouched sections kept word for word",
+          "Stale three-instruction baseline and checkpoint-file wording removed"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Skill grew to 57 KB; progressive disclosure is a later choice"
+        ],
+        "nextAction": "T10.3",
+        "sources": [
+          {
+            "path": "skills/ornotes/SKILL.md",
+            "sha256": "a0844c67ffa5d6618b43a6984a42fbbea40b6e9b12e2308430e72f5b91e1644c"
+          },
+          {
+            "path": "crates/ornotes/tests/skill_text.rs",
+            "sha256": "c5ec26e7e5c1f9c22ac129c1f001c07ac07ee480b8072a5474b80b7134ab9034"
+          }
+        ]
+      }
+    },
+    "T10.3": {
+      "commitGroup": "release-0-3-0",
+      "id": "T10.3",
+      "kind": "task",
+      "phaseId": "P10",
+      "dependencies": [
+        "P4",
+        "P7",
+        "P8",
+        "P9",
+        "T10.1",
+        "T10.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5f023cc982221ddec67465fd2a560cdac2e46eef",
+      "mergeCommit": null,
+      "verification": "Version 0.3.0 in Cargo.toml/Cargo.lock; --version prints 0.3.0 and the skill marker names it; contract audit added 10 pins (session summary checkpoint/pending_friction, 8 refusal detail shapes); upgrade steps in docs/development/cli.md; ADR 0004 0.3.0 note complete; task check 2656 passed. Main filed the desktop-app issue: https://github.com/exaby73/or-notes/issues/40.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Breaking-change list and .cadre refresh handoff produced (main records them in the PR and the phase learning)",
+          "Desktop app issue filed by main as #40"
+        ],
+        "failedApproaches": [
+          "instructions ack i1 i99 gives INSTRUCTION_NOT_FOUND, not NOT_PENDING; the pin uses i2"
+        ],
+        "openQuestions": [
+          "follow_ups item shape in checkpoint settle --outcome follow-up and friction settle's instruction object are unpinned (Phase 11)"
+        ],
+        "nextAction": "Phase 11 hardening",
+        "sources": [
+          {
+            "path": "Cargo.toml",
+            "sha256": "84c0ae4efe899dde5256ea7d639dcaac3fb4213b390d436e9bc160f13020fffe"
+          },
+          {
+            "path": "crates/ornotes/tests/contract.rs",
+            "sha256": "4f88bb4b2bb55f78407d05966e58e12c97f5e857638b968b9d426d13a357b8e1"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "acc50ca35a38ad3ede26d3e878e7c64b30519df491bff3e3e3bba3de99187b9d"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "628f73859b596284e18afaa62c7cda3255d7d7b19aa325653a59d00947d51b9b"
+          }
+        ]
+      }
+    },
+    "T10.4": {
+      "id": "T10.4",
+      "kind": "manual-verification",
+      "phaseId": "P10",
+      "dependencies": [
+        "P4",
+        "P7",
+        "P8",
+        "P9",
+        "T10.1",
+        "T10.2",
+        "T10.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5f023cc982221ddec67465fd2a560cdac2e46eef",
+      "mergeCommit": null,
+      "verification": "Main ran the P10 binary in temp folders: `ornotes --version` prints 0.3.0; the installed skill's marker names 0.3.0; the skill's description and 'Check that nothing slipped' line name `ornotes checkpoint run` and per-item settling; ADR 0010's read contract matches the filed desktop-app issue #40. task check passed at 5f023cc (2656 tests).",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P11": {
+      "id": "P11",
+      "kind": "phase",
+      "phaseId": "P11",
+      "dependencies": [
+        "P10"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-2dc1ef2d-5b5010336ef646bf/.cadre/.worktrees/tracking-health/2026-11-29T08-28-47-929Z/phases/P11",
+      "branch": "cadre/tracking-health/2026-11-29T08-28-47-929Z/phase-p11",
+      "workerCommit": "66cc155fe0e801def414e29e1a9977a83578c45b",
+      "mergeCommit": "66cc155fe0e801def414e29e1a9977a83578c45b",
+      "verification": "Integrated P11 into its registered parent worktree.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null
+    },
+    "T11.1": {
+      "commitGroup": "advice-tests",
+      "id": "T11.1",
+      "kind": "task",
+      "phaseId": "P11",
+      "dependencies": [
+        "P10"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "cecdf37d73aebfebccd74355159896e5af0cc2e5",
+      "mergeCommit": null,
+      "verification": "Advice-running tests confirmed for all eight new codes (AC-045); refusals_change_nothing.rs (15 tests) snapshots every table before/after each refusal with a control test (AC-046); advice_next_steps.rs (9 tests) follows corrected advice with next steps left to the advice; two unpinned shapes pinned; task check 2682 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "AC-046 snapshots every table",
+          "Every advice that moves an entry into an unfinished status or promotes fog now includes --next-step/--next-by (SESSION_NOT_EMPTY, ENTRY_HOLDS_FOG, ENTRY_HAS_UNFINISHED_CHILDREN/ENTRY_BLOCKED reopen, REASON_REQUIRED on status/workflow, ENTRIES_OVERDUE, REGROUP_CHANGES_DONE, ENTRY_DELETED, skill line)",
+          "Article fix in checkpoint wrong-outcome refusal"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "REGROUP_CHANGES_DONE and ENTRY_DELETED advice fixes have no follow-the-advice test (commit message overstates)",
+          "Test helper fill_next_steps hid missing next steps in advice; advice-following tests should turn it off"
+        ],
+        "nextAction": "T11.2",
+        "sources": [
+          {
+            "path": "crates/ornotes/tests/refusals_change_nothing.rs",
+            "sha256": "2413e765d347087c1631197e6dc88e2196b5bdca25e884ffc49e753a2669ffdc"
+          },
+          {
+            "path": "crates/ornotes/tests/advice_next_steps.rs",
+            "sha256": "1a92f4b82761b76b5da65545fdf52378471bbbf50967f0be29018397221bdc93"
+          },
+          {
+            "path": "crates/ornotes-core/src/entry.rs",
+            "sha256": "0e39c51fe13f6ce95773abaa78799256f2d381d839d1a39ff9d069d23292ced7"
+          }
+        ]
+      }
+    },
+    "T11.2": {
+      "commitGroup": "bench-and-audit",
+      "id": "T11.2",
+      "kind": "task",
+      "phaseId": "P11",
+      "dependencies": [
+        "P10",
+        "T11.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c967c8d0a757ed4ff8cb712a5e626ca44a94752f",
+      "mergeCommit": null,
+      "verification": "Guard audit against the three patterns; one deadlock found (overdue entry after a checkpoint opened vs CHECKPOINT_PENDING) and fixed with 3 tests; task bench with 1,000 entries and 5,000 log lines: reads avg 7.8 ms (list 10.3, show 5.2), writes avg 12.7 ms (add 6.9, status 7.8, log add + 2 follow-ups 8.3, checkpoint-opening log add 27.6), each under target; offline test extended (AC-049); task check 2685 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A write that resolves an overdue entry of the session also skips CHECKPOINT_PENDING (ADR 0006 and skill updated)",
+          "Bench checks each operation against its target",
+          "entry link target and entry add --part-of/--related-to targets are not drift-checked (FR-015 doesn't list them)"
+        ],
+        "failedApproaches": [
+          "Counting every cadence checkpoint in the bench: the workspace set write opens one itself"
+        ],
+        "openQuestions": [
+          ".cadre/guidelines.md bench line needs the next Cadre refresh"
+        ],
+        "nextAction": "T11.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/session_work.rs",
+            "sha256": "2f2cc7d7c97695f8c9793f63a839464dda164a1119cb32eb0222e537ef5bae28"
+          },
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "8f8b9bb5540ddc6bf489d6ac1f1fa5d8ff722ef214fd889eb179995b4777e7b3"
+          },
+          {
+            "path": "docs/adr/0006-acknowledgement-model.md",
+            "sha256": "a0ac8a5c6255d020e7e66036b93d31cb11bac3fc3593804261583bdf219d9f84"
+          }
+        ]
+      }
+    },
+    "T11.3": {
+      "commitGroup": "dogfood-prep",
+      "id": "T11.3",
+      "kind": "task",
+      "phaseId": "P11",
+      "dependencies": [
+        "P10",
+        "T11.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "66cc155fe0e801def414e29e1a9977a83578c45b",
+      "mergeCommit": null,
+      "verification": "docs/development/cli.md gains 'Run the 0.3.0 dogfood check' (upgrade with backup, FR-045 removal, the four events with read commands as evidence, FR-047 retirement of i12/i13/i15/i16 with user agreement); docs/README.md line updated; task check 2685 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Drift refusals leave no rows, so the procedure uses the logged line plus entry history as evidence",
+          "Retirement per instruction with the user's agreement; kept ones logged with the reason"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Text of i12/i13/i15/i16 isn't in the repo; the orchestrator maps each during the check"
+        ],
+        "nextAction": "T11.4, then track-level verification (dogfood) by the orchestrator",
+        "sources": [
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "9471b2b6429d820a8648baf3012be315e49b7e0d3e3f5a7178947e1d48de5480"
+          },
+          {
+            "path": "skills/ornotes/SKILL.md",
+            "sha256": "6d0aa96e2eca9a04ec4a67fd7c3bc8e3e53d8d72b0d9fffba9b5ef3cb8abc057"
+          }
+        ]
+      }
+    },
+    "T11.4": {
+      "id": "T11.4",
+      "kind": "manual-verification",
+      "phaseId": "P11",
+      "dependencies": [
+        "P10",
+        "T11.1",
+        "T11.2",
+        "T11.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "66cc155fe0e801def414e29e1a9977a83578c45b",
+      "mergeCommit": null,
+      "verification": "Main ran task bench at 66cc155 (temp folders, 1,000 entries, 5,000 log lines): entry list 10.3 ms, show 5.1, add 7.1, status 7.3, log add with two follow-ups 8.1, log add opening a checkpoint 27.8; reads avg 7.7 ms (<50), writes avg 12.6 ms (<100). Read the dogfood procedure in docs/development/cli.md (upgrade with backup, four events with read commands, FR-047 retirement with user agreement). task check passed at 66cc155 (2685 tests).",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P12": {
+      "id": "P12",
+      "kind": "phase",
+      "phaseId": "P12",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "484537a01cf3625781ca28b683e00677d66b6e9c",
+      "mergeCommit": "484537a01cf3625781ca28b683e00677d66b6e9c",
+      "verification": "Track-level verification T12.1 recorded (AC-050 dogfood passed); all phases complete; task check passed at the integrated head.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T08-28-47-929Z.",
+      "blocker": null
+    },
+    "T12.1": {
+      "id": "T12.1",
+      "kind": "manual-verification",
+      "phaseId": "P12",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "484537a01cf3625781ca28b683e00677d66b6e9c",
+      "mergeCommit": null,
+      "verification": "AC-050 dogfood check run by the orchestrator on its real database with 0.3.0 at 484537a: backups taken; migration 4->5 wrote backup-v4-20261129130146836; skill refreshed and acknowledged; 13-ID instructions ack (O1); baseline every-10 i2 removed; i5 moved to every:10/30m (O4). NEXT_STEP_REQUIRED fired and all 9 unfinished entries got next steps; c1 opened on the first write and settled (8 resolved by entry next, friction recorded); c2 opened on cadence 25 min/10 writes later and settled item by item (entry_not_updated by append and no-update-needed, four log_line no-promise, friction recorded); log add --follow-up created e62; ENTRY_DRIFTING fired on e58 (drift_count 3) and cleared with entry next (v5); friction key shell:zsh-flag-variable-one-word reached 3, surfaced to the owner and settled; owner set process-gap and tool-gap to fix with --user-said. D6: with the owner's agreement i12, i13, i15, i16 removed with reasons; i14 kept. Non-blocking findings for review: hold refusals print every item's full advice (~3 KB), and checkpoint list labels the first-write checkpoint 'on the cadence'. Human-visible spec verification of the whole track by the orchestrator; integrated head task check passed (2685 tests).",
+      "approval": "Orchestrator-run track-level verification under persisted Autonomous mode (policy v2), reported by the orchestrator on 2026-11-29; owner agreed to the D6 removals and the policy settings. Final completion still requires the owner's approval.",
+      "blocker": null
+    },
+    "P13": {
+      "id": "P13",
+      "kind": "phase",
+      "phaseId": "P13",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-2dc1ef2d-5b5010336ef646bf/.cadre/.worktrees/tracking-health/2026-11-29T13-47-01-144Z/phases/P13",
+      "branch": "cadre/tracking-health/2026-11-29T13-47-01-144Z/phase-p13",
+      "workerCommit": "0ebb3d018277137221679a05af8dcebf7d8a8a8b",
+      "mergeCommit": "0ebb3d018277137221679a05af8dcebf7d8a8a8b",
+      "verification": "Integrated P13 into its registered parent worktree.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z.",
+      "blocker": null
+    },
+    "T13.1": {
+      "commitGroup": "drift-same-next-step",
+      "id": "T13.1",
+      "kind": "task",
+      "phaseId": "P13",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f950c7ddc7ae23c2272cf52c1a9b864b2323da9b",
+      "mergeCommit": null,
+      "verification": "Core and CLI drift tests for same-pair status/workflow/restore on a drifting entry (refused, no version) and on a non-drifting entry (marks unchanged) failed before and pass; new-pair moves pass; task check 2699 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-001).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "write_next_step writes only a changed pair; same pair calls ensure_current after the status/undelete/workflow update inside the transaction"
+        ],
+        "failedApproaches": [
+          "Drift check before the change misses restore (deleted entries count 0)"
+        ],
+        "openQuestions": [],
+        "nextAction": "T13.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/entry.rs",
+            "sha256": "ac99cec2994694527fa64ecbcc592f4bdbab9ebb3af27afd32a31a10e0f63605"
+          },
+          {
+            "path": "crates/ornotes-core/src/drift.rs",
+            "sha256": "d8487037b6df8dc3c716177511a472105bcc36c035148396089e1703962f85d5"
+          }
+        ]
+      }
+    },
+    "T13.2": {
+      "commitGroup": "follow-up-needs-human",
+      "id": "T13.2",
+      "kind": "task",
+      "phaseId": "P13",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "cfb16bece89e6be6f3fd1a8cd920e75b25b9501c",
+      "mergeCommit": null,
+      "verification": "Core and CLI follow-up tests (needs-human refused INVALID_INPUT naming statuses; advice followed in order puts the follow-up in needs-human; checkpoint settle path) failed before and pass; task check 2713 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-002).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "check_follow_ups refuses a needs-human follow-up status with INVALID_INPUT, details {workflow,status,statuses}, advice: rerun with a named status then entry status --human-note-file"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T13.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/log.rs",
+            "sha256": "3e192991005ccc1a7af7d4cdd7c7e21b1e24e5c128df0291a08b5768b4bee079"
+          },
+          {
+            "path": "crates/ornotes/tests/follow_ups.rs",
+            "sha256": "00471862cb029a0df92f1c3105314348f0e484a3b8d85da19fc9dbd5af0f1b2e"
+          }
+        ]
+      }
+    },
+    "T13.3": {
+      "commitGroup": "drift-destination-writes",
+      "id": "T13.3",
+      "kind": "task",
+      "phaseId": "P13",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0ebb3d018277137221679a05af8dcebf7d8a8a8b",
+      "mergeCommit": null,
+      "verification": "Core drift tests: fog move onto a drifting entry refused ENTRY_DRIFTING and onto one with no next step refused NEXT_STEP_REQUIRED, failed before and pass; ADR 0010 states link targets aren't subjects; task check 2716 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-010).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "fog::move_to with --entry calls ensure_current after refuse_finished",
+          "Skill must add fog move --entry to drift subjects and say a NEW next step clears drift (Phase 16)"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T13.4",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/fog.rs",
+            "sha256": "52330e61965114ec5cd021ab5044c282c9b2f2968038b5fc94d9d9440d6e81c4"
+          },
+          {
+            "path": "docs/adr/0010-tracking-health-schema-version-5.md",
+            "sha256": "8fdee8f7506a9bfdbd6ecee22ae37d9c80c212ae7f7d61a69afca7186d7bceb3"
+          }
+        ]
+      }
+    },
+    "T13.4": {
+      "id": "T13.4",
+      "kind": "manual-verification",
+      "phaseId": "P13",
+      "dependencies": [
+        "P12",
+        "T13.1",
+        "T13.2",
+        "T13.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0ebb3d018277137221679a05af8dcebf7d8a8a8b",
+      "mergeCommit": null,
+      "verification": "Phase head 0ebb3d0: BUG-001, BUG-002, BUG-010 reproductions each now refused as their criteria say, by tests that failed before (incl. a CLI test following the follow-up advice in order); task check passed (2716 tests).",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P14": {
+      "id": "P14",
+      "kind": "phase",
+      "phaseId": "P14",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": "2c57a9ae7bf140dc40a788648295783f30ec72b6",
+      "verification": "carried forward from approved plan provenance",
+      "approval": "carried forward from approved phase completion",
+      "blocker": null
+    },
+    "T14.1": {
+      "commitGroup": "hold-advice-loop",
+      "id": "T14.1",
+      "kind": "task",
+      "phaseId": "P14",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d88ca800946874c97437108c08839b129f363061",
+      "mergeCommit": null,
+      "verification": "10 of 14 hold_advice.rs CLI tests failed before and pass, incl. following the advice from the reviewer's state to a settled checkpoint, acknowledged instruction, then the log line; task check 2699 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-003).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "instruction::ensure_none_pending_to_settle for checkpoint settle/run and friction settle: ack now, settle, then act",
+          "WriteOptions.carrying_out + Retry gives hold tails the same order for --for writes; --for still meets every hold"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "carry_out.rs overlaps P15 BUG-006"
+        ],
+        "nextAction": "T14.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/instruction.rs",
+            "sha256": "d55b07c284238fc339b6fa91aa9d1f5bcab55d86057c8bf4012e0b0c2186f2bd"
+          },
+          {
+            "path": "crates/ornotes/tests/hold_advice.rs",
+            "sha256": "fba1d86d9c1bd6d3ec4fb365c4b586ccd84859fba793690ec8d55f2efa7c0353"
+          }
+        ]
+      }
+    },
+    "T14.2": {
+      "commitGroup": "recorded-opening-write",
+      "id": "T14.2",
+      "kind": "task",
+      "phaseId": "P14",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "56d54655e0c8eb7860bcf4e39a74624853787bc8",
+      "mergeCommit": null,
+      "verification": "checkpoint_settle test for recorded after a friction-add opening write failed before and passes; task check 2702 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-004).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "WriteMarks holds log_line and friction marks read before work; friction item details {occurrence_mark} hidden while pending; older items fall back to recorded_at > opened_at"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P16 documents in ADR 0010",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/checkpoint_settle.rs",
+            "sha256": "a69b08fcf1a09ccf8302d2cc478779821442a6e8cb75b58809237ed1dd3a25ef"
+          }
+        ]
+      }
+    },
+    "T14.3": {
+      "commitGroup": "subject-writes",
+      "id": "T14.3",
+      "kind": "task",
+      "phaseId": "P14",
+      "dependencies": [
+        "P12",
+        "T14.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "090b43f186a3529c9940000e9e1e6120f8cd808b",
+      "mergeCommit": null,
+      "verification": "6 checkpoint_subjects.rs tests failed before and pass (entry delete passes the hold; wording names exactly what goes through); log add --entry and fog add --entry stay held; task check 2710 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-005).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry delete passes WriteOptions::on_entry",
+          "fog add --entry stays held (it settles nothing); checkpoint::GOES_THROUGH shared by the refusal and the due block",
+          "Through commands a pending item's entry is always unfinished, so delete then meets ENTRY_UNFINISHED; the delete-resolves test arranges a finished entry in SQL"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T14.4",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/commands/entry.rs",
+            "sha256": "cb32286ea8bd5288f8978d3fed4669142fb11c9607396e03272fff9683244f15"
+          },
+          {
+            "path": "crates/ornotes/tests/checkpoint_subjects.rs",
+            "sha256": "e49dd0dc7302377984c6722be75ac999adda882cc1d9f8e4a3fc2b76fba8eaab"
+          }
+        ]
+      }
+    },
+    "T14.4": {
+      "commitGroup": "checkpoint-advice-text",
+      "id": "T14.4",
+      "kind": "task",
+      "phaseId": "P14",
+      "dependencies": [
+        "P12",
+        "T14.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "79bb1020a050a11c9830f085625032d7badf3f6a",
+      "mergeCommit": null,
+      "verification": "13 CLI tests (checkpoint_text.rs) and 3 core label tests failed before and pass (compact one-line-per-item refusal, no duplicate detail lines, first-write label, entry next first for overdue entries with no next step or drifting, --for advice with --session); full prose assertion moved to checkpoint show; advice-following tests green; task check 2731 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-011, includes the orchestrator's dogfood findings).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "pending_error: header + one line per item (text cut to 60 chars) + tail; text skips detail lines for CHECKPOINT_PENDING and FRICTION_PENDING; JSON unchanged",
+          "checkpoint::opened_label(number, opened_by, opened_write_count) in core, display only",
+          "Ways::of takes needs_next_step for overdue items",
+          "--for refusals substitute the given session name"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T14.6",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/cli.rs",
+            "sha256": "8cf37fdc73dce54bafccaa53a8e83d11d71183b2b4b2009d775d76263f676705"
+          },
+          {
+            "path": "crates/ornotes/tests/checkpoint_text.rs",
+            "sha256": "725efa8cac4bc90a8fe8b88f11dcadd234cda3e0b594376384f0ff73e5cf8423"
+          },
+          {
+            "path": "crates/ornotes/src/commands/checkpoint.rs",
+            "sha256": "66e5646725df82638f25b5672111fbe811804a3a85d484826839629040dbfb19"
+          }
+        ]
+      }
+    },
+    "T14.5": {
+      "commitGroup": "resolve-scan",
+      "id": "T14.5",
+      "kind": "task",
+      "phaseId": "P14",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6e22c3819687270558409acfb71e9eafb53f60a8",
+      "mergeCommit": null,
+      "verification": "Unit test that resolve query plans scan neither checkpoints nor items fails with the old shape and passes; task bench with ~106k settled items: writes avg 18.1 -> 12.5 ms, reads 9.2 ms, all under targets; task check 2732 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-012).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "OPEN_ITEMS: sessions CROSS JOIN each session's latest open checkpoint via checkpoints_session_number, then pending items; no new index",
+          "bench seeds 100 run+settle rounds"
+        ],
+        "failedApproaches": [
+          "CTE without CROSS JOIN got flattened and scanned checkpoints"
+        ],
+        "openQuestions": [],
+        "nextAction": "P16 cli.md bench numbers",
+        "sources": [
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "96cba1f9e26bac24b98a36f3d3815b8700e77437ab1ff9c7f23bbbfe33152921"
+          }
+        ]
+      }
+    },
+    "T14.6": {
+      "id": "T14.6",
+      "kind": "manual-verification",
+      "phaseId": "P14",
+      "dependencies": [
+        "P12",
+        "T14.1",
+        "T14.2",
+        "T14.3",
+        "T14.4",
+        "T14.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6e22c3819687270558409acfb71e9eafb53f60a8",
+      "mergeCommit": null,
+      "verification": "Main ran the P14 binary in temp folders: CHECKPOINT_PENDING text is a header, one line per item with its first settle command (friction shows recorded too), and the goes-through list, with no duplicate detail lines; checkpoint list labels c1 'on the session's first write'. Worker's task bench with ~106k settled items: writes avg 12.5 ms, reads 9.2 ms. task check passed at 6e22c38 (2732 tests).",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P15": {
+      "id": "P15",
+      "kind": "phase",
+      "phaseId": "P15",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": "de86042283336ed9cc3a097946de0775ad103cfc",
+      "verification": "carried forward from approved plan provenance",
+      "approval": "carried forward from approved phase completion",
+      "blocker": null
+    },
+    "T15.1": {
+      "commitGroup": "for-combined-cadence",
+      "id": "T15.1",
+      "kind": "task",
+      "phaseId": "P15",
+      "dependencies": [
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "cc421d50fa7e9861847fe07fc05ac89b75111523",
+      "mergeCommit": null,
+      "verification": "Core combined_cadence tests for --for on every:2/10m (not pending after; due only after N writes and duration) failed before and pass; task check 2689 passed. Also fixes issue #43.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-006).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "take_carried_out records the --for ack before the work with write_count = this write and due_at = now; record_carried_out fills evidence after"
+        ],
+        "failedApproaches": [
+          "Passing taken rows through session_write rejected to keep session_work.rs untouched"
+        ],
+        "openQuestions": [],
+        "nextAction": "T15.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/carry_out.rs",
+            "sha256": "0cc0b50b64db1ecaae2bcece15f81a2c1a937e5ffeeebd7b1bc15cc8f7562b62"
+          }
+        ]
+      }
+    },
+    "T15.2": {
+      "commitGroup": "cadence-no-start-event",
+      "id": "T15.2",
+      "kind": "task",
+      "phaseId": "P15",
+      "dependencies": [
+        "P12",
+        "T15.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f4f5e80b71cfd73eb753faabafdc7d78a89787f2",
+      "mergeCommit": null,
+      "verification": "Core combined_cadence tests for a session with no start event failed with the storage error before and pass; task check 2691 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-007).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "latest_start uses .optional() and falls back to (0, sessions.created_at)"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T15.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/instruction.rs",
+            "sha256": "28bacde1094b14c5e2cf2cb8bb752fc3bc709a0b1fb12cd7f31ff7da7286c50e"
+          }
+        ]
+      }
+    },
+    "T15.3": {
+      "commitGroup": "cadence-settings-display",
+      "id": "T15.3",
+      "kind": "task",
+      "phaseId": "P15",
+      "dependencies": [
+        "P12",
+        "T15.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "bf61f54b34f1b79871f6df08887d7c8cf43bb880",
+      "mergeCommit": null,
+      "verification": "Core and CLI tests for cadence kept as written, threshold_reached friction state and wording, NO_CHANGE for an unchanged threshold, and the friction settle --cadence help failed before and pass; task check 2710 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-013).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "EveryWithin gains unit: DurationUnit; every:2/60m != every:2/1h",
+          "New KeyState threshold_reached (JSON state value); due check is state != Pending && count >= threshold",
+          "set_settings compares effective values; clearing an explicit value equal to the default still records a change"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Pin friction state values in the contract (Phase 16)"
+        ],
+        "nextAction": "T15.4",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/friction.rs",
+            "sha256": "9215642d0890dcb3fe9c4b0bc64c73225963c1ddd3e3c3843c6511319d59cdb3"
+          },
+          {
+            "path": "crates/ornotes-core/src/workspace.rs",
+            "sha256": "16d21ad29fd8275e067aeb1bb9058dde346e355bd06437b6c9d4a15ff95187ab"
+          },
+          {
+            "path": "crates/ornotes/src/commands/friction.rs",
+            "sha256": "677b67f8fa04a8708807acf9b0abb8a4f1166d53f30b49f537326c3284d63303"
+          }
+        ]
+      }
+    },
+    "T15.4": {
+      "id": "T15.4",
+      "kind": "manual-verification",
+      "phaseId": "P15",
+      "dependencies": [
+        "P12",
+        "T15.1",
+        "T15.2",
+        "T15.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "bf61f54b34f1b79871f6df08887d7c8cf43bb880",
+      "mergeCommit": null,
+      "verification": "Main ran the P15 binary in temp folders: every:3/60m is stored and shown as written; workspace set --friction-after 3 at the default is refused with NO_CHANGE naming the default. --for on combined cadence and the no-start-event fallback covered by core tests that failed before. task check passed at bf61f54 (2710 tests).",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P16": {
+      "id": "P16",
+      "kind": "phase",
+      "phaseId": "P16",
+      "dependencies": [
+        "P13",
+        "P14",
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-2dc1ef2d-5b5010336ef646bf/.cadre/.worktrees/tracking-health/2026-11-29T13-47-01-144Z/phases/P16",
+      "branch": "cadre/tracking-health/2026-11-29T13-47-01-144Z/phase-p16",
+      "workerCommit": "4968e840630fadf29f7ff5ef6c2e64dde82989b2",
+      "mergeCommit": "4968e840630fadf29f7ff5ef6c2e64dde82989b2",
+      "verification": "Integrated P16 into its registered parent worktree.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z.",
+      "blocker": null
+    },
+    "T16.1": {
+      "commitGroup": "skill-medium-fixes",
+      "id": "T16.1",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P13",
+        "P14",
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "022347761e3cd19bf232d7ace251ef831ec17ed9",
+      "mergeCommit": null,
+      "verification": "skill_text.rs test rejecting any instruction ID literal in the skill failed before (on i1, i2, i1) and passes; NEXT_STEP_REQUIRED advice checked against --help; task check 2789 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-008, BUG-009).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Skill names no instruction ID; IDs come from ornotes instructions pending",
+          "Pair added only on entry add/status/workflow/restore/edit and fog promote; otherwise entry next first"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T16.2",
+        "sources": [
+          {
+            "path": "crates/ornotes/tests/skill_text.rs",
+            "sha256": "c5e72a169828a33797ea4473fb7b0ce4ddacc237d2f6fd725f69c2a97e0a1e1c"
+          }
+        ]
+      }
+    },
+    "T16.2": {
+      "commitGroup": "docs-accuracy",
+      "id": "T16.2",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P13",
+        "P14",
+        "P15",
+        "T16.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4968e840630fadf29f7ff5ef6c2e64dde82989b2",
+      "mergeCommit": null,
+      "verification": "Group commits 26e6622 (skill, ADRs 0004/0006/0010, overview, cli.md, entry next on an overdue entry while a checkpoint is open test, which fails with the exemption disabled) and 4968e84 (GOES_THROUGH names the overdue-resolving write; test failed before); links resolve; bench re-run 106,102 settled items reads 9.2 ms writes 13.0 ms; task check 2795 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-014, and BUG-005's wording).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Overdue settle row lists only commands the overdue hold lets through",
+          "GOES_THROUGH names entry status/workflow/move/touch/next and entry edit with a next step on an overdue entry of the session",
+          "ADRs 0004, 0006, 0010 get dated notes plus content edits",
+          "P15 threshold and cadence notes live in the skill and ADR 0010, not cli.md"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T16.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/checkpoint.rs",
+            "sha256": "c332992b4eb2ab14988284074a251ddea18c55b54660ac08223fa504850f4326"
+          },
+          {
+            "path": "skills/ornotes/SKILL.md",
+            "sha256": "e742822ff0422d3dfb3b07be60390eed905aa111641a101dadf53ac90b83d068"
+          },
+          {
+            "path": "docs/adr/0006-acknowledgement-model.md",
+            "sha256": "930b6289bd9afd03a5c63dddf9f294ffa6ba4e94c94843929c2c4e522df49820"
+          },
+          {
+            "path": "docs/adr/0010-tracking-health-schema-version-5.md",
+            "sha256": "6ed2766b5c1783fb62d337510d2d359ff8d021ed404f8aa013217ba6822a177b"
+          }
+        ]
+      }
+    },
+    "T16.3": {
+      "commitGroup": "ac-coverage",
+      "id": "T16.3",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P13",
+        "P14",
+        "P15",
+        "T16.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ba39f91ca9afec1452d55f551bb0481730c635ab",
+      "mergeCommit": null,
+      "verification": "AC-011 drift count after workflow move-entries, AC-027 dismissed under instruct, skill_text.rs checks the 14 new subcommands, contract pins instructions ack <id>... and checkpoint settle <items>... and the friction state values; task check 2794 passed. Main records Phase 1's agreement-search record in learning.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z; in-scope review remediation (BUG-015).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "contract.rs renders Append positionals as <id>...",
+          "Friction states pinned via friction list plus an exhaustive match"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T16.4",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/contract.rs",
+            "sha256": "90ed9ad73f24b222e03cafa2548bb671e30386bc6c9f8d28abfde4e3adad036b"
+          },
+          {
+            "path": "crates/ornotes/tests/contract.rs",
+            "sha256": "2c8884d51c3d98f022d14e281782ded8ff0a7df4bf7e2d87544194bdfa4e2d81"
+          },
+          {
+            "path": "crates/ornotes-core/tests/drift.rs",
+            "sha256": "90eebc369dd2a079de3428936b4f8b59b18f5b8dda7aaf57df3bf150b9704e02"
+          }
+        ]
+      }
+    },
+    "T16.4": {
+      "id": "T16.4",
+      "kind": "manual-verification",
+      "phaseId": "P16",
+      "dependencies": [
+        "P13",
+        "P14",
+        "P15",
+        "T16.1",
+        "T16.2",
+        "T16.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4968e840630fadf29f7ff5ef6c2e64dde82989b2",
+      "mergeCommit": null,
+      "verification": "Main read the skill's changed sections at 4968e84: no instruction-ID literals; drift section says only a new next step clears drift and lists fog move --entry as a subject; NEXT_STEP_REQUIRED row adds the pair only on the six commands that take it; follow-ups section gives the two-step way for needs-human statuses. task check passed at 4968e84 (2795 tests).",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P17": {
+      "id": "P17",
+      "kind": "phase",
+      "phaseId": "P17",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4968e840630fadf29f7ff5ef6c2e64dde82989b2",
+      "mergeCommit": "4968e840630fadf29f7ff5ef6c2e64dde82989b2",
+      "verification": "T17.1 recorded; all remediation phases complete; task check and bench pass on the integrated head.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T13-47-01-144Z.",
+      "blocker": null
+    },
+    "T17.1": {
+      "id": "T17.1",
+      "kind": "manual-verification",
+      "phaseId": "P17",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4968e840630fadf29f7ff5ef6c2e64dde82989b2",
+      "mergeCommit": null,
+      "verification": "Main ran in the integrated checkout at 4968e84 (plus Cadre bookkeeping only): task check exit 0, 2795 tests; task bench with 1,000 entries, 5,000 log lines and 106,102 settled checkpoint items: reads avg 8.3 ms, writes avg 11.4 ms, checkpoint-opening write 20.8 ms (targets 50/100). Smoke in temp folders: same-pair status move on a drifting entry refused ENTRY_DRIFTING naming the new-next-step rule, new pair moves it; needs-human follow-up status refused with advice naming statuses to use; version 0.3.0. Every review-1 finding has a test that failed before its fix. The original AC-050 dogfood check passed on the orchestrator's real database at 484537a; the orchestrator has kept using 0.3.0 since.",
+      "approval": "Automated track-level verification under persisted Autonomous mode (policy v2); not a human approval. Final completion requires the owner's approval.",
+      "blocker": null
+    },
+    "P18": {
+      "id": "P18",
+      "kind": "phase",
+      "phaseId": "P18",
+      "dependencies": [
+        "P17"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8296beb500ee67d064a47600605d8b1d350bee7a",
+      "mergeCommit": "8296beb500ee67d064a47600605d8b1d350bee7a",
+      "verification": "Direct-main phase: T18.1 committed at 8296beb, T18.2 verified; task check passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T15-27-25-662Z.",
+      "blocker": null
+    },
+    "T18.1": {
+      "commitGroup": "advice-gaps",
+      "id": "T18.1",
+      "kind": "task",
+      "phaseId": "P18",
+      "dependencies": [
+        "P17"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8296beb500ee67d064a47600605d8b1d350bee7a",
+      "mergeCommit": null,
+      "verification": "Five new CLI tests failed before and pass: follow-up advice takes --reason for a reason-requiring target with no direct lead-in, and following it in order puts the follow-up in escalated (BUG-016); entry status and entry workflow NEXT_STEP_REQUIRED advice names --session s1 (BUG-017); ENTRIES_OVERDUE names entry next and --session (BUG-018). Three core tests' pinned advice updated to the --session form. Docs for BUG-019 match resolve_by_write and the first checkpoint's item order. task check 2801 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T15-27-25-662Z; in-scope review remediation of cycle 2's Low findings.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Follow-up reason flag = target requires a reason OR any lead-in move does",
+          "Every ENTRIES_OVERDUE advised command carries --session, and entry next is named for entries with no next step or that drift",
+          "Restore's NEXT_STEP_REQUIRED advice carries --session too (reachable only via SQL)"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T18.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/log.rs",
+            "sha256": "59deb1431a1a36f53e62915046ff38dce8fbeb5abcabaee3c806ab1ecbb4dbd9"
+          },
+          {
+            "path": "crates/ornotes-core/src/entry.rs",
+            "sha256": "d95ede13f686aefc7b40f7b9f9e4baf9eef87c116b03b9dc815b26462cdcee45"
+          },
+          {
+            "path": "crates/ornotes-core/src/staleness.rs",
+            "sha256": "42b828c966fffae4fc12bbf9048bd9b9be892fd8890a425533d96777139de95d"
+          },
+          {
+            "path": "crates/ornotes/tests/follow_ups.rs",
+            "sha256": "c37946bfbcc04cf7157d38cfecea2f836630d16782d09efa6e98ea897ba94c8c"
+          },
+          {
+            "path": "skills/ornotes/SKILL.md",
+            "sha256": "866e8eb161eeb9ed1bec3b0c872586402315a387bbbebc0c5581bf1dcf083392"
+          }
+        ]
+      }
+    },
+    "T18.2": {
+      "id": "T18.2",
+      "kind": "manual-verification",
+      "phaseId": "P18",
+      "dependencies": [
+        "P17",
+        "T18.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8296beb500ee67d064a47600605d8b1d350bee7a",
+      "mergeCommit": null,
+      "verification": "Main checked the diff of 8296beb against 8e4856f-era product: it changes only the four Low findings' code and docs plus their tests; task check exit 0, 2801 tests.",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P19": {
+      "id": "P19",
+      "kind": "phase",
+      "phaseId": "P19",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16",
+        "P17",
+        "P18"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8296beb500ee67d064a47600605d8b1d350bee7a",
+      "mergeCommit": "8296beb500ee67d064a47600605d8b1d350bee7a",
+      "verification": "T19.1 recorded; task check passed at 8296beb.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T15-27-25-662Z.",
+      "blocker": null
+    },
+    "T19.1": {
+      "id": "T19.1",
+      "kind": "manual-verification",
+      "phaseId": "P19",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16",
+        "P17",
+        "P18"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8296beb500ee67d064a47600605d8b1d350bee7a",
+      "mergeCommit": null,
+      "verification": "Main at 8296beb: task check exit 0, 2801 tests. Since P17's verification at 4968e84 (task check 2795, task bench reads 8.3 ms / writes 11.4 ms with 106,102 settled checkpoint items, smoke of the cycle-1 fixes), the only product change is 8296beb's four advice/doc fixes, each with a test that follows the advice. Review cycle 2 found no High or Medium; every cycle-1 and cycle-2 finding has a test that failed before its fix. AC-050 dogfood passed on the orchestrator's real database at 484537a.",
+      "approval": "Automated track-level verification under persisted Autonomous mode (policy v2); not a human approval. Final completion requires the owner's approval.",
+      "blocker": null
+    },
+    "P20": {
+      "id": "P20",
+      "kind": "phase",
+      "phaseId": "P20",
+      "dependencies": [
+        "P19"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-2dc1ef2d-5b5010336ef646bf/.cadre/.worktrees/tracking-health/2026-11-29T15-57-14-404Z/phases/P20",
+      "branch": "cadre/tracking-health/2026-11-29T15-57-14-404Z/phase-p20",
+      "workerCommit": "7666b54501251062fc6dde6474db438dbb1faffd",
+      "mergeCommit": "7666b54501251062fc6dde6474db438dbb1faffd",
+      "verification": "Integrated P20 into its registered parent worktree.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T15-57-14-404Z.",
+      "blocker": null
+    },
+    "T20.1": {
+      "commitGroup": "follow-up-settle-deadlock",
+      "id": "T20.1",
+      "kind": "task",
+      "phaseId": "P20",
+      "dependencies": [
+        "P19"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "388785c19ef4c3ceb0fdba61f4db35a6ffb0b681",
+      "mergeCommit": null,
+      "verification": "follow_up_settle.rs: 5 tests from the review's exact state failed before (CHECKPOINT_PENDING on the advised entry next) and pass, incl. following the advice to a settled log_line item (AC-058); guard tests: repeated pair still held; task check 2808 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T15-57-14-404Z; PR #38 review remediation approved by the orchestrator under rules 2 and 5 (revise digest 4977fa97...).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "WriteOptions.next_step: check 5 skipped when the write gives its subject a new pair",
+          "ensure_current dropped from log::follow_up: the line's entries are link targets (ADR 0010)"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T20.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/session_work.rs",
+            "sha256": "464a91662f251dc05aa13dd5d215f956fcff8d608b3ecef7b69dcb18ce3a8972"
+          },
+          {
+            "path": "crates/ornotes-core/src/log.rs",
+            "sha256": "747a0410ecfe06daf4c881b1e0140abad8c15dd5292722ed38391df7d60bac13"
+          },
+          {
+            "path": "crates/ornotes/tests/follow_up_settle.rs",
+            "sha256": "0e16bf51ecc5a5a3e46612a65e447360a206d9615b1a0e0f47f330a3f144673c"
+          }
+        ]
+      }
+    },
+    "T20.2": {
+      "commitGroup": "refusal-detail-shapes",
+      "id": "T20.2",
+      "kind": "task",
+      "phaseId": "P20",
+      "dependencies": [
+        "P19",
+        "T20.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e8e8008ae95201184ecaf32c522c56db3a19a528",
+      "mergeCommit": null,
+      "verification": "Contract pins for NEXT_STEP_REQUIRED one-entry (top-level entry,title,session[,status]) and several-entry (entries) shapes failed before and pass; ENTRY_DRIFTING both shapes pinned; skill and ADR 0010 document entries[]; task check 2810 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T15-57-14-404Z; PR #38 review remediation (rules 2 and 5).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "NEXT_STEP_REQUIRED: one entry at top level, several under entries, on every path"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T20.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/next_step.rs",
+            "sha256": "2af42b3a201cf5815c39d6831ce48ce8ee2d1c260fa2aea1a9bdc4511dd6ec0b"
+          },
+          {
+            "path": "crates/ornotes/tests/contract.rs",
+            "sha256": "baf815a4a370a6cad14dbe8f1ed92a189d6d5910ab0afeab3e3244ecf6f68a14"
+          }
+        ]
+      }
+    },
+    "T20.3": {
+      "commitGroup": "workspace-set-no-op",
+      "id": "T20.3",
+      "kind": "task",
+      "phaseId": "P20",
+      "dependencies": [
+        "P19",
+        "T20.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "67f27eecc4f2a68f038222c964bb541923078a58",
+      "mergeCommit": null,
+      "verification": "Core and CLI workspace_settings tests: a combined set with any unchanged flag (threshold or idle-after) refused NO_CHANGE naming each flag (details.flags), nothing written; Set lines only for changed values; failed before and pass; task check 2819 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T15-57-14-404Z; PR #38 review remediation (rules 2 and 5).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Any unchanged flag refuses the whole call; SettingsChanged.idle_changed"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T20.4",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/workspace.rs",
+            "sha256": "326d83162c66f69561b8377f67030c393cc09b53e19353f2c830ae7b0f24bad7"
+          },
+          {
+            "path": "crates/ornotes/src/commands/workspace.rs",
+            "sha256": "09a5cea1df24da7c8f9f27b55bad13709346d1f080e2b83d44aa65236c9c2a58"
+          }
+        ]
+      }
+    },
+    "T20.4": {
+      "commitGroup": "backup-steps",
+      "id": "T20.4",
+      "kind": "task",
+      "phaseId": "P20",
+      "dependencies": [
+        "P19",
+        "T20.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2088f300328a29139a3fca435107f977f8ebaf63",
+      "mergeCommit": null,
+      "verification": "Docs only: 0.3.0 and 0.2.0 backup/rollback steps quit every ornotes process and the desktop app, back up with sqlite3 .backup, and delete -wal/-shm before restoring; the .backup syntax was tested on a WAL-mode scratch database with a space in its path and passed integrity_check; task check 2819 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T15-57-14-404Z; PR #38 review remediation (rules 2 and 5).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "sqlite3 .backup with $HOME paths; rollback deletes -wal/-shm first"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T20.5",
+        "sources": [
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "4aeaa33cf6916384bc8d947421cb067888388b0b752f5aa9f415397d524321e6"
+          }
+        ]
+      }
+    },
+    "T20.5": {
+      "commitGroup": "moved-entry-items",
+      "id": "T20.5",
+      "kind": "task",
+      "phaseId": "P20",
+      "dependencies": [
+        "P19",
+        "T20.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "efda3e5d40419c6c8f80679086873b2d21628335",
+      "mergeCommit": null,
+      "verification": "checkpoint_settle test: moving e4 to s2 resolves its next_step_stale item, failed before and passes; entry_not_updated and drifting guard tests pass; task check 2822 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T15-57-14-404Z; PR #38 review remediation (rules 2 and 5).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "An entry no longer in the checkpoint's session clears its item for every entry kind"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "drifting/next_step_missing items can't reach a move through commands while their condition holds"
+        ],
+        "nextAction": "T20.6",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/checkpoint.rs",
+            "sha256": "ff37abcb207f84a3cd1271216eac4d4b3986d7340d29c14e132d3dff02c3c2ef"
+          }
+        ]
+      }
+    },
+    "T20.6": {
+      "commitGroup": "cadence-timing",
+      "id": "T20.6",
+      "kind": "task",
+      "phaseId": "P20",
+      "dependencies": [
+        "P19",
+        "T20.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7666b54501251062fc6dde6474db438dbb1faffd",
+      "mergeCommit": null,
+      "verification": "Group commits a3baf86 (cadence timing: AC-056 and AC-057 core tests and a CLI test failed before and pass; fixtures updated only where FR-053 rev 2 changed expectations; ADR 0006/0010 and skill) and 7666b54 (register Changed note on the new timing, decided under rule 5); task check 2830 passed at a3baf86, docs-only after.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T15-57-14-404Z; FR-053 rev 2 approved by the orchestrator under rule 5 (revise digest 4977fa97...).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "instruction_events.details.session_write_counts keyed by session row for add/edit",
+          "duration from acked_at; an ack older than the latest cadence edit is ignored",
+          "register Changed note records the timing change"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T20.7",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/instruction.rs",
+            "sha256": "ea48d87d7970b12dc97a07ba90bbdcab596986dc2392786c616083d84d9f56d2"
+          },
+          {
+            "path": "crates/ornotes-core/tests/combined_cadence.rs",
+            "sha256": "aa7b5086870f703ba2d871e83b903f54ceffbb201bb3bd77f7c6a5234b6a8c7e"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "4c1759f13153966196649edbd78fb29cff7d9c40bbf53c12bde625183f54f748"
+          }
+        ]
+      }
+    },
+    "T20.7": {
+      "commitGroup": "for-friction-evidence",
+      "id": "T20.7",
+      "kind": "task",
+      "phaseId": "P20",
+      "dependencies": [
+        "P19",
+        "T20.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "fc27a78ec0e1af7814a0b3db4555fc40f33d0841",
+      "mergeCommit": null,
+      "verification": "Contract pins of --for evidence for friction add, friction policy set and clear, and carry_out CLI tests failed before and pass; ADR 0010 updated; task check 2834 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T15-57-14-404Z; PR #38 review remediation (rules 2 and 5).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "evidence friction: [{key, occurrence ordinal}]; friction_policies: [{scope, kind, mode}]"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T20.8",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/carry_out.rs",
+            "sha256": "1eb968d45a45a2642b5661de3db42617c636ccea59284d6c68d9f8bf4cd20f6d"
+          },
+          {
+            "path": "crates/ornotes/tests/carry_out.rs",
+            "sha256": "61c0d114b5307356cdfa62054f1ff8a8368bcb0496c8bbfde33274b1e7ce5b52"
+          }
+        ]
+      }
+    },
+    "T20.8": {
+      "id": "T20.8",
+      "kind": "manual-verification",
+      "phaseId": "P20",
+      "dependencies": [
+        "P19",
+        "T20.1",
+        "T20.2",
+        "T20.3",
+        "T20.4",
+        "T20.5",
+        "T20.6",
+        "T20.7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7666b54501251062fc6dde6474db438dbb1faffd",
+      "mergeCommit": null,
+      "verification": "Main ran the P20 build in temp folders: with checkpoint c2 open and e1 drifting (drift-after 2), `entry next e1` goes through the hold (the Medium's loop is gone). Each fix commit's diff names only its finding; register Changed note added for FR-053 rev 2. task check passed at fc27a78 (2834 tests); 7666b54 is docs-only.",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P21": {
+      "id": "P21",
+      "kind": "phase",
+      "phaseId": "P21",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16",
+        "P17",
+        "P18",
+        "P19",
+        "P20"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7666b54501251062fc6dde6474db438dbb1faffd",
+      "mergeCommit": "7666b54501251062fc6dde6474db438dbb1faffd",
+      "verification": "T21.1 recorded; task check and bench pass on the integrated head.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T15-57-14-404Z.",
+      "blocker": null
+    },
+    "T21.1": {
+      "id": "T21.1",
+      "kind": "manual-verification",
+      "phaseId": "P21",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16",
+        "P17",
+        "P18",
+        "P19",
+        "P20"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7666b54501251062fc6dde6474db438dbb1faffd",
+      "mergeCommit": null,
+      "verification": "Main in the integrated checkout (7666b54 plus Cadre bookkeeping): task check exit 0, 2834 tests; task bench with 1,000 entries, 5,000 log lines and 106,102 settled checkpoint items: reads avg 8.4 ms, writes avg 11.9 ms, checkpoint-opening write 23.6 ms (targets 50/100). Smoke: with a checkpoint open and e1 drifting, entry next goes through the hold. Each of the ten PR review round 1 findings has a fix commit with a test that failed first; replies posted in all three reviews. Spec revision 2 (FR-043, FR-053) built and recorded in the register. AC-050 dogfood passed on the orchestrator's real database at 484537a.",
+      "approval": "Automated track-level verification under persisted Autonomous mode (policy v2); not a human approval. Final completion requires the owner's approval.",
+      "blocker": null
+    },
+    "P22": {
+      "id": "P22",
+      "kind": "phase",
+      "phaseId": "P22",
+      "dependencies": [
+        "P21"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e5b8fa2b4abaa4aea15c47880600eda1716c2aca",
+      "mergeCommit": "e5b8fa2b4abaa4aea15c47880600eda1716c2aca",
+      "verification": "Direct-main phase: T22.1 committed at e5b8fa2, T22.2 verified; task check passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T16-58-39-799Z.",
+      "blocker": null
+    },
+    "T22.1": {
+      "commitGroup": "adding-write",
+      "id": "T22.1",
+      "kind": "task",
+      "phaseId": "P22",
+      "dependencies": [
+        "P21"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e5b8fa2b4abaa4aea15c47880600eda1716c2aca",
+      "mergeCommit": null,
+      "verification": "Two CLI combined_cadence tests (an every:3/10m instruction added with --session after 5 writes and aged 11 minutes is not pending at write 8 and is pending at write 9) failed before (pending at 8; write 9 refused) and pass; ADR 0010 updated; task check 2836 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T16-58-39-799Z; in-scope review remediation (BUG-020).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "cadence_start takes acting and records that session's count plus one, the count after the adding or editing command"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T22.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/instruction.rs",
+            "sha256": "d695fa58dfeedd294d72739ec3788d1268e23dcf4a38adddf6660b73763c62ef"
+          },
+          {
+            "path": "crates/ornotes/tests/combined_cadence.rs",
+            "sha256": "d6746c9920754b5ce79070bffcd1d9c98936af68cdc675c5e3cb5521b12afbc5"
+          },
+          {
+            "path": "docs/adr/0010-tracking-health-schema-version-5.md",
+            "sha256": "0b73d14414978999bc96ab1725763bd709e08745b7a524f9f3463176f2958906"
+          }
+        ]
+      }
+    },
+    "T22.2": {
+      "id": "T22.2",
+      "kind": "manual-verification",
+      "phaseId": "P22",
+      "dependencies": [
+        "P21",
+        "T22.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e5b8fa2b4abaa4aea15c47880600eda1716c2aca",
+      "mergeCommit": null,
+      "verification": "Main checked e5b8fa2's diff: only cadence_start's acting-session count, its two call sites, the ADR 0010 sentence, and the two tests; task check exit 0, 2836 tests.",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P23": {
+      "id": "P23",
+      "kind": "phase",
+      "phaseId": "P23",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16",
+        "P17",
+        "P18",
+        "P19",
+        "P20",
+        "P21",
+        "P22"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e5b8fa2b4abaa4aea15c47880600eda1716c2aca",
+      "mergeCommit": "e5b8fa2b4abaa4aea15c47880600eda1716c2aca",
+      "verification": "T23.1 recorded; task check passed at e5b8fa2.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T16-58-39-799Z.",
+      "blocker": null
+    },
+    "T23.1": {
+      "id": "T23.1",
+      "kind": "manual-verification",
+      "phaseId": "P23",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16",
+        "P17",
+        "P18",
+        "P19",
+        "P20",
+        "P21",
+        "P22"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e5b8fa2b4abaa4aea15c47880600eda1716c2aca",
+      "mergeCommit": null,
+      "verification": "Main at e5b8fa2: task check exit 0, 2836 tests. Since P21's verification at 7666b54 (task check 2834, task bench reads 8.4 ms / writes 11.9 ms with 106,102 settled checkpoint items), the only product change is e5b8fa2's one-line cadence count fix with its tests. Every finding of review cycles 1-3 and PR #38 round 1 has a fix with a test that failed first. AC-050 dogfood passed on the orchestrator's real database at 484537a.",
+      "approval": "Automated track-level verification under persisted Autonomous mode (policy v2); not a human approval. Final completion requires the owner's approval.",
+      "blocker": null
+    },
+    "P24": {
+      "id": "P24",
+      "kind": "phase",
+      "phaseId": "P24",
+      "dependencies": [
+        "P23"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "eaabca81267c54ef0b2e09bbb713e19355436ba4",
+      "mergeCommit": "eaabca81267c54ef0b2e09bbb713e19355436ba4",
+      "verification": "Direct-main phase: T24.1 committed at eaabca8, T24.2 verified; task check passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T17-06-28-578Z.",
+      "blocker": null
+    },
+    "T24.1": {
+      "commitGroup": "entry-next-only",
+      "id": "T24.1",
+      "kind": "task",
+      "phaseId": "P24",
+      "dependencies": [
+        "P23"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "eaabca81267c54ef0b2e09bbb713e19355436ba4",
+      "mergeCommit": null,
+      "verification": "follow_up_settle.rs: AC-059 tests (entry edit with a new next step and entry status with one, on an entry no pending item is about, refused CHECKPOINT_PENDING with e1's version unchanged; entry next goes through) and the flipped drift-state edit test failed before and pass; the AC-058 deadlock tests still follow their advice to a settled item; ADR 0006 (Amended note and exemption text), ADR 0010, skill updated; task check 2840 passed.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T17-06-28-578Z; FR-043 revision 3 approved by the orchestrator under rule 5 (revise digest 87b2e78b...).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Only EntryCommand::Next calls WriteOptions::giving_next_step; edit/status/workflow/restore no longer pass it",
+          "GOES_THROUGH names entry next with a new next step only"
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T24.2",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/commands/entry.rs",
+            "sha256": "e14c720e17c63bb758ad8dfa87760eab0fc9735785a1ce59fd027cfbb7b015d3"
+          },
+          {
+            "path": "crates/ornotes-core/src/session_work.rs",
+            "sha256": "a4398dafe2cf1969d9a3e28c04175b0eacc802b26dba8ef6292670c611d7b177"
+          },
+          {
+            "path": "crates/ornotes/tests/follow_up_settle.rs",
+            "sha256": "64c81fb491be10a1f983dc1a3bacbb59541ea20a0a15988aac53b74344fb0318"
+          },
+          {
+            "path": "skills/ornotes/SKILL.md",
+            "sha256": "07926bc4a2c0f98ff4ab64610b18cc3ef435199c2e1980e3f6befcd65fb9e377"
+          },
+          {
+            "path": "docs/adr/0006-acknowledgement-model.md",
+            "sha256": "eeac44443d1bb455a24bd6a45f798a18ee7b9be26e15039e601af62227eb1cb7"
+          }
+        ]
+      }
+    },
+    "T24.2": {
+      "id": "T24.2",
+      "kind": "manual-verification",
+      "phaseId": "P24",
+      "dependencies": [
+        "P23",
+        "T24.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "eaabca81267c54ef0b2e09bbb713e19355436ba4",
+      "mergeCommit": null,
+      "verification": "Main checked eaabca8's diff: entry.rs drops giving_next_step from edit/status/workflow/restore, session_work.rs and checkpoint.rs text only, the follow_up_settle tests, and matching ADR 0006/0010 and skill text; task check exit 0, 2840 tests.",
+      "approval": "Automated phase verification under persisted Autonomous mode (policy v2); not a human approval.",
+      "blocker": null
+    },
+    "P25": {
+      "id": "P25",
+      "kind": "phase",
+      "phaseId": "P25",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16",
+        "P17",
+        "P18",
+        "P19",
+        "P20",
+        "P21",
+        "P22",
+        "P23",
+        "P24"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "eaabca81267c54ef0b2e09bbb713e19355436ba4",
+      "mergeCommit": "eaabca81267c54ef0b2e09bbb713e19355436ba4",
+      "verification": "T25.1 recorded; task check passed at eaabca8.",
+      "approval": "Persisted Autonomous mode (policy v2), execution 2026-11-29T17-06-28-578Z.",
+      "blocker": null
+    },
+    "T25.1": {
+      "id": "T25.1",
+      "kind": "manual-verification",
+      "phaseId": "P25",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16",
+        "P17",
+        "P18",
+        "P19",
+        "P20",
+        "P21",
+        "P22",
+        "P23",
+        "P24"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "eaabca81267c54ef0b2e09bbb713e19355436ba4",
+      "mergeCommit": null,
+      "verification": "Main at eaabca8: task check exit 0, 2840 tests. Since T23.1 at e5b8fa2 (task bench at 7666b54: reads 8.4 ms, writes 11.9 ms with 106,102 settled checkpoint items), the only product change is eaabca8 narrowing which commands skip the checkpoint hold (no new query on the write path). Every review finding of cycles 1-3 and PR #38 round 1 has a fix with a test that failed first; FR-043 revision 3 has AC-059 tests. AC-050 dogfood passed on the orchestrator's real database at 484537a.",
+      "approval": "Automated track-level verification under persisted Autonomous mode (policy v2); not a human approval. Final completion requires the owner's approval.",
+      "blocker": null
+    }
+  }
+}
