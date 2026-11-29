@@ -98,7 +98,15 @@ fn shapes() -> Vec<(String, String)> {
     );
     record(
         "entry unlink",
-        env.write(&["entry", "unlink", "e2", "--related-to", "e1"]),
+        env.write(&[
+            "entry",
+            "unlink",
+            "e2",
+            "--related-to",
+            "e1",
+            "--reason",
+            "not related",
+        ]),
     );
     record(
         "fog add",

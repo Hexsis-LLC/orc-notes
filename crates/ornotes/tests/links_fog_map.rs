@@ -69,7 +69,15 @@ mod given_e2_blocked_by_e1 {
     fn when_the_link_is_removed_then_e2_is_not_blocked() {
         let env = setup_blocked();
 
-        let envelope = env.write(&["entry", "unlink", "e2", "--blocked-by", "e1"]);
+        let envelope = env.write(&[
+            "entry",
+            "unlink",
+            "e2",
+            "--blocked-by",
+            "e1",
+            "--reason",
+            "not blocked",
+        ]);
 
         assert!(
             envelope["data"]["entry"]["blocked_by"]

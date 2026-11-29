@@ -511,7 +511,7 @@ pub enum EntryCommand {
     /// Link an entry to another.
     Link(LinkArgs),
     /// Remove a link.
-    Unlink(LinkArgs),
+    Unlink(UnlinkArgs),
 }
 
 #[derive(Debug, Args)]
@@ -530,6 +530,26 @@ pub struct LinkArgs {
     pub entry: String,
     #[command(flatten)]
     pub target: LinkTarget,
+    /// Replace the entry's parent with the --part-of entry.
+    #[arg(
+        long,
+        requires_all = ["reason", "part_of"],
+        conflicts_with_all = ["blocked_by", "related_to"]
+    )]
+    pub replace: bool,
+    /// Why the parent is replaced, kept in the entry's history.
+    #[arg(long, requires = "replace")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct UnlinkArgs {
+    pub entry: String,
+    #[command(flatten)]
+    pub target: LinkTarget,
+    /// Why the link is removed, kept in the history of each entry it changes.
+    #[arg(long)]
+    pub reason: String,
 }
 
 #[derive(Debug, Subcommand)]

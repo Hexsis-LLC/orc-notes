@@ -544,10 +544,10 @@ fn ensure_finished_entry_not_blocked(conn: &Connection, row: i64) -> Result<()> 
     let id = canonical_id(conn, row)?;
     let message = match blockers.as_slice() {
         [blocker] => format!(
-            "{id} is blocked by {blocker}, which isn't finished; finish {blocker} first, or remove the link with `ornotes entry unlink {id} --blocked-by {blocker}`"
+            "{id} is blocked by {blocker}, which isn't finished; finish {blocker} first, or remove the link with `ornotes entry unlink {id} --blocked-by {blocker} --reason <text>`"
         ),
         _ => format!(
-            "{id} is blocked by {}, which aren't finished; finish each of them first, or remove each link with `ornotes entry unlink {id} --blocked-by <entry>`",
+            "{id} is blocked by {}, which aren't finished; finish each of them first, or remove each link with `ornotes entry unlink {id} --blocked-by <entry> --reason <text>`",
             blockers.join(", ")
         ),
     };
@@ -571,10 +571,10 @@ fn ensure_finished_entry_children_finished(conn: &Connection, row: i64) -> Resul
     let id = canonical_id(conn, row)?;
     let message = match children.as_slice() {
         [child] => format!(
-            "{id} has the unfinished child {child}; finish or drop {child} first, or remove it from {id} with `ornotes entry unlink {child} --part-of {id}`"
+            "{id} has the unfinished child {child}; finish or drop {child} first, or remove it from {id} with `ornotes entry unlink {child} --part-of {id} --reason <text>`"
         ),
         _ => format!(
-            "{id} has the unfinished children {}; finish or drop each of them first, or remove each from {id} with `ornotes entry unlink <child> --part-of {id}`",
+            "{id} has the unfinished children {}; finish or drop each of them first, or remove each from {id} with `ornotes entry unlink <child> --part-of {id} --reason <text>`",
             children.join(", ")
         ),
     };
@@ -1214,7 +1214,7 @@ fn ensure_deletable(conn: &Connection, workspace: &Workspace, entry: &Entry) -> 
         return Err(Error::new(
             ErrorCode::EntryUnfinished,
             format!(
-                "{id} is in '{}', which isn't finished, and only a finished entry can be deleted; to abandon it, drop it first with `ornotes entry status {id} <status>` using one of {}'s done-group statuses ({}), then delete it",
+                "{id} is in '{}', which isn't finished, and only a finished entry can be deleted; to abandon it, drop it first with `ornotes entry status {id} <status> --reason <text>` using one of {}'s done-group statuses ({}), then delete it",
                 entry.status,
                 entry.workflow,
                 done.join(", ")
@@ -1232,7 +1232,7 @@ fn ensure_deletable(conn: &Connection, workspace: &Workspace, entry: &Entry) -> 
         return Err(Error::new(
             ErrorCode::EntryHasChildren,
             format!(
-                "{id} has the live {} {}; delete each child first, or remove it from {id} with `ornotes entry unlink <child> --part-of {id}`",
+                "{id} has the live {} {}; delete each child first, or remove it from {id} with `ornotes entry unlink <child> --part-of {id} --reason <text>`",
                 if children.len() == 1 { "child" } else { "children" },
                 children.join(", ")
             ),
@@ -1253,7 +1253,7 @@ fn ensure_deletable(conn: &Connection, workspace: &Workspace, entry: &Entry) -> 
         return Err(Error::new(
             ErrorCode::EntryHasDependents,
             format!(
-                "{} {} blocked by {id} and {} finished; finish or drop each of them first, or remove each link with `ornotes entry unlink <entry> --blocked-by {id}`",
+                "{} {} blocked by {id} and {} finished; finish or drop each of them first, or remove each link with `ornotes entry unlink <entry> --blocked-by {id} --reason <text>`",
                 dependents.join(", "),
                 if dependents.len() == 1 { "is" } else { "are" },
                 if dependents.len() == 1 { "isn't" } else { "aren't" },

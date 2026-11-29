@@ -1,6 +1,6 @@
 //! `ornotes entry`.
 
-use crate::cli::{BodyArgs, EntryCommand, LinkArgs, ListArgs};
+use crate::cli::{BodyArgs, EntryCommand, LinkArgs, LinkTarget, ListArgs, UnlinkArgs};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{EntryState, describe_changes, entry_line, fog_line, reason_text, section};
@@ -206,47 +206,57 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             })?;
             Ok(changed("Restored", &restored).with_instructions(due))
         }
-        EntryCommand::Link(args) => link(args, ctx, false),
-        EntryCommand::Unlink(args) => link(args, ctx, true),
+        EntryCommand::Link(args) => link(args, ctx),
+        EntryCommand::Unlink(args) => unlink(args, ctx),
     }
 }
 
-/// `entry link` and `entry unlink`.
-fn link(args: &LinkArgs, ctx: &mut Context, unlink: bool) -> CommandResult {
-    let (kind, target) = match (
-        &args.target.part_of,
-        &args.target.blocked_by,
-        &args.target.related_to,
-    ) {
-        (Some(target), _, _) => (LinkKind::PartOf, target),
-        (_, Some(target), _) => (LinkKind::BlockedBy, target),
-        (_, _, Some(target)) => (LinkKind::RelatedTo, target),
-        _ => {
-            return Err(Error::new(
-                ErrorCode::Usage,
-                "give --part-of, --blocked-by, or --related-to",
-            )
-            .into());
+/// The link kind and target entry the `--part-of`, `--blocked-by`, or
+/// `--related-to` flag names.
+fn link_target(target: &LinkTarget) -> Result<(LinkKind, &String), Error> {
+    match (&target.part_of, &target.blocked_by, &target.related_to) {
+        (Some(target), _, _) => Ok((LinkKind::PartOf, target)),
+        (_, Some(target), _) => Ok((LinkKind::BlockedBy, target)),
+        (_, _, Some(target)) => Ok((LinkKind::RelatedTo, target)),
+        _ => Err(Error::new(
+            ErrorCode::Usage,
+            "give --part-of, --blocked-by, or --related-to",
+        )),
+    }
+}
+
+/// `entry link`, which replaces the parent with `--replace --reason`.
+fn link(args: &LinkArgs, ctx: &mut Context) -> CommandResult {
+    let (kind, target) = link_target(&args.target)?;
+    let reason = optional_reason(&args.reason)?;
+    let (linked, due) = ctx.session_write(|tx, workspace, session| match &reason {
+        Some(reason) if args.replace => {
+            link::replace_parent(tx, workspace, session, &args.entry, target, reason)
         }
-    };
-    let (linked, due) = ctx.session_write(|tx, workspace, session| {
-        if unlink {
-            link::unlink(tx, workspace, session, &args.entry, kind, Some(target))
-        } else {
-            link::link(tx, workspace, session, &args.entry, kind, target)
-        }
+        _ => link::link(tx, workspace, session, &args.entry, kind, target),
     })?;
-    let verb = if unlink { "Unlinked" } else { "Linked" };
-    let mut output = changed(verb, &linked);
-    output.text = format!(
-        "{verb} {} {} {target}.",
-        linked.id,
-        if unlink {
-            format!("from {}", kind.label())
-        } else {
-            kind.label().to_owned()
-        }
-    );
+    let mut output = changed("Linked", &linked);
+    output.text = format!("Linked {} {} {target}.", linked.id, kind.label());
+    Ok(output.with_instructions(due))
+}
+
+/// `entry unlink`, which always takes a reason.
+fn unlink(args: &UnlinkArgs, ctx: &mut Context) -> CommandResult {
+    let (kind, target) = link_target(&args.target)?;
+    let reason = Reason::new(&args.reason, "reason")?;
+    let (linked, due) = ctx.session_write(|tx, workspace, session| {
+        link::unlink(
+            tx,
+            workspace,
+            session,
+            &args.entry,
+            kind,
+            Some(target),
+            &reason,
+        )
+    })?;
+    let mut output = changed("Unlinked", &linked);
+    output.text = format!("Unlinked {} from {} {target}.", linked.id, kind.label());
     Ok(output.with_instructions(due))
 }
 
