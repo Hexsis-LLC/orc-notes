@@ -175,3 +175,33 @@ Phase 6 learning, ADR 0006, spec FR-016 to FR-019, `instruction.rs`, `session.rs
 ### Phase completion
 
 - Commit: `7cf797c0c8b80d88ff5c6cdd56dc5380c83f95b5`, integrated by fast-forward; task check passed (899).
+
+## Phase 4: Reasons and history
+
+### Inputs read
+
+Pattern Seed, Phase 3 and Phase 8 learning, spec FR-021, FR-024 to FR-028, FR-045 to FR-049, `entry.rs`, `workflow.rs`, `link.rs`, `fog.rs`, `baseline.rs`, `reference.rs`, `render.rs`, the CLI commands.
+
+### Task observations
+
+- T4.1 (`7123054`): `entry::ChangeNotes{reason, human_note}` with `set_status_with`, `set_workflow_with`, `restore_with`; `Workflow::transition_used` (own-status transition first, else `any`); `transition set`.
+- T4.2 (`ea97eee`): baseline marks; `init --from` copies them.
+- T4.3 (`c9ad95e`): `reason` on history and `show --version`; `reasons: [{version, reason}]` on `entry diff` and `changes` (a range can hold several reasons).
+- T4.4 (`89efd74`): `link::unlink(.., &Reason)`, `link::replace_parent`.
+- T4.5 (`b25e1af`): fog rows never deleted; `fog::get_open` refuses a resolved item with `INVALID_INPUT`; `fog_events`; `fog history`; `fog::list_open` for close, entry list, and counts.
+- T4.6 (`b3c922e`): `types::HumanNote`, `entry::set_human_note`, `entry::human_note(.., version)`, `has_human_note` on entry views, `Target::HumanNote` reference.
+- T4.7, T4.8 (`904de6f`): `entry::ensure_human_note_written`; `EntryEdit::changes_body()` (P5's `--clear-body` must join it); `workflow::HumanNotes::parse`, `workflow::ChangeOptions{human_notes}` with `*_with` variants (P9 adds the reason there).
+
+### Decisions and corrections
+
+- Integration (`e390867`) conflicted in 13 files with P6/P7. Main added the ownership check to `fog dismiss`, `entry::set_human_note`, and `link::replace_parent` (AC-062), passed the entry move's reason to `fog::move_with_entry`, merged `changes`' session and fog event sections, and regenerated pinned shapes after review.
+- Test helpers from P4: core `set_status_because`, `set_status_noted`, `add_entry_noted`, `human_note`, `human_notes`; tests that drop, reopen, or enter needs-human must use them.
+- Session `fog_count` still counts resolved fog in one path (P7 noted it); P5 or P12 should check it.
+
+### Reusable pattern candidates
+
+- Options struct plus `*_with` variants for workflow-level changes, so later rules add fields instead of changing signatures.
+
+### Phase completion
+
+- Commit: `904de6fd828604fde2b059a8cb366f777ca9e127`, integrated as `e390867`; task check on the merged tree passed (1152).
