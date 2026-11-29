@@ -3566,6 +3566,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "release-tools"
+version = "0.3.0"
+dependencies = [
+ "assert_cmd",
+ "base64 0.23.1",
+ "clap",
+ "minisign-verify",
+ "serde_json",
+ "tempfile",
+ "time",
+]
+
+[[package]]
 name = "reqwest"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
