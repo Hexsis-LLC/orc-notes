@@ -14,6 +14,8 @@ status: accepted
 
 > Amended on 2026-11-29: the app gains a 26th command, `setup_prompt`, for the Add a project page ([decision](../product-decisions.md#add-a-project-by-copying-a-setup-prompt-to-an-agent)). It returns the core's setup prompt for the options it's given and touches nothing: no database read, no file, no process. Copying the prompt is the page's one action besides choosing its options; the agent, not the app, sets the project up. The pinned command lists and the capability test include it.
 
+> Amended on 2026-11-29: a navigation guard keeps the webview on the app's own pages, since the CSP doesn't restrict top-level navigation and WebKit's context menu on a link ("Open Link", "Download Linked File") would load a remote page in place. `src-tauri/src/navigation.rs` registers an `on_navigation` plugin that loads only `tauri://localhost` and `http(s)://tauri.localhost`, plus the dev server's origin in a debug build; it hands any other http, https, or mailto address to the opener, as the app's own link handler does, and refuses everything else. The front end also turns off the context menu on links (`src/lib/nav/links.ts`). `tests/navigation.rs` pins the rule.
+
 The desktop app is a read-only view for people: it changes no workspace, session, entry, fog item, workflow, or instruction ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)), and it makes no network connection ([decision](../product-decisions.md#keep-or-notes-offline-only-and-open-source)). A rule that only the views keep would break the first time a view gains a careless control, so the app enforces it in three layers, each of which holds on its own.
 
 ## The connection

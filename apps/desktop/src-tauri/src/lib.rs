@@ -11,6 +11,7 @@ pub mod ipc;
 #[cfg(target_os = "macos")]
 pub mod macos;
 pub mod menu;
+pub mod navigation;
 pub mod state;
 pub mod updater;
 pub mod versions;
@@ -39,7 +40,9 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_deep_link::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        // The webview loads only the app's own pages (ADR 0007).
+        .plugin(navigation::plugin());
     // The updater loads only once the release track turns updates on; until
     // then nothing in the app reaches the network (ADR 0007, ADR 0011).
     if ornotes_core::updates::ENABLED {

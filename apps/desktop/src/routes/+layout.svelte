@@ -22,6 +22,7 @@
 	import { copyReference } from '$lib/nav/copy';
 	import { currentView } from '$lib/nav/current.svelte';
 	import { journey } from '$lib/nav/journey.svelte';
+	import { blockLinkMenu } from '$lib/nav/links';
 	import { followModality } from '$lib/nav/modality.svelte';
 	import { listenForMenuRefresh } from '$lib/api';
 	import { listenForDeepLinks } from '$lib/nav/deep-links';
@@ -95,7 +96,7 @@
 </script>
 
 <svelte:window {onkeydown} />
-<svelte:document onclickcapture={journey.follow} />
+<svelte:document onclickcapture={journey.follow} oncontextmenu={blockLinkMenu} />
 
 <AppShell>
 	{#snippet sidebar()}
