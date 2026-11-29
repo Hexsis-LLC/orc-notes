@@ -330,9 +330,14 @@ fn record(
 ) -> Recorded {
     let workspace = test.workspace.clone();
     test.write(|tx| {
-        let (recorded, _) = session_work::session_write(tx, &workspace, session, None, || {
-            add(tx, &workspace, session, kind, key, note)
-        })?;
+        let recorded = session_work::session_write(
+            tx,
+            &workspace,
+            session,
+            &ornotes_core::session_work::WriteOptions::default(),
+            || add(tx, &workspace, session, kind, key, note),
+        )?
+        .value;
         Ok(recorded)
     })
 }
@@ -347,9 +352,13 @@ fn record_err(
 ) -> Error {
     let workspace = test.workspace.clone();
     test.write_err(|tx| {
-        session_work::session_write(tx, &workspace, session, None, || {
-            add(tx, &workspace, session, kind, key, note)
-        })
+        session_work::session_write(
+            tx,
+            &workspace,
+            session,
+            &ornotes_core::session_work::WriteOptions::default(),
+            || add(tx, &workspace, session, kind, key, note),
+        )
     })
 }
 

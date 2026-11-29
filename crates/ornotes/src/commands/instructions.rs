@@ -9,6 +9,7 @@ use ornotes_core::clock;
 use ornotes_core::detect::Locator;
 use ornotes_core::instruction::{self, Instruction, InstructionsView, Layer, PendingInstruction};
 use ornotes_core::session::{self, Session};
+use ornotes_core::session_work::{WriteOptions, Written};
 use ornotes_core::types::{self, Reason};
 use ornotes_core::workflow_reference::WorkflowReference;
 use ornotes_core::workspace::{self, Workspace};
@@ -181,9 +182,15 @@ fn change<T>(
         known = Some(acting.name.clone());
         let ids: Vec<&str> = carry_out.iter().map(String::as_str).collect();
         let carry_out = CarryOut::new(&command, &ids);
-        carry_out::session_write_for(tx, &workspace, &acting, None, &carry_out, || {
-            f(tx, Some(&workspace), Some(&acting))
-        })
+        carry_out::session_write_for(
+            tx,
+            &workspace,
+            &acting,
+            &WriteOptions::default(),
+            &carry_out,
+            || f(tx, Some(&workspace), Some(&acting)),
+        )
+        .map(Written::into_parts)
     });
     if let Some(name) = known {
         ctx.act_in(name);

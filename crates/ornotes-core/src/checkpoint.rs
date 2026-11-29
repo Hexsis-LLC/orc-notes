@@ -1,0 +1,883 @@
+//! Checkpoints: OR Notes asks the agent, item by item, about everything in a
+//! session that may have slipped since its last checkpoint (spec FR-032 to
+//! FR-041, ADR 0010).
+//!
+//! A checkpoint comes due at the first session write at which the session
+//! has made at least the workspace's `checkpoint_every` writes since its
+//! latest checkpoint opened and at least `checkpoint_min_interval_secs`
+//! have passed since that checkpoint was fully settled; a session with no
+//! checkpoint is due at its first session write. The write that makes it due
+//! succeeds, and the checkpoint opens in the same transaction, after the
+//! write's own work and count. `checkpoint run` opens one on demand. Each
+//! item is stored pending, and checkpoints are numbered within their
+//! session, so an item's ID is `c<N>.<M>`: item M of the session's
+//! checkpoint N.
+
+use crate::clock;
+use crate::drift::{self, Drift};
+use crate::error::{Error, ErrorCode, Result};
+use crate::next_step;
+use crate::session::Session;
+use crate::types::StalenessRule;
+use crate::version::entry_id;
+use crate::workflow::stored_rule;
+use crate::workspace::{self, Workspace};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::fmt;
+use std::str::FromStr;
+
+/// What a checkpoint item is about. Entry kinds come first, in the priority
+/// order that picks one per entry (spec FR-034).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemKind {
+    /// A live unfinished entry past its status's staleness rule.
+    Overdue,
+    /// A drifting entry.
+    Drifting,
+    /// A live unfinished entry with no next step.
+    NextStepMissing,
+    /// A live unfinished entry named by a covered log line, with no
+    /// entry-level change since the latest such line.
+    EntryNotUpdated,
+    /// A live unfinished entry with a version written or a log line naming
+    /// it since its next step last changed.
+    NextStepStale,
+    /// An open fog item of the session.
+    OpenFog,
+    /// A covered log line of the session that created no follow-up.
+    LogLine,
+    /// The question "any friction since the last check?".
+    Friction,
+}
+
+impl ItemKind {
+    pub const ALL: [ItemKind; 8] = [
+        ItemKind::Overdue,
+        ItemKind::Drifting,
+        ItemKind::NextStepMissing,
+        ItemKind::EntryNotUpdated,
+        ItemKind::NextStepStale,
+        ItemKind::OpenFog,
+        ItemKind::LogLine,
+        ItemKind::Friction,
+    ];
+
+    /// The stored and JSON form, such as `next_step_missing`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ItemKind::Overdue => "overdue",
+            ItemKind::Drifting => "drifting",
+            ItemKind::NextStepMissing => "next_step_missing",
+            ItemKind::EntryNotUpdated => "entry_not_updated",
+            ItemKind::NextStepStale => "next_step_stale",
+            ItemKind::OpenFog => "open_fog",
+            ItemKind::LogLine => "log_line",
+            ItemKind::Friction => "friction",
+        }
+    }
+
+    /// The outcomes `checkpoint settle` accepts for an item of this kind;
+    /// none for the kinds only the write that clears them settles (spec
+    /// FR-035).
+    pub fn outcomes(self) -> &'static [Outcome] {
+        match self {
+            ItemKind::Overdue | ItemKind::Drifting | ItemKind::NextStepMissing => &[],
+            ItemKind::EntryNotUpdated => &[Outcome::NoUpdateNeeded],
+            ItemKind::NextStepStale => &[Outcome::StillCurrent],
+            ItemKind::OpenFog => &[Outcome::StillOpen],
+            ItemKind::LogLine => &[Outcome::NoPromise, Outcome::FollowUp],
+            ItemKind::Friction => &[Outcome::NoFriction, Outcome::Recorded],
+        }
+    }
+
+    fn parse(text: &str) -> Option<ItemKind> {
+        ItemKind::ALL.into_iter().find(|kind| kind.as_str() == text)
+    }
+}
+
+impl fmt::Display for ItemKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// How an item was settled (spec FR-035). `resolved` is recorded only by
+/// the write that cleared the item's condition; the others are given to
+/// `checkpoint settle`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Outcome {
+    #[serde(rename = "resolved")]
+    Resolved,
+    #[serde(rename = "no-update-needed")]
+    NoUpdateNeeded,
+    #[serde(rename = "still-current")]
+    StillCurrent,
+    #[serde(rename = "still-open")]
+    StillOpen,
+    #[serde(rename = "no-promise")]
+    NoPromise,
+    #[serde(rename = "follow-up")]
+    FollowUp,
+    /// No friction since the last check: `none`.
+    #[serde(rename = "none")]
+    NoFriction,
+    #[serde(rename = "recorded")]
+    Recorded,
+}
+
+impl Outcome {
+    pub const ALL: [Outcome; 8] = [
+        Outcome::Resolved,
+        Outcome::NoUpdateNeeded,
+        Outcome::StillCurrent,
+        Outcome::StillOpen,
+        Outcome::NoPromise,
+        Outcome::FollowUp,
+        Outcome::NoFriction,
+        Outcome::Recorded,
+    ];
+
+    /// The stored and typed form, such as `no-update-needed`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Outcome::Resolved => "resolved",
+            Outcome::NoUpdateNeeded => "no-update-needed",
+            Outcome::StillCurrent => "still-current",
+            Outcome::StillOpen => "still-open",
+            Outcome::NoPromise => "no-promise",
+            Outcome::FollowUp => "follow-up",
+            Outcome::NoFriction => "none",
+            Outcome::Recorded => "recorded",
+        }
+    }
+
+    /// Whether settling with it needs a note saying why (spec FR-035).
+    pub fn needs_note(self) -> bool {
+        matches!(self, Outcome::NoUpdateNeeded | Outcome::StillOpen)
+    }
+}
+
+impl fmt::Display for Outcome {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Outcome {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self> {
+        Outcome::ALL
+            .into_iter()
+            .find(|outcome| outcome.as_str() == text)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidInput,
+                    format!(
+                        "'{text}' isn't a checkpoint outcome; use no-update-needed, still-current, still-open, no-promise, follow-up, none, or recorded"
+                    ),
+                )
+            })
+    }
+}
+
+/// Why a checkpoint opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpenedBy {
+    /// The cadence brought it due at a session write.
+    Cadence,
+    /// `checkpoint run` opened it.
+    Run,
+}
+
+impl OpenedBy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            OpenedBy::Cadence => "cadence",
+            OpenedBy::Run => "run",
+        }
+    }
+
+    fn parse(text: &str) -> OpenedBy {
+        if text == "run" {
+            OpenedBy::Run
+        } else {
+            OpenedBy::Cadence
+        }
+    }
+}
+
+impl fmt::Display for OpenedBy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Whether an item still waits for its outcome.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemState {
+    Pending,
+    Settled,
+}
+
+/// The question a `friction` item asks.
+pub const FRICTION_QUESTION: &str = "Any friction since the last check?";
+
+/// One checkpoint item, as reads give it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Item {
+    /// Its ID, such as `c3.2`.
+    pub id: String,
+    pub kind: ItemKind,
+    /// The entry (`e4`) or fog item (`f2`) it is about; `None` for a log
+    /// line or the friction question.
+    pub subject: Option<String>,
+    /// The entry's or fog item's title, the log line's text, or the
+    /// friction question.
+    pub text: String,
+    pub state: ItemState,
+    pub outcome: Option<Outcome>,
+    pub note: Option<String>,
+    /// What settled it: `{entry, version}` or `{fog, event}` for a write
+    /// that resolved it, `{follow_ups}` for a follow-up, `{friction}` for
+    /// the occurrences a `recorded` outcome found; `None` otherwise.
+    pub settled_by: Option<Value>,
+    pub settled_at: Option<String>,
+    /// The command that settles it, while it is pending.
+    pub settle: Option<String>,
+}
+
+/// A checkpoint with its items, as reads give it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Checkpoint {
+    #[serde(skip)]
+    pub row: i64,
+    /// Its ID within the session, such as `c3`.
+    pub id: String,
+    pub session: String,
+    pub opened_at: String,
+    pub opened_reason: OpenedBy,
+    /// When its last item was settled; `None` while any is pending.
+    pub settled_at: Option<String>,
+    pub items: Vec<Item>,
+}
+
+impl Checkpoint {
+    /// Its items still pending.
+    pub fn pending(&self) -> impl Iterator<Item = &Item> {
+        self.items
+            .iter()
+            .filter(|item| item.state == ItemState::Pending)
+    }
+}
+
+/// A checkpoint as `checkpoint list` lists it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CheckpointSummary {
+    pub id: String,
+    pub session: String,
+    pub opened_at: String,
+    pub opened_reason: OpenedBy,
+    pub settled_at: Option<String>,
+    pub items: i64,
+    pub pending: i64,
+}
+
+/// One item of a checkpoint a command opened, as the envelope's
+/// `checkpoint` gives it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DueItem {
+    pub id: String,
+    pub kind: ItemKind,
+    pub subject: Option<String>,
+    pub text: String,
+    pub settle: String,
+}
+
+/// The checkpoint a command opened: the envelope's `checkpoint`, and the
+/// text's `Checkpoint c<N> due:` block (ADR 0004).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CheckpointDue {
+    pub id: String,
+    pub opened_reason: OpenedBy,
+    pub items: Vec<DueItem>,
+}
+
+impl From<&Checkpoint> for CheckpointDue {
+    fn from(checkpoint: &Checkpoint) -> CheckpointDue {
+        CheckpointDue {
+            id: checkpoint.id.clone(),
+            opened_reason: checkpoint.opened_reason,
+            items: checkpoint
+                .pending()
+                .map(|item| DueItem {
+                    id: item.id.clone(),
+                    kind: item.kind,
+                    subject: item.subject.clone(),
+                    text: item.text.clone(),
+                    settle: item.settle.clone().unwrap_or_default(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A checkpoint item's ID, `c<N>.<M>`: item M of checkpoint N of the
+/// session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ItemId {
+    pub checkpoint: i64,
+    pub item: i64,
+}
+
+impl ItemId {
+    /// Parses `c<N>.<M>`, refusing anything else with `INVALID_INPUT`.
+    pub fn parse(text: &str) -> Result<ItemId> {
+        let parsed = text.strip_prefix('c').and_then(|rest| {
+            let (checkpoint, item) = rest.split_once('.')?;
+            Some(ItemId {
+                checkpoint: positive(checkpoint)?,
+                item: positive(item)?,
+            })
+        });
+        parsed.ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!("'{text}' isn't a checkpoint item ID; item IDs look like c3.2"),
+            )
+        })
+    }
+}
+
+impl fmt::Display for ItemId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "c{}.{}", self.checkpoint, self.item)
+    }
+}
+
+/// Parses a checkpoint ID such as `c3` into its number in the session.
+pub fn parse_id(text: &str) -> Result<i64> {
+    text.strip_prefix('c').and_then(positive).ok_or_else(|| {
+        Error::new(
+            ErrorCode::InvalidInput,
+            format!("'{text}' isn't a checkpoint ID; checkpoint IDs look like c3"),
+        )
+    })
+}
+
+fn positive(text: &str) -> Option<i64> {
+    if text.is_empty() || !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<i64>().ok().filter(|number| *number >= 1)
+}
+
+/// Opens a checkpoint in `acting` when the write just counted brings one
+/// due (spec FR-032): the session has no checkpoint, or its latest one is
+/// fully settled, at least `checkpoint_every` writes have been counted since
+/// it opened, and at least `checkpoint_min_interval_secs` have passed since
+/// it was settled. `first_mark` is the highest log line row before the
+/// write began, so a session's first checkpoint covers only the lines that
+/// write added. Called by the session write after its work and count.
+pub(crate) fn open_if_due(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    first_mark: i64,
+) -> Result<Option<CheckpointDue>> {
+    let latest: Option<(i64, Option<String>)> = conn
+        .query_row(
+            "SELECT opened_write_count, settled_at FROM checkpoints
+              WHERE session_id = ?1 ORDER BY number DESC LIMIT 1",
+            [acting.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let due = match latest {
+        None => true,
+        Some((_, None)) => false,
+        Some((opened_write_count, Some(settled_at))) => {
+            let settings = workspace::settings(conn, workspace)?;
+            let write_count = write_count(conn, acting)?;
+            write_count - opened_write_count >= settings.checkpoint_every()
+                && clock::seconds_since(&settled_at)
+                    .is_some_and(|secs| secs >= settings.checkpoint_min_interval_secs())
+        }
+    };
+    if !due {
+        return Ok(None);
+    }
+    let opened = open(conn, workspace, acting, OpenedBy::Cadence, first_mark)?;
+    Ok(Some(CheckpointDue::from(&opened)))
+}
+
+/// Opens a checkpoint in `acting` at once, whatever the cadence, which it
+/// restarts (`checkpoint run`, spec FR-033). Refused with
+/// `CHECKPOINT_PENDING` while a checkpoint of the session has pending
+/// items. The caller holds the session to pending instructions and friction
+/// first, and doesn't count it as a write.
+pub fn run(conn: &Connection, workspace: &Workspace, acting: &Session) -> Result<Checkpoint> {
+    if let Some(open) = open_checkpoint(conn, acting)? {
+        return Err(pending_error(acting, &open, "open another checkpoint"));
+    }
+    let mark: i64 = conn.query_row("SELECT COALESCE(MAX(id), 0) FROM log_lines", [], |row| {
+        row.get(0)
+    })?;
+    open(conn, workspace, acting, OpenedBy::Run, mark)
+}
+
+fn write_count(conn: &Connection, session: &Session) -> Result<i64> {
+    Ok(conn.query_row(
+        "SELECT write_count FROM sessions WHERE id = ?1",
+        [session.id],
+        |row| row.get(0),
+    )?)
+}
+
+/// One item about to be stored: its kind and the row it is about.
+struct NewItem {
+    kind: ItemKind,
+    entry: Option<i64>,
+    fog: Option<i64>,
+    log_line: Option<i64>,
+}
+
+/// Opens the session's next checkpoint and stores its items as pending.
+/// It covers the session's log lines above the previous checkpoint's log
+/// mark, or above `first_mark` for the session's first.
+fn open(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    opened_by: OpenedBy,
+    first_mark: i64,
+) -> Result<Checkpoint> {
+    let previous: Option<(i64, Option<i64>)> = conn
+        .query_row(
+            "SELECT number, opened_log_mark FROM checkpoints
+              WHERE session_id = ?1 ORDER BY number DESC LIMIT 1",
+            [acting.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let (number, covered_after) = match previous {
+        Some((number, mark)) => (number + 1, mark.unwrap_or(0)),
+        None => (1, first_mark),
+    };
+    let items = compute(conn, workspace, acting, covered_after)?;
+    conn.execute(
+        "INSERT INTO checkpoints
+             (session_id, number, opened_at, opened_by, opened_write_count, opened_log_mark)
+         VALUES (?1, ?2, ?3, ?4,
+                 (SELECT write_count FROM sessions WHERE id = ?1),
+                 (SELECT MAX(id) FROM log_lines))",
+        params![acting.id, number, clock::now(), opened_by.as_str()],
+    )?;
+    let row = conn.last_insert_rowid();
+    let mut insert = conn.prepare_cached(
+        "INSERT INTO checkpoint_items (checkpoint_id, number, kind, entry_id, fog_id, log_line_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?;
+    for (index, item) in items.iter().enumerate() {
+        insert.execute(params![
+            row,
+            index as i64 + 1,
+            item.kind.as_str(),
+            item.entry,
+            item.fog,
+            item.log_line
+        ])?;
+    }
+    load(conn, row)
+}
+
+/// The items a checkpoint of `session` raises, covering its log lines above
+/// `covered_after` (spec FR-034): one per live unfinished entry of the
+/// session, of the first kind that applies; one per open fog item; one per
+/// covered line that created no follow-up; and the friction question. A
+/// few grouped queries, so a session of a thousand entries and thousands of
+/// lines stays within the CLI's speed targets (NFR-001).
+fn compute(
+    conn: &Connection,
+    _workspace: &Workspace,
+    session: &Session,
+    covered_after: i64,
+) -> Result<Vec<NewItem>> {
+    let mut items = Vec::new();
+    let sql = format!(
+        "SELECT e.id, e.next_step IS NULL, st.check_within_secs, e.checked_at, {},
+                (SELECT MAX(l.written_at) FROM log_line_entries le
+                   JOIN log_lines l ON l.id = le.log_line_id
+                  WHERE le.entry_id = e.id AND le.log_line_id > ?2 AND l.session_id = ?1),
+                {}
+           FROM entries e
+           JOIN statuses st ON st.id = e.status_id
+          WHERE e.session_id = ?1 AND e.deleted_at IS NULL AND st.status_group != 'done'
+          ORDER BY e.number",
+        *drift::COLUMNS,
+        *STALE_SQL
+    );
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map(params![session.id, covered_after], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            EntryFacts {
+                no_next_step: row.get(1)?,
+                rule: stored_rule(row.get(2)?),
+                checked_at: row.get(3)?,
+                drift: Drift::new(row.get(4)?, row.get(5)?),
+                latest_covered_line: row.get(6)?,
+                stale: row.get(7)?,
+            },
+        ))
+    })?;
+    for row in rows {
+        let (entry, facts) = row?;
+        if let Some(kind) = facts.kind() {
+            items.push(NewItem {
+                kind,
+                entry: Some(entry),
+                fog: None,
+                log_line: None,
+            });
+        }
+    }
+    let mut stmt = conn.prepare_cached(
+        "SELECT id FROM fog_items WHERE session_id = ?1 AND resolution IS NULL ORDER BY number",
+    )?;
+    for fog in stmt.query_map([session.id], |row| row.get::<_, i64>(0))? {
+        items.push(NewItem {
+            kind: ItemKind::OpenFog,
+            entry: None,
+            fog: Some(fog?),
+            log_line: None,
+        });
+    }
+    let mut stmt = conn.prepare_cached(
+        "SELECT l.id FROM log_lines l
+          WHERE l.session_id = ?1 AND l.id > ?2
+            AND NOT EXISTS (SELECT 1 FROM log_line_follow_ups f WHERE f.log_line_id = l.id)
+          ORDER BY l.id",
+    )?;
+    for line in stmt.query_map(params![session.id, covered_after], |row| {
+        row.get::<_, i64>(0)
+    })? {
+        items.push(NewItem {
+            kind: ItemKind::LogLine,
+            entry: None,
+            fog: None,
+            log_line: Some(line?),
+        });
+    }
+    items.push(NewItem {
+        kind: ItemKind::Friction,
+        entry: None,
+        fog: None,
+        log_line: None,
+    });
+    Ok(items)
+}
+
+/// SQL for whether the entry `e`'s next step is stale: it has a next step,
+/// and a version was written or a counted log line names it since the next
+/// step last changed. The version that recorded the change is written at or
+/// after the change in the same command, so a second version at or after
+/// the change is one written since.
+static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "e.next_step IS NOT NULL AND (
+             (SELECT COUNT(*) FROM entry_versions v
+               WHERE v.entry_id = e.id AND v.written_at >= e.next_step_changed_at) >= 2
+             OR EXISTS (SELECT 1 FROM log_line_entries le WHERE {}))",
+        drift::COUNTED
+    )
+});
+
+/// What decides the kind of an entry's item.
+struct EntryFacts {
+    no_next_step: bool,
+    rule: Option<StalenessRule>,
+    checked_at: String,
+    drift: Drift,
+    latest_covered_line: Option<String>,
+    stale: bool,
+}
+
+impl EntryFacts {
+    /// The first kind in FR-034's order that applies, or `None`.
+    fn kind(&self) -> Option<ItemKind> {
+        let overdue = self.rule.is_some_and(|rule| {
+            clock::seconds_since(&self.checked_at).is_some_and(|age| age > rule.secs())
+        });
+        if overdue {
+            Some(ItemKind::Overdue)
+        } else if self.drift.is_drifting() {
+            Some(ItemKind::Drifting)
+        } else if self.no_next_step {
+            Some(ItemKind::NextStepMissing)
+        } else if self
+            .latest_covered_line
+            .as_deref()
+            .is_some_and(|line| self.checked_at.as_str() <= line)
+        {
+            Some(ItemKind::EntryNotUpdated)
+        } else if self.stale {
+            Some(ItemKind::NextStepStale)
+        } else {
+            None
+        }
+    }
+}
+
+/// The session's open checkpoint, the latest one while any of its items is
+/// pending.
+pub fn open_checkpoint(conn: &Connection, session: &Session) -> Result<Option<Checkpoint>> {
+    let row: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM checkpoints WHERE session_id = ?1 AND settled_at IS NULL
+              ORDER BY number DESC LIMIT 1",
+            [session.id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    row.map(|row| load(conn, row)).transpose()
+}
+
+/// The session's checkpoint `c<number>`, refused with `INVALID_INPUT` when it
+/// has none by that number.
+pub fn get(conn: &Connection, session: &Session, number: i64) -> Result<Checkpoint> {
+    let row: Option<i64> = conn
+        .query_row(
+            "SELECT id FROM checkpoints WHERE session_id = ?1 AND number = ?2",
+            params![session.id, number],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(row) = row else {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "the session '{}' has no checkpoint c{number}; list its checkpoints with `ornotes checkpoint list --session {}`",
+                session.name, session.name
+            ),
+        ));
+    };
+    load(conn, row)
+}
+
+/// The session's checkpoints, oldest first.
+pub fn list(conn: &Connection, session: &Session) -> Result<Vec<CheckpointSummary>> {
+    let mut stmt = conn.prepare(
+        "SELECT c.number, c.opened_at, c.opened_by, c.settled_at,
+                (SELECT COUNT(*) FROM checkpoint_items i WHERE i.checkpoint_id = c.id),
+                (SELECT COUNT(*) FROM checkpoint_items i
+                  WHERE i.checkpoint_id = c.id AND i.outcome IS NULL)
+           FROM checkpoints c WHERE c.session_id = ?1 ORDER BY c.number",
+    )?;
+    let rows = stmt.query_map([session.id], |row| {
+        Ok(CheckpointSummary {
+            id: format!("c{}", row.get::<_, i64>(0)?),
+            session: session.name.clone(),
+            opened_at: row.get(1)?,
+            opened_reason: OpenedBy::parse(&row.get::<_, String>(2)?),
+            settled_at: row.get(3)?,
+            items: row.get(4)?,
+            pending: row.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A session's checkpoints as the desktop app reads them: the open one, if
+/// any, with its items, and every checkpoint, oldest first (ADR 0010).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SessionCheckpoints {
+    pub open: Option<Checkpoint>,
+    pub checkpoints: Vec<CheckpointSummary>,
+}
+
+/// The session's open checkpoint and its checkpoints (spec FR-048).
+pub fn for_session(conn: &Connection, session: &Session) -> Result<SessionCheckpoints> {
+    Ok(SessionCheckpoints {
+        open: open_checkpoint(conn, session)?,
+        checkpoints: list(conn, session)?,
+    })
+}
+
+/// Loads the checkpoint of row `row` with its items.
+fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
+    let (number, session, opened_at, opened_by, settled_at): (
+        i64,
+        String,
+        String,
+        String,
+        Option<String>,
+    ) = conn.query_row(
+        "SELECT c.number, s.name, c.opened_at, c.opened_by, c.settled_at
+           FROM checkpoints c JOIN sessions s ON s.id = c.session_id WHERE c.id = ?1",
+        [row],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+    )?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT i.number, i.kind, e.number, e.title, f.number, f.title, l.text, i.outcome,
+                i.note, i.details, i.settled_at, ve.number, v.version, fe_f.number, fe.kind
+           FROM checkpoint_items i
+           LEFT JOIN entries e ON e.id = i.entry_id
+           LEFT JOIN fog_items f ON f.id = i.fog_id
+           LEFT JOIN log_lines l ON l.id = i.log_line_id
+           LEFT JOIN entry_versions v ON v.id = i.settled_version_id
+           LEFT JOIN entries ve ON ve.id = v.entry_id
+           LEFT JOIN fog_events fe ON fe.id = i.settled_fog_event_id
+           LEFT JOIN fog_items fe_f ON fe_f.id = fe.fog_id
+          WHERE i.checkpoint_id = ?1 ORDER BY i.number",
+    )?;
+    let items = stmt.query_map([row], |r| {
+        let item_number: i64 = r.get(0)?;
+        let kind: String = r.get(1)?;
+        let kind = ItemKind::parse(&kind).ok_or_else(|| {
+            rusqlite::Error::FromSqlConversionFailure(
+                1,
+                rusqlite::types::Type::Text,
+                format!("unknown checkpoint item kind {kind}").into(),
+            )
+        })?;
+        let outcome: Option<String> = r.get(7)?;
+        let details: Option<String> = r.get(9)?;
+        let entry = r.get::<_, Option<i64>>(2)?.map(entry_id);
+        let fog = r
+            .get::<_, Option<i64>>(4)?
+            .map(|number| format!("f{number}"));
+        let settled_by = match (
+            r.get::<_, Option<i64>>(11)?,
+            r.get::<_, Option<i64>>(12)?,
+            r.get::<_, Option<i64>>(13)?,
+            r.get::<_, Option<String>>(14)?,
+        ) {
+            (Some(entry), Some(version), _, _) => {
+                Some(json!({"entry": entry_id(entry), "version": version}))
+            }
+            (_, _, Some(fog), Some(event)) => {
+                Some(json!({"fog": format!("f{fog}"), "event": event}))
+            }
+            _ => details.and_then(|text| serde_json::from_str(&text).ok()),
+        };
+        let text = match kind {
+            ItemKind::OpenFog => r.get::<_, Option<String>>(5)?,
+            ItemKind::LogLine => r.get::<_, Option<String>>(6)?,
+            ItemKind::Friction => Some(FRICTION_QUESTION.to_owned()),
+            _ => r.get::<_, Option<String>>(3)?,
+        }
+        .unwrap_or_default();
+        let subject = entry.or(fog);
+        let id = format!("c{number}.{item_number}");
+        let state = if outcome.is_some() {
+            ItemState::Settled
+        } else {
+            ItemState::Pending
+        };
+        let settle = (state == ItemState::Pending)
+            .then(|| settle_command(kind, &id, subject.as_deref(), &session));
+        Ok(Item {
+            id,
+            kind,
+            subject,
+            text,
+            state,
+            outcome: outcome.and_then(|text| text.parse().ok()),
+            note: r.get(8)?,
+            settled_by,
+            settled_at: r.get(10)?,
+            settle,
+        })
+    })?;
+    let items = items.collect::<rusqlite::Result<_>>()?;
+    Ok(Checkpoint {
+        row,
+        id: format!("c{number}"),
+        session,
+        opened_at,
+        opened_reason: OpenedBy::parse(&opened_by),
+        settled_at,
+        items,
+    })
+}
+
+/// The one command that settles a pending item of `kind`: the write that
+/// clears an `overdue`, `drifting`, or `next_step_missing` item, and the
+/// `checkpoint settle` form for every other kind (spec FR-035).
+pub fn settle_command(kind: ItemKind, id: &str, subject: Option<&str>, session: &str) -> String {
+    let subject = subject.unwrap_or("<entry>");
+    match kind {
+        ItemKind::Overdue => {
+            format!("ornotes entry touch {subject} --note <text> --session {session}")
+        }
+        ItemKind::Drifting | ItemKind::NextStepMissing => next_step::next_command(subject, session),
+        ItemKind::EntryNotUpdated => format!(
+            "ornotes checkpoint settle {id} --outcome no-update-needed --note <text> --session {session}"
+        ),
+        ItemKind::NextStepStale => {
+            format!("ornotes checkpoint settle {id} --outcome still-current --session {session}")
+        }
+        ItemKind::OpenFog => format!(
+            "ornotes checkpoint settle {id} --outcome still-open --note <text> --session {session}"
+        ),
+        ItemKind::LogLine => {
+            format!("ornotes checkpoint settle {id} --outcome no-promise --session {session}")
+        }
+        ItemKind::Friction => {
+            format!("ornotes checkpoint settle {id} --outcome none --session {session}")
+        }
+    }
+}
+
+/// The `CHECKPOINT_PENDING` refusal of what `acting` tried (`write again`,
+/// `close`, or `open another checkpoint`) while `open` has pending items,
+/// listing each with the one command that settles it (spec FR-037).
+pub(crate) fn pending_error(acting: &Session, open: &Checkpoint, what: &str) -> Error {
+    let pending: Vec<&Item> = open.pending().collect();
+    let listed: Vec<String> = pending
+        .iter()
+        .map(|item| {
+            let about = match &item.subject {
+                Some(subject) => format!("{}, {subject}", item.kind),
+                None => item.kind.to_string(),
+            };
+            format!(
+                "{} ({about}): `{}`",
+                item.id,
+                item.settle.as_deref().unwrap_or_default()
+            )
+        })
+        .collect();
+    let items: Vec<Value> = pending
+        .iter()
+        .map(|item| {
+            json!({
+                "id": item.id,
+                "kind": item.kind,
+                "subject": item.subject,
+                "text": item.text,
+                "settle": item.settle,
+            })
+        })
+        .collect();
+    Error::new(
+        ErrorCode::CheckpointPending,
+        format!(
+            "the session '{}' has the checkpoint {} open, so it can't {what} until each pending item is settled: {}; then run this command again. A write on the entry or fog item a pending item is about still goes through, and so does recording friction",
+            acting.name,
+            open.id,
+            listed.join("; ")
+        ),
+    )
+    .with_details(json!({
+        "session": acting.name,
+        "checkpoint": open.id,
+        "items": items,
+    }))
+}

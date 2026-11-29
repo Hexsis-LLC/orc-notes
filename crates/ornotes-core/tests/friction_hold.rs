@@ -99,16 +99,22 @@ mod given_a_shell_key_pending_in_s1 {
             let workspace = test.workspace.clone();
             let error = test.write_err(|tx| {
                 let key = ornotes_core::friction::FrictionKey::new("tool-gap:no-flag")?;
-                session_work::session_write(tx, &workspace, &s1, None, || {
-                    ornotes_core::friction::add(
-                        tx,
-                        &workspace,
-                        &s1,
-                        ornotes_core::friction::FrictionKind::ToolGap,
-                        &key,
-                        None,
-                    )
-                })
+                session_work::session_write(
+                    tx,
+                    &workspace,
+                    &s1,
+                    &ornotes_core::session_work::WriteOptions::default(),
+                    || {
+                        ornotes_core::friction::add(
+                            tx,
+                            &workspace,
+                            &s1,
+                            ornotes_core::friction::FrictionKind::ToolGap,
+                            &key,
+                            None,
+                        )
+                    },
+                )
             });
             (error, before, friction_tables(&mut test))
         }
@@ -220,9 +226,13 @@ mod given_a_shell_key_pending_in_s1_which_holds_an_overdue_entry {
                 check_within: Some(StalenessRule::from_secs(DAY)?),
                 ..Default::default()
             };
-            session_work::session_write(tx, &workspace, &s1, None, || {
-                workflow::set_status(tx, &workspace, &s1, "work", "doing", change)
-            })
+            session_work::session_write(
+                tx,
+                &workspace,
+                &s1,
+                &ornotes_core::session_work::WriteOptions::default(),
+                || workflow::set_status(tx, &workspace, &s1, "work", "doing", change),
+            )
         });
         add_entry(&mut test, &s1, "ship", "work", "doing");
         make_pending(&mut test, &s1);
@@ -276,16 +286,22 @@ fn make_pending(test: &mut TestWorkspace, session: &Session) {
 fn add_entry_written(test: &mut TestWorkspace, session: &Session) -> Result<(), Error> {
     let workspace = test.workspace.clone();
     test.test.store.write(|tx| {
-        session_work::session_write(tx, &workspace, session, None, || {
-            let new = NewEntry {
-                title: "written".to_owned(),
-                workflow: "work".to_owned(),
-                status: "todo".to_owned(),
-                next_step: Some(support::next_step()),
-                ..Default::default()
-            };
-            entry::add(tx, &workspace, session, &new)
-        })
+        session_work::session_write(
+            tx,
+            &workspace,
+            session,
+            &ornotes_core::session_work::WriteOptions::default(),
+            || {
+                let new = NewEntry {
+                    title: "written".to_owned(),
+                    workflow: "work".to_owned(),
+                    status: "todo".to_owned(),
+                    next_step: Some(support::next_step()),
+                    ..Default::default()
+                };
+                entry::add(tx, &workspace, session, &new)
+            },
+        )
         .map(|_| ())
     })
 }

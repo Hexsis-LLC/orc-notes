@@ -6,7 +6,7 @@ use ornotes_core::carry_out::{self, CarryOut};
 use ornotes_core::detect::{self, Locator};
 use ornotes_core::instruction::Instruction;
 use ornotes_core::session::{self, Session};
-use ornotes_core::session_work;
+use ornotes_core::session_work::{self, WriteOptions, Written};
 use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{Error, ErrorCode, Result, Store};
 use rusqlite::Transaction;
@@ -171,9 +171,11 @@ impl Context {
         self.in_acting_session(|tx, workspace, acting| {
             let ids: Vec<&str> = carry_out.iter().map(String::as_str).collect();
             let carry_out = CarryOut::new(&command, &ids);
-            carry_out::session_write_for(tx, workspace, acting, resolving, &carry_out, || {
+            let options = WriteOptions { resolving };
+            carry_out::session_write_for(tx, workspace, acting, &options, &carry_out, || {
                 f(tx, workspace, acting)
             })
+            .map(Written::into_parts)
         })
     }
 

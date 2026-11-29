@@ -38,7 +38,7 @@ mod given_a_session_with_its_start_instruction_pending {
                     tx,
                     &workspace,
                     &started,
-                    None,
+                    &ornotes_core::session_work::WriteOptions::default(),
                     &CarryOut::new("log add", &[START]),
                     || log::add(tx, &workspace, &started, "DB is 4 MB", &[]),
                 )
@@ -88,7 +88,7 @@ mod given_a_session_with_its_start_instruction_pending {
                 tx,
                 &workspace,
                 &started,
-                None,
+                &ornotes_core::session_work::WriteOptions::default(),
                 &CarryOut::new("fog add", &[START]),
                 || fog::add(tx, &workspace, &started, "Which DB?", None),
             )
@@ -110,7 +110,7 @@ mod given_a_session_with_its_start_instruction_pending {
                     tx,
                     &workspace,
                     &started,
-                    None,
+                    &ornotes_core::session_work::WriteOptions::default(),
                     &CarryOut::new("log add", &[START, EVERY_10]),
                     || log::add(tx, &workspace, &started, "DB is 4 MB", &[]),
                 )
@@ -151,7 +151,7 @@ mod given_a_session_with_its_start_instruction_pending {
                     tx,
                     &workspace,
                     &started,
-                    None,
+                    &ornotes_core::session_work::WriteOptions::default(),
                     &CarryOut::new("log add", &[START]),
                     || log::add(tx, &workspace, &started, " ", &[]),
                 )
@@ -209,7 +209,7 @@ mod given_a_session_with_two_start_instructions_pending {
                     tx,
                     &workspace,
                     &started,
-                    None,
+                    &ornotes_core::session_work::WriteOptions::default(),
                     &CarryOut::new("log add", &[START]),
                     || log::add(tx, &workspace, &started, "DB is 4 MB", &[]),
                 )
@@ -251,7 +251,7 @@ mod given_a_session_with_two_start_instructions_pending {
                 tx,
                 &workspace,
                 &started,
-                None,
+                &ornotes_core::session_work::WriteOptions::default(),
                 &CarryOut::new("log add", &[START, SECOND_START]),
                 || log::add(tx, &workspace, &started, "Did both.", &[]),
             )

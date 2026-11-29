@@ -2,6 +2,7 @@
 //! summary an agent reads when it resumes one (spec FR-008), which is where it
 //! stands after compaction or in a new agent conversation.
 
+use crate::checkpoint::{self, CheckpointDue};
 use crate::entry::{self, EntrySummary, ListFilter};
 use crate::error::{Error, ErrorCode, Result};
 use crate::fog::{self, FogItem};
@@ -15,33 +16,78 @@ use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::json;
 
+/// What a session write tells the write protocol about itself (ADR 0006).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WriteOptions<'a> {
+    /// The entry an `entry status`, `entry workflow`, `entry move`, `entry
+    /// next`, `entry touch`, or `entry edit` with a next step acts on: when
+    /// it is overdue, the session's overdue entries don't hold the write.
+    pub resolving: Option<&'a str>,
+}
+
+impl<'a> WriteOptions<'a> {
+    /// The options of a write that can resolve `entry` when it is overdue.
+    pub fn resolving(entry: &'a str) -> WriteOptions<'a> {
+        WriteOptions {
+            resolving: Some(entry),
+        }
+    }
+}
+
+/// What a session write returns: the work's value, the `every:<N>`
+/// instructions the write made pending, and the checkpoint it opened, if
+/// the write brought one due.
+#[derive(Debug)]
+pub struct Written<T> {
+    pub value: T,
+    pub due: Vec<Instruction>,
+    pub checkpoint: Option<CheckpointDue>,
+}
+
+impl<T> Written<T> {
+    /// The value and the instructions due, for a caller that reports the
+    /// opened checkpoint another way or not at all.
+    pub fn into_parts(self) -> (T, Vec<Instruction>) {
+        (self.value, self.due)
+    }
+}
+
 /// Runs one session write in the caller's transaction, following the write
 /// protocol of ADR 0006: refuses while any start or write instruction is
 /// pending in the acting session (close instructions a refused close stored
 /// hold only its close; check 3), then while a friction key is pending in it
-/// (check 4), then while it holds an overdue entry other than `resolving`
-/// (the entry an `entry status`, `entry workflow`, `entry move`, `entry
-/// next`, or `entry touch` acts on; check 6), then does `work`, counts the write, and returns
-/// the `every:<N>` instructions it makes pending. A refusal, or an error from
-/// `work`, returns before the write is counted, so the caller's transaction
-/// rolls the whole command back. Every session write goes through it, so
-/// every adapter enforces the protocol the same way; `instructions ack`
-/// skips it, and `friction settle` runs through [`settle_friction`]
-/// instead.
+/// (check 4), then while it holds an overdue entry other than
+/// `options.resolving` (check 6), then does `work`, counts the write,
+/// makes the `every:<N>` instructions it brings due pending, and opens a
+/// checkpoint when the write brings one due (spec FR-032). A refusal, or an
+/// error from `work`, returns before the write is counted, so the caller's
+/// transaction rolls the whole command back. Every session write goes
+/// through it, so every adapter enforces the protocol the same way;
+/// `instructions ack` skips it, and `friction settle` runs through
+/// [`settle_friction`] instead.
 pub fn session_write<T>(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
-    resolving: Option<&str>,
+    options: &WriteOptions<'_>,
     work: impl FnOnce() -> Result<T>,
-) -> Result<(T, Vec<Instruction>)> {
+) -> Result<Written<T>> {
     instruction::ensure_none_pending(conn, acting)?;
     friction::ensure_none_pending(conn, workspace, acting, "write again")?;
     // Check 5, CHECKPOINT_PENDING, belongs here (ADR 0006).
-    crate::staleness::ensure_none_overdue(conn, workspace, acting, resolving)?;
+    crate::staleness::ensure_none_overdue(conn, workspace, acting, options.resolving)?;
+    let first_mark: i64 =
+        conn.query_row("SELECT COALESCE(MAX(id), 0) FROM log_lines", [], |row| {
+            row.get(0)
+        })?;
     let value = work()?;
     let due = instruction::count_write(conn, workspace, acting)?;
-    Ok((value, due))
+    let checkpoint = checkpoint::open_if_due(conn, workspace, acting, first_mark)?;
+    Ok(Written {
+        value,
+        due,
+        checkpoint,
+    })
 }
 
 /// Runs `friction settle` in the caller's transaction: it meets only the

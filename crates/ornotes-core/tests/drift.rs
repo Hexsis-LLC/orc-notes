@@ -602,9 +602,13 @@ mod given_a_drifting_entry_that_is_also_overdue {
         fn act() -> (TestWorkspace, Workspace) {
             let (mut test, workspace, session) = setup_overdue();
             test.write(|tx| {
-                session_work::session_write(tx, &workspace, &session, Some("e1"), || {
-                    entry::set_next_step(tx, &workspace, &session, "e1", &next_step("Ship it."))
-                })
+                session_work::session_write(
+                    tx,
+                    &workspace,
+                    &session,
+                    &ornotes_core::session_work::WriteOptions::resolving("e1"),
+                    || entry::set_next_step(tx, &workspace, &session, "e1", &next_step("Ship it.")),
+                )
             });
             (test, workspace)
         }

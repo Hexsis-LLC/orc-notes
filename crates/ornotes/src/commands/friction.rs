@@ -11,6 +11,7 @@ use ornotes_core::friction::{
     Outcome, OutcomeKind, PolicyEvent, Scope, Settlement,
 };
 use ornotes_core::session;
+use ornotes_core::session_work::{WriteOptions, Written};
 use ornotes_core::types::{Reason, UserSaid};
 use ornotes_core::{Error, ErrorCode};
 use serde_json::json;
@@ -302,17 +303,25 @@ fn change_policy(
         known = Some(acting.name.clone());
         let ids: Vec<&str> = carry_out.iter().map(String::as_str).collect();
         let carry_out = CarryOut::new(&command, &ids);
-        carry_out::session_write_for(tx, &workspace, &acting, None, &carry_out, || {
-            friction::set_policy(
-                tx,
-                scope,
-                Some(&workspace),
-                kind,
-                mode,
-                &words,
-                Some(&acting),
-            )
-        })
+        carry_out::session_write_for(
+            tx,
+            &workspace,
+            &acting,
+            &WriteOptions::default(),
+            &carry_out,
+            || {
+                friction::set_policy(
+                    tx,
+                    scope,
+                    Some(&workspace),
+                    kind,
+                    mode,
+                    &words,
+                    Some(&acting),
+                )
+            },
+        )
+        .map(Written::into_parts)
     });
     if let Some(name) = known {
         ctx.act_in(name);

@@ -24,7 +24,8 @@ use std::sync::LazyLock;
 /// A follow-up's mark is already at or above that line, so the exclusion
 /// only guards rows written otherwise. The count and the counted lines both
 /// read it, so they always agree.
-const COUNTED: &str = "le.entry_id = e.id AND le.log_line_id > COALESCE(e.next_step_log_mark, 0)
+pub(crate) const COUNTED: &str =
+    "le.entry_id = e.id AND le.log_line_id > COALESCE(e.next_step_log_mark, 0)
      AND NOT EXISTS (SELECT 1 FROM log_line_follow_ups f
                       WHERE f.log_line_id = le.log_line_id AND f.entry_id = e.id)";
 

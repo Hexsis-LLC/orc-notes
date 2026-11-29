@@ -561,10 +561,14 @@ pub fn record_friction(
     test.write(|tx| {
         let kind = kind.parse()?;
         let key = ornotes_core::friction::FrictionKey::new(key)?;
-        let (recorded, _) =
-            ornotes_core::session_work::session_write(tx, &workspace, session, None, || {
-                ornotes_core::friction::add(tx, &workspace, session, kind, &key, None)
-            })?;
+        let recorded = ornotes_core::session_work::session_write(
+            tx,
+            &workspace,
+            session,
+            &ornotes_core::session_work::WriteOptions::default(),
+            || ornotes_core::friction::add(tx, &workspace, session, kind, &key, None),
+        )?
+        .value;
         Ok(recorded)
     })
 }

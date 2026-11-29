@@ -211,7 +211,15 @@ mod given_a_close_refused_over_the_close_instructions {
     fn when_the_session_writes_then_the_write_is_counted() {
         let (mut test, workspace, started) = setup_refused();
 
-        test.write(|tx| session_work::session_write(tx, &workspace, &started, None, || Ok(())));
+        test.write(|tx| {
+            session_work::session_write(
+                tx,
+                &workspace,
+                &started,
+                &ornotes_core::session_work::WriteOptions::default(),
+                || Ok(()),
+            )
+        });
 
         assert_eq!(
             test.read(|tx| session::get(tx, started.id)).write_count,

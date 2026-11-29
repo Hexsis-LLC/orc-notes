@@ -4,9 +4,9 @@
 //! (spec FR-052, ADR 0006, ADR 0010).
 
 use crate::error::Result;
-use crate::instruction::{self, Instruction};
+use crate::instruction;
 use crate::session::Session;
-use crate::session_work;
+use crate::session_work::{self, WriteOptions, Written};
 use crate::workspace::Workspace;
 use rusqlite::{Connection, params};
 use serde_json::{Map, Value, json};
@@ -42,16 +42,16 @@ pub fn session_write_for<T>(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
-    resolving: Option<&str>,
+    options: &WriteOptions<'_>,
     carry_out: &CarryOut<'_>,
     work: impl FnOnce() -> Result<T>,
-) -> Result<(T, Vec<Instruction>)> {
+) -> Result<Written<T>> {
     if carry_out.instructions.is_empty() {
-        return session_work::session_write(conn, workspace, acting, resolving, work);
+        return session_work::session_write(conn, workspace, acting, options, work);
     }
     let taken = instruction::take_carried_out(conn, workspace, acting, carry_out.instructions)?;
     let mark = Mark::read(conn)?;
-    let written = session_work::session_write(conn, workspace, acting, resolving, work)?;
+    let written = session_work::session_write(conn, workspace, acting, options, work)?;
     let evidence = mark.evidence(conn, acting, carry_out.command)?;
     instruction::record_carried_out(conn, acting, taken, &evidence)?;
     Ok(written)
