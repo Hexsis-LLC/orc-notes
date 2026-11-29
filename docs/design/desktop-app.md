@@ -293,7 +293,7 @@ The name people see is `productName` and the copyright is `bundle.copyright`, bo
 | `CFBundleName`, `CFBundleDisplayName` | OR Notes | `productName` |
 | `CFBundleIdentifier` | `com.exaby73.ornotes` | `identifier` (ADR 0002) |
 | `CFBundleShortVersionString`, `CFBundleVersion` | The workspace's version, such as 0.3.0 | The crate's `version.workspace = true`; the config sets no `version` or `bundleVersion` |
-| `NSHumanReadableCopyright` | © 2026 exaby73. MIT License. | `bundle.copyright`, which a test keeps equal to `LICENSE`'s holder and year |
+| `NSHumanReadableCopyright` | © 2026 Hexsis Limited. MIT License. | `bundle.copyright`, which a test keeps equal to `LICENSE`'s holder and year |
 | `LSApplicationCategoryType` | `public.app-category.developer-tools` | `bundle.category`, `DeveloperTool` |
 | `LSMinimumSystemVersion` | 13.0 | `bundle.macOS.minimumSystemVersion` |
 | `CFBundleURLTypes` | The `ornotes` scheme | The deep-link plugin's `schemes` (ADR 0009) |

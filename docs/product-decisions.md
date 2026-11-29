@@ -123,11 +123,15 @@ Changed on 2026-11-29: a newer release found by the update check needs one ackno
 
 Accepted on 2026-11-28. OR Notes is released under the MIT licence, whose text is in [LICENSE](../LICENSE).
 
+Changed on 2026-11-29: the copyright holder is Hexsis Limited; the licence stays MIT ([decision](#move-or-notes-to-hexsis-and-make-hexsis-limited-its-copyright-holder)).
+
 ## Host OR Notes on GitHub
 
 Accepted on 2026-11-27. The owner hosts OR Notes at [github.com/exaby73/or-notes](https://github.com/exaby73/or-notes), private until the first release. The repository must be public before that release ([decision](#ship-one-bundle-from-github-releases-macos-first)). This narrows "Its source is public" in [Keep OR Notes offline-only and open source](#keep-or-notes-offline-only-and-open-source): the source becomes public by the first release. When it goes public, and whether the issue tracker moves to GitHub Issues, are still [open](#open).
 
 Changed on 2026-11-29: the issue tracker moved to this repository's GitHub Issues ([decision](#track-issues-in-github-issues)). Only when the repository goes public is still open.
+
+Changed on 2026-11-29: the repository moved to the Hexsis-LLC organisation, at [github.com/Hexsis-LLC/or-notes](https://github.com/Hexsis-LLC/or-notes) ([decision](#move-or-notes-to-hexsis-and-make-hexsis-limited-its-copyright-holder)).
 
 ## Track issues in GitHub Issues
 
@@ -314,6 +318,12 @@ Accepted on 2026-11-29. The agent records each piece of **Friction** it meets wi
 ## Give the app bundle real metadata and an icon the owner picks
 
 Accepted on 2026-11-29. The owner asked: "can you configure the metadata of the application bundle, so the icon, the label, etc.?" So the bundle is named "OR Notes" with the identifier `com.exaby73.ornotes`; its version strings come from the Cargo workspace's version, so they can't drift; its copyright reads "© 2026 exaby73. MIT License.", as `LICENSE` says; and it's filed under developer tools, still for macOS 13.0 and later with the `ornotes://` scheme ([design](design/desktop-app.md#the-bundle)). The app icon is visible identity, so the owner picks it from three concepts in the quiet neutral treatment before it's built, replacing the blank placeholder.
+
+Changed on 2026-11-29: the copyright reads "© 2026 Hexsis Limited. MIT License." ([decision](#move-or-notes-to-hexsis-and-make-hexsis-limited-its-copyright-holder)).
+
+## Move OR Notes to Hexsis and make Hexsis Limited its copyright holder
+
+Accepted on 2026-11-29. The project moves to the Hexsis-LLC GitHub organisation, at `github.com/Hexsis-LLC/or-notes`, and its copyright holder becomes Hexsis Limited, the UK entity. The owner said: "Let's do the copyright to Hexsis Limited." `LICENSE` reads "Copyright (c) 2026 Hexsis Limited" and the app bundle's copyright "© 2026 Hexsis Limited. MIT License."; the licence stays MIT ([decision](#license-or-notes-under-mit)). The old repository address redirects; the references that still name `exaby73/or-notes` change with the rename track.
 
 ## Open
 
