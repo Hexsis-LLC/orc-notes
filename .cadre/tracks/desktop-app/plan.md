@@ -1,8 +1,8 @@
 # Plan: Desktop app (read-only)
 
 - Track: `desktop-app`
-- Spec revision: 10
-- Plan revision: 12
+- Spec revision: 11
+- Plan revision: 13
 - Status: proposed
 
 Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phase 2, then Phase 3) and the front-end foundation (Phase 4), which builds against the command contract that Phase 1 writes in `docs/design/desktop-app.md`, with Tauri's IPC mocked.
@@ -314,7 +314,7 @@ When this phase is done, the map shows the workspace, a session, or an entry in 
 - [x] T6.10 Apply the map's getting around to the list and Kanban: links that land through the workspace's view (`placeHref`), a parent's children as a level (`?parent=`) with its own lineage, the row's parent label and roll-up stepping into it, list-view lineage crumbs, and Kanban cards as places, with DOM tests; the design doc's map, list, and Kanban table (FR-041, AC-058). <!-- commit: 4455c25 -->
   - Task dependencies: T6.9
   - Commit group: list-rule
-- [ ] T6.11 Wrap the filter row instead of scrolling: the text filter shrinks, then the row wraps with its toggles at the right; the list drops Workflow and Session below 760 px; the custom scroll bar styles go, so macOS's overlay bars show; screenshots of the map, list, and Kanban at 1440, 1100, and 900 px (FR-043, AC-060).
+- [x] T6.11 Wrap the filter row instead of scrolling: the text filter shrinks, then the row wraps with its toggles at the right; the list drops Workflow and Session below 760 px; the custom scroll bar styles go, so macOS's overlay bars show; screenshots of the map, list, and Kanban at 1440, 1100, and 900 px (FR-043, AC-060). <!-- commit: 9a0c267 -->
   - Task dependencies: T6.10
   - Commit group: filter-row
 - [ ] T6.12 User Manual Verification
@@ -357,7 +357,7 @@ When this phase is done, people can read any entry with its human note first, it
 
 ### Outcome
 
-Revision 8 adds the owner's decisions of 2026-11-29 to rename About and settings to Settings and to show every update setting, built and switched off (FR-036, FR-037), as T8.5, revision 9 adds Settings… and About in the app menu and the trackpad's swipe as T8.6, and revision 11 adds toasts (FR-042) as T8.7. When this phase is done, the Settings screen shows updates, built and switched off, the app, CLI, and skill versions, and installs, updates, and removes the skill, and About; the Instructions screen and each workspace's Instructions tab show instructions, read-only. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: launch the dev app with `CLAUDE_CONFIG_DIR` set to a temporary folder, then install, update (after editing the marker to an older version), and remove the skill, and see the versions and any mismatch reported; turn the automatic update check off and see `settings.json` in the data folder say so, see Check now, Update app, and Update CLI disabled with the reason, and Reveal in Finder show the data folder; choose Settings… with Cmd+, and About OR Notes from the app menu; copy a link and refresh and see each toast, and open a reference that doesn't exist and see the error toast stay; against a seeded data folder, read global, harness, and workspace instructions and a workspace's workflow reference, and copy an instruction's link and open it again.
+Revision 8 adds the owner's decisions of 2026-11-29 to rename About and settings to Settings and to show every update setting, built and switched off (FR-036, FR-037), as T8.5, revision 9 adds Settings… and About in the app menu and the trackpad's swipe as T8.6, revision 11 adds toasts (FR-042) as T8.7, and revision 13 adds the bundle's metadata (FR-044) as T8.8 and its icon (FR-045) as T8.9. When this phase is done, the Settings screen shows updates, built and switched off, the app, CLI, and skill versions, and installs, updates, and removes the skill, and About; the Instructions screen and each workspace's Instructions tab show instructions, read-only. The build tasks need only Phase 4's completed build tasks (T4.1 to T4.7); this phase's manual verification waits for Phase 3 to be integrated, like T4.8. Manual verification: launch the dev app with `CLAUDE_CONFIG_DIR` set to a temporary folder, then install, update (after editing the marker to an older version), and remove the skill, and see the versions and any mismatch reported; turn the automatic update check off and see `settings.json` in the data folder say so, see Check now, Update app, and Update CLI disabled with the reason, and Reveal in Finder show the data folder; choose Settings… with Cmd+, and About OR Notes from the app menu; copy a link and refresh and see each toast, and open a reference that doesn't exist and see the error toast stay; against a seeded data folder, read global, harness, and workspace instructions and a workspace's workflow reference, and copy an instruction's link and open it again. Build the bundle, read its `Info.plist`, and see the picked icon in the Dock, in Finder, and in Get Info, light and, on macOS 26 and later, dark.
 
 - [x] T8.1 Build the versions section: the app's version, the CLI's version and path or that none was found, the skill's path and installed version per harness (Claude Code for now), and the mismatches pointed out (FR-021, AC-024). <!-- commit: 135012d -->
   - Task dependencies: none
@@ -383,7 +383,13 @@ Revision 8 adds the owner's decisions of 2026-11-29 to rename About and settings
 - [x] T8.7 Confirm actions that show nothing with a toast: one toast system in the bottom right corner, announced, at most two, 2 seconds and held on hover, errors staying until dismissed, no fade with reduced motion; on copy link, refresh, Settings' actions, and every failure with nothing else to show it, with DOM tests (FR-042, AC-059). <!-- commit: f9f737e -->
   - Task dependencies: T8.6
   - Commit group: toasts
-- [ ] T8.8 User Manual Verification
+- [ ] T8.8 Give the bundle its metadata: the copyright in `bundle.copyright`, equal to `LICENSE`'s holder and year; the name in `productName`, also the window's title; the version left to the workspace; with tests pinning each value and the `Info.plist` of a built bundle checked (FR-044, AC-061).
+  - Task dependencies: T8.7
+  - Commit group: bundle-metadata
+- [ ] T8.9 Build the app icon from the owner's pick of three branding concepts: the 1024 px SVG master in the repository, the `.icns` and PNG set from `pnpm tauri icon`, and an Icon Composer file for macOS 26's light and dark icons, checked in a built bundle in the Dock and Finder (FR-045, AC-062).
+  - Task dependencies: T8.8
+  - Commit group: app-icon
+- [ ] T8.10 User Manual Verification
 
 - Phase completion commit: pending
 
