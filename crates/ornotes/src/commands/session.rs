@@ -13,6 +13,7 @@ use ornotes_core::detect::Locator;
 use ornotes_core::instruction::{self, Moment};
 use ornotes_core::session::{self, Session, SessionState};
 use ornotes_core::session_work::{self, Resumption};
+use ornotes_core::staleness;
 use ornotes_core::types::Reason;
 use ornotes_core::{Error, ErrorCode};
 use serde_json::json;
@@ -50,7 +51,7 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
         }
         SessionCommand::List { all } => {
             let sessions = ctx
-                .read(|tx, workspace| session::list(tx, workspace, *all))
+                .read(|tx, workspace| staleness::list_sessions(tx, workspace, *all))
                 .map_err(|error| no_workspace_yet(error, ctx))?;
             let text = if sessions.is_empty() {
                 "No sessions; start one with `ornotes session start <name> --harness <harness>`."
@@ -58,7 +59,14 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             } else {
                 sessions
                     .iter()
-                    .map(session_line)
+                    .map(|listed| {
+                        let line = session_line(&listed.session);
+                        if listed.stale {
+                            format!("{line}  stale")
+                        } else {
+                            line
+                        }
+                    })
                     .collect::<Vec<_>>()
                     .join("\n")
             };
@@ -88,6 +96,19 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                 format!(
                     "Deleted the session {}; `ornotes session restore {} --reason <text>` brings it back.",
                     deleted.name, deleted.name
+                ),
+            ))
+        }
+        SessionCommand::Keep { name, reason } => {
+            let reason = Reason::new(reason, "reason")?;
+            let kept = ctx.session_command(name, |tx, workspace| {
+                session::keep(tx, workspace, name, &reason)
+            })?;
+            Ok(simple(
+                &kept,
+                format!(
+                    "Kept the session {}: it is no longer stale, and its idle clock restarts now.",
+                    kept.name
                 ),
             ))
         }

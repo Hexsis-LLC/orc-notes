@@ -1,12 +1,14 @@
 //! Staleness rules agents declare, and what they enforce: an entry left in a
 //! status longer than its check-within rule is overdue and holds its
-//! session's writes (spec FR-038 to FR-040). Staleness is computed from the
-//! stored times, never stored (ADR 0005).
+//! session's writes (spec FR-038 to FR-040), and an open session idle longer
+//! than the workspace's idle-after rule is stale and holds starting and
+//! resuming sessions (spec FR-041). Staleness is computed from the stored
+//! times, never stored (ADR 0005).
 
 use crate::clock;
 use crate::entry::{self, EntrySummary, ListFilter};
 use crate::error::{Error, ErrorCode, Result};
-use crate::session::Session;
+use crate::session::{self, Session};
 use crate::types::StalenessRule;
 use crate::version::entry_id;
 use crate::workflow::stored_rule;
@@ -165,4 +167,114 @@ pub fn ensure_none_overdue(
         ),
     )
     .with_details(json!({"session": acting.name, "entries": details})))
+}
+
+/// A stale session: open, not deleted, and idle longer than the
+/// workspace's idle-after rule since the later of its last activity and its
+/// latest keep.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StaleSession {
+    pub name: String,
+    /// Whole seconds since its last activity or latest keep.
+    pub idle_for: i64,
+}
+
+/// The workspace's idle-after rule, read from the table so a change in the
+/// same transaction counts.
+fn idle_after(conn: &Connection, workspace: &Workspace) -> Result<Option<StalenessRule>> {
+    let secs: Option<i64> = conn.query_row(
+        "SELECT session_idle_after_secs FROM workspaces WHERE id = ?1",
+        [workspace.id],
+        |row| row.get(0),
+    )?;
+    Ok(stored_rule(secs))
+}
+
+/// The workspace's stale sessions, leaving out the session `except`, most
+/// idle first; none when the workspace has no idle-after rule.
+pub fn stale_sessions(
+    conn: &Connection,
+    workspace: &Workspace,
+    except: Option<i64>,
+) -> Result<Vec<StaleSession>> {
+    let Some(rule) = idle_after(conn, workspace)? else {
+        return Ok(Vec::new());
+    };
+    let mut stmt = conn.prepare_cached(
+        "SELECT s.name, MAX(s.last_activity_at, COALESCE(
+                (SELECT MAX(ev.at) FROM session_events ev
+                  WHERE ev.session_id = s.id AND ev.kind = 'kept'),
+                s.last_activity_at))
+           FROM sessions s
+          WHERE s.workspace_id = ?1 AND s.closed_at IS NULL AND s.deleted_at IS NULL
+            AND (?2 IS NULL OR s.id != ?2)",
+    )?;
+    let rows = stmt.query_map(params![workspace.id, except], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut stale = Vec::new();
+    for row in rows {
+        let (name, latest) = row?;
+        if let Some(idle_for) = clock::seconds_since(&latest)
+            && idle_for > rule.secs()
+        {
+            stale.push(StaleSession { name, idle_for });
+        }
+    }
+    stale.sort_by(|a, b| b.idle_for.cmp(&a.idle_for).then(a.name.cmp(&b.name)));
+    Ok(stale)
+}
+
+/// Refuses starting or resuming a session with `STALE_SESSIONS` while
+/// another session of the workspace is stale, listing each (spec FR-041).
+/// `except` is the session being resumed, which doesn't count. Called
+/// before the start or resume writes anything.
+pub fn ensure_no_stale_sessions(
+    conn: &Connection,
+    workspace: &Workspace,
+    except: Option<i64>,
+) -> Result<()> {
+    let stale = stale_sessions(conn, workspace, except)?;
+    let Some(rule) = idle_after(conn, workspace)?.filter(|_| !stale.is_empty()) else {
+        return Ok(());
+    };
+    let listed: Vec<String> = stale
+        .iter()
+        .map(|item| format!("{} (idle {})", item.name, clock::span(item.idle_for)))
+        .collect();
+    Err(Error::new(
+        ErrorCode::StaleSessions,
+        format!(
+            "these sessions are stale under the workspace's idle-after rule of {rule}: {}; settle each first: close it (`ornotes session close <name>`), or keep it with a reason (`ornotes session keep <name> --reason <text>`)",
+            listed.join(", ")
+        ),
+    )
+    .with_details(json!({"idle_after": rule, "sessions": stale})))
+}
+
+/// A session as `session list` lists it, marked stale or not.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ListedSession {
+    #[serde(flatten)]
+    pub session: Session,
+    /// Whether it is open and idle longer than the workspace's idle-after
+    /// rule (spec FR-041).
+    pub stale: bool,
+}
+
+/// The workspace's sessions as [`session::list`] lists them, each marked
+/// stale or not.
+pub fn list_sessions(
+    conn: &Connection,
+    workspace: &Workspace,
+    include_closed: bool,
+) -> Result<Vec<ListedSession>> {
+    let stale = stale_sessions(conn, workspace, None)?;
+    Ok(session::list(conn, workspace, include_closed)?
+        .into_iter()
+        .map(|session| ListedSession {
+            stale: stale.iter().any(|item| item.name == session.name),
+            session,
+        })
+        .collect())
 }

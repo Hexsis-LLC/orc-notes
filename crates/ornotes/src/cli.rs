@@ -91,6 +91,7 @@ impl Command {
             Command::Init(_) => Kind::Write,
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List | WorkspaceCommand::Show => Kind::Read,
+                WorkspaceCommand::Set { .. } => Kind::Write,
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } => Kind::Read,
@@ -99,7 +100,8 @@ impl Command {
                 | SessionCommand::Close { .. }
                 | SessionCommand::Reopen { .. }
                 | SessionCommand::Delete { .. }
-                | SessionCommand::Restore { .. } => Kind::Write,
+                | SessionCommand::Restore { .. }
+                | SessionCommand::Keep { .. } => Kind::Write,
             },
             Command::Instructions(args) => match &args.command {
                 None | Some(InstructionsCommand::List { .. } | InstructionsCommand::Pending) => {
@@ -183,6 +185,18 @@ pub enum WorkspaceCommand {
     List,
     /// Show the current workspace.
     Show,
+    /// Set or clear the workspace's idle-after rule, a session write.
+    #[command(group(clap::ArgGroup::new("rule").required(true).args(["idle_after", "clear_idle_after"])))]
+    Set {
+        /// Its sessions' staleness rule: an open session idle longer than
+        /// this, such as 3d, is stale, and holds starting and resuming
+        /// sessions until it is closed or kept.
+        #[arg(long, value_name = "DURATION")]
+        idle_after: Option<String>,
+        /// Clear the idle-after rule.
+        #[arg(long)]
+        clear_idle_after: bool,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -229,6 +243,13 @@ pub enum SessionCommand {
     Restore {
         name: String,
         /// Why it is restored, kept on its events.
+        #[arg(long)]
+        reason: String,
+    },
+    /// Keep a stale session open on purpose, restarting its idle clock.
+    Keep {
+        name: String,
+        /// Why it stays open, kept on its events.
         #[arg(long)]
         reason: String,
     },

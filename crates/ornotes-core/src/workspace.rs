@@ -6,7 +6,7 @@ use crate::clock;
 use crate::detect::Locator;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction;
-use crate::types::{slugify, validate_slug};
+use crate::types::{StalenessRule, slugify, validate_slug};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -21,11 +21,15 @@ pub struct Workspace {
     pub repo_root: Option<String>,
     pub created_at: String,
     pub last_activity_at: Option<String>,
+    /// Its idle-after staleness rule: an open session idle longer than this
+    /// is stale (spec FR-041). Shown as a duration such as `3d`, or null.
+    pub idle_after: Option<StalenessRule>,
 }
 
 const SELECT: &str = "SELECT w.id, w.name, w.repo_root, w.created_at,
         (SELECT MAX(s.last_activity_at) FROM sessions s
-          WHERE s.workspace_id = w.id AND s.deleted_at IS NULL)
+          WHERE s.workspace_id = w.id AND s.deleted_at IS NULL),
+        w.session_idle_after_secs
      FROM workspaces w";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Workspace> {
@@ -35,7 +39,46 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Workspace> {
         repo_root: row.get(2)?,
         created_at: row.get(3)?,
         last_activity_at: row.get(4)?,
+        idle_after: crate::workflow::stored_rule(row.get(5)?),
     })
+}
+
+/// Sets or, with `None`, clears the workspace's idle-after rule for its
+/// sessions (spec FR-041). Setting the rule it already has, or clearing a
+/// rule it doesn't have, is refused with `NO_CHANGE` (spec FR-029).
+pub fn set_idle_after(
+    conn: &Connection,
+    workspace: &Workspace,
+    rule: Option<StalenessRule>,
+) -> Result<Workspace> {
+    let current: Option<i64> = conn.query_row(
+        "SELECT session_idle_after_secs FROM workspaces WHERE id = ?1",
+        [workspace.id],
+        |row| row.get(0),
+    )?;
+    if current == rule.map(StalenessRule::secs) {
+        let message = match rule {
+            Some(rule) => format!(
+                "the workspace '{}' already has the idle-after rule {rule}; nothing changed",
+                workspace.name
+            ),
+            None => format!(
+                "the workspace '{}' has no idle-after rule to clear; nothing changed",
+                workspace.name
+            ),
+        };
+        return Err(Error::new(ErrorCode::NoChange, message)
+            .with_details(serde_json::json!({"workspace": workspace.name, "idle_after": rule})));
+    }
+    conn.execute(
+        "UPDATE workspaces SET session_idle_after_secs = ?2 WHERE id = ?1",
+        params![workspace.id, rule.map(StalenessRule::secs)],
+    )?;
+    Ok(conn.query_row(
+        &format!("{SELECT} WHERE w.id = ?1"),
+        [workspace.id],
+        from_row,
+    )?)
 }
 
 fn path_text(path: &Path) -> String {
