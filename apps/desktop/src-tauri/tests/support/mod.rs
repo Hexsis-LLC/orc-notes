@@ -12,9 +12,10 @@ use ornotes_desktop::state::AppState;
 use serde_json::Value;
 use tempfile::TempDir;
 
-/// The note e1 is asked with, then the note it's changed to.
-pub const FIRST_NOTE: &str = "Pick a design.\n";
-pub const SECOND_NOTE: &str = "Pick a design, A or B.\n";
+/// The note e1 is asked with, then the note it's changed to, each in the
+/// shape every new note follows.
+pub const FIRST_NOTE: &str = "## What this is\nPick a design.\n\n## What I need from you\nA pick of one design.\n\n## Why it needs you\nThe look is your call.\n\n## Options\n1. A, quiet.\n2. B, soft.\n\n## My recommendation\nA.\n\n## How to answer\nSay A or B in the chat.\n";
+pub const SECOND_NOTE: &str = "## What this is\nPick a design, A or B.\n\n## What I need from you\nA pick of one design.\n\n## Why it needs you\nThe look is your call.\n\n## Options\n1. A, quiet.\n2. B, soft.\n\n## My recommendation\nA.\n\n## How to answer\nSay A or B in the chat.\n";
 
 /// A data folder holding workspace `ws` with session `s1`:
 /// - e1, a question asked with a human note, changed once (versions 1, 2);

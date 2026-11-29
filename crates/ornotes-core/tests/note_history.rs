@@ -6,8 +6,10 @@ use ornotes_core::note_history;
 use ornotes_core::types::HumanNote;
 use support::{TestWorkspace, start_session};
 
-const FIRST: &str = "Pick a design.\n\nA is quiet.\n";
-const SECOND: &str = "Pick a design.\n\nA is quiet, B is soft.\n";
+/// Notes in the shape every new note follows; only the second paragraph
+/// under "What this is" changes between them.
+const FIRST: &str = "## What this is\nPick a design.\n\nA is quiet.\n\n## What I need from you\nA pick of one design.\n\n## Why it needs you\nThe look is your call.\n\n## Options\n1. A, quiet.\n2. B, soft.\n\n## My recommendation\nA.\n\n## How to answer\nSay A or B in the chat.\n";
+const SECOND: &str = "## What this is\nPick a design.\n\nA is quiet, B is soft.\n\n## What I need from you\nA pick of one design.\n\n## Why it needs you\nThe look is your call.\n\n## Options\n1. A, quiet.\n2. B, soft.\n\n## My recommendation\nA.\n\n## How to answer\nSay A or B in the chat.\n";
 
 /// e1, asked with FIRST as its note (version 1), its note then changed to
 /// SECOND (version 2).

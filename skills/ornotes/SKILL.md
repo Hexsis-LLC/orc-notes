@@ -33,7 +33,7 @@ A **session write** is a write that acts in a session: every entry, fog, workflo
 - A session writes only its own entries and fog items. Writing to another session's is refused with `NOT_IN_ACTING_SESSION`, naming the owner. To take an entry over, move it to the acting session: `ornotes entry move <entry> --to-session <acting session> --reason <text>`.
 - `ornotes session resume <name> --harness <harness>` records a move to another harness (`Harness changed from <old> to <new>.`). A session whose stored harness is outside the set resumes only with `--harness`.
 - `ornotes session reopen`, `ornotes session delete`, and `ornotes session restore` take `--reason`. Every lifecycle change (started, resumed, harness changed, closed, reopened, deleted, restored, kept) is a session event; `ornotes changes --since <point>` lists them under `Session events`.
-- A session name stays taken while a deleted session holds it, ignoring case: `ornotes session start` under it is refused with `SESSION_EXISTS`, naming the deleted session. Restore it with `ornotes session restore <name> --reason <text>`, or pick another name. A database from before this rule can hold several deleted sessions of one name; restoring them is refused with `INVALID_INPUT`, listing each one's deletion time in `details.deleted`, so pass `--deleted-at <time>` with one of them. A restore refused because a live session holds the name says to close and delete that one, then restore with `--deleted-at`.
+- A session name stays taken while a deleted session holds it, ignoring case: `ornotes session start` under it is refused with `SESSION_EXISTS`, naming the deleted session. Restore it with `ornotes session restore <name> --reason <text>`, or pick another name. A database from before this rule can hold several deleted sessions whose names match ignoring case: `session start` under the name then lists each in `details.deleted_sessions` (`{session, deleted_at, entry_count}`, oldest first, `session` being its stored spelling) and quotes one `ornotes session restore <stored name> --deleted-at <time> --reason <text>` per session that `--deleted-at` can pick, so run the one you pick. Sessions of one stored name deleted at the same time can't be picked by time: the refusal says so instead of quoting a command, and restoring one of them needs the user. A restore of a name several deleted sessions hold without `--deleted-at` is refused with `INVALID_INPUT`, listing their deletion times. When `--deleted-at` matches more than one, it is refused with `INVALID_INPUT` too, listing them in `details.tied_sessions` with their harness, start time, and entry count: no command picks between them, so tell the user and ask how to go on. A restore refused because a live session holds the name says to close and delete that one, then restore with `--deleted-at`.
 - Every worktree of a repository shares its workspace; `ornotes workspace show` shows it and `ornotes workspace list` lists them all. `--workspace <name>` is for work outside any repository (`ornotes init --workspace <name>` creates one); inside a repository, naming another workspace is refused with `WORKSPACE_MISMATCH`.
 
 ## The baseline
@@ -83,33 +83,61 @@ The rule holds both ways: a finished entry never has an unfinished blocker or ch
 
 A human note is Markdown on an entry, beside your body, written for a person who may know little about the project. Your body stays complete on its own and never relies on the note.
 
-**Style rule.** Write in ASD-STE100 Simplified Technical English with enough context, in the style of Matt Pocock's Wait What skill, using the glossary's terms (entry, session, workflow, status, fog item). Short sentences, active voice, one idea per sentence, no jargon or abbreviations. Say, in this order:
+**Style rule.** Write in ASD-STE100 Simplified Technical English, in the style of Matt Pocock's Wait What skill: give context first, so a person who hasn't followed the work understands the rest. Use the glossary's terms (entry, session, workflow, status, fog item). Short sentences, active voice, one idea per sentence, no jargon or abbreviations. The note must say what you need from the person and why you need it from them.
 
-1. what the entry is;
-2. why it needs the human;
-3. the options;
-4. your recommendation.
+**Required shape.** A human note is Markdown with these level-2 headings, in this order, each with text under it. Other headings and Markdown can go between them.
+
+1. `## What this is`: context first. What the entry is, and what the person must know to follow the rest.
+2. `## What I need from you`: the concrete ask. The decision, answer, or action you need.
+3. `## Why it needs you`: why you can't do it yourself.
+4. `## Options`: a numbered list, with what happens after each option.
+5. `## My recommendation`: the option you recommend, and why.
+6. `## How to answer`: the exact commands, links, or words the person uses to answer.
+
+Give each section its own heading and paragraphs. The CLI reads the note as CommonMark, as a person sees it rendered. Each required heading must be a top-level `## ` line, not one inside a code block, comment, quote, or list, and not text underlined with `---`. None of these is text under a heading: raw HTML, including comments and `<img>` tags, which the desktop app doesn't render; an image without alt text (`![](x.png)`; an image's alt text does count); a thematic break (`---`); a code block with nothing in it; or whitespace and invisible characters alone. Write the text in Markdown. Every command that writes a note refuses one that doesn't follow this shape with `HUMAN_NOTE_INVALID` and writes nothing. The refusal names the missing, out-of-order, repeated, or empty headings and shows the template. Notes written before this rule stay as they are.
+
+For anything longer than a sentence, write the note in a file and pass `--human-note-file <path>` (or `entry human-note set --file <path>`) rather than `--human-note <text>`: a file keeps the headings and blank lines, where shell quoting easily runs them into one line.
 
 A good note:
 
-> **What this is:** Entry e12 is the work to sign the macOS app. A signed app opens without a security warning.
->
-> **Why it needs you:** Signing needs an Apple Developer account. The account costs 99 USD each year. I cannot buy it.
->
-> **Options:** 1. Buy the account. Then I sign each release automatically. 2. Do not sign the app. Then each person must allow the app in System Settings the first time they open it.
->
-> **My recommendation:** Option 1. An unsigned app looks unsafe to people who try OR Notes for the first time.
+```markdown
+## What this is
 
-A poor note: `Blocked on signing, need Apple dev acct + notarytool creds in CI (see body). lmk.` It uses jargon, points at the body, and gives no options and no recommendation.
+Entry e12 is the work to sign the macOS app. A signed app opens without a security warning. An unsigned app shows a warning, and each person must allow the app in System Settings.
+
+## What I need from you
+
+Decide if OR Notes buys an Apple Developer account.
+
+## Why it needs you
+
+Signing needs an Apple Developer account. The account costs 99 USD each year. I can't buy it, because I can't spend money for the project.
+
+## Options
+
+1. Buy the account. Then I sign each release automatically.
+2. Don't sign the app. Then each person must allow the app in System Settings the first time they open it.
+
+## My recommendation
+
+Option 1. An unsigned app looks unsafe to people who try OR Notes for the first time.
+
+## How to answer
+
+1. To buy the account, enrol at <https://developer.apple.com/programs/enroll/>. Then tell me in the chat: "I bought the Apple Developer account."
+2. To leave the app unsigned, tell me in the chat: "Don't sign the app."
+```
+
+A poor note, which the CLI refuses: `Blocked on signing, need Apple dev acct + notarytool creds in CI (see body). lmk.` It has none of the headings, uses jargon, points at the body, and gives no options, no recommendation, and no way to answer.
 
 **When a note is required.** Every path that puts an entry into a status that needs the human is refused with `HUMAN_NOTE_REQUIRED` unless the same command writes the note, even when the entry already has one:
 
 - `entry status`, `entry add`, `entry workflow`, `entry restore`, and `fog promote` take `--human-note <text>` or `--human-note-file <path>` (`-` reads standard input);
-- `workflow status set --needs-human` on a status that holds entries, `workflow status merge`, `workflow status remove --move-to`, `workflow delete --move-to`, and `workflow move-entries` into such a status take `--human-notes <path>`: a JSON object mapping each affected entry ID to its note, such as `{"e12": "..."}`. The refusal lists the affected entries; the file must cover exactly those, each with a non-blank note. An empty object is refused with `INVALID_INPUT`, and so is `--human-notes` on a change that puts no entry into a status that needs the human: drop the flag there.
+- `workflow status set --needs-human` on a status that holds entries, `workflow status merge`, `workflow status remove --move-to`, `workflow delete --move-to`, and `workflow move-entries` into such a status take `--human-notes <path>`: a JSON object mapping each affected entry ID to its note, such as `{"e12": "..."}`. The refusal lists the affected entries; the file must cover exactly those, each with a note in the required shape (write each line break as `\n` in the JSON string). A note that doesn't follow the shape is refused with `HUMAN_NOTE_INVALID`, naming each such entry. An empty object is refused with `INVALID_INPUT`, and so is `--human-notes` on a change that puts no entry into a status that needs the human: drop the flag there.
 
 While an entry is in such a status, `entry edit` that changes the body (`--body`, `--body-file`, `--append`, `--clear-body`) needs `--human-note` or `--human-note-file` too; a title-only edit doesn't.
 
-**Other entries.** Use judgement: lean towards a note on larger or more central entries, such as a map's parent or a decision the user will review, and skip small filler or stepping-stone entries. `ornotes entry human-note set <entry> --text <text>` (or `--file <path>`) writes one at any time.
+**Other entries.** Use judgement: lean towards a note on larger or more central entries, such as a map's parent or a decision the user will review, and skip small filler or stepping-stone entries. `ornotes entry human-note set <entry> --file <path>` (or `--text <text>`) writes one at any time.
 
 **When a person asks.** `ornotes link entry <entry> --human-note` builds the reference `ornotes://<workspace>/entry/<entry>/human-note`. When a person gives you one, open it with `ornotes show <reference>`; if it says the person asked for a human note, write it with `ornotes entry human-note set`.
 
@@ -207,7 +235,8 @@ What to do for each code the strict CLI added:
 | `ENTRY_HAS_CHILDREN` | Delete or unlink each live child first. |
 | `ENTRY_HAS_DEPENDENTS` | Finish the entries blocked by it, or unlink them with a reason. |
 | `REASON_REQUIRED` | Run the command again with `--reason <text>`. |
-| `HUMAN_NOTE_REQUIRED` | Run it again with `--human-note`, `--human-note-file`, or `--human-notes <path>` covering every entry listed. |
+| `HUMAN_NOTE_REQUIRED` | Run it again with `--human-note-file`, `--human-note`, or `--human-notes <path>` covering every entry listed, each note in the [required shape](#human-notes). |
+| `HUMAN_NOTE_INVALID` | Nothing was written. Rewrite the note in the [required shape](#human-notes), fixing each heading the message names, then run the command again. |
 | `NO_CHANGE` | It already is that way and nothing was written: check the current state and move on. |
 | `REGROUP_CHANGES_DONE` | Move the listed entries with `entry status` first, or add a new status instead. |
 | `NO_PATH_TO_DONE` | Add a transition toward a done status first (or `--from any --to <done status>`). |

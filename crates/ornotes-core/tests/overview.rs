@@ -3,7 +3,6 @@ mod support;
 use ornotes_core::detect::Locator;
 use ornotes_core::entry::{self, NewEntry};
 use ornotes_core::session::Session;
-use ornotes_core::types::HumanNote;
 use ornotes_core::workspace::{self, InitSource, Workspace};
 use ornotes_core::{fog, link, log, overview, session};
 use support::{TestWorkspace, add_entry, reason, start_session};
@@ -19,7 +18,7 @@ fn add_asked(
         title: title.to_owned(),
         workflow: "question".to_owned(),
         status: "asked".to_owned(),
-        human_note: Some(HumanNote::new("Pick one.").unwrap()),
+        human_note: Some(support::human_note("Pick one.")),
         ..Default::default()
     };
     let workspace = workspace.clone();

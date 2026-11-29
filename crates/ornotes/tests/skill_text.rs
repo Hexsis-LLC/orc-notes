@@ -1,6 +1,7 @@
 mod support;
 
 use ornotes_core::ErrorCode;
+use ornotes_core::types::HumanNote;
 use support::Env;
 
 // The skill must teach the strict CLI in the same change as the CLI (FR-042):
@@ -35,6 +36,17 @@ mod given_the_repository_skill {
     #[test]
     fn then_its_human_notes_section_names_the_style_rule() {
         assert!(skill_section("## Human notes").contains("ASD-STE100"));
+    }
+
+    #[test]
+    fn then_its_human_notes_section_names_the_wait_what_style() {
+        assert!(skill_section("## Human notes").contains("Wait What"));
+    }
+
+    #[test]
+    fn then_its_human_note_example_is_a_note_the_cli_accepts() {
+        let example = human_note_example();
+        assert!(HumanNote::new(example).is_ok(), "{example}");
     }
 
     #[test]
@@ -77,9 +89,33 @@ fn strict_cli_codes() -> Vec<&'static str> {
     codes[first..=last].to_vec()
 }
 
-/// The text of a `## ` section of the skill, up to the next one.
+/// The text of a `## ` section of the skill, up to the next one outside a
+/// fenced code block, since an example note holds `## ` lines of its own.
 fn skill_section(heading: &str) -> &'static str {
     let start = SKILL.find(heading).expect("the skill has the section");
     let rest = &SKILL[start + heading.len()..];
-    &rest[..rest.find("\n## ").unwrap_or(rest.len())]
+    let mut in_fence = false;
+    let mut offset = 0;
+    for line in rest.split_inclusive('\n') {
+        if line.starts_with("```") {
+            in_fence = !in_fence;
+        } else if !in_fence && line.starts_with("## ") {
+            return &rest[..offset];
+        }
+        offset += line.len();
+    }
+    rest
+}
+
+/// The good note the human notes section shows, inside its ```markdown
+/// fence.
+fn human_note_example() -> &'static str {
+    let section = skill_section("## Human notes");
+    let open = "```markdown\n";
+    let start = section
+        .find(open)
+        .expect("the section shows an example note")
+        + open.len();
+    let rest = &section[start..];
+    &rest[..rest.find("\n```").expect("the example's fence closes") + 1]
 }

@@ -5,7 +5,7 @@
 mod support;
 
 use serde_json::Value;
-use support::{Env, Run};
+use support::{Env, Run, noted};
 
 /// The note no normal view may print.
 const SECRET: &str = "SECRET-NOTE-TEXT";
@@ -49,8 +49,22 @@ mod given_an_entry_whose_note_is_set_twice {
     /// e1's note set to "first" (v2), then "second" (v3).
     fn setup_notes() -> Env {
         let env = setup();
-        env.write(&["entry", "human-note", "set", "e1", "--text", "first"]);
-        env.write(&["entry", "human-note", "set", "e1", "--text", "second"]);
+        env.write(&[
+            "entry",
+            "human-note",
+            "set",
+            "e1",
+            "--text",
+            &noted("first"),
+        ]);
+        env.write(&[
+            "entry",
+            "human-note",
+            "set",
+            "e1",
+            "--text",
+            &noted("second"),
+        ]);
         env
     }
 
@@ -83,7 +97,7 @@ mod given_an_entry_whose_note_is_set_twice {
 
         let run = env.ok(&["entry", "human-note", "e1"]);
 
-        assert_eq!(run.stdout.trim(), "second");
+        assert_eq!(run.stdout.trim(), noted("second").trim());
     }
 
     #[test]
@@ -92,7 +106,7 @@ mod given_an_entry_whose_note_is_set_twice {
 
         let run = env.ok(&["entry", "human-note", "e1", "--version", "2"]);
 
-        assert_eq!(run.stdout.trim(), "first");
+        assert_eq!(run.stdout.trim(), noted("first").trim());
     }
 
     mod when_the_two_note_versions_are_diffed {
@@ -128,7 +142,14 @@ mod given_an_entry_whose_note_is_set_twice {
 
         let run = attempt(
             &env,
-            &["entry", "human-note", "set", "e1", "--text", "second"],
+            &[
+                "entry",
+                "human-note",
+                "set",
+                "e1",
+                "--text",
+                &noted("second"),
+            ],
         );
 
         assert_eq!(refusal(&run), (1, "NO_CHANGE".to_owned()));
@@ -177,7 +198,7 @@ mod given_an_entry_without_a_note {
                 "set",
                 "e1",
                 "--text",
-                "a",
+                &noted("a"),
                 "--file",
                 "b",
             ],
@@ -198,7 +219,7 @@ mod given_an_entry_without_a_note {
                 "e1",
                 "waiting",
                 "--human-note",
-                "a",
+                &noted("a"),
                 "--human-note-file",
                 "b",
             ],
@@ -221,13 +242,13 @@ mod given_an_entry_without_a_note {
                 "--human-note-file",
                 "-",
             ])
-            .write_stdin("from stdin\n")
+            .write_stdin(noted("from stdin"))
             .assert()
             .success();
 
         let run = env.ok(&["entry", "human-note", "e1"]);
 
-        assert_eq!(run.stdout.trim(), "from stdin");
+        assert_eq!(run.stdout.trim(), noted("from stdin").trim());
     }
 }
 
@@ -248,7 +269,7 @@ mod given_an_entry_with_a_secret_note {
             "todo",
         ]);
         env.write(&["entry", "link", "e1", "--blocked-by", "e2"]);
-        env.write(&["entry", "human-note", "set", "e1", "--text", SECRET]);
+        env.write(&["entry", "human-note", "set", "e1", "--text", &noted(SECRET)]);
         env.write(&["fog", "add", "which host?", "--entry", "e1"]);
         env
     }
@@ -350,7 +371,7 @@ mod given_an_entry_with_a_secret_note {
 
         let envelope = env.json(&["entry", "human-note", "e1"]);
 
-        assert_eq!(envelope["data"]["human_note"], SECRET);
+        assert_eq!(envelope["data"]["human_note"], noted(SECRET));
     }
 }
 
@@ -375,7 +396,7 @@ mod given_an_entry_with_a_note_and_one_without {
             "set",
             "e1",
             "--text",
-            "please choose",
+            &noted("please choose"),
         ]);
         env
     }
@@ -395,7 +416,7 @@ mod given_an_entry_with_a_note_and_one_without {
 
         let run = env.ok(&["show", "ornotes://repo/entry/e1/human-note"]);
 
-        assert_eq!(run.stdout.trim(), "please choose");
+        assert_eq!(run.stdout.trim(), noted("please choose").trim());
     }
 
     #[test]

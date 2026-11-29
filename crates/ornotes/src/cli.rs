@@ -626,8 +626,9 @@ pub struct BodyArgs {
 /// The flags that write an entry's human note in the same command.
 #[derive(Debug, Args)]
 pub struct HumanNoteFlags {
-    /// The entry's human note: Markdown for a person, written in the same
-    /// command.
+    /// The entry's human note: Markdown for a person with the six headings
+    /// the skill gives, written in the same command. Prefer
+    /// --human-note-file for anything longer than a sentence.
     #[arg(long, conflicts_with = "human_note_file")]
     pub human_note: Option<String>,
     /// Read the human note from a file, or `-` for standard input.
@@ -810,7 +811,8 @@ pub struct HumanNoteArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum HumanNoteCommand {
-    /// Set an entry's human note: Markdown for a person.
+    /// Set an entry's human note: Markdown for a person, with the six
+    /// headings the skill gives.
     #[command(group(clap::ArgGroup::new("note").required(true).args(["text", "file"])))]
     Set {
         entry: String,

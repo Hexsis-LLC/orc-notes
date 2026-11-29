@@ -2,7 +2,7 @@ mod support;
 
 use ornotes_core::ErrorCode;
 use serde_json::Value;
-use support::Env;
+use support::{Env, noted};
 
 /// Describes a JSON value's structure: object keys (sorted) with the shape of
 /// each value, the shape of an array's first item, and `_` for a scalar.
@@ -116,7 +116,7 @@ fn shapes() -> Vec<(String, String)> {
             "set",
             "e1",
             "--text",
-            "For a person.",
+            &noted("For a person."),
         ]),
     );
     record("entry human-note", env.json(&["entry", "human-note", "e1"]));
@@ -171,7 +171,7 @@ fn shapes() -> Vec<(String, String)> {
         "e3",
         "asked",
         "--human-note",
-        "Please answer.",
+        &noted("Please answer."),
     ]);
     record(
         "log add",
@@ -483,6 +483,70 @@ mod given_the_envelopes {
     }
 }
 
+/// Two deleted sessions named `a1`, which only a database from before
+/// `session start` refused a deleted session's name can hold.
+mod given_two_deleted_sessions_sharing_a_name {
+    use super::*;
+
+    // Agents branch on `details.deleted` and pick a session to restore from
+    // `details.deleted_sessions` (issue #36), so the details' shape is pinned
+    // exactly: `deleted` stays a scalar whether or not the name is shared.
+    #[test]
+    fn when_a_session_starts_under_the_name_then_the_refusals_details_have_exactly_the_contract_fields()
+     {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "a1", "--harness", "codex"]);
+        env.ok(&["session", "start", "b1", "--harness", "claude-code"]);
+        env.sql(
+            "UPDATE sessions SET closed_at = '2026-01-01T00:00:00.000Z', deleted_at = '2026-01-01T00:00:00.000Z' WHERE name = 'a1';
+             UPDATE sessions SET name = 'a1', closed_at = '2026-02-01T00:00:00.000Z', deleted_at = '2026-02-01T00:00:00.000Z' WHERE name = 'b1';",
+        );
+
+        let envelope = env.json(&["session", "start", "a1", "--harness", "codex"]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{deleted:_,deleted_sessions:[{deleted_at:_,entry_count:_,session:_}],session:_}"
+        );
+    }
+}
+
+/// Two deleted sessions named `t` that were deleted in the same millisecond.
+mod given_two_deleted_sessions_sharing_a_deletion_time {
+    use super::*;
+
+    // An agent can't pick between tied sessions by time, so it reports
+    // `details.tied_sessions` to the user (PR #39); the shape is pinned
+    // exactly.
+    #[test]
+    fn when_one_is_restored_by_that_time_then_the_refusals_details_have_exactly_the_contract_fields()
+     {
+        let env = Env::new();
+        env.ok(&["init"]);
+        env.ok(&["session", "start", "t", "--harness", "codex"]);
+        env.ok(&["session", "start", "u", "--harness", "claude-code"]);
+        env.sql(
+            "UPDATE sessions SET name = 't', closed_at = '2026-01-01T00:00:00.000Z', deleted_at = '2026-01-01T00:00:00.000Z' WHERE name IN ('t', 'u');",
+        );
+
+        let envelope = env.json(&[
+            "session",
+            "restore",
+            "t",
+            "--deleted-at",
+            "2026-01-01T00:00:00.000Z",
+            "--reason",
+            "back",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{deleted_at:_,session:_,tied_sessions:[{created_at:_,deleted_at:_,entry_count:_,harness:_,session:_}]}"
+        );
+    }
+}
+
 mod given_an_entry {
     use super::*;
 
@@ -574,6 +638,7 @@ mod given_the_error_codes {
                 "ENTRY_HAS_DEPENDENTS",
                 "REASON_REQUIRED",
                 "HUMAN_NOTE_REQUIRED",
+                "HUMAN_NOTE_INVALID",
                 "NO_CHANGE",
                 "REGROUP_CHANGES_DONE",
                 "NO_PATH_TO_DONE",

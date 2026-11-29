@@ -230,3 +230,31 @@ pub fn internal_fields_in(text: &str) -> Vec<&'static str> {
         .filter(|field| field.contains('_') && text.contains(field))
         .collect()
 }
+
+/// A human note in the required shape, with `summary` under `## What this
+/// is`, so notes written from different summaries differ.
+pub fn noted(summary: &str) -> String {
+    format!(
+        "## What this is\n\n{summary}\n\n## What I need from you\n\nAn answer.\n\n## Why it needs you\n\nOnly a person can give it.\n\n## Options\n\n1. Yes.\n2. No.\n\n## My recommendation\n\nOption 1.\n\n## How to answer\n\nTell me in the chat.\n"
+    )
+}
+
+/// `--human-notes` JSON such as `{"e1": "..."}` with each summary that isn't
+/// blank made a note in the required shape. A blank summary stays blank, for
+/// the tests of blank notes.
+pub fn noted_json(json: &str) -> String {
+    let summaries: serde_json::Map<String, Value> = serde_json::from_str(json).unwrap();
+    let notes: serde_json::Map<String, Value> = summaries
+        .into_iter()
+        .map(|(id, summary)| {
+            let summary = summary.as_str().unwrap();
+            let note = if summary.trim().is_empty() {
+                summary.to_owned()
+            } else {
+                noted(summary)
+            };
+            (id, Value::String(note))
+        })
+        .collect();
+    Value::Object(notes).to_string()
+}
