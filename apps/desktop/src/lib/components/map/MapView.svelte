@@ -62,6 +62,15 @@
 		return y === y2 ? `M${x1} ${y} H${x2}` : `M${x1} ${y} H${x1 + 16} V${y2} H${x2}`;
 	}
 
+	/**
+	 * The entry a fog card names: the card it sits beside, or the entry it
+	 * still names at the end of its lane, such as a deleted one or one that
+	 * moved to another session.
+	 */
+	function named(fog: FogCard): string | null {
+		return fog.beside ?? fog.item.entry;
+	}
+
 	let tethered = $derived(layout.lanes.flatMap((lane) => lane.fog.filter((f) => f.beside)));
 </script>
 
@@ -100,7 +109,7 @@
 								<span class="meta">
 									{fog.dismissed
 										? `Dismissed: ${fog.item.reason ?? 'no reason given'}`
-										: 'Fog'}{fog.beside ? ` · on ${fog.beside}` : ''}
+										: 'Fog'}{named(fog) ? ` · on ${named(fog)}` : ''}
 								</span>
 							</li>
 						{/each}
@@ -189,7 +198,7 @@
 						<span class="top">
 							<Icon name="fog" />
 							<span>{fog.dismissed ? 'Dismissed fog' : 'Fog'}</span>
-							<span class="on">{fog.beside ? `on ${fog.beside}` : fog.item.id}</span>
+							<span class="on">{named(fog) ? `on ${named(fog)}` : fog.item.id}</span>
 						</span>
 						<span class="text">{fog.item.title}</span>
 						{#if fog.dismissed}

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { chainSession } from '$lib/testing/map';
+import { chainSession, fog, node, sessionMap } from '$lib/testing/map';
 import { layoutMap } from './layout';
 import MapView from './MapView.svelte';
 
@@ -84,6 +84,28 @@ describe('Given AC-009 session map', () => {
 
 		it('Then an arrow runs along each "blocked by" link', () => {
 			expect(document.querySelectorAll('path.edge')).toHaveLength(2);
+		});
+	});
+});
+
+describe("Given a session's dismissed fog naming e9, an entry no longer on its map", () => {
+	beforeEach(() => {
+		const map = sessionMap(
+			[node('e1')],
+			[fog('f3', { entry: 'e9', resolution: 'dismissed', reason: 'gone' })]
+		);
+		render(MapView, {
+			props: {
+				layout: layoutMap(map, { showDismissed: true }),
+				workspace: 'ws',
+				label: 'Session map: s1'
+			}
+		});
+	});
+
+	describe('When the map renders', () => {
+		it('Then the fog card at the end of the lane names e9', () => {
+			expect(document.querySelector('.fog-card .on')!.textContent).toBe('on e9');
 		});
 	});
 });
