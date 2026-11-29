@@ -321,9 +321,15 @@ Accepted on 2026-11-29. The owner asked: "can you configure the metadata of the 
 
 Changed on 2026-11-29: the copyright reads "© 2026 Hexsis Limited. MIT License." ([decision](#move-or-notes-to-hexsis-and-make-hexsis-limited-its-copyright-holder)).
 
+Changed on 2026-11-29: the owner picked concept C, Lookout ([decision](#use-concept-c-lookout-as-the-orc-notes-mascot-and-app-icon)).
+
 ## Move OR Notes to Hexsis and make Hexsis Limited its copyright holder
 
 Accepted on 2026-11-29. The project moves to the Hexsis-LLC GitHub organisation, at `github.com/Hexsis-LLC/or-notes`, and its copyright holder becomes Hexsis Limited, the UK entity. The owner said: "Let's do the copyright to Hexsis Limited." `LICENSE` reads "Copyright (c) 2026 Hexsis Limited" and the app bundle's copyright "© 2026 Hexsis Limited. MIT License."; the licence stays MIT ([decision](#license-or-notes-under-mit)). The old repository address redirects; the references that still name `exaby73/or-notes` change with the rename track.
+
+## Use concept C, Lookout, as the Orc Notes mascot and app icon
+
+Accepted on 2026-11-29. Of three branding concepts for Orc Notes, the owner picked concept C, Lookout: "Oh, definitely this one." Its mark, an orc peering over the note it holds with one vermilion dot on it, is the mascot and the macOS app icon, with the "Orc Notes" wordmark in Hanken Grotesk ([brand](design/brand/README.md)). It replaces the blank placeholder icon. The app keeps the name "OR Notes" until the rename track.
 
 ## Open
 

@@ -297,6 +297,7 @@ The name people see is `productName` and the copyright is `bundle.copyright`, bo
 | `LSApplicationCategoryType` | `public.app-category.developer-tools` | `bundle.category`, `DeveloperTool` |
 | `LSMinimumSystemVersion` | 13.0 | `bundle.macOS.minimumSystemVersion` |
 | `CFBundleURLTypes` | The `ornotes` scheme | The deep-link plugin's `schemes` (ADR 0009) |
+| `CFBundleIconFile`, `CFBundleIconName` | `icon.icns`, and on macOS 26 and later the Icon Composer icon in `Assets.car` | `bundle.icon`, made from the masters in [brand/](brand/README.md) |
 
 The app has no system About panel: About OR Notes opens Settings at its About section, which names the version, the licence, and the repository.
 

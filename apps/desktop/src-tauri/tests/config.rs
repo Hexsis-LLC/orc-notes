@@ -85,4 +85,79 @@ mod given_the_tauri_config {
             serde_json::json!(["ornotes"])
         );
     }
+
+    #[test]
+    fn then_the_icons_are_the_icns_the_pngs_and_the_icon_composer_file() {
+        assert_eq!(
+            config()["bundle"]["icon"],
+            serde_json::json!([
+                "icons/32x32.png",
+                "icons/128x128.png",
+                "icons/128x128@2x.png",
+                "icons/icon.icns",
+                "icons/icon.png",
+                "icons/Icon.icon"
+            ])
+        );
+    }
+
+    #[test]
+    fn then_every_listed_icon_exists() {
+        let missing: Vec<String> = config()["bundle"]["icon"]
+            .as_array()
+            .expect("bundle.icon is a list")
+            .iter()
+            .map(|icon| icon.as_str().expect("an icon path").to_owned())
+            .filter(|icon| {
+                !std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join(icon)
+                    .exists()
+            })
+            .collect();
+        assert_eq!(missing, Vec::<String>::new());
+    }
+}
+
+/// The Icon Composer file macOS 26 and later read for the light and dark
+/// icons (FR-045): its fill and its mark each have a dark variant, written
+/// as the first entry's default and an `appearance` entry, the form `actool`
+/// compiles.
+mod given_the_icon_composer_file {
+    fn icon() -> serde_json::Value {
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/icons/Icon.icon/icon.json"
+        ))
+        .expect("icon.json is readable");
+        serde_json::from_str(&text).expect("icon.json is JSON")
+    }
+
+    #[test]
+    fn then_its_fill_has_a_dark_variant() {
+        let appearances: Vec<serde_json::Value> = icon()["fill-specializations"]
+            .as_array()
+            .expect("fill-specializations is a list")
+            .iter()
+            .map(|entry| entry["appearance"].clone())
+            .collect();
+        assert_eq!(appearances, [serde_json::Value::Null, "dark".into()]);
+    }
+
+    #[test]
+    fn then_its_mark_has_a_dark_variant_and_both_files_exist() {
+        let layer = &icon()["groups"][0]["layers"][0];
+        let images: Vec<String> = layer["image-name-specializations"]
+            .as_array()
+            .expect("image-name-specializations is a list")
+            .iter()
+            .map(|entry| entry["value"].as_str().expect("an image name").to_owned())
+            .filter(|name| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("icons/Icon.icon/Assets")
+                    .join(name)
+                    .exists()
+            })
+            .collect();
+        assert_eq!(images, ["mark-light.svg", "mark-dark.svg"]);
+    }
 }
