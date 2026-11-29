@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build the universal macOS release bundle: the desktop app with the CLI
 # inside it, ad-hoc signed, with the updater archive, its signature, the
-# updater manifest, and the Homebrew cask (docs/development/release.md).
+# updater manifest, and the Homebrew cask (docs/operations/release.md).
 #
 # Needs macOS, the tools .tool-versions pins (scripts/bootstrap.sh), both
 # Rust targets (aarch64-apple-darwin and x86_64-apple-darwin), and the update
@@ -44,7 +44,7 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
     || fail "the Rust target $target isn't installed; run \`rustup target add aarch64-apple-darwin x86_64-apple-darwin\`"
 done
 [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] \
-  || fail "TAURI_SIGNING_PRIVATE_KEY isn't set; the updater archive must be signed (docs/development/release.md#secrets)"
+  || fail "TAURI_SIGNING_PRIVATE_KEY isn't set; the updater archive must be signed (docs/operations/release.md#secrets)"
 [ -f "$RELEASE_PUBLIC_KEY_FILE" ] \
   || fail "the update public key $RELEASE_PUBLIC_KEY_FILE doesn't exist; the release checks the archive's signature against the key the app embeds"
 
@@ -78,7 +78,12 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
   cargo build --release --locked -p "$RELEASE_CLI_PACKAGE" --bin "$RELEASE_CLI_BIN" --target "$target"
 done
 # Tauri bundles an external binary named <name>-<target triple> as <name>.
+# A universal build checks for each architecture's copy while it builds that
+# slice, then bundles the universal one.
 sidecar="$out/sidecar/$RELEASE_CLI_BIN"
+for target in aarch64-apple-darwin x86_64-apple-darwin; do
+  cp "target/$target/release/$RELEASE_CLI_BIN" "$sidecar-$target"
+done
 lipo -create \
   "target/aarch64-apple-darwin/release/$RELEASE_CLI_BIN" \
   "target/x86_64-apple-darwin/release/$RELEASE_CLI_BIN" \
