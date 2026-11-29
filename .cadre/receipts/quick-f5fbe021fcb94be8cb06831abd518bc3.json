@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-f5fbe021fcb94be8cb06831abd518bc3",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "204700f6968ef85c3f765651cc9aa51cccab27d5d62c6c56b54a0c586ef7dd8a",
+  "baseCommit": "e1d29879632908cf22731639c88fa43952535bcd",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/structured-human-notes-review.json",
+      "sha256": "a6188fa56bb7e794666fe931ecf9dd1abc36a12b8061b7f7aeae34ebf8e39134"
+    }
+  ]
+}

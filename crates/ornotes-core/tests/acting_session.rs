@@ -227,7 +227,7 @@ mod given_an_entry_of_session_a {
 
         fn act() -> (Scenario, Error) {
             refused_for_b(|tx, workspace, b| {
-                let note = ornotes_core::types::HumanNote::new("Read me").unwrap();
+                let note = support::human_note("Read me");
                 entry::set_human_note(tx, workspace, b, "e1", &note).map(drop)
             })
         }

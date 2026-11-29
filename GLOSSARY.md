@@ -33,7 +33,7 @@ One thing an **Orchestrator** has committed to or is keeping track of, such as w
 _Avoid_: Task, ticket, card, item
 
 **Human note**:
-A versioned note on an **Entry**, beside the agent's body, written for a person who may know little about the project: what the entry is, why it needs the human, the options, and the agent's recommendation, in ASD-STE100 Simplified Technical English. Agents see it only when they ask for it.
+A versioned note on an **Entry**, beside the agent's body, written for a person who may know little about the project, in ASD-STE100 Simplified Technical English: Markdown sections that say what the entry is, what the agent needs from the person, why it needs them, the options, the agent's recommendation, and how to answer. Agents see it only when they ask for it.
 _Avoid_: Summary, comment, description
 
 **Next step**:

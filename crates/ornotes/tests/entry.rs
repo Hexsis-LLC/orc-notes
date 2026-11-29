@@ -1,7 +1,7 @@
 mod support;
 
 use serde_json::Value;
-use support::{Env, internal_fields_in};
+use support::{Env, internal_fields_in, noted};
 
 fn ids(envelope: &Value) -> Vec<String> {
     envelope["data"]["entries"]
@@ -459,7 +459,7 @@ mod given_done_unfinished_and_deleted_entries {
             "--status",
             "asked",
             "--human-note",
-            "Please answer.",
+            &noted("Please answer."),
         ]);
         env.write(&[
             "entry",

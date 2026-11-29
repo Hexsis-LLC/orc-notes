@@ -178,7 +178,11 @@ pub fn acting(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Se
 /// another session of the workspace is stale (spec FR-041), and with
 /// `SESSION_EXISTS` while a session, live or deleted, holds the name ignoring
 /// case: a new session never shadows a deleted one, which `restore` could
-/// then not reach (spec FR-014).
+/// then not reach (spec FR-014). When several deleted sessions share the
+/// name ignoring case, which only data from before this rule can hold, the
+/// refusal keeps `details.deleted: true`, lists each, oldest deletion first,
+/// in `details.deleted_sessions` as `{session, deleted_at, entry_count}`
+/// with its stored name, and advises one `restore --deleted-at` per item.
 pub fn start(
     conn: &Connection,
     workspace: &Workspace,
@@ -197,14 +201,37 @@ pub fn start(
             ),
         ));
     }
-    if let Some(deleted) = deleted_ignoring_case(conn, workspace, name)? {
-        return Err(Error::new(
-            ErrorCode::SessionExists,
-            format!(
-                "a deleted session is named '{deleted}', and names are unique regardless of case, deleted sessions included; run `ornotes session restore {deleted} --reason <text>` to bring it back, or start the session under another name"
-            ),
-        )
-        .with_details(json!({"session": deleted, "deleted": true})));
+    match deleted_sessions(conn, workspace, name, NameMatch::IgnoringCase)?.as_slice() {
+        [] => {}
+        [deleted] => {
+            let deleted = &deleted.name;
+            return Err(Error::new(
+                ErrorCode::SessionExists,
+                format!(
+                    "a deleted session is named '{deleted}', and names are unique regardless of case, deleted sessions included; run `ornotes session restore {deleted} --reason <text>` to bring it back, or start the session under another name"
+                ),
+            )
+            .with_details(json!({"session": deleted, "deleted": true})));
+        }
+        candidates => {
+            let latest = &candidates[candidates.len() - 1].name;
+            return Err(Error::new(
+                ErrorCode::SessionExists,
+                shared_name_advice(name, candidates),
+            )
+            .with_details(json!({
+                "session": latest,
+                "deleted": true,
+                "deleted_sessions": candidates
+                    .iter()
+                    .map(|candidate| json!({
+                        "session": candidate.name,
+                        "deleted_at": candidate.deleted_at,
+                        "entry_count": candidate.entry_count,
+                    }))
+                    .collect::<Vec<_>>(),
+            })));
+        }
     }
     let now = clock::now();
     conn.execute(
@@ -378,7 +405,9 @@ pub fn delete(
 /// deletion time, matched exactly. Without it, several deleted sessions of
 /// the name, which only data from before `start` refused a deleted
 /// session's name can hold, are refused with `INVALID_INPUT`, listing each
-/// one's deletion time in `details.deleted` (spec FR-014).
+/// one's deletion time in `details.deleted` (spec FR-014). A time that
+/// matches several of them is refused with `INVALID_INPUT` too, never
+/// picking one silently: see [`deletion_time_tie`].
 pub fn restore(
     conn: &Connection,
     workspace: &Workspace,
@@ -386,24 +415,31 @@ pub fn restore(
     deleted_at: Option<&str>,
     reason: &Reason,
 ) -> Result<Session> {
-    let candidates = deleted_named(conn, workspace, name)?;
+    let candidates = deleted_sessions(conn, workspace, name, NameMatch::Exact)?;
     if candidates.is_empty() {
         return Err(deleted_not_found(conn, workspace, name));
     }
     let chosen = match deleted_at {
-        Some(time) => candidates
-            .iter()
-            .find(|candidate| candidate.deleted_at == time)
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::SessionNotFound,
-                    format!(
-                        "no deleted session named '{name}' was deleted at {time}; pass --deleted-at with one of {}",
-                        deletion_times(&candidates)
-                    ),
-                )
-                .with_details(json!({"session": name, "deleted": candidates}))
-            })?,
+        Some(time) => {
+            let matching: Vec<&DeletedSession> = candidates
+                .iter()
+                .filter(|candidate| candidate.deleted_at == time)
+                .collect();
+            match matching.as_slice() {
+                [] => {
+                    return Err(Error::new(
+                        ErrorCode::SessionNotFound,
+                        format!(
+                            "no deleted session named '{name}' was deleted at {time}; pass --deleted-at with one of {}",
+                            deletion_times(&candidates)
+                        ),
+                    )
+                    .with_details(json!({"session": name, "deleted": candidates})));
+                }
+                [only] => *only,
+                tied => return Err(deletion_time_tie(name, time, tied)),
+            }
+        }
         None if candidates.len() > 1 => {
             return Err(Error::new(
                 ErrorCode::InvalidInput,
@@ -439,30 +475,140 @@ pub fn restore(
 struct DeletedSession {
     #[serde(skip)]
     id: i64,
+    #[serde(skip)]
+    name: String,
+    #[serde(skip)]
+    harness: String,
+    #[serde(skip)]
+    created_at: String,
     deleted_at: String,
     entry_count: i64,
 }
 
-/// The deleted sessions with this exact name, oldest deletion first.
-fn deleted_named(
+/// How a lookup of deleted sessions compares their names.
+#[derive(Clone, Copy)]
+enum NameMatch {
+    /// The name exactly, as `restore` takes it.
+    Exact,
+    /// The name ignoring case, as names are reserved.
+    IgnoringCase,
+}
+
+/// The deleted sessions whose name matches `name`, oldest deletion first.
+fn deleted_sessions(
     conn: &Connection,
     workspace: &Workspace,
     name: &str,
+    name_match: NameMatch,
 ) -> Result<Vec<DeletedSession>> {
-    let mut stmt = conn.prepare(
-        "SELECT s.id, s.deleted_at,
+    let collate = match name_match {
+        NameMatch::Exact => "",
+        NameMatch::IgnoringCase => " COLLATE NOCASE",
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT s.id, s.name, s.harness, s.created_at, s.deleted_at,
             (SELECT COUNT(*) FROM entries e WHERE e.session_id = s.id AND e.deleted_at IS NULL)
-         FROM sessions s WHERE s.workspace_id = ?1 AND s.name = ?2 AND s.deleted_at IS NOT NULL
-         ORDER BY s.deleted_at, s.id",
-    )?;
+         FROM sessions s WHERE s.workspace_id = ?1 AND s.name = ?2{collate}
+           AND s.deleted_at IS NOT NULL
+         ORDER BY s.deleted_at, s.id"
+    ))?;
     let rows = stmt.query_map(params![workspace.id, name], |row| {
         Ok(DeletedSession {
             id: row.get(0)?,
-            deleted_at: row.get(1)?,
-            entry_count: row.get(2)?,
+            name: row.get(1)?,
+            harness: row.get(2)?,
+            created_at: row.get(3)?,
+            deleted_at: row.get(4)?,
+            entry_count: row.get(5)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The advice of `start`'s refusal when several deleted sessions hold
+/// `name` ignoring case, `candidates`, oldest deletion first: one restore
+/// command per session that `--deleted-at` can pick, and a sentence for each
+/// group sharing a stored name and deletion time, which no command can pick
+/// from (see [`deletion_time_tie`]), so the count and the commands agree.
+fn shared_name_advice(name: &str, candidates: &[DeletedSession]) -> String {
+    let mut commands = Vec::new();
+    let mut ties = Vec::new();
+    let mut seen: Vec<(&str, &str)> = Vec::new();
+    for candidate in candidates {
+        let key = (candidate.name.as_str(), candidate.deleted_at.as_str());
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        let tied = candidates
+            .iter()
+            .filter(|other| {
+                other.name == candidate.name && other.deleted_at == candidate.deleted_at
+            })
+            .count();
+        if tied == 1 {
+            commands.push(format!(
+                "`ornotes session restore {} --deleted-at {} --reason <text>`",
+                candidate.name, candidate.deleted_at
+            ));
+        } else {
+            ties.push(format!(
+                "{tied} of them, named '{}', were deleted at {} together, so no command restores one of them by its deletion time: restoring one of those needs the user",
+                candidate.name, candidate.deleted_at
+            ));
+        }
+    }
+    let mut parts = vec![format!(
+        "{} deleted sessions hold the name '{name}' ignoring case, and names are unique regardless of case, deleted sessions included",
+        candidates.len()
+    )];
+    if !commands.is_empty() {
+        parts.push(format!(
+            "pick one and run its command to bring it back: {}",
+            commands.join(", ")
+        ));
+    }
+    parts.extend(ties);
+    parts.push("or start the session under another name".to_owned());
+    parts.join("; ")
+}
+
+/// The refusal for a `restore --deleted-at` whose time matches several
+/// deleted sessions of the name, `tied`. No flag tells them apart, so an
+/// agent can't pick one: the refusal lists each with its harness, start
+/// time, and entry count in `details.tied_sessions` and says to ask the user.
+fn deletion_time_tie(name: &str, time: &str, tied: &[&DeletedSession]) -> Error {
+    let described: Vec<String> = tied
+        .iter()
+        .map(|session| {
+            format!(
+                "one started at {} in {} holding {} entries",
+                session.created_at, session.harness, session.entry_count
+            )
+        })
+        .collect();
+    Error::new(
+        ErrorCode::InvalidInput,
+        format!(
+            "{} deleted sessions named '{name}' were deleted at {time}, so --deleted-at can't pick one of them: {}; no command tells them apart, so this needs the user: tell them about these sessions and ask how to go on",
+            tied.len(),
+            described.join("; ")
+        ),
+    )
+    .with_details(json!({
+        "session": name,
+        "deleted_at": time,
+        "tied_sessions": tied
+            .iter()
+            .map(|session| json!({
+                "session": session.name,
+                "deleted_at": session.deleted_at,
+                "harness": session.harness,
+                "created_at": session.created_at,
+                "entry_count": session.entry_count,
+            }))
+            .collect::<Vec<_>>(),
+    }))
 }
 
 /// The deletion times of `candidates`, joined for a message.
@@ -472,23 +618,6 @@ fn deletion_times(candidates: &[DeletedSession]) -> String {
         .map(|candidate| candidate.deleted_at.as_str())
         .collect::<Vec<_>>()
         .join(", ")
-}
-
-/// The stored name of a deleted session whose name matches `name` ignoring
-/// case, the most recently deleted first.
-fn deleted_ignoring_case(
-    conn: &Connection,
-    workspace: &Workspace,
-    name: &str,
-) -> Result<Option<String>> {
-    Ok(conn
-        .query_row(
-            "SELECT name FROM sessions WHERE workspace_id = ?1 AND name = ?2 COLLATE NOCASE
-               AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC LIMIT 1",
-            params![workspace.id, name],
-            |row| row.get(0),
-        )
-        .optional()?)
 }
 
 /// The refusal for a restore that names no deleted session: one that

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-25d1625923ba24eb36266a96f73dfb64",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "bb0c3714e6d53a9a5bdd1be67e7b8e3279f1ba4012c757ec22395778657baaaf",
+  "baseCommit": "2093f0ee16b9b5d214c45a8348ad79669dfc9a70",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/session-exists-advice-review.json",
+      "sha256": "78f96336455f3cc1a06e605148750ba4539983daa774b7ce3923dc4937cb4cdc"
+    }
+  ]
+}

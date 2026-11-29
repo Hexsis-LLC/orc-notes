@@ -1,7 +1,7 @@
 mod support;
 
 use serde_json::Value;
-use support::Env;
+use support::{Env, noted};
 
 /// Sessions a and b; e1 in session a holds the fog item f1.
 fn setup() -> Env {
@@ -72,7 +72,14 @@ mod given_an_entry_of_session_a {
 
         let envelope = as_b(
             &env,
-            &["entry", "human-note", "set", "e1", "--text", "Read me"],
+            &[
+                "entry",
+                "human-note",
+                "set",
+                "e1",
+                "--text",
+                &noted("Read me"),
+            ],
         );
 
         assert_eq!(envelope["error"]["code"], "NOT_IN_ACTING_SESSION");

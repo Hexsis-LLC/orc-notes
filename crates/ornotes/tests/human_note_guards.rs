@@ -4,7 +4,7 @@
 
 mod support;
 
-use support::{Env, Run};
+use support::{Env, Run, noted, noted_json};
 
 /// Session s1 with e1 in `work`/`doing`.
 fn setup() -> Env {
@@ -47,7 +47,7 @@ fn human_note_required() -> (i32, String) {
 /// Writes `json` to a notes file in the environment and returns its path.
 fn notes_file(env: &Env, json: &str) -> String {
     let path = env.root.path().join("notes.json");
-    std::fs::write(&path, json).unwrap();
+    std::fs::write(&path, noted_json(json)).unwrap();
     path.to_string_lossy().into_owned()
 }
 
@@ -90,7 +90,7 @@ mod given_an_entry_in_doing {
             "e1",
             "needs-human",
             "--human-note",
-            "Please decide.",
+            &noted("Please decide."),
         ]);
 
         assert_eq!(envelope["data"]["entry"]["status"], "needs-human");
@@ -139,13 +139,13 @@ mod given_the_baseline {
                 "--human-note-file",
                 "-",
             ])
-            .write_stdin("Please decide.\n")
+            .write_stdin(noted("Please decide."))
             .assert()
             .success();
 
         let run = env.ok(&["entry", "human-note", "e1"]);
 
-        assert_eq!(run.stdout.trim(), "Please decide.");
+        assert_eq!(run.stdout.trim(), noted("Please decide.").trim());
     }
 }
 
@@ -239,7 +239,7 @@ mod given_an_entry_deleted_while_waiting_on_the_human {
             "e1",
             "needs-human",
             "--human-note",
-            "Please decide.",
+            &noted("Please decide."),
         ]);
         // An unfinished entry can't be deleted, so it is deleted directly, as
         // data written before that guard may hold it.
@@ -266,7 +266,7 @@ mod given_an_entry_waiting_on_the_human {
             "e1",
             "needs-human",
             "--human-note",
-            "Please decide.",
+            &noted("Please decide."),
         ]);
         env
     }
@@ -300,7 +300,7 @@ mod given_an_entry_waiting_on_the_human {
             "--body",
             "new",
             "--human-note",
-            "Still waiting on you.",
+            &noted("Still waiting on you."),
         ]);
 
         assert_eq!(envelope["data"]["entry"]["version"], 3);
@@ -434,7 +434,7 @@ mod given_entries_in_waiting {
         fn then_e1_has_its_note() {
             assert_eq!(
                 act().ok(&["entry", "human-note", "e1"]).stdout.trim(),
-                "One."
+                noted("One.").trim()
             );
         }
 
@@ -442,7 +442,7 @@ mod given_entries_in_waiting {
         fn then_e2_has_its_note() {
             assert_eq!(
                 act().ok(&["entry", "human-note", "e2"]).stdout.trim(),
-                "Two."
+                noted("Two.").trim()
             );
         }
     }

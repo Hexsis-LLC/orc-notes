@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "quickId": "session-exists-advice-review",
+  "title": "Address PR #39 round 1: case-insensitive deleted-session list and tied deletion times",
+  "intent": "Address PR #39 round 1 (review 6102125370): session start's SESSION_EXISTS refusal collects every deleted session whose name matches ignoring case, lists each with its stored name in details.deleted_sessions and advises a restore per item with its stored name and --deleted-at; session restore --deleted-at refuses with INVALID_INPUT when the time matches more than one deleted session of the name, listing the tied sessions with what tells them apart and saying it needs the user; tests, skill and cli.md updated.",
+  "outcome": "Medium: `session::start` now collects every deleted session whose name matches ignoring case through one lookup, `deleted_sessions(.., NameMatch::IgnoringCase)` (`COLLATE NOCASE`, ordered by deleted_at then id), replacing `deleted_ignoring_case` plus an exact lookup of one spelling. When there is exactly one, the refusal is unchanged. When there are more, `details.deleted_sessions` lists each as `{session, deleted_at, entry_count}` with its own stored spelling, `details.deleted` stays `true`, `details.session` is the most recently deleted one's spelling, and the message quotes one `ornotes session restore <stored name> --deleted-at <time> --reason <text>` per session with its real time, identical commands once. Low: `session::restore --deleted-at` now refuses a time that matches more than one deleted session of the name with INVALID_INPUT (`deletion_time_tie`) instead of picking the lower id: the message names the sessions by harness, start time and entry count and says this needs the user, since no existing flag tells them apart, and `details` are `{session, deleted_at, tied_sessions: [{session, deleted_at, harness, created_at, entry_count}]}`. `restore`'s other refusals keep their `details.deleted` list unchanged (the new DeletedSession fields are serde-skipped). Tests: crates/ornotes/tests/session.rs adds `given_deleted_sessions_named_a1_in_two_cases` (a1, a1, A1: all three listed oldest first, each with its stored name, and following the quoted command for the newer exact-case a1 restores the claude-code one) and `given_two_deleted_sessions_named_t_with_one_deletion_time` (INVALID_INPUT, tied sessions listed by harness, says it needs the user, neither restored); `advised_restore` now picks the quoted command by its deletion time. crates/ornotes/tests/contract.rs pins the tie refusal's details shape. The skill bullet and docs/development/cli.md describe both.",
+  "acceptance": [
+    "session start lists every deleted session whose name matches ignoring case in details.deleted_sessions, each with its stored name, whenever there is more than one",
+    "The advice quotes `ornotes session restore <stored name> --deleted-at <time> --reason <text>` per session",
+    "With a single matching deleted session the refusal is unchanged",
+    "session restore --deleted-at refuses a time matching several deleted sessions with INVALID_INPUT, listing them in details.tied_sessions with harness, created_at and entry_count, and says it needs the user",
+    "Given/When/Then tests cover the a1/a1/A1 case by following the advice and the tie case; the contract test pins the tie details",
+    "The skill and cli.md match"
+  ],
+  "affectedPaths": [
+    "crates/ornotes-core/src/session.rs",
+    "crates/ornotes/tests/contract.rs",
+    "crates/ornotes/tests/session.rs",
+    "docs/development/cli.md",
+    "skills/ornotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "task check (cargo fmt --check, cargo clippy --workspace --all-targets -D warnings, cargo test --workspace)",
+      "result": "passed",
+      "evidence": "exit 0; 109 test binaries, 1856 tests passed, 0 failed"
+    },
+    {
+      "check": "Ran crates/ornotes/tests/session.rs and contract.rs against session.rs at 2093f0e (before this fix)",
+      "result": "passed",
+      "evidence": "The 3 mixed-case tests, the 4 tie tests and the tie contract pin fail on the old code (old list leaves out other spellings; old restore picks the lower id), so the tests catch both findings"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "feb30141701abf90ed4f9b3f536aa48e59877a723c9f96af3d774950a0eac758"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "fcbdd0370f4862a1e961accbaf8a5456a9e8a94168b8d898b8e18bac663545b2"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "47f31e354596f4421469e86b0a6af2db4cc063bf8213ae3a5ac847de955b2d20"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "f94639084b3553c6820b43f2b69139779a0c3671a3139dd4afad5f82b2cd3623"
+    },
+    {
+      "path": ".cadre/quick/session-exists-deleted-at-advice.json",
+      "sha256": "6e4a87e9c5504802d88e9d82cc5aa43513887e94173fde313a10627121350ac4"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "6d7aaff5430a3d82a958bfa6604c20e2a034947facdaa195faea0e8eedd0eb6a"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "session-exists-deleted-at-advice"
+  ],
+  "operation": "op:quick-25d1625923ba24eb36266a96f73dfb64",
+  "product": {
+    "baseCommit": "2093f0ee16b9b5d214c45a8348ad79669dfc9a70",
+    "verificationDigest": "eb18973f01e12ca4e95611ec79aa53d2ccc577bc28cdf7a1dd022c0ed9c55521",
+    "changes": [
+      {
+        "path": "crates/ornotes-core/src/session.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "492a47fa7ea8b57ba602037ad4a8fdfc1069ba8578bea41d2c3d230df9bf9e04"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e40f5168fe0ec9ffe47b02379796940974b802c1f29b973e6198ad74248bb262"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/contract.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "e5d5e688a4f00dba414697c104d3f231cbb59d233c6d6808b6760ff88155148f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "edb34583c33daa337ad5191576117ff6d020956ab889b660b935fb3c48ac23fc"
+        }
+      },
+      {
+        "path": "crates/ornotes/tests/session.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "94dd269cbfcdeca24e5ed8d558a9e69c3f23f830d4fc38026a41f9dee48579ee"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "45b53c2603a506c3010ca627ff2d3487d05fcf0d40c8906ca0a095089330ea8e"
+        }
+      },
+      {
+        "path": "docs/development/cli.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "04d8b93f676db2d04d88b4be6bffbf1e04fd96589240ebb6ab271bd563f23491"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "b3ce30ba67f269bf4955f69f895bc8ae6b1761dead5c32ebe2d523412888df50"
+        }
+      },
+      {
+        "path": "skills/ornotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "8a78cdc8af745466fc029b103e1b439f7fbf4225c71763d223ea9dd4197b4351"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "41f365f212b009202d687f5d2e9eb745e959110ed83b44c0da27c3f4f15ef088"
+        }
+      }
+    ]
+  }
+}

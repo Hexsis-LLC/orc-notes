@@ -221,7 +221,32 @@ mod given_a_fresh_install {
 }
 
 /// The human note e3 gets when it moves into needs-human.
-const HUMAN_NOTE: &str = "The release can go out on the stable channel or the beta channel. I recommend the stable channel.";
+const HUMAN_NOTE: &str = "\
+## What this is
+
+Entry e3 is the release of version 1.2.
+
+## What I need from you
+
+Pick the channel for the release.
+
+## Why it needs you
+
+The channel decides who gets the release first. Only you decide that.
+
+## Options
+
+1. The stable channel. Every person gets the release.
+2. The beta channel. Only people who opted in get the release.
+
+## My recommendation
+
+Option 1. The release passed every test.
+
+## How to answer
+
+Tell me in the chat: \"stable\" or \"beta\".
+";
 
 /// The baseline's start instruction.
 const START: &str = "i1";

@@ -1,7 +1,7 @@
 mod support;
 
 use serde_json::Value;
-use support::{Env, internal_fields_in};
+use support::{Env, internal_fields_in, noted};
 
 fn ids(envelope: &Value) -> Vec<String> {
     envelope["data"]["changes"]
@@ -223,7 +223,7 @@ mod given_an_entry_in_doing {
                 "e1",
                 "needs-human",
                 "--human-note",
-                "Please decide.",
+                &noted("Please decide."),
             ]);
             line_about(&env, "e1@2", "e1")
         }
