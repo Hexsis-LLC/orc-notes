@@ -1307,6 +1307,49 @@ impl WriteMarks {
 /// occurrence row before the write that opened its checkpoint.
 const OCCURRENCE_MARK: &str = "occurrence_mark";
 
+/// The `FROM` clause of the pending items of every open checkpoint, `i` of
+/// checkpoint `c`, that starts from the sessions, never from the items: a
+/// session has at most one open checkpoint, its latest, so each is one
+/// lookup in `checkpoints_session_number`, and the settled history, which
+/// grows with every checkpoint, is never scanned. `CROSS JOIN` keeps
+/// SQLite from starting at `checkpoint_items` instead (spec NFR-001).
+const OPEN_ITEMS: &str = "FROM sessions s
+           CROSS JOIN checkpoints c ON c.session_id = s.id AND c.settled_at IS NULL
+                  AND c.number = (SELECT MAX(m.number) FROM checkpoints m
+                                   WHERE m.session_id = s.id)
+           CROSS JOIN checkpoint_items i ON i.checkpoint_id = c.id AND i.outcome IS NULL";
+
+/// The pending items of open checkpoints about an entry the write wrote a
+/// version of (above `?1`), with what decides whether each still holds.
+static RESOLVED_ENTRY_ITEMS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "SELECT i.id, i.kind, c.id, MAX(v.id), MIN(v.written_at),
+                e.deleted_at IS NULL AND st.status_group != 'done', e.session_id = c.session_id,
+                e.next_step IS NULL, e.checked_at, st.check_within_secs, {}, {}
+           {OPEN_ITEMS}
+           JOIN entries e ON e.id = i.entry_id
+           JOIN statuses st ON st.id = e.status_id
+           JOIN entry_versions v ON v.entry_id = e.id AND v.id > ?1
+          GROUP BY i.id",
+        *drift::COLUMNS,
+        *STALE_SQL
+    )
+});
+
+/// The pending `open_fog` items of open checkpoints whose fog item the write
+/// promoted, dismissed, or moved to another session (a fog event above
+/// `?1`), with the latest such event.
+static RESOLVED_FOG_ITEMS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "SELECT i.id, c.id, MAX(ev.id)
+           {OPEN_ITEMS}
+           JOIN fog_items f ON f.id = i.fog_id
+           JOIN fog_events ev ON ev.fog_id = f.id AND ev.id > ?1
+          WHERE f.resolution IS NOT NULL OR f.session_id != c.session_id
+          GROUP BY i.id"
+    )
+});
+
 /// Settles, as `resolved`, every pending item of an open checkpoint whose
 /// condition the write just made cleared, with the version or fog event
 /// that did it (spec FR-035): an item about an entry the write wrote a
@@ -1318,23 +1361,9 @@ const OCCURRENCE_MARK: &str = "occurrence_mark";
 /// after its work, in its transaction.
 pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<()> {
     let now = clock::now();
-    let sql = format!(
-        "SELECT i.id, i.kind, c.id, MAX(v.id), MIN(v.written_at),
-                e.deleted_at IS NULL AND st.status_group != 'done', e.session_id = c.session_id,
-                e.next_step IS NULL, e.checked_at, st.check_within_secs, {}, {}
-           FROM checkpoints c
-           JOIN checkpoint_items i ON i.checkpoint_id = c.id
-           JOIN entries e ON e.id = i.entry_id
-           JOIN statuses st ON st.id = e.status_id
-           JOIN entry_versions v ON v.entry_id = e.id AND v.id > ?1
-          WHERE c.settled_at IS NULL AND i.outcome IS NULL
-          GROUP BY i.id",
-        *drift::COLUMNS,
-        *STALE_SQL
-    );
     let mut resolved: Vec<(i64, i64, Option<i64>, Option<i64>)> = Vec::new();
     {
-        let mut stmt = conn.prepare_cached(&sql)?;
+        let mut stmt = conn.prepare_cached(&RESOLVED_ENTRY_ITEMS)?;
         let rows = stmt.query_map([marks.version], |row| {
             let kind: String = row.get(1)?;
             let live: bool = row.get(5)?;
@@ -1365,16 +1394,7 @@ pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<
         }
     }
     {
-        let mut stmt = conn.prepare_cached(
-            "SELECT i.id, c.id, MAX(ev.id)
-               FROM checkpoints c
-               JOIN checkpoint_items i ON i.checkpoint_id = c.id
-               JOIN fog_items f ON f.id = i.fog_id
-               JOIN fog_events ev ON ev.fog_id = f.id AND ev.id > ?1
-              WHERE c.settled_at IS NULL AND i.outcome IS NULL
-                AND (f.resolution IS NOT NULL OR f.session_id != c.session_id)
-              GROUP BY i.id",
-        )?;
+        let mut stmt = conn.prepare_cached(&RESOLVED_FOG_ITEMS)?;
         let rows = stmt.query_map([marks.fog_event], |row| {
             Ok((row.get(0)?, row.get(1)?, None, Some(row.get(2)?)))
         })?;
@@ -1771,4 +1791,43 @@ fn wrong_outcome_error(acting: &Session, wrong: &[&Named], outcome: Outcome) -> 
     .with_details(json!({
         "items": wrong.iter().map(|item| offender(item)).collect::<Vec<_>>(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    mod given_a_workspace_database {
+        use super::*;
+
+        fn setup() -> (tempfile::TempDir, crate::Store) {
+            let dir = tempfile::tempdir().unwrap();
+            let store = crate::Store::open(dir.path()).unwrap();
+            (dir, store)
+        }
+
+        // Every session write runs both queries, and the settled history
+        // they would scan grows with every checkpoint (NFR-001).
+        #[test]
+        fn when_the_resolve_queries_are_planned_then_neither_scans_checkpoints_or_their_items() {
+            let (_dir, store) = setup();
+
+            let scans: Vec<String> = [&*RESOLVED_ENTRY_ITEMS, &*RESOLVED_FOG_ITEMS]
+                .into_iter()
+                .flat_map(|sql| plan(store.connection(), sql))
+                .filter(|step| step == "SCAN c" || step == "SCAN i")
+                .collect();
+
+            assert_eq!(scans, Vec::<String>::new());
+        }
+    }
+
+    /// Each step of SQLite's plan for `sql`, such as `SCAN s`.
+    fn plan(conn: &Connection, sql: &str) -> Vec<String> {
+        let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        stmt.query_map([0], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
 }
