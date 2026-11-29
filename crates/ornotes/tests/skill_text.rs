@@ -19,6 +19,18 @@ mod given_the_repository_skill {
         assert!(missing.is_empty(), "the skill doesn't name {missing:?}");
     }
 
+    // The subcommands 0.3.0 added are as new to an agent as a top-level
+    // command (spec AC-047).
+    #[test]
+    fn then_it_names_every_subcommand_0_3_0_added() {
+        let missing: Vec<&str> = SUBCOMMANDS_0_3_0
+            .iter()
+            .copied()
+            .filter(|command| !SKILL.contains(&format!("`ornotes {command}")))
+            .collect();
+        assert!(missing.is_empty(), "the skill doesn't name {missing:?}");
+    }
+
     #[test]
     fn then_it_names_every_error_code_the_strict_cli_added() {
         let missing: Vec<&str> = strict_cli_codes()
@@ -97,6 +109,25 @@ mod given_the_repository_skill {
 }
 
 const SKILL: &str = include_str!("../../../skills/ornotes/SKILL.md");
+
+/// The subcommands of existing and new top-level commands that 0.3.0 added
+/// (ADR 0004's 0.3.0 note).
+const SUBCOMMANDS_0_3_0: &[&str] = &[
+    "entry next",
+    "session show",
+    "friction add",
+    "friction settle",
+    "friction list",
+    "friction show",
+    "friction policy",
+    "friction policy set",
+    "friction policy clear",
+    "friction policy history",
+    "checkpoint run",
+    "checkpoint settle",
+    "checkpoint show",
+    "checkpoint list",
+];
 
 /// The top-level commands `ornotes --help` lists, leaving out clap's `help`.
 fn top_level_commands() -> Vec<String> {

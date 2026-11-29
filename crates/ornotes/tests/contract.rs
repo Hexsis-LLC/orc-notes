@@ -1,6 +1,7 @@
 mod support;
 
 use ornotes_core::ErrorCode;
+use ornotes_core::friction::KeyState;
 use serde_json::Value;
 use support::{Env, noted};
 
@@ -679,6 +680,56 @@ mod given_a_friction_key_recorded_twice_in_s1 {
             shape(&envelope["friction_due"][0]),
             "{count:_,key:_,kind:_,notes:[_],policy:{mode:_,source:_},settle:_,threshold:_}"
         );
+    }
+}
+
+/// Session s1 with three keys and friction after lowered from 3 to 2:
+/// `shell:b` recorded twice before the change, `shell:a` once after it, and
+/// `shell:c` twice after it, which makes it pending.
+mod given_a_friction_key_in_each_state {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        let add = |key: &str| env.write(&["friction", "add", "shell", "--key", key]);
+        add("shell:b");
+        add("shell:b");
+        env.write(&[
+            "workspace",
+            "set",
+            "--friction-after",
+            "2",
+            "--user-said",
+            "bring friction back after two",
+        ]);
+        add("shell:a");
+        add("shell:c");
+        add("shell:c");
+        env
+    }
+
+    // Agents branch on a key's `state` (ADR 0010), so its values are
+    // pinned exactly; `contract_state` fails to compile on a new state, so
+    // the addition is reviewed.
+    #[test]
+    fn then_friction_list_gives_their_states_as_the_contract_names() {
+        let env = setup();
+
+        let listed = env.json(&["friction", "list"]);
+
+        let states: Vec<&str> = listed["data"]["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|key| key["state"].as_str().unwrap())
+            .collect();
+        let expected = [
+            KeyState::BelowThreshold,
+            KeyState::ThresholdReached,
+            KeyState::Pending,
+        ]
+        .map(contract_state);
+        assert_eq!(states, expected);
     }
 }
 
@@ -1545,3 +1596,13 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_}",
     ),
 ];
+
+/// The name the contract gives each friction key state, in a match with no
+/// wildcard.
+fn contract_state(state: KeyState) -> &'static str {
+    match state {
+        KeyState::BelowThreshold => "below_threshold",
+        KeyState::ThresholdReached => "threshold_reached",
+        KeyState::Pending => "pending",
+    }
+}

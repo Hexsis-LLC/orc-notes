@@ -18,6 +18,13 @@ pub fn command_lines() -> Vec<String> {
             }
             match arg.get_long() {
                 Some(long) => parts.push(format!("--{long}")),
+                // A positional that takes several values, such as the IDs
+                // of `instructions ack`, is shown as `<id>...`.
+                None if arg.is_positional()
+                    && matches!(arg.get_action(), clap::ArgAction::Append) =>
+                {
+                    parts.push(format!("<{}>...", arg.get_id()))
+                }
                 None if arg.is_positional() => parts.push(format!("<{}>", arg.get_id())),
                 None => {}
             }
@@ -47,7 +54,9 @@ mod tests {
 
         // Agents depend on every command and flag (ADR 0004, NFR-005). This
         // list is pinned exactly so an addition or removal is reviewed and the
-        // skill updated, not just appended here.
+        // skill updated, not just appended here. `<id>...` pins a command as
+        // taking several IDs, as `instructions ack` and `checkpoint settle`
+        // do.
         #[test]
         fn then_its_commands_and_flags_are_exactly_the_contract() {
             assert_eq!(super::super::command_lines(), PINNED);
@@ -76,7 +85,7 @@ mod tests {
         "ornotes instructions edit <id> --text --cadence",
         "ornotes instructions remove <id> --reason",
         "ornotes instructions list --layer --harness --removed",
-        "ornotes instructions ack <id> --note",
+        "ornotes instructions ack <id>... --note",
         "ornotes instructions pending",
         "ornotes workflow",
         "ornotes workflow list",
@@ -139,7 +148,7 @@ mod tests {
         "ornotes checkpoint show <checkpoint>",
         "ornotes checkpoint list",
         "ornotes checkpoint run",
-        "ornotes checkpoint settle <items> --outcome --note --follow-up --follow-up-next --follow-up-by --follow-up-workflow --follow-up-status",
+        "ornotes checkpoint settle <items>... --outcome --note --follow-up --follow-up-next --follow-up-by --follow-up-workflow --follow-up-status",
         "ornotes link",
         "ornotes link workspace",
         "ornotes link session <name>",

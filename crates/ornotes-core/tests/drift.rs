@@ -61,6 +61,26 @@ mod given_an_entry_the_log_named_twice_since_its_next_step_changed {
 
         assert_eq!(line.entries, vec!["e1"]);
     }
+
+    // A workflow-level change that moves entries keeps each one's drift
+    // count (spec AC-011).
+    #[test]
+    fn when_the_workflow_moves_its_entries_to_another_status_then_its_drift_count_stays_2() {
+        let (mut test, workspace, session) = setup_twice();
+
+        test.write(|tx| {
+            workflow::move_entries(
+                tx,
+                &workspace,
+                &session,
+                ("work", "doing"),
+                ("work", "waiting"),
+                &reason("reshaping"),
+            )
+        });
+
+        assert_eq!(get(&mut test, &workspace, "e1").drift_count, 2);
+    }
 }
 
 mod given_an_entry_the_log_named_three_times_since_its_next_step_changed {

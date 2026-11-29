@@ -420,6 +420,16 @@ mod given_a_global_instruct_policy_and_a_shell_key_pending_in_s1 {
             assert_eq!(after, before);
         }
     }
+
+    // `dismissed` is accepted under every policy (spec AC-027).
+    #[test]
+    fn when_it_is_settled_as_dismissed_then_it_is_accepted() {
+        let (mut test, s1) = setup();
+
+        let settled = settle_friction(&mut test, &s1, KEY, &dismissed()).unwrap();
+
+        assert_eq!(settled.settlement.outcome.as_str(), "dismissed");
+    }
 }
 
 /// The baseline with the session s1, its start instructions acknowledged.
