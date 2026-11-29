@@ -2,8 +2,11 @@
 // the back stack, returning to the place with focus, a highlight, and an
 // announcement, with and without reduced motion, and the back keys.
 import { fireEvent } from '@testing-library/svelte';
+import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
+import { live, type LiveQuery } from '$lib/api/live.svelte';
+import { clearMocks, mockBackend } from '$lib/api/testing';
 import { announcements } from './announce.svelte';
 import { currentView } from './current.svelte';
 import { journey } from './journey.svelte';
@@ -158,6 +161,53 @@ describe('Given e12 opened from its item, and Back to a page that no longer hold
 
 	it("Then it announces that e12 isn't on this page", () => {
 		expect(announcements.message).toBe("e12, Pick a design isn't on this page");
+	});
+});
+
+describe('Given e12 opened from its item, and Back to a reused page whose read is held back', () => {
+	let stop: () => void;
+
+	beforeEach(async () => {
+		motion(false);
+		mockBackend({});
+		// The page is reused, still showing what it read for another view.
+		document.body.innerHTML = `<div data-screen><ol></ol></div>`;
+		let reads = 0;
+		let release = () => {};
+		let query: LiveQuery<string>;
+		stop = $effect.root(() => {
+			query = live(() => {
+				reads += 1;
+				if (reads === 1) return Promise.resolve('other view');
+				return new Promise<string>((resolve) => (release = () => resolve('this view')));
+			});
+		});
+		flushSync();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		trail.left(addressOf(location), key, label);
+		// Back reads the page's data again, slower than a few frames.
+		void query!.refetch();
+		const back = comeBack();
+		await new Promise((resolve) => setTimeout(resolve, 150));
+		document.querySelector('ol')!.innerHTML =
+			`<li data-place="${key}" data-place-label="${label}"><a href="/w/or-notes/entry/e12">Pick a design</a></li>`;
+		release();
+		await back;
+	});
+
+	afterEach(async () => {
+		stop();
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		clearMocks();
+	});
+
+	describe('When the read arrives with the place', () => {
+		it('Then the place is highlighted and "Back to e12, Pick a design" is announced', () => {
+			expect([
+				document.querySelector('[data-place]')!.hasAttribute('data-returned'),
+				announcements.message
+			]).toEqual([true, 'Back to e12, Pick a design']);
+		});
 	});
 });
 

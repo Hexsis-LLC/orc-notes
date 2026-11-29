@@ -50,6 +50,8 @@ export class LiveQuery<T> {
 	error = $state.raw<ApiError | null>(null);
 	/** True until the first fetch settles. */
 	loading = $state(true);
+	/** True while a fetch is in flight, the first or any later one. */
+	fetching = $state(false);
 
 	#fetcher: () => Promise<T>;
 	#request = 0;
@@ -63,6 +65,7 @@ export class LiveQuery<T> {
 	/** Fetches again; a response to an older request is dropped. */
 	async refetch(): Promise<void> {
 		const request = ++this.#request;
+		this.fetching = true;
 		try {
 			const value = await this.#fetcher();
 			if (request !== this.#request) return;
@@ -75,7 +78,10 @@ export class LiveQuery<T> {
 			this.error = ApiError.from(reason);
 			this.#setFailing(true, this.error.message);
 		} finally {
-			if (request === this.#request) this.loading = false;
+			if (request === this.#request) {
+				this.loading = false;
+				this.fetching = false;
+			}
 		}
 	}
 
@@ -95,6 +101,7 @@ export class LiveQuery<T> {
 	/** Takes this query out of the app's failure count when it goes. */
 	stop(): void {
 		this.#request += 1;
+		this.fetching = false;
 		this.#setFailing(false);
 	}
 
@@ -166,11 +173,12 @@ export async function refreshAll(): Promise<void> {
 }
 
 /**
- * Whether a live query on screen is still loading its first data, so a
- * place the page will show may not be drawn yet.
+ * Whether a live query on screen is still reading, its first data or a
+ * later read such as a reused page's for a new route, so a place the page
+ * will show may not be drawn yet.
  */
 export function readsPending(): boolean {
-	return [...active].some((query) => query.loading);
+	return [...active].some((query) => query.fetching || query.loading);
 }
 
 /** Runs a manual refresh whenever the app menu's Refresh (Cmd+R) fires. */

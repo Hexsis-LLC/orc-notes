@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { api } from './commands';
-import { freshness, live, refreshAll, type LiveQuery } from './live.svelte';
+import { freshness, live, readsPending, refreshAll, type LiveQuery } from './live.svelte';
 import { clearMocks, emitDataChanged, mockBackend, type Backend } from './testing';
 
 type Cards = Awaited<ReturnType<typeof api.workspaces>>;
@@ -218,6 +218,53 @@ describe('Given a live query whose read fails after a success', () => {
 
 		it('Then nothing on screen is failing', () => {
 			expect(freshness.failing).toBe(false);
+		});
+	});
+});
+
+describe('Given a live query that has loaded, whose next read is held back', () => {
+	let query: LiveQuery<string>;
+	let stop: () => void;
+	let release: (value: string) => void;
+
+	beforeEach(async () => {
+		mockBackend({});
+		let reads = 0;
+		stop = $effect.root(() => {
+			query = live(() => {
+				reads += 1;
+				if (reads === 1) return Promise.resolve('first');
+				return new Promise<string>((resolve) => (release = resolve));
+			});
+		});
+		await settle();
+	});
+
+	afterEach(async () => {
+		stop();
+		await settle();
+		clearMocks();
+	});
+
+	describe('When it reads again', () => {
+		beforeEach(() => {
+			void query.refetch();
+		});
+
+		it('Then reads are pending until the read settles', () => {
+			expect(readsPending()).toBe(true);
+		});
+	});
+
+	describe('When it reads again and the read settles', () => {
+		beforeEach(async () => {
+			const read = query.refetch();
+			release('second');
+			await read;
+		});
+
+		it('Then no reads are pending', () => {
+			expect(readsPending()).toBe(false);
 		});
 	});
 });
