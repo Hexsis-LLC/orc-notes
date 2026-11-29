@@ -178,3 +178,28 @@ Phase 4 learning; ADR 0010; `log.rs`, `entry.rs`, `drift.rs`, CLI log commands.
 
 - Commit: `94b43bd5996cc0aa71dd8ddd26a30b8676c2d8f0`
 - Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 7: Checkpoint
+
+### Inputs read
+
+Learning of Phases 3 to 6 and 8; ADR 0010, 0006, 0004; `session_work.rs`, `friction.rs`, `drift.rs`, `next_step.rs`, `log.rs`, `carry_out.rs`.
+
+### Task observations
+
+- T7.1 (`de3c16a`): `checkpoint.rs`; `session_write(conn, ws, acting, &WriteOptions, work) -> Written<T> {value, due, checkpoint}`; every session's first session write opens its first checkpoint (new sessions too, per the spec); item IDs `c<N>.<M>` per session. Test support settles the first checkpoint through the core API (core `start_session`, CLI `Env` after `session start`); checkpoint tests opt out.
+- T7.2 (`138daeb`): resolution by marks taken after the work, in the same transaction; `--outcome follow-up` settles one item per call; an unknown item is `CHECKPOINT_ITEM_NOT_PENDING`.
+- T7.3 (`d35e723`): check 5 with `Subject::{Entry, Fog}` exemptions and `skips_checkpoint` for `friction add`; `settle_checkpoint` and `run_checkpoint` meet checks 3 and 4 only.
+- T7.4 (`74fe7e2`, `f9727f8`): the four `checkpoint` commands, the envelope `checkpoint` field with items `{id, kind, subject, text, settle, alternatives}` (settle is the action-first way), `session resume` sections, `changes` Checkpoints, the baseline without the every-10 instruction (the close instruction is now `i2`).
+
+### Decisions and corrections
+
+- Main's smoke test found a `log_line` item advising only `no-promise`; T7.4's second commit lists every way to settle each kind, action first.
+- `next_step_stale` counts 2+ versions at or after `next_step_changed_at`, or a counted log line; an entry linked as a follow-up's related entry gets a version and can read as stale.
+- Bench at T7.4: reads 7.3 ms, writes 6.8 ms average; `checkpoint run` with 1,000 entries and 5,000 log lines took 0.046 s (release). The bench doesn't time a checkpoint-opening write yet (Phase 11).
+- For Phase 11: `SESSION_NOT_EMPTY`'s advice still gives `fog promote` without `--next-step`/`--next-by`; the wrong-outcome refusal says "a entry_not_updated item". For Phase 10: `SKILL.md` still describes three baseline instructions; `session_work::summary` already carries `checkpoint` and `pending_friction`, with text sections in `commands::session`.
+
+### Phase completion
+
+- Commit: `f9727f8956447340bcd01155c36d3ab7ec49316b`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
