@@ -1,0 +1,150 @@
+#!/usr/bin/env bash
+# Build the universal macOS release bundle: the desktop app with the CLI
+# inside it, ad-hoc signed, with the updater archive, its signature, the
+# updater manifest, and the Homebrew cask (docs/development/release.md).
+#
+# Needs macOS, the tools .tool-versions pins (scripts/bootstrap.sh), both
+# Rust targets (aarch64-apple-darwin and x86_64-apple-darwin), and the update
+# signing key in TAURI_SIGNING_PRIVATE_KEY (the key's text or a path to it),
+# with TAURI_SIGNING_PRIVATE_KEY_PASSWORD when the key has one.
+#
+# It reads the network only to install the front end's locked packages, and
+# publishes nothing: the release workflow publishes what it writes to
+# RELEASE_OUT.
+#
+# The names default to Orc Notes's. The rename track sets them in the code;
+# until then a dry run of the pre-rename app overrides them, which the
+# release workflow's dry-run branch documents.
+set -euo pipefail
+
+: "${RELEASE_APP_NAME:=Orc Notes}"
+: "${RELEASE_CLI_PACKAGE:=orcnotes}"
+: "${RELEASE_CLI_BIN:=orcnotes}"
+: "${RELEASE_REPOSITORY:=Hexsis-LLC/orc-notes}"
+: "${RELEASE_PUBLIC_KEY_FILE:=packaging/updater/update-key.pub}"
+: "${RELEASE_OUT:=target/release-bundle}"
+
+fail() {
+  echo "build-macos: $*" >&2
+  exit 1
+}
+
+cd "$(git rev-parse --show-toplevel)"
+root=$(pwd)
+
+# --- Preflight: refuse before building anything that couldn't ship. ---
+
+[ "$(uname -s)" = Darwin ] || fail "the release builds only on macOS"
+for cmd in cargo rustup pnpm lipo codesign shasum tar; do
+  command -v "$cmd" >/dev/null || fail "\`$cmd\` isn't on PATH; run scripts/bootstrap.sh (Xcode Command Line Tools give lipo and codesign)"
+done
+installed_targets=$(rustup target list --installed)
+for target in aarch64-apple-darwin x86_64-apple-darwin; do
+  grep -qx "$target" <<<"$installed_targets" \
+    || fail "the Rust target $target isn't installed; run \`rustup target add aarch64-apple-darwin x86_64-apple-darwin\`"
+done
+[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] \
+  || fail "TAURI_SIGNING_PRIVATE_KEY isn't set; the updater archive must be signed (docs/development/release.md#secrets)"
+[ -f "$RELEASE_PUBLIC_KEY_FILE" ] \
+  || fail "the update public key $RELEASE_PUBLIC_KEY_FILE doesn't exist; the release checks the archive's signature against the key the app embeds"
+
+app_dir=apps/desktop
+tauri_dir=$app_dir/src-tauri
+[ -f "$tauri_dir/tauri.conf.json" ] || fail "$tauri_dir/tauri.conf.json doesn't exist; the release needs the desktop app"
+product_name=$(node -p "require('./$tauri_dir/tauri.conf.json').productName")
+[ "$product_name" = "$RELEASE_APP_NAME" ] \
+  || fail "the app's productName is \"$product_name\", not \"$RELEASE_APP_NAME\"; set RELEASE_APP_NAME or rename the app"
+cargo metadata --no-deps --format-version 1 \
+  | node -e '
+      const [pkg, bin] = process.argv.slice(1);
+      const meta = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      const found = meta.packages.find((p) => p.name === pkg);
+      if (!found || !found.targets.some((t) => t.kind.includes("bin") && t.name === bin)) {
+        console.error(`build-macos: the workspace has no package ${pkg} with a binary ${bin}; set RELEASE_CLI_PACKAGE and RELEASE_CLI_BIN`);
+        process.exit(1);
+      }
+    ' "$RELEASE_CLI_PACKAGE" "$RELEASE_CLI_BIN"
+
+version=$(cargo run --quiet --locked -p release-tools -- version)
+echo "Building $RELEASE_APP_NAME $version"
+
+rm -rf "$RELEASE_OUT"
+mkdir -p "$RELEASE_OUT/sidecar"
+out=$(cd "$RELEASE_OUT" && pwd)
+
+# --- The CLI, for both architectures, as the app's sidecar. ---
+
+for target in aarch64-apple-darwin x86_64-apple-darwin; do
+  cargo build --release --locked -p "$RELEASE_CLI_PACKAGE" --bin "$RELEASE_CLI_BIN" --target "$target"
+done
+# Tauri bundles an external binary named <name>-<target triple> as <name>.
+sidecar="$out/sidecar/$RELEASE_CLI_BIN"
+lipo -create \
+  "target/aarch64-apple-darwin/release/$RELEASE_CLI_BIN" \
+  "target/x86_64-apple-darwin/release/$RELEASE_CLI_BIN" \
+  -output "$sidecar-universal-apple-darwin"
+
+# --- The app: universal, ad-hoc signed, with the updater archive. ---
+
+# Release-only settings, merged over tauri.conf.json, so `tauri dev` never
+# needs the sidecar. The ad-hoc identity ("-") signs the whole bundle, which
+# Apple silicon needs to run it; it isn't a Developer ID.
+cat >"$out/tauri.release.conf.json" <<EOF
+{
+  "bundle": {
+    "createUpdaterArtifacts": true,
+    "externalBin": ["$sidecar"],
+    "macOS": { "signingIdentity": "-" }
+  }
+}
+EOF
+
+(cd "$app_dir" && pnpm install --frozen-lockfile)
+(cd "$app_dir" && pnpm tauri build --ci --target universal-apple-darwin --bundles app --config "$out/tauri.release.conf.json")
+
+bundle_dir=target/universal-apple-darwin/release/bundle/macos
+app="$bundle_dir/$RELEASE_APP_NAME.app"
+archive="$bundle_dir/$RELEASE_APP_NAME.app.tar.gz"
+[ -d "$app" ] || fail "the build made no $app"
+[ -f "$archive" ] && [ -f "$archive.sig" ] || fail "the build made no updater archive and signature beside $app"
+
+# --- Check what was built before anything is published. ---
+
+cli_in_app="$app/Contents/MacOS/$RELEASE_CLI_BIN"
+[ -x "$cli_in_app" ] || fail "the app has no CLI at $cli_in_app"
+main_binary=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+for binary in "$app/Contents/MacOS/$main_binary" "$cli_in_app"; do
+  archs=$(lipo -archs "$binary")
+  for arch in arm64 x86_64; do
+    grep -qw "$arch" <<<"$archs" || fail "$binary isn't universal: it has only $archs"
+  done
+done
+codesign --verify --deep --strict "$app" || fail "the app's ad-hoc signature doesn't verify; macOS would call it damaged"
+reported=$("$cli_in_app" --version)
+[ "$reported" = "$RELEASE_CLI_BIN $version" ] \
+  || fail "the CLI in the app reports \"$reported\", not \"$RELEASE_CLI_BIN $version\""
+cargo run --quiet --locked -p release-tools -- verify-signature \
+  --public-key-file "$RELEASE_PUBLIC_KEY_FILE" --signature-file "$archive.sig" --file "$archive"
+
+# --- The release's files. ---
+
+asset="${RELEASE_APP_NAME// /.}_${version}_universal.app.tar.gz"
+cp "$archive" "$out/$asset"
+cp "$archive.sig" "$out/$asset.sig"
+sha256=$(shasum -a 256 "$out/$asset" | awk '{ print $1 }')
+(cd "$out" && shasum -a 256 "$asset" "$asset.sig" >SHA256SUMS)
+
+notes="$out/notes.md"
+printf '%s %s. See https://github.com/%s/releases/tag/v%s\n' \
+  "$RELEASE_APP_NAME" "$version" "$RELEASE_REPOSITORY" "$version" >"$notes"
+cargo run --quiet --locked -p release-tools -- manifest \
+  --url "https://github.com/$RELEASE_REPOSITORY/releases/download/v$version/$asset" \
+  --signature-file "$out/$asset.sig" \
+  --notes-file "$notes" \
+  --pub-date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$out/latest.json"
+cargo run --quiet --locked -p release-tools -- cask \
+  --template packaging/homebrew/orc-notes.rb.in --sha256 "$sha256" >"$out/orc-notes.rb"
+
+rm -rf "$out/sidecar" "$out/tauri.release.conf.json"
+echo "Built $RELEASE_APP_NAME $version into ${out#"$root"/}:"
+ls -l "$out"
