@@ -10,6 +10,7 @@
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
+use crate::version::entry_id;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -204,4 +205,68 @@ pub(crate) fn check_for_target(
             "owners": NextBy::names(),
         }))),
     }
+}
+
+/// The command that gives an entry its next step, as refusal advice shows it.
+pub(crate) fn next_command(entry: &str, session: &str) -> String {
+    format!("ornotes entry next {entry} {FLAGS} --session {session}")
+}
+
+/// Refuses a write whose subjects include a live unfinished entry with no
+/// next step, such as one from before schema version 5 or one a
+/// workflow-level change reopened, with `NEXT_STEP_REQUIRED`, naming each
+/// such entry and the `entry next` command that gives it one (spec FR-012).
+/// A command that sets its subject's next step or finishes it doesn't call
+/// this for that subject. Called before the change, which doesn't touch the
+/// next step.
+pub(crate) fn ensure_present(conn: &Connection, rows: &[i64]) -> Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let missing: Vec<(String, String, String)> = {
+        let mut stmt = conn.prepare_cached(
+            "SELECT e.number, e.title, s.name FROM entries e
+               JOIN statuses st ON st.id = e.status_id
+               JOIN sessions s ON s.id = e.session_id
+              WHERE e.id IN (SELECT value FROM json_each(?1))
+                AND e.deleted_at IS NULL AND st.status_group != 'done'
+                AND e.next_step IS NULL
+              ORDER BY e.number",
+        )?;
+        stmt.query_map([serde_json::to_string(rows)?], |r| {
+            Ok((entry_id(r.get(0)?), r.get(1)?, r.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?
+    };
+    let rule = "an unfinished entry needs a next step and who takes it before anything else is written to it";
+    let message = match missing.as_slice() {
+        [] => return Ok(()),
+        [(id, _, session)] => format!(
+            "{id} has no next step, and {rule}; run `{}` first, then run this command again",
+            next_command(id, session)
+        ),
+        _ => format!(
+            "{} have no next step, and {rule}; give each one with `ornotes entry next <entry> {FLAGS} --session <session>` first ({}), then run this command again",
+            missing
+                .iter()
+                .map(|(id, _, _)| id.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            missing
+                .iter()
+                .map(|(id, _, session)| format!("{id} in '{session}'"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    };
+    let entries: Vec<_> = missing
+        .iter()
+        .map(|(id, title, session)| json!({"id": id, "title": title, "session": session}))
+        .collect();
+    Err(
+        Error::new(ErrorCode::NextStepRequired, message).with_details(json!({
+            "entries": entries,
+            "owners": NextBy::names(),
+        })),
+    )
 }

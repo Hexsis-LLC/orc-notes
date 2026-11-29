@@ -3,6 +3,7 @@
 
 use crate::entry::{self, Entry};
 use crate::error::{Error, ErrorCode, Result};
+use crate::next_step;
 use crate::session::Session;
 use crate::types::Reason;
 use crate::version::{self, VersionNote};
@@ -225,6 +226,7 @@ pub fn link(
 ) -> Result<Entry> {
     let entry = entry::get_live(conn, workspace, id)?;
     entry::ensure_in_acting_session(conn, &entry, acting)?;
+    next_step::ensure_present(conn, &[entry.row])?;
     let other = entry::get_live(conn, workspace, target)?;
     let changed = apply(conn, entry.row, kind, other.row, (&entry.id, &other.id))?;
     for row in changed {
@@ -246,6 +248,7 @@ pub fn replace_parent(
 ) -> Result<Entry> {
     let entry = entry::get_live(conn, workspace, id)?;
     entry::ensure_in_acting_session(conn, &entry, acting)?;
+    next_step::ensure_present(conn, &[entry.row])?;
     let other = entry::get_live(conn, workspace, target)?;
     if entry.parent.is_none() {
         return Err(Error::new(
@@ -297,6 +300,7 @@ pub fn unlink(
 ) -> Result<Entry> {
     let entry = entry::get(conn, workspace, id)?;
     entry::ensure_in_acting_session(conn, &entry, acting)?;
+    next_step::ensure_present(conn, &[entry.row])?;
     let missing = || {
         Error::new(
             ErrorCode::LinkNotFound,

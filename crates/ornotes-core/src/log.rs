@@ -5,6 +5,7 @@
 use crate::clock;
 use crate::entry::{self, Since};
 use crate::error::{Error, ErrorCode, Result};
+use crate::next_step;
 use crate::session::{self, Session};
 use crate::version::entry_id;
 use crate::workspace::Workspace;
@@ -79,6 +80,7 @@ pub fn add(
         }
         rows.push(row);
     }
+    next_step::ensure_present(conn, &rows)?;
     conn.execute(
         "INSERT INTO log_lines (session_id, text, written_at) VALUES (?1, ?2, ?3)",
         params![acting.id, text, clock::now()],

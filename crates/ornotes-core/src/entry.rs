@@ -481,6 +481,9 @@ pub fn edit(
     if let Some(append) = &edit.append {
         validate_body_text(append, "the text to append")?;
     }
+    if edit.next_step.is_none() {
+        next_step::ensure_present(conn, &[entry.row])?;
+    }
     if entry.needs_human && edit.changes_body() && edit.human_note.is_none() {
         return Err(Error::new(
             ErrorCode::HumanNoteRequired,
@@ -659,6 +662,7 @@ pub fn set_human_note(
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
+    next_step::ensure_present(conn, &[entry.row])?;
     let current: Option<String> = conn.query_row(
         "SELECT human_note FROM entries WHERE id = ?1",
         [entry.row],
@@ -2591,6 +2595,7 @@ pub fn move_to_session(
         )
         .with_details(json!({"entry": entry.id, "session": entry.session})));
     }
+    next_step::ensure_present(conn, &[entry.row])?;
     conn.execute(
         "UPDATE entries SET session_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
@@ -2634,6 +2639,7 @@ pub fn touch(
         )
         .with_details(json!({"entry": entry.id, "status": entry.status})));
     }
+    next_step::ensure_present(conn, &[entry.row])?;
     version::write_entry_version(
         conn,
         entry.row,

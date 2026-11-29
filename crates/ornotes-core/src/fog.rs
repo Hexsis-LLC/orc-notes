@@ -10,7 +10,7 @@
 use crate::clock;
 use crate::entry::{self, Entry, NewEntry, Since};
 use crate::error::{Error, ErrorCode, Result};
-use crate::next_step::NextStep;
+use crate::next_step::{self, NextStep};
 use crate::session::{self, Session};
 use crate::types::{HumanNote, Reason, StatusGroup};
 use crate::version::entry_id;
@@ -247,6 +247,7 @@ pub fn add(
             let entry = entry::get_live(conn, workspace, id)?;
             entry::ensure_in_acting_session(conn, &entry, acting)?;
             refuse_finished(&entry)?;
+            next_step::ensure_present(conn, &[entry.row])?;
             Some(entry.row)
         }
         None => None,
