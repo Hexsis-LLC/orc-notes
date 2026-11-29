@@ -700,7 +700,8 @@ pub fn view(
 pub struct PendingInstruction {
     #[serde(flatten)]
     pub instruction: Instruction,
-    /// When it came due: `start` or `write`.
+    /// When it came due: `start`, `write`, or `close` (stored by a refused
+    /// `session close`).
     pub moment: String,
     /// The session's write count when it came due.
     pub write_count: i64,
@@ -709,8 +710,10 @@ pub struct PendingInstruction {
 
 /// Makes the instructions due at `moment` pending in `session`, and returns
 /// them. An instruction already pending stays one row, as it first came due.
-/// Close instructions are never stored as pending, so `Moment::Close` makes
-/// nothing pending and returns none; [`close_due`] computes them instead.
+/// `Moment::Close` makes nothing pending and returns none: which close
+/// instructions are due depends on the session's acknowledgements
+/// ([`close_due`]), and only a refused `session close` stores them, through
+/// [`make_close_pending`].
 pub fn make_pending(
     conn: &Connection,
     workspace: &Workspace,
@@ -725,8 +728,32 @@ pub fn make_pending(
         Moment::Write { count } => count,
         _ => session.write_count,
     };
+    insert_pending(conn, session, moment, write_count, &due)?;
+    Ok(due)
+}
+
+/// Stores `close`, the close instructions a refused `session close` found
+/// unacknowledged (see [`close_due`]), as pending in `session` with the
+/// moment `close`: from then on they hold its writes and its next close, and
+/// can't be removed or edited, until `instructions ack` clears each (spec
+/// FR-017, ADR 0006).
+pub(crate) fn make_close_pending(
+    conn: &Connection,
+    session: &Session,
+    close: &[Instruction],
+) -> Result<()> {
+    insert_pending(conn, session, Moment::Close, session.write_count, close)
+}
+
+fn insert_pending(
+    conn: &Connection,
+    session: &Session,
+    moment: Moment,
+    write_count: i64,
+    instructions: &[Instruction],
+) -> Result<()> {
     let now = clock::now();
-    for instruction in &due {
+    for instruction in instructions {
         conn.execute(
             "INSERT OR IGNORE INTO pending_instructions
                  (session_id, instruction_id, moment, write_count, due_at)
@@ -740,7 +767,7 @@ pub fn make_pending(
             ],
         )?;
     }
-    Ok(due)
+    Ok(())
 }
 
 /// Counts one session write and makes the `every:<N>` instructions it brings
@@ -806,8 +833,9 @@ pub(crate) fn ensure_none_pending_to(
 
 /// The close instructions that apply to a session and have no
 /// acknowledgement since its latest start, resume, or reopen, ordered by
-/// layer then ID. They are computed on each close attempt, never stored as
-/// pending (ADR 0006).
+/// layer then ID. Each close attempt computes them; one they refuse stores
+/// them as pending (see `session_work::close`), and acknowledging a stored
+/// one records an acknowledgement this then finds (ADR 0006).
 pub fn close_due(
     conn: &Connection,
     workspace: &Workspace,
@@ -866,10 +894,12 @@ pub struct Acknowledgement {
 }
 
 /// Acknowledges instruction `id` in `session`, moving it from the session's
-/// pending instructions to its acknowledgements, or recording a close
-/// instruction that applies to the session and has no acknowledgement since
-/// its latest start. It isn't counted as a write, so it never makes another
-/// instruction due. Any other instruction is refused with
+/// pending instructions to its acknowledgements, a close instruction a
+/// refused close stored among them. A close instruction that applies to the
+/// session and has no acknowledgement since its latest start can also be
+/// acknowledged before any close stored it, such as after a close refused
+/// as not empty printed it. It isn't counted as a write, so it never makes
+/// another instruction due. Any other instruction is refused with
 /// `INSTRUCTION_NOT_PENDING`.
 pub fn ack(
     conn: &Connection,

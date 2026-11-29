@@ -343,9 +343,10 @@ mod given_a_database_at_schema_3_holding_work {
     use super::*;
 
     /// A database as schema 3 (OR Notes 0.2.0) left it: a workspace with a
-    /// workflow, a session, the entries e1 and e2 last changed at different
-    /// times, each with a version carrying a reason, a fog item, and an
-    /// instruction.
+    /// workflow, the session s1 with its start instruction pending, the
+    /// empty session s2, the entries e1 and e2 last changed at different
+    /// times, each with a version carrying a reason, a fog item, a global
+    /// start instruction, and a global close instruction.
     fn setup() -> tempfile::TempDir {
         let dir = tempfile::tempdir().unwrap();
         let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
@@ -367,8 +368,13 @@ mod given_a_database_at_schema_3_holding_work {
                         (2, 1, 1, 't', '[\"created\"]', '{}', NULL);
              INSERT INTO fog_items (workspace_id, number, session_id, title, created_at, updated_at)
                  VALUES (1, 1, 1, 'Kept fog', 't', 't');
-             INSERT INTO instructions (layer, cadence, text, created_at, updated_at)
-                 VALUES ('global', 'start', 'Kept instruction', 't', 't');",
+             INSERT INTO instructions (id, layer, cadence, text, created_at, updated_at)
+                 VALUES (1, 'global', 'start', 'Kept instruction', 't', 't'),
+                        (2, 'global', 'close', 'Kept close instruction', 't', 't');
+             INSERT INTO sessions (id, workspace_id, name, harness, created_at, last_activity_at)
+                 VALUES (2, 1, 's2', 'claude-code', 't', 't');
+             INSERT INTO pending_instructions (session_id, instruction_id, moment, write_count, due_at)
+                 VALUES (1, 1, 'start', 3, 'kept due');",
         )
         .unwrap();
         dir
@@ -381,6 +387,31 @@ mod given_a_database_at_schema_3_holding_work {
             let dir = setup();
             Store::open(dir.path()).unwrap();
             dir
+        }
+
+        #[test]
+        fn then_the_pending_instruction_it_held_is_kept() {
+            let dir = act();
+            let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            let kept: Vec<(i64, i64, String, i64, String)> = conn
+                .prepare(
+                    "SELECT session_id, instruction_id, moment, write_count, due_at
+                       FROM pending_instructions",
+                )
+                .unwrap()
+                .query_map([], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                })
+                .unwrap()
+                .collect::<rusqlite::Result<_>>()
+                .unwrap();
+            assert_eq!(kept, [(1, 1, "start".to_owned(), 3, "kept due".to_owned())]);
         }
 
         #[test]
@@ -448,6 +479,30 @@ mod given_a_database_at_schema_3_holding_work {
                 .unwrap();
             assert_eq!(unequal, 0);
         }
+    }
+
+    #[test]
+    fn when_the_store_opens_and_closing_the_empty_session_s2_is_refused_then_its_close_instruction_is_pending_at_the_close()
+     {
+        let dir = setup();
+        let mut store = Store::open(dir.path()).unwrap();
+        store
+            .write(|tx| {
+                let workspace = ornotes_core::workspace::find_by_name(tx, "kept")?;
+                ornotes_core::session_work::close(tx, &workspace, "s2")
+            })
+            .and_then(ornotes_core::session_work::CloseAttempt::into_result)
+            .unwrap_err();
+
+        let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+        let moments: Vec<(i64, String)> = conn
+            .prepare("SELECT instruction_id, moment FROM pending_instructions WHERE session_id = 2")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        assert_eq!(moments, [(2, "close".to_owned())]);
     }
 }
 

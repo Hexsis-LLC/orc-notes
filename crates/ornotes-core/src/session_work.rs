@@ -38,13 +38,46 @@ pub fn session_write<T>(
     Ok((value, due))
 }
 
+/// A `session close` attempt that met no refusal before the close
+/// instructions, for the caller to commit before it reports the outcome:
+/// both outcomes change the database.
+#[derive(Debug)]
+#[must_use = "commit the transaction, then report the outcome with `into_result`"]
+pub enum CloseAttempt {
+    /// The session closed.
+    Closed(Session),
+    /// Refused with `INSTRUCTIONS_PENDING` over the close instructions the
+    /// session has yet to acknowledge, which the attempt stored as pending.
+    Refused(Error),
+}
+
+impl CloseAttempt {
+    /// The closed session, or the refusal as an error. Call it after the
+    /// transaction committed, so a refusal keeps the pending rows it stored.
+    pub fn into_result(self) -> Result<Session> {
+        match self {
+            CloseAttempt::Closed(session) => Ok(session),
+            CloseAttempt::Refused(error) => Err(error),
+        }
+    }
+}
+
 /// Closes a session, refusing, in this order (FR-017): with
-/// `INSTRUCTIONS_PENDING` while any start or write instruction is pending,
-/// with `SESSION_NOT_EMPTY` while it holds any open fog item or unfinished entry,
+/// `INSTRUCTIONS_PENDING` while any instruction is pending (start, write,
+/// or close instructions an earlier attempt stored), with
+/// `SESSION_NOT_EMPTY` while it holds any open fog item or unfinished entry,
 /// listing each one, and with `INSTRUCTIONS_PENDING` while any close
 /// instruction that applies has no acknowledgement since its latest start
 /// (see [`instruction::close_due`]).
-pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Session> {
+///
+/// The first two refusals return an error, so the caller's transaction
+/// rolls the attempt back. The last stores those close instructions as
+/// pending in the session (moment `close`) and returns
+/// [`CloseAttempt::Refused`] as a value, so the caller commits the pending
+/// rows, and nothing else, before it reports the refusal: from then on they
+/// hold the session's writes and can't be removed or edited until each is
+/// acknowledged (ADR 0006).
+pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<CloseAttempt> {
     let found = session::find(conn, workspace, name)?;
     if found.state == SessionState::Closed {
         return Err(Error::new(
@@ -77,7 +110,10 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Ses
     }
     let close = instruction::close_due(conn, workspace, &found)?;
     if !close.is_empty() {
-        return Err(instruction::pending_error(&found, &close, "close"));
+        instruction::make_close_pending(conn, &found, &close)?;
+        return Ok(CloseAttempt::Refused(instruction::pending_error(
+            &found, &close, "close",
+        )));
     }
     let now = crate::clock::now();
     conn.execute(
@@ -85,7 +121,7 @@ pub fn close(conn: &Connection, workspace: &Workspace, name: &str) -> Result<Ses
         params![found.id, now],
     )?;
     session::record_event(conn, found.id, EventKind::Closed, None, None)?;
-    session::get(conn, found.id)
+    Ok(CloseAttempt::Closed(session::get(conn, found.id)?))
 }
 
 fn unfinished(

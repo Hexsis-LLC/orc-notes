@@ -234,7 +234,7 @@ mod given_a_session_whose_only_fog_is_dismissed {
         test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
         ack_all(&mut test, "s1");
 
-        let closed = test.write(|tx| session_work::close(tx, &workspace, "s1"));
+        let closed = support::close_session(&mut test, "s1").unwrap();
 
         assert_eq!(closed.state, session::SessionState::Closed);
     }

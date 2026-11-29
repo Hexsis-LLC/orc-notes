@@ -3,7 +3,7 @@ mod support;
 use ornotes_core::instruction::{self, Cadence, Layer};
 use ornotes_core::session::{self, Session, SessionState};
 use ornotes_core::workspace::Workspace;
-use ornotes_core::{Error, ErrorCode, clock, session_work};
+use ornotes_core::{Error, ErrorCode, clock};
 use support::{TestWorkspace, add_entry, start_session};
 
 /// The baseline's start instruction.
@@ -33,10 +33,10 @@ mod given_a_session_with_its_start_instruction_pending_and_an_unfinished_entry {
 
     #[test]
     fn when_it_is_closed_then_it_is_refused_as_instructions_pending_before_not_empty() {
-        let (mut test, workspace, started) = setup();
+        let (mut test, _, started) = setup();
         add_entry(&mut test, &started, "unfinished", "work", "todo");
 
-        let error = close_err(&mut test, &workspace);
+        let error = close_err(&mut test);
 
         assert_eq!(error.code, ErrorCode::InstructionsPending);
     }
@@ -47,10 +47,10 @@ mod given_a_started_session_with_an_unfinished_entry_and_its_close_instruction_u
 
     #[test]
     fn when_it_is_closed_then_it_is_refused_as_not_empty_before_the_close_instruction() {
-        let (mut test, workspace, started) = setup_started();
+        let (mut test, _, started) = setup_started();
         add_entry(&mut test, &started, "unfinished", "work", "todo");
 
-        let error = close_err(&mut test, &workspace);
+        let error = close_err(&mut test);
 
         assert_eq!(error.code, ErrorCode::SessionNotEmpty);
     }
@@ -64,7 +64,7 @@ mod given_an_empty_started_session_with_its_close_instruction_unacknowledged {
 
         fn act() -> (TestWorkspace, Workspace, Session, Error) {
             let (mut test, workspace, started) = setup_started();
-            let error = close_err(&mut test, &workspace);
+            let error = close_err(&mut test);
             (test, workspace, started, error)
         }
 
@@ -99,13 +99,6 @@ mod given_an_empty_started_session_with_its_close_instruction_unacknowledged {
             });
             assert_eq!(closed, 0);
         }
-
-        #[test]
-        fn then_the_close_instruction_is_not_stored_as_pending() {
-            let (mut test, _, started, _) = act();
-            let pending = test.read(|tx| instruction::pending(tx, &started));
-            assert!(pending.is_empty());
-        }
     }
 
     mod when_the_close_instruction_is_acknowledged {
@@ -125,8 +118,8 @@ mod given_an_empty_started_session_with_its_close_instruction_unacknowledged {
 
         #[test]
         fn then_the_session_closes() {
-            let (mut test, workspace, _, _) = act();
-            let closed = test.write(|tx| session_work::close(tx, &workspace, "s1"));
+            let (mut test, _, _, _) = act();
+            let closed = support::close_session(&mut test, "s1").unwrap();
             assert_eq!(closed.state, SessionState::Closed);
         }
 
@@ -197,6 +190,6 @@ fn ack(test: &mut TestWorkspace, workspace: &Workspace, session: &Session, id: &
         .moment
 }
 
-fn close_err(test: &mut TestWorkspace, workspace: &Workspace) -> Error {
-    test.write_err(|tx| session_work::close(tx, workspace, "s1"))
+fn close_err(test: &mut TestWorkspace) -> Error {
+    support::close_session(test, "s1").unwrap_err()
 }

@@ -150,16 +150,20 @@ fn simple(session: &Session, text: String) -> Output {
 }
 
 /// Closes a session. Every refused attempt prints the close instructions it
-/// has yet to acknowledge and rolls back; a close that succeeds prints none.
+/// has yet to acknowledge; a close that succeeds prints none. A refusal over
+/// those close instructions commits them as pending before it is reported,
+/// and every other refusal rolls back (`session_work::close`).
 fn close(name: &str, ctx: &mut Context) -> CommandResult {
     let mut due = Vec::new();
-    let result = ctx.session_command(name, |tx, workspace| {
-        let found = session::find(tx, workspace, name)?;
-        if found.state == SessionState::Open {
-            due = instruction::close_due(tx, workspace, &found)?;
-        }
-        session_work::close(tx, workspace, name)
-    });
+    let result = ctx
+        .session_command(name, |tx, workspace| {
+            let found = session::find(tx, workspace, name)?;
+            if found.state == SessionState::Open {
+                due = instruction::close_due(tx, workspace, &found)?;
+            }
+            session_work::close(tx, workspace, name)
+        })
+        .and_then(session_work::CloseAttempt::into_result);
     match result {
         Ok(closed) => Ok(simple(
             &closed,
