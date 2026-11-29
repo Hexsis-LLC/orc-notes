@@ -123,3 +123,27 @@ Pattern Seed, Phase 2 learning, ADR 0006, spec FR-005 to FR-009, `main.rs`, `ski
 ### Phase completion
 
 - Commit: `ef35b510713c94b1f27987acdd206f31a6ec32b9`, integrated as `a527abb`; task check on the merged P3+P8 tree passed (697).
+
+## Phase 6: Session and workspace identity
+
+### Inputs read
+
+Pattern Seed, Phase 2 learning, spec FR-011 to FR-015, `context.rs`, `output.rs`, `session.rs`, `session_work.rs`, `entry.rs`, `fog.rs`, `link.rs`, `detect.rs`, `workspace.rs`.
+
+### Task observations
+
+- T6.1 (`82915a0`): `Context` tracks the acting session; envelope `session` field; `Session: <name>.` is the last text line, after due instructions.
+- T6.2 (`d04dc66`): `validate_harness` in `session::start/resume` and `instruction::add/list`; `instruction::applicable` keeps the lenient slug check so old sessions still get their instructions.
+- T6.3 (`fb86a01`): `entry::ensure_in_acting_session` (before the change); `fog::{edit, move_to, remove}` take `&Session`; `entry::move_to_session(.., &Reason)`.
+- T6.4 (`c2b43f7`): `session::{EventKind (incl. Kept), SessionEvent, record_event, recent_events, events_after, HarnessChange}`; `session_work::resume` returns `Resumption`; `session_work::close` writes the `closed` event last.
+- T6.5 (`f122a1f`): `Locator::RepositoryNamed`; `GIT_LAYOUT_INVALID`; `WORKSPACE_NAME_TAKEN` replaces the `-2` suffix.
+
+### Decisions and corrections
+
+- Integration (`e892305`) conflicted with P3 and P8 in `entry.rs`, `fog.rs`, `output.rs`, and tests; resolved with the ownership check before the delete guards, and test fixtures adapted to P3's rules (`mark_deleted` for an unfinished deleted entry).
+- Open for main after P4 merges: wire `NOT_IN_ACTING_SESSION` into P4's new `fog dismiss` and `entry human-note set` (AC-062).
+- `entry::ensure_closed_session_stays_done` is unreachable on single-entry paths now (the acting session is open and owns the entry) but stays inside `ensure_finish_checks`.
+
+### Phase completion
+
+- Commit: `f122a1f7c6769cc67ba8fbbb2ff1aadc3b9521dc`, integrated as `e892305`; task check on the merged tree passed (816).
