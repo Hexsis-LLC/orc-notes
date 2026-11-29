@@ -389,3 +389,28 @@ Searched every tracked Markdown file outside `.cadre/` for: threshold, checkpoin
 
 - Commit: `4968e840630fadf29f7ff5ef6c2e64dde82989b2`
 - Human verification: automated verification under persisted Autonomous mode; not a human approval.
+
+## Phase 20: PR review remediation 1
+
+### Inputs read
+
+Revision 2; PR #38 reviews 6103597672, 6103602668, 6103619541; learning of Phases 13 to 16.
+
+### Task observations
+
+- T20.1 (`388785c`): `WriteOptions.next_step` lets a write that gives its subject a new next step skip the checkpoint hold for it; `log::follow_up` no longer checks the line's entries (they are link targets).
+- T20.2 (`e8e8008`): `NEXT_STEP_REQUIRED` details use one entry at the top level, several under `entries`, like `ENTRY_DRIFTING`; both pinned.
+- T20.3 (`67f27ee`): any `workspace set` flag that changes nothing refuses the whole call with `NO_CHANGE`, naming it in `details.flags`.
+- T20.4 (`2088f30`): backup with `sqlite3 ".backup"` after quitting every `ornotes` process and the desktop app; rollback deletes `-wal` and `-shm` first.
+- T20.5 (`efda3e5`): an entry moved out of the checkpoint's session settles its item of any kind.
+- T20.6 (`a3baf86`, `7666b54`): FR-053 revision 2, with each open session's write count stored in the instruction's add and edit events; the register's Changed note records it.
+- T20.7 (`fc27a78`): `--for` evidence names friction occurrences and policy events.
+
+### Decisions and corrections
+
+- Spec revision 2 (FR-043, FR-053) went through `cadre:revise`, approved by the orchestrator under standing rules 2 and 5; the seven defect fixes rode in the same revision.
+
+### Phase completion
+
+- Commit: `7666b54501251062fc6dde6474db438dbb1faffd`
+- Human verification: automated verification under persisted Autonomous mode; not a human approval.
