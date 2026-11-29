@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
 	import type { Crumb } from '$lib/nav/current.svelte';
+	import { tick } from 'svelte';
 	import { foldCrumbs } from '$lib/nav/lineage';
 	import Icon from '../Icon.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
@@ -24,12 +25,40 @@
 		menu = element;
 	};
 
+	const items = () => [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+
+	/** Opens or closes the menu; opening it gives its first item focus. */
+	async function toggle() {
+		open = !open;
+		if (!open) return;
+		await tick();
+		items()[0]?.focus();
+	}
+
+	/** A menu's keys: Up and Down move through its items, wrapping; Home and End jump; Esc closes. */
 	function onkeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape' && open) {
+		if (!open) return;
+		if (event.key === 'Escape') {
 			event.preventDefault();
 			open = false;
 			menu?.querySelector<HTMLButtonElement>('.more')?.focus();
+			return;
 		}
+		const list = items();
+		const at = list.indexOf(document.activeElement as HTMLElement);
+		const next =
+			event.key === 'ArrowDown'
+				? (at + 1) % list.length
+				: event.key === 'ArrowUp'
+					? (at - 1 + list.length) % list.length
+					: event.key === 'Home'
+						? 0
+						: event.key === 'End'
+							? list.length - 1
+							: null;
+		if (next === null || list.length === 0) return;
+		event.preventDefault();
+		list[next].focus();
 	}
 
 	function onfocusout(event: FocusEvent) {
@@ -97,7 +126,7 @@
 			aria-label={`${folded.hidden.length} more ${folded.hidden.length === 1 ? 'level' : 'levels'}${hiddenWaiting ? `, ${hiddenWaiting} waiting on you` : ''}`}
 			aria-haspopup="menu"
 			aria-expanded={open}
-			onclick={() => (open = !open)}
+			onclick={() => void toggle()}
 		>
 			…{#if hiddenWaiting}<span class="waiting">
 					<StatusGlyph state="you" />{hiddenWaiting}

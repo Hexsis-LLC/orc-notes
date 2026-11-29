@@ -81,6 +81,64 @@ describe('Given a lineage six levels deep', () => {
 	});
 });
 
+describe("Given a lineage six levels deep, with its folded levels' menu", () => {
+	const items = () => screen.getAllByRole('menuitem');
+	const focused = () => items().indexOf(document.activeElement as HTMLElement);
+
+	beforeEach(async () => {
+		render(Crumbs, {
+			props: { crumbs },
+			target: document.body.appendChild(document.createElement('nav'))
+		});
+		flushSync();
+		await fireEvent.click(screen.getByRole('button', { name: '3 more levels' }));
+		flushSync();
+	});
+
+	it('When it opens, then its first item has focus', () => {
+		expect(focused()).toBe(0);
+	});
+
+	describe('When Down is pressed twice', () => {
+		beforeEach(async () => {
+			await fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+			await fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+			flushSync();
+		});
+
+		it('Then the third item has focus', () => {
+			expect(focused()).toBe(2);
+		});
+	});
+
+	describe('When Up is pressed on the first item', () => {
+		beforeEach(async () => {
+			await fireEvent.keyDown(document.activeElement!, { key: 'ArrowUp' });
+			flushSync();
+		});
+
+		it('Then focus wraps to the last item', () => {
+			expect(focused()).toBe(2);
+		});
+	});
+
+	describe('When End, then Home, is pressed', () => {
+		let afterEnd: number;
+
+		beforeEach(async () => {
+			await fireEvent.keyDown(document.activeElement!, { key: 'End' });
+			flushSync();
+			afterEnd = focused();
+			await fireEvent.keyDown(document.activeElement!, { key: 'Home' });
+			flushSync();
+		});
+
+		it('Then End goes to the last item and Home to the first', () => {
+			expect([afterEnd, focused()]).toEqual([2, 0]);
+		});
+	});
+});
+
 describe('Given a lineage whose folded levels hold an entry waiting on you', () => {
 	beforeEach(() => {
 		const waiting: Crumb[] = crumbs.map((c) =>
