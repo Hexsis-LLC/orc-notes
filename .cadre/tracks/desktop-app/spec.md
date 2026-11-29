@@ -2,8 +2,8 @@
 
 - Track: `desktop-app`
 - Type: `feature`
-- Revision: 4
-- Status: proposed
+- Revision: 14
+- Status: approved
 
 ## Goal and scope
 
@@ -40,6 +40,8 @@ Revision 10 folds in a fix the owner asked for on 2026-11-29: no thick scroll ba
 Revision 13 moves the track-level check, AC-030, to the first Homebrew release: the owner said on 2026-11-29 that all testing will be done through a release in Brew, not local builds.
 
 Revision 12 folds in the owner's request of 2026-11-29 for an Add a project page with a setup prompt to copy to an agent (FR-046, AC-063).
+
+Revision 14 corrects what NFR-005's hand check showed and moves what it didn't measure to the first Homebrew release, with AC-030 ([#46](https://github.com/Hexsis-LLC/or-notes/issues/46)). The check timed only a debug build at launch. The filter change, the chain highlight, and opening the workspace on a release build are checked on that release. It also brings this header, which still read revision 4, up to date.
 
 Revision 11 folds in the owner's request of 2026-11-29 to configure the bundle's metadata and its icon (FR-044, FR-045, AC-061, AC-062), and points FR-037 at the updater's ADR, renumbered 0011 when tracking-health's ADR took 0010.
 
@@ -196,6 +198,7 @@ The app reads data that track `strict-cli` adds: human notes, fog resolutions, a
   - Opening the workspace shows its list within 1 second.
   - A filter change updates the list within 200 ms.
   - That session's map renders and highlights chains without visible lag, checked by hand against a seeded workspace.
+  - The three targets above that a person sees, opening the workspace, a filter change, and the map, are checked by hand on the first Homebrew release's build, with AC-030 ([#46](https://github.com/Hexsis-LLC/or-notes/issues/46)). Each records its start and end points and every run.
 - NFR-006 (accessibility): WCAG 2.2 AA, which means:
   - every control, card, and map card can be reached and used by keyboard, and map cards take focus in column order;
   - focus is always visible;

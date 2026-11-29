@@ -1,9 +1,9 @@
 # Plan: Desktop app (read-only)
 
 - Track: `desktop-app`
-- Spec revision: 13
-- Plan revision: 15
-- Status: proposed
+- Spec revision: 14
+- Plan revision: 16
+- Status: approved
 
 Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phase 2, then Phase 3) and the front-end foundation (Phase 4), which builds against the command contract that Phase 1 writes in `docs/design/desktop-app.md`, with Tauri's IPC mocked.
 
@@ -404,6 +404,8 @@ Revision 8 adds the owner's decisions of 2026-11-29 to rename About and settings
 
 Revision 15 adds two fixes found during the phase as T9.5 and T9.6: structured human notes shown well, and the list's preview of a structured note.
 
+Revision 16 corrects what T9.3's and T9.7's hand checks showed. They timed a debug build at launch only: on warm runs, the 1,000-entry list drawn 0.6 to 0.7 s after the window appeared. They didn't time a filter change or a chain highlight inside a running window, nor opening the workspace from a click, so those NFR-005 targets aren't met here. A text filter applied at launch was compared with the 1 s target, not the 200 ms one, so that comparison doesn't count either. A figure of 1.0 to 1.3 s in a report was a misstatement: the first, cold run showed rows between +1 and +2 s, and the warm runs 0.6 to 0.7 s. The untimed targets and the timing on a release build move to T10.1, on the first Homebrew release ([#46](https://github.com/Hexsis-LLC/or-notes/issues/46)).
+
 When this phase is done:
 
 - every view passes axe-core and keyboard checks;
@@ -426,15 +428,15 @@ Manual verification: `task check` and `task bench` pass. A hand check of contras
 - [x] T9.4 Finish `docs/design/desktop-app.md` and `docs/development/desktop-app.md` to match the built app. Record in the phase handoff, without editing `.cadre/`, the refresh changes: `guidelines.md`'s commands for the new `task check`, `task fmt`, and `task app:dev`, `tech-stack.md`'s added libraries and bundled fonts, and `product.md`'s NFR-005 rendering target. Run `scripts/bootstrap.sh`, `task setup`, and `task check` from a fresh clone and record the result (NFR-008, NFR-011, NFR-013, AC-001, AC-029). <!-- commit: 6343547 -->
   - Task dependencies: T9.1, T9.2, T9.3
   - Commit group: handoff
-- [ ] T9.5 Show structured human notes well: the app's sample notes in the six-section shape, and a note's `##` sections as labels one heading level under "Note for you", with the answer to "What I need from you" as the lead, with tests of the heading levels (FR-023).
+- [x] T9.5 Show structured human notes well: the app's sample notes in the six-section shape, and a note's `##` sections as labels one heading level under "Note for you", with the answer to "What I need from you" as the lead, with tests of the heading levels (FR-023). <!-- commit: dbd5d45 -->
   - Task dependencies: T9.4
   - Commit group: human-note-shape
-- [ ] T9.6 Preview a structured human note in the list by its ask: `leadOf` takes the first line under `## What I need from you`, keeping the first line for other notes, with tests of both (FR-023).
+- [x] T9.6 Preview a structured human note in the list by its ask: `leadOf` takes the first line under `## What I need from you`, keeping the first line for other notes, with tests of both (FR-023). <!-- commit: 77db502 -->
   - Task dependencies: T9.5
   - Commit group: list-excerpt
-- [ ] T9.7 User Manual Verification
+- [x] T9.7 User Manual Verification <!-- commit: 8a5f179 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `8a5f179`
 
 ## Phase 10: Track-level User Manual Verification
 
@@ -450,8 +452,9 @@ The track is verified on the first Homebrew release, not on a local build: the o
 6. Read the real versions in Settings.
 7. Exercise install and remove by launching the app's binary with `CLAUDE_CONFIG_DIR` set to a temporary folder.
 8. Check spacing, edges, baselines, and numeric columns against NFR-012.
+9. Time NFR-005's targets on the release build, against the reference workspace seeded with `scripts/bench-desktop.sh --seed`, recording each start and end point and every run: from choosing the workspace until its 1,000-entry list is drawn (1 s), from a filter keystroke until the list updates (200 ms), and, on session `s01`'s map, from hovering a card until its chain highlights (no visible lag). Don't count the debug-build timings from T9.7.
 
-The track passes when every step works and nothing in the real database or the real skill copy changes. Issues the owner finds in use are reported against the release.
+The track passes when every step works and nothing in the real database or the real skill copy changes. Issues the owner finds in use are reported against the release. Issue [#46](https://github.com/Hexsis-LLC/or-notes/issues/46) tracks this check until the release.
 
 - [ ] T10.1 User Manual Verification
 
