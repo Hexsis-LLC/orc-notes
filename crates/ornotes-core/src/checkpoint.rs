@@ -1358,7 +1358,9 @@ static RESOLVED_FOG_ITEMS: std::sync::LazyLock<String> = std::sync::LazyLock::ne
 /// version of, once the entry no longer qualifies for the item's kind (an
 /// `entry_not_updated` item by any entry-level change), and an `open_fog`
 /// item about a fog item the write promoted, dismissed, or moved to another
-/// session. Finishing an entry clears every entry kind. A checkpoint whose
+/// session. Finishing an entry, or moving it out of the checkpoint's
+/// session, clears every entry kind, since the checkpoint covers only the
+/// entries of its session. A checkpoint whose
 /// last item this settles is fully settled. Called by the session write
 /// after its work, in its transaction.
 pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<()> {
@@ -1375,9 +1377,11 @@ pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<
             let overdue = rule.is_some_and(|rule| {
                 clock::seconds_since(&checked_at).is_some_and(|age| age > rule.secs())
             });
+            let same_session: bool = row.get(6)?;
             let still = live
+                && same_session
                 && match ItemKind::parse(&kind) {
-                    Some(ItemKind::Overdue) => row.get::<_, bool>(6)? && overdue,
+                    Some(ItemKind::Overdue) => overdue,
                     Some(ItemKind::Drifting) => {
                         Drift::new(row.get(10)?, row.get(11)?).is_drifting()
                     }

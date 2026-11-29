@@ -20,7 +20,7 @@ use ornotes_core::{Error, ErrorCode, Result, clock, fog, link, log};
 use serde_json::json;
 use support::{
     TestWorkspace, add_entry, log_write, next_step, record_friction, session_without_checkpoint,
-    set_status_because, settle_checkpoints_by_sql,
+    set_status_because, settle_checkpoints_by_sql, start_session,
 };
 
 const DAY: i64 = 86_400;
@@ -446,6 +446,65 @@ mod given_a_checkpoint_with_an_item_of_every_kind {
     }
 }
 
+/// The checkpoint of [`setup`], with the session s2 to move entries to.
+mod given_a_checkpoint_with_an_item_of_every_kind_and_the_session_s2 {
+    use super::*;
+
+    #[test]
+    fn when_e4_moves_to_s2_then_its_next_step_stale_item_is_resolved_by_the_move() {
+        let (mut test, s1) = setup();
+        start_session(&mut test, "s2");
+
+        let version = move_to_s2(&mut test, &s1, "e4");
+
+        assert_eq!(
+            settled(&mut test, ItemKind::NextStepStale, "e4"),
+            (
+                Some(Outcome::Resolved),
+                Some(json!({"entry": "e4", "version": version}))
+            )
+        );
+    }
+
+    #[test]
+    fn when_e1_moves_to_s2_then_its_entry_not_updated_item_is_resolved_by_the_move() {
+        let (mut test, s1) = setup();
+        start_session(&mut test, "s2");
+
+        let version = move_to_s2(&mut test, &s1, "e1");
+
+        assert_eq!(
+            settled(&mut test, ItemKind::EntryNotUpdated, "e1"),
+            (
+                Some(Outcome::Resolved),
+                Some(json!({"entry": "e1", "version": version}))
+            )
+        );
+    }
+
+    /// e2 can move only once it no longer drifts, here because drift after
+    /// was raised past its count while its item stayed pending.
+    #[test]
+    fn when_e2_stops_drifting_and_moves_to_s2_then_its_drifting_item_is_resolved_by_the_move() {
+        let (mut test, s1) = setup();
+        start_session(&mut test, "s2");
+        test.write(|tx| {
+            tx.execute("UPDATE workspaces SET drift_after = 10", [])?;
+            Ok(())
+        });
+
+        let version = move_to_s2(&mut test, &s1, "e2");
+
+        assert_eq!(
+            settled(&mut test, ItemKind::Drifting, "e2"),
+            (
+                Some(Outcome::Resolved),
+                Some(json!({"entry": "e2", "version": version}))
+            )
+        );
+    }
+}
+
 mod given_a_checkpoint_with_an_overdue_entry {
     use super::*;
 
@@ -751,6 +810,23 @@ fn edit_body(test: &mut TestWorkspace, session: &Session, id: &str) -> i64 {
                 },
             )
         })
+    })
+    .value
+    .version
+}
+
+/// Moves `id` to s2 with `entry move`, a session write, returning the
+/// version the move wrote.
+fn move_to_s2(test: &mut TestWorkspace, session: &Session, id: &str) -> i64 {
+    let workspace = test.workspace.clone();
+    test.write(|tx| {
+        session_work::session_write(
+            tx,
+            &workspace,
+            session,
+            &WriteOptions::resolving(id),
+            || entry::move_to_session(tx, &workspace, session, id, "s2", &reason("handoff")),
+        )
     })
     .value
     .version
