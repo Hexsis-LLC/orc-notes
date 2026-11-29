@@ -147,24 +147,6 @@ mod given_an_open_checkpoint_with_an_item_of_each_settled_kind {
         }
 
         #[test]
-        fn then_its_message_names_each_way_to_settle_the_log_line_action_first() {
-            let message = act().1.json()["error"]["message"]
-                .as_str()
-                .unwrap()
-                .to_owned();
-            let follow_up = message
-                .find("`ornotes checkpoint settle c2.4 --outcome follow-up --follow-up <title>")
-                .unwrap_or(usize::MAX);
-            let no_promise = message
-                .find("`ornotes checkpoint settle c2.4 --outcome no-promise --session s1`")
-                .unwrap_or(usize::MAX);
-            assert!(
-                follow_up < no_promise && no_promise < usize::MAX,
-                "{message}"
-            );
-        }
-
-        #[test]
         fn then_following_the_first_way_of_each_item_lets_the_line_be_written() {
             let (env, run, _) = act();
             let first_ways: Vec<String> = run.json()["error"]["details"]["items"]
@@ -486,6 +468,21 @@ mod given_an_open_checkpoint_with_an_item_of_each_settled_kind {
         fn act() -> String {
             let env = setup();
             env.ok(&["--session", "s1", "checkpoint", "show"]).stdout
+        }
+
+        #[test]
+        fn then_it_names_each_way_to_settle_the_log_line_action_first() {
+            let stdout = act();
+            let follow_up = stdout
+                .find("`ornotes checkpoint settle c2.4 --outcome follow-up --follow-up <title>")
+                .unwrap_or(usize::MAX);
+            let no_promise = stdout
+                .find("`ornotes checkpoint settle c2.4 --outcome no-promise --session s1`")
+                .unwrap_or(usize::MAX);
+            assert!(
+                follow_up < no_promise && no_promise < usize::MAX,
+                "{stdout}"
+            );
         }
 
         #[test]

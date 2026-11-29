@@ -54,6 +54,11 @@ fn main() -> ExitCode {
     if !cli.carry_out.is_empty()
         && let Some(why) = cli.command.refuses_carry_out()
     {
+        // The advice names the session the command was given, when it was.
+        let why = match &cli.session {
+            Some(session) => why.replace("--session <name>", &format!("--session {session}")),
+            None => why.to_owned(),
+        };
         let error = ornotes_core::Error::new(
             ornotes_core::ErrorCode::InvalidInput,
             format!("--for isn't used here: {why}; run the command without --for"),

@@ -157,7 +157,9 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                 push_notices(&mut before, notices);
                 let notices_written = write_stdout(&before);
                 let mut error = format!("error: {}\n", failure.error.message);
-                if let Some(details) = &failure.error.details {
+                if let Some(details) = &failure.error.details
+                    && !message_lists_details(failure.error.code)
+                {
                     for line in detail_lines(details) {
                         push_line(&mut error, &format!("  {line}"));
                     }
@@ -387,6 +389,18 @@ pub fn instruction_line(instruction: &Instruction) -> String {
         instruction.cadence,
         instruction.text,
         instruction.id
+    )
+}
+
+/// Whether a refusal's message already lists, one by one, what its details
+/// hold, so the text leaves the detail lines out rather than print each item
+/// twice: `CHECKPOINT_PENDING` gives a line per pending item and
+/// `FRICTION_PENDING` each pending key with its settle command. `--json`
+/// keeps the details whole.
+fn message_lists_details(code: ErrorCode) -> bool {
+    matches!(
+        code,
+        ErrorCode::CheckpointPending | ErrorCode::FrictionPending
     )
 }
 

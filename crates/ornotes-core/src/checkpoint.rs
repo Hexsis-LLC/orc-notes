@@ -214,6 +214,22 @@ impl OpenedBy {
     }
 }
 
+/// How a checkpoint opened, for display only (JSON keeps `opened_reason`):
+/// a `cadence` checkpoint with no earlier one in its session opened on the
+/// session's first write, or, when that wasn't the session's first write
+/// (a session from before 0.3.0), on its first write since 0.3.0. The CLI
+/// and the desktop app share it.
+pub fn opened_label(number: i64, opened_by: OpenedBy, opened_write_count: i64) -> &'static str {
+    match opened_by {
+        OpenedBy::Run => "by checkpoint run",
+        OpenedBy::Cadence if number == 1 && opened_write_count == 1 => {
+            "on the session's first write"
+        }
+        OpenedBy::Cadence if number == 1 => "on its first write since 0.3.0",
+        OpenedBy::Cadence => "on the cadence",
+    }
+}
+
 impl fmt::Display for OpenedBy {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
@@ -274,9 +290,21 @@ pub struct Checkpoint {
     /// When its last item was settled; `None` while any is pending.
     pub settled_at: Option<String>,
     pub items: Vec<Item>,
+    /// The session's write count when it opened, for [`opened_label`].
+    #[serde(skip)]
+    pub opened_write_count: i64,
 }
 
 impl Checkpoint {
+    /// How it opened, for display: see [`opened_label`].
+    pub fn opened_label(&self) -> &'static str {
+        opened_label(
+            parse_id(&self.id).unwrap_or(0),
+            self.opened_reason,
+            self.opened_write_count,
+        )
+    }
+
     /// Its items still pending.
     pub fn pending(&self) -> impl Iterator<Item = &Item> {
         self.items
@@ -295,6 +323,20 @@ pub struct CheckpointSummary {
     pub settled_at: Option<String>,
     pub items: i64,
     pub pending: i64,
+    /// The session's write count when it opened, for [`opened_label`].
+    #[serde(skip)]
+    pub opened_write_count: i64,
+}
+
+impl CheckpointSummary {
+    /// How it opened, for display: see [`opened_label`].
+    pub fn opened_label(&self) -> &'static str {
+        opened_label(
+            parse_id(&self.id).unwrap_or(0),
+            self.opened_reason,
+            self.opened_write_count,
+        )
+    }
 }
 
 /// One item of a checkpoint a command opened, as the envelope's
@@ -701,7 +743,8 @@ pub fn list(conn: &Connection, session: &Session) -> Result<Vec<CheckpointSummar
 const SUMMARY_SELECT: &str = "SELECT c.number, s.name, c.opened_at, c.opened_by, c.settled_at,
         (SELECT COUNT(*) FROM checkpoint_items i WHERE i.checkpoint_id = c.id),
         (SELECT COUNT(*) FROM checkpoint_items i
-          WHERE i.checkpoint_id = c.id AND i.outcome IS NULL)
+          WHERE i.checkpoint_id = c.id AND i.outcome IS NULL),
+        c.opened_write_count
    FROM checkpoints c JOIN sessions s ON s.id = c.session_id";
 
 /// The checkpoints `filter` selects, in the order they opened.
@@ -720,6 +763,7 @@ fn summaries(
             settled_at: row.get(4)?,
             items: row.get(5)?,
             pending: row.get(6)?,
+            opened_write_count: row.get(7)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -817,21 +861,32 @@ pub fn for_session(conn: &Connection, session: &Session) -> Result<SessionCheckp
 
 /// Loads the checkpoint of row `row` with its items.
 fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
-    let (number, session, opened_at, opened_by, settled_at): (
+    let (number, session, opened_at, opened_by, settled_at, opened_write_count): (
         i64,
         String,
         String,
         String,
         Option<String>,
+        i64,
     ) = conn.query_row(
-        "SELECT c.number, s.name, c.opened_at, c.opened_by, c.settled_at
+        "SELECT c.number, s.name, c.opened_at, c.opened_by, c.settled_at, c.opened_write_count
            FROM checkpoints c JOIN sessions s ON s.id = c.session_id WHERE c.id = ?1",
         [row],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        },
     )?;
     let mut stmt = conn.prepare_cached(
         "SELECT i.number, i.kind, e.number, e.title, f.number, f.title, l.text, i.outcome,
-                i.note, i.details, i.settled_at, ve.number, v.version, fe_f.number, fe.kind
+                i.note, i.details, i.settled_at, ve.number, v.version, fe_f.number, fe.kind,
+                i.entry_id
            FROM checkpoint_items i
            LEFT JOIN entries e ON e.id = i.entry_id
            LEFT JOIN fog_items f ON f.id = i.fog_id
@@ -890,7 +945,11 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
         };
         let (settle, alternatives) = match state {
             ItemState::Pending => {
-                let ways = Ways::of(kind, &id, subject.as_deref(), &session);
+                let needs_next_step = match (kind, r.get::<_, Option<i64>>(15)?) {
+                    (ItemKind::Overdue, Some(entry)) => needs_next_step(conn, entry)?,
+                    _ => false,
+                };
+                let ways = Ways::of(kind, &id, subject.as_deref(), &session, needs_next_step);
                 (Some(ways.settle), ways.alternatives)
             }
             ItemState::Settled => (None, Vec::new()),
@@ -918,6 +977,21 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
         opened_reason: OpenedBy::parse(&opened_by),
         settled_at,
         items,
+        opened_write_count,
+    })
+}
+
+/// Whether the entry of row `entry` needs a new next step before any other
+/// write on it: it has none, or it drifts, so `entry touch` and the other
+/// writes that don't set one are refused (spec FR-012, FR-015).
+fn needs_next_step(conn: &Connection, entry: i64) -> rusqlite::Result<bool> {
+    let sql = format!(
+        "SELECT e.next_step IS NULL, {} FROM entries e JOIN statuses st ON st.id = e.status_id
+          WHERE e.id = ?1",
+        *drift::COLUMNS
+    );
+    conn.prepare_cached(&sql)?.query_row([entry], |row| {
+        Ok(row.get::<_, bool>(0)? || Drift::new(row.get(1)?, row.get(2)?).is_drifting())
     })
 }
 
@@ -935,14 +1009,25 @@ impl Ways {
     /// The ways to settle the item `id` of `kind`, about `subject`, in
     /// `session`. An `overdue`, `drifting`, or `next_step_missing` item takes
     /// no outcome: the write that clears it, or finishing its entry, settles
-    /// it.
-    pub fn of(kind: ItemKind, id: &str, subject: Option<&str>, session: &str) -> Ways {
+    /// it. An `overdue` item about an entry that `needs_next_step` (it has
+    /// none, or drifts, so `entry touch` is refused) is settled first by
+    /// `entry next`, which also restarts its clock.
+    pub fn of(
+        kind: ItemKind,
+        id: &str,
+        subject: Option<&str>,
+        session: &str,
+        needs_next_step: bool,
+    ) -> Ways {
         let subject = subject.unwrap_or("<entry>");
         let outcome = |outcome: &str| {
             format!("ornotes checkpoint settle {id} --outcome {outcome} --session {session}")
         };
         let finish = format!("ornotes entry status {subject} <done-status> --session {session}");
         let (settle, alternatives) = match kind {
+            ItemKind::Overdue if needs_next_step => {
+                (next_step::next_command(subject, session), vec![finish])
+            }
             ItemKind::Overdue => (
                 format!("ornotes entry touch {subject} --note <text> --session {session}"),
                 vec![finish],
@@ -994,6 +1079,10 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
             .unwrap_or_default()
     };
     match kind {
+        ItemKind::Overdue if settle.starts_with("ornotes entry next ") => format!(
+            "give it a next step, which also restarts its clock, with `{settle}`, or finish it, `{}`, which also settles it",
+            alternative(0)
+        ),
         ItemKind::Overdue => format!(
             "touch it with a note on where it stands, `{settle}`, or finish it, `{}`, which also settles it",
             alternative(0)
@@ -1090,32 +1179,27 @@ fn subject_is_pending(
 pub const GOES_THROUGH: &str = "Still going through: an `entry` command on the entry a pending item is about, `entry delete` included, a `fog` command on the fog item a pending item is about, `friction add`, and the settle commands; `log add` and `fog add` stay held, even with --entry";
 
 /// The `CHECKPOINT_PENDING` refusal of what `acting` tried (`write again`,
-/// `close`, or `open another checkpoint`) while `open` has pending items,
-/// listing each with every way to settle it, the action first; its details
-/// give each item's first way as `settle` and the rest as `alternatives`
-/// (spec FR-037).
+/// `close`, or `open another checkpoint`) while `open` has pending items: a
+/// short header with the count and a pointer to `checkpoint show`, which
+/// gives every way, then one line per item with its first way to settle it
+/// (see [`pending_line`]), then what to do once they are settled and which
+/// writes still go through. Its details give each item's first way as
+/// `settle` and the rest as `alternatives` (spec FR-037).
 pub(crate) fn pending_error(
     acting: &Session,
     open: &Checkpoint,
     what: &str,
     retry: Retry<'_>,
 ) -> Error {
+    let name = &acting.name;
     let pending: Vec<&Item> = open.pending().collect();
-    let listed: Vec<String> = pending
+    let count = match pending.len() {
+        1 => "1 pending item".to_owned(),
+        n => format!("{n} pending items"),
+    };
+    let lines: Vec<String> = pending
         .iter()
-        .map(|item| {
-            let about = match &item.subject {
-                Some(subject) => format!("{}, {subject}", item.kind),
-                None => item.kind.to_string(),
-            };
-            let ways = ways_text(
-                item.kind,
-                item.settle.as_deref().unwrap_or_default(),
-                &item.alternatives,
-                &acting.name,
-            );
-            format!("{} ({about}): {ways}", item.id)
-        })
+        .map(|item| format!("  {}", pending_line(item, name)))
         .collect();
     let items: Vec<Value> = pending
         .iter()
@@ -1133,12 +1217,11 @@ pub(crate) fn pending_error(
     Error::new(
         ErrorCode::CheckpointPending,
         format!(
-            "the session '{}' has the checkpoint {} open, so it can't {what} until each pending item is settled{}: {}; {}. {GOES_THROUGH}",
-            acting.name,
+            "the session '{name}' has the checkpoint {} open with {count}, so it can't {what} until each is settled{}; each item's first way to settle it follows, and every way to settle each is in `ornotes checkpoint show --session {name}`:\n{}\n{}. {GOES_THROUGH}.",
             open.id,
-            retry.first(&acting.name),
-            listed.join("; "),
-            retry.then(&acting.name)
+            retry.first(name),
+            lines.join("\n"),
+            capitalized(&retry.then(name)),
         ),
     )
     .with_details(json!({
@@ -1146,6 +1229,46 @@ pub(crate) fn pending_error(
         "checkpoint": open.id,
         "items": items,
     }))
+}
+
+/// One pending item as a refusal lists it: `<id> [<kind>] <subject> <text>:
+/// `<first way>``, the text cut to its first line and at most
+/// [`LINE_TEXT`] characters. The friction item also gives `recorded`, after
+/// recording each friction.
+pub fn pending_line(item: &Item, session: &str) -> String {
+    let subject = item
+        .subject
+        .as_deref()
+        .map(|subject| format!("{subject} "))
+        .unwrap_or_default();
+    let first = item.text.lines().next().unwrap_or_default();
+    let text = match first.char_indices().nth(LINE_TEXT) {
+        Some((at, _)) => format!("{}…", &first[..at]),
+        None => first.to_owned(),
+    };
+    let settle = item.settle.as_deref().unwrap_or_default();
+    let rest = match (item.kind, item.alternatives.first()) {
+        (ItemKind::Friction, Some(recorded)) => format!(
+            ", or record each friction with `ornotes friction add <kind> --key <key> --session {session}` and then `{recorded}`"
+        ),
+        _ => String::new(),
+    };
+    format!(
+        "{} [{}] {subject}{text}: `{settle}`{rest}",
+        item.id, item.kind
+    )
+}
+
+/// How many characters of an item's text [`pending_line`] keeps.
+const LINE_TEXT: usize = 60;
+
+/// `text` with its first letter in upper case.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
 }
 
 /// The highest row of the tables a write that resolves items or opens a
