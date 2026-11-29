@@ -16,7 +16,7 @@ export const stateLabels: Record<CardState, string> = {
 
 /** Geometry, in CSS pixels, on treatment A's spacing scale. */
 export const geometry = {
-	cardWidth: 336,
+	cardWidth: 340,
 	cardHeight: 56,
 	/** Done cards collapse to one line. */
 	doneHeight: 36,

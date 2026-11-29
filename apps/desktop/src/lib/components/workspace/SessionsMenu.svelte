@@ -122,6 +122,7 @@
 		border-radius: var(--radius-control);
 		background: transparent;
 		color: var(--text);
+		white-space: nowrap;
 		cursor: pointer;
 	}
 	.trigger:hover {

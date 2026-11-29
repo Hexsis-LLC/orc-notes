@@ -284,6 +284,7 @@ export const entries: Record<string, FixtureEntry[]> = {
 			title: 'Propose logging the orchestrate skill in OR Notes',
 			workflow: 'work',
 			status: 'todo',
+			blocked_by: ['e20'],
 			created_at: minutesAgo(64),
 			versions: [
 				v(
@@ -384,6 +385,7 @@ export const entries: Record<string, FixtureEntry[]> = {
 			title: 'Switch my own ornotes install to task install',
 			workflow: 'work',
 			status: 'todo',
+			blocked_by: ['e31'],
 			created_at: minutesAgo(39),
 			versions: [
 				v(
