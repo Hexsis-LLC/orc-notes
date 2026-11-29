@@ -4,7 +4,7 @@
   "executionId": "2026-11-29T00-59-44-832Z",
   "trackId": "desktop-app",
   "status": "in_progress",
-  "checkpoint": "P2:completed",
+  "checkpoint": "T3.5:completed",
   "requestedMode": "parallel",
   "effectiveMode": "parallel",
   "approvalMode": "autonomous",
@@ -628,7 +628,7 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -647,16 +647,29 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "35678b5",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 35678b5: cargo fmt clean, clippy --workspace -D warnings clean, ornotes-desktop tests pass: commands.rs 28 (a missing database reports missing, refuses reads with DATABASE_MISSING, creates nothing, and is read once it appears; database_status ready at the app's schema; workspaces card counts and reference; waiting_on_you; workspace with sessions, workflows, and reference, and WORKSPACE_NOT_FOUND; entries with fog and filters; session and entry maps with fog resolutions; entry e2's links, children, fog, deleted links, and e1's blocks; human_note; history; version; compare with human_note_diff; activity; session_log; machine and workspace instructions; app_versions; build_reference for all nine target kinds and INVALID_REFERENCE; resolve_reference routes for all nine forms and ENTRY/WORKSPACE/SESSION/VERSION/INSTRUCTION_NOT_FOUND and INVALID_REFERENCE), skill_commands.rs 6 (install at the app's version, update and remove refused when missing, update and remove of an older copy, HARNESS_UNKNOWN), ipc.rs 5 through Tauri's mock runtime (named arguments, a filter, the error object's fields, every contract name registered, and an unknown name refused). AC-003, AC-024, AC-025, AC-033, AC-043.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Commands are plain functions in commands.rs over AppState; ipc.rs holds async #[tauri::command(rename_all = \"snake_case\")] wrappers so reads never run on the main thread, plus the COMMANDS list and the invoke handler.",
+          "AppState keeps one ReadOnlyStore behind a Mutex, opened lazily, reopened when user_version no longer matches, and maps missing, older, and newer to DATABASE_MISSING, DATABASE_TOO_OLD, and DATABASE_TOO_NEW.",
+          "A session reference resolves to /w/<ws>/list?session=<name> as the front end's fixture does, with the search built by the core's view reference so encoding matches ADR 0003.",
+          "Skill commands have *_at(path) variants so tests never set CLAUDE_CONFIG_DIR (unsafe set_var is forbidden); core::skill gained status_at.",
+          "The clipboard-manager 2.5.0 and opener 2.7.3 plugins match the front end's JS packages; deep-link arrives in T3.4."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2 boundary: build.rs app manifest, capabilities, CSP pins, and the no-write test.",
+        "sources": []
+      }
     },
     "T3.2": {
       "commitGroup": "boundary",
@@ -667,16 +680,28 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5c18f17",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 5c18f17: cargo fmt clean, clippy --workspace -D warnings clean, every ornotes-desktop test passes, including tests/boundary.rs: COMMANDS pinned to the contract's 21 names, equal to build.rs's AppManifest list and all present in the front end's commands.ts (AC-004); capabilities/default.json's permissions pinned to core event listen and unlisten, clipboard-manager:allow-write-text, opener:allow-open-url scoped to http, https, and mailto, and allow-<command> for each command, for the main window only (AC-005); the CSP pinned to 'self' and Tauri's IPC with no remote origin (AC-026, NFR-001); and running every non-skill command over a seeded database leaves data_version as another connection sees it, every table's row count, the newest version ID, and the folder's files unchanged (NFR-002).",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "build.rs uses tauri_build::try_build with AppManifest::commands; its list is parsed and compared with ipc::COMMANDS in a test, since build.rs can't import the crate.",
+          "The opener permission is opener:allow-open-url with an explicit http/https/mailto scope instead of opener:default, which would also allow tel: and revealing files.",
+          "deep-link:allow-get-current from ADR 0007 is added with the deep-link plugin in T3.4, since a permission needs its plugin registered.",
+          "tauri-build's permissions/autogenerated folder is gitignored; it's regenerated every build."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3 watcher emitting data-changed.",
+        "sources": []
+      }
     },
     "T3.3": {
       "commitGroup": "live-updates",
@@ -687,16 +712,26 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "1c035e2",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 1c035e2: cargo fmt clean, clippy --workspace -D warnings clean, tests/watcher.rs passes 3: AC-023/NFR-004, a commit through another connection is reported within 1 second by the spawned 250 ms watcher; a poll with no commit reports nothing; a database appearing in an empty folder is reported. The app's setup spawns the watcher on the state's data folder and emits data-changed on each change.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "watcher::Watcher keeps its own ReadOnlyStore and compares Ready(data_version) or Unavailable(state, schema) between ticks; the first poll only records what's there.",
+          "After a change it checks user_version once and drops its connection when the schema moved, so a migration by the CLI reopens on the next tick; AppState::read also reopens on a schema change."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.4 deep links.",
+        "sources": []
+      }
     },
     "T3.4": {
       "commitGroup": "deep-links",
@@ -707,16 +742,27 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "6afe95e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At 6afe95e: cargo fmt clean, clippy --workspace -D warnings clean, every ornotes-desktop test passes, including tests/deep_link.rs (all nine reference forms, with the human-note and both instruction forms, pass through as written; https and mailto URLs are ignored) and boundary.rs with deep-link:allow-get-current pinned; commands.rs maps every form to its route and refuses malformed and missing ones (AC-022, FR-017, FR-025, FR-030). Front end: deep-links.test.ts routes the launch reference from the plugin's getCurrent to /w/ws/entry/e1; Prettier, ESLint, and svelte-check clean.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "tauri-plugin-deep-link ~2.6.3 and @tauri-apps/plugin-deep-link 2.6.3 (released 2026-10-28) register the ornotes scheme in tauri.conf.json's plugins.deep-link.desktop.schemes.",
+          "setup reads get_current and on_open_url, shows and focuses the main window, and emits open-reference {reference}; since a launch event arrives before the front end listens, listenForDeepLinks also calls getCurrent once, which is why ADR 0007 grants deep-link:allow-get-current. The design doc's events table says so.",
+          "Deep-link launch itself can only be checked by hand with an installed bundle (docs/development/desktop-app.md)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.5 window lifecycle, app menu, and log file.",
+        "sources": []
+      }
     },
     "T3.5": {
       "commitGroup": "window",
@@ -727,16 +773,27 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "ba7453b",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At ba7453b: cargo fmt clean, clippy --workspace -D warnings clean, every ornotes-desktop test passes, including tests/menu.rs (Refresh sends refresh with no payload; About, Open Reference, and Copy Link send menu {item}; IDs map to their items and quit to none; the log's new folder is mode 0700). Front end: menu.test.ts runs only the copy-link action for a Copy Link menu event; svelte-check, ESLint, and the svelte-autofixer on the root layout are clean. FR-020, FR-027, NFR-007. The window hiding on close and returning from the Dock is checked by hand in T3.6.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "on_window_event prevents CloseRequested and hides the window; RunEvent::Reopen shows and focuses it; the predefined Quit item exits.",
+          "A new `menu` event {item: about | open-reference | copy-link} joins the contract's events table, because menu accelerators take Cmd+L and Cmd+Shift+C before the webview's keydown handler; Refresh keeps the contract's `refresh` event.",
+          "The log is ornotes-desktop.log in the app-data folder (ORNOTES_DATA_DIR when set), moved aside past 1 MiB, holding start, deep-link, and skill-change lines only; a missing folder is created 0700 as the core does."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.6 manual verification against a copy of the real database in a temporary ORNOTES_DATA_DIR, then the real-database checks T4.8, T5.4, T6.4, T7.7, T8.5.",
+        "sources": []
+      }
     },
     "T3.6": {
       "id": "T3.6",
