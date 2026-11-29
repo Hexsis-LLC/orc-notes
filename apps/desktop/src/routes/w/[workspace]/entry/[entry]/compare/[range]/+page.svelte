@@ -17,13 +17,19 @@
 	});
 
 	// Two versions compared: changed fields, the body's line diff, and the human note's (FR-014).
-	const data = live(async () => {
-		const ws = page.params.workspace ?? '';
-		const id = page.params.entry ?? '';
-		const [from, to] = (page.params.range ?? '').split('..').map(Number);
-		const [diff, history] = await Promise.all([api.compare(ws, id, from, to), api.history(ws, id)]);
-		return { diff: diff.diff, versions: history.versions.map((v) => v.version) };
-	});
+	const data = live(
+		async () => {
+			const ws = page.params.workspace ?? '';
+			const id = page.params.entry ?? '';
+			const [from, to] = (page.params.range ?? '').split('..').map(Number);
+			const [diff, history] = await Promise.all([
+				api.compare(ws, id, from, to),
+				api.history(ws, id)
+			]);
+			return { diff: diff.diff, versions: history.versions.map((v) => v.version) };
+		},
+		{ key: () => `${page.params.workspace}/${page.params.entry}/${page.params.range}` }
+	);
 
 	setCurrentTarget(() =>
 		Number.isInteger(range.from) && Number.isInteger(range.to)

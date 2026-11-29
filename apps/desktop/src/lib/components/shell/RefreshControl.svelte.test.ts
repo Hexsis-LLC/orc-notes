@@ -120,6 +120,14 @@ describe('Given a view whose read fails when it is refreshed', () => {
 				['error', "Couldn't refresh: the database is locked"]
 			]);
 		});
+
+		it("Then the toolbar says the view isn't up to date, with the reason in its tooltip", () => {
+			const status = document.querySelector('.live') as HTMLElement;
+			expect([status.textContent?.replace(/\s+/g, ' ').trim(), status.title]).toEqual([
+				'Not up to date',
+				"Couldn't read the latest: the database is locked. Showing what was read before."
+			]);
+		});
 	});
 });
 

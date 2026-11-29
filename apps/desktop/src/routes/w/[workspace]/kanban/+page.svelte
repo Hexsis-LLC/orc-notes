@@ -16,8 +16,9 @@
 	let name = $derived(page.params.workspace ?? '');
 	let filter = $derived(filterFromParams(page.url.searchParams));
 
-	const result = live(() =>
-		api.entries(page.params.workspace ?? '', filterFromParams(page.url.searchParams))
+	const result = live(
+		() => api.entries(page.params.workspace ?? '', filterFromParams(page.url.searchParams)),
+		{ key: () => page.params.workspace }
 	);
 
 	setCurrentTarget(() => ({ kind: 'view', workspace: name, filter }));

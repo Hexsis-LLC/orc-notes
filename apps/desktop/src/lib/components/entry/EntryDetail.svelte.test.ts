@@ -262,3 +262,49 @@ describe('Given e1 inside e4 inside e2, reached straight from a link', () => {
 		]);
 	});
 });
+
+describe("Given e1's detail on screen", () => {
+	let rerender: (props: { workspace: string; entry: string }) => Promise<void>;
+	let backendNow: Backend;
+
+	beforeEach(async () => {
+		backendNow = backend('Pick **one** design.');
+		const rendered = render(EntryDetail, {
+			props: { workspace: 'ws', entry: 'e1' },
+			context: workspaceContext({
+				value: {
+					workspace: { name: 'ws', repo_root: null, created_at: '', last_activity_at: null },
+					sessions: testSessions,
+					workflows: testWorkflows,
+					reference: 'ornotes://ws'
+				}
+			})
+		});
+		rerender = rendered.rerender;
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When the page moves to e4, whose read fails', () => {
+		beforeEach(async () => {
+			backendNow.set({
+				...backendHandlers(null),
+				entry: () => {
+					throw { code: 'ENTRY_NOT_FOUND', message: 'No entry e4 in ws.', details: null };
+				}
+			});
+			await rerender({ workspace: 'ws', entry: 'e4' });
+			await settle();
+			flushSync();
+		});
+
+		it("Then it shows e4's error, not e1's title", () => {
+			expect([
+				screen.queryByText('Pick a design'),
+				screen.getByText(/No entry e4 in ws\./) !== null
+			]).toEqual([null, true]);
+		});
+	});
+});

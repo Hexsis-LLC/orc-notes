@@ -12,7 +12,9 @@
 	let { children } = $props();
 
 	let name = $derived(page.params.workspace ?? '');
-	const detail = live(() => api.workspace(page.params.workspace ?? ''));
+	const detail = live(() => api.workspace(page.params.workspace ?? ''), {
+		key: () => page.params.workspace
+	});
 	setWorkspace(detail);
 
 	let tab = $derived(tabFor(page.route.id));

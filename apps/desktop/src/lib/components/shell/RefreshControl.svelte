@@ -1,6 +1,8 @@
 <!--
 	The toolbar's live status and refresh button (FR-027). "Live" says the
-	view updates by itself; the time is when data last arrived. The button
+	view updates by itself; the time is when data last arrived. When a read on
+	screen fails, it says "Not up to date" instead, with the reason, since the
+	view keeps showing what it read before. The button
 	and Cmd+R re-read the view as a fallback, and the icon turns once.
 -->
 <script lang="ts">
@@ -14,17 +16,23 @@
 	const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 
 	let updated = $derived(freshness.updatedAt);
+	let title = $derived(
+		freshness.failing
+			? `Couldn't read the latest: ${freshness.reason}. Showing what was read before.`
+			: updated
+				? `Updates live as agents write. Last update ${full.format(updated)}`
+				: 'Updates live as agents write.'
+	);
 </script>
 
-<span
-	class="live"
-	title={updated
-		? `Updates live as agents write. Last update ${full.format(updated)}`
-		: 'Updates live as agents write.'}
->
+<span class={['live', { failing: freshness.failing }]} {title}>
 	<i aria-hidden="true"></i>
-	<span>Live</span>
-	{#if updated}<span class="time">updated {time.format(updated)}</span>{/if}
+	{#if freshness.failing}
+		<span>Not up to date</span>
+	{:else}
+		<span>Live</span>
+		{#if updated}<span class="time">updated {time.format(updated)}</span>{/if}
+	{/if}
 </span>
 
 <button
@@ -56,6 +64,13 @@
 	}
 	.time {
 		color: var(--text-3);
+	}
+	/* A failed read: the words say so, and the dot takes the accent. */
+	.live.failing {
+		color: var(--text);
+	}
+	.live.failing i {
+		background: var(--accent);
 	}
 	.refresh {
 		height: var(--control);

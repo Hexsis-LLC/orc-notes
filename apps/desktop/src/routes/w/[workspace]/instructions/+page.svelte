@@ -10,7 +10,9 @@
 
 	let name = $derived(page.params.workspace ?? '');
 	let focus = $derived(page.url.searchParams.get('focus'));
-	const result = live(() => api.workspaceInstructions(page.params.workspace ?? ''));
+	const result = live(() => api.workspaceInstructions(page.params.workspace ?? ''), {
+		key: () => page.params.workspace
+	});
 
 	setCurrentTarget(() => ({ kind: 'workspace', workspace: name }));
 </script>

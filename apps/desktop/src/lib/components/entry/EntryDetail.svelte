@@ -30,29 +30,32 @@
 
 	const context = getWorkspace();
 
-	const data = live(async () => {
-		const ws = workspace;
-		const id = entry;
-		const [detail, note, history, all] = await Promise.all([
-			api.entry(ws, id),
-			api.humanNote(ws, id),
-			api.history(ws, id),
-			api.entries(ws, { all: true })
-		]);
-		const titles = Object.fromEntries(all.entries.map((e) => [e.id, e.title]));
-		// Every entry's parent, for the lineage up from this one.
-		const links: Record<string, Link> = Object.fromEntries(all.entries.map((e) => [e.id, e]));
-		links[detail.entry.id] = detail.entry;
-		const wrote = [...history.versions].reverse().find((v) => v.changed.includes('human_note'));
-		return {
-			...detail,
-			note: note.human_note,
-			written: wrote ? { version: wrote.version, at: wrote.written_at } : null,
-			versions: history.versions,
-			titles,
-			links
-		};
-	});
+	const data = live(
+		async () => {
+			const ws = workspace;
+			const id = entry;
+			const [detail, note, history, all] = await Promise.all([
+				api.entry(ws, id),
+				api.humanNote(ws, id),
+				api.history(ws, id),
+				api.entries(ws, { all: true })
+			]);
+			const titles = Object.fromEntries(all.entries.map((e) => [e.id, e.title]));
+			// Every entry's parent, for the lineage up from this one.
+			const links: Record<string, Link> = Object.fromEntries(all.entries.map((e) => [e.id, e]));
+			links[detail.entry.id] = detail.entry;
+			const wrote = [...history.versions].reverse().find((v) => v.changed.includes('human_note'));
+			return {
+				...detail,
+				note: note.human_note,
+				written: wrote ? { version: wrote.version, at: wrote.written_at } : null,
+				versions: history.versions,
+				titles,
+				links
+			};
+		},
+		{ key: () => `${workspace}/${entry}` }
+	);
 
 	// The entry's lineage, up through every parent to the view it's shown in
 	// (FR-038), even when a link led straight to it.

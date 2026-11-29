@@ -17,23 +17,26 @@
 	let filter = $derived(filterFromParams(page.url.searchParams));
 
 	// The entries, and the human-note lead of each one needing you (FR-023).
-	const result = live(async () => {
-		const ws = page.params.workspace ?? '';
-		const listed = await api.entries(ws, filterFromParams(page.url.searchParams));
-		const needing = listed.entries.filter((e) => e.needs_human && !e.deleted);
-		const notes = await Promise.all(
-			needing.filter((e) => e.has_human_note).map((e) => api.humanNote(ws, e.id))
-		);
-		const leads: Record<string, string> = {};
-		for (const e of needing) leads[e.id] = 'No human note yet.';
-		for (const n of notes) leads[n.entry] = leadOf(n.human_note) ?? 'No human note yet.';
-		// Filtered to a parent's children, the lineage runs up from that parent.
-		const parent = page.url.searchParams.get('parent');
-		const links: Record<string, Link> = parent
-			? Object.fromEntries((await api.entries(ws, { all: true })).entries.map((e) => [e.id, e]))
-			: {};
-		return { entries: listed.entries, leads, links };
-	});
+	const result = live(
+		async () => {
+			const ws = page.params.workspace ?? '';
+			const listed = await api.entries(ws, filterFromParams(page.url.searchParams));
+			const needing = listed.entries.filter((e) => e.needs_human && !e.deleted);
+			const notes = await Promise.all(
+				needing.filter((e) => e.has_human_note).map((e) => api.humanNote(ws, e.id))
+			);
+			const leads: Record<string, string> = {};
+			for (const e of needing) leads[e.id] = 'No human note yet.';
+			for (const n of notes) leads[n.entry] = leadOf(n.human_note) ?? 'No human note yet.';
+			// Filtered to a parent's children, the lineage runs up from that parent.
+			const parent = page.url.searchParams.get('parent');
+			const links: Record<string, Link> = parent
+				? Object.fromEntries((await api.entries(ws, { all: true })).entries.map((e) => [e.id, e]))
+				: {};
+			return { entries: listed.entries, leads, links };
+		},
+		{ key: () => page.params.workspace }
+	);
 
 	setCurrentTarget(() => ({ kind: 'view', workspace: name, filter }));
 

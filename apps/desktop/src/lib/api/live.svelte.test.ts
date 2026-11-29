@@ -1,7 +1,7 @@
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { api } from './commands';
-import { live, refreshAll, type LiveQuery } from './live.svelte';
+import { freshness, live, refreshAll, type LiveQuery } from './live.svelte';
 import { clearMocks, emitDataChanged, mockBackend, type Backend } from './testing';
 
 type Cards = Awaited<ReturnType<typeof api.workspaces>>;
@@ -130,5 +130,94 @@ describe('Given a live query that was stopped', () => {
 
 	it('Then a manual refresh no longer reads it', () => {
 		expect(backend.calls.filter((call) => call.command === 'workspaces')).toHaveLength(1);
+	});
+});
+
+describe('Given a live query keyed by the workspace it reads', () => {
+	let query: LiveQuery<Awaited<ReturnType<typeof api.workspace>>>;
+	let stop: () => void;
+	const route = $state({ workspace: 'or-notes' });
+
+	beforeEach(async () => {
+		mockBackend({
+			workspace: ({ workspace }) =>
+				workspace === 'or-notes'
+					? {
+							workspace: {
+								name: 'or-notes',
+								repo_root: null,
+								created_at: '',
+								last_activity_at: null
+							},
+							sessions: [],
+							workflows: [],
+							reference: 'ornotes://or-notes'
+						}
+					: new Promise(() => {})
+		});
+		route.workspace = 'or-notes';
+		stop = $effect.root(() => {
+			query = live(() => api.workspace(route.workspace), { key: () => route.workspace });
+		});
+		await settle();
+	});
+
+	afterEach(async () => {
+		stop();
+		await settle();
+		clearMocks();
+	});
+
+	describe('When the key changes and the new read has not arrived yet', () => {
+		beforeEach(async () => {
+			route.workspace = 'skills';
+			await settle();
+		});
+
+		it("Then it no longer holds the old workspace's data, and is loading", () => {
+			expect([query.value, query.loading]).toEqual([undefined, true]);
+		});
+	});
+});
+
+describe('Given a live query whose read fails after a success', () => {
+	let backend: Backend;
+	let stop: () => void;
+
+	beforeEach(async () => {
+		backend = mockBackend({ workspaces: () => cards('or-notes') });
+		stop = $effect.root(() => {
+			live(() => api.workspaces());
+		});
+		await settle();
+		backend.set({
+			workspaces: () => {
+				throw { code: 'DATABASE_BUSY', message: 'The database is busy.', details: null };
+			}
+		});
+		await emitDataChanged();
+		await settle();
+	});
+
+	afterEach(async () => {
+		stop();
+		await settle();
+		clearMocks();
+	});
+
+	it('Then the app knows a read on screen failed, and why', () => {
+		expect([freshness.failing, freshness.reason]).toEqual([true, 'The database is busy.']);
+	});
+
+	describe('When the read succeeds again', () => {
+		beforeEach(async () => {
+			backend.set({ workspaces: () => cards('or-notes') });
+			await emitDataChanged();
+			await settle();
+		});
+
+		it('Then nothing on screen is failing', () => {
+			expect(freshness.failing).toBe(false);
+		});
 	});
 });

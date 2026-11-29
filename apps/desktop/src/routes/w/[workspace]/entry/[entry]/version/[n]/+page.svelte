@@ -17,17 +17,20 @@
 	let n = $derived(Number(page.params.n));
 
 	// The entry as it was at version n, with its human note then (FR-014, FR-024).
-	const data = live(async () => {
-		const ws = page.params.workspace ?? '';
-		const id = page.params.entry ?? '';
-		const version = Number(page.params.n);
-		const [v, note, history] = await Promise.all([
-			api.version(ws, id, version),
-			api.humanNote(ws, id, version),
-			api.history(ws, id)
-		]);
-		return { version: v.version, note: note.human_note, total: history.versions.length };
-	});
+	const data = live(
+		async () => {
+			const ws = page.params.workspace ?? '';
+			const id = page.params.entry ?? '';
+			const version = Number(page.params.n);
+			const [v, note, history] = await Promise.all([
+				api.version(ws, id, version),
+				api.humanNote(ws, id, version),
+				api.history(ws, id)
+			]);
+			return { version: v.version, note: note.human_note, total: history.versions.length };
+		},
+		{ key: () => `${page.params.workspace}/${page.params.entry}/${page.params.n}` }
+	);
 
 	setCurrentTarget(() => ({ kind: 'version', workspace, entry, version: n }));
 	setCrumbs(() => [

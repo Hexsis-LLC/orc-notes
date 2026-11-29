@@ -7,6 +7,25 @@ import { ApiError } from './errors';
 class Freshness {
 	/** Milliseconds since the epoch, or null before any data arrives. */
 	updatedAt = $state<number | null>(null);
+	/** How many live queries on screen failed their last read. */
+	#failures = $state(0);
+	/** The latest failure's message, while any query is failing. */
+	reason = $state<string | null>(null);
+
+	/** Whether a read on screen failed, so its view may show older data. */
+	get failing(): boolean {
+		return this.#failures > 0;
+	}
+
+	failed(message: string): void {
+		this.#failures += 1;
+		this.reason = message;
+	}
+
+	recovered(): void {
+		this.#failures = Math.max(0, this.#failures - 1);
+		if (this.#failures === 0) this.reason = null;
+	}
 }
 
 export const freshness = new Freshness();
@@ -34,6 +53,8 @@ export class LiveQuery<T> {
 
 	#fetcher: () => Promise<T>;
 	#request = 0;
+	/** Whether this query's last read failed, as counted in `freshness`. */
+	#failing = false;
 
 	constructor(fetcher: () => Promise<T>) {
 		this.#fetcher = fetcher;
@@ -47,36 +68,83 @@ export class LiveQuery<T> {
 			if (request !== this.#request) return;
 			this.value = value;
 			this.error = null;
+			this.#setFailing(false);
 			freshness.updatedAt = Date.now();
 		} catch (reason) {
 			if (request !== this.#request) return;
 			this.error = ApiError.from(reason);
+			this.#setFailing(true, this.error.message);
 		} finally {
 			if (request === this.#request) this.loading = false;
 		}
 	}
+
+	/**
+	 * Forgets what it holds, for a new subject (another entry or workspace),
+	 * so the view shows loading or the new subject's error, never the old
+	 * subject's data. A response still in flight is dropped.
+	 */
+	reset(): void {
+		this.#request += 1;
+		this.value = undefined;
+		this.error = null;
+		this.loading = true;
+		this.#setFailing(false);
+	}
+
+	/** Takes this query out of the app's failure count when it goes. */
+	stop(): void {
+		this.#request += 1;
+		this.#setFailing(false);
+	}
+
+	#setFailing(failing: boolean, message = ''): void {
+		if (failing === this.#failing) {
+			if (failing) freshness.reason = message;
+			return;
+		}
+		this.#failing = failing;
+		if (failing) freshness.failed(message);
+		else freshness.recovered();
+	}
 }
+
+const NO_KEY = Symbol('no key');
 
 /**
  * Creates a live query in a component or an effect root. The fetcher's
  * synchronous reads (route parameters, filters) are tracked, so the query
- * fetches again when they change.
+ * fetches again when they change. `key` names its subject, such as an entry
+ * or a workspace: when the key changes, the query forgets the old subject's
+ * data first, while other changes, such as a filter, keep it on screen until
+ * the new data arrives.
  */
-export function live<T>(fetcher: () => Promise<T>): LiveQuery<T> {
+export function live<T>(
+	fetcher: () => Promise<T>,
+	{ key }: { key?: () => unknown } = {}
+): LiveQuery<T> {
 	const query = new LiveQuery(fetcher);
+	let lastKey: unknown = NO_KEY;
 
 	$effect(() => {
+		const next = key ? key() : NO_KEY;
+		if (lastKey !== NO_KEY && next !== lastKey) query.reset();
+		lastKey = next;
 		void query.refetch();
 	});
 
 	$effect(() => {
 		active.add(query as LiveQuery<unknown>);
 		if (!inTauri()) {
-			return () => active.delete(query as LiveQuery<unknown>);
+			return () => {
+				active.delete(query as LiveQuery<unknown>);
+				query.stop();
+			};
 		}
 		const unlisten = [onDataChanged(() => void query.refetch())];
 		return () => {
 			active.delete(query as LiveQuery<unknown>);
+			query.stop();
 			for (const pending of unlisten) void pending.then((stop) => stop()).catch(() => {});
 		};
 	});
