@@ -93,16 +93,27 @@ lipo -create \
 
 # Release-only settings, merged over tauri.conf.json, so `tauri dev` never
 # needs the sidecar. The ad-hoc identity ("-") signs the whole bundle, which
-# Apple silicon needs to run it; it isn't a Developer ID.
-cat >"$out/tauri.release.conf.json" <<EOF
-{
-  "bundle": {
-    "createUpdaterArtifacts": true,
-    "externalBin": ["$sidecar"],
-    "macOS": { "signingIdentity": "-" }
-  }
-}
-EOF
+# Apple silicon needs to run it; it isn't a Developer ID. Making updater
+# artifacts needs the updater's public key and endpoint, from the same key
+# file the signature check below uses.
+node -e '
+  const [out, sidecar, keyFile, repository] = process.argv.slice(1);
+  const fs = require("fs");
+  const config = {
+    bundle: {
+      createUpdaterArtifacts: true,
+      externalBin: [sidecar],
+      macOS: { signingIdentity: "-" },
+    },
+    plugins: {
+      updater: {
+        pubkey: fs.readFileSync(keyFile, "utf8").trim(),
+        endpoints: [`https://github.com/${repository}/releases/latest/download/latest.json`],
+      },
+    },
+  };
+  fs.writeFileSync(`${out}/tauri.release.conf.json`, JSON.stringify(config, null, 2) + "\n");
+' "$out" "$sidecar" "$RELEASE_PUBLIC_KEY_FILE" "$RELEASE_REPOSITORY"
 
 (cd "$app_dir" && pnpm install --frozen-lockfile)
 (cd "$app_dir" && pnpm tauri build --ci --target universal-apple-darwin --bundles app --config "$out/tauri.release.conf.json")
