@@ -41,10 +41,7 @@ mod given_a_blocker_whose_finished_dependent_is_in_a_deleted_session {
 
         #[test]
         fn then_the_details_name_the_deleted_session() {
-            assert_eq!(
-                act().json()["error"]["details"]["deleted_sessions"],
-                serde_json::json!(["a"])
-            );
+            assert_eq!(deleted_names(&act()), ["a"]);
         }
 
         #[test]
@@ -73,6 +70,76 @@ mod given_a_blocker_whose_finished_dependent_is_in_a_deleted_session {
         let advice = advised(&attempt(&env, REOPEN));
 
         let run = after(&env, &[&advice[0], &advice[1], &advice[3]], REOPEN);
+
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+}
+
+/// The blocker case, where a second deleted session is also named `a`,
+/// which only a database from before `session start` refused a deleted
+/// session's name can hold: `a`, which holds e2, was deleted at [`OLDER`],
+/// and the other `a` at [`NEWER`].
+mod given_a_blocker_whose_finished_dependent_is_in_a_deleted_session_whose_name_is_shared {
+    use super::*;
+
+    const OLDER: &str = "2026-01-01T00:00:00.000Z";
+    const NEWER: &str = "2026-02-01T00:00:00.000Z";
+
+    /// e1 in s1 blocks e2 in `a`, both done, then `a` closed and deleted, and
+    /// an empty session renamed to `a` after it was deleted.
+    fn setup() -> Env {
+        let env = with_session_a();
+        env.ok(&["session", "start", "b", "--harness", "claude-code"]);
+        env.ack_pending("b");
+        add(&env, "s1", "blocker");
+        add(&env, "a", "dependent");
+        as_session(&env, "a", &["entry", "link", "e2", "--blocked-by", "e1"]);
+        finish(&env, "s1", "e1");
+        finish(&env, "a", "e2");
+        close_and_delete_a(&env);
+        env.ack_close("b");
+        env.ok(&["session", "close", "b"]);
+        env.ok(&["session", "delete", "b", "--reason", "done with it"]);
+        env.sql(&format!(
+            "UPDATE sessions SET deleted_at = '{OLDER}' WHERE name = 'a';
+             UPDATE sessions SET name = 'a', deleted_at = '{NEWER}' WHERE name = 'b';"
+        ));
+        env
+    }
+
+    const REOPEN: &[&str] = &["entry", "status", "e1", "doing", "--reason", "regression"];
+
+    mod when_the_blocker_is_reopened {
+        use super::*;
+
+        fn act() -> Run {
+            attempt(&setup(), REOPEN)
+        }
+
+        #[test]
+        fn then_the_details_give_the_deleted_sessions_deletion_time() {
+            assert_eq!(
+                act().json()["error"]["details"]["deleted_sessions"],
+                serde_json::json!([{"session": "a", "deleted_at": OLDER}])
+            );
+        }
+
+        #[test]
+        fn then_the_advised_restore_picks_the_session_by_its_deletion_time() {
+            assert_eq!(
+                advised(&act())[0],
+                format!("ornotes session restore a --deleted-at {OLDER} --reason <text>")
+            );
+        }
+    }
+
+    #[test]
+    fn when_the_blocker_is_reopened_after_the_advised_restore_take_over_and_reopen_then_it_succeeds()
+     {
+        let env = setup();
+        let advice = advised(&attempt(&env, REOPEN));
+
+        let run = after(&env, &[&advice[0], &advice[1], &advice[2]], REOPEN);
 
         assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
     }
@@ -113,10 +180,7 @@ mod given_a_child_whose_finished_parent_is_in_a_deleted_session {
 
         #[test]
         fn then_the_details_name_the_deleted_session() {
-            assert_eq!(
-                act().json()["error"]["details"]["deleted_sessions"],
-                serde_json::json!(["a"])
-            );
+            assert_eq!(deleted_names(&act()), ["a"]);
         }
     }
 
@@ -174,10 +238,7 @@ mod given_a_parent_whose_done_child_is_in_a_deleted_session {
 
         #[test]
         fn then_the_details_name_the_deleted_session() {
-            assert_eq!(
-                act().json()["error"]["details"]["deleted_sessions"],
-                serde_json::json!(["a"])
-            );
+            assert_eq!(deleted_names(&act()), ["a"]);
         }
 
         #[test]
@@ -299,6 +360,16 @@ fn refusal(run: &Run) -> (i32, String) {
             .unwrap_or("")
             .to_owned(),
     )
+}
+
+/// The names in a refusal's `details.deleted_sessions`, in order.
+fn deleted_names(run: &Run) -> Vec<String> {
+    run.json()["error"]["details"]["deleted_sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|deleted| deleted["session"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 /// Each `ornotes ...` command quoted in a refusal's message, in order.

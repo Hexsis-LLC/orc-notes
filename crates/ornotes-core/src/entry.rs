@@ -997,7 +997,7 @@ pub(crate) fn ensure_reopened_not_under_finished(
     let children = held_by_finished(
         conn,
         "SELECT p.number, p.title, pst.name,
-                CASE WHEN ps.deleted_at IS NOT NULL THEN ps.name END,
+                CASE WHEN ps.deleted_at IS NOT NULL THEN ps.id END,
                 c.number, c.title
            FROM entries c
            JOIN statuses cst ON cst.id = c.status_id
@@ -1027,7 +1027,8 @@ pub(crate) fn ensure_reopened_not_under_finished(
                     reopen_advice(finished)
                 ),
                 Some(session) => format!(
-                    "{rule}; {finished} belongs to the deleted session '{session}', so to reopen it first, {}, reopen it with {}, then {child}; or remove {child} from {finished} with {unlink}",
+                    "{rule}; {finished} belongs to the deleted session '{}', so to reopen it first, {}, reopen it with {}, then {child}; or remove {child} from {finished} with {unlink}",
+                    session.name,
                     take_over_advice(session, finished, acting),
                     reopen_advice(finished)
                 ),
@@ -1045,7 +1046,7 @@ pub(crate) fn ensure_reopened_not_under_finished(
     let blockers = held_by_finished(
         conn,
         "SELECT d.number, d.title, dst.name,
-                CASE WHEN ds.deleted_at IS NOT NULL THEN ds.name END,
+                CASE WHEN ds.deleted_at IS NOT NULL THEN ds.id END,
                 b.number, b.title
            FROM links l
            JOIN entries b ON b.id = l.target_id
@@ -1076,7 +1077,8 @@ pub(crate) fn ensure_reopened_not_under_finished(
                     reopen_advice(finished)
                 ),
                 Some(session) => format!(
-                    "{rule}; {finished} belongs to the deleted session '{session}', so {}, then reopen it first with {} or remove the link with {unlink}, then reopen {blocker}",
+                    "{rule}; {finished} belongs to the deleted session '{}', so {}, then reopen it first with {} or remove the link with {unlink}, then reopen {blocker}",
+                    session.name,
                     take_over_advice(session, finished, acting),
                     reopen_advice(finished)
                 ),
@@ -1094,13 +1096,81 @@ pub(crate) fn ensure_reopened_not_under_finished(
     }
 }
 
+/// A deleted session that holds an entry a refusal names. Its entries are
+/// hidden until it is restored, and when another deleted session of the
+/// workspace shares its name, `session restore` needs its deletion time to
+/// pick it (spec FR-014).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DeletedSession {
+    pub name: String,
+    pub deleted_at: String,
+    /// Whether another deleted session of the workspace has the same name.
+    pub shared: bool,
+}
+
+impl DeletedSession {
+    /// Loads the deleted session with row ID `id`.
+    pub(crate) fn load(conn: &Connection, id: i64) -> Result<Self> {
+        Ok(conn.query_row(
+            "SELECT s.name, s.deleted_at,
+                    (SELECT COUNT(*) FROM sessions o
+                      WHERE o.workspace_id = s.workspace_id AND o.name = s.name
+                        AND o.deleted_at IS NOT NULL)
+               FROM sessions s WHERE s.id = ?1",
+            [id],
+            |r| {
+                Ok(Self {
+                    name: r.get(0)?,
+                    deleted_at: r.get(1)?,
+                    shared: r.get::<_, i64>(2)? > 1,
+                })
+            },
+        )?)
+    }
+
+    /// The command that restores it, picking it by its deletion time when
+    /// another deleted session shares its name.
+    pub(crate) fn restore_command(&self) -> String {
+        if self.shared {
+            format!(
+                "`ornotes session restore {} --deleted-at {} --reason <text>`",
+                self.name, self.deleted_at
+            )
+        } else {
+            format!("`ornotes session restore {} --reason <text>`", self.name)
+        }
+    }
+
+    /// Its item in a refusal's `details.deleted_sessions`.
+    pub(crate) fn detail(&self) -> Value {
+        json!({"session": self.name, "deleted_at": self.deleted_at})
+    }
+}
+
+/// The deleted session with row ID `id`, if any.
+fn deleted_session(conn: &Connection, id: Option<i64>) -> Result<Option<DeletedSession>> {
+    id.map(|id| DeletedSession::load(conn, id)).transpose()
+}
+
+/// The items of `details.deleted_sessions` for `sessions`, sorted by name
+/// and deletion time, each once.
+pub(crate) fn deleted_session_details<'a>(
+    sessions: impl IntoIterator<Item = &'a DeletedSession>,
+) -> Vec<Value> {
+    let mut sessions: Vec<&DeletedSession> = sessions.into_iter().collect();
+    sessions.sort_by(|a, b| (&a.name, &a.deleted_at).cmp(&(&b.name, &b.deleted_at)));
+    sessions.dedup();
+    sessions.into_iter().map(DeletedSession::detail).collect()
+}
+
 /// What to run to bring back `entry` of the deleted session `session` and
 /// take it over into the acting session `acting`: a deleted session's
 /// entries are hidden, so no command finds them until it is restored, and a
 /// session writes only to its own entries.
-fn take_over_advice(session: &str, entry: &str, acting: &str) -> String {
+fn take_over_advice(session: &DeletedSession, entry: &str, acting: &str) -> String {
     format!(
-        "run `ornotes session restore {session} --reason <text>`, take {entry} over with `ornotes entry move {entry} --to-session {acting} --reason <text>`"
+        "run {}, take {entry} over with `ornotes entry move {entry} --to-session {acting} --reason <text>`",
+        session.restore_command()
     )
 }
 
@@ -1108,46 +1178,39 @@ fn take_over_advice(session: &str, entry: &str, acting: &str) -> String {
 /// belong to deleted sessions, as `(entry, session)` pairs: restore each
 /// session and take each entry over into `acting` first. Empty when none
 /// does.
-fn deleted_sessions_advice(deleted: &[(String, String)], acting: &str) -> String {
+fn deleted_sessions_advice(deleted: &[(String, DeletedSession)], acting: &str) -> String {
     if deleted.is_empty() {
         return String::new();
     }
     let listed: Vec<String> = deleted
         .iter()
-        .map(|(entry, session)| format!("{entry} in '{session}'"))
+        .map(|(entry, session)| {
+            format!(
+                "{entry} in '{}', restored with {}",
+                session.name,
+                session.restore_command()
+            )
+        })
         .collect();
     format!(
-        "; for each entry of a deleted session ({}), first run `ornotes session restore <session> --reason <text>` and take the entry over with `ornotes entry move <entry> --to-session {acting} --reason <text>`",
-        listed.join(", ")
+        "; for each entry of a deleted session ({}), first restore its session and take the entry over with `ornotes entry move <entry> --to-session {acting} --reason <text>`",
+        listed.join("; ")
     )
 }
 
-/// The names of the deleted sessions among `deleted`'s `(entry, session)`
-/// pairs, sorted, each once.
-fn deleted_session_names(deleted: &[(String, String)]) -> Vec<&str> {
-    let mut names: Vec<&str> = deleted
-        .iter()
-        .map(|(_, session)| session.as_str())
-        .collect();
-    names.sort_unstable();
-    names.dedup();
-    names
-}
-
-/// A finished entry's ID, title, status, and the name of its session when
-/// that session is deleted, with the reopened entries it holds as
-/// `(id, title)` pairs.
+/// A finished entry's ID, title, status, and its session when that session
+/// is deleted, with the reopened entries it holds as `(id, title)` pairs.
 type Held = (
     String,
     String,
     String,
-    Option<String>,
+    Option<DeletedSession>,
     Vec<(String, String)>,
 );
 
 /// The finished entries `sql` selects for the JSON list of rows `rows`, each
 /// with the reopened entries it holds; `sql` returns the finished entry's
-/// number, title, status, and its session's name when that session is
+/// number, title, status, and its session's row ID when that session is
 /// deleted (or NULL), then the held entry's number and title, ordered by the
 /// finished entry.
 fn held_by_finished(conn: &Connection, sql: &str, rows: &str) -> Result<Vec<Held>> {
@@ -1158,7 +1221,7 @@ fn held_by_finished(conn: &Connection, sql: &str, rows: &str) -> Result<Vec<Held
                 entry_id(r.get(0)?),
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
-                r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<i64>>(3)?,
                 entry_id(r.get(4)?),
                 r.get::<_, String>(5)?,
             ))
@@ -1168,7 +1231,10 @@ fn held_by_finished(conn: &Connection, sql: &str, rows: &str) -> Result<Vec<Held
     for (finished, title, status, deleted, id, held_title) in pairs {
         match held.last_mut() {
             Some(last) if last.0 == finished => last.4.push((id, held_title)),
-            _ => held.push((finished, title, status, deleted, vec![(id, held_title)])),
+            _ => {
+                let deleted = deleted_session(conn, deleted)?;
+                held.push((finished, title, status, deleted, vec![(id, held_title)]))
+            }
         }
     }
     Ok(held)
@@ -1186,7 +1252,7 @@ fn refuse_held(
     code: ErrorCode,
     key: &str,
     acting: &str,
-    single: impl Fn(&str, &str, Option<&str>, &str) -> String,
+    single: impl Fn(&str, &str, Option<&DeletedSession>, &str) -> String,
     several: impl Fn(&str, &str) -> String,
 ) -> Option<Error> {
     let listed = |items: &[(String, String)]| -> Vec<Value> {
@@ -1195,19 +1261,19 @@ fn refuse_held(
             .map(|(id, title)| json!({"id": id, "title": title}))
             .collect()
     };
-    let deleted: Vec<(String, String)> = held
+    let deleted: Vec<(String, DeletedSession)> = held
         .iter()
         .filter_map(|(finished, _, _, session, _)| {
             session.clone().map(|session| (finished.clone(), session))
         })
         .collect();
-    let deleted_sessions = deleted_session_names(&deleted);
+    let deleted_sessions = deleted_session_details(deleted.iter().map(|(_, session)| session));
     match held.as_slice() {
         [] => None,
         [(finished, _, status, session, items)] if items.len() == 1 => Some(
             Error::new(
                 code,
-                single(finished, status, session.as_deref(), &items[0].0),
+                single(finished, status, session.as_ref(), &items[0].0),
             )
             .with_details(json!({
                 "entry": finished,
@@ -2063,9 +2129,9 @@ fn ensure_deletable(
         )
         .with_details(json!({"entry": id, "status": entry.status})));
     }
-    let children: Vec<(String, String, Option<String>)> = {
+    let children: Vec<(String, String, Option<i64>)> = {
         let mut stmt = conn.prepare(
-            "SELECT c.number, c.title, CASE WHEN s.deleted_at IS NOT NULL THEN s.name END
+            "SELECT c.number, c.title, CASE WHEN s.deleted_at IS NOT NULL THEN s.id END
                FROM entries c JOIN sessions s ON s.id = c.session_id
               WHERE c.parent_id = ?1 AND c.deleted_at IS NULL ORDER BY c.number",
         )?;
@@ -2086,15 +2152,16 @@ fn ensure_deletable(
         // A child of a deleted session is hidden, so deleting it or
         // unlinking it fails until its session is restored and the acting
         // session takes it over.
-        let deleted: Vec<(String, String)> = children
-            .iter()
-            .filter_map(|(child, _, session)| {
-                session.clone().map(|session| (child.clone(), session))
-            })
-            .collect();
+        let mut deleted: Vec<(String, DeletedSession)> = Vec::new();
+        for (child, _, session) in &children {
+            if let Some(session) = deleted_session(conn, *session)? {
+                deleted.push((child.clone(), session));
+            }
+        }
         let message = match (children.as_slice(), deleted.as_slice()) {
             ([(child, _, _)], [(_, session)]) => format!(
-                "{id} has the live child {child}; {child} belongs to the deleted session '{session}', so {}, then delete it with `ornotes entry delete {child} --reason <text>` or remove it from {id} with `ornotes entry unlink {child} --part-of {id} --reason <text>`",
+                "{id} has the live child {child}; {child} belongs to the deleted session '{}', so {}, then delete it with `ornotes entry delete {child} --reason <text>` or remove it from {id} with `ornotes entry unlink {child} --part-of {id} --reason <text>`",
+                session.name,
                 take_over_advice(session, child, &acting.name)
             ),
             _ => format!(
@@ -2112,7 +2179,7 @@ fn ensure_deletable(
             Error::new(ErrorCode::EntryHasChildren, message).with_details(json!({
                 "entry": id,
                 "children": listed,
-                "deleted_sessions": deleted_session_names(&deleted),
+                "deleted_sessions": deleted_session_details(deleted.iter().map(|(_, session)| session)),
             })),
         );
     }

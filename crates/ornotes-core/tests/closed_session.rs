@@ -200,8 +200,8 @@ mod given_a_deleted_session_holding_a_done_entry {
         #[test]
         fn then_the_details_mark_the_session_as_deleted() {
             assert_eq!(
-                act().details.unwrap()["deleted_sessions"],
-                serde_json::json!(["s1"])
+                act().details.unwrap()["deleted_sessions"][0]["session"],
+                "s1"
             );
         }
 

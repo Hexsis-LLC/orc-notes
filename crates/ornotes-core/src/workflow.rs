@@ -415,9 +415,10 @@ fn record(
 /// Called after the change and before any version is written, so a refusal
 /// rolls the whole change back.
 fn ensure_closed_sessions_stay_done(conn: &Connection, workflow_id: i64) -> Result<()> {
-    let stranded: Vec<(i64, String, bool)> = {
+    let stranded: Vec<(i64, String, Option<i64>)> = {
         let mut stmt = conn.prepare(
-            "SELECT e.number, s.name, s.deleted_at IS NOT NULL FROM entries e
+            "SELECT e.number, s.name, CASE WHEN s.deleted_at IS NOT NULL THEN s.id END
+               FROM entries e
                JOIN sessions s ON s.id = e.session_id
                JOIN statuses st ON st.id = e.status_id
               WHERE e.workflow_id = ?1 AND e.deleted_at IS NULL
@@ -436,30 +437,36 @@ fn ensure_closed_sessions_stay_done(conn: &Connection, workflow_id: i64) -> Resu
         .iter()
         .map(|(number, _, _)| version::entry_id(*number))
         .collect();
-    let names = |deleted_only: bool| {
-        let mut names: Vec<&str> = stranded
-            .iter()
-            .filter(|(_, _, deleted)| !deleted_only || *deleted)
-            .map(|(_, session, _)| session.as_str())
-            .collect();
-        names.sort_unstable();
-        names.dedup();
-        names
-    };
-    let sessions = names(false);
-    let deleted_sessions = names(true);
+    let mut sessions: Vec<&str> = stranded
+        .iter()
+        .map(|(_, session, _)| session.as_str())
+        .collect();
+    sessions.sort_unstable();
+    sessions.dedup();
+    let mut deleted_ids: Vec<i64> = stranded.iter().filter_map(|(_, _, id)| *id).collect();
+    deleted_ids.sort_unstable();
+    deleted_ids.dedup();
+    let deleted: Vec<crate::entry::DeletedSession> = deleted_ids
+        .into_iter()
+        .map(|id| crate::entry::DeletedSession::load(conn, id))
+        .collect::<Result<_>>()?;
+    let deleted_sessions = crate::entry::deleted_session_details(&deleted);
     // A deleted session is hidden, so reopening it or moving its entries
     // fails until it is restored.
-    let advice = if deleted_sessions.is_empty() {
+    let advice = if deleted.is_empty() {
         "reopen the session or move those entries first".to_owned()
     } else {
-        let restores: Vec<String> = deleted_sessions
+        let names: Vec<&str> = deleted
             .iter()
-            .map(|session| format!("`ornotes session restore {session}`"))
+            .map(|session| session.name.as_str())
+            .collect();
+        let restores: Vec<String> = deleted
+            .iter()
+            .map(crate::entry::DeletedSession::restore_command)
             .collect();
         format!(
             "{} is deleted, so run {} first, then reopen the session or move those entries",
-            deleted_sessions.join(", "),
+            names.join(", "),
             restores.join(" and ")
         )
     };
