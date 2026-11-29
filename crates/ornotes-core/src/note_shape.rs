@@ -7,6 +7,7 @@
 //! are.
 
 use crate::error::{Error, ErrorCode};
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde_json::{Map, Value, json};
 
 /// The level-2 headings a human note must have, in this order.
@@ -133,11 +134,11 @@ pub fn refusal(describe: String, details: Value) -> Error {
 }
 
 /// Checks `text` against the shape, returning what is wrong, or `None` when
-/// it follows it. It reads the note as CommonMark does where that matters: a
-/// `##` line inside a fenced code block or an HTML comment isn't a heading,
-/// and a line that renders as nothing, such as a comment, a thematic break,
-/// a fence line, or only whitespace, isn't text under a heading. A leading
-/// byte-order mark is ignored.
+/// it follows it. The note is parsed as CommonMark, so it is judged as a
+/// person sees it rendered: a required heading must be a top-level ATX
+/// `##` heading, outside code blocks, quotes, and lists, and a section has
+/// text only when something visible renders under it. A leading byte-order
+/// mark is ignored.
 pub fn check(text: &str) -> Option<ShapeProblems> {
     let sections = sections(text);
     let mut problems = ShapeProblems::default();
@@ -146,7 +147,7 @@ pub fn check(text: &str) -> Option<ShapeProblems> {
     for (index, heading) in HEADINGS.iter().enumerate() {
         let found: Vec<&Section> = sections
             .iter()
-            .filter(|section| section.level == 2 && section.heading == *heading)
+            .filter(|section| section.required_kind && section.heading == *heading)
             .collect();
         let line = format!("## {heading}");
         match found.as_slice() {
@@ -174,21 +175,17 @@ pub fn check(text: &str) -> Option<ShapeProblems> {
     (problems != ShapeProblems::default()).then_some(problems)
 }
 
-/// A heading of level 1 or 2 and whether any text follows it before the
-/// next such heading.
+/// A top-level heading of level 1 or 2, which ends the section before it,
+/// and whether visible text renders under it before the next one.
 struct Section {
-    level: usize,
+    /// Whether it is an ATX `##` heading, the only kind that can be a
+    /// required one; a Setext heading or a level-1 heading only ends the
+    /// section before it.
+    required_kind: bool,
+    /// Its rendered text, trimmed of whitespace and invisible characters.
     heading: String,
     position: usize,
     has_text: bool,
-}
-
-/// An open fenced code block: its fence character and length, and how far
-/// list markers indented its opening line, which its closing line may match.
-struct Fence {
-    mark: char,
-    length: usize,
-    list_width: usize,
 }
 
 /// The text without a leading byte-order mark, which an editor may save at
@@ -197,50 +194,45 @@ pub fn without_bom(text: &str) -> &str {
     text.strip_prefix('\u{FEFF}').unwrap_or(text)
 }
 
-/// The note's level-1 and level-2 headings, outside fenced code blocks and
-/// HTML comments, each with whether visible text follows it. Deeper headings
-/// and the visible lines inside a fenced block count as text.
+/// The note's top-level level-1 and level-2 headings, as the CommonMark
+/// parser reads them, each with whether visible text renders under it.
+/// Text counts from text and code events, including code blocks and the
+/// text of deeper headings and of headings inside quotes or lists. HTML
+/// (comments included), thematic breaks, and breaks never count.
 fn sections(text: &str) -> Vec<Section> {
+    let text = without_bom(text);
     let mut sections: Vec<Section> = Vec::new();
-    let mut fence: Option<Fence> = None;
-    let mut in_comment = false;
-    for line in without_bom(text).lines() {
-        if let Some(open) = &fence {
-            if closes(line, open) {
-                fence = None;
-            } else if visible(line) {
-                mark_text(&mut sections);
-            }
-            continue;
-        }
-        let line = if in_comment {
-            match line.find("-->") {
-                // The comment ends here; what follows it is read below.
-                Some(end) => &line[end + 3..],
-                None => continue,
-            }
-        } else {
-            if let Some(open) = opening_fence(line) {
-                fence = Some(open);
-                continue;
-            }
-            if let Some((level, heading)) = atx_heading(line)
-                && level <= 2
+    // How many quotes, lists, and other containers enclose the current event.
+    let mut depth = 0usize;
+    // The heading being read, while inside a top-level level-1 or level-2
+    // heading.
+    let mut heading: Option<Section> = None;
+    for (event, range) in Parser::new_ext(text, Options::empty()).into_offset_iter() {
+        match event {
+            Event::Start(Tag::Heading { level, .. })
+                if depth == 0 && matches!(level, HeadingLevel::H1 | HeadingLevel::H2) =>
             {
-                sections.push(Section {
-                    level,
-                    heading: heading.to_owned(),
+                heading = Some(Section {
+                    required_kind: level == HeadingLevel::H2 && is_atx(&text[range]),
+                    heading: String::new(),
                     position: sections.len(),
                     has_text: false,
                 });
-                continue;
             }
-            line
-        };
-        let (shown, unclosed) = without_comments(line);
-        in_comment = unclosed;
-        if visible(&shown) && !thematic_break(&shown) {
-            mark_text(&mut sections);
+            Event::End(TagEnd::Heading(_)) if depth == 0 && heading.is_some() => {
+                if let Some(mut done) = heading.take() {
+                    done.heading = trim_invisible(&done.heading).to_owned();
+                    sections.push(done);
+                }
+            }
+            Event::Start(tag) if is_container(&tag) => depth += 1,
+            Event::End(end) if is_container_end(&end) => depth = depth.saturating_sub(1),
+            Event::Text(content) | Event::Code(content) => match heading.as_mut() {
+                Some(open) => open.heading.push_str(&content),
+                None if visible(&content) => mark_text(&mut sections),
+                None => {}
+            },
+            _ => {}
         }
     }
     sections
@@ -252,161 +244,91 @@ fn mark_text(sections: &mut [Section]) {
     }
 }
 
-/// The line with each HTML comment taken out, and whether a comment it
-/// opens runs past its end.
-fn without_comments(line: &str) -> (String, bool) {
-    let mut shown = String::new();
-    let mut rest = line;
-    while let Some(start) = rest.find("<!--") {
-        shown.push_str(&rest[..start]);
-        match rest[start + 4..].find("-->") {
-            Some(end) => rest = &rest[start + 4 + end + 3..],
-            None => return (shown, true),
-        }
+/// Whether a block can hold headings that aren't top-level ones. The parser
+/// runs with no extensions, so quotes and lists are the only ones.
+fn is_container(tag: &Tag<'_>) -> bool {
+    matches!(tag, Tag::BlockQuote(_) | Tag::List(_) | Tag::Item)
+}
+
+fn is_container_end(end: &TagEnd) -> bool {
+    matches!(end, TagEnd::BlockQuote(_) | TagEnd::List(_) | TagEnd::Item)
+}
+
+/// Whether a heading's source is an ATX heading (`## Options`) rather than a
+/// Setext one (`Options` over `---`): after up to three spaces, one to six
+/// `#`s, then a space, a tab, or the end of the line. The parser's heading
+/// event doesn't say which kind it read, so the source decides.
+fn is_atx(source: &str) -> bool {
+    let rest = source.trim_start_matches(' ');
+    if source.len() - rest.len() > 3 {
+        return false;
     }
-    shown.push_str(rest);
-    (shown, false)
+    let hashes = rest.len() - rest.trim_start_matches('#').len();
+    let after = &rest[hashes..];
+    (1..=6).contains(&hashes) && (after.is_empty() || after.starts_with([' ', '\t', '\r', '\n']))
 }
 
 /// Whether `text` holds anything a reader sees: a character that is neither
-/// whitespace nor one of the zero-width characters.
+/// whitespace nor [`invisible`].
 fn visible(text: &str) -> bool {
-    const INVISIBLE: [char; 7] = [
-        '\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}', '\u{00AD}', '\u{180E}',
-    ];
-    text.chars()
-        .any(|c| !c.is_whitespace() && !INVISIBLE.contains(&c))
+    text.chars().any(|c| !c.is_whitespace() && !invisible(c))
 }
 
-/// Whether the line is a thematic break: up to three spaces of indent, then
-/// three or more of one of `-`, `*`, or `_`, with only spaces or tabs
-/// between them.
-fn thematic_break(line: &str) -> bool {
-    let Some(rest) = indented(line) else {
-        return false;
-    };
-    let marks: Vec<char> = rest.chars().filter(|c| *c != ' ' && *c != '\t').collect();
-    marks.len() >= 3 && ['-', '*', '_'].contains(&marks[0]) && marks.iter().all(|c| *c == marks[0])
+/// `text` without whitespace or [`invisible`] characters at either end.
+fn trim_invisible(text: &str) -> &str {
+    text.trim_matches(|c: char| c.is_whitespace() || invisible(c))
 }
 
-/// An ATX heading's level and text, without its closing `#`s, as CommonMark
-/// reads it: up to three spaces of indent, one to six `#`s, then a space or
-/// the end of the line.
-fn atx_heading(line: &str) -> Option<(usize, &str)> {
-    let rest = indented(line)?;
-    let level = rest.len() - rest.trim_start_matches('#').len();
-    if !(1..=6).contains(&level) {
-        return None;
-    }
-    let after = &rest[level..];
-    if !after.is_empty() && !after.starts_with([' ', '\t']) {
-        return None;
-    }
-    let text = after.trim();
-    let unclosed = text.trim_end_matches('#');
-    let text = if unclosed.is_empty() {
-        unclosed
-    } else if unclosed.ends_with([' ', '\t']) {
-        unclosed.trim_end()
-    } else {
-        text
-    };
-    Some((level, text))
+/// Whether `c` renders as nothing: a Unicode format character (category
+/// `Cf`, such as a zero-width space or a direction mark), or one of the
+/// other default-ignorable characters, such as the combining grapheme joiner
+/// and the variation selectors.
+fn invisible(c: char) -> bool {
+    FORMAT
+        .iter()
+        .chain(&OTHER_IGNORABLE)
+        .any(|(first, last)| (*first..=*last).contains(&c))
 }
 
-/// The fence a line opens: after any blockquote and list markers, up to
-/// three spaces of indent, then three or more backticks or tildes. A
-/// backtick run followed by another backtick on the line is a code span,
-/// not a fence.
-fn opening_fence(line: &str) -> Option<Fence> {
-    let (rest, list_width) = without_containers(line);
-    let (mark, length, info) = fence_run(indented(rest)?)?;
-    if mark == '`' && info.contains('`') {
-        return None;
-    }
-    Some(Fence {
-        mark,
-        length,
-        list_width,
-    })
-}
+/// Every character in Unicode category `Cf` (format), as of Unicode 17.0.
+const FORMAT: [(char, char); 21] = [
+    ('\u{00AD}', '\u{00AD}'),
+    ('\u{0600}', '\u{0605}'),
+    ('\u{061C}', '\u{061C}'),
+    ('\u{06DD}', '\u{06DD}'),
+    ('\u{070F}', '\u{070F}'),
+    ('\u{0890}', '\u{0891}'),
+    ('\u{08E2}', '\u{08E2}'),
+    ('\u{180E}', '\u{180E}'),
+    ('\u{200B}', '\u{200F}'),
+    ('\u{202A}', '\u{202E}'),
+    ('\u{2060}', '\u{2064}'),
+    ('\u{2066}', '\u{206F}'),
+    ('\u{FEFF}', '\u{FEFF}'),
+    ('\u{FFF9}', '\u{FFFB}'),
+    ('\u{110BD}', '\u{110BD}'),
+    ('\u{110CD}', '\u{110CD}'),
+    ('\u{13430}', '\u{1343F}'),
+    ('\u{1BCA0}', '\u{1BCA3}'),
+    ('\u{1D173}', '\u{1D17A}'),
+    ('\u{E0001}', '\u{E0001}'),
+    ('\u{E0020}', '\u{E007F}'),
+];
 
-/// Whether the line closes `open`: after any blockquote markers, indented no
-/// further than the list markers before the opening fence plus three
-/// spaces, a run of the same character at least as long, then only
-/// whitespace.
-fn closes(line: &str, open: &Fence) -> bool {
-    let mut rest = line;
-    while let Some(after) = blockquote_marker(rest) {
-        rest = after;
-    }
-    let indent = rest.len() - rest.trim_start_matches(' ').len();
-    if indent > open.list_width + 3 {
-        return false;
-    }
-    matches!(
-        fence_run(&rest[indent..]),
-        Some((mark, length, after)) if mark == open.mark && length >= open.length && after.trim().is_empty()
-    )
-}
-
-/// A fence's character, length, and the rest of its line, when `text`
-/// starts with three or more backticks or tildes.
-fn fence_run(text: &str) -> Option<(char, usize, &str)> {
-    let mark = text.chars().next().filter(|c| *c == '`' || *c == '~')?;
-    let length = text.len() - text.trim_start_matches(mark).len();
-    (length >= 3).then(|| (mark, length, &text[length..]))
-}
-
-/// The line after its blockquote and list markers, and how many bytes the
-/// list markers and their indent took. A line with no markers comes back
-/// whole, so the usual indent rules apply to it.
-fn without_containers(line: &str) -> (&str, usize) {
-    let mut rest = line;
-    let mut list_width = 0;
-    loop {
-        if let Some(after) = blockquote_marker(rest) {
-            rest = after;
-        } else if let Some(after) = list_marker(rest) {
-            list_width += rest.len() - after.len();
-            rest = after;
-        } else {
-            return (rest, list_width);
-        }
-    }
-}
-
-/// The text after a blockquote marker: spaces, `>`, and one optional space.
-fn blockquote_marker(text: &str) -> Option<&str> {
-    let after = text.trim_start_matches(' ').strip_prefix('>')?;
-    Some(after.strip_prefix(' ').unwrap_or(after))
-}
-
-/// The text after a list marker: spaces, then `-`, `*`, or `+`, or one to
-/// nine digits and `.` or `)`, then one space.
-fn list_marker(text: &str) -> Option<&str> {
-    let trimmed = text.trim_start_matches(' ');
-    let after = if let Some(after) = trimmed.strip_prefix(['-', '*', '+']) {
-        after
-    } else {
-        let digits = trimmed.len()
-            - trimmed
-                .trim_start_matches(|c: char| c.is_ascii_digit())
-                .len();
-        if !(1..=9).contains(&digits) {
-            return None;
-        }
-        trimmed[digits..].strip_prefix(['.', ')'])?
-    };
-    after.strip_prefix(' ')
-}
-
-/// The line without up to three spaces of indent, or `None` when it is
-/// indented more, which makes it code rather than a heading or fence.
-fn indented(line: &str) -> Option<&str> {
-    let indent = line.len() - line.trim_start_matches(' ').len();
-    (indent <= 3).then(|| &line[indent..])
-}
+/// The assigned default-ignorable characters outside `Cf`: the combining
+/// grapheme joiner, the Hangul fillers, two Khmer vowels that render as
+/// nothing, and the variation selectors.
+const OTHER_IGNORABLE: [(char, char); 9] = [
+    ('\u{034F}', '\u{034F}'),
+    ('\u{115F}', '\u{1160}'),
+    ('\u{17B4}', '\u{17B5}'),
+    ('\u{180B}', '\u{180D}'),
+    ('\u{180F}', '\u{180F}'),
+    ('\u{3164}', '\u{3164}'),
+    ('\u{FE00}', '\u{FE0F}'),
+    ('\u{FFA0}', '\u{FFA0}'),
+    ('\u{E0100}', '\u{E01EF}'),
+];
 
 /// The longest increasing run of `values`, not necessarily contiguous, as
 /// the values it keeps: the headings already in order. The rest are out of

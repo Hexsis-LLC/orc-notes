@@ -492,3 +492,162 @@ mod given_a_heading_indented_four_spaces {
         assert_eq!(listed(&error.details, "missing"), ["## Options"]);
     }
 }
+
+mod given_a_comment_opener_inside_inline_code {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_headings_after_it_are_found() {
+        let note = with_block_after_first("Write `<!--` to start a comment.");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_an_unclosed_comment_opener_in_the_middle_of_a_line {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_headings_after_it_are_found() {
+        let note = with_block_after_first("Arrows like <!-- are odd.");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_a_comment_opener_inside_indented_code {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_headings_after_it_are_found() {
+        let note = with_block_after_first("    echo '<!--'");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_a_quoted_fence_line_inside_a_top_level_fence {
+    use super::*;
+
+    /// `## What this is`, then a ```` ```md ```` block whose first line is
+    /// `> ``` ` and which holds the other five sections, so a person sees
+    /// only the first heading.
+    fn note() -> String {
+        format!(
+            "{}\n```md\n> ```\n{}```\n",
+            note_of(&SECTIONS[..1]),
+            note_of(&SECTIONS[1..])
+        )
+    }
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_details_name_the_five_headings_in_the_block_missing() {
+        let error = HumanNote::new(&note()).unwrap_err();
+
+        assert_eq!(listed(&error.details, "missing").len(), 5);
+    }
+}
+
+mod given_an_unclosed_fence_in_a_blockquote {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_headings_after_the_quote_are_found() {
+        let note = with_block_after_first("> ```\n> code");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_an_unclosed_fence_in_a_list_item {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_headings_after_the_list_are_found() {
+        let note = with_block_after_first("- ```\n  code");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_a_list_item_fence_closed_three_spaces_past_the_item_content {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_headings_after_it_are_found() {
+        let note = with_block_after_first("- item\n  ```\n  x\n     ```");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_a_section_holding_only_a_left_to_right_mark {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_details_name_it_empty() {
+        let error = HumanNote::new(&note_of(&with_text("Options", "\u{200E}"))).unwrap_err();
+
+        assert_eq!(listed(&error.details, "empty"), ["## Options"]);
+    }
+}
+
+mod given_a_section_holding_only_variation_selectors {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_details_name_it_empty() {
+        let error =
+            HumanNote::new(&note_of(&with_text("Options", "\u{034F}\u{FE0F}"))).unwrap_err();
+
+        assert_eq!(listed(&error.details, "empty"), ["## Options"]);
+    }
+}
+
+mod given_a_heading_ending_in_a_zero_width_space {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        let note = note_of(&SECTIONS).replace("## Options\n", "## Options\u{200B}\n");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}
+
+mod given_a_setext_heading_in_place_of_a_required_one {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_details_name_that_heading_missing() {
+        let note = note_of(&SECTIONS).replace("## Options\n", "Options\n-------\n");
+
+        let error = HumanNote::new(&note).unwrap_err();
+
+        assert_eq!(listed(&error.details, "missing"), ["## Options"]);
+    }
+}
+
+mod given_a_required_heading_inside_a_blockquote {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_the_details_name_that_heading_missing() {
+        let note = note_of(&SECTIONS).replace("## Options\n", "> ## Options\n");
+
+        let error = HumanNote::new(&note).unwrap_err();
+
+        assert_eq!(listed(&error.details, "missing"), ["## Options"]);
+    }
+}
+
+mod given_a_required_heading_in_bold {
+    use super::*;
+
+    #[test]
+    fn when_it_is_made_a_human_note_then_it_is_accepted() {
+        let note = note_of(&SECTIONS).replace("## Options\n", "## **Options**\n");
+
+        assert!(HumanNote::new(&note).is_ok(), "{:?}", HumanNote::new(&note));
+    }
+}

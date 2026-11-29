@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-06f0dd63c0b80f525a8e94249b8be04c",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "09cf25029aa43143fc1f3252c5cec75bc3f4342981488a455dee5f361c4910f0",
+  "baseCommit": "05b4d797f5394c96cc4204b00eff89b552189c2d",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/structured-human-notes-parser.json",
+      "sha256": "736bb4ec1fde7dc7dbd71c71a1d41b8f0498ccab77b6345d0ad620f898dc88ec"
+    }
+  ]
+}

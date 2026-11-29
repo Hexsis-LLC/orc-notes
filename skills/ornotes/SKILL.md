@@ -94,7 +94,7 @@ A human note is Markdown on an entry, beside your body, written for a person who
 5. `## My recommendation`: the option you recommend, and why.
 6. `## How to answer`: the exact commands, links, or words the person uses to answer.
 
-Give each section its own heading and paragraphs. An HTML comment, a thematic break (`---`), a code block with nothing in it, or whitespace alone isn't text under a heading, and a `##` line inside a code block or a comment isn't a heading. Every command that writes a note refuses one that doesn't follow this shape with `HUMAN_NOTE_INVALID` and writes nothing. The refusal names the missing, out-of-order, repeated, or empty headings and shows the template. Notes written before this rule stay as they are.
+Give each section its own heading and paragraphs. The CLI reads the note as CommonMark, as a person sees it rendered. Each required heading must be a top-level `## ` line, not one inside a code block, comment, quote, or list, and not text underlined with `---`. An HTML comment, a thematic break (`---`), a code block with nothing in it, or whitespace and invisible characters alone isn't text under a heading. Every command that writes a note refuses one that doesn't follow this shape with `HUMAN_NOTE_INVALID` and writes nothing. The refusal names the missing, out-of-order, repeated, or empty headings and shows the template. Notes written before this rule stay as they are.
 
 For anything longer than a sentence, write the note in a file and pass `--human-note-file <path>` (or `entry human-note set --file <path>`) rather than `--human-note <text>`: a file keeps the headings and blank lines, where shell quoting easily runs them into one line.
 
