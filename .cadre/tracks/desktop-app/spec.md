@@ -2,7 +2,7 @@
 
 - Track: `desktop-app`
 - Type: `feature`
-- Revision: 3
+- Revision: 4
 - Status: proposed
 
 ## Goal and scope
@@ -23,10 +23,12 @@ Revision 2 folds in the owner's decisions of 2026-11-29 made after the plan was 
 
 Revision 3 folds in the owner's decision of 2026-11-29 on the offline check: an HTTP library may be among the dependencies, and what's forbidden is a network request (NFR-001, AC-026).
 
+Revision 4 folds in the owner's decision of 2026-11-29 to show each session's log in the app: a read-only Log tab on each session, newest first, with entry IDs linked, updating live (FR-031, AC-042, AC-043).
+
 In scope:
 
 - **Scaffolding:** a Tauri 2 app with a SvelteKit front end under `apps/desktop`, the front end's checks in `task check`, Svelte's official agent skills in `skills-lock.json`, and `task app:dev` to run it locally.
-- **Views:** workspace cards; inside a workspace, a list grouped by status group (the default), the map, and an optional Kanban view, with the last view remembered, and an Instructions tab; an activity feed; entry detail with the human note first, versions, and comparisons; a Waiting on you section; and a machine-level Instructions screen.
+- **Views:** workspace cards; inside a workspace, a list grouped by status group (the default), the map, and an optional Kanban view, with the last view remembered, and an Instructions tab; a Log tab on each session; an activity feed; entry detail with the human note first, versions, and comparisons; a Waiting on you section; and a machine-level Instructions screen.
 - **Navigation:** filters that live in references, copy-link everywhere, and opening `ornotes://` references, including an entry's human note and an instruction.
 - **Behaviour:** live updates when the CLI writes, a manual refresh as a fallback, and closing the window leaves the app running.
 - **Management:** an About and settings screen showing the app, CLI, and skill versions, where a person installs, updates, or removes the skill.
@@ -61,7 +63,7 @@ The app reads data that track `strict-cli` adds: human notes, fog resolutions, a
 - FR-007: The Kanban view has one column per status group, across workflows. When the workflow filter names one workflow, the columns are that workflow's statuses, in order. Cards are read-only: nothing can be dragged.
 - FR-008: The app remembers on this machine the last view used in each workspace (list, map, or Kanban) and opens the workspace in it.
 - FR-009: Filters: session, workflow, status group, status, needing the human, and text (title and body). The other filters that [ADR 0003](../../../docs/adr/0003-references-and-ids.md) defines, `parent`, `all`, and `deleted`, also work. Filters narrow the list and the Kanban view. On the map, entries that don't match are dimmed and keep their place. A workspace's filters are one-to-one with the ADR 0003 filtered-view reference, so copying the view's link and opening it later restores exactly those filters.
-- FR-010: The workspace shows its sessions: by default the open ones, and the closed ones too when asked. Each shows its harness, last activity, unfinished-entry count, and open fog count. Selecting a session sets the session filter.
+- FR-010: The workspace shows its sessions: by default the open ones, and the closed ones too when asked. Each shows its harness, last activity, unfinished-entry count, and open fog count. Selecting a session sets the session filter, and each session offers its Log tab (FR-031).
 - FR-011: The activity feed lists every version written in the workspace, newest first. Each item shows the entry's ID and title, the version number, the acting session, the time, and the fields that changed. The feed filters by session and loads more as the person scrolls, in pages of 100. Activating an item opens that version compared with the one before it.
 - FR-012: Entry detail shows the entry's ID, title, workflow, status (with its group and any needing-the-human mark), session, parent, children, "blocked by" links, the entries it blocks, "related to" links, attached fog items (following FR-026), and when it was created and last changed. Its human note and its body follow FR-023, both rendered as Markdown. A deleted entry is marked deleted.
 - FR-013: Markdown is CommonMark plus GitHub-flavoured tables, task lists, strikethrough, and autolinks. Task-list checkboxes can't be ticked.
@@ -85,7 +87,7 @@ The app reads data that track `strict-cli` adds: human notes, fog resolutions, a
 
 ### Behaviour
 
-- FR-019: When any process commits a change to the database, the view on screen updates without the person doing anything. This covers cards, lists, the map, Kanban, the feed, entry detail and its human note, Waiting on you and its counts, and the Instructions screen and tab. Every new entry and every change shows with no refresh. Scroll position, focus, and filters stay as they were. An entry that's deleted while it's on screen shows as deleted.
+- FR-019: When any process commits a change to the database, the view on screen updates without the person doing anything. This covers cards, lists, the map, Kanban, the feed, entry detail and its human note, Waiting on you and its counts, the Instructions screen and tab, and a session's Log tab. Every new entry and every change shows with no refresh. Scroll position, focus, and filters stay as they were. An entry that's deleted while it's on screen shows as deleted.
 - FR-020: Closing the window hides it and leaves the app running, and live updates continue. Clicking the Dock icon, or opening a reference, shows the window again. Quitting (`Cmd+Q` or the app menu) exits.
 
 ### Management
@@ -112,6 +114,10 @@ The app reads data that track `strict-cli` adds: human notes, fog resolutions, a
 - FR-028: The navigation gains an **Instructions** screen for the machine's instructions: the global instructions, then the harness instructions grouped by harness. Each instruction shows its text, its cadence, and its ID, with copy link. Removed instructions don't show.
 - FR-029: Each workspace gains an **Instructions** tab beside its views. It shows the workspace's instructions, with the same fields and copy link as FR-028, and the reference generated from the workspace's live workflows: each workflow's statuses in order with their status groups and needing-the-human marks, and its transitions. The tab isn't one of the remembered views of FR-008.
 - FR-030: An instruction has an ADR 0003 reference, which the core builds and parses and the CLI's `ornotes link` and `ornotes show` support, so a person can hand it to an agent. The form can't be mistaken for a workspace reference; ADR 0009 records it with an Amended note on ADR 0003. Instructions are read-only in the app: no control changes one, and a person asks an agent to change it (FR-003).
+
+### Session log
+
+- FR-031: Each session has a **Log** tab showing its **Session log**: every line, newest first, with its text and its time (relative, with the exact time on hover). Each entry a line names shows as its ID, linked to that entry's detail; an entry deleted since still links, and its detail shows it deleted. The tab loads more as the person scrolls, in pages of 100. It's read-only: nothing in it adds, changes, or removes a line (FR-003). New lines appear as they're written (FR-019). The tab is reached from the sessions panel and from the workspace while it's filtered to one session; it isn't one of the remembered views of FR-008, and it adds no reference form: its copy link copies the session's reference.
 
 ## Non-Functional Requirements
 
@@ -169,7 +175,7 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 - AC-003 (FR-002, FR-019): Given the app started with no database, when the core creates one and adds a workspace, then a data-changed event fires and the workspace list command returns that workspace.
 - AC-004 (FR-003, NFR-002): Given a seeded database, when every registered app command runs with valid arguments, except the skill commands, then the database's `data_version`, row counts, and newest version ID are unchanged. And when the app's connection tries to write, then SQLite refuses with a read-only error.
 - AC-005 (NFR-002): Given the app's build manifest and capability files, then the registered commands and the granted permissions each equal a pinned list. The test says that an addition needs review, because the list enforces the read-only decision.
-- AC-006 (NFR-002, FR-030): Given each view rendered with seeded data, including the Instructions screen and tab, then it holds no control whose action would change a session, an entry, a fog item, or an instruction. Its only actions are navigating, filtering, switching views, expanding or collapsing sections, toggling dismissed fog, refreshing, copying links, and opening references.
+- AC-006 (NFR-002, FR-030): Given each view rendered with seeded data, including the Instructions screen and tab and a session's Log tab, then it holds no control whose action would change a session, an entry, a fog item, or an instruction. Its only actions are navigating, filtering, switching views, expanding or collapsing sections, toggling dismissed fog, refreshing, copying links, and opening references.
 - AC-007 (FR-004): Given three workspaces with different last activity, open sessions, and needing-the-human entries, when the workspace list renders, then the cards appear most recently active first, and each shows its name, repository path, last activity, open-session count, and waiting-on-you count.
 - AC-008 (FR-005): Given entries in each status group, including a done and a deleted one, when a workspace opens in the list view, then the entries are grouped as to do, in progress, then waiting, each with its count. The done and deleted entries are absent. With the `all` filter, the done group appears.
 - AC-009 (FR-006): Given a session where `e2` is blocked by `e1`, `e3` is blocked by `e2`, `e4` has children and a fog item, and a top-level fog item exists, when the map layout is computed, then `e1`, `e2`, and `e3` are in columns 0, 1, and 2. `e4`'s card shows its child and fog counts, and the top-level fog item sits at the end of the lane.
@@ -208,6 +214,7 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
   - Waiting on you, with human notes as the main content;
   - the map and entry detail with dismissed fog hidden, then shown with the toggle;
   - the Instructions screen and a workspace's Instructions tab;
+  - a session's Log tab, following an entry ID to its detail;
   - the refresh button and `Cmd+R`.
 
   It also checks that:
@@ -230,6 +237,8 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
 - AC-039 (FR-030): Given instruction i3, when `ornotes link instruction i3` runs, then it prints the ADR 0003 instruction reference; when `ornotes show` opens it, then it prints i3; when the app routes it, then the Instructions screen shows i3 in view; and when copy link runs on i3 in the app, then the clipboard holds the same reference. Given a reference naming a missing instruction, when it's routed, then a clear message shows and the current view stays.
 - AC-040 (NFR-012, NFR-001): Given the front end's stylesheets and assets, then every `@font-face` source is a relative URL to a font file bundled in the app, each such file exists, and no stylesheet names a remote origin.
 - AC-041 (NFR-013, manual): Given a checkout set up with `scripts/bootstrap.sh` and `task setup` and Phase 3's commands in place, when the owner runs `task app:dev`, then the app opens on the owner's real data folder and shows their workspaces, and after browsing every view the database's bytes and `data_version` are unchanged.
+- AC-042 (FR-031, FR-019): Given session s1 with three log lines, the second naming e2, when s1's Log tab renders, then the lines show newest first, each with its text and time, and e2 shows as a link that routes to e2's detail; the tab holds no control that adds, changes, or removes a line. When another connection adds a fourth line and the data-changed event arrives, then the new line shows first without a refresh.
+- AC-043 (FR-031): Given session s1 with 150 log lines and session s2 with one, when the app's session-log command runs for s1, then it returns the newest 100, newest first, each with its text, time, and the entries it names, and a cursor; when it runs again with that cursor, then it returns the remaining 50 and no cursor; and no line from s2 appears.
 
 ## Dependencies
 
@@ -293,7 +302,6 @@ Each criterion names the requirements it covers. Rust tests set `ORNOTES_DATA_DI
   - installing the skill for Codex, and warning about older copies inside projects (a later CLI track);
   - an app-wide activity feed across workspaces;
   - a view type kept in references, since ADR 0003 has no such filter, and the dismissed-fog toggle kept in references, for the same reason;
-  - showing each session's **Session log**: whether the app shows it is an open owner question, asked at the design pause (T4.7), and it enters scope only through a Cadre revise;
   - session events, fog events, and the reasons `strict-cli` records, other than a dismissed fog item's reason (FR-026);
   - instructions pending acknowledgement (see Dependent-track impact);
   - changing an instruction from the app, which stays out with every other write (FR-003).

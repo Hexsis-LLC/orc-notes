@@ -1,8 +1,8 @@
 # Plan: Desktop app (read-only)
 
 - Track: `desktop-app`
-- Spec revision: 3
-- Plan revision: 3
+- Spec revision: 4
+- Plan revision: 4
 - Status: proposed
 
 Phase 1 lays the foundation. Two lines then run in parallel: the Rust line (Phase 2, then Phase 3) and the front-end foundation (Phase 4), which builds against the command contract that Phase 1 writes in `docs/design/desktop-app.md`, with Tauri's IPC mocked.
@@ -37,7 +37,7 @@ When this phase is done:
 
 Manual verification: on this branch, `scripts/bootstrap.sh`, `task setup`, and `task check` pass, and `task app:dev` opens an empty OR Notes window. The ADRs and the design doc agree with the spec and are listed in `docs/adr/README.md` and `docs/README.md`, and the register entry and the overview agree with the spec.
 
-- [ ] T1.1 On this branch, which has merged `main` with the asdf tooling, scaffold `apps/desktop`:
+- [x] T1.1 On this branch, which has merged `main` with the asdf tooling, scaffold `apps/desktop`: <!-- commit: c2e6e4b -->
   - a SvelteKit project in TypeScript, with Svelte 5 and `@sveltejs/adapter-static` in SPA mode (`fallback: 'index.html'`, `ssr = false`, no prerendering);
   - `apps/desktop/src-tauri`, added to the Cargo workspace as the `ornotes-desktop` crate, with identifier `com.exaby73.ornotes`, product name "OR Notes", the workspace version, and macOS-only bundle settings;
   - `@tauri-apps/cli` as a devDependency, run as `pnpm tauri`;
@@ -47,7 +47,7 @@ Manual verification: on this branch, `scripts/bootstrap.sh`, `task setup`, and `
   - the removal of the CLI's test that `Cargo.lock` names no HTTP client crate, which Tauri's mobile dependencies fail, and a Changed note on "Keep OR Notes offline-only and open source" in `docs/product-decisions.md` that an HTTP library among the dependencies is allowed and only network requests are forbidden (owner decision of 2026-11-29) (FR-001, NFR-001, NFR-010, NFR-011, NFR-013).
   - Task dependencies: none
   - Commit group: scaffold
-- [ ] T1.2 Add the front end's checks:
+- [x] T1.2 Add the front end's checks: <!-- commit: e71555c -->
   - Prettier with `prettier-plugin-svelte`, and a `.prettierignore` that excludes `.cadre/`;
   - ESLint with `eslint-plugin-svelte` and `typescript-eslint`, where `svelte/no-at-html-tags` is an error, and `no-restricted-globals` and `no-restricted-syntax` ban `fetch`, `XMLHttpRequest`, `WebSocket`, and `EventSource`;
   - `svelte-check`;
@@ -92,9 +92,9 @@ Manual verification: on this branch, `scripts/bootstrap.sh`, `task setup`, and `
   Update the desktop section of `docs/product/overview.md`, which never listed instructions, for all three: the Instructions screen and tab, read-only; live updates with the manual refresh beside them; and the functional design with strict alignment. It also describes human notes as the main content with the agent's notes collapsed, and dismissed fog hidden by default behind a toggle (FR-023, FR-026, FR-027, FR-028, FR-029, FR-030, NFR-012).
   - Task dependencies: none
   - Commit group: product-docs
-- [ ] T1.9 User Manual Verification
+- [x] T1.9 User Manual Verification <!-- commit: e71555c -->
 
-- Phase completion commit: pending
+- Phase completion commit: `e71555c`
 
 ## Phase 2: Core reads, read-only store, and shared skill rules
 
@@ -122,9 +122,10 @@ Manual verification: core and CLI tests show the read-only open refusing writes 
   - Waiting on you across workspaces;
   - the workspace's activity feed: versions newest first, filtered by session, with a cursor on the version ID and pages of 100;
   - the entries a given entry blocks;
-  - open fog counts per session.
+  - open fog counts per session;
+  - a session's log lines, newest first, in pages of 100 with a cursor, each with the entries it names.
 
-  Each read has Given/When/Then tests (FR-004, FR-010, FR-011, FR-012, FR-015, FR-026).
+  Each read has Given/When/Then tests (FR-004, FR-010, FR-011, FR-012, FR-015, FR-026, FR-031, AC-043).
   - Task dependencies: T2.1
   - Commit group: overview-reads
 - [ ] T2.4 Add the core's human-note reads for the app, reusing what `strict-cli` added: an entry's human note now or as of a version, and a line diff of the note between two versions. Check that the reads the app shares with the CLI carry `has_human_note` and never the note's text. Each read has Given/When/Then tests (FR-014, FR-024, AC-033).
@@ -164,9 +165,9 @@ Manual verification: Rust tests pass against temporary data folders. In `task ap
 
 - [ ] T3.1 Implement the command layer in `ornotes-desktop`:
   - plain functions over an app state holding the read-only store, reopened when the database appears or its schema changes;
-  - Tauri command wrappers for every command in the design doc: workspaces, Waiting on you, a workspace with its sessions and workflows, the entry list with ADR 0003 filters, the map with each fog item's resolution, an entry, its human note now or at a version, history, a version, a comparison with the human note's diff, activity, the machine's instructions, a workspace's instructions and workflow reference, building and resolving references, app and CLI versions (the CLI found through the login shell with a timeout), and skill status, install, update, and remove;
+  - Tauri command wrappers for every command in the design doc: workspaces, Waiting on you, a workspace with its sessions and workflows, the entry list with ADR 0003 filters, the map with each fog item's resolution, an entry, its human note now or at a version, history, a version, a comparison with the human note's diff, activity, a session's log, the machine's instructions, a workspace's instructions and workflow reference, building and resolving references, app and CLI versions (the CLI found through the login shell with a timeout), and skill status, install, update, and remove;
   - errors carry the core's code, message, and details;
-  - a `tauri::test` harness that seeds a temporary `ORNOTES_DATA_DIR` through the core, with tests per command (FR-002, FR-021, FR-022, FR-024, FR-026, FR-028, FR-029, AC-003, AC-024, AC-025, AC-033).
+  - a `tauri::test` harness that seeds a temporary `ORNOTES_DATA_DIR` through the core, with tests per command (FR-002, FR-021, FR-022, FR-024, FR-026, FR-028, FR-029, FR-031, AC-003, AC-024, AC-025, AC-033, AC-043).
   - Task dependencies: none
   - Commit group: commands
 - [ ] T3.2 Enforce the boundary from ADR 0007: a `build.rs` app manifest listing the commands, `capabilities/default.json` granting exactly them plus the plugin permissions, and the CSP in `tauri.conf.json`. Add pinned tests for the command list, the permissions, and the CSP's origins, each saying why it's pinned, and a test that every non-skill command leaves `data_version`, row counts, and the newest version ID unchanged (NFR-001, NFR-002, AC-004, AC-005, AC-026).
@@ -196,7 +197,7 @@ When this phase is done:
 - the app has its visual design in light and dark, following the owner's pick, with bundled fonts;
 - it has a typed API client with IPC mocks for tests, the route and filter model shared with references, copy-link and Open reference, the manual refresh, the workspace list with its database-state screens, and the workspace shell with its sessions panel, remembered view, and view preferences;
 - every view built later has its place;
-- the owner has approved the look and answered whether the app shows the session log.
+- the owner has approved the look.
 
 This phase starts only after the orchestrator sends the owner's design pick. Manual verification: the owner approves the screenshots of the workspace list, the workspace shell, and the design system in both themes (T4.7), and Vitest passes with the IPC mocked. The barrier also waits for Phase 3 to be integrated, then `task app:dev` opens the owner's real database read-only (NFR-013, AC-041).
 
@@ -207,10 +208,10 @@ This phase starts only after the orchestrator sends the owner's design pick. Man
   - motion that honours `prefers-reduced-motion`;
   - the app shell with navigation for Workspaces, Waiting on you, Instructions, and About and settings, and a toolbar holding Open reference and the refresh button.
 
-  Record the pick, the tokens, and the alignment rules in `docs/design/desktop-app.md`. Add unit tests that every declared text and background pair reaches 4.5:1, and that every `@font-face` source is a bundled relative URL and no stylesheet names a remote origin (NFR-006, NFR-012, AC-028, AC-040).
+  Record the pick, the tokens, and the alignment rules in `docs/design/desktop-app.md`, and record two owner decisions of 2026-11-29 in `docs/product-decisions.md` under the `docs-governance` skill: the pick of treatment A, quiet neutral, and showing each session's log in a Log tab. Add unit tests that every declared text and background pair reaches 4.5:1, and that every `@font-face` source is a bundled relative URL and no stylesheet names a remote origin (NFR-006, NFR-012, FR-031, AC-028, AC-040).
   - Task dependencies: none
   - Commit group: design-foundation
-- [ ] T4.2 Write the typed API client in `src/lib/api`: one function per command in the design doc, the events (`data-changed`, `open-reference`, `refresh`), and the error type. Add shared test utilities built on `@tauri-apps/api/mocks` (`mockIPC`) and a live-query helper that fetches again on `data-changed` and on a manual refresh and keeps the component's state. Add a test pinning the command names to the same list the Rust test pins (FR-019, FR-027, AC-023).
+- [ ] T4.2 Write the typed API client in `src/lib/api`: one function per command in the design doc, the events (`data-changed`, `open-reference`, `refresh`), and the error type. Add shared test utilities built on `@tauri-apps/api/mocks` (`mockIPC`) and a live-query helper that fetches again on `data-changed` and on a manual refresh and keeps the component's state. Add the `session_log` command and the session Log tab's route to the design doc's contract first. Add a test pinning the command names to the same list the Rust test pins (FR-019, FR-027, FR-031, AC-023).
   - Task dependencies: none
   - Commit group: api-client
 - [ ] T4.3 Build navigation:
@@ -223,7 +224,7 @@ This phase starts only after the orchestrator sends the owner's design pick. Man
 - [ ] T4.4 Build the workspace list: cards in FR-004's order with every field and copy link, plus the screens for no database, an older schema, and a newer schema, each telling the person what to do (FR-002, FR-004, AC-007).
   - Task dependencies: T4.3
   - Commit group: workspace-list
-- [ ] T4.5 Build the workspace shell: the header with copy link, the sessions panel (open sessions by default, closed ones on request, each with its open fog count, selecting one sets the session filter), the view switcher, and the Instructions tab's place beside the views. Add the view preferences in the webview's storage, wrapped so a storage failure falls back to the defaults: the last view per workspace (list, map, or Kanban, never the Instructions tab) and the dismissed-fog toggle, off by default (FR-008, FR-010, FR-026, FR-029, AC-013, AC-016).
+- [ ] T4.5 Build the workspace shell: the header with copy link, the sessions panel (open sessions by default, closed ones on request, each with its open fog count, selecting one sets the session filter), the view switcher, the Instructions tab's place beside the views, and each session's Log tab place, reached from the sessions panel and from a workspace filtered to one session. Add the view preferences in the webview's storage, wrapped so a storage failure falls back to the defaults: the last view per workspace (list, map, or Kanban, never the Instructions tab) and the dismissed-fog toggle, off by default (FR-008, FR-010, FR-026, FR-029, FR-031, AC-013, AC-016).
   - Task dependencies: T4.3
   - Commit group: workspace-shell
 - [ ] T4.6 Build the manual refresh: the toolbar's refresh button, `Cmd+R` (through the menu's `refresh` event and a key handler that stops the webview reloading), re-running every live query the current view holds while keeping filters, scroll position, and focus, and a brief, quiet confirmation announced politely. Live updates keep running before, during, and after it (FR-027, AC-036).
@@ -231,10 +232,9 @@ This phase starts only after the orchestrator sends the owner's design pick. Man
   - Commit group: manual-refresh
 - [ ] T4.7 Owner's first look at the visual design, a manual verification by the owner:
   - The orchestrator brings the owner screenshots, in light and dark, of the workspace list, the workspace shell, and the design system (tokens, type, focus, alignment, and motion).
-  - The orchestrator asks the owner whether the app shows each session's log; a yes enters scope only through a Cadre revise.
   - Phases 5 to 8 don't start until the owner approves the look, including in Autonomous mode, where this is a pause for an external prerequisite.
   - The task applies any changes the owner asks for to the design foundation, takes new screenshots, and asks again.
-  - It records the approval date and the session-log answer in `docs/design/desktop-app.md`.
+  - It records the approval date in `docs/design/desktop-app.md`.
   - Task dependencies: T4.4, T4.5, T4.6
   - Commit group: design-first-look
 - [ ] T4.8 User Manual Verification
@@ -289,13 +289,13 @@ When this phase is done, the map shows the workspace, a session, or an entry in 
 
 - Phase completion commit: pending
 
-## Phase 7: Entry detail, human notes, versions, activity, and Waiting on you
+## Phase 7: Entry detail, human notes, versions, activity, session logs, and Waiting on you
 
 - Phase dependencies: P3, P4
 
 ### Outcome
 
-When this phase is done, people can read any entry with its human note first, its agent's notes, links, versions, and comparisons; follow the activity feed; and see everything waiting on them, led by human notes. Manual verification: in `task app:dev` against a seeded data folder, open an entry with hostile Markdown in its body and its human note, expand its "Agent notes", open an entry's human-note reference with and without a note, step through its versions and a comparison, scroll the activity feed past 100 items, and open Waiting on you.
+When this phase is done, people can read any entry with its human note first, its agent's notes, links, versions, and comparisons; follow the activity feed and each session's log; and see everything waiting on them, led by human notes. Manual verification: in `task app:dev` against a seeded data folder, open an entry with hostile Markdown in its body and its human note, expand its "Agent notes", open an entry's human-note reference with and without a note, step through its versions and a comparison, scroll the activity feed past 100 items, read a session's Log tab past 100 lines and follow an entry ID from it, and open Waiting on you.
 
 - [ ] T7.1 Build the Markdown renderer: parse with `mdast-util-from-markdown` and the GFM extensions, and render each node with Svelte components. Raw HTML nodes show as text, images as links, `ornotes://` links route in the app, `http`, `https`, and `mailto` links go to the opener, and other links show as text. Tests use AC-018's hostile body, as a body and as a human note (FR-013, NFR-003, AC-018).
   - Task dependencies: none
@@ -312,7 +312,10 @@ When this phase is done, people can read any entry with its human note first, it
 - [ ] T7.5 Build Waiting on you: entries needing the human across workspaces, grouped by workspace and most recently changed first, each led by its human note through the shared notes component, with the total in the navigation, announced politely when it changes (FR-015, FR-023, AC-020, AC-032).
   - Task dependencies: T7.2
   - Commit group: waiting
-- [ ] T7.6 User Manual Verification
+- [ ] T7.6 Build each session's Log tab: its lines newest first with text and time, each named entry as a link to its detail, more loaded on scroll in pages of 100, copy link for the session's reference, read-only, and live updates (FR-031, FR-019, AC-042).
+  - Task dependencies: none
+  - Commit group: session-log
+- [ ] T7.7 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -356,7 +359,7 @@ When this phase is done:
 
 Manual verification: `task check` and `task bench` pass. A hand check of contrast, focus, and alignment in both themes, and of the seeded 1,000-entry workspace against NFR-005's interaction targets, is recorded in the handoff.
 
-- [ ] T9.1 Accessibility: run axe-core in a component test for every view with seeded data, including the Instructions screen and tab and the "Agent notes" section, add keyboard tests for every interactive path, and fix what they find. Check rendered contrast, focus visibility, and reduced motion by hand in both themes (NFR-006, AC-028).
+- [ ] T9.1 Accessibility: run axe-core in a component test for every view with seeded data, including the Instructions screen and tab, a session's Log tab, and the "Agent notes" section, add keyboard tests for every interactive path, and fix what they find. Check rendered contrast, focus visibility, and reduced motion by hand in both themes (NFR-006, AC-028).
   - Task dependencies: none
   - Commit group: accessibility
 - [ ] T9.2 Add the cross-view tests: no view holds a control that changes a session, an entry, a fog item, or an instruction, its only actions being navigating, filtering, switching views, expanding or collapsing sections, toggling dismissed fog, refreshing, copying links, and opening references; and ESLint rejects a planted `fetch` and `{@html}` (NFR-001, NFR-002, NFR-003, AC-006, AC-026).
@@ -379,7 +382,7 @@ Manual verification: `task check` and `task bench` pass. A hand check of contras
 The orchestrator verifies the complete track against the approved specification and acceptance criteria. The deciding step is AC-030:
 
 1. Build the release `.app` from the track's branch with `pnpm tauri build --bundles app`, copy it into `/Applications`, and open it on the orchestrator's own real dogfood workspace.
-2. Use every view: the workspace cards; the list, map (drill-down, chain highlight, and dismissed fog hidden then shown), and Kanban views; every filter, with a copied filtered-view link opened again; the activity feed; an entry's detail with its human note first and its collapsed "Agent notes", a past version, and a comparison; Waiting on you, led by human notes; the Instructions screen and a workspace's Instructions tab; and the refresh button and `Cmd+R`.
+2. Use every view: the workspace cards; the list, map (drill-down, chain highlight, and dismissed fog hidden then shown), and Kanban views; every filter, with a copied filtered-view link opened again; the activity feed; an entry's detail with its human note first and its collapsed "Agent notes", a past version, and a comparison; Waiting on you, led by human notes; the Instructions screen and a workspace's Instructions tab; a session's Log tab; and the refresh button and `Cmd+R`.
 3. Run `open ornotes://<workspace>/entry/<entry>` and `open ornotes://<workspace>/entry/<entry>/human-note`, and check that each lands where it should.
 4. Make an `ornotes` write and see it appear within a second, with no refresh.
 5. Close the window and bring it back from the Dock.
