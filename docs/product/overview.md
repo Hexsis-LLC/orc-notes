@@ -69,10 +69,10 @@ OR Notes runs on the user's machine. Its only network traffic is checking for an
 - It is as strict as possible: wherever it could refuse, require, or record explicitly, it doesn't warn, fall back to a default, or silently forgive.
 - It adds the instructions that are due, by their cadence, to its normal output, so the agent can't miss them, and holds the session's writes until each is acknowledged.
 - `ornotes log add` writes a line in the acting session's log, naming any related entries, and `ornotes log` lists the log, of the workspace or one session, since a point in time, newest last.
-- It keeps no state between calls and never needs the desktop app running. Its settings, including the update-check switch it shares with the desktop app, and the time of its last update check live in the app-data folder.
+- It keeps no state between calls and never needs the desktop app running. Its settings, including the update-check switch it shares with the desktop app, and the desktop app's last update check, which the CLI reads, live in the app-data folder.
 - `ornotes link` builds **References** (`ornotes://` links) to a workspace, session, entry, version, comparison, or filtered view, and `ornotes show` opens them.
 - It writes the OR Notes skill into the global skill folders of Claude Code and Codex and refreshes it on the first run after the CLI is upgraded. It refuses writes while the skill is missing, failed to refresh, would be downgraded, or is older in a copy installed inside the project, and after a refresh until the agent rereads the skill and runs `ornotes skills ack`. A build that isn't the installed CLI runs only against other folders.
-- At most once a day it checks for a newer release, and the agent acknowledges each newer version once and passes it on. `ornotes update` hands it to the desktop app's updater, which installs the new bundle, CLI included. No refusal ever depends on the network.
+- It makes no network request. At most once a day the desktop app checks for a newer release, and the CLI reads what the app found; the agent acknowledges each newer version once and passes it on. `ornotes update` hands it to the desktop app's updater, which installs the new bundle, CLI included. No refusal ever depends on the network.
 
 ## The desktop app
 

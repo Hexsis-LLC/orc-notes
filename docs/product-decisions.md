@@ -97,6 +97,8 @@ Accepted on 2026-11-28. Agents use OR Notes only through the `ornotes` CLI, whic
 
 
 Changed on 2026-11-29: the CLI becomes `orcnotes` when the rename lands ([decision](#rename-or-notes-to-orc-notes)).
+
+Changed on 2026-11-29: the CLI no longer checks for updates itself. The desktop app checks, at most once a day, and the CLI reads the app's last check from the shared settings file; `orcnotes update` hands off to the app ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)). This narrows "the time of its last update check" above.
 ## Keep the desktop app read-only for work
 
 Accepted on 2026-11-28. In v1 the desktop app shows, live, what orchestrators are tracking, and lets people copy links; it changes no session or entry and sends no notifications. It may manage OR Notes itself: its skill, the CLI and app versions, and updates. This may change in a later version.
@@ -221,6 +223,8 @@ Releases are **unsigned for now**: no Developer ID signature and no notarisation
 
 A GitHub Actions workflow builds each release when a `v*` tag is pushed: a universal macOS app (Apple silicon and Intel) built on a macOS runner with the tools `.tool-versions` pins, its update signed with Tauri's updater key from a repository secret, published as a GitHub Release with the updater's manifest, and the tap's cask updated with the new version and digest. The owner adds the secrets; [operations/release.md](operations/release.md) names each one and says how to create it, and the updater's private key is made on the owner's machine and never shared in chat. The repository must be public before the first release; the owner makes it public, after a check that no secret is anywhere in its history. The first release is 0.3.0, as Orc Notes, after the rename ([decision](#rename-or-notes-to-orc-notes)). The Cadre track `release-homebrew` carries this out.
 
+
+Changed on 2026-11-29: the owner answered the release track's open choices. After `orcnotes update` hands off, the app's updater installs the update and then asks the person to restart; it never restarts the app by itself. Only the app reaches the network: the CLI reads the app's last update check from the shared settings file and makes no request of its own. The cask's `zap` deletes the data folder, which holds every workspace's database, only on `brew uninstall --zap`. The release secrets live in a protected GitHub environment, `release`, with the owner as required reviewer, so each release needs the owner's approval, once before the build is signed and once before anything is published ([operations/release.md](operations/release.md#the-release-environment)). The secrets check uses gitleaks, installed through asdf. Going public makes everything public, as the owner intends: "Yes, all of it public": issues, pull requests, review comments, and Cadre records.
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)), and the owner makes it public after a check of its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)); the date isn't set.
