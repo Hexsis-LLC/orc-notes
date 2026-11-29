@@ -1,0 +1,517 @@
+//! The app's commands as plain functions over [`AppState`], one per command
+//! in the contract (`docs/design/desktop-app.md`). Every one reads through
+//! the read-only store except the three skill commands, which write only the
+//! skill's file (ADR 0007). `ipc.rs` wraps each as a Tauri command.
+
+use crate::error::{CommandError, CommandResult};
+use crate::state::AppState;
+use crate::versions;
+use ornotes_core::entry::{self, ListFilter};
+use ornotes_core::map::{self, MapScope};
+use ornotes_core::overview::{self, FogView};
+use ornotes_core::reference::{self, Reference, Target, ViewFilter};
+use ornotes_core::types::StatusGroup;
+use ornotes_core::workflow_reference::workflow_reference;
+use ornotes_core::workspace::{self, Workspace};
+use ornotes_core::{instruction_read, note_history, session, skill};
+use rusqlite::Connection;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// The filters of ADR 0003, as the front end sends them.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilterArgs {
+    pub session: Option<String>,
+    pub workflow: Option<String>,
+    pub status: Option<String>,
+    pub group: Option<StatusGroup>,
+    pub needs_human: Option<bool>,
+    pub parent: Option<String>,
+    pub text: Option<String>,
+    pub all: Option<bool>,
+    pub deleted: Option<bool>,
+}
+
+impl FilterArgs {
+    fn list(&self) -> ListFilter {
+        ListFilter {
+            session: self.session.clone(),
+            workflow: self.workflow.clone(),
+            status: self.status.clone(),
+            group: self.group,
+            needs_human: self.needs_human.unwrap_or(false),
+            parent: self.parent.clone(),
+            text: self.text.clone(),
+            all: self.all.unwrap_or(false),
+            deleted: self.deleted.unwrap_or(false),
+        }
+    }
+
+    fn view(&self) -> ViewFilter {
+        let list = self.list();
+        ViewFilter {
+            session: list.session,
+            workflow: list.workflow,
+            status: list.status,
+            group: list.group,
+            needs_human: list.needs_human,
+            parent: list.parent,
+            text: list.text,
+            all: list.all,
+            deleted: list.deleted,
+        }
+    }
+}
+
+/// What a map covers, as the front end sends it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScopeArgs {
+    pub session: Option<String>,
+    pub entry: Option<String>,
+}
+
+/// What a reference names, as the front end sends it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum TargetArgs {
+    Workspace {
+        workspace: String,
+    },
+    Session {
+        workspace: String,
+        session: String,
+    },
+    Entry {
+        workspace: String,
+        entry: String,
+    },
+    HumanNote {
+        workspace: String,
+        entry: String,
+    },
+    Version {
+        workspace: String,
+        entry: String,
+        version: i64,
+    },
+    Compare {
+        workspace: String,
+        entry: String,
+        from: i64,
+        to: i64,
+    },
+    View {
+        workspace: String,
+        filter: FilterArgs,
+    },
+    Instruction {
+        workspace: Option<String>,
+        instruction: String,
+    },
+}
+
+fn find(conn: &Connection, name: &str) -> ornotes_core::Result<Workspace> {
+    workspace::find_by_name(conn, name)
+}
+
+fn value(serializable: impl serde::Serialize) -> CommandResult {
+    Ok(serde_json::to_value(serializable)?)
+}
+
+/// The database's state and where it is (FR-002).
+pub fn database_status(state: &AppState) -> CommandResult {
+    value(state.status()?)
+}
+
+/// The workspace list's cards (FR-004).
+pub fn workspaces(state: &AppState) -> CommandResult {
+    let cards = state.read(|tx| overview::workspace_cards(tx))?;
+    Ok(json!({ "workspaces": cards }))
+}
+
+/// Waiting on you across workspaces (FR-015).
+pub fn waiting_on_you(state: &AppState) -> CommandResult {
+    value(state.read(|tx| overview::waiting_on_you(tx))?)
+}
+
+/// A workspace with its sessions, open and closed, and its workflows.
+pub fn workspace(state: &AppState, name: &str) -> CommandResult {
+    state.read(|tx| {
+        let found = find(tx, name)?;
+        let reference = Reference::new(&found.name, Target::Workspace).to_string();
+        Ok(json!({
+            "sessions": session::list(tx, &found, true)?,
+            "workflows": workflow_reference(tx, &found)?,
+            "reference": reference,
+            "workspace": found,
+        }))
+    })
+}
+
+/// A workspace's fog items by ID, with their resolutions.
+fn fog_by_id(
+    conn: &Connection,
+    found: &Workspace,
+) -> ornotes_core::Result<HashMap<String, FogView>> {
+    Ok(overview::fog_items(conn, found)?
+        .into_iter()
+        .map(|item| (item.id.clone(), item))
+        .collect())
+}
+
+/// The entries the filters match, and the workspace's fog items (of the
+/// filtered session, when there is one).
+pub fn entries(state: &AppState, name: &str, filter: &FilterArgs) -> CommandResult {
+    state.read(|tx| {
+        let found = find(tx, name)?;
+        let listed = entry::list(tx, &found, &filter.list())?;
+        let fog: Vec<FogView> = overview::fog_items(tx, &found)?
+            .into_iter()
+            .filter(|item| filter.session.as_ref().is_none_or(|s| &item.session == s))
+            .collect();
+        Ok(json!({ "entries": listed, "fog": fog }))
+    })
+}
+
+/// Replaces each fog item in a map's JSON with the whole item, so the front
+/// end has its resolution, time, and reason.
+fn fill_fog(node: &mut Value, fog: &HashMap<String, FogView>) {
+    if let Some(items) = node.get_mut("fog").and_then(Value::as_array_mut) {
+        for item in items.iter_mut() {
+            let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
+            if let Some(full) = fog.get(id) {
+                *item = serde_json::to_value(full).unwrap_or(Value::Null);
+            }
+        }
+    }
+    for key in ["children", "entries"] {
+        if let Some(children) = node.get_mut(key).and_then(Value::as_array_mut) {
+            for child in children {
+                fill_fog(child, fog);
+            }
+        }
+    }
+}
+
+/// The map of the workspace, a session, or an entry (FR-006).
+pub fn map(state: &AppState, name: &str, scope: &ScopeArgs) -> CommandResult {
+    state.read(|tx| {
+        let found = find(tx, name)?;
+        let scope = match (&scope.entry, &scope.session) {
+            (Some(entry), _) => MapScope::Entry(entry),
+            (None, Some(session)) => MapScope::Session(session),
+            (None, None) => MapScope::Workspace,
+        };
+        let built = map::map(tx, &found, scope)?;
+        let fog = fog_by_id(tx, &found)?;
+        let mut json = serde_json::to_value(built).map_err(ornotes_core::Error::from)?;
+        if let Some(sessions) = json.get_mut("sessions").and_then(Value::as_array_mut) {
+            for session in sessions {
+                fill_fog(session, &fog);
+            }
+        }
+        if let Some(node) = json.get_mut("entry").filter(|node| !node.is_null()) {
+            fill_fog(node, &fog);
+        }
+        Ok(json)
+    })
+}
+
+/// An entry with its children, the entries it blocks, its fog, and which of
+/// its links point at deleted entries (FR-012).
+pub fn entry(state: &AppState, name: &str, id: &str) -> CommandResult {
+    state.read(|tx| {
+        let found = find(tx, name)?;
+        let shown = entry::get(tx, &found, id)?;
+        let children = entry::list(
+            tx,
+            &found,
+            &ListFilter {
+                parent: Some(shown.id.clone()),
+                all: true,
+                ..Default::default()
+            },
+        )?;
+        let blocks = overview::blocks(tx, &found, &shown.id)?;
+        let fog: Vec<FogView> = overview::fog_items(tx, &found)?
+            .into_iter()
+            .filter(|item| item.entry.as_deref() == Some(shown.id.as_str()))
+            .collect();
+        let mut deleted_links = Vec::new();
+        for linked in shown
+            .parent
+            .iter()
+            .chain(&shown.blocked_by)
+            .chain(&shown.related_to)
+        {
+            if entry::get(tx, &found, linked).is_ok_and(|other| other.deleted)
+                && !deleted_links.contains(linked)
+            {
+                deleted_links.push(linked.clone());
+            }
+        }
+        Ok(json!({
+            "entry": shown,
+            "children": children,
+            "blocks": blocks,
+            "fog": fog,
+            "deleted_links": deleted_links,
+        }))
+    })
+}
+
+/// An entry's human note now, or as of a version (FR-024).
+pub fn human_note(state: &AppState, name: &str, id: &str, version: Option<i64>) -> CommandResult {
+    value(state.read(|tx| entry::human_note(tx, &find(tx, name)?, id, version))?)
+}
+
+/// An entry's versions (FR-014).
+pub fn history(state: &AppState, name: &str, id: &str) -> CommandResult {
+    state.read(|tx| {
+        let found = find(tx, name)?;
+        let shown = entry::get(tx, &found, id)?;
+        Ok(json!({ "entry": shown.id, "versions": entry::history(tx, &found, id)? }))
+    })
+}
+
+/// One version of an entry, as it was (FR-014).
+pub fn version(state: &AppState, name: &str, id: &str, version: i64) -> CommandResult {
+    state.read(|tx| {
+        let found = find(tx, name)?;
+        Ok(json!({ "version": entry::show_version(tx, &found, id, version)? }))
+    })
+}
+
+/// A comparison of two versions, with the human note's line diff (FR-014).
+pub fn compare(state: &AppState, name: &str, id: &str, from: i64, to: i64) -> CommandResult {
+    state.read(|tx| {
+        let found = find(tx, name)?;
+        let diff = entry::diff(tx, &found, id, from, Some(to))?;
+        let mut json = serde_json::to_value(diff).map_err(ornotes_core::Error::from)?;
+        json["human_note_diff"] = json!(note_history::human_note_diff(tx, &found, id, from, to)?);
+        Ok(json!({ "diff": json }))
+    })
+}
+
+/// A page of the workspace's activity feed (FR-011).
+pub fn activity(
+    state: &AppState,
+    name: &str,
+    session: Option<&str>,
+    before: Option<i64>,
+) -> CommandResult {
+    value(state.read(|tx| overview::activity(tx, &find(tx, name)?, session, before))?)
+}
+
+/// A page of a session's log, newest first (FR-031).
+pub fn session_log(
+    state: &AppState,
+    name: &str,
+    session: &str,
+    before: Option<i64>,
+) -> CommandResult {
+    value(state.read(|tx| overview::session_log(tx, &find(tx, name)?, session, before))?)
+}
+
+/// The machine's instructions (FR-028).
+pub fn machine_instructions(state: &AppState) -> CommandResult {
+    value(state.read(|tx| instruction_read::machine_instructions(tx))?)
+}
+
+/// A workspace's instructions and workflow reference (FR-029).
+pub fn workspace_instructions(state: &AppState, name: &str) -> CommandResult {
+    value(state.read(|tx| instruction_read::workspace_instructions(tx, &find(tx, name)?))?)
+}
+
+/// The reference for a target (FR-016), built by the core.
+pub fn build_reference(target: &TargetArgs) -> CommandResult {
+    let built = match target {
+        TargetArgs::Workspace { workspace } => Reference::new(workspace, Target::Workspace),
+        TargetArgs::Session { workspace, session } => {
+            Reference::new(workspace, Target::Session(session.clone()))
+        }
+        TargetArgs::Entry { workspace, entry } => {
+            Reference::new(workspace, Target::Entry(entry.clone()))
+        }
+        TargetArgs::HumanNote { workspace, entry } => {
+            Reference::new(workspace, Target::HumanNote(entry.clone()))
+        }
+        TargetArgs::Version {
+            workspace,
+            entry,
+            version,
+        } => Reference::new(
+            workspace,
+            Target::Version {
+                entry: entry.clone(),
+                version: *version,
+            },
+        ),
+        TargetArgs::Compare {
+            workspace,
+            entry,
+            from,
+            to,
+        } => Reference::new(
+            workspace,
+            Target::Compare {
+                entry: entry.clone(),
+                from: *from,
+                to: *to,
+            },
+        ),
+        TargetArgs::View { workspace, filter } => {
+            Reference::new(workspace, Target::View(filter.view()))
+        }
+        TargetArgs::Instruction {
+            workspace,
+            instruction,
+        } => Reference::new(
+            workspace.clone().unwrap_or_default(),
+            Target::Instruction(instruction.clone()),
+        ),
+    };
+    // A reference always parses back, so one built from bad input fails here.
+    let text = built.to_string();
+    reference::parse(&text)?;
+    Ok(json!({ "reference": text }))
+}
+
+/// The search part of a view reference: its filters in ADR 0003's order.
+fn view_search(workspace: &str, filter: ViewFilter) -> String {
+    let text = Reference::new(workspace, Target::View(filter)).to_string();
+    text.split_once('?')
+        .map(|(_, query)| format!("?{query}"))
+        .unwrap_or_default()
+}
+
+/// The app route a reference opens, after checking that what it names
+/// exists (FR-017, ADR 0009).
+pub fn resolve_reference(state: &AppState, text: &str) -> CommandResult {
+    let parsed = reference::parse(text)?;
+    let route = state.read(|tx| {
+        if let Target::Instruction(_) = &parsed.target {
+            let found = instruction_read::resolve(tx, &parsed)?;
+            return Ok(if parsed.workspace.is_empty() {
+                format!("/instructions?focus={}", found.id)
+            } else {
+                format!("/w/{}/instructions?focus={}", parsed.workspace, found.id)
+            });
+        }
+        let found = find(tx, &parsed.workspace)?;
+        let base = format!("/w/{}", found.name);
+        Ok(match &parsed.target {
+            Target::Workspace => base,
+            Target::Session(name) => {
+                let session = session::find(tx, &found, name)?;
+                let search = view_search(
+                    &found.name,
+                    ViewFilter {
+                        session: Some(session.name),
+                        ..Default::default()
+                    },
+                );
+                format!("{base}/list{search}")
+            }
+            Target::Entry(id) => format!("{base}/entry/{}", entry::get(tx, &found, id)?.id),
+            Target::HumanNote(id) => {
+                format!("{base}/entry/{}/human-note", entry::get(tx, &found, id)?.id)
+            }
+            Target::Version { entry: id, version } => {
+                let shown = entry::show_version(tx, &found, id, *version)?;
+                format!("{base}/entry/{}/version/{}", shown.entry, shown.version)
+            }
+            Target::Compare {
+                entry: id,
+                from,
+                to,
+            } => {
+                entry::show_version(tx, &found, id, *from)?;
+                let shown = entry::show_version(tx, &found, id, *to)?;
+                format!("{base}/entry/{}/compare/{from}..{to}", shown.entry)
+            }
+            Target::View(filter) => {
+                let list = ListFilter {
+                    session: filter.session.clone(),
+                    workflow: filter.workflow.clone(),
+                    status: filter.status.clone(),
+                    group: filter.group,
+                    needs_human: filter.needs_human,
+                    parent: filter.parent.clone(),
+                    text: filter.text.clone(),
+                    all: filter.all,
+                    deleted: filter.deleted,
+                };
+                entry::validate_filter(tx, &found, &list)?;
+                format!("{base}/list{}", view_search(&found.name, filter.clone()))
+            }
+            Target::Instruction(_) => unreachable!("resolved above"),
+        })
+    })?;
+    Ok(json!({ "route": route }))
+}
+
+/// The app's, the CLI's, and the skill's versions (FR-021).
+pub fn app_versions() -> CommandResult {
+    value(versions::app_versions())
+}
+
+/// The harness whose skill the app manages; only Claude Code has one.
+fn skill_path(harness: &str) -> CommandResult<PathBuf> {
+    if harness != versions::CLAUDE_CODE {
+        return Err(CommandError::new(
+            "HARNESS_UNKNOWN",
+            format!(
+                "the app manages the skill for {} only, not '{harness}'",
+                versions::CLAUDE_CODE
+            ),
+        ));
+    }
+    Ok(skill::path()?)
+}
+
+/// Installs the skill for `harness` (FR-022).
+pub fn skill_install(harness: &str) -> CommandResult {
+    skill_install_at(harness, &skill_path(harness)?)
+}
+
+/// Installs the skill at `path`, refusing to downgrade a newer copy.
+pub fn skill_install_at(harness: &str, path: &Path) -> CommandResult {
+    skill::install(path)?;
+    value(versions::skill_status_at(harness, path)?)
+}
+
+/// Updates the installed skill for `harness` to the app's version.
+pub fn skill_update(harness: &str) -> CommandResult {
+    skill_update_at(harness, &skill_path(harness)?)
+}
+
+/// Updates the copy at `path`, refusing when there's none to update.
+pub fn skill_update_at(harness: &str, path: &Path) -> CommandResult {
+    if !path.exists() {
+        return Err(CommandError::new(
+            "SKILL_MISSING",
+            format!(
+                "the skill isn't installed at {}; install it instead",
+                path.display()
+            ),
+        ));
+    }
+    skill::install(path)?;
+    value(versions::skill_status_at(harness, path)?)
+}
+
+/// Removes the skill for `harness`.
+pub fn skill_remove(harness: &str) -> CommandResult {
+    skill_remove_at(harness, &skill_path(harness)?)
+}
+
+/// Removes the copy at `path`, refusing a symbolic link or a missing copy.
+pub fn skill_remove_at(harness: &str, path: &Path) -> CommandResult {
+    skill::remove(path)?;
+    value(versions::skill_status_at(harness, path)?)
+}

@@ -19,12 +19,18 @@ path = "src/main.rs"
 tauri-build = { version = "~2.7.6", features = [] }
 
 [dependencies]
+ornotes-core = { path = "../../../crates/ornotes-core" }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 tauri = { version = "~2.12.7", features = [] }
+tauri-plugin-clipboard-manager = "~2.5.0"
+tauri-plugin-opener = "~2.7.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 
 [dev-dependencies]
 serde_json = "1.0.154"
+tauri = { version = "~2.12.7", features = ["test"] }
+tempfile = "3.27.0"
 
 [lints]
 workspace = true

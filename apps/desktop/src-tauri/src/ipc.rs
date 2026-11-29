@@ -1,0 +1,209 @@
+//! The Tauri command wrappers: each takes the named arguments the contract
+//! gives it and calls the plain function in `commands.rs`. They're async so
+//! a read never blocks the window's main thread.
+
+use crate::commands::{self, FilterArgs, ScopeArgs, TargetArgs};
+use crate::error::CommandResult;
+use crate::state::AppState;
+use tauri::State;
+
+/// Every command the app registers, in the contract's order. The front end
+/// pins the same list (ADR 0007): adding one needs review against the
+/// read-only boundary.
+pub const COMMANDS: [&str; 21] = [
+    "database_status",
+    "workspaces",
+    "waiting_on_you",
+    "workspace",
+    "entries",
+    "map",
+    "entry",
+    "human_note",
+    "history",
+    "version",
+    "compare",
+    "activity",
+    "session_log",
+    "machine_instructions",
+    "workspace_instructions",
+    "build_reference",
+    "resolve_reference",
+    "app_versions",
+    "skill_install",
+    "skill_update",
+    "skill_remove",
+];
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn database_status(state: State<'_, AppState>) -> CommandResult {
+    commands::database_status(&state)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn workspaces(state: State<'_, AppState>) -> CommandResult {
+    commands::workspaces(&state)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn waiting_on_you(state: State<'_, AppState>) -> CommandResult {
+    commands::waiting_on_you(&state)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn workspace(state: State<'_, AppState>, workspace: String) -> CommandResult {
+    commands::workspace(&state, &workspace)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn entries(
+    state: State<'_, AppState>,
+    workspace: String,
+    filter: Option<FilterArgs>,
+) -> CommandResult {
+    commands::entries(&state, &workspace, &filter.unwrap_or_default())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn map(
+    state: State<'_, AppState>,
+    workspace: String,
+    scope: Option<ScopeArgs>,
+) -> CommandResult {
+    commands::map(&state, &workspace, &scope.unwrap_or_default())
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn entry(state: State<'_, AppState>, workspace: String, entry: String) -> CommandResult {
+    commands::entry(&state, &workspace, &entry)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn human_note(
+    state: State<'_, AppState>,
+    workspace: String,
+    entry: String,
+    version: Option<i64>,
+) -> CommandResult {
+    commands::human_note(&state, &workspace, &entry, version)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn history(
+    state: State<'_, AppState>,
+    workspace: String,
+    entry: String,
+) -> CommandResult {
+    commands::history(&state, &workspace, &entry)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn version(
+    state: State<'_, AppState>,
+    workspace: String,
+    entry: String,
+    version: i64,
+) -> CommandResult {
+    commands::version(&state, &workspace, &entry, version)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn compare(
+    state: State<'_, AppState>,
+    workspace: String,
+    entry: String,
+    from: i64,
+    to: i64,
+) -> CommandResult {
+    commands::compare(&state, &workspace, &entry, from, to)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn activity(
+    state: State<'_, AppState>,
+    workspace: String,
+    session: Option<String>,
+    before: Option<i64>,
+) -> CommandResult {
+    commands::activity(&state, &workspace, session.as_deref(), before)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn session_log(
+    state: State<'_, AppState>,
+    workspace: String,
+    session: String,
+    before: Option<i64>,
+) -> CommandResult {
+    commands::session_log(&state, &workspace, &session, before)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn machine_instructions(state: State<'_, AppState>) -> CommandResult {
+    commands::machine_instructions(&state)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn workspace_instructions(
+    state: State<'_, AppState>,
+    workspace: String,
+) -> CommandResult {
+    commands::workspace_instructions(&state, &workspace)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn build_reference(target: TargetArgs) -> CommandResult {
+    commands::build_reference(&target)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn resolve_reference(state: State<'_, AppState>, reference: String) -> CommandResult {
+    commands::resolve_reference(&state, &reference)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn app_versions() -> CommandResult {
+    commands::app_versions()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn skill_install(harness: String) -> CommandResult {
+    commands::skill_install(&harness)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn skill_update(harness: String) -> CommandResult {
+    commands::skill_update(&harness)
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn skill_remove(harness: String) -> CommandResult {
+    commands::skill_remove(&harness)
+}
+
+/// The invoke handler for every command in [`COMMANDS`].
+pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
+{
+    tauri::generate_handler![
+        database_status,
+        workspaces,
+        waiting_on_you,
+        workspace,
+        entries,
+        map,
+        entry,
+        human_note,
+        history,
+        version,
+        compare,
+        activity,
+        session_log,
+        machine_instructions,
+        workspace_instructions,
+        build_reference,
+        resolve_reference,
+        app_versions,
+        skill_install,
+        skill_update,
+        skill_remove,
+    ]
+}

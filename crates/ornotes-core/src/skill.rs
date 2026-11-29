@@ -253,7 +253,12 @@ pub struct Status {
 
 /// Reads the installed copy, if there is one.
 pub fn status() -> Result<Status> {
-    let path = path()?;
+    status_at(&path()?)
+}
+
+/// Reads the copy at `path`, if there is one.
+pub fn status_at(path: &Path) -> Result<Status> {
+    let path = path.to_path_buf();
     let copy = Copy::read(&path);
     match std::fs::read(&path) {
         Ok(bytes) => {
