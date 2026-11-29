@@ -639,10 +639,44 @@ fn ensure_regroup_keeps_done(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HumanNotes(Vec<(i64, HumanNote)>);
 
+/// A JSON object's members in document order, a repeated key kept each
+/// time, so [`HumanNotes::parse`] can refuse it.
+struct Members(Vec<(String, Value)>);
+
+impl<'de> serde::Deserialize<'de> for Members {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Members, D::Error> {
+        struct MembersVisitor;
+
+        impl<'de> serde::de::Visitor<'de> for MembersVisitor {
+            type Value = Members;
+
+            fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                formatter.write_str("a JSON object")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> std::result::Result<Members, A::Error> {
+                let mut members = Vec::new();
+                while let Some(member) = map.next_entry::<String, Value>()? {
+                    members.push(member);
+                }
+                Ok(Members(members))
+            }
+        }
+
+        deserializer.deserialize_map(MembersVisitor)
+    }
+}
+
 impl HumanNotes {
     /// Parses `--human-notes`: a JSON object mapping each entry ID, such as
-    /// `"e12"`, to its note. Anything else, an ID that isn't one, a note that
-    /// isn't text, or a blank note is refused with `INVALID_INPUT`.
+    /// `"e12"`, to its note. Anything else, an ID that isn't one, a key
+    /// given twice, a note that isn't text, or a blank note is refused with
+    /// `INVALID_INPUT`.
     pub fn parse(text: &str) -> Result<HumanNotes> {
         let invalid = |message: String| Error::new(ErrorCode::InvalidInput, message);
         let value: Value = serde_json::from_str(text).map_err(|error| {
@@ -650,13 +684,24 @@ impl HumanNotes {
                 "the human notes aren't JSON ({error}); write an object mapping each entry ID to its note, such as {{\"e12\": \"...\"}}"
             ))
         })?;
-        let Value::Object(map) = value else {
+        if !value.is_object() {
             return Err(invalid(
                 "the human notes must be a JSON object mapping each entry ID to its note, such as {\"e12\": \"...\"}".to_owned(),
             ));
-        };
-        let mut notes = Vec::with_capacity(map.len());
-        for (id, note) in map {
+        }
+        // Parsed again member by member: a map keeps only the last value of
+        // a repeated key, which would drop a note without saying so.
+        let Members(members) = serde_json::from_str(text)
+            .map_err(|error| invalid(format!("the human notes aren't a JSON object ({error})")))?;
+        for (index, (key, _)) in members.iter().enumerate() {
+            if members[..index].iter().any(|(seen, _)| seen == key) {
+                return Err(invalid(format!(
+                    "the human notes give the key \"{key}\" more than once; give each entry one note"
+                )));
+            }
+        }
+        let mut notes = Vec::with_capacity(members.len());
+        for (id, note) in members {
             let number = crate::entry::parse_id(&id)?;
             let Value::String(note) = note else {
                 return Err(invalid(format!("the human note for {id} must be text")));

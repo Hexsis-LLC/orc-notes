@@ -834,4 +834,22 @@ mod given_human_notes_text {
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
     }
+
+    mod when_a_key_is_given_twice {
+        use super::*;
+
+        fn act() -> ornotes_core::Error {
+            HumanNotes::parse(r#"{"e1": "draft", "e1": "final"}"#).unwrap_err()
+        }
+
+        #[test]
+        fn then_it_is_refused_as_invalid_input() {
+            assert_eq!(act().code, ErrorCode::InvalidInput);
+        }
+
+        #[test]
+        fn then_the_message_names_the_key() {
+            assert!(act().message.contains("\"e1\""), "{}", act().message);
+        }
+    }
 }
