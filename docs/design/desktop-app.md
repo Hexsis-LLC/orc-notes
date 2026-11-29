@@ -9,16 +9,25 @@ The app is a read-only view for people ([decision](../product-decisions.md#keep-
 ```text
 apps/desktop/
   src/                  SvelteKit front end (Svelte 5, TypeScript), a single-page app
-    lib/api/            the typed client: one function per command, the events, the error type
-    lib/nav/            routes and the filter model shared with references
-    lib/components/     shared components
+    lib/api/            the typed client: one function per command, the events, the error
+                        type, and the dev-only fixture backend (fixtures/)
+    lib/nav/            references, filters, the journey (back, forward, places), the
+                        lineage, toasts, refresh, shortcuts, and the app menu's events
+    lib/markdown/       Markdown rendered from its syntax tree (NFR-003)
+    lib/components/     shared components, grouped by screen
+    lib/testing/        test helpers, including every view as the router reaches it
     routes/             one folder per route below
   src-tauri/            the Rust shell, the `ornotes-desktop` crate in the Cargo workspace
-    src/commands/       plain functions over the app state, and their Tauri wrappers
+    src/commands.rs     the commands as plain functions over the app state
+    src/ipc.rs          their Tauri wrappers, taking the contract's named arguments
     src/state.rs        the read-only store, reopened when the database appears or changes schema
     src/watcher.rs      the `data_version` poller (ADR 0008)
     src/deep_link.rs    the `ornotes` scheme (ADR 0009)
-    src/window.rs       hide on close, reopen from the Dock, the app menu
+    src/menu.rs         the app menu
+    src/macos.rs        the window chrome, through AppKit
+    src/versions.rs     the versions Settings shows; src/updater.rs, the switched-off updater
+    src/lib.rs          the app's setup: plugins, hide on close, reopen from the Dock
+    examples/           `bench_reads`, which `task bench` runs (AC-027)
     capabilities/       the granted commands and plugin permissions (ADR 0007)
 ```
 
@@ -215,7 +224,7 @@ A failed command rejects with `{ code: string, message: string, details: object 
 | --- | --- | --- |
 | `data-changed` | none | Another process committed to the database, or it appeared or changed schema (ADR 0008). The visible view fetches its data again, keeping filters, scroll, and focus. |
 | `refresh` | none | The person asked for a manual refresh from the app menu (`Cmd+R`). The front end treats the toolbar button the same way. |
-| `menu` | `{ item: 'about' \| 'open-reference' \| 'copy-link' }` | The person chose About, Open Reference (`Cmd+L`), or Copy Link (`Cmd+Shift+C`) from the app menu. A menu shortcut takes its key before the webview sees it, so the front end does here what the shortcut does in the window. |
+| `menu` | `{ item: 'about' \| 'settings' \| 'open-reference' \| 'copy-link' }` | The person chose About OR Notes, Settings… (`Cmd+,`), Open Reference (`Cmd+L`), or Copy Link (`Cmd+Shift+C`) from the app menu. A menu shortcut takes its key before the webview sees it, so the front end does here what the shortcut does in the window. |
 | `open-reference` | `{ reference: string }` | macOS opened an `ornotes://` reference (ADR 0009). The front end routes it as the Open reference field does. The reference that launched the app arrives before the front end listens, so the front end also reads it once with the deep-link plugin's `getCurrent`. |
 
 ## Visual design
@@ -260,6 +269,12 @@ A unit test checks that every text colour reaches 4.5:1 on every surface it's se
 - **Surfaces:** hairline rules and no shadows. Corners are 6 px on controls and 8 px on cards.
 
 - **No scroll bars of our own:** the filter row never scrolls sideways. At normal widths it's one 48 px row; when it doesn't fit, the text filter gives way to 140 px, then the row wraps onto a second line, as a Mac toolbar does, with its toggles kept at the right. The list drops its Workflow and Session columns when it's narrower than 760 px, so titles keep their room. Scroll bars are macOS's own thin overlay bars, following `color-scheme`: the app doesn't style `::-webkit-scrollbar`, which would make them thick, always-visible classic bars. Kanban's columns still scroll sideways, with those overlay bars.
+
+### Accessible names
+
+- A control's name contains the text it shows (WCAG's Label in Name): the refresh button is "Refresh ⌘R", a version link is "v2", and a roll-up's done of total is "1/4 inside done: show what's inside e4".
+- What only a glyph or a number shows is named in visually hidden text (`.visually-hidden`), not `aria-label` on a `span`, which assistive technology ignores: "2 waiting on you inside", "1 open fog", "3 blocked inside".
+- Each human note is a region named for its entry, "Note for you on or-notes e30", so Waiting on you's notes are told apart. A note's `##` sections are headings one level under "Note for you".
 
 ### Icons and glyphs
 

@@ -11,7 +11,7 @@ How to build, check, and try the `ornotes` CLI and its skill. Read this before y
 ## Check your work
 
 - `task check` runs `cargo fmt --check`, clippy with warnings denied, and every test. Run it before you push.
-- `task bench` builds a release binary and times reads and writes against a workspace of 1,000 entries. It fails when reads average 50 ms or more, or writes 100 ms or more.
+- `task bench` builds a release binary and times reads and writes against a workspace of 1,000 entries. It fails when reads average 50 ms or more, or writes 100 ms or more. It then benchmarks the desktop app's read commands, as [desktop-app.md](desktop-app.md#measure-performance) says.
 
 ## Try it without touching real data
 

@@ -15,7 +15,7 @@ Every front-end tool, including Tauri's CLI, comes from the app's pnpm devDepend
 task app:dev
 ```
 
-`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It doesn't set `ORNOTES_DATA_DIR`, so it opens **your real OR Notes database**. That's safe because the app opens the database read-only and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)). Until the app's commands exist, it opens an empty window.
+`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It doesn't set `ORNOTES_DATA_DIR`, so it opens **your real OR Notes database**. That's safe because the app opens the database read-only and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)).
 
 To run it against other data, set the data folder for the app and for the CLI that seeds it:
 
@@ -29,7 +29,7 @@ task app:dev
 
 ## View the screens in a browser
 
-From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`. Outside Tauri, a dev-only fixture backend (`src/lib/api/fixtures/`) answers the commands with invented sample data, so you can look at a screen before its backend command exists; it's never in a build. The app follows the system's appearance; add `?theme=light` to the URL to see the light theme on a Mac set to dark.
+From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`. Outside Tauri, a dev-only fixture backend (`src/lib/api/fixtures/`) answers the commands with invented sample data, so you can look at every screen without a database; it's never in a build. The view tests render every screen over the same sample data. The app follows the system's appearance; add `?theme=light` to the URL to see the light theme on a Mac set to dark.
 
 ## Check and format
 
@@ -44,7 +44,36 @@ From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`.
 
 `task fmt` formats the Rust code and the front end. From `apps/desktop`, `pnpm test`, `pnpm lint`, and `pnpm check` run one step on its own.
 
+### What the tests check across every view
+
+`src/routes/views.svelte.test.ts` renders each view inside the app's own layouts over the fixture backend (the list of views is `src/lib/testing/views.ts`; add a new route there). For each view it checks:
+
+- axe-core reports no violations, and no element carries an ARIA attribute its role prohibits;
+- Tab reaches every control, and every control but the map's canvas is a native link, button, or field, so Enter or Space works on it;
+- pressing every button, and every button in a menu one opens, calls no command outside the read-only set, and no button is named for changing work (AC-006).
+
+`src/lib/boundary.test.ts` lints planted `fetch`, `WebSocket`, `XMLHttpRequest`, `EventSource`, and `{@html}` with the project's ESLint config and expects each to fail (AC-026). The Rust side pins the commands, the capability's permissions, and the CSP in `src-tauri/tests/boundary.rs`.
+
+jsdom doesn't lay out or paint, so colour contrast is checked two ways: a unit test checks every declared text and surface token pair, and by hand, axe-core's full rule set runs in a browser against `pnpm dev` on every route in both themes. Check focus visibility and reduced motion by hand too: Tab through a view in both themes, and turn on Reduce motion in System Settings › Accessibility › Display.
+
 When you write or change Svelte, use the `svelte` MCP server as `AGENTS.md` says, and run its `svelte-autofixer` on every component until it reports no issues or suggestions. [writing-tests.md](writing-tests.md#write-givenwhenthen-in-vitest) says how to write front-end and Tauri-command tests.
+
+## Measure performance
+
+```sh
+task bench
+```
+
+After the CLI's benchmark, `task bench` runs `scripts/bench-desktop.sh`: it builds the front end, then runs the `ornotes-desktop` example `bench_reads` with a release build. That seeds NFR-005's reference workspace in a temporary folder (1,000 entries, 10,000 versions, and 20 sessions, one holding 200 top-level entries) and times each read command 20 times. Each must average under 50 ms, or it exits 1 (AC-027).
+
+The interaction targets are checked by hand on the same workspace. Seed it into a folder of your own, then open the app on it:
+
+```sh
+cargo run --release -p ornotes-desktop --example bench_reads -- --seed /tmp/ornotes-reference
+ORNOTES_DATA_DIR=/tmp/ornotes-reference CLAUDE_CONFIG_DIR="$(mktemp -d)" task app:dev
+```
+
+Opening `bench` should show its list within 1 second, a filter change should update it within 200 ms, and session `s01`'s map should render and highlight chains without visible lag. Only one `task app:dev` runs at a time, since Vite's port is fixed.
 
 ## Build a bundle
 
