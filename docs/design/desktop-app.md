@@ -142,7 +142,7 @@ A failed command rejects with `{ code: string, message: string, details: object 
 | --- | --- | --- |
 | `data-changed` | none | Another process committed to the database, or it appeared or changed schema (ADR 0008). The visible view fetches its data again, keeping filters, scroll, and focus. |
 | `refresh` | none | The person asked for a manual refresh from the app menu (`Cmd+R`). The front end treats the toolbar button the same way. |
-| `open-reference` | `{ reference: string }` | macOS opened an `ornotes://` reference (ADR 0009). The front end routes it as the Open reference field does. |
+| `open-reference` | `{ reference: string }` | macOS opened an `ornotes://` reference (ADR 0009). The front end routes it as the Open reference field does. The reference that launched the app arrives before the front end listens, so the front end also reads it once with the deep-link plugin's `getCurrent`. |
 
 ## Visual design
 

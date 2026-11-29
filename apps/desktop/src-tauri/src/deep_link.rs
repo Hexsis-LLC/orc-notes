@@ -1,0 +1,46 @@
+//! Deep links (ADR 0009, FR-017): macOS opens `ornotes://` references in the
+//! app. The app brings its window forward and emits `open-reference`, and the
+//! front end routes the reference through the core's `resolve_reference`, as
+//! the Open reference field does. The front end also reads the launch URL
+//! itself, since an event emitted during setup arrives before it listens.
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, Runtime, Url};
+
+/// The event the front end routes a reference from.
+pub const EVENT: &str = "open-reference";
+
+/// `open-reference`'s payload.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OpenReference {
+    pub reference: String,
+}
+
+/// The `ornotes://` references among the URLs macOS opened, as text.
+pub fn references(urls: &[Url]) -> Vec<String> {
+    urls.iter()
+        .filter(|url| url.scheme() == "ornotes")
+        .map(Url::to_string)
+        .collect()
+}
+
+/// Shows and focuses the main window.
+pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// Brings the window forward and emits `open-reference` for each reference.
+pub fn open<R: Runtime>(app: &AppHandle<R>, urls: &[Url]) {
+    let references = references(urls);
+    if references.is_empty() {
+        return;
+    }
+    show_main(app);
+    for reference in references {
+        let _ = app.emit(EVENT, OpenReference { reference });
+    }
+}

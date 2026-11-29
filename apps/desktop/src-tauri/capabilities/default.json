@@ -1,13 +1,14 @@
 {
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "default",
-	"description": "The main window's only permissions (ADR 0007): the app's read commands and its skill commands, listening to the app's events, writing to the clipboard, and opening http, https, and mailto links.",
+	"description": "The main window's only permissions (ADR 0007): the app's read commands and its skill commands, listening to the app's events, reading the deep link that launched the app, writing to the clipboard, and opening http, https, and mailto links.",
 	"windows": [
 		"main"
 	],
 	"permissions": [
 		"core:event:allow-listen",
 		"core:event:allow-unlisten",
+		"deep-link:allow-get-current",
 		"clipboard-manager:allow-write-text",
 		{
 			"identifier": "opener:allow-open-url",

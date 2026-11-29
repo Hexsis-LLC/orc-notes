@@ -4,6 +4,7 @@
 //! skill's file.
 
 pub mod commands;
+pub mod deep_link;
 pub mod error;
 pub mod ipc;
 pub mod state;
@@ -12,6 +13,7 @@ pub mod watcher;
 
 use state::AppState;
 use tauri::{Emitter, Manager};
+use tauri_plugin_deep_link::DeepLinkExt;
 
 /// Starts the app and blocks until it quits.
 pub fn run() {
@@ -23,6 +25,7 @@ pub fn run() {
     });
     tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             // Every commit, from the CLI or anywhere, reaches the views (ADR 0008).
@@ -31,6 +34,14 @@ pub fn run() {
             watcher::spawn(dir, move || {
                 let _ = handle.emit("data-changed", ());
             });
+            // The reference that launched the app, then each one opened later
+            // (ADR 0009).
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                deep_link::open(app.handle(), &urls);
+            }
+            let handle = app.handle().clone();
+            app.deep_link()
+                .on_open_url(move |event| deep_link::open(&handle, &event.urls()));
             Ok(())
         })
         .manage(state)

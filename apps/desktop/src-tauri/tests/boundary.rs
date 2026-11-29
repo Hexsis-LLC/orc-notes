@@ -98,6 +98,7 @@ mod given_the_main_windows_capability {
         let mut expected: Vec<Value> = vec![
             json!("core:event:allow-listen"),
             json!("core:event:allow-unlisten"),
+            json!("deep-link:allow-get-current"),
             json!("clipboard-manager:allow-write-text"),
             json!({
                 "identifier": "opener:allow-open-url",
