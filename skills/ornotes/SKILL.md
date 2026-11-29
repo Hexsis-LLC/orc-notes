@@ -215,6 +215,6 @@ What to do for each code the strict CLI added:
 
 ## The skill itself
 
-`ornotes skills install` writes this skill into Claude Code's global skill folder, and `ornotes skills status` compares the installed copy with the CLI and says whether it is acknowledged (JSON `acknowledged`). The installed copy ends with a marker naming the CLI version and a hash of the skill's content. The installed CLI, the `ornotes` on your PATH, refreshes the copy when either differs, then holds every write with `SKILL_ACK_REQUIRED` until you reread it and run `ornotes skills ack`. Reads and the `skills` commands always run.
+`ornotes skills install` writes this skill into Claude Code's global skill folder, and `ornotes skills status` compares the installed copy with the CLI and says whether it is acknowledged (JSON `acknowledged`). The installed copy ends with a marker naming the CLI version and a hash of the skill's content. The installed CLI, the `ornotes` on your PATH, refreshes the copy when either differs, then holds every write with `SKILL_ACK_REQUIRED` until you reread it and run `ornotes skills ack`. Reads, `skills install`, and `skills status` always pass the skill gate; `skills ack` needs a current copy. A build that isn't the installed CLI refuses every command unless both `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` are set.
 
 To install the CLI from a checkout of OR Notes, run `task install`. It installs `ornotes` into `~/.local/bin`, and refuses unless that folder is on your PATH ahead of any other `ornotes`.
