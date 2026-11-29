@@ -386,17 +386,34 @@ pub fn summary(
     })
 }
 
-/// What an agent reads when it resumes a session: the summary, the harness
-/// change the resume recorded, if any, the session's most recent events,
-/// newest first, this resume's among them, and the instructions pending in
-/// it, this resume's start instructions among them.
+/// Where a session stands, as `session resume` and `session show` print
+/// it: the summary, the session's most recent events, newest first, and the
+/// instructions pending in it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SessionView {
+    #[serde(flatten)]
+    pub summary: SessionSummary,
+    pub events: Vec<SessionEvent>,
+    pub pending_instructions: Vec<PendingInstruction>,
+}
+
+/// Reads where `session` stands, writing nothing.
+fn view(conn: &Connection, workspace: &Workspace, session: &Session) -> Result<SessionView> {
+    Ok(SessionView {
+        summary: summary(conn, workspace, session)?,
+        events: session::recent_events(conn, session, session::RECENT_EVENTS)?,
+        pending_instructions: instruction::pending(conn, session)?,
+    })
+}
+
+/// What an agent reads when it resumes a session: where it stands, this
+/// resume's event among its events and this resume's start instructions
+/// among those pending, and the harness change the resume recorded, if any.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Resumption {
     #[serde(flatten)]
-    pub summary: SessionSummary,
+    pub view: SessionView,
     pub harness_changed: Option<HarnessChange>,
-    pub events: Vec<SessionEvent>,
-    pub pending_instructions: Vec<PendingInstruction>,
 }
 
 /// Resumes a session (see [`session::resume`]) and reads where it stands.
@@ -408,9 +425,16 @@ pub fn resume(
 ) -> Result<Resumption> {
     let (resumed, harness_changed) = session::resume(conn, workspace, name, harness)?;
     Ok(Resumption {
-        summary: summary(conn, workspace, &resumed)?,
+        view: view(conn, workspace, &resumed)?,
         harness_changed,
-        events: session::recent_events(conn, &resumed, session::RECENT_EVENTS)?,
-        pending_instructions: instruction::pending(conn, &resumed)?,
     })
+}
+
+/// Reads where the session `name` stands, as [`resume`] does, but writes
+/// nothing: no resume event, no harness change, no activity, and no start
+/// instruction made pending (spec FR-051). It finds the session as `resume`
+/// does, and reads a closed one too, since reading changes nothing.
+pub fn show(conn: &Connection, workspace: &Workspace, name: &str) -> Result<SessionView> {
+    let found = session::find(conn, workspace, name)?;
+    view(conn, workspace, &found)
 }

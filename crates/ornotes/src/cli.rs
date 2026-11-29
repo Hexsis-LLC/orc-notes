@@ -46,7 +46,7 @@ pub enum Command {
     /// List and show workspaces.
     #[command(subcommand)]
     Workspace(WorkspaceCommand),
-    /// Start, resume, list, and close sessions.
+    /// Start, resume, show, list, and close sessions.
     #[command(subcommand)]
     Session(SessionCommand),
     /// Print the instructions that apply to a session or a harness, or
@@ -108,7 +108,7 @@ impl Command {
                 WorkspaceCommand::Set { .. } => Kind::Write,
             },
             Command::Session(command) => match command {
-                SessionCommand::List { .. } => Kind::Read,
+                SessionCommand::List { .. } | SessionCommand::Show { .. } => Kind::Read,
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
                 | SessionCommand::Close { .. }
@@ -217,6 +217,7 @@ impl Command {
                 SessionCommand::List { .. } => uses(false),
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
+                | SessionCommand::Show { .. }
                 | SessionCommand::Close { .. }
                 | SessionCommand::Reopen { .. }
                 | SessionCommand::Delete { .. }
@@ -335,6 +336,7 @@ impl Command {
             Command::Session(command) => match command {
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
+                | SessionCommand::Show { .. }
                 | SessionCommand::List { .. }
                 | SessionCommand::Close { .. }
                 | SessionCommand::Reopen { .. }
@@ -558,6 +560,9 @@ pub enum SessionCommand {
         #[arg(long)]
         harness: Option<String>,
     },
+    /// Show a session as `session resume` does, without resuming it: it
+    /// records nothing and makes no instruction pending.
+    Show { name: String },
     /// List open sessions.
     List {
         /// Include closed sessions.

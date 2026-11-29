@@ -64,6 +64,7 @@ mod tests {
         "ornotes session",
         "ornotes session start <name> --harness",
         "ornotes session resume <name> --harness",
+        "ornotes session show <name>",
         "ornotes session list --all",
         "ornotes session close <name>",
         "ornotes session reopen <name> --reason",
