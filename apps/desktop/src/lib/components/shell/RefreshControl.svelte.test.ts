@@ -85,6 +85,44 @@ describe('Given a view reading the workspaces and Waiting on you', () => {
 	});
 });
 
+describe('Given a view whose read fails when it is refreshed', () => {
+	let stop: () => void;
+
+	beforeEach(async () => {
+		const backend = mockBackend({ workspaces: () => ({ workspaces: [] }) });
+		stop = $effect.root(() => {
+			live(() => api.workspaces());
+		});
+		render(RefreshControl);
+		await settle();
+		backend.set({
+			workspaces: () => {
+				throw { code: 'IO', message: 'the database is locked', details: null };
+			}
+		});
+	});
+
+	afterEach(async () => {
+		stop();
+		await settle();
+		clearMocks();
+		toasts.clear();
+	});
+
+	describe('When the refresh button is pressed', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Refresh ⌘R' }));
+			await settle();
+		});
+
+		it("Then a toast says it couldn't refresh, with the reason, instead of up to date", () => {
+			expect(toasts.items.map((t) => [t.tone, t.text])).toEqual([
+				['error', "Couldn't refresh: the database is locked"]
+			]);
+		});
+	});
+});
+
 describe('Given the toolbar before any data has arrived', () => {
 	it('Then it says the app is live', () => {
 		render(RefreshControl);

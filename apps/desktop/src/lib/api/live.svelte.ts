@@ -86,10 +86,15 @@ export function live<T>(fetcher: () => Promise<T>): LiveQuery<T> {
 
 /**
  * Re-reads every live query on screen: the manual refresh (FR-027). It
- * resolves when they've all settled. Live updates keep running throughout.
+ * resolves when they've all settled, or rejects with the first one's error
+ * when any read failed, so the refresh never says it's up to date when it
+ * isn't. Live updates keep running throughout.
  */
 export async function refreshAll(): Promise<void> {
-	await Promise.all([...active].map((query) => query.refetch()));
+	const queries = [...active];
+	await Promise.all(queries.map((query) => query.refetch()));
+	const failed = queries.find((query) => query.error);
+	if (failed?.error) throw failed.error;
 }
 
 /** Runs a manual refresh whenever the app menu's Refresh (Cmd+R) fires. */

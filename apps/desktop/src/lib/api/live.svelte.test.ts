@@ -97,7 +97,8 @@ describe('Given a live query over the workspaces', () => {
 					throw { code: 'DATABASE_BUSY', message: 'The database is busy.', details: null };
 				}
 			});
-			await refreshAll();
+			// A refresh with a failed read rejects, so the refresh can say so.
+			await refreshAll().catch(() => {});
 			flushSync();
 		});
 
