@@ -8,6 +8,7 @@
 	import StatusGlyph from '$lib/components/StatusGlyph.svelte';
 	import { getWorkspace } from '$lib/components/workspace/context';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { workspaceCrumb } from '$lib/nav/lineage';
 	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
 
 	const context = getWorkspace();
@@ -30,9 +31,8 @@
 
 	setCurrentTarget(() => ({ kind: 'version', workspace, entry, version: n }));
 	setCrumbs(() => [
-		{ label: 'Workspaces', href: resolve('/') },
-		{ label: workspace, href: resolve('/w/[workspace]', { workspace }) },
-		{ label: entry, href: resolve('/w/[workspace]/entry/[entry]', { workspace, entry }) },
+		workspaceCrumb(workspace),
+		{ id: entry, label: '', href: resolve('/w/[workspace]/entry/[entry]', { workspace, entry }) },
 		{ label: `v${n}` }
 	]);
 

@@ -3,6 +3,7 @@
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { arrival } from '$lib/nav/arrival';
 import { chainSession } from '$lib/testing/map';
 import { fit, nextStep, type Camera } from './camera';
 import { layoutMap } from './layout';
@@ -609,5 +610,24 @@ describe('Given FR-039: the map key on a fresh machine', () => {
 				expect(keyShown()).toBe(false);
 			});
 		});
+	});
+});
+
+describe('Given FR-038: a map left panned and zoomed, reached again by Back with ?focus=e3', () => {
+	beforeEach(() => {
+		localStorage.setItem(
+			'ornotes.camera.ws/session/s1',
+			JSON.stringify({ x: -300, y: 40, zoom: 0.5 })
+		);
+		arrival.byHistory = true;
+		show({ focus: 'e3' });
+	});
+
+	afterEach(() => {
+		arrival.byHistory = false;
+	});
+
+	it('Then it shows the pan and zoom it was left at', () => {
+		expect(camera()).toEqual({ x: -300, y: 40, zoom: 0.5 });
 	});
 });

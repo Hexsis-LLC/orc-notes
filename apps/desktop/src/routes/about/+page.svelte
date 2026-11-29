@@ -27,7 +27,7 @@
 
 	// The menu's About OR Notes opens Settings at its About section.
 	function scrollWhenAsked(section: HTMLElement) {
-		if (page.url.hash === '#about') section.scrollIntoView({ block: 'start' });
+		if (page.state.section === 'about') section.scrollIntoView({ block: 'start' });
 	}
 
 	let skillMessage = $state<{ kind: 'ack' | 'error'; text: string } | null>(null);

@@ -1,41 +1,199 @@
-<!-- The breadcrumb: each place links back, and the last is the current screen. -->
+<!--
+	The breadcrumb (FR-038): where you are, as a lineage. Each crumb but the
+	last goes up to its level, where the place you came from is highlighted.
+	A long trail folds its middle crumbs into a "…" menu, as a macOS path
+	control does, keeping the first and the last two.
+-->
 <script lang="ts">
 	import type { Crumb } from '$lib/nav/current.svelte';
+	import { foldCrumbs } from '$lib/nav/lineage';
 	import Icon from '../Icon.svelte';
 
 	let { crumbs }: { crumbs: Crumb[] } = $props();
+
+	let folded = $derived(foldCrumbs(crumbs));
+	let open = $state(false);
+	let menu: HTMLElement | undefined;
+	const track = (element: HTMLElement) => {
+		menu = element;
+	};
+
+	function onkeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && open) {
+			event.preventDefault();
+			open = false;
+			menu?.querySelector<HTMLButtonElement>('.more')?.focus();
+		}
+	}
+
+	function onfocusout(event: FocusEvent) {
+		if (!menu?.contains(event.relatedTarget as Node | null)) open = false;
+	}
 </script>
 
-{#each crumbs as crumb, i (i)}
-	{#if i > 0}<span class="sep" aria-hidden="true"><Icon name="chevronRight" /></span>{/if}
-	{#if crumb.href && i < crumbs.length - 1}
-		<!-- Each crumb's href is already resolved by the screen that set it. -->
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-		<a class="crumb" href={crumb.href}>{crumb.label}</a>
+<!-- Each crumb's href is already resolved by the screen that set it. -->
+<!-- eslint-disable svelte/no-navigation-without-resolve -->
+{#snippet crumb(item: Crumb, current: boolean)}
+	{#if item.href && !current}
+		<a
+			class="crumb"
+			href={item.href}
+			data-show-place={item.place?.key}
+			data-place-label={item.place?.label}
+			title={item.id ? `${item.id} ${item.label}` : undefined}
+		>
+			{#if item.id}<span class="id">{item.id}</span>{/if}<span class="text">{item.label}</span>
+		</a>
 	{:else}
-		<span class="crumb current" aria-current={i === crumbs.length - 1 ? 'page' : undefined}>
-			{crumb.label}
+		<span
+			class={['crumb', { current }]}
+			aria-current={current ? 'page' : undefined}
+			title={item.id ? `${item.id} ${item.label}` : undefined}
+		>
+			{#if item.id}<span class="id">{item.id}</span>{/if}<span class="text">{item.label}</span>
 		</span>
 	{/if}
+{/snippet}
+
+{#snippet sep()}
+	<span class="sep" aria-hidden="true"><Icon name="chevronRight" /></span>
+{/snippet}
+
+{#each folded.first as item, i (i)}
+	{#if i > 0}{@render sep()}{/if}
+	{@render crumb(item, folded.last.length === 0 && i === folded.first.length - 1)}
 {/each}
+{#if folded.hidden.length > 0}
+	{@render sep()}
+	<!-- svelte-ignore a11y_no_static_element_interactions -->
+	<span class="fold" {@attach track} {onkeydown} {onfocusout}>
+		<button
+			class="more"
+			type="button"
+			aria-label={`${folded.hidden.length} more ${folded.hidden.length === 1 ? 'level' : 'levels'}`}
+			aria-haspopup="menu"
+			aria-expanded={open}
+			onclick={() => (open = !open)}
+		>
+			…
+		</button>
+		{#if open}
+			<span class="menu" role="menu">
+				{#each folded.hidden as item, i (i)}
+					<a
+						role="menuitem"
+						href={item.href}
+						data-show-place={item.place?.key}
+						data-place-label={item.place?.label}
+						onclick={() => (open = false)}
+					>
+						{#if item.id}<span class="id">{item.id}</span>{/if}<span class="text">
+							{item.label}
+						</span>
+					</a>
+				{/each}
+			</span>
+		{/if}
+	</span>
+{/if}
+{#each folded.last as item, i (i)}
+	{@render sep()}
+	{@render crumb(item, i === folded.last.length - 1)}
+{/each}
+
+<!-- eslint-enable svelte/no-navigation-without-resolve -->
 
 <style>
 	.crumb {
+		display: inline-flex;
+		align-items: baseline;
+		gap: 6px;
+		min-width: 0;
+		max-width: 280px;
 		color: var(--text-3);
 		text-decoration: none;
 		white-space: nowrap;
+	}
+	.text {
+		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
+	.id {
+		flex: none;
+		font: var(--type-id);
+		color: var(--text-3);
+	}
 	a.crumb:hover {
 		color: var(--text);
+	}
+	a.crumb:hover .text {
+		text-decoration: underline;
+		text-underline-offset: 3px;
+		text-decoration-color: var(--line-2);
 	}
 	.current {
 		color: var(--text);
 		font-weight: 500;
 	}
 	.sep {
+		flex: none;
 		display: flex;
 		color: var(--line-2);
+	}
+	.fold {
+		position: relative;
+		flex: none;
+		display: inline-flex;
+	}
+	.more {
+		height: 20px;
+		padding: 0 6px;
+		border: 0;
+		border-radius: 4px;
+		background: none;
+		color: var(--text-3);
+		font: inherit;
+		line-height: 20px;
+		cursor: pointer;
+	}
+	.more:hover,
+	.more[aria-expanded='true'] {
+		background: var(--hover);
+		color: var(--text);
+	}
+	.more:focus-visible,
+	.menu a:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
+	}
+	.menu {
+		position: absolute;
+		top: calc(100% + var(--space-1));
+		left: 0;
+		z-index: 30;
+		display: flex;
+		flex-direction: column;
+		min-width: 220px;
+		max-width: 360px;
+		padding: var(--space-1);
+		background: var(--raise);
+		border: 1px solid var(--line-2);
+		border-radius: var(--radius-card);
+	}
+	.menu a {
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+		height: var(--control);
+		padding: 0 var(--space-2);
+		border-radius: var(--radius-control);
+		line-height: var(--control);
+		color: var(--text);
+		text-decoration: none;
+		white-space: nowrap;
+	}
+	.menu a:hover {
+		background: var(--hover);
 	}
 </style>

@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
-	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { api, live } from '$lib/api';
 	import WorkspaceHeader from '$lib/components/workspace/WorkspaceHeader.svelte';
 	import { setWorkspace } from '$lib/components/workspace/context';
-	import { tabFor } from '$lib/components/workspace/views';
+	import { tabFor, tabs } from '$lib/components/workspace/views';
 	import { setCrumbs } from '$lib/nav/current.svelte';
+	import { workspaceCrumb } from '$lib/nav/lineage';
 	import { rememberView } from '$lib/prefs/preferences.svelte';
 
 	let { children } = $props();
@@ -20,16 +20,14 @@
 		tab === 'log' ? (page.params.session ?? null) : page.url.searchParams.get('session')
 	);
 
-	// The tabs' breadcrumb; an entry page inside the workspace sets its own.
-	// A session's Log tab adds the session's log to it (FR-031).
+	// The tabs' lineage: the workspace, then the tab (FR-038); an entry page
+	// or a session's or an entry's map sets its own. A session's Log tab
+	// names the session's log (FR-031).
 	setCrumbs(() => {
 		if (!tab) return null;
-		// A session's or an entry's map sets its own.
 		if (page.route.id?.startsWith('/w/[workspace]/map/')) return null;
-		const crumbs = [{ label: 'Workspaces', href: resolve('/') }, { label: name }];
-		if (tab !== 'log') return crumbs;
-		const workspace = { ...crumbs[1], href: resolve('/w/[workspace]', { workspace: name }) };
-		return [crumbs[0], workspace, { label: `${page.params.session} log` }];
+		if (tab === 'log') return [workspaceCrumb(name), { label: `${page.params.session} log` }];
+		return [workspaceCrumb(name), { label: tabs.find((t) => t.id === tab)?.label ?? tab }];
 	});
 
 	// The workspace opens in the view last used here (FR-008).

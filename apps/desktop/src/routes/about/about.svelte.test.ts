@@ -9,8 +9,8 @@ import Page from './+page.svelte';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
 
-// The page's address; the menu's About OR Notes adds #about.
-const address = vi.hoisted(() => ({ url: new URL('http://app/about') }));
+// The page's history state; the menu's About OR Notes names the About section.
+const address = vi.hoisted(() => ({ state: {} as { section?: 'about' } }));
 vi.mock('$app/state', () => ({ page: address }));
 
 const disabledReason =
@@ -294,7 +294,7 @@ describe('Given About OR Notes chosen from the app menu', () => {
 	let scrolled: string[];
 
 	beforeEach(async () => {
-		address.url = new URL('http://app/about#about');
+		address.state = { section: 'about' };
 		scrolled = [];
 		vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
 			scrolled.push(this.id);
@@ -305,7 +305,7 @@ describe('Given About OR Notes chosen from the app menu', () => {
 	});
 
 	afterEach(() => {
-		address.url = new URL('http://app/about');
+		address.state = {};
 		vi.restoreAllMocks();
 		clearMocks();
 	});

@@ -7,8 +7,11 @@ import type { AfterNavigate, OnNavigate } from '@sveltejs/kit';
 import { goto } from '$app/navigation';
 import { announce } from './announce.svelte';
 import { shortcutFor } from './shortcuts';
-import { freeze, grow, settled, shrink, thaw, type Frozen } from './morph';
+import { freeze, grow, screenElement, settled, shrink, thaw, type Frozen } from './morph';
 import { addressOf, findPlace, highlight, opener, trail, whenPresent, type Trail } from './places';
+import { restoreScrolls, saveScrolls, type Scroll } from './scrolls';
+import { arrival } from './arrival';
+import { currentView, describeCrumbs } from './current.svelte';
 
 /** SvelteKit's index of the current history entry. */
 function historyIndex(): number | null {
@@ -27,11 +30,37 @@ class Journey {
 	/** The index of the page before this one. */
 	#last: number | null = null;
 	#returning: { key: string; label: string; frozen: Frozen | null } | null = null;
+	/** What each page in the history is, by index, for the back and forward tooltips. */
+	labels = $state<Record<number, string>>({});
+	/** Each page's scrolled boxes, by history index, saved as it's left. */
+	#scrolls = new Map<number, Scroll[]>();
+	/** Whether the page now opening was reached by Back or Forward. */
+	popping = false;
 
 	readonly steps: Trail;
 
 	constructor(steps: Trail) {
 		this.steps = steps;
+	}
+
+	/** The page Back goes to, as words, or null. */
+	get backLabel(): string | null {
+		return this.depth > 0 && this.#last !== null ? (this.labels[this.#last - 1] ?? null) : null;
+	}
+
+	/** The page Forward goes to, as words, or null. */
+	get forwardLabel(): string | null {
+		return this.canForward && this.#last !== null ? (this.labels[this.#last + 1] ?? null) : null;
+	}
+
+	/**
+	 * Names the page at history `index`, such as "e4 · Desktop app track",
+	 * for the tooltips that lead back or forward to it.
+	 */
+	name(label: string, index: number | null = this.#last): void {
+		if (index !== null && label && this.labels[index] !== label) {
+			this.labels = { ...this.labels, [index]: label };
+		}
 	}
 
 	/** Back one page, when there's one to go back to in the app. */
@@ -117,11 +146,21 @@ class Journey {
 		// The link's href is a resolved map route.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		await goto(link.getAttribute('href')!);
-		await this.#land(key, `${label}, on the map`, frozen);
+		await this.#land(key, `Showing ${label}`, frozen);
 	}
 
-	/** Before a page changes: going back to a page a place was opened from freezes this one. */
+	/**
+	 * Before a page changes: it keeps this page's scroll, and going back to a
+	 * page a place was opened from freezes this one.
+	 */
 	navigating = (navigation: Pick<OnNavigate, 'type' | 'to'>): void => {
+		// The page being left is named for the tooltips that will lead back to
+		// it, under its own index: SvelteKit may already have moved history's.
+		this.name(describeCrumbs(currentView.crumbs));
+		const screen = screenElement();
+		if (screen && this.#last !== null) this.#scrolls.set(this.#last, saveScrolls(screen));
+		this.popping = navigation.type === 'popstate';
+		arrival.byHistory = this.popping;
 		if (navigation.type !== 'popstate' || !navigation.to) return;
 		const back = this.steps.returnTo(addressOf(navigation.to.url));
 		if (back) this.#returning = { ...back, frozen: freeze() };
@@ -145,7 +184,14 @@ class Journey {
 		this.canForward = index !== null && this.#furthest !== null && index < this.#furthest;
 		const returning = this.#returning;
 		this.#returning = null;
-		if (returning) void this.#land(returning.key, `Back to ${returning.label}`, returning.frozen);
+		// Back and Forward put the page's scrolled boxes where they were first.
+		const scrolls =
+			navigation.type === 'popstate' && index !== null ? this.#scrolls.get(index) : undefined;
+		const restored = scrolls ? restoreScrolls(screenElement, scrolls) : Promise.resolve();
+		if (returning) {
+			const { key, label, frozen } = returning;
+			void restored.then(() => this.#land(key, `Back to ${label}`, frozen));
+		}
 	};
 
 	/**

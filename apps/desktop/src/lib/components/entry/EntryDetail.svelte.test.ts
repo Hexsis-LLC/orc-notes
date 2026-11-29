@@ -4,6 +4,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FogItem } from '$lib/api';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
+import { currentView } from '$lib/nav/current.svelte';
 import { dismissedFog } from '$lib/prefs/preferences.svelte';
 import { settle, summary, testSessions, testWorkflows } from '$lib/testing/entries';
 import { workspaceContext } from '../workspace/context';
@@ -29,14 +30,24 @@ const fog = (
 });
 
 function backend(note: string | null, fogItems: FogItem[] = []): Backend {
-	return mockBackend({
+	return mockBackend(backendHandlers(note, fogItems));
+}
+
+/** The backend's answers for e1, which sits inside `parent` when one is given. */
+function backendHandlers(
+	note: string | null,
+	fogItems: FogItem[] = [],
+	parent: string | null = null
+) {
+	return {
 		entry: () => ({
 			entry: {
 				...summary('e1', {
 					status_group: 'waiting',
 					needs_human: note !== null,
 					has_human_note: note !== null,
-					title: 'Pick a design'
+					title: 'Pick a design',
+					parent
 				}),
 				body: 'The agent body.',
 				blocked_by: [],
@@ -63,7 +74,7 @@ function backend(note: string | null, fogItems: FogItem[] = []): Backend {
 		}),
 		entries: () => ({ entries: [], fog: [] }),
 		build_reference: () => ({ reference: 'ornotes://ws/entry/e1/human-note' })
-	});
+	};
 }
 
 async function show(focusNote = false) {
@@ -216,5 +227,38 @@ describe('Given a top-level entry e1 opened from anywhere', () => {
 				'ws/e1'
 			]);
 		});
+	});
+});
+
+describe('Given e1 inside e4 inside e2, reached straight from a link', () => {
+	beforeEach(async () => {
+		localStorage.setItem('ornotes.view.ws', 'map');
+		mockBackend({
+			...backendHandlers('A note.', [], 'e4'),
+			entries: () => ({
+				entries: [
+					summary('e2', { status_group: 'in_progress', title: 'Outer' }),
+					summary('e4', { status_group: 'in_progress', title: 'Desktop app track', parent: 'e2' }),
+					summary('e1', { status_group: 'waiting', title: 'Pick a design', parent: 'e4' })
+				],
+				fog: []
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => {
+		localStorage.clear();
+		clearMocks();
+	});
+
+	it('Then the breadcrumb shows its whole lineage on the map', () => {
+		expect(currentView.crumbs.map((c) => [c.id ?? c.label, c.label])).toEqual([
+			['ws', 'ws'],
+			['Map', 'Map'],
+			['e2', 'Outer'],
+			['e4', 'Desktop app track'],
+			['e1', 'Pick a design']
+		]);
 	});
 });

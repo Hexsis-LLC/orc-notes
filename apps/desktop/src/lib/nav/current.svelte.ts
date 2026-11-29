@@ -4,7 +4,25 @@ import type { ReferenceTarget } from '$lib/api';
  * What the current view names, so Copy link in the toolbar and Cmd+Shift+C
  * copy its reference (FR-016). Each screen sets it while it's shown.
  */
-export type Crumb = { label: string; href?: string };
+export type Crumb = {
+	label: string;
+	href?: string;
+	/** The entry's ID, shown before its title, when the crumb is an entry. */
+	id?: string;
+	/**
+	 * The place the crumb's page shows the way you came, highlighted when you
+	 * go up to it (FR-038): the card, row, or item of the level below.
+	 */
+	place?: { key: string; label: string };
+};
+
+/** A breadcrumb as words, for the back and forward tooltips: "e4 · Desktop app track". */
+export function describeCrumbs(crumbs: Crumb[]): string {
+	const last = crumbs.at(-1);
+	if (!last) return '';
+	if (last.id) return `${last.id} · ${last.label}`;
+	return crumbs.length > 1 ? `${crumbs[0].label} · ${last.label}` : last.label;
+}
 
 class CurrentView {
 	target = $state.raw<ReferenceTarget | null>(null);

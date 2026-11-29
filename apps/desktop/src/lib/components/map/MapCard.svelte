@@ -85,8 +85,18 @@
 					<Icon name="arrowRight" />{card.outside.join(' ')}
 				</span>
 			{/if}
-			{#if card.children}<span class="count"><Icon name="map" />{card.children}</span>{/if}
-			{#if card.fog}<span class="count"><Icon name="fog" />{card.fog}</span>{/if}
+			{#if card.drills}
+				<!-- It opens its own map: the map glyph, what's inside, and its fog, in one mark (FR-038). -->
+				<span
+					class="opens"
+					title={`Opens ${card.id}'s map: ${card.children} inside${card.fog ? `, ${card.fog} fog` : ''}`}
+				>
+					<Icon name="map" />{card.children}{#if card.fog}<span class="dot" aria-hidden="true"
+						></span><Icon name="fog" />{card.fog}{/if}
+				</span>
+			{:else if card.fog}
+				<span class="count"><Icon name="fog" />{card.fog}</span>
+			{/if}
 		</span>
 		<span class="actions">
 			{#if card.drills}
@@ -190,6 +200,23 @@
 	.counts {
 		margin-left: auto;
 		pointer-events: none;
+	}
+	.opens {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		height: 20px;
+		padding: 0 6px;
+		border: 1px solid var(--line-2);
+		border-radius: 4px;
+		color: var(--text-2);
+		font-variant-numeric: tabular-nums;
+	}
+	.opens .dot {
+		width: 1px;
+		height: 10px;
+		margin: 0 2px;
+		background: var(--line-2);
 	}
 	.count,
 	.outside {

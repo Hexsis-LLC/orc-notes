@@ -6,6 +6,7 @@
 	import { fieldName, fieldValue } from '$lib/components/entry/diff';
 	import DiffView from '$lib/components/entry/DiffView.svelte';
 	import '$lib/components/entry/entry-page.css';
+	import { workspaceCrumb } from '$lib/nav/lineage';
 	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
 
 	let workspace = $derived(page.params.workspace ?? '');
@@ -30,9 +31,8 @@
 			: null
 	);
 	setCrumbs(() => [
-		{ label: 'Workspaces', href: resolve('/') },
-		{ label: workspace, href: resolve('/w/[workspace]', { workspace }) },
-		{ label: entry, href: resolve('/w/[workspace]/entry/[entry]', { workspace, entry }) },
+		workspaceCrumb(workspace),
+		{ id: entry, label: '', href: resolve('/w/[workspace]/entry/[entry]', { workspace, entry }) },
 		{ label: `v${range.from} to v${range.to}` }
 	]);
 

@@ -209,6 +209,34 @@ export const entries: Record<string, FixtureEntry[]> = {
 			]
 		}),
 		entry({
+			id: 'e61',
+			title: 'Native traffic lights',
+			workflow: 'work',
+			status: 'doing',
+			parent: 'e12',
+			created_at: minutesAgo(200),
+			versions: [
+				v(
+					200,
+					['created'],
+					'Let macOS place the window controls.',
+					'doing',
+					'Native traffic lights'
+				)
+			]
+		}),
+		entry({
+			id: 'e62',
+			title: 'Measure the toolbar band',
+			workflow: 'work',
+			status: 'todo',
+			parent: 'e61',
+			created_at: minutesAgo(150),
+			versions: [
+				v(150, ['created'], 'Check the band is 52 pt.', 'todo', 'Measure the toolbar band')
+			]
+		}),
+		entry({
 			id: 'e12',
 			title: 'Build the front-end foundation',
 			workflow: 'work',

@@ -6,10 +6,11 @@
 	and highlighted (FR-033).
 -->
 <script lang="ts">
-	import { resolve } from '$app/paths';
 	import { api, live } from '$lib/api';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
+	import { chainTo, entryLineage, workspaceCrumb, type Link } from '$lib/nav/lineage';
+	import { lastView } from '$lib/prefs/preferences.svelte';
 	import { mapPlaceHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
 	import Icon from '../Icon.svelte';
@@ -39,21 +40,31 @@
 			api.entries(ws, { all: true })
 		]);
 		const titles = Object.fromEntries(all.entries.map((e) => [e.id, e.title]));
+		// Every entry's parent, for the lineage up from this one.
+		const links: Record<string, Link> = Object.fromEntries(all.entries.map((e) => [e.id, e]));
+		links[detail.entry.id] = detail.entry;
 		const wrote = [...history.versions].reverse().find((v) => v.changed.includes('human_note'));
 		return {
 			...detail,
 			note: note.human_note,
 			written: wrote ? { version: wrote.version, at: wrote.written_at } : null,
 			versions: history.versions,
-			titles
+			titles,
+			links
 		};
 	});
 
-	setCrumbs(() => [
-		{ label: 'Workspaces', href: resolve('/') },
-		{ label: workspace, href: resolve('/w/[workspace]', { workspace }) },
-		{ label: entry }
-	]);
+	// The entry's lineage, up through every parent to the view it's shown in
+	// (FR-038), even when a link led straight to it.
+	setCrumbs(() => {
+		const links = data.value?.links;
+		if (!links) return [workspaceCrumb(workspace), { id: entry, label: '' }];
+		return entryLineage(
+			workspace,
+			chainTo(entry, (id) => links[id]),
+			lastView(workspace)
+		);
+	});
 
 	let harness = $derived(
 		context?.value?.sessions.find((s) => s.name === data.value?.entry.session)?.harness ?? null

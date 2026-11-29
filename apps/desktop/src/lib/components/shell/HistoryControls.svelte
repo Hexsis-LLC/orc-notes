@@ -14,7 +14,9 @@
 	<button
 		type="button"
 		aria-label="Back"
-		title="Back {shortcutText('Cmd+[')}"
+		title={journey.backLabel
+			? `Back to ${journey.backLabel} ${shortcutText('Cmd+[')}`
+			: `Back ${shortcutText('Cmd+[')}`}
 		disabled={journey.depth === 0}
 		onclick={() => journey.back()}
 	>
@@ -23,7 +25,9 @@
 	<button
 		type="button"
 		aria-label="Forward"
-		title="Forward {shortcutText('Cmd+]')}"
+		title={journey.forwardLabel
+			? `Forward to ${journey.forwardLabel} ${shortcutText('Cmd+]')}`
+			: `Forward ${shortcutText('Cmd+]')}`}
 		disabled={!journey.canForward}
 		onclick={() => journey.forward()}
 	>

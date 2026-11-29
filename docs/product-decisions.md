@@ -241,6 +241,12 @@ Accepted on 2026-11-29. Using the live app, the owner said: "The key should be h
 
 So the map's key is closed by default, behind a Key button beside the zoom control, and remembered on this machine. The canvas shows a quiet 2 px inner focus ring only after keyboard input, never after a click, and so does every container that takes focus. The canvas has a subtle dot grid that moves and scales with pan and zoom ([design](design/desktop-app.md#the-map-canvas), [track](https://github.com/exaby73/or-notes/issues/17)).
 
+## Go back and forward like a Mac app, and show where you are as a lineage
+
+Accepted on 2026-11-29. The owner said: "There is no back button. I think that's very important, right? If I'm clicking into an item on the map or on the list, or whatever it is, how do I go back? And this is especially important when these items have nested maps within them. If I click into the nested map and I want to go one map back, I can't find that. Also, if there are nested maps, don't we have a proper way to show that you are inside a nested folder? I like the way that T3 Code does lineages. … I don't want to copy T3 Code, but the concept of a lineage where you can click into it and then click back, and also the breadcrumbs updating based on where you are, I like that idea."
+
+So back and forward lead the toolbar, as in Finder, Notes, and Safari: ⌘[ and ⌘], the trackpad's two-finger swipe, tooltips naming where they go, and a return to exactly where you were, the map's pan and zoom and the list's scroll, shrinking into the item you left and highlighting it. The breadcrumb is a lineage, the workspace, the view, each parent in the "part of" chain, and the current entry or map, and every crumb but the last goes up a level, with the place you came from highlighted. A long trail folds its middle into a "…" menu. An entry's own map names its entry with a map glyph, and a card that opens a map says so before you click. The app menu gains Settings… (⌘,), and About OR Notes opens Settings at About ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.

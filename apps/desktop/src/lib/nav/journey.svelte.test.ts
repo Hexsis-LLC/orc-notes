@@ -5,6 +5,7 @@ import { fireEvent } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { announcements } from './announce.svelte';
+import { currentView } from './current.svelte';
 import { journey } from './journey.svelte';
 import { addressOf, trail } from './places';
 
@@ -243,6 +244,35 @@ describe('Given two pages visited, then Back to the first', () => {
 
 		it('Then Forward is gone, and Back is available', () => {
 			expect([journey.canForward, journey.depth]).toEqual([false, 1]);
+		});
+	});
+});
+
+/** Leaves the page named by `crumbs`, as SvelteKit's onNavigate does before a page changes. */
+function leave(crumbs: { label: string; id?: string }[]) {
+	currentView.crumbs = crumbs;
+	journey.navigating({ type: 'link', to: { url: new URL(location.href) } as never });
+}
+
+describe('Given the list, then e4 opened from it', () => {
+	beforeEach(() => {
+		arriveAt(3, 'enter');
+		leave([{ label: 'or-notes' }, { label: 'List' }]);
+		arriveAt(4, 'link');
+	});
+
+	it('When the toolbar renders, then Back names the list', () => {
+		expect(journey.backLabel).toBe('or-notes · List');
+	});
+
+	describe('When Back returns to the list', () => {
+		beforeEach(() => {
+			leave([{ label: 'or-notes' }, { id: 'e4', label: 'Desktop app track' }]);
+			arriveAt(3, 'popstate');
+		});
+
+		it('Then Forward names e4', () => {
+			expect(journey.forwardLabel).toBe('e4 · Desktop app track');
 		});
 	});
 });

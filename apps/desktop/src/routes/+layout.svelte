@@ -59,9 +59,7 @@
 	onMount(() =>
 		listenForMenu({
 			// About OR Notes opens Settings at its About section; Settings… (⌘,) at the top.
-			// A resolved route with the About section's fragment.
-			// eslint-disable-next-line svelte/no-navigation-without-resolve
-			about: () => void goto(resolve('/about') + '#about'),
+			about: () => void goto(resolve('/about'), { state: { section: 'about' } }),
 			settings: () => void goto(resolve('/about')),
 			'open-reference': () => (focusOpenReference += 1),
 			'copy-link': () => {

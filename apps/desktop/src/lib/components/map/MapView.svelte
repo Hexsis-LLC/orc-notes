@@ -10,6 +10,7 @@
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import type { Attachment } from 'svelte/attachments';
 	import { resolve } from '$app/paths';
+	import { arrival } from '$lib/nav/arrival';
 	import { followModality, modality } from '$lib/nav/modality.svelte';
 	import { rememberCamera, rememberedCamera } from '$lib/prefs/preferences.svelte';
 	import Icon from '../Icon.svelte';
@@ -81,9 +82,12 @@
 	let camera = $derived.by((): Camera | null => {
 		if (!sized) return null;
 		const entry = focus;
-		return untrack(
-			() => (entry ? centredOn(entry) : null) ?? (view ? rememberedCamera(view) : null) ?? fitted()
-		);
+		return untrack(() => {
+			const remembered = view ? rememberedCamera(view) : null;
+			// Back and Forward return to the map as it was left (FR-038).
+			if (arrival.byHistory && remembered) return remembered;
+			return (entry ? centredOn(entry) : null) ?? remembered ?? fitted();
+		});
 	});
 	let shown = $derived(camera ?? DEFAULT_CAMERA);
 	/** Easing a discrete zoom, such as a button's. */
