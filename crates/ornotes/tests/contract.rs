@@ -622,6 +622,69 @@ mod given_a_friction_key_recorded_twice_in_s1 {
     }
 }
 
+/// Session s1 holding e1 and e2 in `work`/`doing`, each named by three log
+/// lines since its next step changed, so each is drifting.
+mod given_two_drifting_entries {
+    use super::*;
+
+    fn setup() -> Env {
+        let env = Env::with_session();
+        for title in ["ship", "test"] {
+            env.write(&[
+                "entry",
+                "add",
+                title,
+                "--workflow",
+                "work",
+                "--status",
+                "doing",
+            ]);
+        }
+        for n in 1..=3 {
+            let text = format!("Line {n}.");
+            env.write(&["log", "add", &text, "--entry", "e1", "--entry", "e2"]);
+        }
+        env
+    }
+
+    // Agents read the entry, its next step, its count and threshold, and the
+    // lines that counted from `ENTRY_DRIFTING` (FR-015, ADR 0010), so the
+    // details' shape is pinned exactly for one entry and for several.
+    #[test]
+    fn when_one_is_touched_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let env = setup();
+
+        let envelope = env.json(&["--session", "s1", "entry", "touch", "e1", "--note", "going"]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{drift_count:_,entry:_,lines:[{row:_,text:_,written_at:_}],next_by:_,next_step:_,owners:[_],session:_,threshold:_,title:_}"
+        );
+    }
+
+    #[test]
+    fn when_a_log_line_names_both_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let env = setup();
+
+        let envelope = env.json(&[
+            "--session",
+            "s1",
+            "log",
+            "add",
+            "Both.",
+            "--entry",
+            "e1",
+            "--entry",
+            "e2",
+        ]);
+
+        assert_eq!(
+            shape(&envelope["error"]["details"]),
+            "{entries:[{drift_count:_,id:_,lines:[{row:_,text:_,written_at:_}],next_by:_,next_step:_,session:_,threshold:_,title:_}],owners:[_]}"
+        );
+    }
+}
+
 /// Two deleted sessions named `a1`, which only a database from before
 /// `session start` refused a deleted session's name can hold.
 mod given_two_deleted_sessions_sharing_a_name {

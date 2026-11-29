@@ -373,8 +373,8 @@ fn detail_lines(details: &Value) -> Vec<String> {
 }
 
 /// One listed item of a refusal's details as text: its ID or name, then its
-/// title or text, then how long it has been idle or overdue, or the item as
-/// JSON when it has none of these.
+/// title or text, then how long it has been idle or overdue, or when it was
+/// written, or the item as JSON when it has none of these.
 fn detail_item(item: &Value) -> String {
     let text = |key: &str| item.get(key).and_then(Value::as_str);
     let mut parts: Vec<String> = [
@@ -390,6 +390,9 @@ fn detail_item(item: &Value) -> String {
     }
     if let Some(secs) = item.get("overdue_by").and_then(Value::as_i64) {
         parts.push(format!("(overdue by {})", clock::span(secs)));
+    }
+    if let Some(at) = text("written_at") {
+        parts.push(format!("(written {})", clock::age(at)));
     }
     if parts.is_empty() {
         return item.to_string();

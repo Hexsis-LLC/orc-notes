@@ -47,8 +47,15 @@ pub fn next_step_line(
     })
 }
 
+/// The marker of a drifting entry, such as `drifting (3 log lines since the
+/// next step changed)`, or `None` for one that isn't drifting (spec FR-014).
+pub fn drift_marker(drifting: bool, drift_count: i64) -> Option<String> {
+    drifting.then(|| format!("drifting ({drift_count} log lines since the next step changed)"))
+}
+
 /// One entry as a list line with its next step on the line under it,
-/// indented by `indent` spaces, when it is unfinished.
+/// indented by `indent` spaces, when it is unfinished, followed by its
+/// drift marker when it is drifting.
 pub fn entry_with_next_step(entry: &EntrySummary, indent: usize) -> String {
     let mut line = entry_line(entry);
     if let Some(next) = next_step_line(
@@ -58,6 +65,9 @@ pub fn entry_with_next_step(entry: &EntrySummary, indent: usize) -> String {
         entry.next_by,
     ) {
         line.push_str(&format!("\n{}{next}", " ".repeat(indent)));
+        if let Some(marker) = drift_marker(entry.drifting, entry.drift_count) {
+            line.push_str(&format!("  {marker}"));
+        }
     }
     line
 }

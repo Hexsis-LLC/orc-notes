@@ -7,8 +7,8 @@ use crate::cli::{
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{
-    EntryState, describe_changes, entry_line, entry_with_next_step, fog_line, next_step_line,
-    reason_text, section,
+    EntryState, describe_changes, drift_marker, entry_line, entry_with_next_step, fog_line,
+    next_step_line, reason_text, section,
 };
 use ornotes_core::clock;
 use ornotes_core::entry::{
@@ -98,9 +98,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 clear_body: *clear_body,
                 next_step: optional_next_step(next_step)?,
             };
-            let (edited, due) = ctx.session_write(|tx, workspace, session| {
-                entry::edit(tx, workspace, session, id, &edit)
-            })?;
+            // An edit that gives the next step resolves its entry being
+            // overdue, as `entry next` does (ADR 0006, FR-043).
+            let resolving = edit.next_step.as_ref().map(|_| id.as_str());
+            let (edited, due) = ctx
+                .session_write_resolving_if(resolving, |tx, workspace, session| {
+                    entry::edit(tx, workspace, session, id, &edit)
+                })?;
             Ok(changed("Changed", &edited).with_instructions(due))
         }
         EntryCommand::Status {
@@ -583,12 +587,16 @@ pub fn entry_output(entry: &Entry, deleted_links: &[String], fog_items: &[FogIte
         entry.next_step.as_deref(),
         entry.next_by,
     ) {
-        lines.push(match &entry.next_step_changed_at {
+        let mut line = match &entry.next_step_changed_at {
             Some(changed) if entry.next_step.is_some() => {
                 format!("  {next}  (changed {})", clock::age(changed))
             }
             _ => format!("  {next}"),
-        });
+        };
+        if let Some(marker) = drift_marker(entry.drifting, entry.drift_count) {
+            line.push_str(&format!("  {marker}"));
+        }
+        lines.push(line);
     }
     if !fog_items.is_empty() {
         lines.push(format!(
