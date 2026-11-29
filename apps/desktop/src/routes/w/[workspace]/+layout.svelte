@@ -20,7 +20,8 @@
 		tab === 'log' ? (page.params.session ?? null) : page.url.searchParams.get('session')
 	);
 
-	setCrumbs(() => [{ label: 'Workspaces', href: resolve('/') }, { label: name }]);
+	// The tabs' breadcrumb; an entry page inside the workspace sets its own.
+	setCrumbs(() => (tab ? [{ label: 'Workspaces', href: resolve('/') }, { label: name }] : null));
 
 	// The workspace opens in the view last used here (FR-008).
 	afterNavigate(({ to }) => {

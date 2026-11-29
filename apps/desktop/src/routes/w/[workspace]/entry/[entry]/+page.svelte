@@ -1,14 +1,12 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import type { ReferenceTarget } from '$lib/api';
-	import Placeholder from '$lib/components/Placeholder.svelte';
+	import EntryDetail from '$lib/components/entry/EntryDetail.svelte';
 	import { setCurrentTarget } from '$lib/nav/current.svelte';
 
-	setCurrentTarget((): ReferenceTarget => ({
-		kind: 'entry',
-		workspace: page.params.workspace!,
-		entry: page.params.entry!
-	}));
+	let workspace = $derived(page.params.workspace ?? '');
+	let entry = $derived(page.params.entry ?? '');
+
+	setCurrentTarget(() => ({ kind: 'entry', workspace, entry }));
 </script>
 
-<Placeholder title="Entry" about="The entry's human note, agent notes, links, and versions." />
+<EntryDetail {workspace} {entry} />

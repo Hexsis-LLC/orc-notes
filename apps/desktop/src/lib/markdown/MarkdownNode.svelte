@@ -7,7 +7,6 @@
 <script lang="ts">
 	import { openUrl } from '@tauri-apps/plugin-opener';
 	import type { Nodes, RootContent } from 'mdast';
-	import type { Snippet } from 'svelte';
 	import { openReference } from '$lib/nav/open';
 	import Self from './MarkdownNode.svelte';
 	import { linkKind } from './parse';

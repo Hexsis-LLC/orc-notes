@@ -24,10 +24,15 @@ export function setCurrentTarget(target: () => ReferenceTarget | null): void {
 	});
 }
 
-/** Sets the breadcrumb while the calling component is mounted. */
-export function setCrumbs(crumbs: () => Crumb[]): void {
+/**
+ * Sets the breadcrumb while the calling component is mounted. Returning null
+ * leaves the breadcrumb to another screen, such as a page inside a layout.
+ */
+export function setCrumbs(crumbs: () => Crumb[] | null): void {
 	$effect(() => {
-		currentView.crumbs = crumbs();
+		const next = crumbs();
+		if (next === null) return;
+		currentView.crumbs = next;
 		return () => {
 			currentView.crumbs = [];
 		};
