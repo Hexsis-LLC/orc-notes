@@ -3,14 +3,14 @@
   "trackId": "tracking-health",
   "title": "Tracking health",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "in_progress",
+  "checkpoint": "ready",
   "revision": 1,
   "dependencies": [],
   "commits": {
     "spec": "op:track-2a0791292212c061b97546a7c6962cc3",
-    "plan": "op:track-2a0791292212c061b97546a7c6962cc3",
-    "dependencyContext": "op:track-2a0791292212c061b97546a7c6962cc3"
+    "plan": "op:review-54059b817d2f866f18c45a4af5c9cef3",
+    "dependencyContext": "op:review-54059b817d2f866f18c45a4af5c9cef3"
   },
   "artifactProgress": [],
   "operation": null,
@@ -24,7 +24,42 @@
     "headCommit": "484537a01cf3625781ca28b683e00677d66b6e9c",
     "completedAt": "2026-11-29T13:29:15.807Z"
   },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-29T08-28-47-929Z",
+      "planRevision": 1,
+      "graphDigest": "a1d34ee9df1b25c4145107bc081485d6042d7d3796e9354ccffb598f6d248dc1",
+      "reviewedHead": "484537a01cf3625781ca28b683e00677d66b6e9c",
+      "commitRange": "fec87d03e1650acbba10352982db5c767f317762..484537a01cf3625781ca28b683e00677d66b6e9c",
+      "bugs": [
+        "tracks/tracking-health/bugs/review-1.md"
+      ],
+      "attemptedFindingIds": [
+        "drift-bypass-same-next-step",
+        "follow-up-needs-human-advice-unfollowable",
+        "instruction-hold-advice-loop",
+        "friction-recorded-misses-opening-write",
+        "subject-writes-held-by-checkpoint",
+        "for-ack-repends-combined-cadence",
+        "combined-cadence-no-start-event-storage-error",
+        "skill-baseline-instruction-ids",
+        "skill-next-step-required-advice",
+        "drift-guard-destination-writes",
+        "checkpoint-advice-and-text",
+        "checkpoint-resolve-scan",
+        "cadence-and-settings-display",
+        "docs-and-skill-accuracy",
+        "ac-test-gaps"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-29T08-28-47-929Z",
+        "operation": "op:review-54059b817d2f866f18c45a4af5c9cef3"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -33,6 +68,10 @@
     {
       "action": "implement",
       "commit": "op:implement-964ec8d65b2755678ab02b126fe625e9"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-54059b817d2f866f18c45a4af5c9cef3"
     }
   ],
   "autonomousReview": {
@@ -41,7 +80,100 @@
     "authorizedAt": "2026-11-29T08:28:47.929Z",
     "initialBaseCommit": "fec87d03e1650acbba10352982db5c767f317762",
     "specCommit": "op:track-2a0791292212c061b97546a7c6962cc3",
-    "checkpoint": "reviewing",
-    "findings": []
+    "checkpoint": "remediating",
+    "reviewedExecutionId": "2026-11-29T08-28-47-929Z",
+    "reviewedHead": "484537a01cf3625781ca28b683e00677d66b6e9c",
+    "findings": [
+      {
+        "id": "drift-bypass-same-next-step",
+        "summary": "A status, workflow, or restore change that repeats the next step resets the drift mark and clears drift, against FR-015.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "follow-up-needs-human-advice-unfollowable",
+        "summary": "A follow-up into a status that needs the human is refused with HUMAN_NOTE_REQUIRED advice that log add and checkpoint settle can't follow, against the actionable-refusals rule.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "instruction-hold-advice-loop",
+        "summary": "A pending instruction with an open checkpoint or pending friction sends the agent between INSTRUCTIONS_PENDING and CHECKPOINT_PENDING with no advice that gets out, against FR-043.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "friction-recorded-misses-opening-write",
+        "summary": "--outcome recorded ignores friction recorded by the write that opened the checkpoint, and its advice double-counts it, against FR-035.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "subject-writes-held-by-checkpoint",
+        "summary": "entry delete of a pending item's entry is refused with CHECKPOINT_PENDING, against FR-037 and the refusal's own text.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "for-ack-repends-combined-cadence",
+        "summary": "Carrying out an every:N/duration instruction with --for makes it pending again in the same write, against FR-052 and FR-053.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "combined-cadence-no-start-event-storage-error",
+        "summary": "A combined-cadence instruction fails every write with STORAGE in a session with no start event, against FR-053.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "skill-baseline-instruction-ids",
+        "summary": "The skill names baseline instruction IDs i1 and i2, which differ in every database, against FR-044.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "skill-next-step-required-advice",
+        "summary": "The skill's NEXT_STEP_REQUIRED advice reruns commands with flags they don't take, against FR-044 and the actionable-refusals rule.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "drift-guard-destination-writes",
+        "summary": "fog move --entry attaches fog to a drifting entry that fog add --entry would refuse; link targets are undocumented.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "checkpoint-advice-and-text",
+        "summary": "Hold refusals print every item's full advice twice, the first checkpoint is labelled on the cadence, an overdue item advises a refused touch, and --for refusal advice lacks --session (includes the dogfood findings).",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "checkpoint-resolve-scan",
+        "summary": "Checkpoint resolution scans every stored item on each session write, so writes slow with history, against NFR-001 over time.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "cadence-and-settings-display",
+        "summary": "Combined cadence durations aren't shown as written, friction state is mislabelled under a lowered threshold, a threshold set to its default records a change, and help omits the combined cadence.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "docs-and-skill-accuracy",
+        "summary": "The skill, ADR 0006, the overview, and the upgrade steps hold statements that don't match the built CLI or the register.",
+        "status": "open",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "ac-test-gaps",
+        "summary": "AC-011, AC-027, AC-047 and AC-001 have partial evidence, and the contract doesn't pin multi-ID arity.",
+        "status": "open",
+        "attemptExecutionIds": []
+      }
+    ]
   }
 }

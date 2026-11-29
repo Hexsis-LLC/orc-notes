@@ -2,7 +2,7 @@
 
 - Track: `tracking-health`
 - Spec revision: 1
-- Plan revision: 1
+- Plan revision: 2
 - Status: proposed
 
 Phase 1 records the owner's decisions and the ADRs, and Phase 2 lands schema version 5, every new error code, and the workspace settings, so no later phase adds a migration or an error code. After Phase 2, three lanes run in parallel, split by the area of code they change:
@@ -255,6 +255,106 @@ The human verifies the complete track against the approved specification and acc
 - [x] T12.1 User Manual Verification <!-- commit: 484537a01cf3625781ca28b683e00677d66b6e9c -->
 
 - Phase completion commit: `484537a01cf3625781ca28b683e00677d66b6e9c`
+
+## Phase 13: Review remediation 1, next steps, drift, and follow-ups
+
+- Phase dependencies: P12
+
+### Outcome
+
+The review cycle 1 findings in next steps, drift, and follow-ups (`bugs/review-1.md`) are fixed, each with a test that fails before the fix. Manual verification: `task check` passes, and each finding's reproduction is refused or now works as its acceptance criteria say.
+
+- [ ] T13.1 A status, workflow, or restore change into an unfinished status that repeats the next step and owner writes neither `next_step_changed_at` nor `next_step_log_mark`, and on a drifting entry is refused with `ENTRY_DRIFTING`; reword the refusal to "a new next step"; tests (BUG-001, `drift-bypass-same-next-step`).
+  - Task dependencies: none
+  - Commit group: drift-same-next-step
+- [ ] T13.2 Refuse a follow-up status that needs the human before anything is written, with advice that works as written (an unfinished status that doesn't need the human, then `entry status … --human-note-file …`), for `log add` and `checkpoint settle --outcome follow-up`; a test that runs the advice (BUG-002, `follow-up-needs-human-advice-unfollowable`).
+  - Task dependencies: none
+  - Commit group: follow-up-needs-human
+- [ ] T13.3 Refuse `fog move --entry` onto a drifting entry or one with no next step, as `fog add --entry` is, and state in ADR 0010 that link targets aren't subjects of a write; tests (BUG-010, `drift-guard-destination-writes`).
+  - Task dependencies: none
+  - Commit group: drift-destination-writes
+- [ ] T13.4 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 14: Review remediation 1, checkpoints and holds
+
+- Phase dependencies: P12
+
+### Outcome
+
+The review cycle 1 findings in checkpoints and the write protocol are fixed, including the orchestrator's two dogfood findings, each with a test that fails before the fix. Manual verification: `task check` and `task bench` pass, a hold refusal prints one line per item, the first checkpoint is labelled as opened on the first write, and each finding's reproduction now works.
+
+- [ ] T14.1 When `INSTRUCTIONS_PENDING` refuses `checkpoint settle`, `checkpoint run`, or `friction settle`, or `FRICTION_PENDING` or `CHECKPOINT_PENDING` refuses a write with `--for`, advise acknowledging first with `ornotes instructions ack <id> --session <name>`, then settling, then doing the work, without calling settling a write; a test follows the advice to a settled checkpoint and an acknowledged instruction (BUG-003, `instruction-hold-advice-loop`).
+  - Task dependencies: none
+  - Commit group: hold-advice-loop
+- [ ] T14.2 Count friction occurrences recorded by the write that opened the checkpoint toward `--outcome recorded`, from a mark taken before the write's work; a test (BUG-004, `friction-recorded-misses-opening-write`).
+  - Task dependencies: none
+  - Commit group: recorded-opening-write
+- [ ] T14.3 Let `entry delete` of a pending item's entry through the checkpoint hold and settle its item as `resolved`, and make the refusal name exactly which writes go through; tests (BUG-005, `subject-writes-held-by-checkpoint`).
+  - Task dependencies: T14.1
+  - Commit group: subject-writes
+- [ ] T14.4 Make the `CHECKPOINT_PENDING` text a short header with one line per item (its first settle command; the friction item also shows `recorded`) and a pointer to `ornotes checkpoint show`, keeping every way in JSON details; label a `cadence` checkpoint with no earlier one as opened on the session's first write, in display only; advise `entry next` first for an `overdue` item about an entry with no next step or one that drifts; add `--session <name>` to the `--for` refusals' advice; tests (BUG-011, `checkpoint-advice-and-text`).
+  - Task dependencies: T14.3
+  - Commit group: checkpoint-advice-text
+- [ ] T14.5 Start checkpoint resolution queries from open checkpoints only, and seed settled checkpoint history in `scripts/bench-cli.sh`; run `task bench` (BUG-012, `checkpoint-resolve-scan`).
+  - Task dependencies: none
+  - Commit group: resolve-scan
+- [ ] T14.6 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 15: Review remediation 1, instructions, friction, and settings
+
+- Phase dependencies: P12
+
+### Outcome
+
+The review cycle 1 findings in instructions, friction, and workspace settings are fixed, each with a test that fails before the fix. Manual verification: `task check` passes, and each finding's reproduction now works.
+
+- [ ] T15.1 An instruction carried out with `--for` counts as last due at the write that carries it out, so a combined-cadence instruction doesn't come due again at once; a core test (BUG-006, `for-ack-repends-combined-cadence`).
+  - Task dependencies: none
+  - Commit group: for-combined-cadence
+- [ ] T15.2 With no start event, a combined cadence counts from the session's first write and creation time; a test with a session that has no start event (BUG-007, `combined-cadence-no-start-event-storage-error`).
+  - Task dependencies: T15.1
+  - Commit group: cadence-no-start-event
+- [ ] T15.3 Keep a combined cadence's duration text as given; don't label a key at or over a lowered threshold as below it; refuse a threshold set to its current effective value with `NO_CHANGE`; name the combined cadence in `friction settle --cadence` help; tests (BUG-013, `cadence-and-settings-display`).
+  - Task dependencies: T15.2
+  - Commit group: cadence-settings-display
+- [ ] T15.4 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 16: Review remediation 1, skill, docs, and coverage
+
+- Phase dependencies: P13, P14, P15
+
+### Outcome
+
+The skill and docs match the remediated CLI, and every acceptance criterion has evidence in the repository. Manual verification: read the skill's changed sections against `--help`; `task check` passes.
+
+- [ ] T16.1 Remove fixed instruction IDs from the skill (take them from `ornotes instructions pending`), and correct the `NEXT_STEP_REQUIRED` advice to add the pair only on the commands that take it; `skill_text.rs` checks no baseline instruction ID is named (BUG-008, `skill-baseline-instruction-ids`; BUG-009, `skill-next-step-required-advice`).
+  - Task dependencies: none
+  - Commit group: skill-medium-fixes
+- [ ] T16.2 Correct the skill's map and settle-table statements and the "never change an existing workspace" wording in the skill and `docs/development/cli.md`, list `entry next`'s check-5 skip and `checkpoint run`'s checks in ADR 0006, say in the overview that a session's first write opens a checkpoint, fix the upgrade steps' pending-instruction wording, document the Phases 13 to 15 changes in the skill and ADRs, and add a test of `entry next` on an overdue entry while a checkpoint is open (BUG-014, `docs-and-skill-accuracy`).
+  - Task dependencies: T16.1
+  - Commit group: docs-accuracy
+- [ ] T16.3 Add tests for AC-011's drift count after `workflow move-entries` and AC-027's `dismissed` under `instruct`, extend `skill_text.rs` to the new subcommands, and pin `instructions ack` and `checkpoint settle` as taking several IDs; main records Phase 1's agreement-search record in the track's learning (BUG-015, `ac-test-gaps`).
+  - Task dependencies: T16.2
+  - Commit group: ac-coverage
+- [ ] T16.4 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 17: Track-level User Manual Verification
+
+### Outcome
+
+The human verifies the complete track, with review cycle 1's remediation, against the approved specification and acceptance criteria.
+
+- [ ] T17.1 User Manual Verification
+
+- Phase completion commit: pending
 
 ## Approval
 
