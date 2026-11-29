@@ -113,7 +113,7 @@ type Instruction = {
 | `human_note` | `{ workspace, entry, version?: number }` | `{ entry: string, version: number, human_note: string \| null }`: the note now, or as of a version |
 | `history` | `{ workspace, entry }` | `{ entry: string, versions: { version: number; written_at: string; session: string; changed: string[]; reason: string \| null }[] }` |
 | `version` | `{ workspace, entry, version }` | `{ version: { entry, version, written_at, session, changed, snapshot } }`, the snapshot as `entry show --version` returns it, with `has_human_note` |
-| `compare` | `{ workspace, entry, from, to }` | `{ diff: { entry, from, to, fields: { field: string; before: unknown; after: unknown }[], body_diff: string, human_note_diff: string \| null } }`, both line diffs computed by the core |
+| `compare` | `{ workspace, entry, from, to }` | `{ diff: { entry, from, to, fields: { field: string; before: unknown; after: unknown }[], body_diff: string \| null, human_note_diff: string \| null } }`, both line diffs computed by the core |
 | `activity` | `{ workspace, session?: string, before?: number }` | `{ items: { version_id: number; entry: string; title: string; version: number; session: string; written_at: string; changed: string[] }[], next_before: number \| null }`, newest first, 100 per page, `before` a version ID |
 | `session_log` | `{ workspace, session, before?: number }` | `{ lines: { row: number; text: string; written_at: string; entries: string[] }[], next_before: number \| null }`, the session's log, newest first, 100 per page, `before` a line's `row` |
 | `machine_instructions` | none | `{ global: Instruction[], harness: { harness: string; instructions: Instruction[] }[] }`, removed instructions left out |

@@ -29,7 +29,7 @@ task app:dev
 
 ## View the screens in a browser
 
-From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`. Outside Tauri, a dev-only fixture backend (`src/lib/api/fixtures.ts`) answers the commands with invented sample data, so you can look at a screen before its backend command exists; it's never in a build. The app follows the system's appearance; add `?theme=light` to the URL to see the light theme on a Mac set to dark.
+From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`. Outside Tauri, a dev-only fixture backend (`src/lib/api/fixtures/`) answers the commands with invented sample data, so you can look at a screen before its backend command exists; it's never in a build. The app follows the system's appearance; add `?theme=light` to the URL to see the light theme on a Mac set to dark.
 
 ## Check and format
 

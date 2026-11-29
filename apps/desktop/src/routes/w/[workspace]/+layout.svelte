@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import { api, live } from '$lib/api';
 	import WorkspaceHeader from '$lib/components/workspace/WorkspaceHeader.svelte';
+	import { setWorkspace } from '$lib/components/workspace/context';
 	import { tabFor } from '$lib/components/workspace/views';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { rememberView } from '$lib/prefs/preferences.svelte';
@@ -12,6 +13,7 @@
 
 	let name = $derived(page.params.workspace ?? '');
 	const detail = live(() => api.workspace(page.params.workspace ?? ''));
+	setWorkspace(detail);
 
 	let tab = $derived(tabFor(page.route.id));
 	let session = $derived(

@@ -1,0 +1,610 @@
+// Invented sample data for the dev-only fixture backend, shaped exactly as
+// the command contract (docs/design/desktop-app.md) and src/lib/api/types.ts
+// define, so swapping in the real commands changes no view code.
+import type { FogItem, Instruction, LogLine, Session, Workflow, WorkspaceCard } from '../types';
+
+export const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+
+export const workspaces: WorkspaceCard[] = [
+	{
+		name: 'or-notes',
+		repo_root: '~/dev/hexsis/internal/or_notes',
+		created_at: minutesAgo(4000),
+		last_activity_at: minutesAgo(23),
+		open_sessions: 1,
+		waiting_on_human: 2,
+		reference: 'ornotes://or-notes'
+	},
+	{
+		name: 'skills',
+		repo_root: '~/dev/exaby73/skills',
+		created_at: minutesAgo(9000),
+		last_activity_at: minutesAgo(82),
+		open_sessions: 1,
+		waiting_on_human: 1,
+		reference: 'ornotes://skills'
+	},
+	{
+		name: 'reading-list',
+		repo_root: null,
+		created_at: minutesAgo(12000),
+		last_activity_at: minutesAgo(2900),
+		open_sessions: 2,
+		waiting_on_human: 0,
+		reference: 'ornotes://reading-list'
+	},
+	{
+		name: 'hexsis-site',
+		repo_root: '~/dev/hexsis/site',
+		created_at: minutesAgo(20000),
+		last_activity_at: null,
+		open_sessions: 0,
+		waiting_on_human: 0,
+		reference: 'ornotes://hexsis-site'
+	}
+];
+
+export const sessions: Session[] = [
+	{
+		name: 'orchestrator',
+		harness: 't3-code',
+		state: 'open',
+		created_at: minutesAgo(3000),
+		last_activity_at: minutesAgo(23),
+		closed_at: null,
+		unfinished_count: 11,
+		fog_count: 2
+	},
+	{
+		name: 'poc-build',
+		harness: 'claude-code',
+		state: 'closed',
+		created_at: minutesAgo(6000),
+		last_activity_at: minutesAgo(5000),
+		closed_at: minutesAgo(5000),
+		unfinished_count: 0,
+		fog_count: 0
+	}
+];
+
+export const workflows: Workflow[] = [
+	{
+		name: 'work',
+		statuses: [
+			{ name: 'todo', group: 'todo', needs_human: false },
+			{ name: 'doing', group: 'in_progress', needs_human: false },
+			{ name: 'review', group: 'waiting', needs_human: false },
+			{ name: 'needs-human', group: 'waiting', needs_human: true },
+			{ name: 'done', group: 'done', needs_human: false },
+			{ name: 'dropped', group: 'done', needs_human: false }
+		],
+		transitions: [
+			{ from: 'todo', to: 'doing' },
+			{ from: 'doing', to: 'review' },
+			{ from: 'doing', to: 'needs-human' },
+			{ from: 'review', to: 'done' },
+			{ from: 'needs-human', to: 'doing' },
+			{ from: '*', to: 'dropped' }
+		]
+	},
+	{
+		name: 'question',
+		statuses: [
+			{ name: 'open', group: 'todo', needs_human: false },
+			{ name: 'asked', group: 'waiting', needs_human: true },
+			{ name: 'answered', group: 'done', needs_human: false }
+		],
+		transitions: [
+			{ from: 'open', to: 'asked' },
+			{ from: 'asked', to: 'answered' }
+		]
+	}
+];
+
+/** One entry as the fixtures keep it: its current state and its versions. */
+export type FixtureEntry = {
+	id: string;
+	title: string;
+	workflow: string;
+	status: string;
+	session: string;
+	parent: string | null;
+	blocked_by: string[];
+	related_to: string[];
+	created_at: string;
+	deleted: boolean;
+	/** Oldest first; the last is the current version. */
+	versions: {
+		written_at: string;
+		session: string;
+		changed: string[];
+		reason: string | null;
+		body: string;
+		human_note: string | null;
+		status: string;
+		title: string;
+	}[];
+};
+
+const v = (
+	minutes: number,
+	changed: string[],
+	body: string,
+	status: string,
+	title: string,
+	human_note: string | null = null,
+	reason: string | null = null
+) => ({
+	written_at: minutesAgo(minutes),
+	session: 'orchestrator',
+	changed,
+	reason,
+	body,
+	human_note,
+	status,
+	title
+});
+
+const entry = (
+	e: Omit<FixtureEntry, 'session' | 'parent' | 'blocked_by' | 'related_to' | 'deleted'> &
+		Partial<FixtureEntry>
+): FixtureEntry => ({
+	session: 'orchestrator',
+	parent: null,
+	blocked_by: [],
+	related_to: [],
+	deleted: false,
+	...e
+});
+
+const designNote = `Pick one of three designs for the desktop app.
+
+- **What it is:** three looks for the same screens: quiet neutral, soft depth, and vivid accent.
+- **Why you:** the look is your decision. The build waits for it.
+- **Options:** A, quiet neutral; B, soft depth; C, vivid accent.
+- **Recommendation:** A. It shows what needs you with one colour, and it stays readable in long lists.`;
+
+const logNote = `Decide if the desktop app shows each session's log.
+
+- **What it is:** a session log is the orchestrator's journal for one session.
+- **Why you:** it adds a view to the app, so it changes what the app shows.
+- **Options:** show it on each session; show it nowhere.
+- **Recommendation:** show it on each session, newest first, read-only.`;
+
+export const entries: Record<string, FixtureEntry[]> = {
+	'or-notes': [
+		entry({
+			id: 'e4',
+			title: 'Desktop app track (Tauri + SvelteKit, read-only)',
+			workflow: 'work',
+			status: 'doing',
+			created_at: minutesAgo(2900),
+			versions: [
+				v(
+					2900,
+					['created'],
+					'Build the desktop app as a read-only view.\n\n- [x] Phase 1\n- [ ] Phase 2',
+					'todo',
+					'Desktop app track (Tauri + SvelteKit, read-only)'
+				),
+				v(
+					400,
+					['status'],
+					'Build the desktop app as a read-only view.\n\n- [x] Phase 1\n- [ ] Phase 2',
+					'doing',
+					'Desktop app track (Tauri + SvelteKit, read-only)'
+				)
+			]
+		}),
+		entry({
+			id: 'e9',
+			title: 'Scaffold the desktop app',
+			workflow: 'work',
+			status: 'done',
+			parent: 'e4',
+			created_at: minutesAgo(2800),
+			versions: [
+				v(2800, ['created'], 'Scaffold `apps/desktop`.', 'todo', 'Scaffold the desktop app'),
+				v(300, ['status'], 'Scaffold `apps/desktop`.', 'done', 'Scaffold the desktop app')
+			]
+		}),
+		entry({
+			id: 'e12',
+			title: 'Build the front-end foundation',
+			workflow: 'work',
+			status: 'doing',
+			parent: 'e4',
+			blocked_by: ['e9'],
+			created_at: minutesAgo(2700),
+			versions: [
+				v(
+					2700,
+					['created'],
+					'Tokens, client, navigation, and the shell.',
+					'todo',
+					'Build the front-end foundation'
+				),
+				v(
+					120,
+					['status', 'body'],
+					'Tokens, client, navigation, and the shell.\n\nThe owner approved the look.',
+					'doing',
+					'Build the front-end foundation'
+				)
+			]
+		}),
+		entry({
+			id: 'e13',
+			title: 'Build the list, Kanban, and filters',
+			workflow: 'work',
+			status: 'todo',
+			parent: 'e4',
+			blocked_by: ['e12'],
+			created_at: minutesAgo(2600),
+			versions: [
+				v(
+					2600,
+					['created'],
+					'Phase 5 of the desktop app.',
+					'todo',
+					'Build the list, Kanban, and filters'
+				)
+			]
+		}),
+		entry({
+			id: 'e14',
+			title: 'Build the map',
+			workflow: 'work',
+			status: 'todo',
+			parent: 'e4',
+			blocked_by: ['e12'],
+			created_at: minutesAgo(2600),
+			versions: [v(2600, ['created'], 'Phase 6 of the desktop app.', 'todo', 'Build the map')]
+		}),
+		entry({
+			id: 'e15',
+			title: 'Harden and hand off the desktop app',
+			workflow: 'work',
+			status: 'todo',
+			parent: 'e4',
+			blocked_by: ['e13', 'e14'],
+			created_at: minutesAgo(2600),
+			versions: [
+				v(
+					2600,
+					['created'],
+					'Phase 9 of the desktop app.',
+					'todo',
+					'Harden and hand off the desktop app'
+				)
+			]
+		}),
+		entry({
+			id: 'e17',
+			title: 'Propose logging the orchestrate skill in OR Notes',
+			workflow: 'work',
+			status: 'todo',
+			created_at: minutesAgo(64),
+			versions: [
+				v(
+					64,
+					['created'],
+					'After the session log ships, update exaby73/skills.',
+					'todo',
+					'Propose logging the orchestrate skill in OR Notes'
+				)
+			]
+		}),
+		entry({
+			id: 'e20',
+			title: 'Strict CLI track',
+			workflow: 'work',
+			status: 'doing',
+			created_at: minutesAgo(2000),
+			versions: [
+				v(2000, ['created'], 'Make the CLI strict for agents (#26).', 'todo', 'Strict CLI track'),
+				v(900, ['status'], 'Make the CLI strict for agents (#26).', 'doing', 'Strict CLI track')
+			]
+		}),
+		entry({
+			id: 'e21',
+			title: 'Review strict-cli Phase 3',
+			workflow: 'work',
+			status: 'review',
+			parent: 'e20',
+			created_at: minutesAgo(800),
+			versions: [
+				v(
+					800,
+					['created'],
+					'A separate agent reviews Phase 3.',
+					'todo',
+					'Review strict-cli Phase 3'
+				),
+				v(
+					48,
+					['status'],
+					'A separate agent reviews Phase 3.',
+					'review',
+					'Review strict-cli Phase 3'
+				)
+			]
+		}),
+		entry({
+			id: 'e23',
+			title: 'Decide whether the app shows each session log',
+			workflow: 'question',
+			status: 'asked',
+			related_to: ['e4'],
+			created_at: minutesAgo(300),
+			versions: [
+				v(
+					300,
+					['created'],
+					'The plan needs this before the design pause.\n\nSee `ornotes://or-notes/entry/e4`.',
+					'open',
+					'Decide whether the app shows each session log'
+				),
+				v(
+					95,
+					['status', 'human_note'],
+					'The plan needs this before the design pause.\n\nSee `ornotes://or-notes/entry/e4`.',
+					'asked',
+					'Decide whether the app shows each session log',
+					logNote
+				)
+			]
+		}),
+		entry({
+			id: 'e26',
+			title: 'Tell the owner how to run the app locally',
+			workflow: 'work',
+			status: 'review',
+			parent: 'e4',
+			created_at: minutesAgo(400),
+			versions: [
+				v(
+					400,
+					['created'],
+					'Exact run steps for `task app:dev`.',
+					'todo',
+					'Tell the owner how to run the app locally'
+				),
+				v(
+					45,
+					['status'],
+					'Exact run steps for `task app:dev`.',
+					'review',
+					'Tell the owner how to run the app locally'
+				)
+			]
+		}),
+		entry({
+			id: 'e28',
+			title: 'Switch my own ornotes install to task install',
+			workflow: 'work',
+			status: 'todo',
+			created_at: minutesAgo(39),
+			versions: [
+				v(
+					39,
+					['created'],
+					'After #23 merges.',
+					'todo',
+					'Switch my own ornotes install to task install'
+				)
+			]
+		}),
+		entry({
+			id: 'e30',
+			title: 'Pick the desktop app design treatment',
+			workflow: 'question',
+			status: 'asked',
+			parent: 'e4',
+			created_at: minutesAgo(200),
+			versions: [
+				v(
+					200,
+					['created'],
+					'<script>alert(1)</script> Three prototype treatments are ready.\n\n| Treatment | Look |\n| --- | --- |\n| A | quiet neutral |\n| B | soft depth |\n| C | vivid accent |\n\nPrototypes: https://glasspage.ai/p/rdvg2g5pc5kd5zexfek4',
+					'open',
+					'Pick the desktop app design treatment'
+				),
+				v(
+					23,
+					['status', 'human_note'],
+					'<script>alert(1)</script> Three prototype treatments are ready.\n\n| Treatment | Look |\n| --- | --- |\n| A | quiet neutral |\n| B | soft depth |\n| C | vivid accent |\n\nPrototypes: https://glasspage.ai/p/rdvg2g5pc5kd5zexfek4',
+					'asked',
+					'Pick the desktop app design treatment',
+					designNote
+				)
+			]
+		}),
+		entry({
+			id: 'e31',
+			title: 'Merge PR #23 (asdf tooling)',
+			workflow: 'work',
+			status: 'done',
+			created_at: minutesAgo(1500),
+			versions: [
+				v(1500, ['created'], 'Merge after review.', 'todo', 'Merge PR #23 (asdf tooling)'),
+				v(140, ['status'], 'Merge after review.', 'done', 'Merge PR #23 (asdf tooling)')
+			]
+		}),
+		entry({
+			id: 'e32',
+			title: 'Try a hosted sync service',
+			workflow: 'work',
+			status: 'dropped',
+			created_at: minutesAgo(1400),
+			deleted: true,
+			versions: [
+				v(
+					1400,
+					['created'],
+					'Out of scope: OR Notes is offline.',
+					'todo',
+					'Try a hosted sync service'
+				),
+				v(
+					1300,
+					['status', 'deleted'],
+					'Out of scope: OR Notes is offline.',
+					'dropped',
+					'Try a hosted sync service',
+					null,
+					'offline-only decision'
+				)
+			]
+		})
+	],
+	skills: [
+		entry({
+			id: 's9',
+			title: 'Approve the orchestrate skill rewrite',
+			workflow: 'work',
+			status: 'needs-human',
+			session: 'skills-refresh',
+			created_at: minutesAgo(600),
+			versions: [
+				{
+					...v(
+						82,
+						['created', 'human_note'],
+						'The rewrite is ready.',
+						'needs-human',
+						'Approve the orchestrate skill rewrite',
+						'Read the new orchestrate skill and say if it can ship.'
+					),
+					session: 'skills-refresh'
+				}
+			]
+		})
+	],
+	'reading-list': [],
+	'hexsis-site': []
+};
+
+export const fog: Record<string, FogItem[]> = {
+	'or-notes': [
+		{
+			id: 'f1',
+			title: 'Does the app need a menu bar extra?',
+			session: 'orchestrator',
+			entry: null,
+			created_at: minutesAgo(700),
+			updated_at: minutesAgo(700),
+			resolution: null,
+			resolved_at: null,
+			reason: null,
+			promoted_entry: null
+		},
+		{
+			id: 'f2',
+			title: 'How big does the map get on real data?',
+			session: 'orchestrator',
+			entry: 'e4',
+			created_at: minutesAgo(500),
+			updated_at: minutesAgo(500),
+			resolution: null,
+			resolved_at: null,
+			reason: null,
+			promoted_entry: null
+		},
+		{
+			id: 'f3',
+			title: 'Does the dogfood workspace need a migration?',
+			session: 'orchestrator',
+			entry: 'e4',
+			created_at: minutesAgo(900),
+			updated_at: minutesAgo(310),
+			resolution: 'dismissed',
+			resolved_at: minutesAgo(310),
+			reason: 'The schema stayed at version 2.',
+			promoted_entry: null
+		},
+		{
+			id: 'f4',
+			title: 'Which session should own the strict-cli review?',
+			session: 'orchestrator',
+			entry: null,
+			created_at: minutesAgo(1000),
+			updated_at: minutesAgo(800),
+			resolution: 'promoted',
+			resolved_at: minutesAgo(800),
+			reason: null,
+			promoted_entry: 'e21'
+		}
+	]
+};
+
+export const logLines: Record<string, LogLine[]> = {
+	'or-notes/orchestrator': Array.from({ length: 130 }, (_, i) => {
+		const samples: [string, string[]][] = [
+			['Owner picked treatment A, quiet neutral, for the desktop app.', ['e30']],
+			['Approved the desktop-app revise under rule 4: a Log tab on each session.', ['e23']],
+			["Asked the owner whether the app shows each session's log.", ['e23']],
+			['Merged PR #23 (asdf tooling) after its review; pulled main.', ['e31']],
+			[
+				'Started Phase 1 of the desktop app track; Phases 2 and 3 wait for strict-cli.',
+				['e4', 'e20']
+			],
+			['Dismissed fog f3: the schema stayed at version 2.', ['e4']],
+			['Delegated the strict-cli Phase 3 review to a separate agent.', ['e21']],
+			['Resumed the session after compaction.', []]
+		];
+		const [text, names] = samples[i % samples.length];
+		return { row: 1000 - i, text, written_at: minutesAgo(23 + i * 17), entries: names };
+	})
+};
+
+export const instructions: Instruction[] = [
+	{
+		id: 'i1',
+		layer: 'global',
+		harness: null,
+		cadence: 'start',
+		text: 'Say which session you are in when you resume one.',
+		reference: 'ornotes:///instruction/i1'
+	},
+	{
+		id: 'i2',
+		layer: 'global',
+		harness: null,
+		cadence: 'close',
+		text: 'Before you close a session, write one log line that says where it ended.',
+		reference: 'ornotes:///instruction/i2'
+	},
+	{
+		id: 'i3',
+		layer: 'harness',
+		harness: 't3-code',
+		cadence: 'every 10 writes',
+		text: 'Unlink merged pull requests from the thread.',
+		reference: 'ornotes:///instruction/i3'
+	},
+	{
+		id: 'i4',
+		layer: 'harness',
+		harness: 'claude-code',
+		cadence: 'start',
+		text: 'Run task setup before you start work in a checkout.',
+		reference: 'ornotes:///instruction/i4'
+	},
+	{
+		id: 'i6',
+		layer: 'workspace',
+		harness: null,
+		cadence: 'start',
+		text: 'Deliver every change through Cadre, and read .cadre/workflow.md first.',
+		reference: 'ornotes://or-notes/instruction/i6'
+	},
+	{
+		id: 'i7',
+		layer: 'workspace',
+		harness: null,
+		cadence: 'every 20 writes',
+		text: 'Run task check before you push.',
+		reference: 'ornotes://or-notes/instruction/i7'
+	}
+];

@@ -132,7 +132,8 @@ export type Comparison = {
 	from: number;
 	to: number;
 	fields: { field: string; before: unknown; after: unknown }[];
-	body_diff: string;
+	/** A unified line diff, or null when the body didn't change. */
+	body_diff: string | null;
 	human_note_diff: string | null;
 };
 
