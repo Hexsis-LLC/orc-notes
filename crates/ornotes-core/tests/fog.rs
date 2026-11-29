@@ -1,12 +1,11 @@
 mod support;
 
-use ornotes_core::ErrorCode;
 use ornotes_core::entry::{self, NewEntry};
 use ornotes_core::fog;
 use ornotes_core::map::{self, MapScope};
 use ornotes_core::session::Session;
 use ornotes_core::workspace::Workspace;
-use support::{TestWorkspace, add_entry, start_session};
+use support::{TestWorkspace, add_entry, reason, start_session};
 
 /// A workspace with session s1 holding e1, which has child e2, and a leaf e3.
 fn setup() -> (TestWorkspace, Workspace, Session) {
@@ -81,14 +80,17 @@ mod given_an_entry_with_children {
         }
 
         #[test]
-        fn then_the_fog_item_is_gone() {
+        fn then_the_fog_item_is_kept_as_promoted() {
             let (mut test, workspace, _) = act();
-            let error = test
-                .test
-                .store
-                .read(|tx| fog::get(tx, &workspace, "f1"))
-                .unwrap_err();
-            assert_eq!(error.code, ErrorCode::FogNotFound);
+            let f1 = test.read(|tx| fog::get(tx, &workspace, "f1"));
+            assert_eq!(f1.resolution, Some(fog::Resolution::Promoted));
+        }
+
+        #[test]
+        fn then_the_fog_list_leaves_it_out() {
+            let (mut test, workspace, _) = act();
+            let listed = test.read(|tx| fog::list(tx, &workspace, None, None));
+            assert!(listed.iter().all(|item| item.id != "f1"));
         }
     }
 }
@@ -145,11 +147,21 @@ mod given_an_entry_without_children {
 
     #[test]
     fn when_a_fog_item_moves_onto_it_then_it_is_attached_to_the_entry() {
-        let (mut test, workspace, _) = setup();
+        let (mut test, workspace, session) = setup();
         let other = start_session(&mut test, "s2");
         test.write(|tx| fog::add(tx, &workspace, &other, "unknown", None));
 
-        let moved = test.write(|tx| fog::move_to(tx, &workspace, "f1", "s1", Some("e3")));
+        let moved = test.write(|tx| {
+            fog::move_to(
+                tx,
+                &workspace,
+                &session,
+                "f1",
+                "s1",
+                Some("e3"),
+                &reason("belongs to e3"),
+            )
+        });
 
         assert_eq!(
             (moved.session.as_str(), moved.entry.as_deref()),
@@ -170,9 +182,19 @@ mod given_a_top_level_fog_item {
 
     #[test]
     fn when_it_moves_to_another_session_then_it_belongs_there() {
-        let (mut test, workspace, _) = setup_fog();
+        let (mut test, workspace, session) = setup_fog();
 
-        let moved = test.write(|tx| fog::move_to(tx, &workspace, "f1", "s2", None));
+        let moved = test.write(|tx| {
+            fog::move_to(
+                tx,
+                &workspace,
+                &session,
+                "f1",
+                "s2",
+                None,
+                &reason("s2 owns it"),
+            )
+        });
 
         assert_eq!(
             (moved.session.as_str(), moved.entry.as_deref()),
@@ -182,19 +204,19 @@ mod given_a_top_level_fog_item {
 
     #[test]
     fn when_it_is_retitled_then_it_has_the_new_title() {
-        let (mut test, workspace, _) = setup_fog();
+        let (mut test, workspace, session) = setup_fog();
 
-        let edited = test.write(|tx| fog::edit(tx, &workspace, "known now", "f1"));
+        let edited = test.write(|tx| fog::edit(tx, &workspace, &session, "known now", "f1"));
 
         assert_eq!(edited.title, "known now");
     }
 
     #[test]
-    fn when_it_is_removed_then_the_session_lists_no_fog() {
-        let (mut test, workspace, _) = setup_fog();
-        test.write(|tx| fog::remove(tx, &workspace, "f1"));
+    fn when_it_is_dismissed_then_the_session_lists_no_open_fog() {
+        let (mut test, workspace, session) = setup_fog();
+        test.write(|tx| fog::dismiss(tx, &workspace, &session, "f1", &reason("answered")));
 
-        let listed = test.read(|tx| fog::list(tx, &workspace, Some("s1"), None));
+        let listed = test.read(|tx| fog::list_open(tx, &workspace, Some("s1"), None));
 
         assert!(listed.is_empty());
     }

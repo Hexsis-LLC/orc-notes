@@ -40,7 +40,7 @@ const SELECT: &str = "SELECT s.id, s.workspace_id, s.name, s.harness, s.write_co
         s.last_activity_at, s.closed_at, s.deleted_at,
         (SELECT COUNT(*) FROM entries e JOIN statuses st ON st.id = e.status_id
           WHERE e.session_id = s.id AND e.deleted_at IS NULL AND st.status_group != 'done'),
-        (SELECT COUNT(*) FROM fog_items f WHERE f.session_id = s.id)
+        (SELECT COUNT(*) FROM fog_items f WHERE f.session_id = s.id AND f.resolution IS NULL)
      FROM sessions s";
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Session> {

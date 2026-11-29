@@ -7,6 +7,7 @@ use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{entry_line, fog_line, section, session_line};
 use ornotes_core::entry::{self, ListFilter};
+use ornotes_core::fog;
 use ornotes_core::reference::{self, Reference, Target, ViewFilter};
 use ornotes_core::session;
 use ornotes_core::session_work;
@@ -116,7 +117,8 @@ pub fn show(args: &ShowArgs, ctx: &mut Context) -> CommandResult {
                             deleted.push(linked.clone());
                         }
                     }
-                    entry_output(&shown, &deleted)
+                    let fog_items = fog::list(tx, &found, None, Some(&shown.id))?;
+                    entry_output(&shown, &deleted, &fog_items)
                 }
                 Target::Version { entry: id, version } => {
                     version_output(&entry::show_version(tx, &found, id, *version)?)

@@ -7,7 +7,7 @@ use ornotes_core::session::{self, Session, SessionState};
 use ornotes_core::session_work;
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, fog};
-use support::{TestWorkspace, add_entry, set_status_because, start_session};
+use support::{TestWorkspace, add_entry, reason, set_status_because, start_session};
 
 /// Session s1 with one unfinished entry e1 and one top-level fog item f1.
 fn setup() -> (TestWorkspace, Workspace, Session) {
@@ -51,7 +51,7 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
         }
     }
 
-    mod when_the_entry_is_done_and_the_fog_item_removed {
+    mod when_the_entry_is_dropped_and_the_fog_item_dismissed {
         use super::*;
 
         fn act() -> (TestWorkspace, Workspace, Session) {
@@ -59,7 +59,7 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
             test.write(|tx| {
                 set_status_because(tx, &workspace, &session, "e1", "dropped", "not needed")
             });
-            test.write(|tx| fog::remove(tx, &workspace, "f1"));
+            test.write(|tx| fog::dismiss(tx, &workspace, &session, "f1", &reason("answered")));
             let closed = test.write(|tx| session_work::close(tx, &workspace, "s1"));
             (test, workspace, closed)
         }

@@ -237,7 +237,17 @@ mod given_an_entry_without_children {
         let env = setup();
         env.write(&["fog", "add", "unknown"]);
 
-        let envelope = env.write(&["fog", "move", "f1", "--to-session", "s1", "--entry", "e3"]);
+        let envelope = env.write(&[
+            "fog",
+            "move",
+            "f1",
+            "--to-session",
+            "s1",
+            "--entry",
+            "e3",
+            "--reason",
+            "belongs to e3",
+        ]);
 
         assert_eq!(envelope["data"]["fog_item"]["entry"], "e3");
     }
@@ -356,13 +366,13 @@ mod given_a_session_with_an_unfinished_entry_and_a_fog_item {
         }
     }
 
-    mod when_the_entry_is_dropped_the_fog_removed_and_the_session_closed {
+    mod when_the_entry_is_dropped_the_fog_dismissed_and_the_session_closed {
         use super::*;
 
         fn act() -> (Env, serde_json::Value) {
             let env = setup_session();
             env.write(&["entry", "status", "e1", "dropped", "--reason", "not needed"]);
-            env.write(&["fog", "remove", "f1"]);
+            env.write(&["fog", "dismiss", "f1", "--reason", "answered"]);
             let closed = env.json(&["session", "close", "s1"]);
             (env, closed)
         }
@@ -420,12 +430,12 @@ mod given_an_entry_holding_a_fog_item {
         }
 
         #[test]
-        fn then_the_error_says_to_promote_move_or_remove_it() {
+        fn then_the_error_says_to_promote_move_or_dismiss_it() {
             let stderr = act().stderr;
             assert!(
                 stderr.contains("ornotes fog promote")
                     && stderr.contains("ornotes fog move")
-                    && stderr.contains("ornotes fog remove")
+                    && stderr.contains("ornotes fog dismiss <fog> --reason <text>")
             );
         }
     }

@@ -8,7 +8,7 @@ use ornotes_core::clock;
 use ornotes_core::entry::{
     self, ChangeNotes, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail,
 };
-use ornotes_core::fog;
+use ornotes_core::fog::{self, FogItem};
 use ornotes_core::link::{self, LinkKind};
 use ornotes_core::types::Reason;
 use ornotes_core::{Error, ErrorCode};
@@ -46,8 +46,9 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 Ok(version_output(&detail))
             }
             None => {
-                let (found, deleted_links) = ctx.read(|tx, workspace| {
+                let (found, deleted_links, fog_items) = ctx.read(|tx, workspace| {
                     let found = entry::get(tx, workspace, id)?;
+                    let fog_items = fog::list(tx, workspace, None, Some(&found.id))?;
                     let mut deleted = Vec::new();
                     for linked in found
                         .parent
@@ -59,9 +60,9 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                             deleted.push(linked.clone());
                         }
                     }
-                    Ok((found, deleted))
+                    Ok((found, deleted, fog_items))
                 })?;
-                Ok(entry_output(&found, &deleted_links))
+                Ok(entry_output(&found, &deleted_links, &fog_items))
             }
         },
         EntryCommand::List(args) => list(args, ctx),
@@ -308,7 +309,7 @@ pub fn list(args: &ListArgs, ctx: &mut Context) -> CommandResult {
     let (entries, open_fog) = ctx.read(|tx, workspace| {
         Ok((
             entry::list(tx, workspace, &filter)?,
-            fog::list(tx, workspace, filter.session.as_deref(), None)?,
+            fog::list_open(tx, workspace, filter.session.as_deref(), None)?,
         ))
     })?;
     let mut text = if entries.is_empty() {
@@ -338,7 +339,9 @@ fn changed(verb: &str, entry: &Entry) -> Output {
     Output::new(json!({"entry": to_value(entry)}), text)
 }
 
-pub fn entry_output(entry: &Entry, deleted_links: &[String]) -> Output {
+/// An entry as `entry show` prints it, with its fog items: the open ones,
+/// then the dismissed ones with their reasons.
+pub fn entry_output(entry: &Entry, deleted_links: &[String], fog_items: &[FogItem]) -> Output {
     let mark = |id: &String| {
         if deleted_links.contains(id) {
             format!("{id} (deleted)")
@@ -389,12 +392,22 @@ pub fn entry_output(entry: &Entry, deleted_links: &[String]) -> Output {
             clock::age(&entry.created_at)
         ),
     ];
+    if !fog_items.is_empty() {
+        lines.push(format!(
+            "  {}",
+            section("fog", fog_items.iter().map(fog_line)).replace('\n', "\n  ")
+        ));
+    }
     if !entry.body.is_empty() {
         lines.push(String::new());
         lines.push(entry.body.trim_end().to_owned());
     }
     Output::new(
-        json!({"entry": to_value(entry), "deleted_links": deleted_links}),
+        json!({
+            "entry": to_value(entry),
+            "deleted_links": deleted_links,
+            "fog": to_value(fog_items),
+        }),
         lines.join("\n"),
     )
 }

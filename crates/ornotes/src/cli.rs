@@ -134,12 +134,12 @@ impl Command {
                 | EntryCommand::Unlink(_) => Kind::Write,
             },
             Command::Fog(command) => match command {
-                FogCommand::List { .. } => Kind::Read,
+                FogCommand::List { .. } | FogCommand::History { .. } => Kind::Read,
                 FogCommand::Add { .. }
                 | FogCommand::Edit { .. }
                 | FogCommand::Promote { .. }
                 | FogCommand::Move { .. }
-                | FogCommand::Remove { .. } => Kind::Write,
+                | FogCommand::Dismiss { .. } => Kind::Write,
             },
             Command::Map(_) | Command::Changes(_) | Command::Link(_) | Command::Show(_) => {
                 Kind::Read
@@ -560,7 +560,7 @@ pub enum FogCommand {
         #[arg(long)]
         entry: Option<String>,
     },
-    /// List fog items.
+    /// List fog items: the open ones, then the dismissed ones.
     List {
         #[arg(long)]
         entry: Option<String>,
@@ -587,9 +587,19 @@ pub enum FogCommand {
         to_session: String,
         #[arg(long)]
         entry: Option<String>,
+        /// Why it moves, kept in its history.
+        #[arg(long)]
+        reason: String,
     },
-    /// Remove a fog item.
-    Remove { fog: String },
+    /// Dismiss a fog item: it stays, marked as dismissed with the reason.
+    Dismiss {
+        fog: String,
+        /// Why it is dismissed, shown wherever it is listed.
+        #[arg(long)]
+        reason: String,
+    },
+    /// List a fog item's changes: added, retitled, moved, promoted, dismissed.
+    History { fog: String },
 }
 
 #[derive(Debug, Args)]

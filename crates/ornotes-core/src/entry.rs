@@ -419,6 +419,10 @@ pub(crate) fn ensure_closed_session_stays_done(conn: &Connection, row: i64) -> R
     Ok(())
 }
 
+/// What to do with an open fog item that blocks a change: each way it can
+/// end or leave.
+pub(crate) const FOG_RESOLUTION_ADVICE: &str = "promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>] --reason <text>`), or dismiss it (`ornotes fog dismiss <fog> --reason <text>`) first";
+
 /// Refuses a change that leaves any of `rows` in the done group while it
 /// holds open fog items: an entry can't be finished while it holds fog.
 /// Called after the change and before its versions, so a refusal rolls the
@@ -432,7 +436,7 @@ pub(crate) fn ensure_finished_entries_hold_no_fog(conn: &Connection, rows: &[i64
         let mut stmt = conn.prepare(
             "SELECT e.number, e.title, f.number, f.title FROM entries e
                JOIN statuses st ON st.id = e.status_id
-               JOIN fog_items f ON f.entry_id = e.id
+               JOIN fog_items f ON f.entry_id = e.id AND f.resolution IS NULL
               WHERE e.id IN (SELECT value FROM json_each(?1))
                 AND e.deleted_at IS NULL AND st.status_group = 'done'
               ORDER BY e.number, f.number",
@@ -461,7 +465,7 @@ pub(crate) fn ensure_finished_entries_hold_no_fog(conn: &Connection, rows: &[i64
         }
         fog.push(json!({"id": fog_id, "title": fog_title, "entry": entry}));
     }
-    let resolve = "promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>]`), or remove it (`ornotes fog remove <fog>`) first";
+    let resolve = FOG_RESOLUTION_ADVICE;
     let message = match blocked.as_slice() {
         [(entry, items)] => format!(
             "{entry} holds the open fog {} {}, and an entry can't be finished while it holds fog; {resolve}",
@@ -1059,6 +1063,29 @@ pub fn parse_since(text: &str) -> Result<Since> {
         .map_err(|_| not_a_point())
 }
 
+/// The stored time a point in history stands for: the time itself, or when
+/// the named version was written.
+pub fn since_time(conn: &Connection, workspace: &Workspace, since: &Since) -> Result<String> {
+    match since {
+        Since::Time(time) => Ok(time.clone()),
+        Since::Version { entry, version } => {
+            let row = find_row(conn, workspace, entry)?;
+            conn.query_row(
+                "SELECT written_at FROM entry_versions WHERE entry_id = ?1 AND version = ?2",
+                params![row, version],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::VersionNotFound,
+                    format!("{entry} has no version {version}"),
+                )
+            })
+        }
+    }
+}
+
 /// One entry that changed since a point.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Change {
@@ -1278,7 +1305,7 @@ fn ensure_deletable(conn: &Connection, workspace: &Workspace, entry: &Entry) -> 
         return Err(Error::new(
             ErrorCode::EntryHoldsFog,
             format!(
-                "{id} holds the open fog {} {}, and an entry can't be deleted while it holds fog; promote each fog item (`ornotes fog promote <fog> --workflow <workflow> --status <status>`), move it (`ornotes fog move <fog> --to-session <session> [--entry <entry>]`), or remove it (`ornotes fog remove <fog>`) first",
+                "{id} holds the open fog {} {}, and an entry can't be deleted while it holds fog; {FOG_RESOLUTION_ADVICE}",
                 if ids.len() == 1 { "item" } else { "items" },
                 ids.join(", ")
             ),
@@ -1311,8 +1338,10 @@ pub fn restore(
     load(conn, entry.row)
 }
 
-/// Moves an entry to another open session, with the fog items attached to
-/// it, in the caller's one transaction.
+/// Moves an entry to another open session, with the open fog items attached
+/// to it, in the caller's one transaction. Each fog item that moves records
+/// a `moved` event; the entry move takes no reason yet, so the events carry
+/// none.
 pub fn move_to_session(
     conn: &Connection,
     workspace: &Workspace,
@@ -1326,10 +1355,7 @@ pub fn move_to_session(
         "UPDATE entries SET session_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
     )?;
-    conn.execute(
-        "UPDATE fog_items SET session_id = ?2, updated_at = ?3 WHERE entry_id = ?1",
-        params![entry.row, target.id, clock::now()],
-    )?;
+    crate::fog::move_with_entry(conn, entry.row, target.id, acting.id, None)?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
 }

@@ -2,7 +2,7 @@
 
 use ornotes_core::clock;
 use ornotes_core::entry::EntrySummary;
-use ornotes_core::fog::FogItem;
+use ornotes_core::fog::{FogEvent, FogItem, Resolution};
 use ornotes_core::log::LogLine;
 use ornotes_core::session::Session;
 use ornotes_core::version::Snapshot;
@@ -27,9 +27,9 @@ pub fn entry_line(entry: &EntrySummary) -> String {
     line
 }
 
-/// One fog item as a list line.
+/// One fog item as a list line; a dismissed one says so, with its reason.
 pub fn fog_line(fog: &FogItem) -> String {
-    match &fog.entry {
+    let mut line = match &fog.entry {
         Some(entry) => format!(
             "{}  {}  (session {}, on {entry})",
             fog.id, fog.title, fog.session
@@ -38,7 +38,62 @@ pub fn fog_line(fog: &FogItem) -> String {
             "{}  {}  (session {}, top level)",
             fog.id, fog.title, fog.session
         ),
+    };
+    match fog.resolution {
+        Some(Resolution::Dismissed) => line.push_str(&format!(
+            "  dismissed: {}",
+            fog.reason.as_deref().unwrap_or("no reason recorded")
+        )),
+        Some(Resolution::Promoted) => line.push_str("  promoted"),
+        None => {}
     }
+    line
+}
+
+/// One fog event as a line: the fog item, what happened, who did it and
+/// when, and the reason when one was given.
+pub fn fog_event_line(event: &FogEvent) -> String {
+    let field = |value: &serde_json::Value, key: &str| {
+        value.get(key).and_then(|v| v.as_str()).map(str::to_owned)
+    };
+    let what = match event.kind.as_str() {
+        "added" => "added".to_owned(),
+        "retitled" => format!(
+            "retitled from \"{}\"",
+            field(&event.details, "from").unwrap_or_default()
+        ),
+        "moved" => {
+            let to = &event.details["to"];
+            let place = match field(to, "entry") {
+                Some(entry) => format!(
+                    "{entry} in session {}",
+                    field(to, "session").unwrap_or_default()
+                ),
+                None => format!(
+                    "the top level of session {}",
+                    field(to, "session").unwrap_or_default()
+                ),
+            };
+            format!("moved to {place}")
+        }
+        "promoted" => format!(
+            "promoted to {}",
+            field(&event.details, "entry").unwrap_or_default()
+        ),
+        other => other.to_owned(),
+    };
+    let mut line = format!(
+        "{}  {}  {}  ({} by {})",
+        event.fog,
+        event.title,
+        what,
+        clock::age(&event.at),
+        event.session
+    );
+    if let Some(reason) = &event.reason {
+        line.push_str(&format!("  reason: {reason}"));
+    }
+    line
 }
 
 /// One log line: its age, session, text, and the entries it names. Further
