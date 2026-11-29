@@ -1,5 +1,6 @@
 //! Maps: entries nested by "part of", with their "blocked by" links and fog
-//! items, for the workspace, a session, or an entry (spec FR-023).
+//! items, for the workspace, a session, or an entry (spec FR-023), each
+//! parent rolling up what sits beneath it (spec FR-054).
 
 use crate::drift::{self, Drift};
 use crate::entry;
@@ -49,6 +50,33 @@ pub struct MapNode {
     pub blocked_by: Vec<String>,
     pub fog: Vec<MapFog>,
     pub children: Vec<MapNode>,
+    /// What its live descendants add up to, or `None` when it has no
+    /// children (spec FR-054).
+    pub rollup: Option<Rollup>,
+}
+
+/// A parent's roll-up over its live descendants at every depth: deleted
+/// entries aren't on a map, so they never count (spec FR-054).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Rollup {
+    /// The unfinished descendants in a status that needs the human.
+    pub waiting_on_human: usize,
+    /// The open fog items on the parent itself and on its descendants;
+    /// dismissed and promoted ones don't count.
+    pub open_fog: usize,
+    /// The finished descendants, those in a done-group status.
+    pub done: usize,
+    /// Every descendant.
+    pub total: usize,
+}
+
+impl Rollup {
+    fn add(&mut self, other: Rollup) {
+        self.waiting_on_human += other.waiting_on_human;
+        self.open_fog += other.open_fog;
+        self.done += other.done;
+        self.total += other.total;
+    }
 }
 
 /// One session's map: its top-level entries and top-level fog.
@@ -263,6 +291,9 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
     }
 }
 
+/// The node of entry row `id` with its children, and what its subtree,
+/// itself included, adds to its ancestors' roll-ups. One pass over the rows
+/// already loaded, with no query per node (NFR-001).
 fn node(
     id: i64,
     rows: &HashMap<i64, Row>,
@@ -270,8 +301,43 @@ fn node(
     blocked: &HashMap<i64, Vec<i64>>,
     fog: &HashMap<i64, Vec<MapFog>>,
 ) -> MapNode {
+    subtree(id, rows, children, blocked, fog).0
+}
+
+fn subtree(
+    id: i64,
+    rows: &HashMap<i64, Row>,
+    children: &HashMap<i64, Vec<i64>>,
+    blocked: &HashMap<i64, Vec<i64>>,
+    fog: &HashMap<i64, Vec<MapFog>>,
+) -> (MapNode, Rollup) {
     let row = &rows[&id];
-    MapNode {
+    let own_fog = fog.get(&id).cloned().unwrap_or_default();
+    let mut below = Rollup::default();
+    let kids: Vec<MapNode> = children
+        .get(&id)
+        .map(|list| {
+            list.iter()
+                .map(|child| {
+                    let (built, counted) = subtree(*child, rows, children, blocked, fog);
+                    below.add(counted);
+                    built
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    below.open_fog += own_fog
+        .iter()
+        .filter(|item| item.resolution.is_none())
+        .count();
+    let finished = row.group == StatusGroup::Done;
+    let counted = Rollup {
+        waiting_on_human: below.waiting_on_human + usize::from(row.needs_human && !finished),
+        open_fog: below.open_fog,
+        done: below.done + usize::from(finished),
+        total: below.total + 1,
+    };
+    let built = MapNode {
         id: entry_id(row.number),
         title: row.title.clone(),
         status: row.status.clone(),
@@ -287,14 +353,9 @@ fn node(
             .get(&id)
             .map(|list| list.iter().map(|n| entry_id(*n)).collect())
             .unwrap_or_default(),
-        fog: fog.get(&id).cloned().unwrap_or_default(),
-        children: children
-            .get(&id)
-            .map(|list| {
-                list.iter()
-                    .map(|child| node(*child, rows, children, blocked, fog))
-                    .collect()
-            })
-            .unwrap_or_default(),
-    }
+        fog: own_fog,
+        rollup: (!kids.is_empty()).then_some(below),
+        children: kids,
+    };
+    (built, counted)
 }

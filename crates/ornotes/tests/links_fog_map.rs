@@ -224,7 +224,21 @@ mod given_a_fog_item_attached_to_an_entry_with_children {
 
         let text = env.ok(&["--session", "s1", "map"]).stdout;
 
-        assert!(text.contains("  e1 [todo] one\n    e2 [todo] two\n    e3 [todo] three  (blocked by e2)\n    ? f1 who reviews?"));
+        // e1's line ends in its roll-up, which `map_rollups.rs` covers.
+        let lines: Vec<&str> = text.lines().collect();
+        let parent = lines
+            .iter()
+            .position(|line| line.starts_with("  e1 [todo] one"))
+            .unwrap_or_else(|| panic!("{text}"));
+        assert_eq!(
+            lines[parent + 1..parent + 4],
+            [
+                "    e2 [todo] two",
+                "    e3 [todo] three  (blocked by e2)",
+                "    ? f1 who reviews?"
+            ],
+            "{text}"
+        );
     }
 }
 
