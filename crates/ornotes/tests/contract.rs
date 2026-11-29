@@ -421,6 +421,79 @@ fn shapes() -> Vec<(String, String)> {
         "workspace show (thresholds set)",
         env.json(&["workspace", "show"]),
     );
+    // s3 records friction, so no earlier hold of s1 or s2 is in its way.
+    env.ok(&["session", "start", "s3", "--harness", "claude-code"]);
+    env.ack_pending("s3");
+    let in_s3 = |args: &[&str]| {
+        let mut all = vec!["--json", "--session", "s3"];
+        all.extend_from_slice(args);
+        env.run(&all).json()
+    };
+    let friction_add = [
+        "friction",
+        "add",
+        "shell",
+        "--key",
+        "shell:quote",
+        "--note",
+        "quote broke",
+    ];
+    in_s3(&friction_add);
+    in_s3(&friction_add);
+    record("friction add", in_s3(&friction_add));
+    record("friction list", env.json(&["friction", "list"]));
+    record(
+        "friction settle",
+        in_s3(&[
+            "friction",
+            "settle",
+            "shell:quote",
+            "--outcome",
+            "surfaced",
+            "--note",
+            "proposed a quoting helper",
+        ]),
+    );
+    record(
+        "friction show",
+        env.json(&["friction", "show", "shell:quote"]),
+    );
+    record(
+        "friction policy set",
+        in_s3(&[
+            "friction",
+            "policy",
+            "set",
+            "shell",
+            "fix",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "fix shell friction",
+        ]),
+    );
+    record("friction policy", env.json(&["friction", "policy"]));
+    record(
+        "friction policy clear",
+        in_s3(&[
+            "friction",
+            "policy",
+            "clear",
+            "shell",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "surface it again",
+        ]),
+    );
+    record(
+        "friction policy history",
+        env.json(&["friction", "policy", "history"]),
+    );
+    record(
+        "changes (friction)",
+        env.json(&["--session", "s3", "changes", "--since", "1h"]),
+    );
     // s1 has been idle past the rule.
     env.sql(&format!(
         "UPDATE sessions SET last_activity_at = '{}' WHERE name = 's1'",
@@ -461,14 +534,24 @@ mod given_the_envelopes {
 
     // The envelope keys are the contract every agent parses first.
     #[test]
-    fn then_a_success_envelope_has_exactly_ok_data_instructions_notices_and_session() {
+    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_notices_and_session() {
         let env = Env::with_session();
 
         let envelope = env.json(&["session", "resume", "s1"]);
 
         let mut keys: Vec<&String> = envelope.as_object().unwrap().keys().collect();
         keys.sort();
-        assert_eq!(keys, ["data", "instructions", "notices", "ok", "session"]);
+        assert_eq!(
+            keys,
+            [
+                "data",
+                "friction_due",
+                "instructions",
+                "notices",
+                "ok",
+                "session"
+            ]
+        );
     }
 
     // The error envelope's shape is the contract agents branch on.
@@ -480,7 +563,7 @@ mod given_the_envelopes {
 
         assert_eq!(
             shape(&envelope),
-            "{error:{code:_,details:_,message:_},instructions:[],notices:[],ok:_,session:_}"
+            "{error:{code:_,details:_,message:_},friction_due:[],instructions:[],notices:[],ok:_,session:_}"
         );
     }
 
@@ -494,6 +577,35 @@ mod given_the_envelopes {
         assert_eq!(
             shape(&envelope["instructions"][0]),
             "{cadence:_,harness:_,id:_,layer:_,text:_}"
+        );
+    }
+}
+
+mod given_a_friction_key_recorded_twice_in_s1 {
+    use super::*;
+
+    // `friction_due` is part of the envelope contract beside `instructions`
+    // (ADR 0004): agents settle each key it names.
+    #[test]
+    fn when_a_third_occurrence_makes_it_due_then_the_due_key_has_exactly_the_contract_fields() {
+        let env = Env::with_session();
+        let add = [
+            "friction",
+            "add",
+            "shell",
+            "--key",
+            "shell:quote",
+            "--note",
+            "quote broke",
+        ];
+        env.write(&add);
+        env.write(&add);
+
+        let envelope = env.write(&add);
+
+        assert_eq!(
+            shape(&envelope["friction_due"][0]),
+            "{count:_,key:_,kind:_,notes:[_],policy:{mode:_,source:_},settle:_,threshold:_}"
         );
     }
 }
@@ -796,7 +908,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "changes",
-        "{changes:[{changed:[_],deleted:_,has_human_note:_,id:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_}",
+        "{changes:[{changed:[_],deleted:_,has_human_note:_,id:_,reasons:[{reason:_,version:_}],session:_,status:_,title:_,version:_,written_at:_}],fog_events:[{at:_,details:{entry:_,session:_,title:_},fog:_,kind:_,reason:_,session:_,title:_}],friction:{occurrences:[],policy_events:[],settlements:[]},session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_}",
     ),
     (
         "log add",
@@ -936,6 +1048,39 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     (
         "workspace show (thresholds set)",
         "{settings:{checkpoint_every:{default:_,last_change:_,value:_},checkpoint_min_interval_secs:{default:_,last_change:_,value:_},drift_after:{default:_,last_change:{at:_,new:_,old:_,session:_,setting:_,user_said:_},value:_},friction_after:{default:_,last_change:_,value:_}},workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+    ),
+    (
+        "friction add",
+        "{key:{count:_,key:_,kind:_,last_outcome:_,pending_session:_,state:_,threshold:_,total:_},occurrence:{key:_,kind:_,note:_,recorded_at:_,session:_}}",
+    ),
+    (
+        "friction list",
+        "{keys:[{count:_,key:_,kind:_,last_outcome:_,pending_session:_,state:_,threshold:_,total:_}]}",
+    ),
+    (
+        "friction settle",
+        "{instruction:_,pending_friction:[],settlement:{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}}",
+    ),
+    (
+        "friction show",
+        "{key:{count:_,key:_,kind:_,last_outcome:_,pending_session:_,state:_,threshold:_,total:_},occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]}",
+    ),
+    (
+        "friction policy set",
+        "{event:{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}}",
+    ),
+    ("friction policy", "{policies:[{kind:_,mode:_,source:_}]}"),
+    (
+        "friction policy clear",
+        "{event:{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}}",
+    ),
+    (
+        "friction policy history",
+        "{events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}]}",
+    ),
+    (
+        "changes (friction)",
+        "{changes:[],fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_}",
     ),
     (
         "session keep",

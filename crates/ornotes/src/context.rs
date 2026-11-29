@@ -161,6 +161,19 @@ impl Context {
         self.in_acting_session(f)
     }
 
+    /// Runs `friction settle` in the acting session, in one transaction: held
+    /// only by pending instructions, not by the friction it settles, the
+    /// session's checkpoint, or its overdue entries, and not counted as a
+    /// write (ADR 0006).
+    pub fn session_settle_friction<T>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+    ) -> Result<T> {
+        self.in_acting_session(|tx, workspace, acting| {
+            session_work::settle_friction(tx, acting, || f(tx, workspace, acting))
+        })
+    }
+
     /// Runs `f` in one transaction with the acting session, which must be
     /// open. Once the session is found, the output names it, even when the
     /// command is refused.

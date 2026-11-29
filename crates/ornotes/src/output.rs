@@ -1,10 +1,12 @@
 //! The output contract (ADR 0004): readable text by default, one JSON
-//! envelope with `--json`, due instructions and notices beside the result,
-//! and the session the command acted in. In text, notices print on standard
+//! envelope with `--json`, due instructions, friction the command made
+//! pending, and notices beside the result, and the session the command acted
+//! in. In text, notices print on standard
 //! output as `notice:` lines before the command's output, never on standard
 //! error.
 
 use ornotes_core::clock;
+use ornotes_core::friction::{self, FrictionDue};
 use ornotes_core::instruction::Instruction;
 use ornotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
@@ -17,6 +19,9 @@ pub struct Output {
     pub data: Value,
     pub text: String,
     pub instructions: Vec<Instruction>,
+    /// The friction keys the command made pending: the envelope's
+    /// `friction_due` field, and the text's `Friction due:` block.
+    pub friction_due: Vec<FrictionDue>,
     /// The session the command acted in: the envelope's `session` field, and
     /// the text's last line, `Session: <name>.`.
     pub session: Option<String>,
@@ -28,12 +33,18 @@ impl Output {
             data,
             text: text.into(),
             instructions: Vec::new(),
+            friction_due: Vec::new(),
             session: None,
         }
     }
 
     pub fn with_instructions(mut self, instructions: Vec<Instruction>) -> Output {
         self.instructions = instructions;
+        self
+    }
+
+    pub fn with_friction_due(mut self, friction_due: Vec<FrictionDue>) -> Output {
+        self.friction_due = friction_due;
         self
     }
 }
@@ -86,6 +97,7 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                     "ok": true,
                     "data": output.data,
                     "instructions": output.instructions,
+                    "friction_due": output.friction_due,
                     "notices": notices,
                     "session": output.session,
                 });
@@ -100,8 +112,13 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                     &output.instructions,
                     &ack_hint(output.session.as_deref()),
                 );
+                push_friction_due(
+                    &mut out,
+                    &output.friction_due,
+                    output.session.as_deref().unwrap_or("<name>"),
+                );
                 if let Some(session) = &output.session {
-                    if !output.instructions.is_empty() {
+                    if !output.instructions.is_empty() || !output.friction_due.is_empty() {
                         push_line(&mut out, "");
                     }
                     push_line(&mut out, &session_line(session));
@@ -214,6 +231,7 @@ pub fn error_envelope(
             "details": error.details,
         },
         "instructions": instructions,
+        "friction_due": [],
         "notices": notices,
         "session": session,
     })
@@ -255,6 +273,44 @@ fn push_instructions(out: &mut String, instructions: &[Instruction], hint: &str)
         push_line(out, &instruction_line(instruction));
     }
     push_line(out, hint);
+}
+
+/// Prints the friction keys a command made pending, each of which holds the
+/// session's writes until it is settled with the command its policy allows
+/// (spec FR-023, ADR 0004).
+fn push_friction_due(out: &mut String, due: &[FrictionDue], session: &str) {
+    if due.is_empty() {
+        return;
+    }
+    push_line(out, "\nFriction due:");
+    for key in due {
+        push_line(out, &friction_due_line(key));
+        for note in &key.notes {
+            push_line(out, &format!("    note: {note}"));
+        }
+        push_line(
+            out,
+            &format!(
+                "    Settle it with `{}`, or dismiss it with `{}`.",
+                key.settle,
+                friction::dismiss_command(&key.key, session)
+            ),
+        );
+    }
+}
+
+/// One pending friction key as a text line: `- <key> [<kind>] <count> of
+/// <threshold> occurrences; policy <mode>, from <source>`.
+pub fn friction_due_line(due: &FrictionDue) -> String {
+    format!(
+        "- {} [{}] {} of {} occurrences; policy {}, from {}",
+        due.key,
+        due.kind,
+        due.count,
+        due.threshold,
+        due.policy.mode,
+        due.policy.source.label(due.kind)
+    )
 }
 
 /// How to acknowledge each due or pending instruction in `session`.
@@ -322,7 +378,7 @@ fn detail_lines(details: &Value) -> Vec<String> {
 fn detail_item(item: &Value) -> String {
     let text = |key: &str| item.get(key).and_then(Value::as_str);
     let mut parts: Vec<String> = [
-        text("id").or_else(|| text("name")),
+        text("id").or_else(|| text("name")).or_else(|| text("key")),
         text("title").or_else(|| text("text")),
     ]
     .into_iter()

@@ -3,6 +3,7 @@
 pub mod changes;
 pub mod entry;
 pub mod fog;
+pub mod friction;
 pub mod instructions;
 pub mod log;
 pub mod map;
@@ -38,6 +39,7 @@ fn dispatch(command: &Command, ctx: &mut Context) -> CommandResult {
         Command::Map(args) => map::run(args, ctx),
         Command::Changes(args) => changes::run(args, ctx),
         Command::Log(args) => log::run(args, ctx),
+        Command::Friction(command) => friction::run(command, ctx),
         Command::Link(command) => reference::link(command, ctx),
         Command::Show(args) => reference::show(args, ctx),
         Command::Skills(command) => skills::run(command, ctx),

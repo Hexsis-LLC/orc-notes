@@ -2,6 +2,7 @@
 //! contract with agents (ADR 0004), pinned by the contract tests.
 
 use clap::{Args, Parser, Subcommand};
+use ornotes_core::friction::{Mode, OutcomeKind, Scope};
 use ornotes_core::instruction::{Cadence, Layer};
 use ornotes_core::types::StatusGroup;
 
@@ -59,6 +60,9 @@ pub enum Command {
     Changes(ChangesArgs),
     /// List the session log, or write a line in it.
     Log(LogArgs),
+    /// Record friction, settle it under the user's policy, and read it.
+    #[command(subcommand)]
+    Friction(FrictionCommand),
     /// Build an ornotes:// reference.
     #[command(subcommand)]
     Link(LinkCommand),
@@ -159,6 +163,14 @@ impl Command {
                 None => Kind::Read,
                 Some(LogCommand::Add { .. }) => Kind::Write,
             },
+            Command::Friction(command) => match command {
+                FrictionCommand::List { .. } | FrictionCommand::Show { .. } => Kind::Read,
+                FrictionCommand::Policy(args) => match &args.command {
+                    None | Some(PolicyCommand::History) => Kind::Read,
+                    Some(PolicyCommand::Set { .. } | PolicyCommand::Clear { .. }) => Kind::Write,
+                },
+                FrictionCommand::Add { .. } | FrictionCommand::Settle { .. } => Kind::Write,
+            },
             Command::Skills(command) => match command {
                 SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => Kind::Skills,
             },
@@ -248,6 +260,14 @@ impl Command {
                 None => uses(true),
             },
             Command::Changes(_) | Command::Log(_) => uses(true),
+            Command::Friction(command) => match command {
+                FrictionCommand::List { .. } | FrictionCommand::Show { .. } => uses(false),
+                FrictionCommand::Policy(args) => match &args.command {
+                    None | Some(PolicyCommand::History) => uses(false),
+                    Some(PolicyCommand::Set { .. } | PolicyCommand::Clear { .. }) => uses(true),
+                },
+                FrictionCommand::Add { .. } | FrictionCommand::Settle { .. } => uses(true),
+            },
             Command::Link(command) => match command {
                 LinkCommand::View(_) => uses(true),
                 LinkCommand::Workspace
@@ -1039,6 +1059,113 @@ pub enum LogCommand {
 }
 
 #[derive(Debug, Subcommand)]
+pub enum FrictionCommand {
+    /// Record one occurrence of friction, a session write. Its key names the
+    /// cause, such as shell:quote-in-log-text, so repeats count together; the
+    /// occurrence that brings it to the workspace's friction after makes it
+    /// pending in the acting session.
+    Add {
+        /// error, slow-command, ignored-warning, shell, process-gap, or
+        /// tool-gap.
+        kind: String,
+        /// The stable key: lowercase letters, digits, '-', '.', ':', and
+        /// '/', starting with a letter or digit, at most 120 characters.
+        #[arg(long)]
+        key: String,
+        /// What happened this time.
+        #[arg(long)]
+        note: Option<String>,
+    },
+    /// Settle a key pending in the acting session, with the outcome its
+    /// policy allows or dismissed. It isn't counted as a write.
+    Settle {
+        key: String,
+        /// surfaced (needs --note), filed (needs --link), instruction (needs
+        /// --add-instruction, --layer, and --cadence), or dismissed (needs
+        /// --reason).
+        #[arg(long, value_parser = parse_outcome)]
+        outcome: OutcomeKind,
+        /// For surfaced: the proposal you made to the user.
+        #[arg(long, required_if_eq("outcome", "surfaced"))]
+        note: Option<String>,
+        /// For filed: the issue, pull request, or commit that fixed or filed
+        /// it.
+        #[arg(long, required_if_eq("outcome", "filed"))]
+        link: Option<String>,
+        /// For instruction: the instruction's text, added as `instructions
+        /// add` would.
+        #[arg(long, value_name = "TEXT", required_if_eq("outcome", "instruction"))]
+        add_instruction: Option<String>,
+        /// For instruction: global, harness, or workspace.
+        #[arg(long, value_parser = parse_layer, required_if_eq("outcome", "instruction"))]
+        layer: Option<Layer>,
+        /// For instruction: the harness, for the harness layer.
+        #[arg(long)]
+        harness: Option<String>,
+        /// For instruction: start, close, or every:<N>.
+        #[arg(long, value_parser = parse_cadence, required_if_eq("outcome", "instruction"))]
+        cadence: Option<Cadence>,
+        /// For dismissed: why it isn't worth acting on.
+        #[arg(long, required_if_eq("outcome", "dismissed"))]
+        reason: Option<String>,
+    },
+    /// List the workspace's friction keys with their counts and state.
+    List {
+        /// Only keys pending in a session.
+        #[arg(long)]
+        pending: bool,
+        /// Only keys of this kind.
+        #[arg(long)]
+        kind: Option<String>,
+    },
+    /// Show a key's occurrences and settlements.
+    Show { key: String },
+    /// Print the effective friction policy of every kind, or change one.
+    Policy(PolicyArgs),
+}
+
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct PolicyArgs {
+    #[command(subcommand)]
+    pub command: Option<PolicyCommand>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PolicyCommand {
+    /// Set the policy for a kind, or for every kind with `all`, only on the
+    /// user's words. A workspace policy is a session write; a global one is
+    /// when --session is given.
+    Set {
+        /// A friction kind, or all.
+        kind: String,
+        /// surface, fix, or instruct.
+        #[arg(value_parser = parse_mode)]
+        mode: Mode,
+        /// global or workspace.
+        #[arg(long, value_parser = parse_scope)]
+        scope: Scope,
+        /// The user's words that asked for the change, recorded with it.
+        #[arg(long, value_name = "TEXT")]
+        user_said: String,
+    },
+    /// Clear the policy for a kind, or for every kind with `all`, only on
+    /// the user's words.
+    Clear {
+        /// A friction kind, or all.
+        kind: String,
+        /// global or workspace.
+        #[arg(long, value_parser = parse_scope)]
+        scope: Scope,
+        /// The user's words that asked for the change, recorded with it.
+        #[arg(long, value_name = "TEXT")]
+        user_said: String,
+    },
+    /// List the policy changes, with the user's words for each.
+    History,
+}
+
+#[derive(Debug, Subcommand)]
 pub enum LinkCommand {
     /// A reference to the workspace.
     Workspace,
@@ -1075,6 +1202,21 @@ pub enum SkillsCommand {
 }
 
 fn parse_cadence(text: &str) -> Result<Cadence, String> {
+    text.parse()
+        .map_err(|error: ornotes_core::Error| error.message)
+}
+
+fn parse_outcome(text: &str) -> Result<OutcomeKind, String> {
+    text.parse()
+        .map_err(|error: ornotes_core::Error| error.message)
+}
+
+fn parse_mode(text: &str) -> Result<Mode, String> {
+    text.parse()
+        .map_err(|error: ornotes_core::Error| error.message)
+}
+
+fn parse_scope(text: &str) -> Result<Scope, String> {
     text.parse()
         .map_err(|error: ornotes_core::Error| error.message)
 }

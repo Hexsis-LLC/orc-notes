@@ -1083,3 +1083,184 @@ pub fn ensure_none_pending(
     )
     .with_details(serde_json::json!({ "friction": pending })))
 }
+
+/// The workspace's friction keys, ordered by key: all of them, only the
+/// pending ones with `pending_only`, and only those of `kind` when given
+/// (spec FR-029).
+pub fn list(
+    conn: &Connection,
+    workspace: &Workspace,
+    pending_only: bool,
+    kind: Option<FrictionKind>,
+) -> Result<Vec<KeySummary>> {
+    let threshold = workspace::settings(conn, workspace)?.friction_after();
+    let mut stmt = conn.prepare(&format!(
+        "{SUMMARY_SELECT} WHERE k.workspace_id = ?1
+            AND (?2 = 0 OR k.pending_session_id IS NOT NULL)
+            AND (?3 IS NULL OR k.kind = ?3)
+          ORDER BY k.key"
+    ))?;
+    let rows = stmt.query_map(
+        params![workspace.id, pending_only, kind.map(FrictionKind::as_str)],
+        |row| summary_from_row(row, threshold),
+    )?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// A key with every occurrence and settlement, oldest first, as `friction
+/// show` prints it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct KeyDetail {
+    pub key: KeySummary,
+    pub occurrences: Vec<Occurrence>,
+    pub settlements: Vec<Settlement>,
+}
+
+/// `key` with its occurrences and settlements. A key the workspace hasn't
+/// recorded is refused with `INVALID_INPUT`.
+pub fn show(conn: &Connection, workspace: &Workspace, key: &FrictionKey) -> Result<KeyDetail> {
+    let row: i64 = conn
+        .query_row(
+            "SELECT id FROM friction_keys WHERE workspace_id = ?1 AND key = ?2",
+            params![workspace.id, key.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "no friction key {} is recorded in this workspace; run `ornotes friction list` to see its keys",
+                    key.as_str()
+                ),
+            )
+        })?;
+    Ok(KeyDetail {
+        key: summary(conn, workspace, row)?,
+        occurrences: occurrences(conn, "o.key_id = ?1", params![row])?,
+        settlements: settlements(conn, "st.key_id = ?1", params![row])?,
+    })
+}
+
+const OCCURRENCE_SELECT: &str = "SELECT k.key, k.kind, s.name, o.note, o.recorded_at
+     FROM friction_occurrences o
+     JOIN friction_keys k ON k.id = o.key_id
+     JOIN sessions s ON s.id = o.session_id";
+
+fn occurrences(
+    conn: &Connection,
+    filter: &str,
+    params: &[&dyn rusqlite::ToSql],
+) -> Result<Vec<Occurrence>> {
+    let mut stmt = conn.prepare(&format!("{OCCURRENCE_SELECT} WHERE {filter} ORDER BY o.id"))?;
+    let rows = stmt.query_map(params, |row| {
+        Ok(Occurrence {
+            key: row.get(0)?,
+            kind: parse_column(row, 1)?,
+            session: row.get(2)?,
+            note: row.get(3)?,
+            recorded_at: row.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+const SETTLEMENT_SELECT: &str = "SELECT k.key, k.kind, s.name, st.outcome, st.note, st.link,
+        st.instruction_id, st.reason,
+        (SELECT COUNT(*) FROM friction_occurrences o
+          WHERE o.key_id = st.key_id AND o.id <= st.covers_occurrence_id
+            AND o.id > IFNULL((SELECT MAX(p.covers_occurrence_id) FROM friction_settlements p
+                                WHERE p.key_id = st.key_id AND p.id < st.id), 0)),
+        st.settled_at
+     FROM friction_settlements st
+     JOIN friction_keys k ON k.id = st.key_id
+     JOIN sessions s ON s.id = st.session_id";
+
+fn settlements(
+    conn: &Connection,
+    filter: &str,
+    params: &[&dyn rusqlite::ToSql],
+) -> Result<Vec<Settlement>> {
+    let mut stmt = conn.prepare(&format!(
+        "{SETTLEMENT_SELECT} WHERE {filter} ORDER BY st.id"
+    ))?;
+    let rows = stmt.query_map(params, |row| {
+        Ok(Settlement {
+            key: row.get(0)?,
+            kind: parse_column(row, 1)?,
+            session: row.get(2)?,
+            outcome: parse_column(row, 3)?,
+            note: row.get(4)?,
+            link: row.get(5)?,
+            instruction: row
+                .get::<_, Option<i64>>(6)?
+                .map(|row_id| format!("i{row_id}")),
+            reason: row.get(7)?,
+            count: row.get(8)?,
+            settled_at: row.get(9)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Reads column `index` as text and parses it.
+fn parse_column<T: FromStr<Err = Error>>(
+    row: &rusqlite::Row<'_>,
+    index: usize,
+) -> rusqlite::Result<T> {
+    let text: String = row.get(index)?;
+    text.parse().map_err(|error| {
+        rusqlite::Error::FromSqlConversionFailure(
+            index,
+            rusqlite::types::Type::Text,
+            Box::new(error),
+        )
+    })
+}
+
+/// The friction recorded in a window, as `changes` lists it under
+/// `Friction` (spec FR-030).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct FrictionChanges {
+    pub occurrences: Vec<Occurrence>,
+    pub settlements: Vec<Settlement>,
+    pub policy_events: Vec<PolicyEvent>,
+}
+
+impl FrictionChanges {
+    pub fn is_empty(&self) -> bool {
+        self.occurrences.is_empty() && self.settlements.is_empty() && self.policy_events.is_empty()
+    }
+}
+
+/// The workspace's friction occurrences, settlements, and policy events
+/// (global and its own) after the time `after`, oldest first, made in the
+/// session `session_row` when given.
+pub fn changes_since(
+    conn: &Connection,
+    workspace: &Workspace,
+    after: &str,
+    session_row: Option<i64>,
+) -> Result<FrictionChanges> {
+    Ok(FrictionChanges {
+        occurrences: occurrences(
+            conn,
+            "k.workspace_id = ?1 AND o.recorded_at > ?2 AND (?3 IS NULL OR o.session_id = ?3)",
+            params![workspace.id, after, session_row],
+        )?,
+        settlements: settlements(
+            conn,
+            "k.workspace_id = ?1 AND st.settled_at > ?2 AND (?3 IS NULL OR st.session_id = ?3)",
+            params![workspace.id, after, session_row],
+        )?,
+        policy_events: {
+            let mut stmt = conn.prepare(&format!(
+                "{EVENT_SELECT} WHERE (ev.scope = 'global' OR ev.workspace_id = ?1)
+                    AND ev.at > ?2 AND (?3 IS NULL OR ev.session_id = ?3)
+                  ORDER BY ev.id"
+            ))?;
+            stmt.query_map(params![workspace.id, after, session_row], event_from_row)?
+                .collect::<rusqlite::Result<_>>()?
+        },
+    })
+}
