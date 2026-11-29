@@ -1,8 +1,8 @@
 # Plan: Strict CLI for agents
 
 - Track: `strict-cli`
-- Spec revision: 3
-- Plan revision: 4
+- Spec revision: 4
+- Plan revision: 5
 - Status: proposed
 
 Phase 1 rebases onto `main` after PRs #21, #23, #24, and #25 merge, then lands the docs and ADRs. Phase 2 lands schema version 3, every new error code, and the shared plumbing, so no later phase adds a migration or an error code. After Phase 2, three lanes run in parallel, split by the area of code they change:
@@ -367,53 +367,110 @@ The Medium finding of round 2 of the PR #27 review (review 6101318575) is fixed:
 
 Round 3 of the PR #27 review (review 6101383530) and the twelve deferred round-1 Lows (reviews 6101201941, 6101207078, 6101208011) are fixed in one push, one commit per Low or small group, together with the flaky `output_failure` test; round 3's spec Low is fixed by this revision. Manual verification: `task check` passes, and each Low's reproduction behaves as its fix describes.
 
-- [ ] T16.1 Make stored close-moment pending rows hold only `session close` and edits or removals of that instruction, not the session's other writes; update the refusal text, ADR 0006, and SKILL.md; test that after a refused close a `log add` and an entry move succeed, a remove or edit of the close instruction is still refused, and a second close is refused until the ack (round 3 Low 2, FR-016, FR-017, AC-023).
+- [x] T16.1 Make stored close-moment pending rows hold only `session close` and edits or removals of that instruction, not the session's other writes; update the refusal text, ADR 0006, and SKILL.md; test that after a refused close a `log add` and an entry move succeed, a remove or edit of the close instruction is still refused, and a second close is refused until the ack (round 3 Low 2, FR-016, FR-017, AC-023). <!-- commit: d93c2ca73ba9a1a06277705f06458fc48220b35b -->
   - Task dependencies: none
   - Commit group: close-rows-scope
-- [ ] T16.2 Print `human note changed` in `entry diff`'s text when only the human note changed, and `no changes` only when nothing changed (round 1, review 6101201941 Low 3).
+- [x] T16.2 Print `human note changed` in `entry diff`'s text when only the human note changed, and `no changes` only when nothing changed (round 1, review 6101201941 Low 3). <!-- commit: a9e9d80f05c4cf495411cdfbfe579286e2c1d86a -->
   - Task dependencies: none
   - Commit group: diff-human-note
-- [ ] T16.3 Refuse `--session` with `INVALID_INPUT` on commands that neither act in a session nor filter by one, on `session` subcommands, and together with `map --entry` (round 1, review 6101201941 Low 4 and review 6101208011 Low 3; FR-011).
+- [x] T16.3 Refuse `--session` with `INVALID_INPUT` on commands that neither act in a session nor filter by one, on `session` subcommands, and together with `map --entry` (round 1, review 6101201941 Low 4 and review 6101208011 Low 3; FR-011). <!-- commit: bd3f759180ba353473d9299fb1bc8f85e5bbfd1f -->
   - Task dependencies: none
   - Commit group: session-flag-scope
-- [ ] T16.4 Keep the stricter reason mark when a status merge redirects a transition onto an existing one (round 1, review 6101207078 Low 2).
+- [x] T16.4 Keep the stricter reason mark when a status merge redirects a transition onto an existing one (round 1, review 6101207078 Low 2). <!-- commit: 56e93d982c89573cd1c97729f7b909532f593f42 -->
   - Task dependencies: none
   - Commit group: merge-reason-mark
-- [ ] T16.5 Resolve `--move-to` on `status remove` and `workflow delete` even when nothing moves, refusing a target that doesn't exist (round 1, review 6101207078 Low 3).
+- [x] T16.5 Resolve `--move-to` on `status remove` and `workflow delete` even when nothing moves, refusing a target that doesn't exist (round 1, review 6101207078 Low 3). <!-- commit: 31ea31945cc3432720413c744714d44045fe7d9e -->
   - Task dependencies: none
   - Commit group: move-to-validated
-- [ ] T16.6 List each workflow's stranded statuses in `workflow show` and the workflow reference (JSON `stranded`), and record the NO_PATH_TO_DONE exemption for already-stranded statuses in ADR 0005 (round 1, review 6101207078 Low 4; FR-036).
+- [x] T16.6 List each workflow's stranded statuses in `workflow show` and the workflow reference (JSON `stranded`), and record the NO_PATH_TO_DONE exemption for already-stranded statuses in ADR 0005 (round 1, review 6101207078 Low 4; FR-036). <!-- commit: 398a731ed17f102bda8b3ad77476c3608d52671c -->
   - Task dependencies: none
   - Commit group: stranded-statuses
-- [ ] T16.7 Refuse duplicate keys in a `--human-notes` file with `INVALID_INPUT` (round 1, review 6101207078 Low 5).
+- [x] T16.7 Refuse duplicate keys in a `--human-notes` file with `INVALID_INPUT` (round 1, review 6101207078 Low 5). <!-- commit: dfdf5c8cda44761583c28579460302edd8e5a62e -->
   - Task dependencies: none
   - Commit group: human-notes-duplicates
-- [ ] T16.8 Match the transition keyword `any` exactly, and refuse `any` in any case as a status name on add and rename with `INVALID_NAME` (round 1, review 6101207078 Low 6; FR-034).
+- [x] T16.8 Match the transition keyword `any` exactly, and refuse `any` in any case as a status name on add and rename with `INVALID_NAME` (round 1, review 6101207078 Low 6; FR-034). <!-- commit: c9b5ec4a7eb0173ea774aadc947d1972a0edd105 -->
   - Task dependencies: none
   - Commit group: any-keyword
-- [ ] T16.9 Accept only `todo`, `in_progress`, `waiting`, and `done` for `--group`, refusing other spellings with `INVALID_INPUT` (round 1, review 6101207078 Low 7; FR-034).
+- [x] T16.9 Accept only `todo`, `in_progress`, `waiting`, and `done` for `--group`, refusing other spellings with `INVALID_INPUT` (round 1, review 6101207078 Low 7; FR-034). <!-- commit: 111e4ab67d87b0431c52132ec71759198aa65cbf -->
   - Task dependencies: none
   - Commit group: group-spellings
-- [ ] T16.10 When a refresh restores a version and content hash that are already acknowledged, say no acknowledgement is needed instead of asking for `skills ack`, and have `skills ack` check for an existing acknowledgement first (round 1, review 6101208011 Low 2).
+- [x] T16.10 When a refresh restores a version and content hash that are already acknowledged, say no acknowledgement is needed instead of asking for `skills ack`, and have `skills ack` check for an existing acknowledgement first (round 1, review 6101208011 Low 2). <!-- commit: da76cb321e2145bde500621db4742aee452ec786 -->
   - Task dependencies: none
   - Commit group: refresh-notice-acked
-- [ ] T16.11 Amend ADR 0006 so argument parsing and validation come before the pending check, and reword SKILL.md and `docs/development/cli.md` so reads, `skills install`, and `skills status` always pass the skill gate while `skills ack` needs a current copy (round 1, review 6101208011 Lows 4 and 5).
+- [x] T16.11 Amend ADR 0006 so argument parsing and validation come before the pending check, and reword SKILL.md and `docs/development/cli.md` so reads, `skills install`, and `skills status` always pass the skill gate while `skills ack` needs a current copy (round 1, review 6101208011 Lows 4 and 5). <!-- commit: aa557880ecdb7e32b1ddb4b322d88ff55b3597b3 -->
   - Task dependencies: none
   - Commit group: gate-docs
-- [ ] T16.12 Make the `output_failure` tests give the CLI a read-only file as standard output instead of a closed pipe, removing the race behind the flaky `then_it_exits_1`.
+- [x] T16.12 Make the `output_failure` tests give the CLI a read-only file as standard output instead of a closed pipe, removing the race behind the flaky `then_it_exits_1`. <!-- commit: d0987b9c35541eb2a889f9e605b690ea6b58076b -->
   - Task dependencies: none
   - Commit group: output-failure-test
-- [ ] T16.13 User Manual Verification
+- [x] T16.13 User Manual Verification <!-- commit: d0987b9c35541eb2a889f9e605b690ea6b58076b -->
 
-- Phase completion commit: pending
+- Phase completion commit: `d0987b9c35541eb2a889f9e605b690ea6b58076b`
 
-## Phase 17: Track-level User Manual Verification
+## Phase 17: Review remediation 4, entries, links, and workflows
+
+- Phase dependencies: P16
 
 ### Outcome
 
-The complete track, including review remediations 1 to 3, is verified against the approved specification and acceptance criteria: `task check` passes on the final head, and the strict loop still works with the remediated rules.
+The round 4 findings of reviews 6101547851 and 6101549984, and review 6101552819's Medium on `entry.rs:1040`, are fixed, one commit per finding or small group, test-first. Every refusal's advice leads to a sequence that works, and each Medium has a test that follows the advice to the end. Manual verification: `task check` passes on the phase tree, and each finding's reproduction behaves as its fix describes.
 
-- [ ] T17.1 User Manual Verification
+- [ ] T17.1 Let `entry unlink` act on a deleted entry of the acting session (`get` plus `ensure_in_acting_session`, not `get_live`), writing a version that carries the reason; test the round 4 sequence end to end: blocked-by link, both done, delete e2, reopen e1, `entry restore e2` refused with `ENTRY_BLOCKED`, the advised unlink succeeds with the reason on its version, and the restore then succeeds (review 6101547851 Medium 1; FR-027, AC-065).
+  - Task dependencies: none
+  - Commit group: unlink-deleted-entry
+- [ ] T17.2 In `ensure_reopened_not_under_finished` (children and blockers) and `ensure_deletable` (children), when the finished entry or the child belongs to a deleted session, name that session in the message and `details.deleted_sessions`, and give advice that works from the acting session, as `workflow::ensure_closed_sessions_stay_done` does: `session restore <session> --reason`, `entry move <entry> --to-session <acting> --reason`, then reopen it first or remove the link (or delete the child); tests run each advised sequence end to end from session B: reopening a blocker, reopening a child, and deleting a parent (reviews 6101547851 Medium 2 and 6101552819 Medium on `entry.rs:1040`; FR-020, FR-023, AC-066).
+  - Task dependencies: T17.1
+  - Commit group: deleted-session-guards
+- [ ] T17.3 In `map`, show dismissed fog whose entry is deleted, or belongs to another session, with the session's top-level fog, naming the entry it was on; tests for both cases (review 6101547851 Low 1; FR-028).
+  - Task dependencies: none
+  - Commit group: map-dismissed-fog
+- [ ] T17.4 Require `--reason` on `entry restore`, stored on the version; pin it in `contract.rs`, the skill, and `docs/development/cli.md`; update every test and doc that restores an entry (review 6101547851 Low 2; FR-023, FR-026, AC-056, AC-069).
+  - Task dependencies: T17.2
+  - Commit group: restore-reason
+- [ ] T17.5 When a status merge's source status requires a reason and the target doesn't, mark each transition redirected into the target as requiring one, raising an existing one too, and list it in the change record's kept marks; test the baseline `work` case of the review (review 6101549984 Low on `workflow.rs:1551`; FR-037).
+  - Task dependencies: none
+  - Commit group: merge-source-mark
+- [ ] T17.6 Refuse `--human-notes` with `INVALID_INPUT` when the change puts no live entry into a status that needs the human, and refuse an empty object in `HumanNotes::parse`; tests for `move-entries`, `status set`, and `status remove` without `--move-to` (review 6101549984 Low on `workflow.rs:827` and `:700`; FR-047).
+  - Task dependencies: T17.5
+  - Commit group: human-notes-unused
+- [ ] T17.7 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 18: Review remediation 4, sessions, instructions, and output
+
+- Phase dependencies: P16
+
+### Outcome
+
+The rest of review 6101552819's round 4 findings are fixed, one commit per finding, test-first. Manual verification: `task check` passes on the phase tree, and each finding's reproduction behaves as its fix describes.
+
+- [ ] T18.1 Refuse `session start` with `SESSION_EXISTS` while a deleted session holds the name, ignoring case, naming it and saying to restore it or pick another name; refuse `session restore <name>` with `INVALID_INPUT` when several deleted sessions hold that exact name, listing each one's deletion time in `details.deleted`, and add `--deleted-at <time>` to pick one; reword the live-name refusal of `session restore` to say to close and delete that session, then restore with `--deleted-at`; pin the flag in the contract and the skill; tests follow each refusal's advice to the end, including a database that already holds two deleted sessions of one name (review 6101552819 Medium on `session.rs:188`; FR-014, AC-067).
+  - Task dependencies: none
+  - Commit group: deleted-session-names
+- [ ] T18.2 Accept `instructions ack` for a close instruction only while it is pending, that is, after a `session close` refused over it stored it, removing the no-row close path; the refusal says to run `session close`; amend ADR 0006 and the skill's Closing a session section; tests: ack right after start refused, ack after a close refused with `SESSION_NOT_EMPTY` refused, ack after the close refused over it succeeds and the close then succeeds (review 6101552819 Low on `instruction.rs:970`; FR-016, FR-017, AC-068).
+  - Task dependencies: none
+  - Commit group: close-ack-pending
+- [ ] T18.3 Correct the `output.rs` doc comment and add an Amended note to ADR 0004 for FR-010: the Rust runtime reopens a closed descriptor 1 on `/dev/null`, so a closed standard output can't be detected; the command succeeds and its output is lost (review 6101552819 Low on `output.rs:151`; FR-010).
+  - Task dependencies: none
+  - Commit group: closed-stdout-docs
+- [ ] T18.4 In text mode, write the refusal to standard error even when writing the notices to standard output fails, then report the output failure and exit 1; test with a read-only standard output and a notice due (review 6101552819 Low on `output.rs:114`; FR-010, AC-013).
+  - Task dependencies: T18.3
+  - Commit group: refusal-after-notice
+- [ ] T18.5 Refuse a `.git` symlink that doesn't resolve with `GIT_LAYOUT_INVALID`, checking for the entry with `symlink_metadata`; test with a dangling symlink (review 6101552819 Low on `detect.rs:66`; FR-015, AC-019).
+  - Task dependencies: none
+  - Commit group: git-symlink
+- [ ] T18.6 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 19: Track-level User Manual Verification
+
+### Outcome
+
+The complete track, including review remediations 1 to 4, is verified against the approved specification and acceptance criteria: `task check` passes on the final head, and the strict loop still works with the remediated rules.
+
+- [ ] T19.1 User Manual Verification
 
 - Phase completion commit: pending
 

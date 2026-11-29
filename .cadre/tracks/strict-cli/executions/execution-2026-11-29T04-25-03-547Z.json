@@ -1,0 +1,3532 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-11-29T04-25-03-547Z",
+  "trackId": "strict-cli",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
+  "requestedMode": "parallel",
+  "effectiveMode": "parallel",
+  "approvalMode": "autonomous",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 4,
+  "planCommit": "bd025e337a5d7766c1c95341bfb3e9f20fcaa2f6",
+  "planSource": ".cadre/tracks/strict-cli/plan.md",
+  "graphDigest": "9aaa295345f4b4de434c7e0b1c403337b191c2441b0a342d7cc4f3cb3ab3535d",
+  "baseCommit": "bd025e337a5d7766c1c95341bfb3e9f20fcaa2f6",
+  "startedAt": "2026-11-29T04:25:03.547Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a1483ea7cc7f29d9764da48c6f389dd7161d0931",
+      "mergeCommit": "a1483ea7cc7f29d9764da48c6f389dd7161d0931",
+      "verification": "Phase 1 complete: register, agreement amendments, ADRs 0005/0006 and notes on 0002-0004; task check passed (555/0).",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "register",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "894c3821ae63e2789dc6b2cfa2a1a2492a03df2b",
+      "mergeCommit": null,
+      "verification": "Merged origin/main f3c1652 (PRs #21, #23, #24, #25) into feat/strict-cli as f586fbd (merge, not rebase, to keep the recorded track commit 1177617 reachable); scripts/bootstrap.sh and task setup succeeded; schema is version 2 (MIGRATION_2 log_lines) and ErrorCode::EntryHoldsFog exists; task check passed with 555 tests, 0 failed, clippy clean; skills-lock.json refresh committed.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; owner approved the track on 2026-11-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Merged main instead of rebasing so the reconciled Cadre track commit stays reachable."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Proceed with T1.2 register entries in the same commit group.",
+        "sources": [
+          {
+            "path": "skills-lock.json",
+            "sha256": "dcc5578d7d7659afce38b0985af886fce80e03595b9c220190a5ba64b09811d6"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "register",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "894c3821ae63e2789dc6b2cfa2a1a2492a03df2b",
+      "mergeCommit": null,
+      "verification": "docs/product-decisions.md gains eight entries dated 2026-11-29 linking #26 (principle, acknowledgements, staleness rules, reasons, explicit writes, skill gate, fog dismissal, human notes) and Changed notes on rule 5, workflows, sessions, versions, maps and fog, skill install, bundle updates, harness instructions, and finishing with fog; every new anchor resolves.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Recorded each owner decision as its own register entry, with Changed notes on the older entries it narrows or changes."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.3 agreement search across overview, glossary, and other docs.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "658706ef838377fef3a6a394dc37ca2b9868719034f5a4c71dfe089640a7f442"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "docs-agreement",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "87a8928631b77e01c78d09e8e01e5342317f31fe",
+      "mergeCommit": null,
+      "verification": "Agreement search over docs/, GLOSSARY.md and AGENTS.md for warnings, notices, default first status, agent-judged staleness, fog removal, ORNOTES_SESSION and harness wording. Amended: overview (sessions, harness set, session events, stale-session rule, entries, reasons, human notes, finish checks, NO_CHANGE, workflow changes, staleness rules, instruction acknowledgement, fog dismissal, strict CLI, skill gate, update acknowledgement) and glossary (Harness closed set, Entry, Version reason, Cadence, Fog item endings; new Human note, Acknowledgement, Staleness rule). Register entries amended in T1.2. Agrees: docs/agents/*, AGENTS.md, writing-tests.md, setup.md, manage-agent-skills.md. ADRs 0002-0004 get notes in T1.6. docs/development/cli.md line 26 (non-installed build notice) describes current code and changes with T8.1/T11.2. .cadre/guidelines.md, product.md and patterns go to the refresh handoff (T12.4).",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "docs/development/cli.md's non-installed-build notice line stays until the code changes in P8; T11.2 amends it.",
+          ".cadre/guidelines.md lines on deleting entries moving fog to the top level, the update check skipped silently, and the non-installed build notice go to the refresh handoff."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Write ADRs 0005 and 0006 and the ADR amendments (adrs group).",
+        "sources": [
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "a859856692e08437ccab5e6f79d3f0ddd1585067a6f2eb7a2bf7655ffa5306e4"
+          },
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "bf261b6b18ccc283eb548bedefa2c4d0f03fbf5c761f8bcff08dbd1b71eafea5"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "adrs",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a1483ea7cc7f29d9764da48c6f389dd7161d0931",
+      "mergeCommit": null,
+      "verification": "ADR 0005 written: every FR-004 column and table (requires_reason, check_within_secs, session_idle_after_secs, human_note on entries and versions, reasons, fog resolution fields, instruction soft-delete fields, session_events, fog_events, instruction_events, pending_instructions, instruction_acks, skill_acks), null reasons for old rows, human notes outside snapshots, computed staleness, considered options. Relative links and anchors resolve.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Staleness is computed from entries.updated_at and from max(sessions.last_activity_at, latest kept event); no stored flag.",
+          "Human note stored in its own columns, not in the snapshot JSON."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P2 T2.1 implements migration 3 exactly as ADR 0005 states.",
+        "sources": [
+          {
+            "path": "docs/adr/0005-schema-version-3-reasons-events-and-rules.md",
+            "sha256": "e5268e71ce3c46faa2c90794e4d5262c4e187a416bd15dedee4750adc513c971"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "adrs",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a1483ea7cc7f29d9764da48c6f389dd7161d0931",
+      "mergeCommit": null,
+      "verification": "ADR 0006 written: pending start/every instructions, ack not counted as a write, close instructions computed and acknowledged since the latest start/resume/reopen with full rollback on refusal, removed instructions stop blocking, skill acknowledgements per version and content hash, the per-release update acknowledgement, the refusal order, and the deadlock exemptions.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Refusal order: NOT_INSTALLED_CLI, skill gate, INSTRUCTIONS_PENDING, ENTRIES_OVERDUE, command rules."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P7 and P8 implement ADR 0006.",
+        "sources": [
+          {
+            "path": "docs/adr/0006-acknowledgement-model.md",
+            "sha256": "006477c07b1b677757154011241b7dbd39446c54ea60e7dc65460ef10d1238f9"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "commitGroup": "adrs",
+      "id": "T1.6",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a1483ea7cc7f29d9764da48c6f389dd7161d0931",
+      "mergeCommit": null,
+      "verification": "ADR 0004 gains an Amended note (notices on stdout, envelope session field, Session line, exit 1 on failed output, the 26 new codes, minor-version breaking change before 1.0); ADRs 0002 and 0003 gain Amended notes (0003: no -2 suffix, exact names, human-note reference form); ADR README lists 0005 and 0006. ADR bodies keep their text, following docs-governance (an ADR keeps its text and gains a note), so FR-002's 'current text changes' for ADR 0004 is delivered as the note.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Followed docs-governance: ADR 0003 and 0004 bodies unchanged, all changes stated in Amended notes."
+        ],
+        "failedApproaches": [
+          "Editing ADR 0003/0004 bodies directly was reverted as contrary to docs-governance."
+        ],
+        "openQuestions": [],
+        "nextAction": "Phase 1 manual verification, then P2.",
+        "sources": [
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "ebb3a208769e33b6e393df47287ee34457a149951ca6b15c413154cd603d1cb5"
+          },
+          {
+            "path": "docs/adr/README.md",
+            "sha256": "aa078041870a31ed5e2bbb73b44f5b121c93e9da404cadba917262aec8736131"
+          }
+        ]
+      }
+    },
+    "T1.7": {
+      "id": "T1.7",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5",
+        "T1.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a1483ea7cc7f29d9764da48c6f389dd7161d0931",
+      "mergeCommit": null,
+      "verification": "Read the register, overview, glossary, and ADRs 0002-0006 against issue #26 and the eighth decision: every decision recorded and dated 2026-11-29; no current doc still describes warnings, notices, a default first status, agent-judged staleness, or fog removal as current behaviour (except docs/development/cli.md's non-installed-build notice, which describes the code until P8 and is amended in T11.2). Script check: every relative link and anchor in the changed docs resolves. readlink CLAUDE.md prints AGENTS.md. task check: exit 0, 555 passed, 0 failed, clippy clean.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f153d2b9c54dd3658278a55789855a51709d8097",
+      "mergeCommit": "f153d2b9c54dd3658278a55789855a51709d8097",
+      "verification": "Phase 2 complete: schema v3 with backup, 26 error codes pinned, shared plumbing; task check 571/0.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "schema-v3",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a107fc51e19158c15c18e02da6f7effd759e867b",
+      "mergeCommit": null,
+      "verification": "MIGRATION_3 adds every ADR 0005 column and table; schema::create_at_version (doc-hidden, tests only) builds a database at an older version. Store tests: the schema-1 fixture now uses create_at_version(1); new given_a_database_at_schema_2_holding_work checks the backup-v2 file, user_version 3, every row kept (workspace, session, workflow, status, workflow change, entry, version, fog, instruction, log line and its entry), and no invented reason, rule, note, resolution, removal, event, pending instruction, or acknowledgement. cargo test --workspace: 560 passed, 0 failed.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Added schema::create_at_version for fixtures instead of dropping tables, since v3 ALTERs can't be undone by dropping tables."
+        ],
+        "failedApproaches": [
+          "The old schema-1 fixture (open newest schema then drop log tables) breaks once v3 ALTERs exist; replaced."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.3 shared plumbing.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/schema.rs",
+            "sha256": "0791db6144664ea1661e990e4a6627daaea70252ac0e5607ca26f0ec599e1ad9"
+          },
+          {
+            "path": "crates/ornotes-core/tests/store.rs",
+            "sha256": "8aaf58c91861003a7fad57e62771f90604bd92aa3e00445f187e32432bb80de2"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "error-codes",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "000e6363ee2af3fb6196525a5d7b43d311719f6e",
+      "mergeCommit": null,
+      "verification": "Added the 26 codes of FR-043 (NOT_INSTALLED_CLI ... STALE_SESSIONS, including HUMAN_NOTE_REQUIRED and NO_CHANGE) to ErrorCode, ErrorCode::ALL and as_str, between INSTRUCTION_NOT_FOUND and INVALID_INPUT; contract test pins the list with a comment naming the reviewed set. cargo test -p ornotes --test contract: 5 passed.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "New codes sit after INSTRUCTION_NOT_FOUND in ALL; variant names are the CamelCase of each code (e.g. ErrorCode::NoChange, ErrorCode::HumanNoteRequired)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Later phases use these codes; no phase adds another code.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/error.rs",
+            "sha256": "73e3bbcd72c8b31430aa4166bae0fee159c8dfe32884765725803a8426b11466"
+          },
+          {
+            "path": "crates/ornotes/tests/contract.rs",
+            "sha256": "df02ed6df7881c194be74c504525b75937c072291c52df966901b12302350483"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "plumbing",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f153d2b9c54dd3658278a55789855a51709d8097",
+      "mergeCommit": null,
+      "verification": "Core: types::Reason (blank refused INVALID_INPUT), types::HARNESSES and validate_harness (HARNESS_UNKNOWN with details.harnesses), version::VersionNote + write_version_with (reason stored, also_changed fields, human_note kept outside the snapshot and reported as changed), sweep_workflow_with(reason), clock::seconds_ago for staleness and aging rows. CLI test support already isolates ORNOTES_DATA_DIR, CLAUDE_CONFIG_DIR and PATH (from PR #21/#23); added Env::sql to age rows directly. tests/plumbing.rs: 11 passed. task check: exit 0, 571 passed, 0 failed, clippy clean.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "No clock override in the shipped binary: core tests age rows with clock::seconds_ago and SQL; CLI tests use Env::sql.",
+          "validate_harness is not wired into commands yet; P6 T6.2 wires it.",
+          "write_version_with dedupes also_changed and writes a version when only also_changed fields or the human note changed."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 2 verification, then lanes A (P3), B (P6), C (P8) in parallel.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/version.rs",
+            "sha256": "e21098d1625b9d37abd4c2b05b2fcaa06950d76a73430b05d59eb9d8f94640a9"
+          },
+          {
+            "path": "crates/ornotes-core/src/types.rs",
+            "sha256": "2371d3b195e968ecb6db8cea5903f7b04702dcf0533495e4f96a5e835218e260"
+          },
+          {
+            "path": "crates/ornotes-core/tests/plumbing.rs",
+            "sha256": "438d6b03c5f9a881fd6d1d57afd997eb2e3d1bae9bdc2d19a0973811800f4666"
+          },
+          {
+            "path": "crates/ornotes/tests/support/mod.rs",
+            "sha256": "1d2f11d989d287e93ba945cea1cd9a1b2996c53ee3e33657e9bbabc9adbef771"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "id": "T2.4",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f153d2b9c54dd3658278a55789855a51709d8097",
+      "mergeCommit": null,
+      "verification": "Manual check in temporary folders (ORNOTES_DATA_DIR, CLAUDE_CONFIG_DIR, PATH all temporary): built main's merge f586fbd (schema 2), created a workspace, session, entry and fog; then ran this branch's build with `ornotes entry list`: it listed the entry and fog, ornotes.db.backup-v2-20261128234426114 appeared beside the database, PRAGMA user_version is 3, and the entry and fog rows read back. task check: exit 0, 571 passed, 0 failed, clippy clean.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": "1b9c93a6d3489d4f7196c1a34914235e629294dc",
+      "verification": "carried forward from approved plan provenance",
+      "approval": "carried forward from approved phase completion",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "finish-guards",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "94399a995f98877aa2f6482c8ff994c6e9d87482",
+      "mergeCommit": null,
+      "verification": "Worker ran cargo fmt, clippy -D warnings, cargo test --workspace: 592 passed. New core and CLI finish_checks.rs tests: ENTRY_BLOCKED and ENTRY_HAS_UNFINISHED_CHILDREN on entry status (done and dropped) and entry restore, refused with status and version unchanged; allowed when the blocker/child is finished or deleted; CLI exit 1 with the codes. Main reviewed the core diff and smoke-tested ENTRY_BLOCKED with the built CLI.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's diff.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry::ensure_finish_checks(conn,row) is pub(crate): always runs the closed-session rule; when the entry is live and in a done-group status also runs ENTRY_HOLDS_FOG, ENTRY_BLOCKED, ENTRY_HAS_UNFINISHED_CHILDREN.",
+          "Replaces the paired calls in set_status, set_workflow, restore; runs after the change and before the version; per entry row, so P9 can call it per row.",
+          "Details {entry, blocked_by:[{id,title}]} and {entry, children:[{id,title}]}.",
+          "Only live, unfinished blockers/children count."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Linking or reopening a child can still leave a finished entry blocked or with an unfinished child; FR-020 lists only finishing paths, so not guarded."
+        ],
+        "nextAction": "P9 calls entry::ensure_finish_checks for each entry row a workflow-level change finishes.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/entry.rs",
+            "sha256": "414fc7eb0cc39b08ed4329db823770f3c135f2c94024df64a52e880f25d3ed7f"
+          },
+          {
+            "path": "crates/ornotes-core/tests/finish_checks.rs",
+            "sha256": "25a154a9aed3901a4768ad45000427c969c955257a8fa6d7bcde7acbe43bbd67"
+          },
+          {
+            "path": "crates/ornotes/tests/finish_checks.rs",
+            "sha256": "c70c085c457dd6e2733c194f2466856154332439f0d4c462a39d99200fb9aac3"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "commitGroup": "done-targets",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0f142892ef786c4ffd0e422e3fe216fde388ebf4",
+      "mergeCommit": null,
+      "verification": "Worker ran fmt, clippy, cargo test --workspace: 605 passed. core done_targets.rs: entry add in done/dropped refused with no entry written; entry workflow to check/done refused with workflow, status, version unchanged; fog promote into dropped refused with the fog item kept. CLI: missing --status on entry add / fog promote exits 2 USAGE; done-group targets exit 1 STATUS_DONE_NOT_ALLOWED. Main smoke-tested both with the built CLI.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's diff.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "NewEntry.status is String; fog::promote takes status: &str.",
+          "Core refuses a done-group starting status in entry::insert (entry add and fog promote both go through it); entry workflow refuses a done-group target before the change.",
+          "Details {workflow, status, unfinished:[names]}.",
+          "support::add_entry takes status: &str; support::add_done_entry adds in doing then moves to done; scripts/bench-cli.sh passes --status todo."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P4 adds --reason when entry workflow reopens a finished entry.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/fog.rs",
+            "sha256": "0a85a0032cc374e97ece3cea16bd09201c2aac3892d23610c757b88e9d83fb21"
+          },
+          {
+            "path": "crates/ornotes-core/tests/done_targets.rs",
+            "sha256": "30b23dc7720419a201f87781ca12e6250532aad91d321c25bddad2c2173c0b0e"
+          },
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "39eb579052495aad30cccfb5a6d4fef23bb31d0c8d026a607e741dda25e81ecb"
+          }
+        ]
+      }
+    },
+    "T3.3": {
+      "commitGroup": "delete-guards",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b550c63dea9e62080f710529b320f547bac517ec",
+      "mergeCommit": null,
+      "verification": "Worker ran fmt, clippy, cargo test --workspace (622 passed) and task check (passed). core delete_guards.rs: each of ENTRY_UNFINISHED, ENTRY_HAS_CHILDREN, ENTRY_HAS_DEPENDENTS, ENTRY_HOLDS_FOG refused with blockers in details, entry still live, no new version; allowed paths; reason stored on the version. CLI: missing --reason exits 2 USAGE, blank reason exits 1 INVALID_INPUT, each code exits 1. Main smoke-tested ENTRY_UNFINISHED with the built CLI.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's diff.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry::delete takes reason: &Reason and returns Entry; reason stored with write_version_with.",
+          "ensure_deletable refuses before the change in order ENTRY_UNFINISHED, ENTRY_HAS_CHILDREN, ENTRY_HAS_DEPENDENTS, ENTRY_HOLDS_FOG (resolution IS NULL).",
+          "Removed fog::move_to_top_level, Deletion/moved_fog and their tests.",
+          "support::mark_deleted and support::reason helpers added."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "ensure_finished_entries_hold_no_fog still doesn't filter resolution IS NULL; P4 must add it."
+        ],
+        "nextAction": "P4: replace 'fog remove' in refusal advice with fog dismiss, add --reason to unlink advice, and show delete reasons in history output.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/entry.rs",
+            "sha256": "cdace830fc856736546239ecccf005f5b1f741afc0ec2f0278e26a20620e5f56"
+          },
+          {
+            "path": "crates/ornotes/src/commands/entry.rs",
+            "sha256": "4f41630912714c8d80c9e4d202b402be255f0578ddd79c64542ceb452d394586"
+          },
+          {
+            "path": "crates/ornotes/src/contract.rs",
+            "sha256": "9c2a605f7c8a60ac07e7563096296a47cd95a7907c997f31466f46b241b504af"
+          },
+          {
+            "path": "crates/ornotes-core/tests/delete_guards.rs",
+            "sha256": "e825a7982ddd4cec4195a81f4c904539b86bf57a960e20e3c3dec796200877e4"
+          }
+        ]
+      }
+    },
+    "T3.4": {
+      "id": "T3.4",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b550c63dea9e62080f710529b320f547bac517ec",
+      "mergeCommit": null,
+      "verification": "Manual check with the phase build in temporary folders: `entry status e1 done` with e1 blocked by unfinished e2 refused (ENTRY_BLOCKED, exit 1, blocker listed); `entry add C --status done --json` refused STATUS_DONE_NOT_ALLOWED; `entry delete e2 --reason x` on unfinished e2 refused ENTRY_UNFINISHED; `entry add D` without --status is a usage error. Worker's task check on the phase head passed: 622 tests, 0 failed, clippy clean.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": "e3908672df0a30d0b6d7bb6e564545dd418dffef",
+      "verification": "carried forward from approved plan provenance",
+      "approval": "carried forward from approved phase completion",
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "requires-reason",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "712305493450efd9de05e493b88bbfd3815b581c",
+      "mergeCommit": null,
+      "verification": "Worker: fmt, clippy clean; core requires_reason tests (22) and CLI tests; full suite 747 passed. Main smoke test: `entry status e1 dropped` without a reason refused REASON_REQUIRED naming the requiring status.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry::ChangeNotes{reason,human_note} with set_status_with/set_workflow_with/restore_with; old functions wrap them.",
+          "Transition used: from the entry's own status if present, else the any transition.",
+          "REASON_REQUIRED checked before the change; a given reason is always stored.",
+          "entry transitions JSON adds requires_reason:[names]; transition set refuses TRANSITION_NOT_FOUND and NO_CHANGE."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "status set no-op still allowed until P9."
+        ],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/workflow.rs",
+            "sha256": "0becb09c3775c2b654cc1887cb2686d7272f71274a808e799ef9bc4a86eaf830"
+          },
+          {
+            "path": "crates/ornotes-core/tests/requires_reason.rs",
+            "sha256": "f8e27b496f9e50f7508ed630b2818564b3c23d04b83948ca85276672931b14d2"
+          },
+          {
+            "path": "crates/ornotes/tests/requires_reason.rs",
+            "sha256": "72bad09428d2b4ccc47d10d10cdf7f4ea5134d02e45519f45059d8b21174511d"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "commitGroup": "baseline-reasons",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ea97eee6932c08a7c1791f4a8f4466b3b7975240",
+      "mergeCommit": null,
+      "verification": "Worker: baseline pin tests, copy-from tests and new-baseline refusal tests (core and CLI); full suite 747 passed. Main smoke test confirms the baseline `dropped` requires a reason.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "baseline::BaselineTransition{from,to,requires_reason}; dropped() and reasoned() helpers.",
+          "init --from copies statuses and transitions requires_reason.",
+          "Core helper set_status_because for tests that drop or reopen."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "check_within_secs isn't copied by init --from (P10)."
+        ],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/baseline.rs",
+            "sha256": "324f6911983056d029e1922aeee676199fc5f93e0d4ce644213df5789c1f193f"
+          },
+          {
+            "path": "crates/ornotes-core/src/workspace.rs",
+            "sha256": "5e3cb3568df2c9b6d7f9d7d5ee5104f5593304fea6d23f00c32dcb4fedbb31a0"
+          }
+        ]
+      }
+    },
+    "T4.3": {
+      "commitGroup": "reason-history",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c9ad95e0186d177a7aac9c0e3c45a6eaa41cba87",
+      "mergeCommit": null,
+      "verification": "Worker: core and CLI reason_history tests; full suite 761 passed. entry history and show --version carry `reason`; entry diff and changes carry `reasons: [{version, reason}]` because they span several versions (main accepts this as the faithful form of FR-026's `reason`).",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "VersionInfo/VersionDetail.reason; Diff.reasons and Change.reasons [{version,reason}].",
+          "History lines end '(reason: X)' or '(no reason recorded)'.",
+          "describe_changes words human_note as 'human note changed'."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "session resume's recent versions carry no reason."
+        ],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/render.rs",
+            "sha256": "9ee0f0798a292feba7e76fff763283b2e1525a56f55fc4731bf7ac969b03b2e6"
+          },
+          {
+            "path": "crates/ornotes-core/tests/reason_history.rs",
+            "sha256": "52719434d60016ded24f81dbb67b426eab7f4160b26b820f020332c5debefce7"
+          }
+        ]
+      }
+    },
+    "T4.4": {
+      "commitGroup": "link-reasons",
+      "id": "T4.4",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "89efd7400457e22839e45ad8c59e6f4401b82dcd",
+      "mergeCommit": null,
+      "verification": "Worker: core link tests and CLI link_reasons tests; full suite 780 passed (unlink requires --reason; part-of on a parented entry refused LINK_EXISTS unless --replace --reason).",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "link::unlink takes &Reason; link::replace_parent(..,reason).",
+          "LINK_EXISTS details {entry,parent,target}.",
+          "--replace requires --reason and --part-of; refusal advice for unlink includes --reason."
+        ],
+        "failedApproaches": [
+          "clap requires_all alone didn't exclude --blocked-by; added conflicts_with_all."
+        ],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/link.rs",
+            "sha256": "20478c6415d82d61153a88fa06794a8f9a8950b9128acc9c1390d18fbf06203d"
+          },
+          {
+            "path": "crates/ornotes/tests/link_reasons.rs",
+            "sha256": "5ab959b5d162c7f161777b03db995cd8acd09d8247749eba1eec7f87a0d1cd76"
+          }
+        ]
+      }
+    },
+    "T4.5": {
+      "commitGroup": "fog-dismissal",
+      "id": "T4.5",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b25e1af4dc318d2c0e6eaaa9793e510552b91571",
+      "mergeCommit": null,
+      "verification": "Worker: core (28) and CLI fog_dismissal tests and updated fog/session/link tests; full suite 826 passed. Main smoke test: `fog dismiss f1 --reason answered` succeeded; `fog list` shows f1 dismissed with its reason; `fog remove` is gone.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Fog rows never deleted; promote/dismiss set resolution, resolved_at, promoted_entry_id/reason.",
+          "fog::get_open refuses a resolved item with INVALID_INPUT naming how it ended.",
+          "fog::list open then dismissed; list_open feeds close, entry list and fog_count.",
+          "fog_events for added, retitled, moved, promoted, dismissed; fog history; changes fog_events."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Fog moved with an entry carries no reason until wired to entry move's reason."
+        ],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/fog.rs",
+            "sha256": "2fab9cc8c04ac265337461fa1c4a8a1194728261c1f6e75713aef8fcc53adbc7"
+          },
+          {
+            "path": "crates/ornotes-core/tests/fog_dismissal.rs",
+            "sha256": "fbff0d78e8940e745747cbd677e79a7184f250c119e46225d8fb209eb605e369"
+          }
+        ]
+      }
+    },
+    "T4.6": {
+      "commitGroup": "human-note-field",
+      "id": "T4.6",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b3c922e0bc69d68c806a389a9f4b85051a437f70",
+      "mergeCommit": null,
+      "verification": "Worker: core human_note tests (19), CLI human_note tests (21) incl. a leak check of every normal view in text and JSON and reading a note from stdin, reference round-trip tests; full suite 867 passed. Main smoke test: the note doesn't appear in `entry show`; `entry human-note e1` prints it.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "types::HumanNote (blank refused).",
+          "entry::set_human_note refuses NO_CHANGE; entry::human_note(..,version).",
+          "has_human_note on Entry, EntrySummary, Change, VersionInfo, VersionDetail, MapNode, Diff.",
+          "Target::HumanNote reference; link entry --human-note; show asks for one when missing."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "NOT_IN_ACTING_SESSION for human-note set to be wired by main after merging P6."
+        ],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/reference.rs",
+            "sha256": "a20d4274247bf375025de0d3380a2cf374671a9cea6c9216f80b29ce332fbc16"
+          },
+          {
+            "path": "crates/ornotes-core/tests/human_note.rs",
+            "sha256": "ba46bd7ce51830a3b98718d7a2289b8925b08009a12589540d5cfe6977e97e61"
+          },
+          {
+            "path": "crates/ornotes/tests/human_note.rs",
+            "sha256": "73deb034cb86b9937f392c6e80bfd67737b2a01a94934db912d75f1c4b317c3f"
+          }
+        ]
+      }
+    },
+    "T4.7": {
+      "commitGroup": "human-note-guards",
+      "id": "T4.7",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.5",
+        "T4.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "904de6fd828604fde2b059a8cb366f777ca9e127",
+      "mergeCommit": null,
+      "verification": "Worker: core human_note_guards tests (50 across T4.7 and T4.8: refused, nothing moved, no version, on each path) and CLI guard tests; full suite 943 passed; task check passed. Main smoke test: `entry status e1 needs-human` without a note refused HUMAN_NOTE_REQUIRED; with --human-note it succeeded.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry::ensure_human_note_written after the change, before finish checks and the version, in set_status_with, set_workflow_with, restore_with and add_in.",
+          "Body edits use EntryEdit::changes_body() (P5's clear_body must join it).",
+          "Order in set_status_with: transition, REASON_REQUIRED, change, HUMAN_NOTE_REQUIRED, finish checks."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P5: add clear_body to EntryEdit::changes_body.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/entry.rs",
+            "sha256": "c3f65be25d87653cbff94dd24221e0681d2e2470afef967633bc46ee2e45981d"
+          },
+          {
+            "path": "crates/ornotes-core/tests/human_note_guards.rs",
+            "sha256": "c044fe3c46533bb5efc26da19d8d192b26d55a6881960750176a1180a9b87eff"
+          }
+        ]
+      }
+    },
+    "T4.8": {
+      "commitGroup": "human-note-guards",
+      "id": "T4.8",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "904de6fd828604fde2b059a8cb366f777ca9e127",
+      "mergeCommit": null,
+      "verification": "Worker: core and CLI refusals for status set --needs-human, merge, remove, workflow delete and move-entries without --human-notes, and for a notes file that is incomplete, names an unaffected entry, or holds a blank note; included in the 943 passing tests.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workflow::HumanNotes::parse; workflow::ChangeOptions{human_notes} with *_with variants; CLI EntryChangeArgs.",
+          "Notes written before versions are swept; --human-notes accepts - for stdin."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "A notes file naming entries when nothing is affected is refused INVALID_INPUT; {} allowed."
+        ],
+        "nextAction": "P9: add reason to ChangeOptions and EntryChangeArgs.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/workflow.rs",
+            "sha256": "e3d837121a2c183aed9acf99f18ee9fd4e845d23aa16c09c9124403c316de6c6"
+          },
+          {
+            "path": "crates/ornotes/src/commands/workflow.rs",
+            "sha256": "dd36a29f3626c984826d311ae2fc6d54874a83cd8b786c6d4fbea68353bd5411"
+          }
+        ]
+      }
+    },
+    "T4.9": {
+      "id": "T4.9",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1",
+        "T4.2",
+        "T4.3",
+        "T4.4",
+        "T4.5",
+        "T4.6",
+        "T4.7",
+        "T4.8"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "904de6fd828604fde2b059a8cb366f777ca9e127",
+      "mergeCommit": null,
+      "verification": "Manual check with the phase build in temporary folders: unreasoned drop refused REASON_REQUIRED; needs-human without a note refused HUMAN_NOTE_REQUIRED; with --human-note the move succeeded and the note appears only through `entry human-note e1`, not `entry show`; fog dismiss with a reason succeeded and fog list shows the dismissed item with its reason; `fog remove` no longer exists. Worker's task check: 943 passed, 0 failed.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-11e790f6-a87be299aebefcda/.cadre/.worktrees/strict-cli/2026-11-28T23-32-42-174Z/phases/P5",
+      "branch": "cadre/strict-cli/2026-11-28T23-32-42-174Z/phase-p5",
+      "workerCommit": "d74d1b288c91646ca897a88b7a64998c4ee49344",
+      "mergeCommit": "d74d1b288c91646ca897a88b7a64998c4ee49344",
+      "verification": "Integrated P5 into its registered parent worktree.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "no-change",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "232acea105da9e9650f39edd0e33e2c2605b5d3e",
+      "mergeCommit": null,
+      "verification": "Worker: core no_change.rs (16) and CLI no_change.rs (26) pass, workspace 1195 passed; each no-op refused NO_CHANGE with version, write count, fog events and instruction events unchanged. Main smoke test: `entry edit e1 --title A` with the same title refused NO_CHANGE.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "NO_CHANGE returned from inside the core command so session_write rolls back.",
+          "entry edit refuses NO_CHANGE when write_version returns None.",
+          "entry status to the current status is NO_CHANGE (was TRANSITION_NOT_ALLOWED).",
+          "entry move compares session ids after the ownership check; fog move compares (session, entry)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/no_change.rs",
+            "sha256": "b87bf9394258dae09868f5587aba505404ea4bd64e9683c8497e2d5eeed38eba"
+          },
+          {
+            "path": "crates/ornotes/tests/no_change.rs",
+            "sha256": "a519fa559129d74bbcd79f5f90caa2087ba279cd113d7aebcd28257416739906"
+          }
+        ]
+      }
+    },
+    "T5.2": {
+      "commitGroup": "body-validation",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "206ef25cba8a95b075eaf098881cdab67d4a55e9",
+      "mergeCommit": null,
+      "verification": "Worker: core and CLI body_validation.rs pass, workspace 1215 passed incl. the command-tree pin. Main smoke test: `entry edit e1 --body \"\"` refused INVALID_INPUT naming --clear-body.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Blank --body/--body-file refused in core (insert and edit); blank --append also refused (strictness extension).",
+          "EntryEdit.clear_body joins changes_body() so the human-note freshness rule covers it; clearing an empty body is NO_CHANGE.",
+          "--clear-body conflicts with body, body_file, append."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/body_validation.rs",
+            "sha256": "a087b73a63867496907b7f586649a33ccdeba1749d9b3780b76d87e9cc31088a"
+          },
+          {
+            "path": "crates/ornotes/src/contract.rs",
+            "sha256": "8a915a08aec5826d77613cbd400c1391303f342c72a38cf00bc0f9f3aad7f4ff"
+          }
+        ]
+      }
+    },
+    "T5.3": {
+      "commitGroup": "filter-validation",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "72e7c7ac61c6c4e2cde3490a19ccdb2bd03e06cd",
+      "mergeCommit": null,
+      "verification": "Worker: core filter_validation.rs (11) and CLI filter_validation.rs (24) pass, workspace 1250 passed. Main smoke test: `entry list --session typo` refused SESSION_NOT_FOUND.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry::validate_filter checks session, workflow, status and parent; used by entry list, view references and link view.",
+          "session::filter_row resolves session filters to ids for entry list, changes, fog list, fog events and session events.",
+          "A deleted session's name is SESSION_NOT_FOUND with details.deleted=true and restore advice."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/filter_validation.rs",
+            "sha256": "ede4aaaa0e995f4c40be963ead571618c1aaf251cee06f8a9b21667f2842becc"
+          },
+          {
+            "path": "crates/ornotes/tests/filter_validation.rs",
+            "sha256": "73d15f7fb3fed48f0634d8e127ca4d3ae40e0fc7ceb84f26e226bb37ec0d642a"
+          }
+        ]
+      }
+    },
+    "T5.4": {
+      "commitGroup": "input-validation",
+      "id": "T5.4",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e76bd45efa51bae97f2bc5d823cb2b638ea57693",
+      "mergeCommit": null,
+      "verification": "Worker: core and CLI input_validation.rs pass, workspace 1275 passed. Main smoke test: `changes --since 0m` refused INVALID_INPUT.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "validate_title refuses blank, over 300 characters, surrounding whitespace, any control character; used for entries, fog items and promote.",
+          "parse_since refuses zero durations and future times; version points stay valid.",
+          "Deleted the obsolete test that listed nothing for a future --since."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/input_validation.rs",
+            "sha256": "e28e88bdf28edf4c1ebba193a067fd084af0f89984668e89f7ae71c77332f8d4"
+          },
+          {
+            "path": "crates/ornotes/tests/input_validation.rs",
+            "sha256": "475af37ec4a912b81358096b609f5652e08bdb208fd456ebc5da682284839bf2"
+          }
+        ]
+      }
+    },
+    "T5.5": {
+      "commitGroup": "exact-names",
+      "id": "T5.5",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d74d1b288c91646ca897a88b7a64998c4ee49344",
+      "mergeCommit": null,
+      "verification": "Worker: core exact_names.rs (13) and CLI exact_names.rs (11) pass, workspace 1298 passed, task check passed. Main smoke test: `entry status e1 Doing` refused STATUS_NOT_FOUND with details.did_you_mean 'doing'.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workflow::get, Workflow::status, session::find match exactly; near misses give did_you_mean.",
+          "*_ignoring_case finders used only for hints and uniqueness.",
+          "Deleted the obsolete output.rs test asserting case-insensitive session names."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The keyword 'any' in transition --from is still case-insensitive (a keyword, not a name)."
+        ],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/workflow.rs",
+            "sha256": "2759da653f077cf1d3d28da8069af22e884dbd497165e829bf9a33ae0f3dc254"
+          },
+          {
+            "path": "crates/ornotes-core/tests/exact_names.rs",
+            "sha256": "7da39bf825579ccf009b66465162542c5d9be1f4212a8cbc4217ae35d7ea8155"
+          }
+        ]
+      }
+    },
+    "T5.6": {
+      "id": "T5.6",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1",
+        "T5.2",
+        "T5.3",
+        "T5.4",
+        "T5.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d74d1b288c91646ca897a88b7a64998c4ee49344",
+      "mergeCommit": null,
+      "verification": "Manual check with the phase build in temporary folders: same-title edit refused NO_CHANGE; empty --body refused INVALID_INPUT; `entry status e1 Doing` refused STATUS_NOT_FOUND with did_you_mean 'doing'; `entry list --session typo` refused SESSION_NOT_FOUND; `changes --since 0m` refused INVALID_INPUT. Worker's task check: 1298 passed, 0 failed.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": "e892305319755cb7059c8d894cc718d18f0e01b6",
+      "verification": "carried forward from approved plan provenance",
+      "approval": "carried forward from approved phase completion",
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "explicit-session",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "82915a0d69308c6df8a1171879ffe49b48f09949",
+      "mergeCommit": null,
+      "verification": "Worker: fmt, clippy, cargo test --workspace passed; output.rs tests cover AC-014 and the envelope session field. Main smoke test: a write ends with `Session: a.`; ORNOTES_SESSION=a without --session refused SESSION_REQUIRED saying ORNOTES_SESSION was removed.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Context tracks the acting session once found; commands::run puts it on Output/Failure.",
+          "Envelope session field: stored name, or null for reads and refusals before the session is found.",
+          "Text 'Session: <name>.' is the very last line, after any due instructions; refusals print none.",
+          "Minimal SKILL.md edit removing ORNOTES_SESSION."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.3",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/context.rs",
+            "sha256": "ced4036a89b42dca5bfb568cf3a88a78bcb5aef4959246b692b0b33be37e3173"
+          },
+          {
+            "path": "crates/ornotes/src/output.rs",
+            "sha256": "fc5dc8d4c61ab54dbbba5781233afa3fcc0d9af6f80afd1536869f9c0c6f20dd"
+          },
+          {
+            "path": "crates/ornotes/tests/output.rs",
+            "sha256": "20455caeebf91904b3e6df2e485377327758b24be7e982aaba5f21bff4f90738"
+          }
+        ]
+      }
+    },
+    "T6.2": {
+      "commitGroup": "harness-set",
+      "id": "T6.2",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d04dc66577c88950b58f84a9e6317f0a28428d4c",
+      "mergeCommit": null,
+      "verification": "Worker: core session.rs/instruction.rs tests and CLI harnesses.rs cover AC-015 and resuming a session with an unknown stored harness; workspace tests passed. Main smoke test: `session start a --harness claude` refused HARNESS_UNKNOWN listing the set.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "validate_harness in session::start/resume and instruction::add/list.",
+          "instruction::applicable keeps the slug check so old sessions still get due instructions.",
+          "Plain resume of a session with an unknown stored harness refused HARNESS_UNKNOWN, details {harness, harnesses}."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.4",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/session.rs",
+            "sha256": "7e8c9a7d524eba7edf1656b39730977174944260d4398bbc8172922c89e72da0"
+          },
+          {
+            "path": "crates/ornotes/tests/harnesses.rs",
+            "sha256": "93693141cb2f20f169c4862ed94f6974995330ee0fb093a408738d824fdeb053"
+          }
+        ]
+      }
+    },
+    "T6.3": {
+      "commitGroup": "acting-session",
+      "id": "T6.3",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "fb86a018a1a1387e954c4f261bca85ab0568cf08",
+      "mergeCommit": null,
+      "verification": "Worker: core acting_session.rs tests each refused path with no new version or change; CLI acting_session.rs covers AC-016 (takeover moves the entry with its fog); 635 tests passed at this commit. Main smoke test: session b writing a's entry refused NOT_IN_ACTING_SESSION naming a; `entry move e1 --to-session b --reason takeover` from b succeeded.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry::ensure_in_acting_session (pub(crate)) checked before the change; details {session}.",
+          "fog::edit/move_to/remove take &Session; a private fog guard covers edit, move, promote, remove; fog add --entry uses the entry guard.",
+          "move_to_session takes &Reason; another session's entry may only move to the acting session.",
+          "Removed 5 closed_session.rs single-entry tests now unreachable."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.5",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/entry.rs",
+            "sha256": "f94388bc3c25162e0e58ae2a1f1255df06a7573134c860e31d9a0ecaa2193d36"
+          },
+          {
+            "path": "crates/ornotes-core/src/fog.rs",
+            "sha256": "3b858b8cabdafc4ee09d7b8fec12089cb93e216055d93e1d6baccc114d642f20"
+          },
+          {
+            "path": "crates/ornotes-core/tests/acting_session.rs",
+            "sha256": "28909374d2c31f4199f7978513b0c4a380aa5c82ae8a442f4bac00e42b35078e"
+          }
+        ]
+      }
+    },
+    "T6.4": {
+      "commitGroup": "session-events",
+      "id": "T6.4",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c2b43f727a1d677ae803f653f8cfd98a0320cea0",
+      "mergeCommit": null,
+      "verification": "Worker: core and CLI session_events.rs cover AC-017 and AC-018, including no event on a refused reopen/delete; resume and changes text checked by hand. Main smoke test: `session resume b --harness t3-code` printed `Harness changed from codex to t3-code.`.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "session::{EventKind (incl. Kept for P10), SessionEvent, record_event, recent_events, events_after, RECENT_EVENTS=10, HarnessChange}.",
+          "session::resume returns (Session, Option<HarnessChange>); session_work::resume returns Resumption.",
+          "Events newest first in resume and changes."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.5",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/session.rs",
+            "sha256": "72784ff737ed31ff46a35b5027de09cd27e7ab4994d02a29f9016759cfffe9d3"
+          },
+          {
+            "path": "crates/ornotes/src/commands/changes.rs",
+            "sha256": "746414bd4048c2a0c1ac8c047a0b6c459379aaa88be859572f97e155f5eab02b"
+          },
+          {
+            "path": "crates/ornotes/tests/contract.rs",
+            "sha256": "33b10aea62e3cad0ef8ba6852a4d9396f3b2efed6d45a9120ef29ec8ab515fc2"
+          }
+        ]
+      }
+    },
+    "T6.5": {
+      "commitGroup": "workspace-identity",
+      "id": "T6.5",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f122a1f7c6769cc67ba8fbbb2ff1aadc3b9521dc",
+      "mergeCommit": null,
+      "verification": "Worker: core detect.rs tests with real Git repositories incl. a linked worktree whose Git folder was removed; core workspace.rs covers the three refusals; CLI workspace_identity.rs covers AC-019 and show <reference> from outside and from another repository; task check 690 passed. Main smoke test: `entry list --workspace other` in a repository refused WORKSPACE_MISMATCH.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Locator::RepositoryNamed{root,name}; workspace::find allows only the repository's own workspace name.",
+          "GIT_LAYOUT_INVALID: no gitdir line, gitdir without HEAD, or commondir not resolving.",
+          "WORKSPACE_NAME_TAKEN replaces free_name; details {name, repo_root}."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 7",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/detect.rs",
+            "sha256": "79ed32a3fc6b6df4b5bdb0e077a52b3a0268cb6cad53187571a06780e5d5d4cc"
+          },
+          {
+            "path": "crates/ornotes-core/src/workspace.rs",
+            "sha256": "93423a7458f23a910582713b0bfc6efa8949d0a6b35890f9ce50841aff1e65c2"
+          },
+          {
+            "path": "crates/ornotes/tests/workspace_identity.rs",
+            "sha256": "1dd7ae082bc04a38aa27bcbaf607625fa5ad34dc9ef8a928b88f27fc12be0207"
+          }
+        ]
+      }
+    },
+    "T6.6": {
+      "id": "T6.6",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P2",
+        "T6.1",
+        "T6.2",
+        "T6.3",
+        "T6.4",
+        "T6.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f122a1f7c6769cc67ba8fbbb2ff1aadc3b9521dc",
+      "mergeCommit": null,
+      "verification": "Manual check with the phase build in temporary folders: unknown harness refused HARNESS_UNKNOWN; write ends `Session: a.`; ORNOTES_SESSION without --session refused SESSION_REQUIRED naming the removal; cross-session write refused NOT_IN_ACTING_SESSION; takeover with --reason succeeded; resume --harness printed the harness change; --workspace other in a repository refused WORKSPACE_MISMATCH. Worker's task check: 690 passed, 0 failed.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-11e790f6-a87be299aebefcda/.cadre/.worktrees/strict-cli/2026-11-28T23-32-42-174Z/phases/P7",
+      "branch": "cadre/strict-cli/2026-11-28T23-32-42-174Z/phase-p7",
+      "workerCommit": "7cf797c0c8b80d88ff5c6cdd56dc5380c83f95b5",
+      "mergeCommit": "7cf797c0c8b80d88ff5c6cdd56dc5380c83f95b5",
+      "verification": "Integrated P7 into its registered parent worktree.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null
+    },
+    "T7.1": {
+      "commitGroup": "instruction-acks",
+      "id": "T7.1",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "566e6ddedb8db90fca6629d67908062c13150191",
+      "mergeCommit": null,
+      "verification": "Worker: clippy clean, 855 tests passed incl. core instruction_acks.rs (17) and CLI instruction_acks.rs (22) covering AC-020, AC-021, AC-022 and refused-write rollback. Main smoke test: after session start the start instruction is printed with how to acknowledge; the next write is refused INSTRUCTIONS_PENDING listing i1; `instructions ack i1 --note ok` clears it and the write succeeds.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Start instructions become pending in core session::start/resume/reopen.",
+          "Core instruction::{make_pending, count_write, pending, ensure_none_pending, ack}; Context::session_write and instructions::change run ensure_none_pending before the work and count_write after.",
+          "Context::session_ack runs instructions ack with no pending check and no write count.",
+          "Env::with_session acknowledges its start instructions; Env::ack_pending(session); Env::write never acknowledges."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P10 adds ENTRIES_OVERDUE after ensure_none_pending in both wrappers; session_ack skips it.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/instruction.rs",
+            "sha256": "fab987255e6aaacaea0636cbace1ab4c543ef262de9b5353090f1baf75bd5766"
+          },
+          {
+            "path": "crates/ornotes/src/context.rs",
+            "sha256": "2741a7fee530e63a9de61ce584b0b27d7903e53e8b84faa92d9512808fd6679e"
+          },
+          {
+            "path": "crates/ornotes/tests/support/mod.rs",
+            "sha256": "73f520e8a1285a088fdfde94ded320deae9ea99b88f22772ff53b792fc28b88d"
+          }
+        ]
+      }
+    },
+    "T7.2": {
+      "commitGroup": "close-acks",
+      "id": "T7.2",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P6",
+        "T7.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ce86886a0f037232080f4ad6636a1eacd2565902",
+      "mergeCommit": null,
+      "verification": "Worker: clippy clean, 875 tests passed incl. core close_acks.rs (12: refusal order, rollback, no stored pending row, an ack before a resume no longer counts) and 8 CLI tests for AC-023. Main smoke test: close of a non-empty session refused SESSION_NOT_EMPTY and printed the close instruction with how to acknowledge.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "session_work::close order: SESSION_CLOSED, INSTRUCTIONS_PENDING (stored), SESSION_NOT_EMPTY, INSTRUCTIONS_PENDING (close_due).",
+          "instruction::close_due: close instructions without an ack (moment close) at or after the latest started/resumed/reopened event.",
+          "Refused close rolls back and still prints unacknowledged close instructions; a successful close prints none."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Re-acknowledging an acknowledged close instruction gives INSTRUCTION_NOT_PENDING rather than NO_CHANGE."
+        ],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/session_work.rs",
+            "sha256": "1d68364aba04c4c44e706f61b32a9f14718bc314b51541014a36dafa1f978454"
+          },
+          {
+            "path": "crates/ornotes-core/tests/close_acks.rs",
+            "sha256": "86703439544678f56ae2bcccee0612c7ec8ae669751644b744fcfda9ab7fdf18"
+          }
+        ]
+      }
+    },
+    "T7.3": {
+      "commitGroup": "instructions-scope",
+      "id": "T7.3",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0850de34eef8fce4c3ed6a6b299dade32994d5d9",
+      "mergeCommit": null,
+      "verification": "Worker: clippy clean, 875 tests passed with 3 new tests for AC-024 (bare `ornotes instructions` refused SESSION_REQUIRED naming --session and --harness).",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The check is in the CLI's view() since it concerns flags."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes/tests/instructions.rs",
+            "sha256": "084e1d007a43a8018a519c485c1eb38c349514d3f07d2ea727e32000943d57f5"
+          }
+        ]
+      }
+    },
+    "T7.4": {
+      "commitGroup": "instruction-history",
+      "id": "T7.4",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P6",
+        "T7.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7cf797c0c8b80d88ff5c6cdd56dc5380c83f95b5",
+      "mergeCommit": null,
+      "verification": "Worker: clippy clean, 899 tests passed, task check exit 0; tests cover soft delete, instruction_events, list --removed, refusals for removed instructions, removal of pending rows, init --from skipping removed, AC-025.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Instruction gains a flattened Option<Removal>; live instructions serialise unchanged.",
+          "instruction::add/edit take acting Option<&Session>; remove takes Reason and acting session; list takes removed: bool.",
+          "get() refuses a removed instruction with INSTRUCTION_NOT_FOUND ('was removed (reason)').",
+          "Removal event details {sessions:[names]}; removal deletes pending rows; init records 'added' events."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 11 updates SKILL.md for instructions changes.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/instruction.rs",
+            "sha256": "0901a2ba80a2165410a327081fe5174722f3acb6ea3b7692af4c9878bb7b1aa1"
+          },
+          {
+            "path": "crates/ornotes/src/contract.rs",
+            "sha256": "e29347c8b8ff3f8fd0c4b059ee809c0873c9b2362ac813a1831d8c76202292c8"
+          },
+          {
+            "path": "crates/ornotes/tests/contract.rs",
+            "sha256": "c3efd9c5c32cc184c415e0a511daebf4dff1e2ee3e3b91f73ccde1663492a061"
+          }
+        ]
+      }
+    },
+    "T7.5": {
+      "id": "T7.5",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P6",
+        "T7.1",
+        "T7.2",
+        "T7.3",
+        "T7.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7cf797c0c8b80d88ff5c6cdd56dc5380c83f95b5",
+      "mergeCommit": null,
+      "verification": "Manual check with the phase build in temporary folders: session start prints its start instruction with acknowledgement guidance; the next write is refused INSTRUCTIONS_PENDING (exit 1) listing it; instructions ack with a note clears it; the write then succeeds; session close of a non-empty session is refused and prints the close instruction. Worker's task check: 899 passed, 0 failed.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P8": {
+      "id": "P8",
+      "kind": "phase",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": "a527abb7e7b8d43d5d9e2e4866b7c5fde25bb3ae",
+      "verification": "carried forward from approved plan provenance",
+      "approval": "carried forward from approved phase completion",
+      "blocker": null
+    },
+    "T8.1": {
+      "commitGroup": "installed-cli",
+      "id": "T8.1",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6c5a8b523a90e48a793c7929c3303a260bda3230",
+      "mergeCommit": null,
+      "verification": "Worker: cargo test -p ornotes --test skills (53 passed) and full workspace tests passed; AC-005 covered (another or no ornotes on PATH refused NOT_INSTALLED_CLI when either variable is unset or empty; runs and refreshes with both set; --version unaffected). Main smoke test: the phase build with no variables and no ornotes on PATH refused `entry list` with NOT_INSTALLED_CLI, exit 1.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Gate is skill::ensure_installed_cli in main.rs right after parsing; --help, --version, usage errors come first.",
+          "Refresh no longer checks is_running: only the installed CLI or an isolated build reaches it.",
+          "Tests without a variable set HOME to a temp folder and remove XDG_DATA_HOME."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T8.2",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/main.rs",
+            "sha256": "d1658f95a30ee70896428bd585645884c2964016a1aae2f50b3b878ce34e2f42"
+          },
+          {
+            "path": "crates/ornotes/src/skill.rs",
+            "sha256": "a70fa7e5a6647e82af5c8c57de26159793126d06eea8205efefe73951d1b5c43"
+          },
+          {
+            "path": "crates/ornotes/tests/skills.rs",
+            "sha256": "a16ccc06133b7f83b75ca38b54063524c18963df1893bdfe0099a2c3eb7bb709"
+          }
+        ]
+      }
+    },
+    "T8.2": {
+      "commitGroup": "skill-gate",
+      "id": "T8.2",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2",
+        "T8.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "05ed9c6282a66a30c529a199d28f9aaeec986e18",
+      "mergeCommit": null,
+      "verification": "Worker: skill_gate.rs (24 passed), core semver.rs (16 passed), workspace tests (617 passed); AC-006 to AC-009 covered (SKILL_MISSING with reads still running; current project copy stands in; 9.9.9 copy refuses SKILL_NEWER_THAN_CLI and stays unchanged; older project copy in current repo, main worktree or linked worktree refuses SKILL_PROJECT_COPY_OUTDATED; unwritable or unreadable copy refuses SKILL_REFRESH_FAILED naming the cause). Main smoke test: `init` with no skill refused SKILL_MISSING.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "cli::Kind {Read, Write, Skills} via Command::kind(), exhaustive match with no wildcard, so new subcommands must be classified.",
+          "skill::check(&Refresh, cwd) classifies copies Missing, Current, Newer, Outdated, Unreadable.",
+          "ornotes_core::semver: hand-written order; non-versions never newer.",
+          "Project roots: nearest ancestor with .git plus detect::main_worktree_root, deduplicated.",
+          "skills install also refuses a newer global copy (never downgrade).",
+          "Env::new installs the skill; Env::without_skill installs nothing."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T8.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/semver.rs",
+            "sha256": "684377903c601487a0fcc6642b256e1e0c6bce25419093e27d7f794e2aa7fc88"
+          },
+          {
+            "path": "crates/ornotes/tests/skill_gate.rs",
+            "sha256": "8ca1425fa77149bcbeea16e501c59f094b873eddb26c3907ab07ea59e3359fef"
+          },
+          {
+            "path": "crates/ornotes/src/skill.rs",
+            "sha256": "23caae31f9e651629145eb731122191e138dede6e171bd43efdc1ef28717c754"
+          }
+        ]
+      }
+    },
+    "T8.3": {
+      "commitGroup": "skill-ack",
+      "id": "T8.3",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2",
+        "T8.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d58680e67c5db2cb7d2703548c3b1444e3625b9b",
+      "mergeCommit": null,
+      "verification": "Worker: CLI skill_ack.rs (20 passed), core skill_ack.rs (5 passed), workspace tests (642 passed) incl. contract tests; AC-010 covered (SKILL_ACK_REQUIRED after refresh with nothing written; skills ack lets writes through; again gives NO_CHANGE; fresh install refuses init until acknowledged; skills ack refused while the copy isn't current; skills status reports acknowledged). Main smoke test: install -> init refused SKILL_ACK_REQUIRED -> skills ack -> init exit 0 -> status 'acknowledged'.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Core ornotes_core::skill_ack: is_acknowledged, acknowledged_at, acknowledge (NO_CHANGE when present).",
+          "Write gate calls commands::skills::ensure_acknowledged after skill::check in its own read transaction.",
+          "skills ack refuses SKILL_ACK_REQUIRED if it refreshed the copy in the same run; the next run records it.",
+          "Env::new runs skills install then skills ack."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T8.4",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/skill_ack.rs",
+            "sha256": "902e2b840ffea9fbe82a760a30f94db7b571fa32ecd62868e4643815e02e1090"
+          },
+          {
+            "path": "crates/ornotes/src/commands/skills.rs",
+            "sha256": "b0159b3029aa811ff94d57fe03bbba9ad51f95168b23013ce4105c4e08bddf49"
+          },
+          {
+            "path": "crates/ornotes/tests/support/mod.rs",
+            "sha256": "bf1291ceae650724a52b9ceb8a32d10a76e02b589f5b0dea6449d9f215768193"
+          }
+        ]
+      }
+    },
+    "T8.4": {
+      "commitGroup": "notices",
+      "id": "T8.4",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2",
+        "T8.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ef35b510713c94b1f27987acdd206f31a6ec32b9",
+      "mergeCommit": null,
+      "verification": "Worker: skills.rs (54), skill_ack.rs (22), offline.rs (1) passed; task check 646 passed. AC-012: a text read right after a refresh starts stdout with `notice: Refreshed the OR Notes skill at` and stderr is empty. Offline test runs the built binary under macOS sandbox-exec denying all network through skills install, ack, status, init, session start, log add, log: all exit 0 (worker confirmed the sandbox blocks curl).",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "output.rs prints notice: lines on stdout before the text; on failure flushes them before the error.",
+          "Only a refresh produces a notice (reread and run skills ack); a failed refresh is a refusal on writes and silent on reads.",
+          "A write the gate refuses prints no notices.",
+          "Offline test is macOS-only in tests/offline.rs."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Offline test is skipped on Linux."
+        ],
+        "nextAction": "T11.2 updates docs/development/cli.md and the skill text.",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/output.rs",
+            "sha256": "6213f02a41069a2c6cf87e587d39c3f5b688bc795c87cfab72b8e65d682139d0"
+          },
+          {
+            "path": "crates/ornotes/tests/offline.rs",
+            "sha256": "07fdb940256f4c473fb99a84cf3d8f4b422528459ee90a9ca480237fb7b76e90"
+          }
+        ]
+      }
+    },
+    "T8.5": {
+      "id": "T8.5",
+      "kind": "manual-verification",
+      "phaseId": "P8",
+      "dependencies": [
+        "P2",
+        "T8.1",
+        "T8.2",
+        "T8.3",
+        "T8.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ef35b510713c94b1f27987acdd206f31a6ec32b9",
+      "mergeCommit": null,
+      "verification": "Manual check with the phase build in temporary folders: no variables and no ornotes on PATH -> NOT_INSTALLED_CLI; with both variables, `init` before install -> SKILL_MISSING; `skills install` then `init` -> SKILL_ACK_REQUIRED; `skills ack` then `init` -> exit 0; `skills status` reports acknowledged. Worker's task check on the phase head: 646 passed, 0 failed, clippy clean; offline test passes under a network-denying sandbox.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P9": {
+      "id": "P9",
+      "kind": "phase",
+      "phaseId": "P9",
+      "dependencies": [
+        "P5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-11e790f6-a87be299aebefcda/.cadre/.worktrees/strict-cli/2026-11-28T23-32-42-174Z/phases/P9",
+      "branch": "cadre/strict-cli/2026-11-28T23-32-42-174Z/phase-p9",
+      "workerCommit": "bc9b7fd9a89fe14d45d64146c67b73d41c45bae6",
+      "mergeCommit": "bc9b7fd9a89fe14d45d64146c67b73d41c45bae6",
+      "verification": "Integrated P9 into its registered parent worktree.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null
+    },
+    "T9.1": {
+      "commitGroup": "bulk-finish",
+      "id": "T9.1",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "fc371ff0ed7632bb681333946957bf521ff51a5e",
+      "mergeCommit": null,
+      "verification": "Worker: fmt, clippy, full suite 1327 passed incl. core bulk_finish.rs (26) and CLI bulk_finish.rs (7, AC-043) and updated shapes. Main smoke test: regrouping an occupied `waiting` into done refused REGROUP_CHANGES_DONE listing e1.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry::ensure_finish_checks_all(conn, rows) aggregates blocked entries into one refusal with details.entries.",
+          "REGROUP_CHANGES_DONE runs after the change and after ensure_closed_sessions_stay_done; only when done-ness flips for live entries.",
+          "affected is [{id,title}] for live entries; text section 'Entries affected'.",
+          "*_with variants return EntryChange{workflow, affected}."
+        ],
+        "failedApproaches": [
+          "REGROUP before the change broke the closed-session regroup test; moved after."
+        ],
+        "openQuestions": [],
+        "nextAction": "T9.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/bulk_finish.rs",
+            "sha256": "0455f4668585f1ba2d15efcd2631b7624bf2c7df15ff7b4775ee12e3038bfcd8"
+          },
+          {
+            "path": "crates/ornotes/tests/bulk_finish.rs",
+            "sha256": "4dacd78b6325aa8e629438cb8a725fdf8423f8aa5481829f7c9c40b6f5dd8220"
+          }
+        ]
+      }
+    },
+    "T9.2": {
+      "commitGroup": "path-to-done",
+      "id": "T9.2",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P5",
+        "T9.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e008df9de484958d16e1f864cdf8a00eb0bc0ae2",
+      "mergeCommit": null,
+      "verification": "Worker: fmt, clippy, full suite 1349 passed incl. core path_to_done.rs (18: baseline passes, AC-044, add/regroup/merge/remove refused, empty workflow built in the documented order, older violation doesn't block) and CLI path_to_done.rs (4). Main smoke test: removing any->dropped from work was allowed because every unfinished status still reaches done.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result; main accepts refusing only statuses the change strands (core-invariant-guards: check only operations that can break the rule).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Workflow::stranded() works backwards from done-group statuses; any-transitions reach their target from every status.",
+          "ensure_path_to_done refuses statuses stranded after the change that weren't before; details workflow, statuses, done_statuses.",
+          "Message gives the build order for a workflow with no done status.",
+          "Core helper support::build_workflow."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T9.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/path_to_done.rs",
+            "sha256": "e50db7ce21e2bf7d64ac90e32fb825122ccf01cd0f11b5a77ce2ce35b84349a8"
+          },
+          {
+            "path": "crates/ornotes/tests/path_to_done.rs",
+            "sha256": "2f7176a1140030b14398a07600f4c19e3b0c757b2a8dbed7fae419b0299c4507"
+          }
+        ]
+      }
+    },
+    "T9.3": {
+      "commitGroup": "workflow-reasons",
+      "id": "T9.3",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P5",
+        "T9.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "bc9b7fd9a89fe14d45d64146c67b73d41c45bae6",
+      "mergeCommit": null,
+      "verification": "Worker: fmt, clippy, full suite 1391 passed, task check passed; core workflow_reasons.rs (26, AC-033, AC-045), CLI workflow_reasons.rs and new workflow cases in no_change.rs. Main smoke test: move-entries from an empty status refused NO_CHANGE; status merge without --reason is a usage error.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ChangeOptions gains reason; core refuses REASON_REQUIRED for merge, remove/delete with move_to, move-entries; stored on workflow_changes and versions.",
+          "CLI EntryChangeArgs{human_notes, reason}; status set uses HumanNotesArgs (no --reason, since a regroup can't move or finish entries).",
+          "NO_CHANGE for same-name renames, status set with nothing to change, move-entries with no live entry or to its own status.",
+          "StatusChange::is_empty and changes_nothing: P10 adds a field to each."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P10 adds --check-within to StatusChange and NewStatus.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/workflow.rs",
+            "sha256": "72cb4e8707fed49361e05a48eca2e1d2354e17b9c47d13acaeb17fa706641135"
+          },
+          {
+            "path": "crates/ornotes/src/contract.rs",
+            "sha256": "df3926dfd0ae7300a90340b706fd7b3242ec0aa4c34b1a10f3dc67aa006e0ac6"
+          },
+          {
+            "path": "crates/ornotes-core/tests/workflow_reasons.rs",
+            "sha256": "9f70591cc37ec4601f5fc1d2f1c4487715eddb816b8aeb48dd56a5a10f0564a7"
+          }
+        ]
+      }
+    },
+    "T9.4": {
+      "id": "T9.4",
+      "kind": "manual-verification",
+      "phaseId": "P9",
+      "dependencies": [
+        "P5",
+        "T9.1",
+        "T9.2",
+        "T9.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "bc9b7fd9a89fe14d45d64146c67b73d41c45bae6",
+      "mergeCommit": null,
+      "verification": "Manual check with the phase build in temporary folders: regrouping an occupied status into done refused REGROUP_CHANGES_DONE listing the entry; removing a transition that strands nothing allowed; move-entries from an empty status refused NO_CHANGE; status merge without --reason is a usage error. Worker's task check: 1391 passed, 0 failed.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P10": {
+      "id": "P10",
+      "kind": "phase",
+      "phaseId": "P10",
+      "dependencies": [
+        "P7",
+        "P9"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-11e790f6-a87be299aebefcda/.cadre/.worktrees/strict-cli/2026-11-28T23-32-42-174Z/phases/P10",
+      "branch": "cadre/strict-cli/2026-11-28T23-32-42-174Z/phase-p10",
+      "workerCommit": "0528425013b5847f0f486161c029cdd007d9d58d",
+      "mergeCommit": "0528425013b5847f0f486161c029cdd007d9d58d",
+      "verification": "Integrated P10 into its registered parent worktree.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null
+    },
+    "T10.1": {
+      "commitGroup": "status-rules",
+      "id": "T10.1",
+      "kind": "task",
+      "phaseId": "P10",
+      "dependencies": [
+        "P7",
+        "P9"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "986c5557503a4fc7302fffb4bfa4a825b3e71ea5",
+      "mergeCommit": null,
+      "verification": "Worker: fmt, clippy, full suite passed incl. 22 new tests in core and CLI status_rules.rs and updated pins. Main smoke test: `workflow status set work doing --check-within 1d` succeeded and the rule drove overdue detection.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "types::StalenessRule (seconds > 0), parsed via clock::parse_duration, serialized as the shortest exact duration.",
+          "check_within on Status, StatusReference, NewStatus, StatusChange (+clear_check_within); JSON null when none.",
+          "Rule on a done status, or regroup into done keeping a rule, refused INVALID_INPUT before the change.",
+          "init --from copies check_within_secs."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T10.2",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/types.rs",
+            "sha256": "34625ce2e2ca43283ae80fe7db1359e370cf2fe412a24e3a8aabd2f30c0d85cd"
+          },
+          {
+            "path": "crates/ornotes-core/tests/status_rules.rs",
+            "sha256": "aea87f5b636cc020f3e2fd3b29f06ff9bb5c000af54a78933134c0541b8c97a2"
+          },
+          {
+            "path": "crates/ornotes/tests/status_rules.rs",
+            "sha256": "11b2186ac67fe8f0452d2c1589ac4aafe66e9a0e344ef6a11e41fb68d2bc089c"
+          }
+        ]
+      }
+    },
+    "T10.2": {
+      "commitGroup": "overdue",
+      "id": "T10.2",
+      "kind": "task",
+      "phaseId": "P10",
+      "dependencies": [
+        "P7",
+        "P9",
+        "T10.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ced82f2bbea991b311b5c2943d8ef7793696e50a",
+      "mergeCommit": null,
+      "verification": "Worker: fmt, clippy, full suite passed incl. core and CLI overdue.rs and new contract shapes. Main smoke test with rows aged 9 days: `entry list --overdue` lists e1 overdue by 8d; another write refused ENTRIES_OVERDUE listing e1; `entry touch e1 --note` succeeded (exempt as the overdue target); the next write succeeded.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ornotes_core::staleness computes overdue from entries.updated_at; overdue_by whole seconds in JSON.",
+          "--overdue on EntryListArgs (not on link view).",
+          "ensure_none_overdue after ensure_none_pending in both wrappers; session_write_resolving(entry) skips it when the target is overdue.",
+          "entry::touch(Reason) writes also_changed touched; finished entry INVALID_INPUT."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Touching an unfinished entry whose status has no rule is allowed (it records the note)."
+        ],
+        "nextAction": "T10.3",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/staleness.rs",
+            "sha256": "f09c84615967a38d7332456b2b1832c8f8b6c166c9f20c57d6f4cc36a538dcde"
+          },
+          {
+            "path": "crates/ornotes/src/context.rs",
+            "sha256": "b51765060673ebf3b7a3fac726069a0e9b3a6d4d1835162937bd1991e8e7ea91"
+          },
+          {
+            "path": "crates/ornotes-core/tests/overdue.rs",
+            "sha256": "2367f4ad2ee36064f490f3fe1ca4a98a66d6b05ce68b1ae4843d5b99b8392116"
+          }
+        ]
+      }
+    },
+    "T10.3": {
+      "commitGroup": "stale-sessions",
+      "id": "T10.3",
+      "kind": "task",
+      "phaseId": "P10",
+      "dependencies": [
+        "P7",
+        "P9"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0528425013b5847f0f486161c029cdd007d9d58d",
+      "mergeCommit": null,
+      "verification": "Worker: fmt, clippy, full suite passed incl. core and CLI stale_sessions.rs and contract shapes; task check passed (1517/0). Main smoke test: with `old` idle 9 days under `--idle-after 3d`, `session start new` refused STALE_SESSIONS listing old; `session keep old --reason parked` succeeded; `session start new` then succeeded.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Workspace gains idle_after; workspace::set_idle_after NO_CHANGE for the current value; runs as a session write.",
+          "staleness::stale_sessions; latest time MAX(last_activity_at, latest kept event).",
+          "STALE_SESSIONS in session::start and resume before any write, leaving out the resumed session.",
+          "session keep: kept event, no write count; closed -> SESSION_CLOSED; not stale -> NO_CHANGE.",
+          "session list JSON gains stale."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "session reopen doesn't meet STALE_SESSIONS (spec names only start and resume)."
+        ],
+        "nextAction": "Main integrates P10; P11 updates the skill.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/staleness.rs",
+            "sha256": "d412b6e2de5135b597f86e5621210170390a81fb6436f3a50eb4e6d4c3cc4b6c"
+          },
+          {
+            "path": "crates/ornotes-core/tests/stale_sessions.rs",
+            "sha256": "e7c6bbe583198b6edfe6a355084ccf08780392d6e1d9d6fa3754cbda0ff89be7"
+          },
+          {
+            "path": "crates/ornotes/tests/stale_sessions.rs",
+            "sha256": "7987a7440646b2385dad3046b03713f673e6729c7e6e8304a601751e8c010d88"
+          }
+        ]
+      }
+    },
+    "T10.4": {
+      "id": "T10.4",
+      "kind": "manual-verification",
+      "phaseId": "P10",
+      "dependencies": [
+        "P7",
+        "P9",
+        "T10.1",
+        "T10.2",
+        "T10.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0528425013b5847f0f486161c029cdd007d9d58d",
+      "mergeCommit": null,
+      "verification": "Manual check with the phase build in temporary folders, rows aged 9 days with sqlite3: entry list --overdue lists the entry; ENTRIES_OVERDUE refuses an unrelated write; entry touch clears it; STALE_SESSIONS refuses session start; session keep clears it and start succeeds. Worker's task check: 1517 passed, 0 failed.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P11": {
+      "id": "P11",
+      "kind": "phase",
+      "phaseId": "P11",
+      "dependencies": [
+        "P8",
+        "P10"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-11e790f6-a87be299aebefcda/.cadre/.worktrees/strict-cli/2026-11-28T23-32-42-174Z/phases/P11",
+      "branch": "cadre/strict-cli/2026-11-28T23-32-42-174Z/phase-p11",
+      "workerCommit": "cd645c397236cdf576625ca4557a422c8c4ed05d",
+      "mergeCommit": "cd645c397236cdf576625ca4557a422c8c4ed05d",
+      "verification": "Integrated P11 into its registered parent worktree.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null
+    },
+    "T11.1": {
+      "commitGroup": "skill-text",
+      "id": "T11.1",
+      "kind": "task",
+      "phaseId": "P11",
+      "dependencies": [
+        "P8",
+        "P10"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d705702d4ac51a80db5f36a463d485def84f077a",
+      "mergeCommit": null,
+      "verification": "Worker: script checked every command and flag the skill names against the pinned tree (none unknown); behaviours described checked with the build in temporary folders; skill_text 5/5, session_log, skills, skill_ack, skill_gate pass. Main read the start-of-conversation section and followed it from a fresh session with the phase build: skill gate, init, session start, pending ack, add, needs-human with a human note, answer.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "skill_text.rs reads top-level commands from `ornotes --help` and new codes from ErrorCode::ALL.",
+          "Human notes check: `## Human notes` heading naming ASD-STE100.",
+          "Error-code table lists the 26 new codes with what to do."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Skill grew to about 28.5 KB."
+        ],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "skills/ornotes/SKILL.md",
+            "sha256": "0d60de084445fa75714769051877145098ea65ac474f9c76df0120169c05181f"
+          },
+          {
+            "path": "crates/ornotes/tests/skill_text.rs",
+            "sha256": "cc6dce978b30a8f4a12d13b33fc8d51027a1adea02a04437b0849f8408054981"
+          }
+        ]
+      }
+    },
+    "T11.2": {
+      "commitGroup": "contract-pins",
+      "id": "T11.2",
+      "kind": "task",
+      "phaseId": "P11",
+      "dependencies": [
+        "P8",
+        "P10"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "db6b8f3",
+      "mergeCommit": null,
+      "verification": "Worker: PINNED command tree already matched the CLI; contract scenario gained `session resume --harness` (pins harness_changed {from,to}) and `link --human-note`; a test pins the reference form; every FR-043 field is in a pinned shape; cargo test -p ornotes --test contract 6/6; docs/development/cli.md updated for the isolated-build rule, skills install/ack when trying a build, the skill gate, per-project copy, notices on stdout.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "PINNED unchanged; reference form pinned in contract.rs.",
+          "cli.md names skill_text.rs under Change the contract."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T12.4 adds upgrade steps to cli.md.",
+        "sources": [
+          {
+            "path": "crates/ornotes/tests/contract.rs",
+            "sha256": "363b3e6b39973ce0fcd6dcec21157b6b0b7793a6e9653d027e1bb79f9f1fecfb"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "7ade7e73571f2ad64db874d8a096b8e5daaad18fa03e0297df33ed0b54d00996"
+          }
+        ]
+      }
+    },
+    "T11.3": {
+      "commitGroup": "version-bump",
+      "id": "T11.3",
+      "kind": "task",
+      "phaseId": "P11",
+      "dependencies": [
+        "P8",
+        "P10",
+        "T11.1",
+        "T11.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "cd645c397236cdf576625ca4557a422c8c4ed05d",
+      "mergeCommit": null,
+      "verification": "Worker: workspace version 0.2.0 in Cargo.toml and Cargo.lock; task check passed (1534/0). Main smoke test: `ornotes --version` prints `ornotes 0.2.0`; the installed skill's marker names 0.2.0.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "No test hard-codes 0.2.0; version.rs reads the package version."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "Cargo.toml",
+            "sha256": "6b3fce528bfadcac52e1338faee19a3a9eadc2f60f5c29c33aab1d39abdb7eb5"
+          },
+          {
+            "path": "Cargo.lock",
+            "sha256": "1b15b01d961dc4118eee74e78e3d1361469fb9d44c2191eab2c7b33b94a376d9"
+          }
+        ]
+      }
+    },
+    "T11.4": {
+      "id": "T11.4",
+      "kind": "manual-verification",
+      "phaseId": "P11",
+      "dependencies": [
+        "P8",
+        "P10",
+        "T11.1",
+        "T11.2",
+        "T11.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "cd645c397236cdf576625ca4557a422c8c4ed05d",
+      "mergeCommit": null,
+      "verification": "Main read SKILL.md's structure and start-of-conversation steps and followed them from a fresh session with the phase build in temporary folders: init refused SKILL_MISSING; skills install then skills ack; init; session start printed the start instruction with how to acknowledge; instructions pending and ack; entry add with --status; move into `asked` with a human note; move to `answered`. `ornotes --version` prints 0.2.0 and the marker names 0.2.0. Worker's task check: 1534 passed, 0 failed.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P12": {
+      "id": "P12",
+      "kind": "phase",
+      "phaseId": "P12",
+      "dependencies": [
+        "P11"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": "4589b2419992c42e2ad6a8b213aa3e9da1540998",
+      "verification": "carried forward from approved plan provenance",
+      "approval": "carried forward from approved phase completion",
+      "blocker": null
+    },
+    "T12.1": {
+      "commitGroup": "output-failure",
+      "id": "T12.1",
+      "kind": "task",
+      "phaseId": "P12",
+      "dependencies": [
+        "P11"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9953828e43a7d15c05e7071f8875d4dc5baa16c0",
+      "mergeCommit": null,
+      "verification": "Worker: new output_failure tests close the pipe's read end before spawn; against the old code 5 of 7 failed, with the fix 7 of 7 pass; all 710 ornotes-crate tests pass; fmt and clippy clean (AC-013).",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "emit writes each stdout block with write_all + flush; an io error prints `error: couldn't write the output: <cause>` on stderr and exits 1, also after a commit.",
+          "stderr writes ignore errors so they never panic.",
+          "Linux-only /dev/full test is cfg-gated."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/output.rs",
+            "sha256": "16f99354963e1a53c5746979d7440788be494f7d803f86a29501566d314b129d"
+          },
+          {
+            "path": "crates/ornotes/tests/output_failure.rs",
+            "sha256": "88064b331e6ea32c118b3dbb7d0e0c567547772d925425e582087428149b1c16"
+          }
+        ]
+      }
+    },
+    "T12.2": {
+      "commitGroup": "strict-loop",
+      "id": "T12.2",
+      "kind": "task",
+      "phaseId": "P12",
+      "dependencies": [
+        "P11"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2e2e9600b4d388b7dd764136cd805c25dbad3db3",
+      "mergeCommit": null,
+      "verification": "Worker: strict_loop (26 tests) and migration (10 tests) pass on the first and three repeat runs; clippy clean. The loop covers SKILL_ACK_REQUIRED, INSTRUCTIONS_PENDING (start, every-N, close), REASON_REQUIRED, HUMAN_NOTE_REQUIRED, ENTRIES_OVERDUE, STALE_SESSIONS with session keep, fog dismiss and close; the migration test builds a version-2 database and checks the backup-v2 file, user_version 3, and old rows through the CLI (AC-047, AC-050).",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Strict loop runs once per test binary through a OnceLock transcript of named runs.",
+          "The loop removes baseline i2 and adds its own every-N instruction so it comes due on a known write.",
+          "Migration fixture uses create_at_version(2) with real times and snapshot JSON."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes/tests/strict_loop.rs",
+            "sha256": "4910297077c13f261270e898dea1995e060ee23f05fe8ddd7b2d5ccaf47e77ff"
+          },
+          {
+            "path": "crates/ornotes/tests/migration.rs",
+            "sha256": "97a1f2d3e254e640dd565babe371268eb5b7ce61c7456ab77348e7be98e2ea2b"
+          }
+        ]
+      }
+    },
+    "T12.3": {
+      "commitGroup": "hardening-audit",
+      "id": "T12.3",
+      "kind": "task",
+      "phaseId": "P12",
+      "dependencies": [
+        "P11",
+        "T12.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "fe6d2edf8d6200aabe74c82d7dbd977f60ef2ee4",
+      "mergeCommit": null,
+      "verification": "Worker audited every guard in the learning inventory against core-invariant-guards; moved the session-write protocol into core session_work::session_write with core tests; added missing refused-path checks (touch by another session writes no version; regroup and merge that would strand a status keep state and version); fixed STALE_SESSIONS text details (`sessions: old (idle 4d)`). Full workspace 1591 passed. task bench: reads 7.7 ms average (entry list 10.1, entry show 5.3), writes 6.7 ms (entry add 6.8, entry status 6.6), under 50/100 ms; bench now fails if a timed write didn't take effect (NFR-001, NFR-002, AC-050, AC-051).",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result; main accepts the skill gate staying in the CLI before the transaction (the skill is a CLI artifact and the gate refuses before any work; acknowledgement records live in core skill_ack).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Core session_work::session_write holds the write protocol (pending, overdue, work, count) for both CLI wrappers.",
+          "detail_lines renders items by id or name plus idle/overdue spans.",
+          "bench-cli.sh uses --session, acks i1, removes i2, honours CARGO_TARGET_DIR, checks writes took effect; temp folders only."
+        ],
+        "failedApproaches": [
+          "The old bench would have failed under the strict CLI."
+        ],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/session_work.rs",
+            "sha256": "f2e3a14f8c8e0e3651e9692cfad94ac24f040261bdb9f79dd207ccec7340452e"
+          },
+          {
+            "path": "crates/ornotes-core/tests/session_write.rs",
+            "sha256": "3739a32f9d82b5469b8f308ae06b3abf73a45f20fb0b8d1351d6aee7946fda36"
+          },
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "a2989556c8487443e7cd4309f72c966cb019bb06c615479ca342473b4fd796b4"
+          }
+        ]
+      }
+    },
+    "T12.4": {
+      "commitGroup": "upgrade-notes",
+      "id": "T12.4",
+      "kind": "task",
+      "phaseId": "P12",
+      "dependencies": [
+        "P11",
+        "T12.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "183bec476cdfbd89666fd4d192860aaa54f843b2",
+      "mergeCommit": null,
+      "verification": "Worker: docs/development/cli.md gains 'Upgrade an existing install to 0.2.0' (seven steps plus rollback), each checked against the code (backup name format, database path, resume lists pending start instructions, 0.1.x refuses schema 3, skill anchor); task check passed (1591/0). Breaking-change list and .cadre refresh handoff delivered in the worker's report and recorded in the phase learning.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Upgrade section links the skill's 'Workspaces from before 0.2.0' section rather than repeating it.",
+          "Version check uses macOS's sqlite3."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Main puts the breaking-change list in the PR and the .cadre handoff to the next Cadre refresh.",
+        "sources": [
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "22ee2ed44ed7dbbd8eed7ed2b0e6c93e70a18e99e7d0d79638ea39fba5494bcd"
+          }
+        ]
+      }
+    },
+    "T12.5": {
+      "id": "T12.5",
+      "kind": "manual-verification",
+      "phaseId": "P12",
+      "dependencies": [
+        "P11",
+        "T12.1",
+        "T12.2",
+        "T12.3",
+        "T12.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "183bec476cdfbd89666fd4d192860aaa54f843b2",
+      "mergeCommit": null,
+      "verification": "Manual check in temporary folders: built main's 0.1.0 CLI, created a workspace, session (t3-code), entries, fog and a log line, then walked docs/development/cli.md's upgrade steps with the phase build: manual cp backup; 0.2.0 installed; `session list` printed the refresh notice on stdout, wrote ornotes.db.backup-v2-<time>, user_version 3, old rows intact; a write before `skills ack` refused SKILL_ACK_REQUIRED; `skills ack`; `session resume` listed the pending start instruction with how to acknowledge; `instructions ack i1`; ORNOTES_SESSION without --session refused SESSION_REQUIRED naming the removal; `entry list` shows the old entries and fog; 0.1.0 then refuses the database (schema 3). Observed: a 0.1.x binary run after the upgrade rewrites the global skill back to 0.1.0 (old CLI behaviour), so the dogfood steps say to remove old binaries. Worker's task check: 1591 passed, 0 failed; task bench 7.7 ms reads, 6.7 ms writes.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P13": {
+      "id": "P13",
+      "kind": "phase",
+      "phaseId": "P13",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e34bc9fa7a0a9ac9b8b3d230f681003a4479b617",
+      "mergeCommit": "e34bc9fa7a0a9ac9b8b3d230f681003a4479b617",
+      "verification": "Track-level verification recorded (AC-064 PASS on the real database); task check on e34bc9f passed (1591/0).",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null
+    },
+    "T13.1": {
+      "id": "T13.1",
+      "kind": "manual-verification",
+      "phaseId": "P13",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e34bc9fa7a0a9ac9b8b3d230f681003a4479b617",
+      "mergeCommit": null,
+      "verification": "AC-064 track-level dogfood check PASSED, performed by the orchestrator (parent thread) on its real database with e34bc9f installed by `task install` (0.2.0 in ~/.local/bin): only ~/.local/bin/ornotes on PATH; SQLite .backup and SKILL.md backup taken; `session list` printed the refresh notice, created ornotes.db.backup-v2-20261129025811826, user_version 3, 37 old entries intact; first write refused SKILL_ACK_REQUIRED, skill reread and `skills ack`; resume listed six start instructions, a write refused INSTRUCTIONS_PENDING, all acknowledged; no ORNOTES_SESSION anywhere; baseline reason marks and staleness rules added (question asked 1d, work doing 2d, idle-after 7d). Every refusal and acknowledgement met in the loop: INSTRUCTIONS_PENDING (start, every:10 twice, close), REASON_REQUIRED, HUMAN_NOTE_REQUIRED with a note read back via `entry human-note`, ENTRY_BLOCKED, ENTRY_HAS_UNFINISHED_CHILDREN, STATUS_DONE_NOT_ALLOWED, NOT_IN_ACTING_SESSION and a takeover with `entry move --reason` (missing --reason exit 2), NO_CHANGE, ENTRIES_OVERDUE cleared with `entry touch --note`, STALE_SESSIONS cleared with `session keep`, fog dismiss, HARNESS_UNKNOWN. Probe entries dropped with reasons, probe sessions closed. Friction filed as dogfood issues #31, #32, #33 (non-blocking). Main's task check on e34bc9f: 1591 passed, 0 failed.",
+      "approval": "Autonomous mode (policy v2): track-level verification actually performed by the orchestrator agent on the owner's machine and reported to main; no human approval claimed. Final completion still requires the owner's explicit approval.",
+      "blocker": null
+    },
+    "P14": {
+      "id": "P14",
+      "kind": "phase",
+      "phaseId": "P14",
+      "dependencies": [
+        "P13"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-11e790f6-a87be299aebefcda/.cadre/.worktrees/strict-cli/2026-11-29T03-19-09-408Z/phases/P14",
+      "branch": "cadre/strict-cli/2026-11-29T03-19-09-408Z/phase-p14",
+      "workerCommit": "311e08b3979640db407042b8e02e7b0f09866b72",
+      "mergeCommit": "311e08b3979640db407042b8e02e7b0f09866b72",
+      "verification": "Integrated P14 into its registered parent worktree.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null
+    },
+    "T14.1": {
+      "commitGroup": "entry-workflow-transitions",
+      "id": "T14.1",
+      "kind": "task",
+      "phaseId": "P14",
+      "dependencies": [
+        "P13"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0f483e6061cb20a0639e450244722d70f1fe481a",
+      "mergeCommit": null,
+      "verification": "Test-first: 7 of 8 tests in core workflow_moves.rs failed on the unfixed code (the 8th checks a still-allowed move); after the fix, full suite 1599 passed, fmt and clippy clean. Main smoke test: `entry workflow e1 work --status waiting` refused INVALID_INPUT.",
+      "approval": "Autonomous mode (policy v2); remediation approved by the orchestrator under standing rule 2 (digest 369860bf...); main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Same workflow, other status: INVALID_INPUT naming `ornotes entry status <entry> <status>`; same workflow and status keeps NO_CHANGE.",
+          "Target status with requires_reason and no --reason: REASON_REQUIRED before the change.",
+          "Finished entry still needs --reason."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/entry.rs",
+            "sha256": "519af1c1ae952c307ebba2c33a1ec4f1aa4f2b6496ece7fc77a5f332af545df7"
+          },
+          {
+            "path": "crates/ornotes-core/tests/workflow_moves.rs",
+            "sha256": "8c196ee45cc67cf07c543c5528f3dbc29e8593d2c0783ca75ba14f8dc44a1056"
+          }
+        ]
+      }
+    },
+    "T14.2": {
+      "commitGroup": "finished-entry-invariant",
+      "id": "T14.2",
+      "kind": "task",
+      "phaseId": "P14",
+      "dependencies": [
+        "P13"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "79e504b9890836a323e150eee975a9d01d126ddf",
+      "mergeCommit": null,
+      "verification": "Test-first: 27 of 28 tests in core finished_entry_invariant.rs failed on the unfixed code (the 28th checks reopening the parent first still works), and 3 new CLI tests in finish_checks.rs exited 0 instead of 1; after the fix, full suite 1630 passed. Main smoke test: `entry link e2 --blocked-by e1` (e2 done, e1 todo) refused ENTRY_BLOCKED; `entry add C --part-of e2 --status todo` refused ENTRY_HAS_UNFINISHED_CHILDREN.",
+      "approval": "Autonomous mode (policy v2); remediation approved by the orchestrator under standing rule 2; invariant decided under rule 4; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "link::apply refuses before the change: unfinished child under a finished entry, finished entry blocked by an unfinished one; covers link, --replace, add --part-of, fog promote.",
+          "entry::ensure_reopened_not_under_finished after the change on entries reopened by entry status, entry workflow, restore and bulk workflow moves; names the finished entry; reopen it first.",
+          "Only entries finished or deleted before the change are checked.",
+          "finish_checks.rs fixture rebuilt legally; ADR 0005 Amended note and skill Finish checks updated."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/link.rs",
+            "sha256": "cccf480114cc67fdba5744e3fb821dd4f88e20a907fc43b20ff4ef8fa8f16c61"
+          },
+          {
+            "path": "crates/ornotes-core/tests/finished_entry_invariant.rs",
+            "sha256": "63f20242a90d0d18006b151d939893becb25e1bfc11ed17240530674e02c95b3"
+          },
+          {
+            "path": "crates/ornotes-core/tests/finish_checks.rs",
+            "sha256": "2a2b6f61947b6dedd25ab78eafc7f24a6ad9189a23946b681859bcec20842fc9"
+          }
+        ]
+      }
+    },
+    "T14.3": {
+      "commitGroup": "overdue-clock",
+      "id": "T14.3",
+      "kind": "task",
+      "phaseId": "P14",
+      "dependencies": [
+        "P13"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "198987955d889d7666fac4153b1ad9c1310cacd7",
+      "mergeCommit": null,
+      "verification": "Test-first: the three 'still overdue' core tests (workflow rename and back, status rename and back, link from an s2 entry), the new CLI overdue test, and the new schema-3 migration test (no backup, user_version 3, no checked_at column) all failed on the unfixed code; after the fix, full suite 1639 passed. Migration test: a version-3 database holding work is backed up to backup-v3-*, reaches version 4, every row intact, each checked_at equals updated_at. Main smoke test: a fresh database is at user_version 4 with checked_at = updated_at.",
+      "approval": "Autonomous mode (policy v2); remediation approved by the orchestrator under standing rule 2 incl. the version-4 migration; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "MIGRATION_4: entries.checked_at TEXT NOT NULL DEFAULT '' set from updated_at; entry::insert sets it.",
+          "version::write_entry_version restarts the clock for edit, human note, status, workflow, delete, restore, move, touch; links and workflow sweeps/moves don't.",
+          "Overdue measured from checked_at; not in JSON.",
+          "Store has no read-only open: an app opening through Store::open migrates v3 to v4; schema-3 code gets DATABASE_TOO_NEW."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Desktop app builder: take overdue from ornotes_core::staleness or checked_at; move to schema 4 with the CLI.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/schema.rs",
+            "sha256": "9f8d3a0150121b9094c873c0039c600489b22f53fb87bb7cb16726171e043dac"
+          },
+          {
+            "path": "crates/ornotes-core/src/staleness.rs",
+            "sha256": "82ca44947cd8d814a72acc7dde2687f06feb27f7c5509a52c5709e86b462a6c1"
+          },
+          {
+            "path": "crates/ornotes-core/tests/store.rs",
+            "sha256": "e3422471702d6c7b786e6f30fa637a411de5bac370995443cefacbe5cf20ee6f"
+          }
+        ]
+      }
+    },
+    "T14.4": {
+      "commitGroup": "pending-instruction-removal",
+      "id": "T14.4",
+      "kind": "task",
+      "phaseId": "P14",
+      "dependencies": [
+        "P13"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "311e08b3979640db407042b8e02e7b0f09866b72",
+      "mergeCommit": null,
+      "verification": "Test-first: 11 of 13 core and 7 of 8 CLI pending_instruction_removal tests failed on the unfixed code (refusals exited 0; envelope session and removed_session null); after the fix, full suite 1656 passed and task check passed. Main smoke test: removing a pending global instruction refused INSTRUCTIONS_PENDING with and without --session; with --session the envelope names s1.",
+      "approval": "Autonomous mode (policy v2); remediation approved by the orchestrator under standing rule 2; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "instruction::edit and remove refuse INSTRUCTIONS_PENDING while pending in any open, non-deleted session; details {instruction, sessions:[{name, workspace}]}.",
+          "Global/harness change with --session runs through session_work::session_write and records the actor; without --session stays session-less.",
+          "Removal event sessions now lists only closed/deleted sessions from older data."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/instruction.rs",
+            "sha256": "bb52186868451f5358c8579941c9c8979147bcf8d7d3f8fa70b774d999b314c6"
+          },
+          {
+            "path": "crates/ornotes/src/commands/instructions.rs",
+            "sha256": "054b3c6811bbf9ab5d6a136ed4005488ba95a3132bc84bfa2058fb27bc79f3c6"
+          },
+          {
+            "path": "crates/ornotes-core/tests/pending_instruction_removal.rs",
+            "sha256": "37b3c4f715b424bddffff61f3855bf9a9d87b171bef0691361442ccb10a4b52c"
+          }
+        ]
+      }
+    },
+    "T14.5": {
+      "id": "T14.5",
+      "kind": "manual-verification",
+      "phaseId": "P14",
+      "dependencies": [
+        "P13",
+        "T14.1",
+        "T14.2",
+        "T14.3",
+        "T14.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "311e08b3979640db407042b8e02e7b0f09866b72",
+      "mergeCommit": null,
+      "verification": "Manual check with the phase build in temporary folders: each finding's reproduction is now refused (same-workflow entry workflow INVALID_INPUT; finished entry blocked by unfinished ENTRY_BLOCKED; unfinished child under finished parent ENTRY_HAS_UNFINISHED_CHILDREN; pending global instruction removal INSTRUCTIONS_PENDING with and without --session, envelope naming s1 when given); fresh database at user_version 4 with checked_at = updated_at. Worker's task check: 1656 passed, 0 failed.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P15": {
+      "id": "P15",
+      "kind": "phase",
+      "phaseId": "P15",
+      "dependencies": [
+        "P14"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-11e790f6-a87be299aebefcda/.cadre/.worktrees/strict-cli/2026-11-29T03-59-52-700Z/phases/P15",
+      "branch": "cadre/strict-cli/2026-11-29T03-59-52-700Z/phase-p15",
+      "workerCommit": "4485deb575abb5969b2648feeceb25e7bddfeb60",
+      "mergeCommit": "4485deb575abb5969b2648feeceb25e7bddfeb60",
+      "verification": "Integrated P15 into its registered parent worktree.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null
+    },
+    "T15.1": {
+      "commitGroup": "close-instructions-pending",
+      "id": "T15.1",
+      "kind": "task",
+      "phaseId": "P15",
+      "dependencies": [
+        "P14"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4485deb575abb5969b2648feeceb25e7bddfeb60",
+      "mergeCommit": null,
+      "verification": "Test-first: before the fix, core close_instructions_pending 12 failed/4 passed, core store 1 failed, CLI close_instructions_pending 16 failed/2 passed, CLI migration 1 failed (the passing ones are regression guards that can't fail on old code). After the fix: fmt, clippy clean, cargo test --workspace 1693 passed, task check exit 0. Main smoke test with the phase build: after a refused close, removing the global close instruction is refused INSTRUCTIONS_PENDING naming the session; the session's writes are held; edit before any close succeeds; ack then close succeeds.",
+      "approval": "Autonomous mode (policy v2); remediation approved by the orchestrator under standing rule 2 (revise digest bf5879bd...), design decided under rule 4; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A refused close over unacknowledged close instructions stores them in pending_instructions (moment close) and returns the refusal as a value (session_work::CloseAttempt::Refused); the caller commits then calls into_result. Other close refusals return Err and roll back.",
+          "MIGRATION_4 rebuilds pending_instructions to allow moment close; PK unchanged; rows copied.",
+          "Ack's no-row close path kept for acknowledging before any close stored the instruction.",
+          "Pending text shows '(due at the close)'."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "A close refused with SESSION_NOT_EMPTY stores no close rows, so a close instruction printed then can still be removed before a close-instruction refusal (orchestrator's chosen scope)."
+        ],
+        "nextAction": "Main integrates and replies to round 2.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/session_work.rs",
+            "sha256": "eee636b603c02149d94746ed93704a3898ea59e41a6f6f450b7cbf7b96418ff5"
+          },
+          {
+            "path": "crates/ornotes-core/src/schema.rs",
+            "sha256": "1f4baf0ce8a7ee952bf989c17bb0cff467eb5493a76542dcd9d78528e4abbfad"
+          },
+          {
+            "path": "crates/ornotes-core/tests/close_instructions_pending.rs",
+            "sha256": "568b5db329742857023a25b493f541969fc8bbd678d021651d79815bc1292f39"
+          },
+          {
+            "path": "crates/ornotes/tests/close_instructions_pending.rs",
+            "sha256": "1183ed13f4dcd5df1a1ada6d27a15847d9a7605ac0b75ce5a7d28f4b891429ae"
+          }
+        ]
+      }
+    },
+    "T15.2": {
+      "id": "T15.2",
+      "kind": "manual-verification",
+      "phaseId": "P15",
+      "dependencies": [
+        "P14",
+        "T15.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4485deb575abb5969b2648feeceb25e7bddfeb60",
+      "mergeCommit": null,
+      "verification": "Manual check with the phase build in temporary folders: a global close instruction edited before any close succeeds; `session close s2` refused INSTRUCTIONS_PENDING; then `instructions remove i4 --reason dodge` refused INSTRUCTIONS_PENDING with details {instruction, sessions}; s2's writes refused INSTRUCTIONS_PENDING; after `instructions ack`, `session close` succeeds. Worker's task check: 1693 passed, 0 failed.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P16": {
+      "id": "P16",
+      "kind": "phase",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": "/Users/exaby73/.t3/worktrees/or_notes/t3-11e790f6-a87be299aebefcda/.cadre/.worktrees/strict-cli/2026-11-29T04-25-03-547Z/phases/P16",
+      "branch": "cadre/strict-cli/2026-11-29T04-25-03-547Z/phase-p16",
+      "workerCommit": "d0987b9c35541eb2a889f9e605b690ea6b58076b",
+      "mergeCommit": "d0987b9c35541eb2a889f9e605b690ea6b58076b",
+      "verification": "Integrated P16 into its registered parent worktree.",
+      "approval": "Autonomous mode (policy v2) persisted by execution_start.",
+      "blocker": null
+    },
+    "T16.1": {
+      "commitGroup": "close-rows-scope",
+      "id": "T16.1",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d93c2ca73ba9a1a06277705f06458fc48220b35b",
+      "mergeCommit": null,
+      "verification": "Test-first: 2 core and 6 CLI tests failed before; after, 18/18 core and 22/22 CLI pass; full suite 1699. Owner's test included: after a refused close, log add and an entry move succeed, remove/edit of the close instruction refused, second close refused until ack, then close succeeds. Main smoke test confirmed log add succeeds after the refused close and the dodge stays refused.",
+      "approval": "Autonomous mode (policy v2); revise digest 48669603... approved by the orchestrator under rule 2, decision under rule 4 option (a); main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ensure_none_pending skips moment close rows; ensure_none_pending_before_close covers all rows for session close.",
+          "Close refusal text: do what each says (other writes still work), ack, close again.",
+          "ADR 0006 Amended note; SKILL.md Closing a session updated."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "docs/product-decisions.md line 156 still says pending instructions hold all writes (owner register; left untouched)."
+        ],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/instruction.rs",
+            "sha256": "f28c3191ed769ffc00b134708565eac505c9bfe7d359f7295dea89c9a83f3440"
+          },
+          {
+            "path": "crates/ornotes/tests/close_instructions_pending.rs",
+            "sha256": "dc0e706de6296991bb0139fee23a489b753d4f93ef72eae3f273e1fd3a48f963"
+          }
+        ]
+      }
+    },
+    "T16.2": {
+      "commitGroup": "diff-human-note",
+      "id": "T16.2",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a9e9d80f05c4cf495411cdfbfe579286e2c1d86a",
+      "mergeCommit": null,
+      "verification": "Test-first: 2 failed before, 23/23 pass after; full suite 1701.",
+      "approval": "Autonomous mode (policy v2); revise approved under rule 2; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "entry diff prints '  human note changed'; 'no changes' only when no field, body or note changed."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/commands/entry.rs",
+            "sha256": "d17bd7c85d29e19ce371d138981848738635145c5728c6c5b396ac1112037296"
+          }
+        ]
+      }
+    },
+    "T16.3": {
+      "commitGroup": "session-flag-scope",
+      "id": "T16.3",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "bd3f759180ba353473d9299fb1bc8f85e5bbfd1f",
+      "mergeCommit": null,
+      "verification": "Small and mechanical as required: one exhaustive Command::refuses_session() match and one check in main. Test-first: 14 of 17 session_flag.rs tests failed before; 17/17 after; full suite 1717. Main smoke test: `--session s1 workspace show` refused INVALID_INPUT.",
+      "approval": "Autonomous mode (policy v2); revise approved under rule 2; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Exhaustive Command::refuses_session() with no wildcard, checked after the installed-CLI check and before the skill gate.",
+          "INVALID_INPUT: no session use, session subcommand, map --entry."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "New subcommands must be classified in refuses_session.",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/cli.rs",
+            "sha256": "89b391c9d90379ecff424a898269db469dc327d0b2d492a1f61e9a7ea99305c7"
+          },
+          {
+            "path": "crates/ornotes/tests/session_flag.rs",
+            "sha256": "3a8baff76b23462f797c1b8d45281f5331a8c9860f436cc7a5c040d894423caf"
+          }
+        ]
+      }
+    },
+    "T16.4": {
+      "commitGroup": "merge-reason-mark",
+      "id": "T16.4",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "56e93d982c89573cd1c97729f7b909532f593f42",
+      "mergeCommit": null,
+      "verification": "Test-first: 2 failed before, 28/28 pass after; full suite 1719.",
+      "approval": "Autonomous mode (policy v2); revise approved under rule 2; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "On a merge collision with a marked merged row, requires_reason set to 1; kept_requires_reason recorded in the change JSON."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/workflow_reasons.rs",
+            "sha256": "f6d17d467ff63ae689fcb4d02498d2d18a8877872914d52467ca1c31bf46f97b"
+          }
+        ]
+      }
+    },
+    "T16.5": {
+      "commitGroup": "move-to-validated",
+      "id": "T16.5",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "31ea31945cc3432720413c744714d44045fe7d9e",
+      "mergeCommit": null,
+      "verification": "Test-first: 5 failed before, 5/5 pass after; full suite 1724.",
+      "approval": "Autonomous mode (policy v2); revise approved under rule 2; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "move_to resolved before entry counting in remove_status_with and delete_with; self-target refused even when nothing moves."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/move_to_targets.rs",
+            "sha256": "677a279f4bbf206259728f00724e61fe7c94c7267007695b8e38ecab2f5a1641"
+          }
+        ]
+      }
+    },
+    "T16.6": {
+      "commitGroup": "stranded-statuses",
+      "id": "T16.6",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "398a731ed17f102bda8b3ad77476c3608d52671c",
+      "mergeCommit": null,
+      "verification": "Test-first: 5 failed before, 9/9 pass after; two contract pins updated; full suite 1729. Main smoke test: `workflow show work` JSON has data.workflow.stranded = [].",
+      "approval": "Autonomous mode (policy v2); revise approved under rule 2; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Shared workflow::stranded used by Workflow::stranded and WorkflowReference::new.",
+          "stranded only on workflow show (data.workflow.stranded) and the instructions reference (data.workflows[].stranded); text line when non-empty.",
+          "ADR 0005 Amended note records the already-stranded exemption."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Desktop builder: read data.workflow.stranded and data.workflows[].stranded.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/workflow_reference.rs",
+            "sha256": "9ce0c05eb1f94f1e1cc76c2dc8fb85d1ccd922f10acb65c7f2bc5e69cf6b4a85"
+          },
+          {
+            "path": "crates/ornotes/tests/contract.rs",
+            "sha256": "eb865452b4c9646542902dcb6595018e693ef34b383a640bded39bb9c7803fe4"
+          }
+        ]
+      }
+    },
+    "T16.7": {
+      "commitGroup": "human-notes-duplicates",
+      "id": "T16.7",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dfdf5c8cda44761583c28579460302edd8e5a62e",
+      "mergeCommit": null,
+      "verification": "Test-first: 2 failed before, 5/5 pass after; full suite 1731.",
+      "approval": "Autonomous mode (policy v2); revise approved under rule 2; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Second parse through a serde Visitor keeping repeated keys; duplicates refused INVALID_INPUT."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/tests/human_note_guards.rs",
+            "sha256": "aeed2cc171763201d5232830e31971207948d11f54dc18d9c5021c37857cd475"
+          }
+        ]
+      }
+    },
+    "T16.8": {
+      "commitGroup": "any-keyword",
+      "id": "T16.8",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c9b5ec4a7eb0173ea774aadc947d1972a0edd105",
+      "mergeCommit": null,
+      "verification": "Test-first: 6 failed before, 6/6 pass after; full suite 1737.",
+      "approval": "Autonomous mode (policy v2); revise approved under rule 2; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "workflow::ANY const; status name any refused case-insensitively on add and rename (INVALID_NAME); CLI any() matches exactly."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Statuses already named Any in old data aren't migrated."
+        ],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes/tests/any_keyword.rs",
+            "sha256": "a4947f4bf1e2c82a3166ddb4201df364053a6c2e1194e06d9e3b57216fd43a1f"
+          }
+        ]
+      }
+    },
+    "T16.9": {
+      "commitGroup": "group-spellings",
+      "id": "T16.9",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "111e4ab67d87b0431c52132ec71759198aa65cbf",
+      "mergeCommit": null,
+      "verification": "Test-first: 2 core and 1 CLI test failed before; all pass after; full suite 1741. Core parser refuses INVALID_INPUT naming the four groups; the CLI reports a bad --group as USAGE (exit 2) through clap, like --layer and --cadence.",
+      "approval": "Autonomous mode (policy v2); revise approved under rule 2; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "StatusGroup::from_str accepts only todo, in_progress, waiting, done."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "CLI --group refusal is USAGE via clap, not INVALID_INPUT."
+        ],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/types.rs",
+            "sha256": "545a187e1440cfbdb77f005db3e9a4e91a57235a011126faf0e1d0e9ec3c6ac6"
+          }
+        ]
+      }
+    },
+    "T16.10": {
+      "commitGroup": "refresh-notice-acked",
+      "id": "T16.10",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "da76cb321e2145bde500621db4742aee452ec786",
+      "mergeCommit": null,
+      "verification": "Test-first: 3 failed before, 26/26 pass after; full suite 1745.",
+      "approval": "Autonomous mode (policy v2); revise approved under rule 2; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Refresh::notice(acknowledged): a restored, acknowledged copy needs no ack; skills ack returns NO_CHANGE when already acknowledged."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/skill.rs",
+            "sha256": "ca46e9267aaa3aa2e4f9fc40dba173714315651fce1e361a1fe601c2a1be5c58"
+          },
+          {
+            "path": "crates/ornotes/tests/skill_ack.rs",
+            "sha256": "02d31a40ee37412a87d303ece1579f77211dd661d3cd9b5f399181896e5cfad4"
+          }
+        ]
+      }
+    },
+    "T16.11": {
+      "commitGroup": "gate-docs",
+      "id": "T16.11",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "aa557880ecdb7e32b1ddb4b322d88ff55b3597b3",
+      "mergeCommit": null,
+      "verification": "Docs only: ADR 0006 Amended note (validation before checks 3 and 4; exemptions corrected), SKILL.md and docs/development/cli.md skill-gate wording; full suite 1745.",
+      "approval": "Autonomous mode (policy v2); revise approved under rule 2; main reviewed the worker's result.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR 0006 note: usage errors before check 1; --session refusal between checks 1 and 2; value validation can precede checks 3 and 4; skills ack meets the copy checks."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "docs/adr/0006-acknowledgement-model.md",
+            "sha256": "726234c8fa707bbc7c3587c7ca3b1a9f2d6a6365394d8d71e5aa717409f91f9e"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "24b8c147d04d178f8b2d888237e0d04bff5cc87c0691ee77bd5d2acc834854bb"
+          }
+        ]
+      }
+    },
+    "T16.12": {
+      "commitGroup": "output-failure-test",
+      "id": "T16.12",
+      "kind": "task",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d0987b9c35541eb2a889f9e605b690ea6b58076b",
+      "mergeCommit": null,
+      "verification": "Test-first: 5 failed before; 7/7 pass after, 20 consecutive runs stable; task check passed (1745/0). A read-only stdout alone didn't fail the write (io::stdout swallows EBADF), so output.rs now writes through a dup of fd 1 and the error exits 1 (FR-010); committed as fix:.",
+      "approval": "Autonomous mode (policy v2); revise approved under rule 2; main reviewed the worker's result and accepts the small product change it needed.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Read-only temp file as stdout in the tests; product writes through try_clone_to_owned of stdout (no unsafe) so EBADF surfaces; Linux /dev/full test kept."
+        ],
+        "failedApproaches": [
+          "Read-only stdout alone: the CLI exited 0 because io::stdout() treats EBADF as success."
+        ],
+        "openQuestions": [],
+        "nextAction": "none",
+        "sources": [
+          {
+            "path": "crates/ornotes/src/output.rs",
+            "sha256": "59361bbb5149ab17cc2ecc2ce7b156f06bc08a536625e9b00e8b05a0d20a4204"
+          },
+          {
+            "path": "crates/ornotes/tests/output_failure.rs",
+            "sha256": "ce4bb735735727eb1ca5d9fa9da29bbc4c7e7b991e1bb7b9640541af4e2938b6"
+          }
+        ]
+      }
+    },
+    "T16.13": {
+      "id": "T16.13",
+      "kind": "manual-verification",
+      "phaseId": "P16",
+      "dependencies": [
+        "P15",
+        "T16.1",
+        "T16.2",
+        "T16.3",
+        "T16.4",
+        "T16.5",
+        "T16.6",
+        "T16.7",
+        "T16.8",
+        "T16.9",
+        "T16.10",
+        "T16.11",
+        "T16.12"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d0987b9c35541eb2a889f9e605b690ea6b58076b",
+      "mergeCommit": null,
+      "verification": "Manual check with the phase build in temporary folders: refused close then `log add` succeeds; removing the close instruction still refused; second close refused until ack, then close succeeds; `--session s1 workspace show` refused INVALID_INPUT; `workflow show` carries `stranded`. Worker's task check: 1745 passed, 0 failed.",
+      "approval": "Autonomous mode (policy v2): phase verification performed by the agent under persisted-mode authorization; no human approval claimed.",
+      "blocker": null
+    },
+    "P17": {
+      "id": "P17",
+      "kind": "phase",
+      "phaseId": "P17",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T17.1": {
+      "id": "T17.1",
+      "kind": "manual-verification",
+      "phaseId": "P17",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9",
+        "P10",
+        "P11",
+        "P12",
+        "P13",
+        "P14",
+        "P15",
+        "P16"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}
