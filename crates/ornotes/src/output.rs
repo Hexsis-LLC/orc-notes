@@ -331,7 +331,10 @@ fn push_checkpoint_due(out: &mut String, checkpoint: &CheckpointDue, session: &s
     }
     push_line(
         out,
-        "Each item holds the session's writes until it is settled; a write on an item's entry or fog item still goes through.",
+        &format!(
+            "Each item holds the session's writes until it is settled. {}.",
+            ornotes_core::checkpoint::GOES_THROUGH
+        ),
     );
 }
 

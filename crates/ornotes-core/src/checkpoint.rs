@@ -1082,6 +1082,13 @@ fn subject_is_pending(
     )
 }
 
+/// Which session writes an open checkpoint still lets through (spec FR-037,
+/// FR-043, AC-034): each command whose subject can be a pending item's, so
+/// the write that resolves the item can run, and the commands that record or
+/// settle what the checkpoint asks about. `log add` and `fog add` resolve no
+/// item, so they stay held even when they name a pending item's entry.
+pub const GOES_THROUGH: &str = "Still going through: an `entry` command on the entry a pending item is about, `entry delete` included, a `fog` command on the fog item a pending item is about, `friction add`, and the settle commands; `log add` and `fog add` stay held, even with --entry";
+
 /// The `CHECKPOINT_PENDING` refusal of what `acting` tried (`write again`,
 /// `close`, or `open another checkpoint`) while `open` has pending items,
 /// listing each with every way to settle it, the action first; its details
@@ -1126,7 +1133,7 @@ pub(crate) fn pending_error(
     Error::new(
         ErrorCode::CheckpointPending,
         format!(
-            "the session '{}' has the checkpoint {} open, so it can't {what} until each pending item is settled{}: {}; {}. A write on the entry or fog item a pending item is about still goes through, and so does recording friction",
+            "the session '{}' has the checkpoint {} open, so it can't {what} until each pending item is settled{}: {}; {}. {GOES_THROUGH}",
             acting.name,
             open.id,
             retry.first(&acting.name),

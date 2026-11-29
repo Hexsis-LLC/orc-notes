@@ -256,9 +256,10 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
         }
         EntryCommand::Delete { entry: id, reason } => {
             let reason = Reason::new(reason, "reason")?;
-            let (deleted, due) = ctx.session_write(|tx, workspace, session| {
-                entry::delete(tx, workspace, session, id, &reason)
-            })?;
+            let (deleted, due) = ctx
+                .session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
+                    entry::delete(tx, workspace, session, id, &reason)
+                })?;
             Ok(changed("Deleted", &deleted).with_instructions(due))
         }
         EntryCommand::Restore {
