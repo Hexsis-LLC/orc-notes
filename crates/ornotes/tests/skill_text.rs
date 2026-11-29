@@ -98,6 +98,21 @@ mod given_the_repository_skill {
         assert!(ids.is_empty(), "the skill names {ids:?}");
     }
 
+    // Spec FR-043 revision 3: only `entry next` gets past an open checkpoint
+    // by giving a next step; the skill's "Holds" bullet names it exactly.
+    #[test]
+    fn then_its_checkpoint_holds_bullet_lets_only_entry_next_through_by_giving_a_next_step() {
+        let holds = SKILL
+            .lines()
+            .find(|line| line.starts_with("- **Holds.**"))
+            .expect("the skill has a checkpoint Holds bullet");
+        assert!(
+            holds.contains("`entry next` with a new next step on any entry of the session")
+                && !holds.contains("any `entry` command that gives an entry a new next step"),
+            "{holds}"
+        );
+    }
+
     #[test]
     fn then_it_mentions_ornotes_session_only_to_say_it_was_removed() {
         let other: Vec<&str> = SKILL
