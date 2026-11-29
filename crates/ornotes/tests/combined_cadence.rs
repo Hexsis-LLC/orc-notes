@@ -185,4 +185,49 @@ mod given_a_session_with_5_writes_started_11_minutes_ago {
 
         assert!(!instruction_texts(&added).contains(&TAKE_STOCK.to_owned()));
     }
+
+    mod when_s1_adds_an_every_3_per_10m_instruction_and_it_was_added_11_minutes_ago {
+        use super::*;
+
+        /// The env after the add (write 6), with the addition aged 11
+        /// minutes, so only the write count decides when it comes due.
+        fn added() -> Env {
+            let env = setup();
+            env.write(&[
+                "instructions",
+                "add",
+                TAKE_STOCK,
+                "--layer",
+                "workspace",
+                "--cadence",
+                "every:3/10m",
+            ]);
+            env.sql(&format!(
+                "UPDATE instruction_events SET at = '{}'",
+                ornotes_core::clock::seconds_ago(660)
+            ));
+            env
+        }
+
+        #[test]
+        fn then_the_second_write_after_the_add_doesnt_make_it_pending() {
+            let env = added();
+            env.write(&["log", "add", "write 7"]);
+
+            let eighth = env.write(&["log", "add", "write 8"]);
+
+            assert!(!instruction_texts(&eighth).contains(&TAKE_STOCK.to_owned()));
+        }
+
+        #[test]
+        fn then_the_third_write_after_the_add_makes_it_pending() {
+            let env = added();
+            env.write(&["log", "add", "write 7"]);
+            env.write(&["log", "add", "write 8"]);
+
+            let ninth = env.write(&["log", "add", "write 9"]);
+
+            assert!(instruction_texts(&ninth).contains(&TAKE_STOCK.to_owned()));
+        }
+    }
 }

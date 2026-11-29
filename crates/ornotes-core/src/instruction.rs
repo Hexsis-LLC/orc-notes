@@ -463,7 +463,7 @@ pub fn add(
             old: None,
             new: Some(&added),
             reason: None,
-            details: cadence_start(conn, &added)?,
+            details: cadence_start(conn, &added, acting)?,
             acting,
         },
     )?;
@@ -519,7 +519,7 @@ pub fn edit(
     let details = if edited.cadence == instruction.cadence {
         None
     } else {
-        cadence_start(conn, &edited)?
+        cadence_start(conn, &edited, acting)?
     };
     record_event(
         conn,
@@ -654,10 +654,14 @@ const SESSION_WRITE_COUNTS: &str = "session_write_counts";
 /// `every:<N>/<duration>` cadence, the write count of each open session it
 /// can apply to (every open session, or the workspace's for a workspace
 /// instruction), under [`SESSION_WRITE_COUNTS`]; for any other cadence,
-/// none.
+/// none. The adding or editing command is itself a session write of
+/// `acting`, counted after its work, so that session's count is recorded as
+/// the count after it: the instruction then waits N writes after the
+/// command, as it does in a session the command didn't act in.
 fn cadence_start(
     conn: &Connection,
     instruction: &Instruction,
+    acting: Option<&Session>,
 ) -> Result<Option<serde_json::Value>> {
     if !matches!(instruction.cadence, Cadence::EveryWithin { .. }) {
         return Ok(None);
@@ -670,10 +674,14 @@ fn cadence_start(
     )?;
     let counts: serde_json::Map<String, serde_json::Value> = stmt
         .query_map([instruction.row_id], |row| {
-            Ok((
-                row.get::<_, i64>(0)?.to_string(),
-                row.get::<_, i64>(1)?.into(),
-            ))
+            let session: i64 = row.get(0)?;
+            let count: i64 = row.get(1)?;
+            let after = if acting.is_some_and(|acting| acting.id == session) {
+                count + 1
+            } else {
+                count
+            };
+            Ok((session.to_string(), after.into()))
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(Some(serde_json::json!({ SESSION_WRITE_COUNTS: counts })))
