@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "rename-orc-notes",
+  "title": "Rename OR Notes to Orc Notes",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-9de949c4d0436dc0de6dcb493a8a4da3",
+    "plan": "op:track-9de949c4d0436dc0de6dcb493a8a4da3",
+    "dependencyContext": "op:track-9de949c4d0436dc0de6dcb493a8a4da3"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-9de949c4d0436dc0de6dcb493a8a4da3"
+    }
+  ]
+}
