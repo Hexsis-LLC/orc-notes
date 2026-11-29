@@ -482,12 +482,12 @@ The human verifies the complete track, with spec revision 3, against the approve
 
 The Low finding of review cycle 4 (`bugs/review-4.md`, PR #38 review 6103944308) is fixed in one push. Manual verification: `task check` passes, and the diff against `1868287` changes only the skill's "Holds" bullet and its test.
 
-- [ ] T26.1 Reword the skill's checkpoint "Holds" bullet to name `entry next` with a new next step on any entry of the session, and a pending item's own subject, as what goes through, matching FR-043 revision 3; a `skill_text.rs` test (BUG-021, `skill-holds-bullet-stale`).
+- [x] T26.1 Reword the skill's checkpoint "Holds" bullet to name `entry next` with a new next step on any entry of the session, and a pending item's own subject, as what goes through, matching FR-043 revision 3; a `skill_text.rs` test (BUG-021, `skill-holds-bullet-stale`). <!-- commit: 4529b06df85fba6872cec245b2f5353055ba1646 -->
   - Task dependencies: none
   - Commit group: skill-holds-bullet
-- [ ] T26.2 User Manual Verification
+- [x] T26.2 User Manual Verification <!-- commit: 4529b06df85fba6872cec245b2f5353055ba1646 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `4529b06df85fba6872cec245b2f5353055ba1646`
 
 ## Phase 27: Track-level User Manual Verification
 
@@ -495,9 +495,9 @@ The Low finding of review cycle 4 (`bugs/review-4.md`, PR #38 review 6103944308)
 
 The human verifies the complete track against the approved specification (revision 3) and acceptance criteria.
 
-- [ ] T27.1 User Manual Verification
+- [x] T27.1 User Manual Verification <!-- commit: 4529b06df85fba6872cec245b2f5353055ba1646 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `4529b06df85fba6872cec245b2f5353055ba1646`
 
 ## Approval
 
