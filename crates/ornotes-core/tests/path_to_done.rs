@@ -9,7 +9,7 @@ use ornotes_core::workflow::{self, ChangeOptions, NewStatus, StatusChange, Workf
 use ornotes_core::workspace::{InitSource, Workspace};
 use ornotes_core::{Error, ErrorCode};
 use std::sync::LazyLock;
-use support::{MOVE_REASON, TestWorkspace, build_workflow, reason, start_session};
+use support::{MOVE_REASON, TestWorkspace, add_done_entry, build_workflow, reason, start_session};
 
 /// Session s1 in a workspace created from the Baseline.
 fn setup() -> (TestWorkspace, Workspace, Session) {
@@ -160,29 +160,79 @@ mod given_work_whose_only_way_to_done_is_from_doing {
         assert!(changed.status("shipped").is_ok());
     }
 
-    #[test]
-    fn when_done_is_regrouped_as_in_progress_then_it_is_refused_naming_done() {
-        let (mut test, workspace, session) = setup_without_any();
-        let change = StatusChange {
-            group: Some(StatusGroup::InProgress),
-            ..Default::default()
-        };
+    mod when_done_is_regrouped_as_in_progress {
+        use super::*;
 
-        let error = test
-            .write_err(|tx| workflow::set_status(tx, &workspace, &session, "work", "done", change));
+        fn act() -> (TestWorkspace, Workspace, Error) {
+            let (mut test, workspace, session) = setup_without_any();
+            let change = StatusChange {
+                group: Some(StatusGroup::InProgress),
+                ..Default::default()
+            };
+            let error = test.write_err(|tx| {
+                workflow::set_status(tx, &workspace, &session, "work", "done", change)
+            });
+            (test, workspace, error)
+        }
 
-        assert!(stranded(&error).contains(&"done".to_owned()));
+        #[test]
+        fn then_it_is_refused_naming_done() {
+            assert!(stranded(&act().2).contains(&"done".to_owned()));
+        }
+
+        #[test]
+        fn then_done_stays_in_the_done_group() {
+            let (mut test, workspace, _) = act();
+            assert_eq!(
+                work(&mut test, &workspace).status("done").unwrap().group,
+                StatusGroup::Done
+            );
+        }
     }
 
-    #[test]
-    fn when_done_is_merged_into_doing_then_it_is_refused_as_no_path_to_done() {
-        let (mut test, workspace, session) = setup_without_any();
+    mod when_done_holding_a_finished_entry_is_merged_into_doing {
+        use super::*;
 
-        let error = test.write_err(|tx| {
-            workflow::merge_status_with(tx, &workspace, &session, "work", "done", "doing", moving())
-        });
+        /// The refusal, the workflow after it, and the finished entry's
+        /// version before and after.
+        fn act() -> (Error, Workflow, i64, i64) {
+            let (mut test, workspace, session) = setup_without_any();
+            let done = add_done_entry(&mut test, &session, "shipped", "work");
+            let error = test.write_err(|tx| {
+                workflow::merge_status_with(
+                    tx,
+                    &workspace,
+                    &session,
+                    "work",
+                    "done",
+                    "doing",
+                    moving(),
+                )
+            });
+            let after = test.read(|tx| ornotes_core::entry::get(tx, &workspace, &done.id));
+            (
+                error,
+                work(&mut test, &workspace),
+                done.version,
+                after.version,
+            )
+        }
 
-        assert_eq!(error.code, ErrorCode::NoPathToDone);
+        #[test]
+        fn then_it_is_refused_as_no_path_to_done() {
+            assert_eq!(act().0.code, ErrorCode::NoPathToDone);
+        }
+
+        #[test]
+        fn then_done_stays() {
+            assert!(act().1.status("done").is_ok());
+        }
+
+        #[test]
+        fn then_the_finished_entry_keeps_its_version() {
+            let (_, _, before, after) = act();
+            assert_eq!(after, before);
+        }
     }
 
     mod when_done_is_removed {

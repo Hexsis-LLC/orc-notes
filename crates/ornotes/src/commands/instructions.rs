@@ -168,11 +168,9 @@ fn change<T>(
         let name = acting?;
         let acting = session::acting(tx, &workspace, &name)?;
         known = Some(acting.name.clone());
-        instruction::ensure_none_pending(tx, &acting)?;
-        ornotes_core::staleness::ensure_none_overdue(tx, &workspace, &acting, None)?;
-        let value = f(tx, Some(&workspace), Some(&acting))?;
-        let due = instruction::count_write(tx, &workspace, &acting)?;
-        Ok((value, due))
+        ornotes_core::session_work::session_write(tx, &workspace, &acting, None, || {
+            f(tx, Some(&workspace), Some(&acting))
+        })
     });
     if let Some(name) = known {
         ctx.act_in(name);

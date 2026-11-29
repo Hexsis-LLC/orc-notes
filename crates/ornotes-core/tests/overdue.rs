@@ -188,16 +188,32 @@ mod given_e1_in_doing_two_days_past_its_latest_version {
         }
     }
 
-    #[test]
-    fn when_e1_is_touched_by_s2_then_it_is_refused_as_not_in_acting_session() {
-        let (mut test, workspace, _) = setup();
+    mod when_e1_is_touched_by_s2 {
+        use super::*;
 
-        let error = test.write_err(|tx| {
-            let s2 = ornotes_core::session::find(tx, &workspace, "s2")?;
-            entry::touch(tx, &workspace, &s2, "e1", &reason("mine now"))
-        });
+        /// The refusal, and e1's version before and after.
+        fn act() -> (ornotes_core::Error, i64, i64) {
+            let (mut test, workspace, _) = setup();
+            let before = test.read(|tx| entry::get(tx, &workspace, "e1")).version;
+            let error = test.write_err(|tx| {
+                let s2 = ornotes_core::session::find(tx, &workspace, "s2")?;
+                entry::touch(tx, &workspace, &s2, "e1", &reason("mine now"))
+            });
+            let after = test.read(|tx| entry::get(tx, &workspace, "e1")).version;
+            (error, before, after)
+        }
 
-        assert_eq!(error.code, ErrorCode::NotInActingSession);
+        #[test]
+        fn then_it_is_refused_as_not_in_acting_session() {
+            assert_eq!(act().0.code, ErrorCode::NotInActingSession);
+        }
+
+        #[test]
+        fn then_no_version_is_written() {
+            let (_, before, after) = act();
+
+            assert_eq!(after, before);
+        }
     }
 }
 
