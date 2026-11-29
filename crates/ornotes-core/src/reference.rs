@@ -1,5 +1,6 @@
 //! References: `ornotes://` URLs that name a workspace, a session, an entry, a
-//! version, a comparison, or a filtered view (ADR 0003, spec FR-028, FR-029).
+//! version, a comparison, an entry's human note, or a filtered view (ADR
+//! 0003, spec FR-028, FR-029, strict-cli FR-049).
 
 use crate::error::{Error, ErrorCode, Result};
 use crate::types::{StatusGroup, validate_slug};
@@ -48,6 +49,8 @@ pub enum Target {
     Entry(String),
     /// One version of an entry.
     Version { entry: String, version: i64 },
+    /// An entry's human note, which a person asks an agent for (spec FR-049).
+    HumanNote(String),
     /// A comparison of two versions of an entry.
     Compare { entry: String, from: i64, to: i64 },
     /// A filtered view of entries.
@@ -110,6 +113,7 @@ impl fmt::Display for Reference {
             Target::Session(name) => write!(f, "/session/{}", encode(name)),
             Target::Entry(entry) => write!(f, "/entry/{entry}"),
             Target::Version { entry, version } => write!(f, "/entry/{entry}/version/{version}"),
+            Target::HumanNote(entry) => write!(f, "/entry/{entry}/human-note"),
             Target::Compare { entry, from, to } => {
                 write!(f, "/entry/{entry}/compare/{from}..{to}")
             }
@@ -172,6 +176,7 @@ fn parse_parts(text: &str) -> Result<Reference, String> {
             Target::Session(name)
         }
         ["entry", entry] => Target::Entry(entry_id(entry)?),
+        ["entry", entry, "human-note"] => Target::HumanNote(entry_id(entry)?),
         ["entry", entry, "version", version] => Target::Version {
             entry: entry_id(entry)?,
             version: number(version, "version")?,
@@ -189,7 +194,7 @@ fn parse_parts(text: &str) -> Result<Reference, String> {
         ["entries"] => Target::View(parse_filters(query.unwrap_or_default())?),
         _ => {
             return Err(format!(
-                "'/{}' isn't a known path; use /session/<session>, /entry/<entry>, /entry/<entry>/version/<n>, /entry/<entry>/compare/<from>..<to>, or /entries?<filters>",
+                "'/{}' isn't a known path; use /session/<session>, /entry/<entry>, /entry/<entry>/version/<n>, /entry/<entry>/compare/<from>..<to>, /entry/<entry>/human-note, or /entries?<filters>",
                 segments.join("/")
             ));
         }

@@ -1,16 +1,19 @@
 //! `ornotes entry`.
 
-use crate::cli::{BodyArgs, EntryCommand, LinkArgs, LinkTarget, ListArgs, UnlinkArgs};
+use crate::cli::{
+    BodyArgs, EntryCommand, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags, LinkArgs, LinkTarget,
+    ListArgs, UnlinkArgs,
+};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
 use crate::render::{EntryState, describe_changes, entry_line, fog_line, reason_text, section};
 use ornotes_core::clock;
 use ornotes_core::entry::{
-    self, ChangeNotes, Diff, Entry, EntryEdit, ListFilter, NewEntry, VersionDetail,
+    self, ChangeNotes, Diff, Entry, EntryEdit, HumanNoteView, ListFilter, NewEntry, VersionDetail,
 };
 use ornotes_core::fog::{self, FogItem};
 use ornotes_core::link::{self, LinkKind};
-use ornotes_core::types::Reason;
+use ornotes_core::types::{HumanNote, Reason};
 use ornotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
 use std::io::Read;
@@ -22,10 +25,12 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             workflow,
             status,
             body,
+            human_note,
             part_of,
             blocked_by,
             related_to,
         } => {
+            refuse_two_stdin_reads(body, human_note)?;
             let new = NewEntry {
                 title: title.clone(),
                 workflow: workflow.clone(),
@@ -34,6 +39,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 parent: part_of.clone(),
                 blocked_by: blocked_by.clone(),
                 related_to: related_to.clone(),
+                human_note: read_human_note(human_note)?,
             };
             let (added, due) = ctx
                 .session_write(|tx, workspace, session| entry::add(tx, workspace, session, &new))?;
@@ -71,11 +77,14 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             title,
             body,
             append,
+            human_note,
         } => {
+            refuse_two_stdin_reads(body, human_note)?;
             let edit = EntryEdit {
                 title: title.clone(),
                 body: read_body(body)?,
                 append: append.clone(),
+                human_note: read_human_note(human_note)?,
             };
             let (edited, due) = ctx.session_write(|tx, workspace, session| {
                 entry::edit(tx, workspace, session, id, &edit)
@@ -86,10 +95,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             entry: id,
             status,
             reason,
+            human_note,
         } => {
             let reason = optional_reason(reason)?;
+            let human_note = read_human_note(human_note)?;
             let notes = ChangeNotes {
                 reason: reason.as_ref(),
+                human_note: human_note.as_ref(),
             };
             let (moved, due) = ctx.session_write(|tx, workspace, session| {
                 entry::set_status_with(tx, workspace, session, id, status, notes)
@@ -145,10 +157,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             workflow,
             status,
             reason,
+            human_note,
         } => {
             let reason = optional_reason(reason)?;
+            let human_note = read_human_note(human_note)?;
             let notes = ChangeNotes {
                 reason: reason.as_ref(),
+                human_note: human_note.as_ref(),
             };
             let (moved, due) = ctx.session_write(|tx, workspace, session| {
                 entry::set_workflow_with(tx, workspace, session, id, workflow, status, notes)
@@ -201,12 +216,21 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             })?;
             Ok(changed("Deleted", &deleted).with_instructions(due))
         }
-        EntryCommand::Restore { entry: id } => {
+        EntryCommand::Restore {
+            entry: id,
+            human_note,
+        } => {
+            let human_note = read_human_note(human_note)?;
+            let notes = ChangeNotes {
+                reason: None,
+                human_note: human_note.as_ref(),
+            };
             let (restored, due) = ctx.session_write(|tx, workspace, session| {
-                entry::restore(tx, workspace, session, id)
+                entry::restore_with(tx, workspace, session, id, notes)
             })?;
             Ok(changed("Restored", &restored).with_instructions(due))
         }
+        EntryCommand::HumanNote(args) => human_note(args, ctx),
         EntryCommand::Link(args) => link(args, ctx),
         EntryCommand::Unlink(args) => unlink(args, ctx),
     }
@@ -261,6 +285,90 @@ fn unlink(args: &UnlinkArgs, ctx: &mut Context) -> CommandResult {
     Ok(output.with_instructions(due))
 }
 
+/// `entry human-note <entry> [--version <n>]`, which shows the note, and
+/// `entry human-note set`, which writes it.
+fn human_note(args: &HumanNoteArgs, ctx: &mut Context) -> CommandResult {
+    match &args.command {
+        Some(HumanNoteCommand::Set {
+            entry: id,
+            text,
+            file,
+        }) => {
+            let text = match (text, file) {
+                (Some(text), _) => text.clone(),
+                (_, Some(path)) => read_text(path)?,
+                _ => {
+                    return Err(Error::new(ErrorCode::Usage, "give --text or --file").into());
+                }
+            };
+            let note = HumanNote::new(&text)?;
+            let (set, due) = ctx.session_write(|tx, workspace, session| {
+                entry::set_human_note(tx, workspace, session, id, &note)
+            })?;
+            let mut output = changed("Set the human note of", &set);
+            output.text = format!(
+                "Set the human note of {} (version {}).",
+                set.id, set.version
+            );
+            Ok(output.with_instructions(due))
+        }
+        None => {
+            let id = args.entry.as_deref().unwrap_or_default();
+            let view =
+                ctx.read(|tx, workspace| entry::human_note(tx, workspace, id, args.version))?;
+            Ok(human_note_output(&view, args.version.is_some()))
+        }
+    }
+}
+
+/// An entry's human note as `entry human-note` prints it: the note, or a
+/// line saying there is none.
+pub fn human_note_output(view: &HumanNoteView, at_version: bool) -> Output {
+    let text = match &view.human_note {
+        Some(note) => note.trim_end().to_owned(),
+        None if at_version => format!(
+            "{} had no human note at version {}.",
+            view.entry, view.version
+        ),
+        None => format!("{} has no human note.", view.entry),
+    };
+    Output::new(to_value(view), text)
+}
+
+/// Reads `--human-note`, or `--human-note-file` (`-` for standard input),
+/// refusing a blank note.
+pub fn read_human_note(flags: &HumanNoteFlags) -> Result<Option<HumanNote>, Error> {
+    let text = match (&flags.human_note, &flags.human_note_file) {
+        (Some(text), _) => text.clone(),
+        (_, Some(path)) => read_text(path)?,
+        _ => return Ok(None),
+    };
+    HumanNote::new(&text).map(Some)
+}
+
+/// Refuses `--body-file -` with `--human-note-file -`: standard input can be
+/// read only once.
+fn refuse_two_stdin_reads(body: &BodyArgs, flags: &HumanNoteFlags) -> Result<(), Error> {
+    if body.body_file.as_deref() == Some("-") && flags.human_note_file.as_deref() == Some("-") {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "--body-file - and --human-note-file - both read standard input; read one of them from a file",
+        ));
+    }
+    Ok(())
+}
+
+/// Reads a file's text, or standard input for `-`.
+fn read_text(path: &str) -> Result<String, Error> {
+    if path == "-" {
+        let mut text = String::new();
+        std::io::stdin().read_to_string(&mut text)?;
+        return Ok(text);
+    }
+    std::fs::read_to_string(path)
+        .map_err(|error| Error::new(ErrorCode::Io, format!("couldn't read {path}: {error}")))
+}
+
 /// An optional `--reason`, refused when blank.
 fn optional_reason(reason: &Option<String>) -> Result<Option<Reason>, Error> {
     reason
@@ -274,17 +382,7 @@ pub fn read_body(args: &BodyArgs) -> Result<Option<String>, Error> {
     if let Some(body) = &args.body {
         return Ok(Some(body.clone()));
     }
-    match args.body_file.as_deref() {
-        None => Ok(None),
-        Some("-") => {
-            let mut body = String::new();
-            std::io::stdin().read_to_string(&mut body)?;
-            Ok(Some(body))
-        }
-        Some(path) => std::fs::read_to_string(path)
-            .map(Some)
-            .map_err(|error| Error::new(ErrorCode::Io, format!("couldn't read {path}: {error}"))),
-    }
+    args.body_file.as_deref().map(read_text).transpose()
 }
 
 /// The entry-list filter from `entry list` flags and the `--session` flag.

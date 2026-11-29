@@ -6,7 +6,7 @@ use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::link::{self, LinkKind};
 use crate::session::Session;
-use crate::types::{Reason, StatusGroup};
+use crate::types::{HumanNote, Reason, StatusGroup};
 use crate::version::{self, Snapshot, entry_id};
 use crate::workflow;
 use crate::workspace::Workspace;
@@ -46,6 +46,9 @@ pub struct Entry {
     pub blocked_by: Vec<String>,
     pub related_to: Vec<String>,
     pub deleted: bool,
+    /// Whether it has a human note; the note itself shows only through
+    /// `entry human-note` (spec FR-049).
+    pub has_human_note: bool,
     pub version: i64,
     pub created_at: String,
     pub updated_at: String,
@@ -63,6 +66,7 @@ pub struct EntrySummary {
     pub session: String,
     pub parent: Option<String>,
     pub deleted: bool,
+    pub has_human_note: bool,
     pub version: i64,
     pub updated_at: String,
 }
@@ -89,10 +93,17 @@ pub fn find_row(conn: &Connection, workspace: &Workspace, id: &str) -> Result<i6
 /// Loads an entry by its row ID.
 pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
     let snapshot = version::snapshot(conn, row)?;
-    let (number, version, created_at, updated_at): (i64, i64, String, String) = conn.query_row(
-        "SELECT number, version, created_at, updated_at FROM entries WHERE id = ?1",
+    let (number, version, created_at, updated_at, has_human_note): (
+        i64,
+        i64,
+        String,
+        String,
+        bool,
+    ) = conn.query_row(
+        "SELECT number, version, created_at, updated_at, human_note IS NOT NULL
+               FROM entries WHERE id = ?1",
         [row],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
     )?;
     Ok(Entry {
         row,
@@ -108,6 +119,7 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         blocked_by: snapshot.blocked_by,
         related_to: snapshot.related_to,
         deleted: snapshot.deleted,
+        has_human_note,
         version,
         created_at,
         updated_at,
@@ -156,6 +168,8 @@ pub struct NewEntry {
     pub blocked_by: Vec<String>,
     /// The entries it is related to.
     pub related_to: Vec<String>,
+    /// Its human note, written in the same command.
+    pub human_note: Option<HumanNote>,
 }
 
 /// Refuses a done-group `status` of `workflow` as where an entry starts or
@@ -219,8 +233,8 @@ pub(crate) fn insert(
     let now = clock::now();
     conn.execute(
         "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, body,
-                              version, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?8)",
+                              human_note, version, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?9)",
         params![
             workspace.id,
             number,
@@ -229,6 +243,7 @@ pub(crate) fn insert(
             status.id,
             new.title,
             new.body.clone().unwrap_or_default(),
+            new.human_note.as_ref().map(HumanNote::as_str),
             now
         ],
     )?;
@@ -298,6 +313,8 @@ pub struct EntryEdit {
     pub body: Option<String>,
     /// Appends text to the body, after a blank line.
     pub append: Option<String>,
+    /// Rewrites the human note.
+    pub human_note: Option<HumanNote>,
 }
 
 /// Edits an entry's title or body.
@@ -309,10 +326,14 @@ pub fn edit(
     edit: &EntryEdit,
 ) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
-    if edit.title.is_none() && edit.body.is_none() && edit.append.is_none() {
+    if edit.title.is_none()
+        && edit.body.is_none()
+        && edit.append.is_none()
+        && edit.human_note.is_none()
+    {
         return Err(Error::new(
             ErrorCode::InvalidInput,
-            "give at least one of --title, --body, --body-file, or --append",
+            "give at least one of --title, --body, --body-file, --append, --human-note, or --human-note-file",
         ));
     }
     if let Some(title) = &edit.title {
@@ -334,8 +355,96 @@ pub fn edit(
         "UPDATE entries SET body = ?2 WHERE id = ?1",
         params![entry.row, body],
     )?;
+    write_human_note(conn, entry.row, edit.human_note.as_ref())?;
     version::write_version(conn, entry.row, acting.id)?;
     load(conn, entry.row)
+}
+
+/// Writes `note`, when given, as the entry's human note, so the version the
+/// command writes next carries it.
+fn write_human_note(conn: &Connection, row: i64, note: Option<&HumanNote>) -> Result<()> {
+    if let Some(note) = note {
+        conn.execute(
+            "UPDATE entries SET human_note = ?2 WHERE id = ?1",
+            params![row, note.as_str()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Sets an entry's human note, writing a version whose changed fields
+/// include `human_note`. Setting the note it already has is refused with
+/// `NO_CHANGE` (spec FR-046).
+pub fn set_human_note(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    note: &HumanNote,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    let current: Option<String> = conn.query_row(
+        "SELECT human_note FROM entries WHERE id = ?1",
+        [entry.row],
+        |r| r.get(0),
+    )?;
+    if current.as_deref() == Some(note.as_str()) {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!("{} already has this human note; nothing changed", entry.id),
+        ));
+    }
+    write_human_note(conn, entry.row, Some(note))?;
+    version::write_version(conn, entry.row, acting.id)?;
+    load(conn, entry.row)
+}
+
+/// An entry's human note, now or as of one version.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HumanNoteView {
+    pub entry: String,
+    pub version: i64,
+    /// The note, or `None` when the entry had none.
+    pub human_note: Option<String>,
+}
+
+/// Reads an entry's human note: the current one, or the one a version kept.
+/// This and the human-note reference are the only reads that return a
+/// note's text (spec FR-049).
+pub fn human_note(
+    conn: &Connection,
+    workspace: &Workspace,
+    id: &str,
+    version: Option<i64>,
+) -> Result<HumanNoteView> {
+    let row = find_row(conn, workspace, id)?;
+    let entry = canonical_id(conn, row)?;
+    let (version, human_note) = match version {
+        None => conn.query_row(
+            "SELECT version, human_note FROM entries WHERE id = ?1",
+            [row],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?,
+        Some(version) => conn
+            .query_row(
+                "SELECT version, human_note FROM entry_versions
+                  WHERE entry_id = ?1 AND version = ?2",
+                params![row, version],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::VersionNotFound,
+                    format!("{entry} has no version {version}"),
+                )
+            })?,
+    };
+    Ok(HumanNoteView {
+        entry,
+        version,
+        human_note,
+    })
 }
 
 /// The statuses an entry may move to.
@@ -372,10 +481,11 @@ pub fn allowed_moves(
 }
 
 /// What a change records beside itself: the reason the agent gave, kept on
-/// the version it writes.
+/// the version it writes, and a human note written in the same command.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ChangeNotes<'a> {
     pub reason: Option<&'a Reason>,
+    pub human_note: Option<&'a HumanNote>,
 }
 
 impl<'a> ChangeNotes<'a> {
@@ -383,6 +493,15 @@ impl<'a> ChangeNotes<'a> {
     pub fn reason(reason: &'a Reason) -> ChangeNotes<'a> {
         ChangeNotes {
             reason: Some(reason),
+            human_note: None,
+        }
+    }
+
+    /// Notes that carry only `human_note`.
+    pub fn human_note(human_note: &'a HumanNote) -> ChangeNotes<'a> {
+        ChangeNotes {
+            reason: None,
+            human_note: Some(human_note),
         }
     }
 
@@ -664,6 +783,7 @@ pub fn set_status_with(
         "UPDATE entries SET status_id = ?2 WHERE id = ?1",
         params![entry.row, target.id],
     )?;
+    write_human_note(conn, entry.row, notes.human_note)?;
     ensure_finish_checks(conn, entry.row)?;
     version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
@@ -730,6 +850,7 @@ pub fn set_workflow_with(
         "UPDATE entries SET workflow_id = ?2, status_id = ?3 WHERE id = ?1",
         params![entry.row, target.id, target_status.id],
     )?;
+    write_human_note(conn, entry.row, notes.human_note)?;
     ensure_finish_checks(conn, entry.row)?;
     version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
@@ -744,6 +865,8 @@ pub struct VersionInfo {
     pub changed: Vec<String>,
     /// Why the version was written, or `None` when no reason was recorded.
     pub reason: Option<String>,
+    /// Whether the entry had a human note at this version.
+    pub has_human_note: bool,
     /// The entry as this version left it, for text output only: `--json`
     /// leaves it out so the output contract stays as it was.
     #[serde(skip_serializing)]
@@ -760,12 +883,16 @@ pub struct VersionDetail {
     pub changed: Vec<String>,
     /// Why the version was written, or `None` when no reason was recorded.
     pub reason: Option<String>,
+    /// Whether the entry had a human note at this version.
+    pub has_human_note: bool,
     pub snapshot: Snapshot,
 }
 
 fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<VersionInfo>> {
     let mut stmt = conn.prepare(
-        "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot, v.reason FROM entry_versions v
+        "SELECT v.version, v.written_at, s.name, v.changed, v.snapshot, v.reason,
+                v.human_note IS NOT NULL
+           FROM entry_versions v
            JOIN sessions s ON s.id = v.session_id
           WHERE v.entry_id = ?1 AND (?2 IS NULL OR v.version = ?2) ORDER BY v.version",
     )?;
@@ -777,17 +904,19 @@ fn version_rows(conn: &Connection, row: i64, only: Option<i64>) -> Result<Vec<Ve
             r.get::<_, String>(3)?,
             r.get::<_, String>(4)?,
             r.get::<_, Option<String>>(5)?,
+            r.get::<_, bool>(6)?,
         ))
     })?;
     let mut versions = Vec::new();
     for item in rows {
-        let (version, written_at, session, changed, snapshot, reason) = item?;
+        let (version, written_at, session, changed, snapshot, reason, has_human_note) = item?;
         versions.push(VersionInfo {
             version,
             written_at,
             session,
             changed: serde_json::from_str(&changed)?,
             reason,
+            has_human_note,
             snapshot: serde_json::from_str(&snapshot)?,
         });
     }
@@ -824,6 +953,7 @@ pub fn show_version(
         session: info.session,
         changed: info.changed,
         reason: info.reason,
+        has_human_note: info.has_human_note,
         snapshot: info.snapshot,
     })
 }
@@ -863,6 +993,11 @@ pub struct Diff {
     pub body_diff: Option<String>,
     /// The reason for each version after the older one, up to the newer one.
     pub reasons: Vec<VersionReason>,
+    /// Whether the entry had a human note at the `to` version.
+    pub has_human_note: bool,
+    /// Whether the human note differs between the two versions; its text
+    /// never shows here.
+    pub human_note_changed: bool,
 }
 
 /// Compares two versions of an entry; `to` defaults to the latest.
@@ -909,6 +1044,14 @@ pub fn diff(
         })?
         .collect::<rusqlite::Result<_>>()?
     };
+    let note_at = |version: i64| -> Result<Option<String>> {
+        Ok(conn.query_row(
+            "SELECT human_note FROM entry_versions WHERE entry_id = ?1 AND version = ?2",
+            params![row, version],
+            |r| r.get(0),
+        )?)
+    };
+    let (note_before, note_after) = (note_at(from)?, note_at(to)?);
     Ok(Diff {
         entry: canonical_id(conn, row)?,
         from,
@@ -916,6 +1059,8 @@ pub fn diff(
         fields,
         body_diff,
         reasons,
+        has_human_note: note_after.is_some(),
+        human_note_changed: note_before != note_after,
     })
 }
 
@@ -937,7 +1082,7 @@ pub struct ListFilter {
 
 const SUMMARY_SELECT: &str =
     "SELECT e.number, e.title, w.name, st.name, st.status_group, st.needs_human, s.name,
-        p.number, e.deleted_at IS NOT NULL, e.version, e.updated_at
+        p.number, e.deleted_at IS NOT NULL, e.version, e.updated_at, e.human_note IS NOT NULL
    FROM entries e
    JOIN workflows w ON w.id = e.workflow_id
    JOIN statuses st ON st.id = e.status_id
@@ -956,6 +1101,7 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
         session: row.get(6)?,
         parent: row.get::<_, Option<i64>>(7)?.map(entry_id),
         deleted: row.get(8)?,
+        has_human_note: row.get(11)?,
         version: row.get(9)?,
         updated_at: row.get(10)?,
     })
@@ -1098,6 +1244,7 @@ pub struct Change {
     pub workflow: String,
     pub session: String,
     pub deleted: bool,
+    pub has_human_note: bool,
     pub version: i64,
     pub written_at: String,
     pub changed: Vec<String>,
@@ -1189,6 +1336,7 @@ pub fn changes_since(
             workflow: entry.workflow,
             session: entry.session,
             deleted: entry.deleted,
+            has_human_note: entry.has_human_note,
             version: entry.version,
             written_at,
             changed: fields,
@@ -1322,6 +1470,17 @@ pub fn restore(
     acting: &Session,
     id: &str,
 ) -> Result<Entry> {
+    restore_with(conn, workspace, acting, id, ChangeNotes::default())
+}
+
+/// [`restore`] with the notes the change records.
+pub fn restore_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    notes: ChangeNotes<'_>,
+) -> Result<Entry> {
     let entry = get(conn, workspace, id)?;
     if !entry.deleted {
         return Err(Error::new(
@@ -1333,8 +1492,9 @@ pub fn restore(
         "UPDATE entries SET deleted_at = NULL WHERE id = ?1",
         [entry.row],
     )?;
+    write_human_note(conn, entry.row, notes.human_note)?;
     ensure_finish_checks(conn, entry.row)?;
-    version::write_version(conn, entry.row, acting.id)?;
+    version::write_version_with(conn, entry.row, acting.id, notes.version_note())?;
     load(conn, entry.row)
 }
 

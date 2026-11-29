@@ -30,6 +30,7 @@ pub struct MapNode {
     pub status: String,
     pub status_group: StatusGroup,
     pub needs_human: bool,
+    pub has_human_note: bool,
     pub session: String,
     pub blocked_by: Vec<String>,
     pub fog: Vec<MapFog>,
@@ -68,6 +69,7 @@ struct Row {
     status: String,
     group: StatusGroup,
     needs_human: bool,
+    has_human_note: bool,
     session: String,
     parent: Option<i64>,
 }
@@ -77,7 +79,8 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
     let mut rows: HashMap<i64, Row> = HashMap::new();
     {
         let mut stmt = conn.prepare(
-            "SELECT e.id, e.number, e.title, st.name, st.status_group, st.needs_human, s.name, e.parent_id
+            "SELECT e.id, e.number, e.title, st.name, st.status_group, st.needs_human, s.name, e.parent_id,
+                    e.human_note IS NOT NULL
                FROM entries e
                JOIN statuses st ON st.id = e.status_id
                JOIN sessions s ON s.id = e.session_id
@@ -95,6 +98,7 @@ pub fn map(conn: &Connection, workspace: &Workspace, scope: MapScope<'_>) -> Res
                     needs_human: row.get(5)?,
                     session: row.get(6)?,
                     parent: row.get(7)?,
+                    has_human_note: row.get(8)?,
                 },
             ))
         })?;
@@ -237,6 +241,7 @@ fn node(
         status: row.status.clone(),
         status_group: row.group,
         needs_human: row.needs_human,
+        has_human_note: row.has_human_note,
         session: row.session.clone(),
         blocked_by: blocked
             .get(&id)

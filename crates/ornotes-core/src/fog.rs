@@ -11,7 +11,7 @@ use crate::clock;
 use crate::entry::{self, Entry, NewEntry, Since};
 use crate::error::{Error, ErrorCode, Result};
 use crate::session::{self, Session};
-use crate::types::{Reason, StatusGroup};
+use crate::types::{HumanNote, Reason, StatusGroup};
 use crate::version::entry_id;
 use crate::workspace::Workspace;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -343,6 +343,19 @@ pub fn promote(
     workflow: &str,
     status: &str,
 ) -> Result<Entry> {
+    promote_with(conn, workspace, acting, id, workflow, status, None)
+}
+
+/// [`promote`] that also writes the new entry's human note.
+pub fn promote_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    workflow: &str,
+    status: &str,
+    human_note: Option<&HumanNote>,
+) -> Result<Entry> {
     let fog = get_open(conn, workspace, id)?;
     let owner: i64 = conn.query_row(
         "SELECT session_id FROM fog_items WHERE id = ?1",
@@ -354,6 +367,7 @@ pub fn promote(
         workflow: workflow.to_owned(),
         status: status.to_owned(),
         parent: fog.entry.clone(),
+        human_note: human_note.cloned(),
         ..Default::default()
     };
     let promoted = entry::add_in(conn, workspace, acting, owner, &new)?;

@@ -123,6 +123,10 @@ impl Command {
                 | EntryCommand::Transitions { .. }
                 | EntryCommand::History { .. }
                 | EntryCommand::Diff { .. } => Kind::Read,
+                EntryCommand::HumanNote(args) => match &args.command {
+                    None => Kind::Read,
+                    Some(HumanNoteCommand::Set { .. }) => Kind::Write,
+                },
                 EntryCommand::Add { .. }
                 | EntryCommand::Edit { .. }
                 | EntryCommand::Status { .. }
@@ -398,6 +402,18 @@ pub struct BodyArgs {
     pub body_file: Option<String>,
 }
 
+/// The flags that write an entry's human note in the same command.
+#[derive(Debug, Args)]
+pub struct HumanNoteFlags {
+    /// The entry's human note: Markdown for a person, written in the same
+    /// command.
+    #[arg(long, conflicts_with = "human_note_file")]
+    pub human_note: Option<String>,
+    /// Read the human note from a file, or `-` for standard input.
+    #[arg(long, value_name = "PATH")]
+    pub human_note_file: Option<String>,
+}
+
 #[derive(Debug, Args)]
 pub struct ListArgs {
     #[arg(long)]
@@ -436,6 +452,8 @@ pub enum EntryCommand {
         status: String,
         #[command(flatten)]
         body: BodyArgs,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
         #[arg(long, value_name = "ENTRY")]
         part_of: Option<String>,
         #[arg(long, value_name = "ENTRY")]
@@ -461,6 +479,8 @@ pub enum EntryCommand {
         /// Append text to the body.
         #[arg(long)]
         append: Option<String>,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
     },
     /// Move an entry to another status.
     Status {
@@ -470,6 +490,8 @@ pub enum EntryCommand {
         /// the transition requires a reason.
         #[arg(long)]
         reason: Option<String>,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
     },
     /// List the statuses an entry can move to.
     Transitions { entry: String },
@@ -484,6 +506,8 @@ pub enum EntryCommand {
         /// entry.
         #[arg(long)]
         reason: Option<String>,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
     },
     /// Move an entry, and its fog, to another session.
     Move {
@@ -507,11 +531,45 @@ pub enum EntryCommand {
         reason: String,
     },
     /// Restore a deleted entry.
-    Restore { entry: String },
+    Restore {
+        entry: String,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
+    },
+    /// Show an entry's human note, or set it.
+    HumanNote(HumanNoteArgs),
     /// Link an entry to another.
     Link(LinkArgs),
     /// Remove a link.
     Unlink(UnlinkArgs),
+}
+
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+pub struct HumanNoteArgs {
+    /// The entry whose human note to show.
+    #[arg(required = true)]
+    pub entry: Option<String>,
+    /// Show the note as of this version.
+    #[arg(long)]
+    pub version: Option<i64>,
+    #[command(subcommand)]
+    pub command: Option<HumanNoteCommand>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum HumanNoteCommand {
+    /// Set an entry's human note: Markdown for a person.
+    #[command(group(clap::ArgGroup::new("note").required(true).args(["text", "file"])))]
+    Set {
+        entry: String,
+        /// The note.
+        #[arg(long)]
+        text: Option<String>,
+        /// Read the note from a file, or `-` for standard input.
+        #[arg(long, value_name = "PATH")]
+        file: Option<String>,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -579,6 +637,8 @@ pub enum FogCommand {
         /// Where the new entry starts: any status not in the done group.
         #[arg(long)]
         status: String,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
     },
     /// Move a fog item to another session.
     Move {
@@ -647,11 +707,14 @@ pub enum LinkCommand {
     Workspace,
     /// A reference to a session.
     Session { name: String },
-    /// A reference to an entry, or one of its versions.
+    /// A reference to an entry, one of its versions, or its human note.
     Entry {
         entry: String,
-        #[arg(long)]
+        #[arg(long, conflicts_with = "human_note")]
         version: Option<i64>,
+        /// A reference that asks for the entry's human note.
+        #[arg(long)]
+        human_note: bool,
     },
     /// A reference to a comparison of two versions.
     Compare { entry: String, from: i64, to: i64 },
