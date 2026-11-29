@@ -6,6 +6,8 @@
 	import type { ReferenceTarget } from '$lib/api';
 	import { copyReference } from '$lib/nav/copy';
 	import Icon from './Icon.svelte';
+	import Shortcut from './Shortcut.svelte';
+	import { shortcutText } from './shortcut';
 
 	let {
 		target,
@@ -41,12 +43,12 @@
 	onclick={copy}
 	disabled={!target}
 	aria-label={compact ? label : undefined}
-	title={shortcut ? `${label} (${shortcut})` : label}
+	title={shortcut ? `${label} (${shortcutText(shortcut)})` : label}
 >
 	<Icon name="link" />
 	{#if !compact}
 		<span>{copied ? 'Copied' : label}</span>
-		{#if shortcut}<kbd>{shortcut}</kbd>{/if}
+		{#if shortcut}<Shortcut keys={shortcut} />{/if}
 	{/if}
 </button>
 
@@ -83,7 +85,7 @@
 		background: var(--sel);
 		color: var(--text);
 	}
-	kbd {
+	.copy :global(.shortcut) {
 		margin-left: 2px;
 	}
 </style>

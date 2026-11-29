@@ -92,7 +92,7 @@
 			{#snippet actions()}
 				<RefreshControl />
 				{#if currentView.target}
-					<CopyLink target={currentView.target} shortcut="⌘⇧C" />
+					<CopyLink target={currentView.target} shortcut="Cmd+Shift+C" />
 				{/if}
 			{/snippet}
 		</Toolbar>

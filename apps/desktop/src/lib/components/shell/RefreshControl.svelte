@@ -4,6 +4,8 @@
 	and Cmd+R re-read the view as a fallback, and the icon turns once.
 -->
 <script lang="ts">
+	import Shortcut from '../Shortcut.svelte';
+	import { shortcutText } from '../shortcut';
 	import { freshness } from '$lib/api';
 	import { manualRefresh } from '$lib/nav/refresh.svelte';
 	import Icon from '../Icon.svelte';
@@ -29,12 +31,12 @@
 	class="refresh"
 	type="button"
 	aria-label="Refresh"
-	title="Refresh (⌘R)"
+	title={`Refresh (${shortcutText('Cmd+R')})`}
 	aria-busy={manualRefresh.running}
 	onclick={() => manualRefresh.run()}
 >
 	<span class={['spin', { running: manualRefresh.running }]}><Icon name="refresh" /></span>
-	<kbd aria-hidden="true">⌘R</kbd>
+	<Shortcut keys="Cmd+R" />
 </button>
 
 <style>

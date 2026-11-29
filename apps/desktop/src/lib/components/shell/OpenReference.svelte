@@ -4,6 +4,7 @@
 	clear message, and the current view stays as it was.
 -->
 <script lang="ts">
+	import Shortcut from '../Shortcut.svelte';
 	import { openReference } from '$lib/nav/open';
 	import Icon from '../Icon.svelte';
 
@@ -61,7 +62,7 @@
 			aria-describedby={error ? 'open-reference-error' : undefined}
 			disabled={busy}
 		/>
-		<kbd aria-hidden="true">⌘L</kbd>
+		<Shortcut keys="Cmd+L" />
 	</label>
 	{#if error}
 		<p class="error" id="open-reference-error" role="alert">{error}</p>
@@ -98,7 +99,7 @@
 		color: var(--text);
 		font: var(--type-base);
 	}
-	input:focus + kbd {
+	input:focus + :global(.shortcut) {
 		visibility: hidden;
 	}
 	.error {
