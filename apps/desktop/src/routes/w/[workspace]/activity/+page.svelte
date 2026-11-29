@@ -14,6 +14,7 @@
 	// (FR-011). The sessions menu sets `?session=`.
 	const feed = pagedFeed({
 		key: () => `${page.params.workspace}|${page.url.searchParams.get('session') ?? ''}`,
+		subject: () => page.params.workspace ?? '',
 		load: async (before) => {
 			const result = await api.activity(page.params.workspace ?? '', {
 				session: page.url.searchParams.get('session') ?? undefined,
@@ -48,6 +49,11 @@
 	{:else if !feed.loading && feed.items.length === 0}
 		<p class="empty">No activity yet.</p>
 	{:else}
+		{#if feed.error}
+			<p class="stale">
+				Couldn't read the latest: {feed.error.message} Showing what was read before.
+			</p>
+		{/if}
 		<ol>
 			{#each feed.items as item (item.version_id)}
 				<li class="row">
@@ -150,6 +156,10 @@
 	}
 	.empty {
 		margin: var(--space-5) var(--gutter);
+		color: var(--text-2);
+	}
+	.stale {
+		margin: var(--space-3) var(--gutter) 0;
 		color: var(--text-2);
 	}
 </style>

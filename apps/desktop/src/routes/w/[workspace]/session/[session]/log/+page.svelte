@@ -17,6 +17,7 @@
 
 	const log = pagedFeed({
 		key: () => `${page.params.workspace}|${page.params.session}`,
+		subject: () => `${page.params.workspace}|${page.params.session}`,
 		load: async (before) => {
 			const result = await api.sessionLog(
 				page.params.workspace ?? '',
@@ -45,6 +46,11 @@
 	{:else if !log.loading && log.items.length === 0}
 		<p class="empty">This session hasn't logged anything yet.</p>
 	{:else}
+		{#if log.error}
+			<p class="stale">
+				Couldn't read the latest: {log.error.message} Showing what was read before.
+			</p>
+		{/if}
 		<ol>
 			{#each log.items as line (line.row)}
 				<li class="row">
@@ -129,6 +135,10 @@
 	}
 	.empty {
 		margin: var(--space-5) var(--gutter);
+		color: var(--text-2);
+	}
+	.stale {
+		margin: var(--space-3) var(--gutter) 0;
 		color: var(--text-2);
 	}
 </style>

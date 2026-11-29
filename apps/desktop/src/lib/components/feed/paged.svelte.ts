@@ -5,15 +5,19 @@ type Page<T> = { items: T[]; next: number | null };
 /**
  * A feed read in pages of 100 (FR-011, FR-031). The first page is a live
  * query, so new items appear as they're written; older pages load on
- * request and stay until the feed's key (its filter) changes.
+ * request and stay until the feed's key (its filter) changes. When the
+ * feed's subject changes, the first page is dropped too, so another
+ * subject's items never show under this one's heading.
  */
 export function pagedFeed<T>(options: {
 	/** Changes when the feed's filter changes; older pages reset with it. */
 	key: () => string;
+	/** What the feed is of, such as a session; the first page resets with it. */
+	subject: () => string;
 	load: (before?: number) => Promise<Page<T>>;
 	id: (item: T) => string | number;
 }) {
-	const first = live(() => options.load());
+	const first = live(() => options.load(), { key: options.subject });
 	let older = $state.raw<{ key: string; items: T[]; next: number | null | undefined }>({
 		key: '',
 		items: [],
