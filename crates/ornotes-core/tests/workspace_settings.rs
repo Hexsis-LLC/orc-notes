@@ -324,19 +324,118 @@ mod given_drift_after_set_to_5 {
         }
     }
 
+    mod when_it_stays_5_and_friction_after_changes {
+        use super::*;
+
+        fn act() -> (TestWorkspace, ornotes_core::Error) {
+            let mut test = setup();
+            let workspace = test.workspace.clone();
+            let changes = [
+                drift_after(Some(5)),
+                ThresholdChange::new(Threshold::FrictionAfter, Some(4)),
+            ];
+            let error = test.write_err(|tx| set(tx, &workspace, &changes, Some(WORDS)));
+            (test, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_no_change() {
+            assert_eq!(act().1.code, ErrorCode::NoChange);
+        }
+
+        #[test]
+        fn then_the_refusal_names_only_the_drift_after_flag() {
+            let details = act().1.details.unwrap();
+            assert_eq!(details["flags"], serde_json::json!(["--drift-after"]));
+        }
+
+        #[test]
+        fn then_friction_after_keeps_its_default() {
+            let (mut test, _) = act();
+            let workspace = test.workspace.clone();
+            let settings = test.read(|tx| workspace::settings(tx, &workspace));
+            assert!(settings.is_default(Threshold::FrictionAfter));
+        }
+    }
+}
+
+mod given_an_idle_after_rule_of_3_days {
+    use super::*;
+
+    fn setup() -> TestWorkspace {
+        let mut test = TestWorkspace::new();
+        start_session(&mut test, "s1");
+        let workspace = test.workspace.clone();
+        test.write(|tx| {
+            let acting = ornotes_core::session::find(tx, &workspace, "s1")?;
+            let change = SettingsChange {
+                idle_after: Some(Some(three_days())),
+                ..Default::default()
+            };
+            workspace::set_settings(tx, &workspace, &acting, &change)
+        });
+        test
+    }
+
+    mod when_it_is_set_to_3_days_again_and_checkpoint_every_changes {
+        use super::*;
+
+        fn act() -> (TestWorkspace, ornotes_core::Error) {
+            let mut test = setup();
+            let workspace = test.workspace.clone();
+            let error = test.write_err(|tx| {
+                let acting = ornotes_core::session::find(tx, &workspace, "s1")?;
+                let change = SettingsChange {
+                    idle_after: Some(Some(three_days())),
+                    thresholds: vec![ThresholdChange::new(Threshold::CheckpointEvery, Some(20))],
+                    user_said: Some(UserSaid::new(WORDS).unwrap()),
+                };
+                workspace::set_settings(tx, &workspace, &acting, &change)
+            });
+            (test, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_no_change() {
+            assert_eq!(act().1.code, ErrorCode::NoChange);
+        }
+
+        #[test]
+        fn then_the_refusal_names_only_the_idle_after_flag() {
+            let details = act().1.details.unwrap();
+            assert_eq!(details["flags"], serde_json::json!(["--idle-after"]));
+        }
+
+        #[test]
+        fn then_checkpoint_every_keeps_its_default() {
+            let (mut test, _) = act();
+            let workspace = test.workspace.clone();
+            let settings = test.read(|tx| workspace::settings(tx, &workspace));
+            assert!(settings.is_default(Threshold::CheckpointEvery));
+        }
+    }
+
     #[test]
-    fn when_it_stays_5_and_friction_after_changes_then_only_friction_after_records_an_event() {
+    fn when_it_is_set_to_2_days_and_checkpoint_every_changes_then_both_change() {
         let mut test = setup();
         let workspace = test.workspace.clone();
-        let changes = [
-            drift_after(Some(5)),
-            ThresholdChange::new(Threshold::FrictionAfter, Some(4)),
-        ];
+        let two_days = ornotes_core::types::StalenessRule::from_secs(172_800).unwrap();
 
-        let changed = test.write(|tx| set(tx, &workspace, &changes, Some(WORDS)));
+        let changed = test.write(|tx| {
+            let acting = ornotes_core::session::find(tx, &workspace, "s1")?;
+            let change = SettingsChange {
+                idle_after: Some(Some(two_days)),
+                thresholds: vec![ThresholdChange::new(Threshold::CheckpointEvery, Some(20))],
+                user_said: Some(UserSaid::new(WORDS).unwrap()),
+            };
+            workspace::set_settings(tx, &workspace, &acting, &change)
+        });
 
-        let settings: Vec<Threshold> = changed.events.iter().map(|e| e.setting).collect();
-        assert_eq!(settings, [Threshold::FrictionAfter]);
+        assert_eq!(
+            (changed.idle_changed, changed.events.len()),
+            (true, 1),
+            "{changed:?}"
+        );
     }
 }
 
@@ -376,6 +475,11 @@ mod given_a_threshold_value_as_text {
 
         assert_eq!(error.code, ErrorCode::InvalidInput);
     }
+}
+
+/// An idle-after rule of three days.
+fn three_days() -> ornotes_core::types::StalenessRule {
+    ornotes_core::types::StalenessRule::from_secs(259_200).unwrap()
 }
 
 /// A change of drift after to `value`, or back to the default.
