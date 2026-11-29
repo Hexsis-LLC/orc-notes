@@ -1520,6 +1520,10 @@ pub fn merge_status_with(
         params![source.id, target.id],
     )?;
     let mut kept_marks: Vec<String> = Vec::new();
+    // Moving into the merged status needed a reason while the target's
+    // doesn't, so each transition redirected into the target carries that
+    // mark itself.
+    let source_mark = source.requires_reason && !target.requires_reason;
     for transition in &workflow.transitions {
         let from_name = transition.from.as_deref();
         let touches_source =
@@ -1541,32 +1545,41 @@ pub fn merge_status_with(
         if new_from == Some(new_to) {
             continue;
         }
+        let from_status_mark = source_mark && transition.to == source.name;
+        let requires_reason = transition.requires_reason || from_status_mark;
         let inserted = conn.execute(
             "INSERT OR IGNORE INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
              VALUES (?1, ?2, ?3, ?4)",
-            params![workflow.id, new_from, new_to, transition.requires_reason],
+            params![workflow.id, new_from, new_to, requires_reason],
         )?;
         // A redirected transition that lands on an existing one keeps the
-        // stricter reason mark of the two, so a merge never drops one.
-        if inserted == 0 && transition.requires_reason {
-            let raised = conn.execute(
+        // stricter reason mark of the two, and one redirected into the
+        // target keeps the merged status's mark, so a merge never drops a
+        // reason mark. Each transition whose mark was kept is listed.
+        let kept = if inserted == 0 && requires_reason {
+            conn.execute(
                 "UPDATE transitions SET requires_reason = 1
                   WHERE workflow_id = ?1 AND IFNULL(from_status_id, 0) = IFNULL(?2, 0)
                     AND to_status_id = ?3 AND requires_reason = 0",
                 params![workflow.id, new_from, new_to],
-            )?;
-            if raised > 0 {
-                let from_label = match from_name {
-                    Some(name) if name == source.name => target.name.as_str(),
-                    Some(name) => name,
-                    None => ANY,
-                };
-                let to_label = if transition.to == source.name {
-                    target.name.as_str()
-                } else {
-                    transition.to.as_str()
-                };
-                kept_marks.push(format!("{from_label} -> {to_label}"));
+            )? > 0
+        } else {
+            inserted > 0 && from_status_mark && !transition.requires_reason
+        };
+        if kept {
+            let from_label = match from_name {
+                Some(name) if name == source.name => target.name.as_str(),
+                Some(name) => name,
+                None => ANY,
+            };
+            let to_label = if transition.to == source.name {
+                target.name.as_str()
+            } else {
+                transition.to.as_str()
+            };
+            let mark = format!("{from_label} -> {to_label}");
+            if !kept_marks.contains(&mark) {
+                kept_marks.push(mark);
             }
         }
     }

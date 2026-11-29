@@ -561,3 +561,62 @@ mod given_doing_to_waiting_requires_a_reason_and_doing_to_needs_human_does_not {
         }
     }
 }
+
+mod given_the_baseline_where_dropped_requires_a_reason_and_done_does_not {
+    use super::*;
+
+    mod when_dropped_is_merged_into_done {
+        use super::*;
+
+        /// Merges `dropped` into `done` of `work`, which redirects
+        /// `any -> dropped` into `any -> done`.
+        fn act() -> (TestWorkspace, Workspace, Session, workflow::Workflow) {
+            let (mut test, workspace, session) = setup();
+            let fold = reason("fold");
+            let merged = test.write(|tx| {
+                workflow::merge_status(tx, &workspace, &session, "work", "dropped", "done", &fold)
+            });
+            (test, workspace, session, merged)
+        }
+
+        #[test]
+        fn then_any_to_done_requires_a_reason() {
+            let (_, _, _, merged) = act();
+            let marked = merged
+                .transitions
+                .iter()
+                .find(|transition| transition.from.is_none() && transition.to == "done")
+                .map(|transition| transition.requires_reason);
+            assert_eq!(marked, Some(true));
+        }
+
+        #[test]
+        fn then_the_workflow_change_records_the_kept_mark() {
+            let (mut test, _, _, _) = act();
+            let change: String = test.read(|tx| {
+                Ok(tx.query_row(
+                    "SELECT change FROM workflow_changes ORDER BY id DESC LIMIT 1",
+                    [],
+                    |row| row.get(0),
+                )?)
+            });
+            let change: serde_json::Value = serde_json::from_str(&change).unwrap();
+            assert!(
+                change["kept_requires_reason"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&serde_json::json!("any -> done")),
+                "{change}"
+            );
+        }
+
+        #[test]
+        fn then_moving_an_entry_from_todo_to_done_without_a_reason_is_refused_as_reason_required() {
+            let (mut test, workspace, session, _) = act();
+            add_entry(&mut test, &session, "three", "work", "todo");
+            let error =
+                test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e3", "done"));
+            assert_eq!(error.code, ErrorCode::ReasonRequired);
+        }
+    }
+}
