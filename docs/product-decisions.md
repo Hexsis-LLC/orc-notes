@@ -157,6 +157,8 @@ Accepted on 2026-11-29. An instruction that comes due is pending for the session
 
 Changed on 2026-11-29: a refused close stores the close instructions it was refused over as pending, and these hold only the session's next close and any edit or removal of that instruction, not the session's other writes. The agent can do what they ask, then acknowledge them and close. This narrows "While any is pending, the session's writes are refused" for stored close instructions only. The orchestrator decided it under standing rule 4, from review of [PR #27](https://github.com/exaby73/or-notes/pull/27).
 
+Changed on 2026-11-29: a close instruction can be acknowledged only while it is pending, that is, once a refused close stored it. Acknowledging one right after the session starts, or after a close refused for another reason, is refused with a pointer to `ornotes session close`, so every close instruction is seen at a close before it is acknowledged. The orchestrator accepted it under standing rule 2, from review of [PR #27](https://github.com/exaby73/or-notes/pull/27).
+
 ## Enforce the staleness rules agents declare
 
 Accepted on 2026-11-29. Agents declare when their work goes stale, and the CLI enforces their rules: a status can carry a check-within rule (for example `workflow status set question asked --check-within 1d`), and a workspace an idle-after rule for its sessions. Built-in thresholds stay rejected: every rule is the agent's own. `entry list --overdue` lists entries past their rule, a session's writes are refused while it holds an overdue entry until each is moved or touched with a note, and starting or resuming a session is refused while another session is stale until each is closed or kept with a reason. This narrows "OR Notes has no built-in threshold for stale work" in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and "agents judge which sessions are stale" in [Organise work into resumable orchestration sessions](#organise-work-into-resumable-orchestration-sessions) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
@@ -164,6 +166,8 @@ Accepted on 2026-11-29. Agents declare when their work goes stale, and the CLI e
 ## Require a reason for every consequential change
 
 Accepted on 2026-11-29. A status or a transition can require a reason, and the baseline requires one for every move to `dropped` and for reopening `done`. A reason is also always required to delete an entry, to remove a link, to move an entry or a fog item to another session, to reopen, delete, or restore a session, to dismiss a fog item, to remove an instruction, and for a workflow change that moves entries. Every reason is kept in history: on the entry's version, the workflow change, the session's events, the fog item's events, or the instruction's history ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+Changed on 2026-11-29: restoring a deleted entry also requires a reason, kept on the version the restore writes, so history records why an entry came back as well as why it left. The orchestrator decided it under standing rule 5, from review of [PR #27](https://github.com/exaby73/or-notes/pull/27).
 
 ## Make every write explicit
 
