@@ -21,27 +21,27 @@ Phase 10 (staleness rules) joins lanes A and B. Phase 11 (skill text, contract p
 
 The branch sits on `main` with #21, #23, #24, and #25 merged, the owner's seven decisions are in the register, every doc that described lenient behaviour agrees with them, and ADRs 0005 and 0006 record the schema and the acknowledgement model before code depends on them. Manual verification: read the register, the overview, the glossary, and the ADRs against issue #26; every relative link and anchor resolves; `task check` passes.
 
-- [ ] T1.1 Once #21, #23, #24, and #25 have merged, rebase `feat/strict-cli` onto `main`, run `scripts/bootstrap.sh` and `task setup`, confirm the schema is at version 2 (`log_lines` present) and `ENTRY_HOLDS_FOG` exists, and run `task check`; commit any `skills-lock.json` change (spec Dependencies).
+- [x] T1.1 Once #21, #23, #24, and #25 have merged, rebase `feat/strict-cli` onto `main`, run `scripts/bootstrap.sh` and `task setup`, confirm the schema is at version 2 (`log_lines` present) and `ENTRY_HOLDS_FOG` exists, and run `task check`; commit any `skills-lock.json` change (spec Dependencies). <!-- commit: 894c3821ae63e2789dc6b2cfa2a1a2492a03df2b -->
   - Task dependencies: none
   - Commit group: register
-- [ ] T1.2 Record in `docs/product-decisions.md`, dated 2026-11-29 and linking #26: the principle "Make the CLI as strict as possible for agents"; the Changed note extending standing rule 5; and decisions 2 to 7 as new entries or Changed notes on the entries they change; and the eighth decision as the entry "Add human notes to entries" (FR-001, FR-050, AC-001, AC-063).
+- [x] T1.2 Record in `docs/product-decisions.md`, dated 2026-11-29 and linking #26: the principle "Make the CLI as strict as possible for agents"; the Changed note extending standing rule 5; and decisions 2 to 7 as new entries or Changed notes on the entries they change; and the eighth decision as the entry "Add human notes to entries" (FR-001, FR-050, AC-001, AC-063). <!-- commit: 894c3821ae63e2789dc6b2cfa2a1a2492a03df2b -->
   - Task dependencies: T1.1
   - Commit group: register
-- [ ] T1.3 Run the agreement search and amend: the decisions "Install and update the skill from the CLI", "Organise work into resumable orchestration sessions", "Let agents define and evolve their own workflows", "Borrow wayfinder's map and fog", "Give each session harness-aware instructions", and "Version every change to an entry" (Changed notes); `docs/product/overview.md` (update notice, default first status, staleness, stale sessions, fog dismissal, explicit sessions, instructions acknowledgement, reasons, and human notes in Entries); and `GLOSSARY.md` (Harness's closed set, Fog item's two endings, Instructions and Cadence acknowledgement, new **Staleness rule**, **Acknowledgement**, and **Human note**, using the `domain-modeling` conventions); name every doc that mentions each topic and whether it agrees, was amended, or got a note (FR-001, FR-050, AC-001, AC-063).
+- [x] T1.3 Run the agreement search and amend: the decisions "Install and update the skill from the CLI", "Organise work into resumable orchestration sessions", "Let agents define and evolve their own workflows", "Borrow wayfinder's map and fog", "Give each session harness-aware instructions", and "Version every change to an entry" (Changed notes); `docs/product/overview.md` (update notice, default first status, staleness, stale sessions, fog dismissal, explicit sessions, instructions acknowledgement, reasons, and human notes in Entries); and `GLOSSARY.md` (Harness's closed set, Fog item's two endings, Instructions and Cadence acknowledgement, new **Staleness rule**, **Acknowledgement**, and **Human note**, using the `domain-modeling` conventions); name every doc that mentions each topic and whether it agrees, was amended, or got a note (FR-001, FR-050, AC-001, AC-063). <!-- commit: 87a8928631b77e01c78d09e8e01e5342317f31fe -->
   - Task dependencies: T1.2
   - Commit group: docs-agreement
-- [ ] T1.4 Write ADR 0005, schema version 3: every column and table in FR-004, null reasons for rows written before it, human notes stored in their own columns outside the version snapshot so no snapshot read carries them, soft resolution of fog and instructions instead of deletes, events tables instead of versioning sessions and fog, staleness rules stored as seconds on `statuses` and `workspaces`, and the considered options (FR-002, FR-004, AC-002).
+- [x] T1.4 Write ADR 0005, schema version 3: every column and table in FR-004, null reasons for rows written before it, human notes stored in their own columns outside the version snapshot so no snapshot read carries them, soft resolution of fog and instructions instead of deletes, events tables instead of versioning sessions and fog, staleness rules stored as seconds on `statuses` and `workspaces`, and the considered options (FR-002, FR-004, AC-002). <!-- commit: a1483ea7cc7f29d9764da48c6f389dd7161d0931 -->
   - Task dependencies: T1.1
   - Commit group: adrs
-- [ ] T1.5 Write ADR 0006, the acknowledgement model: pending instructions per session and moment, acknowledgements as history, close instructions acknowledged since the latest start, the refusal order (`NOT_INSTALLED_CLI`, the skill gate, `INSTRUCTIONS_PENDING`, `ENTRIES_OVERDUE`), the exemptions that prevent a deadlock, skill acknowledgements per version and content hash, and the per-release update acknowledgement for the future update check (FR-002, FR-007, FR-008, FR-016, FR-017, AC-002).
+- [x] T1.5 Write ADR 0006, the acknowledgement model: pending instructions per session and moment, acknowledgements as history, close instructions acknowledged since the latest start, the refusal order (`NOT_INSTALLED_CLI`, the skill gate, `INSTRUCTIONS_PENDING`, `ENTRIES_OVERDUE`), the exemptions that prevent a deadlock, skill acknowledgements per version and content hash, and the per-release update acknowledgement for the future update check (FR-002, FR-007, FR-008, FR-016, FR-017, AC-002). <!-- commit: a1483ea7cc7f29d9764da48c6f389dd7161d0931 -->
   - Task dependencies: T1.2
   - Commit group: adrs
-- [ ] T1.6 Amend ADR 0004 (notices on standard output, the envelope's `session` field, exit 1 on a failed output write, the new error codes) with an Amended note, add Amended notes to ADRs 0002 and 0003 (including the `ornotes://<workspace>/entry/<entry>/human-note` reference form), and list ADRs 0005 and 0006 in `docs/adr/README.md` (FR-002, FR-049, AC-002).
+- [x] T1.6 Amend ADR 0004 (notices on standard output, the envelope's `session` field, exit 1 on a failed output write, the new error codes) with an Amended note, add Amended notes to ADRs 0002 and 0003 (including the `ornotes://<workspace>/entry/<entry>/human-note` reference form), and list ADRs 0005 and 0006 in `docs/adr/README.md` (FR-002, FR-049, AC-002). <!-- commit: a1483ea7cc7f29d9764da48c6f389dd7161d0931 -->
   - Task dependencies: T1.4, T1.5
   - Commit group: adrs
-- [ ] T1.7 User Manual Verification
+- [x] T1.7 User Manual Verification <!-- commit: a1483ea7cc7f29d9764da48c6f389dd7161d0931 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `a1483ea7cc7f29d9764da48c6f389dd7161d0931`
 
 ## Phase 2: Schema version 3, error codes, and shared plumbing
 
@@ -51,18 +51,18 @@ The branch sits on `main` with #21, #23, #24, and #25 merged, the owner's seven 
 
 The core migrates any database to version 3 with a backup, knows every new error code, and offers the shared pieces later phases use: a reason type, the harness set, versions that carry a reason, and test support that isolates both folders. Manual verification: with `ORNOTES_DATA_DIR` pointing at a copy of a version-2 database, run `ornotes entry list` and check the backup file, `user_version` 3, and that the data reads back; `task check` passes.
 
-- [ ] T2.1 Add migration 3 exactly as ADR 0005 records it, and core tests that a new database reaches version 3 and that a version-2 database with sessions, entries, versions, fog, instructions, and log lines is backed up to `ornotes.db.backup-v2-<time>` and keeps every row (FR-004, AC-004, NFR-004).
+- [x] T2.1 Add migration 3 exactly as ADR 0005 records it, and core tests that a new database reaches version 3 and that a version-2 database with sessions, entries, versions, fog, instructions, and log lines is backed up to `ornotes.db.backup-v2-<time>` and keeps every row (FR-004, AC-004, NFR-004). <!-- commit: a107fc51e19158c15c18e02da6f7effd759e867b -->
   - Task dependencies: none
   - Commit group: schema-v3
-- [ ] T2.2 Add every new error code of FR-043 to `ErrorCode`, `ErrorCode::ALL`, and `as_str`, and update the contract test that pins the code list, with a comment that the additions are the reviewed set from issue #26 (FR-043).
+- [x] T2.2 Add every new error code of FR-043 to `ErrorCode`, `ErrorCode::ALL`, and `as_str`, and update the contract test that pins the code list, with a comment that the additions are the reviewed set from issue #26 (FR-043). <!-- commit: 000e6363ee2af3fb6196525a5d7b43d311719f6e -->
   - Task dependencies: none
   - Commit group: error-codes
-- [ ] T2.3 Add the shared plumbing: a core `Reason` type that refuses blank text with `INVALID_INPUT`; the closed harness list (`claude-code`, `codex`, `t3-code`) and its validator; an optional reason on `version::write_version` and `sweep_workflow`, stored in `entry_versions.reason`; a way for core tests to age rows (set stored times directly) without a clock override in the shipped binary; and CLI test support that always sets both `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` to temporary folders (FR-012, FR-026, NFR-006).
+- [x] T2.3 Add the shared plumbing: a core `Reason` type that refuses blank text with `INVALID_INPUT`; the closed harness list (`claude-code`, `codex`, `t3-code`) and its validator; an optional reason on `version::write_version` and `sweep_workflow`, stored in `entry_versions.reason`; a way for core tests to age rows (set stored times directly) without a clock override in the shipped binary; and CLI test support that always sets both `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` to temporary folders (FR-012, FR-026, NFR-006). <!-- commit: f153d2b9c54dd3658278a55789855a51709d8097 -->
   - Task dependencies: T2.1
   - Commit group: plumbing
-- [ ] T2.4 User Manual Verification
+- [x] T2.4 User Manual Verification <!-- commit: f153d2b9c54dd3658278a55789855a51709d8097 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `f153d2b9c54dd3658278a55789855a51709d8097`
 
 ## Phase 3: Finish checks
 
@@ -72,18 +72,18 @@ The core migrates any database to version 3 with a backup, knows every new error
 
 No path finishes an entry that is blocked, has unfinished children, or holds open fog; no command but `entry status` puts an entry in a done status; and deleting an entry can't get around the close rule. Manual verification: in a temporary repository, try each refusal of AC-026 to AC-030 with and without `--json`, and check that each refused entry keeps its status and version.
 
-- [ ] T3.1 Add `ENTRY_BLOCKED` and `ENTRY_HAS_UNFINISHED_CHILDREN` beside #25's `ENTRY_HOLDS_FOG` and the closed-session rule in one core finish check, run inside the transaction after the change and before the version, on `entry status` and on `entry restore` of an entry in a done status; core tests for each refused path and for the allowed ones (FR-020, AC-026, AC-027, NFR-002).
+- [x] T3.1 Add `ENTRY_BLOCKED` and `ENTRY_HAS_UNFINISHED_CHILDREN` beside #25's `ENTRY_HOLDS_FOG` and the closed-session rule in one core finish check, run inside the transaction after the change and before the version, on `entry status` and on `entry restore` of an entry in a done status; core tests for each refused path and for the allowed ones (FR-020, AC-026, AC-027, NFR-002). <!-- commit: 94399a995f98877aa2f6482c8ff994c6e9d87482 -->
   - Task dependencies: none
   - Commit group: finish-guards
-- [ ] T3.2 Refuse a done-group target with `STATUS_DONE_NOT_ALLOWED` on `entry workflow`, `entry add`, and `fog promote`; make `--status` required on `entry add` and `fog promote`; core and CLI tests (FR-021, FR-022, AC-028, AC-029).
+- [x] T3.2 Refuse a done-group target with `STATUS_DONE_NOT_ALLOWED` on `entry workflow`, `entry add`, and `fog promote`; make `--status` required on `entry add` and `fog promote`; core and CLI tests (FR-021, FR-022, AC-028, AC-029). <!-- commit: 0f142892ef786c4ffd0e422e3fe216fde388ebf4 -->
   - Task dependencies: T3.1
   - Commit group: done-targets
-- [ ] T3.3 Make `entry delete` require `--reason`, stored on its version, and refuse `ENTRY_UNFINISHED`, `ENTRY_HAS_CHILDREN`, `ENTRY_HAS_DEPENDENTS`, and `ENTRY_HOLDS_FOG`, listing what blocks it; remove the move of fog to the top level on delete and its tests; core and CLI tests (FR-023, AC-030, NFR-002).
+- [x] T3.3 Make `entry delete` require `--reason`, stored on its version, and refuse `ENTRY_UNFINISHED`, `ENTRY_HAS_CHILDREN`, `ENTRY_HAS_DEPENDENTS`, and `ENTRY_HOLDS_FOG`, listing what blocks it; remove the move of fog to the top level on delete and its tests; core and CLI tests (FR-023, AC-030, NFR-002). <!-- commit: b550c63dea9e62080f710529b320f547bac517ec -->
   - Task dependencies: T3.1
   - Commit group: delete-guards
-- [ ] T3.4 User Manual Verification
+- [x] T3.4 User Manual Verification <!-- commit: b550c63dea9e62080f710529b320f547bac517ec -->
 
-- Phase completion commit: pending
+- Phase completion commit: `1b9c93a6d3489d4f7196c1a34914235e629294dc`
 
 ## Phase 4: Reasons and history
 
@@ -93,33 +93,33 @@ No path finishes an entry that is blocked, has unfinished children, or holds ope
 
 Statuses and transitions can require a reason, the baseline requires one for `dropped` and reopening `done`, links and fog keep their history, fog ends only by promotion or dismissal, and entries carry a versioned human note that every path into a status that needs the human requires, that stays fresh while the entry waits there, and that agents see only when they ask. Manual verification: in a new workspace, drop and reopen entries with and without reasons, replace a parent, unlink, dismiss and move fog, and read `entry history`, `fog history`, and `changes`; then try every needs-human path of AC-053 to AC-058 with and without a human note, edit a waiting entry's body with and without one, and check that only `entry human-note` and its reference print the note.
 
-- [ ] T4.1 Add `requires_reason` to statuses and transitions: `--requires-reason` on `status add`, `--requires-reason` and `--not-requires-reason` on `status set`, `--requires-reason` on `transition add`, the new `transition set`, `entry status --reason` with `REASON_REQUIRED`, `--reason` when `entry workflow` reopens a finished entry, and the marks in `workflow show`, the workflow reference, and `entry transitions`; core and CLI tests (FR-021, FR-024, AC-031, AC-032).
+- [x] T4.1 Add `requires_reason` to statuses and transitions: `--requires-reason` on `status add`, `--requires-reason` and `--not-requires-reason` on `status set`, `--requires-reason` on `transition add`, the new `transition set`, `entry status --reason` with `REASON_REQUIRED`, `--reason` when `entry workflow` reopens a finished entry, and the marks in `workflow show`, the workflow reference, and `entry transitions`; core and CLI tests (FR-021, FR-024, AC-031, AC-032). <!-- commit: 712305493450efd9de05e493b88bbfd3815b581c -->
   - Task dependencies: none
   - Commit group: requires-reason
-- [ ] T4.2 Mark every baseline `dropped` status and the `work` transition `done`→`doing` as requiring a reason, and copy the marks in `init --from`; tests that a new baseline workspace refuses an unreasoned drop and reopen (FR-025, AC-031).
+- [x] T4.2 Mark every baseline `dropped` status and the `work` transition `done`→`doing` as requiring a reason, and copy the marks in `init --from`; tests that a new baseline workspace refuses an unreasoned drop and reopen (FR-025, AC-031). <!-- commit: ea97eee6932c08a7c1791f4a8f4466b3b7975240 -->
   - Task dependencies: T4.1
   - Commit group: baseline-reasons
-- [ ] T4.3 Show each version's reason in `entry history`, `entry show --version`, `entry diff`, and `changes`, in text and JSON (`reason`), with "no reason recorded" for older versions (FR-026, AC-031).
+- [x] T4.3 Show each version's reason in `entry history`, `entry show --version`, `entry diff`, and `changes`, in text and JSON (`reason`), with "no reason recorded" for older versions (FR-026, AC-031). <!-- commit: c9ad95e0186d177a7aac9c0e3c45a6eaa41cba87 -->
   - Task dependencies: T4.1
   - Commit group: reason-history
-- [ ] T4.4 Make `entry unlink` require `--reason` for every link kind, and refuse `entry link --part-of` on an entry with a parent with `LINK_EXISTS` unless `--replace --reason` is given; core and CLI tests (FR-027, AC-034).
+- [x] T4.4 Make `entry unlink` require `--reason` for every link kind, and refuse `entry link --part-of` on an entry with a parent with `LINK_EXISTS` unless `--replace --reason` is given; core and CLI tests (FR-027, AC-034). <!-- commit: 89efd7400457e22839e45ad8c59e6f4401b82dcd -->
   - Task dependencies: none
   - Commit group: link-reasons
-- [ ] T4.5 Replace `fog remove` with `fog dismiss <fog> --reason`, keep promoted and dismissed fog as resolved rows, count only open fog in `ENTRY_HOLDS_FOG`, `SESSION_NOT_EMPTY`, and `entry list`, write `fog_events` for every add, retitle, move (with `--reason` now required, and when it moves with its entry), promotion, and dismissal, add `fog history`, list fog events in `changes`, and show dismissed fog with its reason in `fog list`, `map`, `entry show`, and `session resume`; core and CLI tests (FR-028, AC-035, AC-036).
+- [x] T4.5 Replace `fog remove` with `fog dismiss <fog> --reason`, keep promoted and dismissed fog as resolved rows, count only open fog in `ENTRY_HOLDS_FOG`, `SESSION_NOT_EMPTY`, and `entry list`, write `fog_events` for every add, retitle, move (with `--reason` now required, and when it moves with its entry), promotion, and dismissal, add `fog history`, list fog events in `changes`, and show dismissed fog with its reason in `fog list`, `map`, `entry show`, and `session resume`; core and CLI tests (FR-028, AC-035, AC-036). <!-- commit: b25e1af4dc318d2c0e6eaaa9793e510552b91571 -->
   - Task dependencies: T4.4
   - Commit group: fog-dismissal
-- [ ] T4.6 Add the human note field: versioned writes into `entries.human_note` and `entry_versions.human_note` with the changed field `human_note`; `--human-note` and `--human-note-file` on `entry add`, `status`, `workflow`, `edit`, `restore`, and `fog promote`; `entry human-note set <entry> --text|--file` (`NO_CHANGE`, `NOT_IN_ACTING_SESSION`) and `entry human-note <entry> [--version <n>]`; `has_human_note` in the JSON of the normal entry views and no note text in any of them, text or JSON; and the `ornotes://<workspace>/entry/<entry>/human-note` reference through `link entry --human-note` and `show`; core and CLI tests (FR-045, FR-046, FR-049, AC-052, AC-060, AC-061, AC-062).
+- [x] T4.6 Add the human note field: versioned writes into `entries.human_note` and `entry_versions.human_note` with the changed field `human_note`; `--human-note` and `--human-note-file` on `entry add`, `status`, `workflow`, `edit`, `restore`, and `fog promote`; `entry human-note set <entry> --text|--file` (`NO_CHANGE`, `NOT_IN_ACTING_SESSION`) and `entry human-note <entry> [--version <n>]`; `has_human_note` in the JSON of the normal entry views and no note text in any of them, text or JSON; and the `ornotes://<workspace>/entry/<entry>/human-note` reference through `link entry --human-note` and `show`; core and CLI tests (FR-045, FR-046, FR-049, AC-052, AC-060, AC-061, AC-062). <!-- commit: b3c922e0bc69d68c806a389a9f4b85051a437f70 -->
   - Task dependencies: T4.3
   - Commit group: human-note-field
-- [ ] T4.7 Refuse `HUMAN_NOTE_REQUIRED` on every single-entry path into a status that needs the human (`entry status`, `entry add --status`, `entry workflow`, `entry restore`, `fog promote --status`), unless the same command writes the note, and on body edits of an entry in such a status unless the note is rewritten; inside the transaction, with refused-path tests that nothing moved and no version was written (FR-047, FR-048, AC-053, AC-054, AC-055, AC-056, AC-059, NFR-002).
+- [x] T4.7 Refuse `HUMAN_NOTE_REQUIRED` on every single-entry path into a status that needs the human (`entry status`, `entry add --status`, `entry workflow`, `entry restore`, `fog promote --status`), unless the same command writes the note, and on body edits of an entry in such a status unless the note is rewritten; inside the transaction, with refused-path tests that nothing moved and no version was written (FR-047, FR-048, AC-053, AC-054, AC-055, AC-056, AC-059, NFR-002). <!-- commit: 904de6fd828604fde2b059a8cb366f777ca9e127 -->
   - Task dependencies: T4.5, T4.6
   - Commit group: human-note-guards
-- [ ] T4.8 Refuse `HUMAN_NOTE_REQUIRED` on every workflow-level path that puts entries into a status that needs the human (`status set --needs-human` on an occupied status, alone or with `--group`, `status merge --into`, `status remove --move-to`, `workflow delete --move-to`, `move-entries`), listing every affected entry, unless `--human-notes <path>` maps exactly the affected entries to non-blank notes (`INVALID_INPUT` otherwise); refused-path tests per path (FR-047, AC-057, AC-058, NFR-002).
+- [x] T4.8 Refuse `HUMAN_NOTE_REQUIRED` on every workflow-level path that puts entries into a status that needs the human (`status set --needs-human` on an occupied status, alone or with `--group`, `status merge --into`, `status remove --move-to`, `workflow delete --move-to`, `move-entries`), listing every affected entry, unless `--human-notes <path>` maps exactly the affected entries to non-blank notes (`INVALID_INPUT` otherwise); refused-path tests per path (FR-047, AC-057, AC-058, NFR-002). <!-- commit: 904de6fd828604fde2b059a8cb366f777ca9e127 -->
   - Task dependencies: T4.7
   - Commit group: human-note-guards
-- [ ] T4.9 User Manual Verification
+- [x] T4.9 User Manual Verification <!-- commit: 904de6fd828604fde2b059a8cb366f777ca9e127 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `e3908672df0a30d0b6d7bb6e564545dd418dffef`
 
 ## Phase 5: No silent success and input validation
 
@@ -129,24 +129,24 @@ Statuses and transitions can require a reason, the baseline requires one for `dr
 
 A write that changes nothing is refused with `NO_CHANGE`, and every input that names something or carries text is validated. Manual verification: run each no-op of FR-029 that belongs to entries, fog, and instructions and see `NO_CHANGE` with an unchanged write count; mistype each filter and see the not-found code; try a padded title, an empty body, a future `--since`, and a wrongly cased status.
 
-- [ ] T5.1 Refuse no-op writes with `NO_CHANGE` on `entry edit`, `entry status`, `entry workflow`, `entry move`, `fog edit`, `fog move`, and `instructions edit`, before any write is counted or instruction made due; tests that the write count, versions, and events are unchanged (FR-029, AC-037).
+- [x] T5.1 Refuse no-op writes with `NO_CHANGE` on `entry edit`, `entry status`, `entry workflow`, `entry move`, `fog edit`, `fog move`, and `instructions edit`, before any write is counted or instruction made due; tests that the write count, versions, and events are unchanged (FR-029, AC-037). <!-- commit: 232acea105da9e9650f39edd0e33e2c2605b5d3e -->
   - Task dependencies: none
   - Commit group: no-change
-- [ ] T5.2 Refuse an empty or whitespace-only `--body` and `--body-file` content, and add `entry edit --clear-body`, conflicting with `--body`, `--body-file`, and `--append` (FR-030, AC-038).
+- [x] T5.2 Refuse an empty or whitespace-only `--body` and `--body-file` content, and add `entry edit --clear-body`, conflicting with `--body`, `--body-file`, and `--append` (FR-030, AC-038). <!-- commit: 206ef25cba8a95b075eaf098881cdab67d4a55e9 -->
   - Task dependencies: none
   - Commit group: body-validation
-- [ ] T5.3 Validate every filter value on `entry list`, `fog list`, `changes`, `map`, `log`, and `link view`: `--session`, `--workflow`, `--status`, `--parent`, and `--entry` (FR-031, AC-039).
+- [x] T5.3 Validate every filter value on `entry list`, `fog list`, `changes`, `map`, `log`, and `link view`: `--session`, `--workflow`, `--status`, `--parent`, and `--entry` (FR-031, AC-039). <!-- commit: 72e7c7ac61c6c4e2cde3490a19ccdb2bd03e06cd -->
   - Task dependencies: none
   - Commit group: filter-validation
-- [ ] T5.4 Refuse entry and fog titles with surrounding whitespace or control characters, a `--since` in the future, and a zero duration (FR-032, FR-033, AC-040, AC-041).
+- [x] T5.4 Refuse entry and fog titles with surrounding whitespace or control characters, a `--since` in the future, and a zero duration (FR-032, FR-033, AC-040, AC-041). <!-- commit: e76bd45efa51bae97f2bc5d823cb2b638ea57693 -->
   - Task dependencies: none
   - Commit group: input-validation
-- [ ] T5.5 Match workflow, status, and session names exactly, and name the stored spelling in the refusal and `details.did_you_mean` (FR-034, AC-042).
+- [x] T5.5 Match workflow, status, and session names exactly, and name the stored spelling in the refusal and `details.did_you_mean` (FR-034, AC-042). <!-- commit: d74d1b288c91646ca897a88b7a64998c4ee49344 -->
   - Task dependencies: T5.3
   - Commit group: exact-names
-- [ ] T5.6 User Manual Verification
+- [x] T5.6 User Manual Verification <!-- commit: d74d1b288c91646ca897a88b7a64998c4ee49344 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `d74d1b288c91646ca897a88b7a64998c4ee49344`
 
 ## Phase 6: Session and workspace identity
 
@@ -156,24 +156,24 @@ A write that changes nothing is refused with `NO_CHANGE`, and every input that n
 
 Every session write names its session explicitly, harnesses come from the closed set, an agent writes only to its own session's work except an explicit takeover, every session lifecycle change is recorded with its reason, and workspaces resolve only one way. Manual verification: in two sessions, try writes without `--session`, with `ORNOTES_SESSION`, with an unknown harness, and against the other session's entry; take an entry over; reopen, delete, and restore a session with reasons and read `session resume` and `changes`; try the three workspace refusals.
 
-- [ ] T6.1 Require `--session` on every session write and remove `ORNOTES_SESSION` (the `SESSION_REQUIRED` message names it when it is set); end the text of every write that acts in a session with `Session: <name>.` and add the envelope's `session` field; update the output contract tests (FR-011, AC-014).
+- [x] T6.1 Require `--session` on every session write and remove `ORNOTES_SESSION` (the `SESSION_REQUIRED` message names it when it is set); end the text of every write that acts in a session with `Session: <name>.` and add the envelope's `session` field; update the output contract tests (FR-011, AC-014). <!-- commit: 82915a0d69308c6df8a1171879ffe49b48f09949 -->
   - Task dependencies: none
   - Commit group: explicit-session
-- [ ] T6.2 Refuse harness names outside the closed set with `HARNESS_UNKNOWN` on every `--harness`, and require a `--harness` from the set to resume a session whose stored harness isn't in it (FR-012, AC-015).
+- [x] T6.2 Refuse harness names outside the closed set with `HARNESS_UNKNOWN` on every `--harness`, and require a `--harness` from the set to resume a session whose stored harness isn't in it (FR-012, AC-015). <!-- commit: d04dc66577c88950b58f84a9e6317f0a28428d4c -->
   - Task dependencies: none
   - Commit group: harness-set
-- [ ] T6.3 Refuse writes to another session's entries and fog with `NOT_IN_ACTING_SESSION` on every path FR-013 lists, make `entry move` require `--reason` (stored on the version), and allow another session's entry to move only to the acting session; core and CLI tests (FR-013, AC-016, NFR-002).
+- [x] T6.3 Refuse writes to another session's entries and fog with `NOT_IN_ACTING_SESSION` on every path FR-013 lists, make `entry move` require `--reason` (stored on the version), and allow another session's entry to move only to the acting session; core and CLI tests (FR-013, AC-016, NFR-002). <!-- commit: fb86a018a1a1387e954c4f261bca85ab0568cf08 -->
   - Task dependencies: T6.1
   - Commit group: acting-session
-- [ ] T6.4 Write `session_events` for every lifecycle change, require `--reason` on `session reopen`, `delete`, and `restore`, record and print `harness_changed`, show the 10 most recent events in `session resume`, and list session events in `changes` (FR-014, AC-017, AC-018).
+- [x] T6.4 Write `session_events` for every lifecycle change, require `--reason` on `session reopen`, `delete`, and `restore`, record and print `harness_changed`, show the 10 most recent events in `session resume`, and list session events in `changes` (FR-014, AC-017, AC-018). <!-- commit: c2b43f727a1d677ae803f653f8cfd98a0320cea0 -->
   - Task dependencies: T6.2
   - Commit group: session-events
-- [ ] T6.5 Refuse `WORKSPACE_MISMATCH`, `GIT_LAYOUT_INVALID`, and `WORKSPACE_NAME_TAKEN`, and remove the `-2` suffix; tests against real repositories and linked worktrees (FR-015, AC-019).
+- [x] T6.5 Refuse `WORKSPACE_MISMATCH`, `GIT_LAYOUT_INVALID`, and `WORKSPACE_NAME_TAKEN`, and remove the `-2` suffix; tests against real repositories and linked worktrees (FR-015, AC-019). <!-- commit: f122a1f7c6769cc67ba8fbbb2ff1aadc3b9521dc -->
   - Task dependencies: none
   - Commit group: workspace-identity
-- [ ] T6.6 User Manual Verification
+- [x] T6.6 User Manual Verification <!-- commit: f122a1f7c6769cc67ba8fbbb2ff1aadc3b9521dc -->
 
-- Phase completion commit: pending
+- Phase completion commit: `e892305319755cb7059c8d894cc718d18f0e01b6`
 
 ## Phase 7: Instruction acknowledgement
 
@@ -183,21 +183,21 @@ Every session write names its session explicitly, harnesses come from the closed
 
 Due instructions become pending, session writes wait for each to be acknowledged, close instructions are acknowledged before the session closes, and instruction removals keep their history. Manual verification: start a session with start, every-2, and close instructions; meet `INSTRUCTIONS_PENDING` on writes and on close; acknowledge each with and without a note; reopen a session and see its start instructions pending; remove an instruction with a reason and list removed ones.
 
-- [ ] T7.1 Add pending instructions and acknowledgements in the core: start instructions pending on start, resume, and reopen, every-N instructions pending when a write reaches a multiple of N, `INSTRUCTIONS_PENDING` checked inside every session write's transaction, `instructions ack <id> [--note]` (not counted as a write, `INSTRUCTION_NOT_PENDING` otherwise), `instructions pending`, and pending instructions in `session resume`; core and CLI tests (FR-016, AC-020, AC-021, AC-022, NFR-002).
+- [x] T7.1 Add pending instructions and acknowledgements in the core: start instructions pending on start, resume, and reopen, every-N instructions pending when a write reaches a multiple of N, `INSTRUCTIONS_PENDING` checked inside every session write's transaction, `instructions ack <id> [--note]` (not counted as a write, `INSTRUCTION_NOT_PENDING` otherwise), `instructions pending`, and pending instructions in `session resume`; core and CLI tests (FR-016, AC-020, AC-021, AC-022, NFR-002). <!-- commit: 566e6ddedb8db90fca6629d67908062c13150191 -->
   - Task dependencies: none
   - Commit group: instruction-acks
-- [ ] T7.2 Rework `session close` to refuse, in FR-017's order, pending instructions, a non-empty session, and unacknowledged close instructions, print the close instructions on each refused attempt and none after closing, and accept acknowledgements of close instructions that apply to the session (FR-017, AC-023).
+- [x] T7.2 Rework `session close` to refuse, in FR-017's order, pending instructions, a non-empty session, and unacknowledged close instructions, print the close instructions on each refused attempt and none after closing, and accept acknowledgements of close instructions that apply to the session (FR-017, AC-023). <!-- commit: ce86886a0f037232080f4ad6636a1eacd2565902 -->
   - Task dependencies: T7.1
   - Commit group: close-acks
-- [ ] T7.3 Refuse `ornotes instructions` without `--session` or `--harness` with `SESSION_REQUIRED` (FR-018, AC-024).
+- [x] T7.3 Refuse `ornotes instructions` without `--session` or `--harness` with `SESSION_REQUIRED` (FR-018, AC-024). <!-- commit: 0850de34eef8fce4c3ed6a6b299dade32994d5d9 -->
   - Task dependencies: none
   - Commit group: instructions-scope
-- [ ] T7.4 Make `instructions remove` require `--reason` and soft-delete, write `instruction_events` for adds, edits, and removals, add `instructions list --removed`, and stop a removed instruction from blocking the sessions where it was pending, listing them in the removal event (FR-019, AC-025).
+- [x] T7.4 Make `instructions remove` require `--reason` and soft-delete, write `instruction_events` for adds, edits, and removals, add `instructions list --removed`, and stop a removed instruction from blocking the sessions where it was pending, listing them in the removal event (FR-019, AC-025). <!-- commit: 7cf797c0c8b80d88ff5c6cdd56dc5380c83f95b5 -->
   - Task dependencies: T7.1
   - Commit group: instruction-history
-- [ ] T7.5 User Manual Verification
+- [x] T7.5 User Manual Verification <!-- commit: 7cf797c0c8b80d88ff5c6cdd56dc5380c83f95b5 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `7cf797c0c8b80d88ff5c6cdd56dc5380c83f95b5`
 
 ## Phase 8: Skill strictness and notices
 
@@ -207,21 +207,21 @@ Due instructions become pending, session writes wait for each to be acknowledged
 
 Only the installed CLI runs against real folders, writes wait until the skill is present, current, not downgraded, and acknowledged, and no notice goes to standard error. Manual verification: run a debug build with and without both variables; remove, age, and break the installed copy and try a write each time; add an older project copy; acknowledge a refresh; check that a read after a refresh prints its notice on standard output; run the checks with the network off.
 
-- [ ] T8.1 Refuse every command from a build that isn't the installed CLI with `NOT_INSTALLED_CLI` unless both `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` are set and non-empty, reusing #21's `is_running` and `ornotes_on_path`, and let such an isolated build refresh its temporary copy (replacing #21's notice); update CLI test support so every test runs isolated (FR-005, AC-005, NFR-006).
+- [x] T8.1 Refuse every command from a build that isn't the installed CLI with `NOT_INSTALLED_CLI` unless both `ORNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` are set and non-empty, reusing #21's `is_running` and `ornotes_on_path`, and let such an isolated build refresh its temporary copy (replacing #21's notice); update CLI test support so every test runs isolated (FR-005, AC-005, NFR-006). <!-- commit: 6c5a8b523a90e48a793c7929c3303a260bda3230 -->
   - Task dependencies: none
   - Commit group: installed-cli
-- [ ] T8.2 Classify each command as a read or a write, and refuse writes with `SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI` (comparing marker versions, never overwriting a newer copy), and `SKILL_PROJECT_COPY_OUTDATED` (the worktree's or the main worktree's `.claude/skills/ornotes/SKILL.md`), with a current project copy satisfying a missing global one; integration tests for each (FR-006, AC-006, AC-007, AC-008, AC-009).
+- [x] T8.2 Classify each command as a read or a write, and refuse writes with `SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI` (comparing marker versions, never overwriting a newer copy), and `SKILL_PROJECT_COPY_OUTDATED` (the worktree's or the main worktree's `.claude/skills/ornotes/SKILL.md`), with a current project copy satisfying a missing global one; integration tests for each (FR-006, AC-006, AC-007, AC-008, AC-009). <!-- commit: 05ed9c6282a66a30c529a199d28f9aaeec986e18 -->
   - Task dependencies: T8.1
   - Commit group: skill-gate
-- [ ] T8.3 Add `ornotes skills ack` over `skill_acks` (one per version and content hash; `NO_CHANGE` when acknowledged; refused while the copy isn't current), refuse writes with `SKILL_ACK_REQUIRED` after a refresh or install until acknowledged, report `acknowledged` in `skills status`, and make CLI test support install and acknowledge the skill when it sets up a workspace (FR-007, FR-029, AC-010).
+- [x] T8.3 Add `ornotes skills ack` over `skill_acks` (one per version and content hash; `NO_CHANGE` when acknowledged; refused while the copy isn't current), refuse writes with `SKILL_ACK_REQUIRED` after a refresh or install until acknowledged, report `acknowledged` in `skills status`, and make CLI test support install and acknowledge the skill when it sets up a workspace (FR-007, FR-029, AC-010). <!-- commit: d58680e67c5db2cb7d2703548c3b1444e3625b9b -->
   - Task dependencies: T8.2
   - Commit group: skill-ack
-- [ ] T8.4 Print every remaining text notice on standard output as `notice:` lines before the output, keep JSON `notices` unchanged, and add a test that the gate and acknowledgements make no network call (FR-008, FR-009, AC-011, AC-012, NFR-003).
+- [x] T8.4 Print every remaining text notice on standard output as `notice:` lines before the output, keep JSON `notices` unchanged, and add a test that the gate and acknowledgements make no network call (FR-008, FR-009, AC-011, AC-012, NFR-003). <!-- commit: ef35b510713c94b1f27987acdd206f31a6ec32b9 -->
   - Task dependencies: T8.3
   - Commit group: notices
-- [ ] T8.5 User Manual Verification
+- [x] T8.5 User Manual Verification <!-- commit: ef35b510713c94b1f27987acdd206f31a6ec32b9 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `a527abb7e7b8d43d5d9e2e4866b7c5fde25bb3ae`
 
 ## Phase 9: Workflow integrity
 
@@ -231,18 +231,18 @@ Only the installed CLI runs against real folders, writes wait until the skill is
 
 Workflow-level changes can't finish entries around the finish checks, can't strand an unfinished status, and can't move entries silently or without a reason. Manual verification: regroup an occupied status into done, remove a status whose entries hold fog, strand a status by removing transitions, merge statuses with and without a reason, and run `move-entries` on an empty status and a no-op `status set`.
 
-- [ ] T9.1 Run the finish checks of Phase 3 on every entry that status set `--group`, merge, remove, workflow delete, and `move-entries` finish; refuse `REGROUP_CHANGES_DONE` when a regroup would change any entry's finished state; list every affected entry in text and JSON `affected`; core tests for each path (FR-035, AC-043, NFR-002).
+- [x] T9.1 Run the finish checks of Phase 3 on every entry that status set `--group`, merge, remove, workflow delete, and `move-entries` finish; refuse `REGROUP_CHANGES_DONE` when a regroup would change any entry's finished state; list every affected entry in text and JSON `affected`; core tests for each path (FR-035, AC-043, NFR-002). <!-- commit: fc371ff0ed7632bb681333946957bf521ff51a5e -->
   - Task dependencies: none
   - Commit group: bulk-finish
-- [ ] T9.2 Refuse `NO_PATH_TO_DONE` on status add, regroup, merge, and remove, and transition add, set, and remove, naming each stranded unfinished status; core tests, including that the baseline passes (FR-036, AC-044).
+- [x] T9.2 Refuse `NO_PATH_TO_DONE` on status add, regroup, merge, and remove, and transition add, set, and remove, naming each stranded unfinished status; core tests, including that the baseline passes (FR-036, AC-044). <!-- commit: e008df9de484958d16e1f864cdf8a00eb0bc0ae2 -->
   - Task dependencies: T9.1
   - Commit group: path-to-done
-- [ ] T9.3 Require `--reason` on status merge, status remove `--move-to`, workflow delete `--move-to`, and `move-entries`, store it on the workflow change and each moved entry's version, refuse `move-entries` matching nothing and every no-op workflow change (`workflow rename`, `status rename`, `status set`, `transition set`) with `NO_CHANGE` (FR-029, FR-037, AC-033, AC-045).
+- [x] T9.3 Require `--reason` on status merge, status remove `--move-to`, workflow delete `--move-to`, and `move-entries`, store it on the workflow change and each moved entry's version, refuse `move-entries` matching nothing and every no-op workflow change (`workflow rename`, `status rename`, `status set`, `transition set`) with `NO_CHANGE` (FR-029, FR-037, AC-033, AC-045). <!-- commit: bc9b7fd9a89fe14d45d64146c67b73d41c45bae6 -->
   - Task dependencies: T9.1
   - Commit group: workflow-reasons
-- [ ] T9.4 User Manual Verification
+- [x] T9.4 User Manual Verification <!-- commit: bc9b7fd9a89fe14d45d64146c67b73d41c45bae6 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `bc9b7fd9a89fe14d45d64146c67b73d41c45bae6`
 
 ## Phase 10: Staleness rules
 
@@ -252,18 +252,18 @@ Workflow-level changes can't finish entries around the finish checks, can't stra
 
 Agents declare when entries and sessions go stale, and the CLI enforces their rules: overdue entries block the session's writes until moved or touched, and stale sessions block starting and resuming until closed or kept. Manual verification: set `--check-within` on a status and `--idle-after` on the workspace, age rows in a temporary database, and clear `ENTRIES_OVERDUE` with `entry touch` and a status move and `STALE_SESSIONS` with `session keep` and `session close`.
 
-- [ ] T10.1 Add `--check-within` to `status add` and `status set` and `--clear-check-within` to `status set`, refuse a rule on a done-group status and a regroup into done that keeps a rule, and show rules in `workflow show` and the workflow reference (FR-038, FR-033, AC-041).
+- [x] T10.1 Add `--check-within` to `status add` and `status set` and `--clear-check-within` to `status set`, refuse a rule on a done-group status and a regroup into done that keeps a rule, and show rules in `workflow show` and the workflow reference (FR-038, FR-033, AC-041). <!-- commit: 986c5557503a4fc7302fffb4bfa4a825b3e71ea5 -->
   - Task dependencies: none
   - Commit group: status-rules
-- [ ] T10.2 Add `entry list --overdue` and `entry touch <entry> --note`, and refuse session writes with `ENTRIES_OVERDUE` while the acting session holds an overdue entry, after `INSTRUCTIONS_PENDING` and except the resolving writes FR-040 names; core and CLI tests with aged rows (FR-039, FR-040, AC-046, NFR-002).
+- [x] T10.2 Add `entry list --overdue` and `entry touch <entry> --note`, and refuse session writes with `ENTRIES_OVERDUE` while the acting session holds an overdue entry, after `INSTRUCTIONS_PENDING` and except the resolving writes FR-040 names; core and CLI tests with aged rows (FR-039, FR-040, AC-046, NFR-002). <!-- commit: ced82f2bbea991b311b5c2943d8ef7793696e50a -->
   - Task dependencies: T10.1
   - Commit group: overdue
-- [ ] T10.3 Add `workspace set --idle-after` and `--clear-idle-after`, mark stale sessions in `session list`, add `session keep <name> --reason` (a `kept` event), and refuse `session start` and `session resume` with `STALE_SESSIONS`, leaving out the session being resumed (FR-029, FR-041, AC-047).
+- [x] T10.3 Add `workspace set --idle-after` and `--clear-idle-after`, mark stale sessions in `session list`, add `session keep <name> --reason` (a `kept` event), and refuse `session start` and `session resume` with `STALE_SESSIONS`, leaving out the session being resumed (FR-029, FR-041, AC-047). <!-- commit: 0528425013b5847f0f486161c029cdd007d9d58d -->
   - Task dependencies: none
   - Commit group: stale-sessions
-- [ ] T10.4 User Manual Verification
+- [x] T10.4 User Manual Verification <!-- commit: 0528425013b5847f0f486161c029cdd007d9d58d -->
 
-- Phase completion commit: pending
+- Phase completion commit: `0528425013b5847f0f486161c029cdd007d9d58d`
 
 ## Phase 11: Skill text, contract pins, and 0.2.0
 
@@ -273,18 +273,18 @@ Agents declare when entries and sessions go stale, and the CLI enforces their ru
 
 The skill describes the strict CLI, the contract tests pin the whole new contract, and the CLI, core, and skill are at 0.2.0. Manual verification: read `SKILL.md` as an agent would and follow it from a fresh session; `ornotes --version` prints 0.2.0; `task check` passes.
 
-- [ ] T11.1 Rewrite `skills/ornotes/SKILL.md` for the strict CLI as FR-042 lists, including how to add the baseline's reason marks and staleness rules to a workspace from before 0.2.0, and a "Human notes" section with the ASD-STE100 and Wait What style rule, a good and a poor example, when a note is required, the judgement on larger or central entries versus filler, and writing one when a person asks through the deep link; extend the skill tests to every top-level command, every new error code, and the section (FR-042, FR-050, AC-048, AC-063).
+- [x] T11.1 Rewrite `skills/ornotes/SKILL.md` for the strict CLI as FR-042 lists, including how to add the baseline's reason marks and staleness rules to a workspace from before 0.2.0, and a "Human notes" section with the ASD-STE100 and Wait What style rule, a good and a poor example, when a note is required, the judgement on larger or central entries versus filler, and writing one when a person asks through the deep link; extend the skill tests to every top-level command, every new error code, and the section (FR-042, FR-050, AC-048, AC-063). <!-- commit: d705702d4ac51a80db5f36a463d485def84f077a -->
   - Task dependencies: none
   - Commit group: skill-text
-- [ ] T11.2 Reconcile the pinned contract across all lanes: the command and flag list, the JSON field lists, and the error-code list; update `docs/development/cli.md` for the isolated-build rule, the skill gate, and acknowledging the skill when trying a build (FR-043, AC-049).
+- [x] T11.2 Reconcile the pinned contract across all lanes: the command and flag list, the JSON field lists, and the error-code list; update `docs/development/cli.md` for the isolated-build rule, the skill gate, and acknowledging the skill when trying a build (FR-043, AC-049). <!-- commit: db6b8f3 -->
   - Task dependencies: none
   - Commit group: contract-pins
-- [ ] T11.3 Bump the workspace version to 0.2.0 and update the tests that name the version (FR-003, AC-003).
+- [x] T11.3 Bump the workspace version to 0.2.0 and update the tests that name the version (FR-003, AC-003). <!-- commit: cd645c397236cdf576625ca4557a422c8c4ed05d -->
   - Task dependencies: T11.1, T11.2
   - Commit group: version-bump
-- [ ] T11.4 User Manual Verification
+- [x] T11.4 User Manual Verification <!-- commit: cd645c397236cdf576625ca4557a422c8c4ed05d -->
 
-- Phase completion commit: pending
+- Phase completion commit: `cd645c397236cdf576625ca4557a422c8c4ed05d`
 
 ## Phase 12: Hardening and dogfood readiness
 
@@ -294,21 +294,21 @@ The skill describes the strict CLI, the contract tests pin the whole new contrac
 
 A failed output write exits non-zero, the whole strict loop and the migration of a version-2 database are tested end to end, the response-time targets hold, every guard has its refused-path test, and the upgrade steps for an existing install are written down. Manual verification: run the strict-loop test, the migration test, `task bench`, and `task check`, and walk through the upgrade steps against a copy of a real database.
 
-- [ ] T12.1 Exit 1 with `error: couldn't write the output: <cause>` when standard output can't be written, including after a committed write (FR-010, AC-013).
+- [x] T12.1 Exit 1 with `error: couldn't write the output: <cause>` when standard output can't be written, including after a committed write (FR-010, AC-013). <!-- commit: 9953828e43a7d15c05e7071f8875d4dc5baa16c0 -->
   - Task dependencies: none
   - Commit group: output-failure
-- [ ] T12.2 Add the strict-loop integration test and the version-2 migration fixture test of FR-044 (FR-044, AC-047, AC-050).
+- [x] T12.2 Add the strict-loop integration test and the version-2 migration fixture test of FR-044 (FR-044, AC-047, AC-050). <!-- commit: 2e2e9600b4d388b7dd764136cd805c25dbad3db3 -->
   - Task dependencies: none
   - Commit group: strict-loop
-- [ ] T12.3 Audit every guard added by this track against `.cadre/patterns/core-invariant-guards.md` (every path, inside the transaction, full rollback, a refused-path test that checks no version was written) and fill any gap; run `task bench` and record the averages (NFR-001, NFR-002, AC-050, AC-051).
+- [x] T12.3 Audit every guard added by this track against `.cadre/patterns/core-invariant-guards.md` (every path, inside the transaction, full rollback, a refused-path test that checks no version was written) and fill any gap; run `task bench` and record the averages (NFR-001, NFR-002, AC-050, AC-051). <!-- commit: fe6d2edf8d6200aabe74c82d7dbd977f60ef2ee4 -->
   - Task dependencies: T12.2
   - Commit group: hardening-audit
-- [ ] T12.4 Write the upgrade steps for an existing install in `docs/development/cli.md`: back up `ornotes.db`, `task install`, `ornotes skills ack`, resume and acknowledge start instructions, stop using `ORNOTES_SESSION`, and add reason marks and staleness rules; record the breaking-change list for the pull request and the `.cadre/` refresh handoff of FR-003 in the phase handoff (FR-003, AC-064).
+- [x] T12.4 Write the upgrade steps for an existing install in `docs/development/cli.md`: back up `ornotes.db`, `task install`, `ornotes skills ack`, resume and acknowledge start instructions, stop using `ORNOTES_SESSION`, and add reason marks and staleness rules; record the breaking-change list for the pull request and the `.cadre/` refresh handoff of FR-003 in the phase handoff (FR-003, AC-064). <!-- commit: 183bec476cdfbd89666fd4d192860aaa54f843b2 -->
   - Task dependencies: T12.3
   - Commit group: upgrade-notes
-- [ ] T12.5 User Manual Verification
+- [x] T12.5 User Manual Verification <!-- commit: 183bec476cdfbd89666fd4d192860aaa54f843b2 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `4589b2419992c42e2ad6a8b213aa3e9da1540998`
 
 ## Phase 13: Track-level User Manual Verification
 
@@ -316,9 +316,9 @@ A failed output write exits non-zero, the whole strict loop and the migration of
 
 The orchestrator verifies the complete track against the approved specification and acceptance criteria: it backs up its live database, installs 0.2.0 with `task install`, confirms the migration and its automatic backup, and dogfoods the strict CLI for real with every new refusal and acknowledgement in the loop, including a human note written for the owner (AC-064), filing each friction as a `dogfood` issue.
 
-- [ ] T13.1 User Manual Verification
+- [x] T13.1 User Manual Verification <!-- commit: e34bc9fa7a0a9ac9b8b3d230f681003a4479b617 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `e34bc9fa7a0a9ac9b8b3d230f681003a4479b617`
 
 ## Approval
 

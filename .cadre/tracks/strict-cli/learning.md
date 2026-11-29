@@ -338,3 +338,22 @@ Phases 1 to 11 learning, spec FR-003, FR-010, FR-044, NFR-001, NFR-002, `.cadre/
 ### Phase completion
 
 - Commit: `183bec476cdfbd89666fd4d192860aaa54f843b2`, integrated as `4589b24`; task check on the merged tree passed (1591).
+
+## Phase 13: Track-level User Manual Verification
+
+### Inputs read
+
+All phase learning, the upgrade steps in `docs/development/cli.md`, the orchestrator's report.
+
+### Task observations
+
+- T13.1: the orchestrator installed `e34bc9f` with `task install` and ran AC-064 on its real database: automatic `backup-v2` file, schema 3, 37 entries intact; every new refusal and acknowledgement met in the loop; PASS.
+
+### Decisions and corrections
+
+- Friction filed as `dogfood` issues #31 (`instructions ack` with several IDs), #32 (a read-only session summary, since resume re-arms start instructions), #33 (every-N instructions become a toll under acknowledgement). None blocks the track.
+
+### Phase completion
+
+- Commit: `e34bc9fa7a0a9ac9b8b3d230f681003a4479b617`
+- Human verification: not claimed; the orchestrator agent performed the check and reported it.
