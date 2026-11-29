@@ -3,7 +3,7 @@
 //!
 //! An entry's drift count is the number of log lines naming it whose row is
 //! above its `next_step_log_mark`, the highest log line row when its next
-//! step last changed. A live unfinished entry with a next step is drifting
+//! step last changed, leaving out the line that created it as a follow-up. A live unfinished entry with a next step is drifting
 //! when its count is at least its workspace's effective `drift_after`; an
 //! entry with no next step never is, since it meets `NEXT_STEP_REQUIRED`
 //! instead. Drift is computed from rows on every read and check, never
@@ -19,9 +19,14 @@ use serde_json::{Value, json};
 use std::sync::LazyLock;
 
 /// The join condition of a log line naming the entry `e` (`le`, a
-/// `log_line_entries` row) that counts toward its drift. The count and the
-/// counted lines both read it, so they always agree.
-const COUNTED: &str = "le.entry_id = e.id AND le.log_line_id > COALESCE(e.next_step_log_mark, 0)";
+/// `log_line_entries` row) that counts toward its drift: written after its
+/// log mark, and not the line that created it as a follow-up (spec FR-014).
+/// A follow-up's mark is already at or above that line, so the exclusion
+/// only guards rows written otherwise. The count and the counted lines both
+/// read it, so they always agree.
+const COUNTED: &str = "le.entry_id = e.id AND le.log_line_id > COALESCE(e.next_step_log_mark, 0)
+     AND NOT EXISTS (SELECT 1 FROM log_line_follow_ups f
+                      WHERE f.log_line_id = le.log_line_id AND f.entry_id = e.id)";
 
 /// SQL for the drift count of the entry `e` in the status `st`: the log
 /// lines that count, or 0 for an entry that can't drift because it is

@@ -276,7 +276,7 @@ pub struct NewEntry {
 /// lands without a transition: an entry finishes only along a transition
 /// with `ornotes entry status` (spec FR-021, FR-022). `advice` says what to
 /// do with the unfinished statuses, which it names.
-fn refuse_done_target(
+pub(crate) fn refuse_done_target(
     workflow: &workflow::Workflow,
     status: &workflow::Status,
     advice: impl FnOnce(&str) -> String,
