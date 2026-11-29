@@ -568,7 +568,7 @@ pub enum InstructionsCommand {
         /// The harness, for the harness layer.
         #[arg(long)]
         harness: Option<String>,
-        /// start, close, or every:<N>.
+        /// start, close, every:<N>, or every:<N>/<duration> (such as every:10/30m).
         #[arg(long, value_parser = parse_cadence)]
         cadence: Cadence,
     },
