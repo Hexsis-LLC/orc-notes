@@ -1,11 +1,12 @@
 import { render, screen, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearMocks, mockBackend } from '$lib/api/testing';
+import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
 import VersionList from '$lib/components/entry/VersionList.svelte';
 import { workspaceContext } from '$lib/components/workspace/context';
 import { settle, testSessions, testWorkflows } from '$lib/testing/entries';
 import ComparePage from './compare/[range]/+page.svelte';
+import { currentView } from '$lib/nav/current.svelte';
 import VersionPage from './version/[n]/+page.svelte';
 
 const state = vi.hoisted(() => ({ params: {} as Record<string, string> }));
@@ -117,6 +118,26 @@ describe('Given an entry edited twice', () => {
 
 		it('Then it shows its original body', () => {
 			expect(screen.getByText('The original body.')).toBeTruthy();
+		});
+	});
+
+	describe('When a version that is not a whole number is asked for', () => {
+		let backend: Backend;
+
+		beforeEach(async () => {
+			state.params = { workspace: 'ws', entry: 'e1', n: 'abc' };
+			backend = mockBackend({ history: () => history });
+			render(VersionPage, { context: context() });
+			await settle();
+			flushSync();
+		});
+
+		it('Then it says there is no such version, asks the core nothing, and offers no link to copy', () => {
+			expect([
+				screen.getByText('No version abc of e1.') !== null,
+				backend.calls.filter((c) => c.command === 'version').length,
+				currentView.target
+			]).toEqual([true, 0, null]);
 		});
 	});
 

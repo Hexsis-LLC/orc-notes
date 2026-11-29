@@ -14,13 +14,21 @@
 	const context = getWorkspace();
 	let workspace = $derived(page.params.workspace ?? '');
 	let entry = $derived(page.params.entry ?? '');
-	let n = $derived(Number(page.params.n));
+	let raw = $derived(page.params.n ?? '');
+	let n = $derived(Number(raw));
+	/** Only a whole version number from 1 up names a version. */
+	let valid = $derived(isVersion(raw));
+
+	function isVersion(text: string): boolean {
+		return /^[1-9][0-9]*$/.test(text);
+	}
 
 	// The entry as it was at version n, with its human note then (FR-014, FR-024).
 	const data = live(
 		async () => {
 			const ws = page.params.workspace ?? '';
 			const id = page.params.entry ?? '';
+			if (!isVersion(page.params.n ?? '')) return null;
 			const version = Number(page.params.n);
 			const [v, note, history] = await Promise.all([
 				api.version(ws, id, version),
@@ -32,11 +40,11 @@
 		{ key: () => `${page.params.workspace}/${page.params.entry}/${page.params.n}` }
 	);
 
-	setCurrentTarget(() => ({ kind: 'version', workspace, entry, version: n }));
+	setCurrentTarget(() => (valid ? { kind: 'version', workspace, entry, version: n } : null));
 	setCrumbs(() => [
 		workspaceCrumb(workspace),
 		{ id: entry, label: '', href: resolve('/w/[workspace]/entry/[entry]', { workspace, entry }) },
-		{ label: `v${n}` }
+		{ label: valid ? `v${n}` : raw }
 	]);
 
 	let snapshot = $derived(data.value?.version.snapshot);
@@ -45,7 +53,9 @@
 	);
 </script>
 
-{#if data.error && !data.value}
+{#if !valid}
+	<p class="entry-page">No version {raw} of {entry}.</p>
+{:else if data.error && !data.value}
 	<p class="entry-page">Couldn't open version {n} of {entry}: {data.error.message}</p>
 {:else if data.value && snapshot}
 	{@const v = data.value.version}
