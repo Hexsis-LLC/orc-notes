@@ -1084,7 +1084,7 @@ fn move_rows(
     }
     ensure_closed_sessions_stay_done(conn, target.id)?;
     ensure_finish_checks_all(conn, &rows)?;
-    ensure_reopened_not_under_finished(conn, &finished)?;
+    ensure_reopened_not_under_finished(conn, &finished, session)?;
     let note = version::VersionNote {
         reason: reason.map(Reason::as_str),
         also_changed: &[],
@@ -1581,7 +1581,7 @@ pub fn merge_status_with(
     ensure_path_to_done(conn, &workflow)?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
     ensure_finish_checks_all(conn, &merged)?;
-    ensure_reopened_not_under_finished(conn, &finished)?;
+    ensure_reopened_not_under_finished(conn, &finished, session)?;
     let affected = affected_entries(conn, &merged)?;
     let workflow = finish(
         conn,
@@ -1683,7 +1683,7 @@ pub fn remove_status_with(
     ensure_path_to_done(conn, &workflow)?;
     ensure_closed_sessions_stay_done(conn, workflow.id)?;
     ensure_finish_checks_all(conn, &moved)?;
-    ensure_reopened_not_under_finished(conn, &finished)?;
+    ensure_reopened_not_under_finished(conn, &finished, session)?;
     let affected = affected_entries(conn, &moved)?;
     let workflow = finish(
         conn,

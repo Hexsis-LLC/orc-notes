@@ -1,0 +1,345 @@
+//! A finished entry of a deleted session still holds back reopening its
+//! child or blocker, and a child of a deleted session still holds back
+//! deleting its parent, but the refusal names the deleted session and gives
+//! a sequence that works from the acting session: restore the session, take
+//! the entry over, then reopen it, remove the link, or delete the child
+//! (spec FR-020, FR-023, AC-066). Session s1 is the acting session B, and
+//! session `a` is the session A that gets deleted.
+
+mod support;
+
+use support::{Env, Run};
+
+mod given_a_blocker_whose_finished_dependent_is_in_a_deleted_session {
+    use super::*;
+
+    /// e1 in s1 blocks e2 in `a`, both done, then `a` closed and deleted.
+    fn setup() -> Env {
+        let env = with_session_a();
+        add(&env, "s1", "blocker");
+        add(&env, "a", "dependent");
+        as_session(&env, "a", &["entry", "link", "e2", "--blocked-by", "e1"]);
+        finish(&env, "s1", "e1");
+        finish(&env, "a", "e2");
+        close_and_delete_a(&env);
+        env
+    }
+
+    const REOPEN: &[&str] = &["entry", "status", "e1", "doing", "--reason", "regression"];
+
+    mod when_the_blocker_is_reopened {
+        use super::*;
+
+        fn act() -> Run {
+            attempt(&setup(), REOPEN)
+        }
+
+        #[test]
+        fn then_it_exits_1_as_entry_blocked() {
+            assert_eq!(refusal(&act()), (1, "ENTRY_BLOCKED".to_owned()));
+        }
+
+        #[test]
+        fn then_the_details_name_the_deleted_session() {
+            assert_eq!(
+                act().json()["error"]["details"]["deleted_sessions"],
+                serde_json::json!(["a"])
+            );
+        }
+
+        #[test]
+        fn then_the_message_names_the_deleted_session() {
+            let run = act();
+            let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
+            assert!(message.contains("deleted session 'a'"), "{message}");
+        }
+    }
+
+    #[test]
+    fn when_the_blocker_is_reopened_after_the_advised_restore_take_over_and_reopen_then_it_succeeds()
+     {
+        let env = setup();
+        let advice = advised(&attempt(&env, REOPEN));
+
+        let run = after(&env, &[&advice[0], &advice[1], &advice[2]], REOPEN);
+
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    #[test]
+    fn when_the_blocker_is_reopened_after_the_advised_restore_take_over_and_unlink_then_it_succeeds()
+     {
+        let env = setup();
+        let advice = advised(&attempt(&env, REOPEN));
+
+        let run = after(&env, &[&advice[0], &advice[1], &advice[3]], REOPEN);
+
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+}
+
+mod given_a_child_whose_finished_parent_is_in_a_deleted_session {
+    use super::*;
+
+    /// e2 in s1 is part of e1 in `a`, both done, then `a` closed and
+    /// deleted.
+    fn setup() -> Env {
+        let env = with_session_a();
+        add(&env, "a", "parent");
+        add(&env, "s1", "child");
+        as_session(&env, "s1", &["entry", "link", "e2", "--part-of", "e1"]);
+        finish(&env, "s1", "e2");
+        finish(&env, "a", "e1");
+        close_and_delete_a(&env);
+        env
+    }
+
+    const REOPEN: &[&str] = &["entry", "status", "e2", "doing", "--reason", "regression"];
+
+    mod when_the_child_is_reopened {
+        use super::*;
+
+        fn act() -> Run {
+            attempt(&setup(), REOPEN)
+        }
+
+        #[test]
+        fn then_it_exits_1_as_entry_has_unfinished_children() {
+            assert_eq!(
+                refusal(&act()),
+                (1, "ENTRY_HAS_UNFINISHED_CHILDREN".to_owned())
+            );
+        }
+
+        #[test]
+        fn then_the_details_name_the_deleted_session() {
+            assert_eq!(
+                act().json()["error"]["details"]["deleted_sessions"],
+                serde_json::json!(["a"])
+            );
+        }
+    }
+
+    #[test]
+    fn when_the_child_is_reopened_after_the_advised_restore_take_over_and_reopen_then_it_succeeds()
+    {
+        let env = setup();
+        let advice = advised(&attempt(&env, REOPEN));
+
+        let run = after(&env, &[&advice[0], &advice[1], &advice[2]], REOPEN);
+
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    #[test]
+    fn when_the_child_is_reopened_after_the_advised_unlink_then_it_succeeds() {
+        let env = setup();
+        let advice = advised(&attempt(&env, REOPEN));
+
+        let run = after(&env, &[&advice[3]], REOPEN);
+
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+}
+
+mod given_a_parent_whose_done_child_is_in_a_deleted_session {
+    use super::*;
+
+    /// e2 in `a` is part of e1 in s1, both done, then `a` closed and
+    /// deleted.
+    fn setup() -> Env {
+        let env = with_session_a();
+        add(&env, "s1", "parent");
+        add(&env, "a", "child");
+        as_session(&env, "a", &["entry", "link", "e2", "--part-of", "e1"]);
+        finish(&env, "a", "e2");
+        finish(&env, "s1", "e1");
+        close_and_delete_a(&env);
+        env
+    }
+
+    const DELETE: &[&str] = &["entry", "delete", "e1", "--reason", "cleanup"];
+
+    mod when_the_parent_is_deleted {
+        use super::*;
+
+        fn act() -> Run {
+            attempt(&setup(), DELETE)
+        }
+
+        #[test]
+        fn then_it_exits_1_as_entry_has_children() {
+            assert_eq!(refusal(&act()), (1, "ENTRY_HAS_CHILDREN".to_owned()));
+        }
+
+        #[test]
+        fn then_the_details_name_the_deleted_session() {
+            assert_eq!(
+                act().json()["error"]["details"]["deleted_sessions"],
+                serde_json::json!(["a"])
+            );
+        }
+
+        #[test]
+        fn then_the_message_names_the_deleted_session() {
+            let run = act();
+            let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
+            assert!(message.contains("deleted session 'a'"), "{message}");
+        }
+    }
+
+    #[test]
+    fn when_the_parent_is_deleted_after_the_advised_restore_take_over_and_child_delete_then_it_succeeds()
+     {
+        let env = setup();
+        let advice = advised(&attempt(&env, DELETE));
+
+        let run = after(&env, &[&advice[0], &advice[1], &advice[2]], DELETE);
+
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+
+    #[test]
+    fn when_the_parent_is_deleted_after_the_advised_restore_take_over_and_unlink_then_it_succeeds()
+    {
+        let env = setup();
+        let advice = advised(&attempt(&env, DELETE));
+
+        let run = after(&env, &[&advice[0], &advice[1], &advice[3]], DELETE);
+
+        assert_eq!(run.code, 0, "{}{}", run.stdout, run.stderr);
+    }
+}
+
+mod given_a_parent_whose_done_child_is_in_a_live_session {
+    use super::*;
+
+    #[test]
+    fn when_the_parent_is_deleted_then_the_details_name_no_deleted_session() {
+        let env = Env::with_session();
+        add(&env, "s1", "parent");
+        add(&env, "s1", "child");
+        as_session(&env, "s1", &["entry", "link", "e2", "--part-of", "e1"]);
+        finish(&env, "s1", "e2");
+        finish(&env, "s1", "e1");
+
+        let run = attempt(&env, &["entry", "delete", "e1", "--reason", "cleanup"]);
+
+        assert_eq!(
+            run.json()["error"]["details"]["deleted_sessions"],
+            serde_json::json!([])
+        );
+    }
+}
+
+/// The environment of [`Env::with_session`] with a second session, `a`,
+/// whose start instructions are acknowledged.
+fn with_session_a() -> Env {
+    let env = Env::with_session();
+    env.ok(&["session", "start", "a", "--harness", "claude-code"]);
+    env.ack_pending("a");
+    env
+}
+
+/// Runs a write as `session` with `--json`, requiring success.
+fn as_session(env: &Env, session: &str, args: &[&str]) {
+    let mut all = vec!["--json", "--session", session];
+    all.extend_from_slice(args);
+    let run = env.run(&all);
+    assert_eq!(
+        run.code, 0,
+        "ornotes {all:?} failed: {}{}",
+        run.stdout, run.stderr
+    );
+}
+
+/// Adds an entry titled `title` to `session` in `work`/`todo`.
+fn add(env: &Env, session: &str, title: &str) {
+    as_session(
+        env,
+        session,
+        &[
+            "entry",
+            "add",
+            title,
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ],
+    );
+}
+
+/// Moves `id` of `session` from `todo` to `done`.
+fn finish(env: &Env, session: &str, id: &str) {
+    as_session(env, session, &["entry", "status", id, "doing"]);
+    as_session(env, session, &["entry", "status", id, "done"]);
+}
+
+/// Closes and deletes the session `a`.
+fn close_and_delete_a(env: &Env) {
+    env.ack_close("a");
+    env.ok(&["session", "close", "a"]);
+    env.ok(&["session", "delete", "a", "--reason", "done with it"]);
+}
+
+/// Runs a command as s1 with `--json`, whatever its outcome.
+fn attempt(env: &Env, args: &[&str]) -> Run {
+    let mut all = vec!["--json", "--session", "s1"];
+    all.extend_from_slice(args);
+    env.run(&all)
+}
+
+/// The exit code and the envelope's error code.
+fn refusal(run: &Run) -> (i32, String) {
+    (
+        run.code,
+        run.json()["error"]["code"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned(),
+    )
+}
+
+/// Each `ornotes ...` command quoted in a refusal's message, in order.
+fn advised(run: &Run) -> Vec<String> {
+    let message = run.json()["error"]["message"].as_str().unwrap().to_owned();
+    message
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter(|quoted| quoted.starts_with("ornotes "))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Runs each advised command from s1, requiring success, with a reason for
+/// each `<text>` and `doing` for each `<status>`, then runs `args` as s1. A
+/// `session` command names its session, so it runs without `--session`.
+fn after(env: &Env, advice: &[&String], args: &[&str]) -> Run {
+    for command in advice {
+        let words: Vec<&str> = command
+            .split_whitespace()
+            .skip(1)
+            .map(|word| match word {
+                "<text>" => "following the advice",
+                "<status>" => "doing",
+                word => word,
+            })
+            .collect();
+        let run = if words[0] == "session" {
+            let mut all = vec!["--json"];
+            all.extend_from_slice(&words);
+            env.run(&all)
+        } else {
+            attempt(env, &words)
+        };
+        assert_eq!(
+            run.code, 0,
+            "`{command}` failed: {}{}",
+            run.stdout, run.stderr
+        );
+    }
+    env.ack_pending("s1");
+    attempt(env, args)
+}
