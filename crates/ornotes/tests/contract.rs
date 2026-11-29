@@ -176,7 +176,11 @@ fn shapes() -> Vec<(String, String)> {
     record("instructions list", env.json(&["instructions", "list"]));
     record(
         "instructions remove",
-        env.json(&["instructions", "remove", "i4"]),
+        env.json(&["instructions", "remove", "i4", "--reason", "Done with it."]),
+    );
+    record(
+        "instructions list --removed",
+        env.json(&["instructions", "list", "--removed"]),
     );
     // The resume made the start instruction pending again.
     env.ack_pending("s1");
@@ -539,7 +543,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "instructions remove",
-        "{instruction:{cadence:_,harness:_,id:_,layer:_,text:_}}",
+        "{instruction:{cadence:_,harness:_,id:_,layer:_,removed_at:_,removed_reason:_,removed_session:_,text:_}}",
+    ),
+    (
+        "instructions list --removed",
+        "{instructions:[{cadence:_,harness:_,id:_,layer:_,removed_at:_,removed_reason:_,removed_session:_,text:_}]}",
     ),
     (
         "workflow list",

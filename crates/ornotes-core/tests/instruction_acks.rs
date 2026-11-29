@@ -179,7 +179,15 @@ mod given_a_session_and_an_every_2_instruction {
     fn setup() -> (TestWorkspace, Workspace, Session, Instruction) {
         let mut test = TestWorkspace::new();
         let every_2 = test.write(|tx| {
-            instruction::add(tx, Layer::Global, None, None, Cadence::Every(2), "Review")
+            instruction::add(
+                tx,
+                Layer::Global,
+                None,
+                None,
+                Cadence::Every(2),
+                "Review",
+                None,
+            )
         });
         let started = start_session(&mut test, "s1");
         let workspace = test.workspace.clone();

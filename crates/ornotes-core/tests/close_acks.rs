@@ -151,6 +151,7 @@ mod given_an_empty_started_session_with_its_close_instruction_unacknowledged {
                 None,
                 Cadence::Close,
                 "Wrap up the Codex plan",
+                None,
             )
         });
 

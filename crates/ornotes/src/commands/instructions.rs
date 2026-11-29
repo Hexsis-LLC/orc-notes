@@ -4,9 +4,10 @@ use crate::cli::{InstructionsArgs, InstructionsCommand};
 use crate::context::Context;
 use crate::output::{CommandResult, Output, instruction_line, to_value};
 use crate::render::section;
+use ornotes_core::clock;
 use ornotes_core::detect::Locator;
 use ornotes_core::instruction::{self, Instruction, InstructionsView, Layer, PendingInstruction};
-use ornotes_core::session;
+use ornotes_core::session::{self, Session};
 use ornotes_core::types::{self, Reason};
 use ornotes_core::workflow_reference::WorkflowReference;
 use ornotes_core::workspace::{self, Workspace};
@@ -26,8 +27,16 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             let (added, due) = change(
                 ctx,
                 |_, _| Ok(*layer),
-                |tx, workspace| {
-                    instruction::add(tx, *layer, harness.as_deref(), workspace, *cadence, text)
+                |tx, workspace, acting| {
+                    instruction::add(
+                        tx,
+                        *layer,
+                        harness.as_deref(),
+                        workspace,
+                        *cadence,
+                        text,
+                        acting,
+                    )
                 },
             )?;
             Ok(Output::new(
@@ -40,7 +49,9 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             let (edited, due) = change(
                 ctx,
                 |tx, workspace| Ok(instruction::get(tx, id, workspace)?.layer),
-                |tx, workspace| instruction::edit(tx, id, workspace, text.as_deref(), *cadence),
+                |tx, workspace, acting| {
+                    instruction::edit(tx, id, workspace, text.as_deref(), *cadence, acting)
+                },
             )?;
             Ok(Output::new(
                 json!({"instruction": to_value(&edited)}),
@@ -48,34 +59,43 @@ pub fn run(args: &InstructionsArgs, ctx: &mut Context) -> CommandResult {
             )
             .with_instructions(due))
         }
-        Some(InstructionsCommand::Remove { id }) => {
+        Some(InstructionsCommand::Remove { id, reason }) => {
+            let reason = Reason::new(reason, "reason")?;
             let (removed, due) = change(
                 ctx,
                 |tx, workspace| Ok(instruction::get(tx, id, workspace)?.layer),
-                |tx, workspace| instruction::remove(tx, id, workspace),
+                |tx, workspace, acting| instruction::remove(tx, id, workspace, &reason, acting),
             )?;
             Ok(Output::new(
                 json!({"instruction": to_value(&removed)}),
-                format!("Removed {}", instruction_summary(&removed)),
+                format!(
+                    "Removed {} (reason: {})",
+                    instruction_summary(&removed),
+                    reason.as_str()
+                ),
             )
             .with_instructions(due))
         }
         Some(InstructionsCommand::Ack { id, note }) => ack(id, note.as_deref(), ctx),
         Some(InstructionsCommand::Pending) => pending(ctx),
-        Some(InstructionsCommand::List { layer, harness }) => {
+        Some(InstructionsCommand::List {
+            layer,
+            harness,
+            removed,
+        }) => {
             let locator = ctx.locator();
             let listed = ctx.store()?.read(|tx| {
                 let workspace = optional_workspace(tx, &locator)?.ok();
-                instruction::list(tx, workspace.as_ref(), *layer, harness.as_deref())
+                instruction::list(tx, workspace.as_ref(), *layer, harness.as_deref(), *removed)
             })?;
-            let text = if listed.is_empty() {
-                "No instructions.".to_owned()
-            } else {
-                listed
+            let text = match (listed.is_empty(), removed) {
+                (true, false) => "No instructions.".to_owned(),
+                (true, true) => "No removed instructions.".to_owned(),
+                (false, _) => listed
                     .iter()
-                    .map(instruction_line)
+                    .map(listed_line)
                     .collect::<Vec<_>>()
-                    .join("\n")
+                    .join("\n"),
             };
             Ok(Output::new(
                 json!({"instructions": to_value(&listed)}),
@@ -105,14 +125,34 @@ fn optional_workspace(
     }
 }
 
+/// One listed instruction as text; a removed one also says when, why, and
+/// by which session.
+fn listed_line(instruction: &Instruction) -> String {
+    let line = instruction_line(instruction);
+    match &instruction.removal {
+        Some(removal) => format!(
+            "{line}  removed {}{}: {}",
+            clock::age(&removal.removed_at),
+            removal
+                .removed_session
+                .as_deref()
+                .map(|session| format!(" by {session}"))
+                .unwrap_or_default(),
+            removal.removed_reason
+        ),
+        None => line,
+    }
+}
+
 /// Runs an instruction change in one transaction. `layer_of` names the layer
 /// the change touches; a workspace-layer change is a write in the acting
-/// session, held while instructions are pending in it, counted, and checked
-/// for due instructions, while a global or harness change names no session.
+/// session, which `f` gets, held while instructions are pending in it,
+/// counted, and checked for due instructions, while a global or harness
+/// change names no session.
 fn change<T>(
     ctx: &mut Context,
     layer_of: impl FnOnce(&Transaction<'_>, Option<&Workspace>) -> ornotes_core::Result<Layer>,
-    f: impl FnOnce(&Transaction<'_>, Option<&Workspace>) -> ornotes_core::Result<T>,
+    f: impl FnOnce(&Transaction<'_>, Option<&Workspace>, Option<&Session>) -> ornotes_core::Result<T>,
 ) -> Result<(T, Vec<Instruction>), Error> {
     let locator = ctx.locator();
     let acting = ctx.acting_name();
@@ -121,7 +161,7 @@ fn change<T>(
         let workspace = optional_workspace(tx, &locator)?;
         let layer = layer_of(tx, workspace.as_ref().ok())?;
         if layer != Layer::Workspace {
-            let value = f(tx, workspace.as_ref().ok())?;
+            let value = f(tx, workspace.as_ref().ok(), None)?;
             return Ok((value, Vec::new()));
         }
         let workspace = workspace?;
@@ -129,7 +169,7 @@ fn change<T>(
         let acting = session::acting(tx, &workspace, &name)?;
         known = Some(acting.name.clone());
         instruction::ensure_none_pending(tx, &acting)?;
-        let value = f(tx, Some(&workspace))?;
+        let value = f(tx, Some(&workspace), Some(&acting))?;
         let due = instruction::count_write(tx, &workspace, &acting)?;
         Ok((value, due))
     });

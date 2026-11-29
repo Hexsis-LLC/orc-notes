@@ -262,14 +262,22 @@ pub enum InstructionsCommand {
         #[arg(long, value_parser = parse_cadence)]
         cadence: Option<Cadence>,
     },
-    /// Remove an instruction.
-    Remove { id: String },
+    /// Remove an instruction, keeping it in history: it is never due again.
+    Remove {
+        id: String,
+        /// Why it is removed, kept on the instruction and its events.
+        #[arg(long)]
+        reason: String,
+    },
     /// List instructions.
     List {
         #[arg(long, value_parser = parse_layer)]
         layer: Option<Layer>,
         #[arg(long)]
         harness: Option<String>,
+        /// List only removed instructions, with their reasons.
+        #[arg(long)]
+        removed: bool,
     },
     /// Acknowledge an instruction pending in the acting session, once you
     /// have done what it says.

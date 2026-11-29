@@ -111,7 +111,15 @@ mod given_a_workspace_with_the_baseline {
             let mut test = setup();
             let workspace = test.workspace.clone();
             test.write(|tx| {
-                instruction::add(tx, Layer::Global, None, None, Cadence::Start, "Global one")?;
+                instruction::add(
+                    tx,
+                    Layer::Global,
+                    None,
+                    None,
+                    Cadence::Start,
+                    "Global one",
+                    None,
+                )?;
                 instruction::add(
                     tx,
                     Layer::Harness,
@@ -119,6 +127,7 @@ mod given_a_workspace_with_the_baseline {
                     None,
                     Cadence::Close,
                     "Claude Code one",
+                    None,
                 )?;
                 instruction::add(
                     tx,
@@ -127,6 +136,7 @@ mod given_a_workspace_with_the_baseline {
                     None,
                     Cadence::Close,
                     "Codex one",
+                    None,
                 )
             });
             test.read(|tx| instruction::view(tx, &workspace, Some("claude-code")))
@@ -175,6 +185,7 @@ mod given_a_workspace_with_the_baseline {
                 None,
                 Cadence::Start,
                 "Codex one",
+                None,
             )
         });
 

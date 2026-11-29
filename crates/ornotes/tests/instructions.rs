@@ -238,12 +238,13 @@ mod given_a_repository_without_instructions {
     }
 }
 
-mod given_a_global_instruction {
+mod given_a_global_start_instruction {
     use super::*;
 
-    #[test]
-    fn when_it_is_removed_then_it_is_no_longer_listed() {
+    /// An empty workspace with one global start instruction, i1.
+    fn setup() -> Env {
         let env = Env::new();
+        env.ok(&["init", "--empty"]);
         env.ok(&[
             "instructions",
             "add",
@@ -253,17 +254,92 @@ mod given_a_global_instruction {
             "--cadence",
             "start",
         ]);
-        env.ok(&["instructions", "remove", "i1"]);
+        env
+    }
 
-        let listed = env
-            .run_with(&env.outside(), &["--json", "instructions", "list"], &[])
-            .json();
+    #[test]
+    fn when_it_is_removed_without_a_reason_then_it_is_a_usage_error() {
+        let env = setup();
 
-        assert!(
-            listed["data"]["instructions"]
-                .as_array()
-                .unwrap()
-                .is_empty()
-        );
+        assert_eq!(env.run(&["instructions", "remove", "i1"]).code, 2);
+    }
+
+    mod when_it_is_removed_with_a_reason {
+        use super::*;
+
+        fn act() -> Env {
+            let env = setup();
+            env.ok(&["instructions", "remove", "i1", "--reason", "Outdated."]);
+            env
+        }
+
+        #[test]
+        fn then_it_is_no_longer_listed() {
+            let listed = act().json(&["instructions", "list"]);
+            assert!(
+                listed["data"]["instructions"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[test]
+        fn then_the_removed_list_shows_it_with_its_reason() {
+            let listed = act().json(&["instructions", "list", "--removed"]);
+            let found = &listed["data"]["instructions"][0];
+            assert_eq!(
+                (found["id"].clone(), found["removed_reason"].clone()),
+                ("i1".into(), "Outdated.".into())
+            );
+        }
+
+        #[test]
+        fn then_the_removed_list_in_text_mode_shows_its_reason() {
+            let text = act().ok(&["instructions", "list", "--removed"]).stdout;
+            assert!(text.contains("Outdated."), "{text}");
+        }
+
+        #[test]
+        fn then_it_is_never_due_again() {
+            let started = act().json(&["session", "start", "s1", "--harness", "claude-code"]);
+            assert!(instruction_texts(&started).is_empty());
+        }
+
+        #[test]
+        fn then_editing_it_is_refused_as_not_found() {
+            let envelope = act().json(&["instructions", "edit", "i1", "--text", "Back."]);
+            assert_eq!(envelope["error"]["code"], "INSTRUCTION_NOT_FOUND");
+        }
+    }
+
+    mod when_it_is_removed_while_pending_in_a_session {
+        use super::*;
+
+        fn act() -> Env {
+            let env = setup();
+            env.ok(&["session", "start", "s1", "--harness", "claude-code"]);
+            env.ok(&["instructions", "remove", "i1", "--reason", "Outdated."]);
+            env
+        }
+
+        #[test]
+        fn then_nothing_is_pending_in_the_session() {
+            let pending = act().json(&["--session", "s1", "instructions", "pending"]);
+            assert!(
+                pending["data"]["pending_instructions"]
+                    .as_array()
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        #[test]
+        fn then_the_session_can_write() {
+            assert_eq!(
+                act().run(&["--session", "s1", "log", "add", "Free."]).code,
+                0
+            );
+        }
     }
 }

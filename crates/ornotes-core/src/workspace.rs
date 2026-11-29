@@ -5,6 +5,7 @@ use crate::baseline;
 use crate::clock;
 use crate::detect::Locator;
 use crate::error::{Error, ErrorCode, Result};
+use crate::instruction;
 use crate::types::{slugify, validate_slug};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
@@ -227,6 +228,7 @@ pub fn init(
             copy_from(conn, source_workspace.expect("looked up above").id, id)?
         }
     }
+    instruction::record_added_in_workspace(conn, id)?;
 
     conn.query_row(&format!("{SELECT} WHERE w.id = ?1"), [id], from_row)
         .map_err(Into::into)
@@ -370,7 +372,7 @@ fn copy_from(conn: &Connection, from: i64, to: i64) -> Result<()> {
     conn.execute(
         "INSERT INTO instructions (layer, workspace_id, cadence, text, created_at, updated_at)
          SELECT 'workspace', ?2, cadence, text, ?3, ?3 FROM instructions
-          WHERE layer = 'workspace' AND workspace_id = ?1 ORDER BY id",
+          WHERE layer = 'workspace' AND workspace_id = ?1 AND removed_at IS NULL ORDER BY id",
         params![from, to, now],
     )?;
     Ok(())
