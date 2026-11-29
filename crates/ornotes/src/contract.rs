@@ -107,7 +107,7 @@ mod tests {
         "ornotes entry history <entry>",
         "ornotes entry diff <entry> <from> <to>",
         "ornotes entry delete <entry> --reason",
-        "ornotes entry restore <entry> --human-note --human-note-file",
+        "ornotes entry restore <entry> --reason --human-note --human-note-file",
         "ornotes entry human-note <entry> --version",
         "ornotes entry human-note set <entry> --text --file",
         "ornotes entry link <entry> --part-of --blocked-by --related-to --replace --reason",

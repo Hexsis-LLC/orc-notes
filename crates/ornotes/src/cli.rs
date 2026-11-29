@@ -770,6 +770,9 @@ pub enum EntryCommand {
     /// Restore a deleted entry.
     Restore {
         entry: String,
+        /// Why it is restored, kept in its history.
+        #[arg(long, required = true)]
+        reason: String,
         #[command(flatten)]
         human_note: HumanNoteFlags,
     },

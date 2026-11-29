@@ -333,7 +333,9 @@ mod given_a_deleted_finished_entry_still_holding_fog {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_deleted();
-            let error = test.write_err(|tx| entry::restore(tx, &workspace, &session, "e4"));
+            let error = test.write_err(|tx| {
+                entry::restore(tx, &workspace, &session, "e4", &reason("still needed"))
+            });
             (test, workspace, error)
         }
 

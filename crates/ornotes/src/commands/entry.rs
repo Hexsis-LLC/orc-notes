@@ -230,11 +230,13 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
         }
         EntryCommand::Restore {
             entry: id,
+            reason,
             human_note,
         } => {
+            let reason = Reason::new(reason, "reason")?;
             let human_note = read_human_note(human_note)?;
             let notes = ChangeNotes {
-                reason: None,
+                reason: Some(&reason),
                 human_note: human_note.as_ref(),
             };
             let (restored, due) = ctx.session_write(|tx, workspace, session| {

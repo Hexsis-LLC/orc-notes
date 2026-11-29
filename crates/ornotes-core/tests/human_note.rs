@@ -12,7 +12,7 @@ use ornotes_core::session::Session;
 use ornotes_core::types::HumanNote;
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{Error, ErrorCode};
-use support::{TestWorkspace, add_entry, start_session};
+use support::{TestWorkspace, add_entry, reason, start_session};
 
 /// Session s1 holding e1 in `work`/`doing`.
 fn setup() -> (TestWorkspace, Workspace, Session) {
@@ -273,7 +273,10 @@ mod given_a_deleted_entry {
                 &workspace,
                 &session,
                 "e1",
-                ChangeNotes::human_note(&written),
+                ChangeNotes {
+                    reason: Some(&reason("still needed")),
+                    human_note: Some(&written),
+                },
             )
         });
 

@@ -431,7 +431,9 @@ mod given_an_entry_deleted_while_waiting_on_the_human {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_deleted();
-            let error = test.write_err(|tx| entry::restore(tx, &workspace, &session, "e1"));
+            let error = test.write_err(|tx| {
+                entry::restore(tx, &workspace, &session, "e1", &reason("still needed"))
+            });
             (test, workspace, error)
         }
 
@@ -459,7 +461,10 @@ mod given_an_entry_deleted_while_waiting_on_the_human {
                 &workspace,
                 &session,
                 "e1",
-                ChangeNotes::human_note(&note),
+                ChangeNotes {
+                    reason: Some(&reason("still needed")),
+                    human_note: Some(&note),
+                },
             )
         });
 

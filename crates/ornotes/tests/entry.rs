@@ -505,7 +505,7 @@ mod given_done_unfinished_and_deleted_entries {
     #[test]
     fn when_the_deleted_entry_is_restored_then_it_is_listed_again() {
         let env = setup();
-        env.write(&["entry", "restore", "e4"]);
+        env.write(&["entry", "restore", "e4", "--reason", "still needed"]);
 
         assert!(ids(&env.json(&["entry", "list", "--all"])).contains(&"e4".to_owned()));
     }

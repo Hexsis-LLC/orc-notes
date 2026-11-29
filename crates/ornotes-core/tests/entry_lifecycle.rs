@@ -1,6 +1,6 @@
 mod support;
 
-use ornotes_core::entry::{self, ListFilter, NewEntry};
+use ornotes_core::entry::{self, ChangeNotes, ListFilter, NewEntry};
 use ornotes_core::session::{self, Session};
 use ornotes_core::workspace::Workspace;
 use ornotes_core::{ErrorCode, fog};
@@ -87,8 +87,19 @@ mod given_a_dropped_entry {
         #[test]
         fn then_restoring_it_lists_it_again() {
             let (mut test, workspace, session) = act();
-            test.write(|tx| entry::restore(tx, &workspace, &session, "e2"));
+            test.write(|tx| {
+                entry::restore(tx, &workspace, &session, "e2", &reason("still needed"))
+            });
             assert!(live_ids(&mut test, &workspace).contains(&"e2".to_owned()));
+        }
+
+        #[test]
+        fn then_restoring_it_without_a_reason_is_refused_as_reason_required() {
+            let (mut test, workspace, session) = act();
+            let error = test.write_err(|tx| {
+                entry::restore_with(tx, &workspace, &session, "e2", ChangeNotes::default())
+            });
+            assert_eq!(error.code, ErrorCode::ReasonRequired);
         }
     }
 
@@ -96,7 +107,9 @@ mod given_a_dropped_entry {
     fn when_it_is_restored_without_being_deleted_then_it_is_refused() {
         let (mut test, workspace, session) = setup_dropped();
 
-        let error = test.write_err(|tx| entry::restore(tx, &workspace, &session, "e2"));
+        let error = test.write_err(|tx| {
+            entry::restore(tx, &workspace, &session, "e2", &reason("still needed"))
+        });
 
         assert_eq!(error.code, ErrorCode::EntryNotDeleted);
     }

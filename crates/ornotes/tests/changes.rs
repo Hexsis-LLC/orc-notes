@@ -147,7 +147,7 @@ mod given_an_entry_in_doing {
         let env = setup();
         env.write(&["entry", "status", "e1", "done"]);
         env.write(&["entry", "delete", "e1", "--reason", "shipped"]);
-        env.write(&["entry", "restore", "e1"]);
+        env.write(&["entry", "restore", "e1", "--reason", "still needed"]);
 
         let line = line_about(&env, "e1@4", "e1");
 

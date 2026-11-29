@@ -365,7 +365,10 @@ fn shapes() -> Vec<(String, String)> {
         "entry delete",
         in_s2(&["entry", "delete", "e3", "--reason", "answered"]),
     );
-    record("entry restore", in_s2(&["entry", "restore", "e3"]));
+    record(
+        "entry restore",
+        in_s2(&["entry", "restore", "e3", "--reason", "still needed"]),
+    );
     // An entry in a status with a check-within rule, aged past it.
     in_s2(&[
         "workflow",

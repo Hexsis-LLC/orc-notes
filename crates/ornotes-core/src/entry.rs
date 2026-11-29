@@ -137,7 +137,7 @@ pub fn get_live(conn: &Connection, workspace: &Workspace, id: &str) -> Result<En
     if entry.deleted {
         return Err(Error::new(
             ErrorCode::EntryDeleted,
-            format!("{id} is deleted; run `ornotes entry restore {id}` first"),
+            format!("{id} is deleted; run `ornotes entry restore {id} --reason <text>` first"),
         ));
     }
     Ok(entry)
@@ -2165,17 +2165,21 @@ fn ensure_deletable(
     Ok(())
 }
 
-/// Restores a deleted entry.
+/// Restores a deleted entry, keeping `reason` on the version it writes
+/// (spec FR-023).
 pub fn restore(
     conn: &Connection,
     workspace: &Workspace,
     acting: &Session,
     id: &str,
+    reason: &Reason,
 ) -> Result<Entry> {
-    restore_with(conn, workspace, acting, id, ChangeNotes::default())
+    restore_with(conn, workspace, acting, id, ChangeNotes::reason(reason))
 }
 
-/// [`restore`] with the notes the change records.
+/// [`restore`] with the notes the change records. Restoring always needs a
+/// reason, as deleting does, so `notes` without one is refused with
+/// `REASON_REQUIRED` before anything changes.
 pub fn restore_with(
     conn: &Connection,
     workspace: &Workspace,
@@ -2183,6 +2187,15 @@ pub fn restore_with(
     id: &str,
     notes: ChangeNotes<'_>,
 ) -> Result<Entry> {
+    if notes.reason.is_none() {
+        return Err(Error::new(
+            ErrorCode::ReasonRequired,
+            format!(
+                "restoring {id} needs a reason, kept on the version it writes; run `ornotes entry restore {id} --reason <text>`"
+            ),
+        )
+        .with_details(json!({"entry": id})));
+    }
     let entry = get(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
     if !entry.deleted {

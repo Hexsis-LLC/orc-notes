@@ -38,7 +38,10 @@ mod given_a_deleted_entry_whose_blocker_was_reopened {
         use super::*;
 
         fn act() -> Run {
-            attempt(&setup(), &["entry", "restore", "e2"])
+            attempt(
+                &setup(),
+                &["entry", "restore", "e2", "--reason", "still needed"],
+            )
         }
 
         #[test]
@@ -63,7 +66,10 @@ mod given_a_deleted_entry_whose_blocker_was_reopened {
 
         fn act() -> (Env, Run) {
             let env = setup();
-            let refused = attempt(&env, &["entry", "restore", "e2"]);
+            let refused = attempt(
+                &env,
+                &["entry", "restore", "e2", "--reason", "still needed"],
+            );
             let run = run_advice(&env, &advised(&refused)[0], REASON);
             (env, run)
         }
@@ -114,10 +120,16 @@ mod given_a_deleted_entry_whose_blocker_was_reopened {
 
         fn act() -> (Env, Run) {
             let env = setup();
-            let refused = attempt(&env, &["entry", "restore", "e2"]);
+            let refused = attempt(
+                &env,
+                &["entry", "restore", "e2", "--reason", "still needed"],
+            );
             run_advice(&env, &advised(&refused)[0], "the bug is separate work");
             env.ack_pending("s1");
-            let run = attempt(&env, &["entry", "restore", "e2"]);
+            let run = attempt(
+                &env,
+                &["entry", "restore", "e2", "--reason", "still needed"],
+            );
             (env, run)
         }
 
