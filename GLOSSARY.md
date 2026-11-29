@@ -36,9 +36,17 @@ _Avoid_: Task, ticket, card, item
 A versioned note on an **Entry**, beside the agent's body, written for a person who may know little about the project: what the entry is, why it needs the human, the options, and the agent's recommendation, in ASD-STE100 Simplified Technical English. Agents see it only when they ask for it.
 _Avoid_: Summary, comment, description
 
+**Next step**:
+The one short action that comes next on an unfinished **Entry**, and who takes it: the **Orchestrator**, a **Subagent**, or the human.
+_Avoid_: Next action, to-do, plan
+
 **Session log**:
-A **Session**'s chronological, append-only journal: lines that each have their text, time, and session, and can name related **Entries**. It holds decisions, approvals, merges, and other events that aren't one entry's state.
-_Avoid_: Checkpoint, activity feed, changelog
+A **Session**'s chronological, append-only journal: lines that each have their text, time, and session, and can name related **Entries** and create **Follow-ups**. It holds decisions, approvals, merges, and other events that aren't one entry's state.
+_Avoid_: Checkpoint (a **Checkpoint** is the check OR Notes runs over a session, not its log), activity feed, changelog
+
+**Follow-up**:
+An **Entry** that a **Session log** line creates for something the line defers, promises, or hands off, related to the entries the line names.
+_Avoid_: Reminder, promise, action item
 
 **Version**:
 The state of an **Entry** after one change. Every change makes a new version, which can carry the reason for the change, and past versions can be read and compared.
@@ -71,7 +79,7 @@ What agents should know and do as they work, in three layers: global, per **Harn
 _Avoid_: Guide, playbook, rules
 
 **Cadence**:
-When one of the **Instructions** applies: when a **Session** starts, resumes, or reopens, every N writes, or when it closes. An instruction that comes due is pending until it gets an **Acknowledgement**.
+When one of the **Instructions** applies: when a **Session** starts, resumes, or reopens, every N writes, every N writes once a set time has also passed, or when it closes. An instruction that comes due is pending until it gets an **Acknowledgement**.
 _Avoid_: Schedule, frequency, trigger
 
 **Acknowledgement**:
@@ -79,8 +87,26 @@ An agent's record that it has read and acted on something the CLI held its write
 _Avoid_: Confirmation, receipt
 
 **Staleness rule**:
-A rule an agent declares for when its work goes stale: a check-within rule on a **Status**, after which an **Entry** in it is overdue, or an idle-after rule on a **Workspace**, after which an open **Session** is stale. The CLI enforces it; OR Notes has no built-in threshold.
+A rule an agent declares for when its work goes stale: a check-within rule on a **Status**, after which an **Entry** in it is overdue, or an idle-after rule on a **Workspace**, after which an open **Session** is stale. The CLI enforces it; OR Notes has no default staleness rule.
 _Avoid_: Timeout, deadline, threshold
+
+### Catching what slips
+
+**Drift**:
+The state of an unfinished **Entry** that the **Session log** has named a set number of times since its **Next step** last changed, so the next step may no longer say what happens next.
+_Avoid_: Stale, overdue
+
+**Checkpoint**:
+A check OR Notes runs for a **Session**, listing what may have slipped since the last one as items the **Orchestrator** settles one by one. It is neither the **Session log** nor a file kept beside it.
+_Avoid_: Review, sweep, audit
+
+**Friction**:
+Something that slowed down or tripped up the **Orchestrator**, such as a command it had to retry or a shell-quoting error, recorded under a key that names its cause so repeats count together.
+_Avoid_: Pain point, incident, annoyance
+
+**Friction policy**:
+The user's choice of how the **Orchestrator** settles **Friction** that keeps coming back: bring it to the user, fix or file it, or add to its own **Instructions**. It is set for every **Workspace** or for one, and for one kind of friction or every kind.
+_Avoid_: Friction rule, friction setting
 
 ### Maps
 

@@ -65,6 +65,8 @@ Changed on 2026-11-29: a workspace's instructions are now one of three layers, b
 
 Changed on 2026-11-29: agents now declare their own staleness rules and the CLI enforces them; built-in thresholds stay rejected ([decision](#enforce-the-staleness-rules-agents-declare)).
 
+Changed on 2026-11-29: drift, friction, and checkpoints bring built-in defaults (3 log lines, 3 occurrences, and 10 writes and 20 minutes), which the agent changes for a workspace only on the user's word, recorded with `--user-said` ([drift](#refuse-writes-to-an-entry-whose-next-step-has-drifted), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), [friction](#track-friction-and-bring-it-to-the-user)). This narrows "OR Notes has no built-in threshold for stale work"; staleness rules still have no default. It also narrows "CLI updates never change an existing workspace": these defaults and the new rules apply to existing workspaces once the CLI is updated, but the CLI still changes no workspace's workflows or instructions. The baseline's instruction to list unfinished entries and open fog every 10 writes is left out only of new workspaces, and the agent removes it from older ones. The owner accepted both narrowings when approving those decisions.
+
 ## Organise work into resumable orchestration sessions
 
 Accepted on 2026-11-28. Every **Entry** belongs to one **Session**, an orchestration session that any agent can resume, so one orchestrator's work is never confused with another's. A session closes only when an agent deliberately closes it, and not while it holds any **Fog items** or unfinished entries, those in a status outside the done group. Before closing, an agent moves each unfinished entry to another session or abandons it by moving it to a done-group status such as "dropped", and turns each fog item into an entry, moves it to another session, or removes it. A fog item moves with the entry it's attached to; moved to another session on its own, it goes to that session's top level or to an entry there that the agent names. Agents judge which sessions are stale; the skill tells an agent to look for them when a new agent conversation starts and to ask the user whether to clean them up. Cleaning up closes a session, which stays readable and can be reopened; deleting one is a separate command.
@@ -72,6 +74,8 @@ Accepted on 2026-11-28. Every **Entry** belongs to one **Session**, an orchestra
 Changed on 2026-11-29: each session also keeps a **Session log**, and resuming a session shows where it stands, including its most recent log lines and the entries waiting on the human ([decision](#keep-the-orchestrators-log-in-or-notes)).
 
 Changed on 2026-11-29: a fog item is now dismissed with a reason instead of removed ([decision](#end-fog-by-promoting-or-dismissing-it)); stale sessions follow the idle-after rule an agent declares for the workspace ([decision](#enforce-the-staleness-rules-agents-declare)); and reopening, deleting, and restoring a session each need a reason ([decision](#require-a-reason-for-every-consequential-change)).
+
+Changed on 2026-11-29: closing a session is also refused while a checkpoint item or a friction key is pending in it ([checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), [friction](#track-friction-and-bring-it-to-the-user)).
 
 ## Version every change to an entry
 
@@ -151,6 +155,8 @@ Accepted on 2026-11-29. OR Notes is meant to be an orchestrator's only log, so a
 
 Changed on 2026-11-29: `ornotes session show <name>` prints the same summary as resuming the session, for re-reading it, without recording a resume, changing the harness, or making any instruction pending again. Resuming still starts each agent conversation and follows compaction. This narrows "with no separate command" ([issue #32](https://github.com/exaby73/or-notes/issues/32)).
 
+Changed on 2026-11-29: resuming a session also shows each unfinished and waiting entry's next step, each log line's follow-ups, the open checkpoint's pending items, and the pending friction keys, and a log line can create follow-up entries in the same command ([follow-ups](#turn-promises-in-the-log-into-follow-up-entries), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item)). The "checkpoint file" this decision rules out is a file kept beside OR Notes, not a **Checkpoint**, which OR Notes runs itself.
+
 ## Manage all project tooling with asdf
 
 Accepted on 2026-11-29. Every tool needed to work on OR Notes comes through asdf, pinned in `.tool-versions` at the repository root: the Rust toolchain, Task, and everything `Taskfile.yml` and the scripts need, including Node.js, which runs `npx skills`, and pnpm for the desktop app. A fresh machine with only asdf, Git, and basic system tools must be able to set up, build, and test the project: `scripts/bootstrap.sh` installs the pinned tools, then `task setup` and `task check` run. [setup.md](development/setup.md) lists each pinned tool and says how.
@@ -174,6 +180,8 @@ Changed on 2026-11-29: a session write that carries out pending instructions can
 ## Enforce the staleness rules agents declare
 
 Accepted on 2026-11-29. Agents declare when their work goes stale, and the CLI enforces their rules: a status can carry a check-within rule (for example `workflow status set question asked --check-within 1d`), and a workspace an idle-after rule for its sessions. Built-in thresholds stay rejected: every rule is the agent's own. `entry list --overdue` lists entries past their rule, a session's writes are refused while it holds an overdue entry until each is moved or touched with a note, and starting or resuming a session is refused while another session is stale until each is closed or kept with a reason. This narrows "OR Notes has no built-in threshold for stale work" in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and "agents judge which sessions are stale" in [Organise work into resumable orchestration sessions](#organise-work-into-resumable-orchestration-sessions) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+Changed on 2026-11-29: "Built-in thresholds stay rejected" now holds for staleness rules only: drift, friction, and checkpoints have built-in defaults, which the agent changes only on the user's word ([drift](#refuse-writes-to-an-entry-whose-next-step-has-drifted), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), [friction](#track-friction-and-bring-it-to-the-user)). The owner accepted this narrowing. A pending friction key or checkpoint item now refuses a session's writes before an overdue entry does, and giving an overdue entry a new next step with `ornotes entry next` clears it, as touching it does.
 
 ## Require a reason for every consequential change
 
