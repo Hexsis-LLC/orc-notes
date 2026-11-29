@@ -39,9 +39,9 @@ Every route is a SvelteKit path. Filtered views carry [ADR 0003](../adr/0003-ref
 | `/w/<workspace>` | Redirects to the workspace's remembered view. |
 | `/w/<workspace>/list` | The grouped list, with filters as search parameters. |
 | `/w/<workspace>/kanban` | The Kanban view, with filters as search parameters. |
-| `/w/<workspace>/map` | The workspace map, with filters as search parameters. |
-| `/w/<workspace>/map/session/<session>` | A session's map. |
-| `/w/<workspace>/map/entry/<entry>` | An entry's own map, with a breadcrumb back. |
+| `/w/<workspace>/map` | The workspace map, with filters as search parameters; `?focus=<entry>` opens it centred on that entry's card. |
+| `/w/<workspace>/map/session/<session>` | A session's map; `?focus=<entry>` as above. |
+| `/w/<workspace>/map/entry/<entry>` | An entry's own map, with a breadcrumb back whose links open each map up the chain centred on the card it came from; `?focus=<entry>` as above. |
 | `/w/<workspace>/activity` | The activity feed; `?session=<session>` filters it. |
 | `/w/<workspace>/session/<session>/log` | A session's Log tab: its session log, newest first. |
 | `/w/<workspace>/instructions` | The workspace's Instructions tab; `?focus=<instruction>` brings one into view. |
@@ -50,7 +50,19 @@ Every route is a SvelteKit path. Filtered views carry [ADR 0003](../adr/0003-ref
 | `/w/<workspace>/entry/<entry>/version/<n>` | The entry as it was at version `n`. |
 | `/w/<workspace>/entry/<entry>/compare/<from>..<to>` | A comparison of two versions. |
 
-The remembered view (list, map, or Kanban) and the "Show dismissed fog" toggle are view preferences in the webview's storage. Neither is part of any reference, and a storage failure falls back to the list and to dismissed fog hidden.
+The remembered view (list, map, or Kanban), the "Show dismissed fog" toggle, and each map's pan and zoom are view preferences in the webview's storage. None is part of any reference, `?focus=` included, and a storage failure falls back to the list, to dismissed fog hidden, and to each map fitted.
+
+### The map canvas
+
+Each map is a canvas that pans and zooms like Figma's ([decision](../product-decisions.md#make-the-map-a-canvas-that-pans-and-zooms)), on the workspace map, a session's map, and an entry's own map.
+
+- **The camera:** a pan and a zoom, `{ x, y, zoom }`, where a map point `(mx, my)` is drawn at `(x + mx × zoom, y + my × zoom)` (`src/lib/components/map/camera.ts`). The map is laid out once at 100% and moved by one CSS `transform` on its layer, so a gesture never lays out a card again. The layer takes `will-change: transform` only during a gesture, so at rest WebKit draws text sharp at the new zoom.
+- **Pan:** two-finger scrolling and the wheel pan in both directions, through a non-passive `wheel` listener that stops the page scrolling. A drag on empty canvas, or with Space held, or with the middle button, pans; a drag that starts on a card, link, or button doesn't. Arrow keys pan 64 px, or 256 px with Shift, while the canvas itself has focus.
+- **Zoom:** WebKit's `gesturestart` and `gesturechange` (a trackpad pinch) and the wheel with Cmd or Ctrl zoom about the pointer, at most 1.25× an event. Cmd +, Cmd −, and Cmd 0 step through 10, 25, 50, 75, 100, 125, 150, 200, 300, and 400% about the canvas's centre, or go to 100%; Shift 1 fits. Zoom stays between 10% and 400%. None of these keys acts while a text field has focus.
+- **Zoom control:** bottom left, on the gutter, opposite the Key: zoom out, the zoom as a percentage, zoom in, Fit, and 100%, each with its shortcut in its tooltip.
+- **Opening:** a map opens centred on the card in `?focus=` at the zoom that shows it whole (never above 100%), or else where it was left on this machine (`ornotes.camera.<workspace>[/session/<s> | /entry/<e>]`), or else fitted to its cards from the canvas's top left, never above 100%, with the map's own padding as the margin, so a map that fits at 100% opens with its cards on the gutter, as before the canvas. Fit (Shift 1) does the same. A card that takes focus comes into view, moving the map as little as it can.
+- **Motion:** the zoom control's and the keys' zooms ease for 150 ms; gestures follow the fingers. With reduced motion, every zoom is an instant jump.
+- **Kept:** chain highlighting, drill-down, filter dimming, the dismissed-fog toggle, the cards' focus order, and the list below 640 px work as before; the list has no canvas.
 
 ## The command contract
 
@@ -194,7 +206,7 @@ The icons are one set on a 24-unit grid, drawn at 16 px with a 1.6 stroke (`src/
 
 ### Motion
 
-Motion shows state only, in 150 ms with an ease-out curve, such as the "Agent notes" chevron turning. Reduced motion turns it off.
+Motion shows state only, in 150 ms with an ease-out curve, such as the "Agent notes" chevron turning, or the map easing to a new zoom. Reduced motion turns it off.
 
 ### The window
 

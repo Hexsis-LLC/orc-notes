@@ -1,13 +1,17 @@
 /**
- * The app's view preferences on this machine (FR-008, FR-026), kept in the
- * webview's storage. A storage failure falls back to the defaults: the list
- * view, and dismissed fog hidden. Neither preference is part of any reference.
+ * The app's view preferences on this machine (FR-008, FR-026, FR-032), kept in
+ * the webview's storage. A storage failure falls back to the defaults: the
+ * list view, dismissed fog hidden, and each map fitted. No preference is part
+ * of any reference.
  */
+import { isCamera, type Camera } from '$lib/components/map/camera';
+
 export type EntriesView = 'list' | 'map' | 'kanban';
 
 const views: readonly EntriesView[] = ['list', 'map', 'kanban'];
 const viewKey = (workspace: string) => `ornotes.view.${workspace}`;
 const fogKey = 'ornotes.showDismissedFog';
+const cameraKey = (map: string) => `ornotes.camera.${map}`;
 
 function read(key: string): string | null {
 	try {
@@ -46,3 +50,17 @@ class FogPreference {
 
 /** Whether the map and entry detail show dismissed fog; off by default. */
 export const dismissedFog = new FogPreference();
+
+/** Where a map was last panned and zoomed to on this machine, or null. */
+export function rememberedCamera(map: string): Camera | null {
+	try {
+		const stored: unknown = JSON.parse(read(cameraKey(map)) ?? 'null');
+		return isCamera(stored) ? { x: stored.x, y: stored.y, zoom: stored.zoom } : null;
+	} catch {
+		return null;
+	}
+}
+
+export function rememberCamera(map: string, camera: Camera): void {
+	write(cameraKey(map), JSON.stringify({ x: camera.x, y: camera.y, zoom: camera.zoom }));
+}

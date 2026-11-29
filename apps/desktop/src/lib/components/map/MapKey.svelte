@@ -19,6 +19,7 @@
 		Columns follow “blocked by” depth. Point at or focus a card to light its chain. Cards with
 		<Icon name="map" /> open their own map.
 	</p>
+	<p>Scroll or drag to pan. Pinch, or scroll with Command held, to zoom.</p>
 </aside>
 
 <style>
@@ -60,6 +61,11 @@
 		border-top: 1px solid var(--line);
 		font: var(--type-meta);
 		color: var(--text-3);
+	}
+	p + p {
+		margin-top: var(--space-2);
+		padding-top: 0;
+		border-top: 0;
 	}
 	p :global(.icon) {
 		vertical-align: -3px;

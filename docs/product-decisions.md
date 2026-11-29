@@ -219,6 +219,10 @@ Accepted on 2026-11-29. The owner asked: "can we get rid of the title bar and ha
 
 Changed on 2026-11-29: after running the app, the owner said: "The positioning of the traffic lights is not good. It seems like there's too little padding on top. Please fix that according to Apple guidelines on how this should be working and how other apps do it. I want it to look like a native macOS app." The window now has a unified title bar and toolbar, as Finder, Notes, and Mail do, so macOS places the lights itself in its 52 pt band instead of at a hand-picked offset, and the app's toolbar and the sidebar's top band match that height ([design](design/desktop-app.md#the-window)).
 
+## Make the map a canvas that pans and zooms
+
+Accepted on 2026-11-29. The owner asked: "In the map view, I want it to work like a canvas. I want to be able to pan and scroll like Figma, similar to how Glass Page does it. You can look at Glass Page's code if you want, since it's also Svelte, but I want there to be scrolling, panning, zooming in, and all that jazz." The workspace map, a session's map, and an entry's own map pan with two fingers, a drag on empty canvas, Space and a drag, and the arrow keys, and zoom between 10% and 400% with a pinch, Cmd and the wheel, Cmd +, Cmd −, and Cmd 0, and Shift 1 to fit. A zoom control in the corner shows the percentage. A map opens fitted, or centred on the entry a link names, and remembers its pan and zoom on this machine, outside any reference. Glass Page was studied for the approach only; OR Notes has its own implementation ([design](design/desktop-app.md#the-map-canvas), [track](https://github.com/exaby73/or-notes/issues/17)).
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.

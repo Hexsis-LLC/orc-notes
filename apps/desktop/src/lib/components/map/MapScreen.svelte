@@ -2,8 +2,9 @@
 	A map screen: the workspace's, a session's, or an entry's (FR-006). It
 	reads the map and every entry, so a card blocked by an entry outside the
 	map knows whether that blocker is done, and an entry's map can lead back
-	through its parents. Filters dim what doesn't match (FR-009), and one
-	toggle shows dismissed fog (FR-026).
+	through its parents, each opened on the entry it came from. Filters dim
+	what doesn't match (FR-009), one toggle shows dismissed fog (FR-026), and
+	each map remembers where it was panned and zoomed (FR-032).
 -->
 <script lang="ts">
 	import { resolve } from '$app/paths';
@@ -22,13 +23,16 @@
 		workspace,
 		scope,
 		filter,
-		path
+		path,
+		focus = null
 	}: {
 		workspace: string;
 		scope: MapScope;
 		filter: Filter;
 		/** This map's resolved route, for the filter bar. */
 		path: string;
+		/** The entry the map opens centred on, from `?focus=`. */
+		focus?: string | null;
 	} = $props();
 
 	const context = getWorkspace();
@@ -64,6 +68,8 @@
 		resolve('/w/[workspace]/map/session/[session]', { workspace, session });
 	const entryHref = (entry: string) =>
 		resolve('/w/[workspace]/map/entry/[entry]', { workspace, entry });
+	/** A map's route that opens centred on an entry's card. */
+	const centredOn = (href: string, entry: string) => `${href}?focus=${encodeURIComponent(entry)}`;
 
 	/** The parents of an entry, outermost first. */
 	function parentsOf(entry: EntrySummary, entries: Map<string, EntrySummary>): EntrySummary[] {
@@ -93,16 +99,31 @@
 			const entry = entries?.get(scope.entry);
 			if (!entries || !entry)
 				return [...base, { label: 'Map', href: mapHref() }, { label: scope.entry }];
+			// Each map up the chain opens centred on the card this one came from.
+			const parents = parentsOf(entry, entries);
+			const outermost = parents[0]?.id ?? entry.id;
 			return [
 				...base,
-				{ label: 'Map', href: mapHref() },
-				{ label: entry.session, href: sessionHref(entry.session) },
-				...parentsOf(entry, entries).map((p) => ({ label: p.id, href: entryHref(p.id) })),
+				{ label: 'Map', href: centredOn(mapHref(), outermost) },
+				{ label: entry.session, href: centredOn(sessionHref(entry.session), outermost) },
+				...parents.map((p, i) => ({
+					label: p.id,
+					href: centredOn(entryHref(p.id), parents[i + 1]?.id ?? entry.id)
+				})),
 				{ label: entry.id }
 			];
 		}
 		return null;
 	});
+
+	/** The key this map's pan and zoom are remembered by on this machine. */
+	let view = $derived(
+		scope.entry
+			? `${workspace}/entry/${scope.entry}`
+			: scope.session
+				? `${workspace}/session/${scope.session}`
+				: workspace
+	);
 
 	let label = $derived(
 		scope.entry
@@ -145,7 +166,7 @@
 	{:else if layout && layout.lanes.length === 0}
 		<p class="empty">Nothing on this map yet.</p>
 	{:else if layout}
-		<MapView {layout} {workspace} {label} matches={matching.value ?? null} />
+		<MapView {layout} {workspace} {label} {view} {focus} matches={matching.value ?? null} />
 		<div class="key"><MapKey /></div>
 	{/if}
 </div>

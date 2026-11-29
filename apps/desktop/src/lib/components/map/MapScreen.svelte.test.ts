@@ -75,13 +75,26 @@ describe("Given AC-009's session map", () => {
 			expect([card('e5') !== null, card('e6') !== null]).toEqual([true, true]);
 		});
 
-		it("Then a breadcrumb leads back to the session's map", () => {
+		it("Then a breadcrumb leads back to the session's map, centred on e4", () => {
 			expect(currentView.crumbs.map((c) => [c.label, c.href])).toEqual([
 				['Workspaces', '/'],
 				['ws', '/w/ws'],
-				['Map', '/w/ws/map'],
-				['s1', '/w/ws/map/session/s1'],
+				['Map', '/w/ws/map?focus=e4'],
+				['s1', '/w/ws/map/session/s1?focus=e4'],
 				['e4', undefined]
+			]);
+		});
+	});
+
+	describe("When e5's own map shows, e5 inside e4", () => {
+		beforeEach(() => show({ scope: 'entry', entry: node('e5'), sessions: [] }, { entry: 'e5' }));
+
+		it("Then the breadcrumb to e4's map opens it centred on e5", () => {
+			expect(currentView.crumbs.map((c) => [c.label, c.href]).slice(2)).toEqual([
+				['Map', '/w/ws/map?focus=e4'],
+				['s1', '/w/ws/map/session/s1?focus=e4'],
+				['e4', '/w/ws/map/entry/e4?focus=e5'],
+				['e5', undefined]
 			]);
 		});
 	});
