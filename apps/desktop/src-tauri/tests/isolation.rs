@@ -25,7 +25,9 @@ const REAL_MACHINE: &[&str] = &[
     "\"SHELL\"",
     "\"CLAUDE_CONFIG_DIR\"",
     "\"ORCNOTES_DATA_DIR\"",
+    "\"XDG_DATA_HOME\"",
     "home_dir",
+    "app_data_base",
 ];
 
 /// Every test source in this folder but this one, which names the list.
@@ -109,5 +111,24 @@ mod given_the_state_every_test_builds {
                 (true, true)
             );
         }
+    }
+}
+
+mod given_the_environment_task_check_runs_the_desktop_tests_in {
+    /// `scripts/test-desktop.sh` points every folder the app could resolve
+    /// on its own inside a regular file. On Linux the app-data folder comes
+    /// from `XDG_DATA_HOME` before `HOME`, so moving `HOME` alone left it at
+    /// the real `~/.local/share`. Run outside that script, as a bare `cargo
+    /// test`, this fails on purpose: run the desktop tests with `task check`.
+    #[test]
+    fn when_the_app_data_folder_is_resolved_then_it_lies_inside_a_file() {
+        let base = orcnotes_core::store::app_data_base();
+        let inside_a_file = base
+            .as_deref()
+            .is_none_or(|base| base.ancestors().skip(1).any(std::path::Path::is_file));
+        assert!(
+            inside_a_file,
+            "the app-data folder resolves to {base:?}, which real data could be in; run the desktop tests through scripts/test-desktop.sh"
+        );
     }
 }

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Runs the desktop app's Rust tests with every path to the person's own data
-# pointing at a folder that doesn't exist: HOME, CLAUDE_CONFIG_DIR,
-# ORCNOTES_DATA_DIR, and SHELL. A test that still reaches the real machine,
-# through code its text doesn't name, then fails instead of reading real data
-# (writing-tests.md). Arguments go to `cargo test`.
+# pointing at a folder that doesn't exist: HOME, the XDG base folders,
+# CLAUDE_CONFIG_DIR, ORCNOTES_DATA_DIR, and SHELL. On Linux the app-data
+# folder comes from XDG_DATA_HOME before HOME, so both move. A test that
+# still reaches the real machine, through code its text doesn't name, then
+# fails instead of reading real data (writing-tests.md). Arguments go to
+# `cargo test`.
 set -euo pipefail
 
 # The toolchain's own folders, found while HOME is still the real one, so
@@ -17,6 +19,10 @@ export ASDF_DATA_DIR="${ASDF_DATA_DIR:-$HOME/.asdf}"
 missing="$(mktemp)"
 trap 'rm -f "$missing"' EXIT
 HOME="$missing/home" \
+	XDG_DATA_HOME="$missing/xdg-data" \
+	XDG_CONFIG_HOME="$missing/xdg-config" \
+	XDG_CACHE_HOME="$missing/xdg-cache" \
+	XDG_STATE_HOME="$missing/xdg-state" \
 	CLAUDE_CONFIG_DIR="$missing/claude" \
 	ORCNOTES_DATA_DIR="$missing/data" \
 	SHELL="$missing/shell" \
