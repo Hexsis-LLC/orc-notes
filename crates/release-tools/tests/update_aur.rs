@@ -30,15 +30,19 @@ fn srcinfo(sha256: &str) -> String {
     render_srcinfo(&template("SRCINFO.in"), "0.3.0", sha256).unwrap()
 }
 
+/// The files of the published release: the Mac's and the Linux pair.
+const RELEASE_ASSETS: &str = "Orc.Notes_0.3.0_universal.app.tar.gz\nOrc.Notes_0.3.0_universal.app.tar.gz.sig\nlatest.json\nSHA256SUMS\nOrc.Notes_0.3.0_linux_x86_64.tar.gz\nSHA256SUMS-linux-x86_64\n";
+
 /// A sandbox with a Linux build's rendered files in `out/aur/`, a checkout
 /// to write them into at `repo/`, a stand-in AUR remote at `aur.git`, and
-/// the tag's release published with a SHA256SUMS-linux-x86_64 giving their
-/// digest.
+/// the tag's release published holding the tarball, with a
+/// SHA256SUMS-linux-x86_64 giving their digest.
 fn rendered() -> Sandbox {
     let sandbox = Sandbox::new();
     sandbox.answer("out/aur/PKGBUILD", &pkgbuild(SHA256));
     sandbox.answer("out/aur/.SRCINFO", &srcinfo(SHA256));
     sandbox.answer("release-state", "published");
+    sandbox.answer("release-assets", RELEASE_ASSETS);
     sandbox.answer(
         &format!("release-files/{SUMS}"),
         &format!("{SHA256}  {TARBALL}\n"),
@@ -393,6 +397,51 @@ mod given_a_release_without_the_linux_files {
         let result = update(&sandbox, &[]);
         assert!(
             !result.success && result.stderr.contains("`scripts/release/publish-linux.sh"),
+            "{}",
+            result.stderr
+        );
+    }
+}
+
+// A partly failed upload can leave the checksum file without the tarball:
+// a PKGBUILD for it would download nothing, so no mode lets it through
+// (review #62).
+mod given_a_release_whose_sums_list_a_tarball_it_doesnt_hold {
+    use super::*;
+
+    fn act(args: &[&str]) -> (Sandbox, Run) {
+        let sandbox = rendered();
+        sandbox.answer(
+            "release-assets",
+            &RELEASE_ASSETS.replace(&format!("{TARBALL}\n"), ""),
+        );
+        let result = update(&sandbox, args);
+        (sandbox, result)
+    }
+
+    #[test]
+    fn when_showing_then_it_refuses_naming_publish_linux() {
+        let (_, result) = act(&[]);
+        assert!(
+            !result.success
+                && result.stderr.contains(TARBALL)
+                && result.stderr.contains("`scripts/release/publish-linux.sh"),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_writing_then_it_refuses_writing_nothing() {
+        let (sandbox, result) = act(&["--write"]);
+        assert!(!result.success && !written(&sandbox), "{}", result.stderr);
+    }
+
+    #[test]
+    fn when_pushing_then_it_refuses_pushing_nothing() {
+        let (sandbox, result) = act(&["--push"]);
+        assert!(
+            !result.success && aur_commits(&sandbox) == 0,
             "{}",
             result.stderr
         );

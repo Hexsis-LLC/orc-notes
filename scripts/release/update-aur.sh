@@ -8,9 +8,9 @@
 #
 # The files are the ones scripts/release/build-linux.sh rendered into
 # <release out dir>/aur/. Every mode first checks that the tag's release is
-# published and that its SHA256SUMS-linux-x86_64 gives the PKGBUILD's
-# digest, so no PKGBUILD names a tarball people can't download or whose
-# bytes differ. --write copies them into this checkout's
+# published, holds the tarball, and that its SHA256SUMS-linux-x86_64 gives
+# the PKGBUILD's digest, so no PKGBUILD names a tarball people can't
+# download or whose bytes differ. --write copies them into this checkout's
 # packaging/aur/orc-notes-bin/, to commit in a pull request. --push commits
 # them as "orc-notes-bin <version>" with the owner's Git identity in a
 # temporary clone of the AUR's orc-notes-bin repository and pushes it over
@@ -72,6 +72,12 @@ state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq 
   || fail "$RELEASE_REPOSITORY has no release $tag; the Mac flow makes it with \`scripts/release/publish-release.sh <release out dir> $tag\`, then \`scripts/release/publish-linux.sh <release out dir> $tag\` attaches the Linux files"
 [ "$state" = false ] \
   || fail "the release $tag is still a draft, so nobody can download its tarball; publish it first with \`scripts/release/publish-release.sh <release out dir> $tag --publish\` on the Mac"
+# The tarball itself must be there, not only its digest: after a partly failed
+# upload, a PKGBUILD would name a download that doesn't exist.
+assets=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name') \
+  || fail "can't list the release $tag's files with \`gh\`; check \`gh auth status\` can reach $RELEASE_REPOSITORY"
+grep -qxF "$tarball" <<<"$assets" \
+  || fail "the release $tag doesn't hold $tarball, so the PKGBUILD's download would fail; attach it with \`scripts/release/publish-linux.sh <release out dir> $tag\`, which uploads only what's missing, then run this again"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern "$sums_name" --dir "$work" >/dev/null 2>&1 \
