@@ -94,14 +94,14 @@ describe('Given the app launched from an old OR Notes link, ornotes://ws/entry/e
 	});
 });
 
-describe('Given the app launched from orcnotes://update, as `orcnotes update` opens it', () => {
+describe('Given the app launched from orcnotes://app/update, as `orcnotes update` opens it', () => {
 	let stop: () => void;
 	const resolved: string[] = [];
 
 	beforeEach(async () => {
 		mockIPC(
 			(command, args) => {
-				if (command === 'plugin:deep-link|get_current') return ['orcnotes://update'];
+				if (command === 'plugin:deep-link|get_current') return ['orcnotes://app/update'];
 				if (command === 'resolve_reference') {
 					resolved.push((args as { reference: string }).reference);
 					return { route: '/' };
@@ -130,6 +130,38 @@ describe('Given the app launched from orcnotes://update, as `orcnotes update` op
 
 		it("Then it isn't routed as a reference", () => {
 			expect(resolved).toEqual([]);
+		});
+	});
+});
+
+describe('Given the app launched from orcnotes://update, the reference of a workspace named update', () => {
+	let stop: () => void;
+
+	beforeEach(async () => {
+		mockIPC(
+			(command, args) => {
+				if (command === 'plugin:deep-link|get_current') return ['orcnotes://update'];
+				if (command === 'resolve_reference') {
+					const reference = (args as { reference: string }).reference;
+					return { route: reference === 'orcnotes://update' ? '/w/update' : '/' };
+				}
+				return null;
+			},
+			{ shouldMockEvents: true }
+		);
+		stop = listenForDeepLinks();
+		await settle();
+	});
+
+	afterEach(() => {
+		stop();
+		clearMocks();
+		vi.mocked(goto).mockClear();
+	});
+
+	describe('When deep links start being listened for', () => {
+		it('Then the workspace opens', () => {
+			expect(vi.mocked(goto).mock.calls.map((call) => call[0])).toEqual(['/w/update']);
 		});
 	});
 });

@@ -4,7 +4,7 @@
 	actions; and About. Update app downloads, verifies, and installs the newest
 	release, then asks the person to restart (release-homebrew FR-010); the
 	CLI inside the app updates with it. `orcnotes update` opens Settings with
-	`orcnotes://update`, which starts the install (FR-011). While update checks
+	`orcnotes://app/update`, which starts the install (FR-011). While update checks
 	are off, every update action is disabled and says why. Changing anything
 	here touches only Orc Notes itself (ADR 0007).
 -->
@@ -36,7 +36,7 @@
 		if (page.state.section === 'about') section.scrollIntoView({ block: 'start' });
 	}
 
-	// `orcnotes://update` opens Settings at Updates and starts the install once
+	// `orcnotes://app/update` opens Settings at Updates and starts the install once
 	// the status shows nothing stops it.
 	function updateWhenAsked(section: HTMLElement) {
 		if (page.state.section === 'updates') section.scrollIntoView({ block: 'start' });

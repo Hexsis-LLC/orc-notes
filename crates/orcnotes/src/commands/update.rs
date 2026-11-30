@@ -7,7 +7,7 @@
 
 use crate::cli::{Switch, UpdateArgs, UpdateCommand};
 use crate::output::{CommandResult, Output};
-use orcnotes_core::names::{CLI, PRODUCT, SCHEME};
+use orcnotes_core::names::{CLI, PRODUCT, UPDATE_LINK};
 use orcnotes_core::{Error, ErrorCode, Result, semver, store, updates};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -69,7 +69,7 @@ fn hand_off() -> CommandResult {
         )
         .into());
     }
-    let link = format!("{SCHEME}://update");
+    let link = UPDATE_LINK;
     let opened = Command::new("open")
         .arg("-a")
         .arg(&app)

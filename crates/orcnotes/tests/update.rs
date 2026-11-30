@@ -1,5 +1,5 @@
 //! `orcnotes update` hands the update to the app the CLI is inside, by
-//! opening `orcnotes://update` with it, and refuses with advice that works:
+//! opening `orcnotes://app/update` with it, and refuses with advice that works:
 //! `NOT_BUNDLED_CLI` outside an Orc Notes app, `UPDATES_OFF` while update
 //! checks are off, and `NO_CHANGE` when the app's last check found nothing
 //! newer (release-homebrew FR-011, AC-006). The CLI never reaches the
@@ -147,7 +147,7 @@ mod given_the_cli_inside_an_orc_notes_app_with_a_newer_release_found {
                 Some(vec![
                     "-a".to_owned(),
                     app.display().to_string(),
-                    "orcnotes://update".to_owned()
+                    "orcnotes://app/update".to_owned()
                 ])
             );
         }

@@ -11,7 +11,7 @@ import Page from './+page.svelte';
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
 
 // The page's history state: the menu's About Orc Notes names the About
-// section, and `orcnotes://update` the Updates section with an update asked for.
+// section, and `orcnotes://app/update` the Updates section with an update asked for.
 const address = vi.hoisted(() => ({
 	state: {} as { section?: 'about' | 'updates'; update?: boolean }
 }));
@@ -414,7 +414,7 @@ describe('Given Orc Notes up to date', () => {
 	});
 });
 
-describe('Given Settings opened by orcnotes://update, as `orcnotes update` hands off', () => {
+describe('Given Settings opened by orcnotes://app/update, as `orcnotes update` hands off', () => {
 	let calls: Backend;
 
 	beforeEach(async () => {

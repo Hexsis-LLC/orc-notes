@@ -12,6 +12,11 @@ pub const CLI: &str = "orcnotes";
 /// The URL scheme of references (ADR 0003).
 pub const SCHEME: &str = "orcnotes";
 
+/// The link `orcnotes update` opens to hand an update to the app
+/// (release-homebrew FR-011). No workspace's reference can be it: a
+/// workspace reference never has an `update` segment.
+pub const UPDATE_LINK: &str = "orcnotes://app/update";
+
 /// The app's bundle identifier, which also names its data folder.
 pub const IDENTIFIER: &str = "com.hexsis.orcnotes";
 
