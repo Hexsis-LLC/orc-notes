@@ -168,7 +168,10 @@ fn given_no_check_yet_when_update_runs_then_it_hands_off_with_no_version_to_go_t
     let bundle = Bundle::new();
     let result = bundle.run(&["update"]);
     assert_eq!(
-        (result["data"]["handed_off"].clone(), result["data"]["to"].clone()),
+        (
+            result["data"]["handed_off"].clone(),
+            result["data"]["to"].clone()
+        ),
         (Value::Bool(true), Value::Null)
     );
 }
@@ -200,7 +203,10 @@ mod given_update_checks_turned_off {
         let advice = advised_command(refused["error"]["message"].as_str().unwrap());
         let advice: Vec<&str> = advice.iter().map(String::as_str).collect();
         bundle.run(&advice);
-        assert_eq!(bundle.run(&["update"])["data"]["handed_off"], Value::Bool(true));
+        assert_eq!(
+            bundle.run(&["update"])["data"]["handed_off"],
+            Value::Bool(true)
+        );
     }
 }
 
