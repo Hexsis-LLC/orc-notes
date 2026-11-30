@@ -32,8 +32,10 @@ use std::time::{Duration, Instant};
 /// The file in the new data folder that records the move.
 pub const MOVED_RECORD: &str = "moved-from-ornotes.json";
 
-/// The lock file, inside the new folder, that one move holds at a time.
-const LOCK_FILE: &str = ".move-from-ornotes.lock";
+/// The lock file, in the parent folder beside both data folders, that one
+/// move holds at a time. It is never deleted, so every run locks the same
+/// file, and it isn't inside a folder a failed run could remove.
+pub const LOCK_FILE: &str = ".com.hexsis.orcnotes.move.lock";
 
 /// The scratch folder, inside the new folder, the database is copied through.
 const SCRATCH_DIR: &str = ".move-from-ornotes.scratch";
@@ -81,24 +83,36 @@ impl Step {
 /// Moves the old data folder under `base`, the OS app-data folder, when it
 /// holds a database and the new one doesn't, and says what moved.
 pub fn resolve(base: &Path) -> Result<Option<DataMoved>> {
-    resolve_with(base, None)
+    resolve_with(base, None, LOCK_WAIT)
+}
+
+/// [`resolve`], waiting at most `wait` for another run's lock, for the tests
+/// of a run that gives up waiting.
+#[doc(hidden)]
+pub fn resolve_waiting_at_most(base: &Path, wait: Duration) -> Result<Option<DataMoved>> {
+    resolve_with(base, None, wait)
 }
 
 /// [`resolve`], failing after `step` as if it had failed there, for the tests
 /// that check a failed move leaves everything as it was.
 #[doc(hidden)]
 pub fn resolve_failing_at(base: &Path, step: Step) -> Result<Option<DataMoved>> {
-    resolve_with(base, Some(step))
+    resolve_with(base, Some(step), LOCK_WAIT)
 }
 
-fn resolve_with(base: &Path, fail_at: Option<Step>) -> Result<Option<DataMoved>> {
+fn resolve_with(base: &Path, fail_at: Option<Step>, wait: Duration) -> Result<Option<DataMoved>> {
     let old = base.join(legacy::IDENTIFIER);
     if !holds_old_database(&old)? {
         return Ok(None);
     }
     let new = base.join(names::IDENTIFIER);
+    // The lock comes first: a run that gives up waiting has made nothing, so
+    // it has nothing to undo.
+    let lock =
+        lock(&base.join(LOCK_FILE), wait).map_err(|error| failed(Step::Lock, &old, &new, error))?;
     let mut undo = Undo::default();
     let result = locked_move(&old, &new, &mut undo, fail_at);
+    drop(lock);
     if result.is_err() {
         undo.run();
     }
@@ -123,21 +137,19 @@ fn locked_move(
     fail_at: Option<Step>,
 ) -> Result<Option<DataMoved>> {
     let fail = |step: Step, error: Error| failed(step, old, new, error);
-    if !new.exists() {
-        create_private_dir(new).map_err(|error| fail(Step::Lock, error))?;
-        undo.created_dir = Some(new.to_path_buf());
-    }
-    let lock_path = new.join(LOCK_FILE);
-    let lock = lock(&lock_path).map_err(|error| fail(Step::Lock, error))?;
-    if undo.created_dir.is_none() {
-        undo.created_files.push(lock_path.clone());
-    }
     inject(fail_at, Step::Lock).map_err(|error| fail(Step::Lock, error))?;
     // Another process may have moved it while this one waited.
     if !holds_old_database(old)? {
-        drop(lock);
-        let _ = fs::remove_file(&lock_path);
         return Ok(None);
+    }
+    // Claim the new folder: only a run that creates it may remove it again.
+    match fs::create_dir(new) {
+        Ok(()) => {
+            undo.created_dir = Some(new.to_path_buf());
+            make_private(new).map_err(|error| fail(Step::Lock, error))?;
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(fail(Step::Lock, error.into())),
     }
     let new_database = new.join(names::DATABASE_FILE);
     if new_database.exists() {
@@ -172,15 +184,13 @@ fn locked_move(
         .and_then(|()| inject(fail_at, Step::Marker))
         .map_err(|error| fail(Step::Marker, error))?;
 
-    drop(lock);
-    let _ = fs::remove_file(&lock_path);
     Ok(Some(moved))
 }
 
 /// Takes the move's lock, waiting up to [`LOCK_WAIT`] for another process's
 /// move. The OS releases it when the process ends, so a crash leaves no
 /// stale lock.
-fn lock(path: &Path) -> Result<File> {
+fn lock(path: &Path, wait: Duration) -> Result<File> {
     let file = File::options()
         .create(true)
         .truncate(false)
@@ -190,7 +200,7 @@ fn lock(path: &Path) -> Result<File> {
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(file),
-            Err(fs::TryLockError::WouldBlock) if started.elapsed() < LOCK_WAIT => {
+            Err(fs::TryLockError::WouldBlock) if started.elapsed() < wait => {
                 std::thread::sleep(Duration::from_millis(50));
             }
             Err(fs::TryLockError::WouldBlock) => {
@@ -327,8 +337,7 @@ fn backup_path(old: &Path) -> PathBuf {
     candidate
 }
 
-fn create_private_dir(dir: &Path) -> Result<()> {
-    fs::create_dir_all(dir)?;
+fn make_private(dir: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

@@ -394,3 +394,67 @@ mod given_a_move_that_fails_partway {
         }
     }
 }
+
+// Two first runs at once (review B3): exactly one moves, the other waits for
+// it and finds nothing left to move, and no data is lost.
+mod given_two_first_runs_at_once {
+    use super::*;
+
+    #[test]
+    fn when_both_resolve_then_exactly_one_moves_and_the_data_arrives() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        let path = base.path().to_path_buf();
+        let other = path.clone();
+        let first = std::thread::spawn(move || data_move::resolve(&path).unwrap());
+        let second = std::thread::spawn(move || data_move::resolve(&other).unwrap());
+        let results = [first.join().unwrap(), second.join().unwrap()];
+        assert_eq!(results.iter().filter(|moved| moved.is_some()).count(), 1);
+        assert_eq!(
+            titles(&base.new_folder().join(names::DATABASE_FILE)),
+            vec!["first", "second", "third"]
+        );
+    }
+
+    // The lock lives beside the folders, not inside one a failed run could
+    // remove, and is never deleted, so every run locks the same file.
+    #[test]
+    fn when_one_has_moved_then_the_move_lock_is_kept_in_the_parent_folder() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        data_move::resolve(base.path()).unwrap();
+        assert!(base.path().join(data_move::LOCK_FILE).is_file());
+    }
+
+    #[test]
+    fn when_one_holds_the_lock_past_the_others_wait_then_the_other_leaves_its_folder_alone() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        std::fs::create_dir_all(base.new_folder()).unwrap();
+        std::fs::write(base.new_folder().join("filling"), "the first run's").unwrap();
+        let held = std::fs::File::create(base.path().join(data_move::LOCK_FILE)).unwrap();
+        held.lock().unwrap();
+        let waited =
+            data_move::resolve_waiting_at_most(base.path(), std::time::Duration::from_millis(100));
+        assert_eq!(waited.unwrap_err().code, ErrorCode::DataMoveFailed);
+        assert!(base.new_folder().join("filling").is_file());
+    }
+}
+
+// A failed move never removes a new folder this run didn't create (review B3).
+mod given_a_new_folder_that_already_existed {
+    use super::*;
+
+    #[test]
+    fn when_the_move_fails_then_the_folder_and_its_files_stay() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        std::fs::create_dir_all(base.new_folder()).unwrap();
+        std::fs::write(base.new_folder().join("app.log"), "kept").unwrap();
+        data_move::resolve_failing_at(base.path(), Step::Record).unwrap_err();
+        assert_eq!(
+            std::fs::read_to_string(base.new_folder().join("app.log")).unwrap(),
+            "kept"
+        );
+    }
+}
