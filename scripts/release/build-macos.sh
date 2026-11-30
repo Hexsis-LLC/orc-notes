@@ -128,7 +128,8 @@ node -e '
 (cd "$app_dir" && pnpm install --frozen-lockfile)
 # Marks this build as the release's: only a marked build may move the data
 # folder from before the rename (apps/desktop/src-tauri/src/state.rs), so a
-# bundle built from a checkout never moves real data.
+# bundle from a plain `tauri build` never moves real data. The mark comes from
+# this script alone, wherever it runs, never from a CI variable.
 export ORCNOTES_RELEASE_BUILD=1
 (cd "$app_dir" && pnpm tauri build --ci --target universal-apple-darwin --bundles app --config "$out/tauri.release.conf.json")
 

@@ -91,7 +91,7 @@ mod given_an_installed_release_build {
     }
 }
 
-// Only a build the release pipeline made, running from an app bundle, may
+// Only a release build the release script marked, running from an app bundle, may
 // move the data (review A, round 2): each input to that decision can stop
 // it on its own.
 mod given_how_the_app_was_built {
@@ -102,12 +102,12 @@ mod given_how_the_app_was_built {
     const OUTSIDE: &str = "/checkout/target/release/orcnotes-desktop";
 
     #[test]
-    fn when_the_pipeline_built_it_for_release_and_it_runs_from_a_bundle_then_it_may_move() {
+    fn when_the_release_script_marked_it_and_it_runs_from_a_bundle_then_it_may_move() {
         assert!(may_move(true, false, Some(Path::new(IN_BUNDLE))));
     }
 
     #[test]
-    fn when_a_branch_built_the_release_bundle_then_it_may_not_move() {
+    fn when_a_plain_tauri_build_made_the_bundle_then_it_may_not_move() {
         assert!(!may_move(false, false, Some(Path::new(IN_BUNDLE))));
     }
 
@@ -126,7 +126,7 @@ mod given_how_the_app_was_built {
         assert!(!may_move(true, false, None));
     }
 
-    // Tests build without the pipeline's mark.
+    // Tests build without the release script's mark.
     #[test]
     fn when_the_tests_run_then_this_build_may_not_move() {
         assert!(!may_move_data());
