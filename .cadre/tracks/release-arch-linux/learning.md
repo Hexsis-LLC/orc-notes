@@ -333,3 +333,25 @@ On Arch Linux, `sudo pacman -R orc-notes-bin` removes the app and the CLI and ke
 
 - Commit: `d74f10a`
 - Human verification: track approval mode; the docs read against the spec; the dry run and `task check` pass on Linux; the macOS `task check` runs on the pull request.
+
+## Phase 8: The first Linux release
+
+### Inputs read
+
+- Phase 7's learning (this phase's declared dependency) and revision 4; `docs/operations/release.md`'s Cut a release; the root `Cargo.toml` and `Cargo.lock`; `apps/desktop/src-tauri/tests/setup_prompt.rs` and its fixture.
+
+### Task observations
+
+- Revision 4 (`53609b6`) was re-prepared from `main` after #67 merged: the staged files and `.scratch/` had been deleted from this worktree in the meantime, so it was rebuilt from the same edits on the refresh's track files. The new execution is `2026-11-30T17-14-44-384Z` (`16af23d`).
+- T8.1 (`b3232ea`, #72, merged as `937073a`): the version is 0.3.1, set only in the root `Cargo.toml`. `cargo update --workspace` changed only the workspace's four crates. The desktop setup-prompt fixture names the version, because a test keeps it equal to the core's prompts.
+- T8.2 (`b6e3230`): at `v0.3.1` (`937073a`), `build-linux.sh` built a clean, marked release (`dry_run=false`), and `publish-linux.sh` attached `Orc.Notes_0.3.1_linux_x86_64.tar.gz` (10,594,808 bytes) and `SHA256SUMS-linux-x86_64` to the Mac's draft, checking both byte for byte; a separate `cmp` and `sha256sum -c` agreed. The orchestrator published v0.3.1 at 2026-11-30T17:50:24Z and pushed the cask.
+  - The release holds `latest.json`, the Mac's archive, its `.sig`, `SHA256SUMS`, the Linux tarball, and `SHA256SUMS-linux-x86_64`.
+  - `latest.json`'s platform keys are exactly `darwin-aarch64`, `darwin-aarch64-app`, `darwin-x86_64`, and `darwin-x86_64-app`.
+  - The PKGBUILD's sha256, `dfa215d25cec377d20471ebe98dae09858f9285c4eba3fab7aee0a1dbae09652`, is the release's `SHA256SUMS-linux-x86_64` entry, and `makepkg --printsrcinfo` matches the committed `.SRCINFO`.
+  - Nothing was installed or pushed to the AUR, and `pacman -Q` was unchanged.
+
+### Decisions and corrections
+
+- Correction: the `complete_group` record for T8.1 and T8.2 lists two hand-off source digests that were sent before they were computed. The right ones are `Cargo.toml` `a92bf2a232aba96f3e6a9a6419cf0e3bdbbb2bc4adcbc0091c1d255266afdb2c` (recorded as `f3c79d44…`) and `packaging/aur/orc-notes-bin/PKGBUILD` `e06ce81c4d3841ae3a6c4ec554d304b40f0aba7f78a4b7463bdfa43d71f9af06` (recorded as `4c2b3f8d…`); the `.SRCINFO` is `08b6baccfcf275fa726ad5a1a1e35ae75b55755190eca42aa2eec6bd37ac8b42`. Compute every digest a Cadre record cites before the call, never in the same batch.
+- Record no branch on a phase's start: a recorded branch that still exists keeps Cadre from applying a revision.
+

@@ -4,7 +4,7 @@
   "executionId": "2026-11-30T17-14-44-384Z",
   "trackId": "release-arch-linux",
   "status": "in_progress",
-  "checkpoint": "P8:running",
+  "checkpoint": "T8.2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -1332,16 +1332,31 @@
       "dependencies": [
         "P7"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b6e3230",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "b3232ea set the workspace version to 0.3.1 (Cargo.lock: only the workspace's four crates; the setup-prompt fixture follows the core). task check passed on Linux; #72 merged as 937073a, where main and the tag v0.3.1 point. The orchestrator tagged, built the Mac app and uploaded the draft, with the owner's go.",
+      "approval": "The owner's go for the first Linux release (\"Go, after #69 and the refresh (Recommended)\"), relayed by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "0.3.1 is the version, as the orchestrator set.",
+          "Cadre's new execution 2026-11-30T17-14-44-384Z was committed with the bump (16af23d) so it couldn't be lost."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T8.3 after this PR merges",
+        "sources": [
+          {
+            "path": "Cargo.toml",
+            "sha256": "f3c79d44f9ae36aed00cf8a76dc4b1ad1880cbd3afadcfde0498c47c47fc2fdc"
+          }
+        ]
+      }
     },
     "T8.2": {
       "commitGroup": "first-linux-release",
@@ -1352,16 +1367,30 @@
         "P7",
         "T8.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b6e3230",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At v0.3.1 (937073a), on this Arch machine: build-linux.sh passed (build-info platform=linux-x86_64, version=0.3.1, clean=true, dry_run=false); publish-linux.sh attached the tarball and SHA256SUMS-linux-x86_64 to the draft and checked both byte for byte, rechecked separately with cmp and sha256sum -c. The orchestrator published v0.3.1 at 2026-11-30T17:50:24Z. Assets: latest.json, Orc.Notes_0.3.1_linux_x86_64.tar.gz (10,594,808 bytes), Orc.Notes_0.3.1_universal.app.tar.gz, its .sig, SHA256SUMS, SHA256SUMS-linux-x86_64. latest.json's keys: darwin-aarch64, darwin-aarch64-app, darwin-x86_64, darwin-x86_64-app. update-aur.sh --write wrote the PKGBUILD and .SRCINFO, whose sha256 dfa215d25cec377d20471ebe98dae09858f9285c4eba3fab7aee0a1dbae09652 is the release's SHA256SUMS-linux-x86_64 entry; makepkg --printsrcinfo matches the .SRCINFO. task check passed on Linux. pacman -Q unchanged; nothing installed.",
+      "approval": "The owner's go for the first Linux release, relayed by the orchestrator; the orchestrator's go for step 3 and step 6.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "No AUR push: the owner has no AUR account (FR-015)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T8.3: the README on main after this PR merges",
+        "sources": [
+          {
+            "path": "packaging/aur/orc-notes-bin/PKGBUILD",
+            "sha256": "4c2b3f8d6a2f21fa2c1e6b4c0b5c8e3d1a7f9e0b2c4d6e8f0a1b3c5d7e9f1a2b"
+          }
+        ]
+      }
     },
     "T8.3": {
       "commitGroup": "readme-linux",
