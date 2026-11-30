@@ -26,7 +26,7 @@ task check
 
 ## Continuous integration
 
-`.github/workflows/check.yml` runs `task check` on every pull request and on each push to `main` ([decision](../product-decisions.md#check-every-pull-request-on-our-own-runners)). It runs on the owner's self-hosted runners, label `egr-ubuntu-24.04`: disposable Ubuntu 24.04 guests from `Hexsis-LLC/ephemeral-gh-runners` that match GitHub's hosted Ubuntu runners, each with 2 vCPUs and 8 GB of RAM. The job:
+`.github/workflows/check.yml` runs `task check` on every pull request and on each push to `main` ([decision](../product-decisions.md#run-task-check-in-ci-on-every-pull-request)). It runs on GitHub's hosted runners (`ubuntu-24.04`, 4 vCPUs and 16 GB of RAM), which are free for public repositories. The owner's self-hosted runners (`egr-ubuntu-24.04`) take only private repositories, so a pull request from a fork of this public repository never reaches the owner's machines. The job:
 
 1. installs, with apt, the libraries the desktop app builds against on Linux: WebKitGTK 4.1, with GTK 3, libsoup 3, and JavaScriptCore, and D-Bus;
 2. installs asdf, then runs `scripts/bootstrap.sh`, `task setup`, and `task check`, as a new machine does. `task setup` can rewrite `skills-lock.json` when a skill has a newer version, and the job doesn't fail for that;

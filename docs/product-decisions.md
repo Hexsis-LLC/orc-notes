@@ -426,7 +426,7 @@ Changed on 2026-11-30: the owner changed how releases are built and published, r
 
 Changed on 2026-11-30: "installs only through Homebrew" now holds for macOS. Linux installs through the AUR package `orc-notes-bin`, and its build is attached to the release the Mac build creates, from the owner's Arch machine, with the same local `gh` upload and no CI ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
-Changed on 2026-11-30: "Ignore GitHub CI" now holds for releases only. A workflow runs `task check` on every pull request on the owner's self-hosted runners, and builds and publishes nothing ([decision](#check-every-pull-request-on-our-own-runners)).
+Changed on 2026-11-30: "Ignore GitHub CI" now holds for releases only. A workflow runs `task check` on every pull request, and builds and publishes nothing ([decision](#run-task-check-in-ci-on-every-pull-request)).
 
 ## Install GitHub CLI outside asdf
 
@@ -450,11 +450,13 @@ The orchestrator decided the rest under the owner's standing rules: the package 
 
 Changed on 2026-11-30: the owner answered two questions from building the app on Linux, relayed by the orchestrator. On WebKitGTK's DMABUF renderer, which crashes the window on the owner's machine (Wayland Error 71, with NVIDIA driving the display): "App sets it itself". So on Linux the app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` before GTK or WebKit start, unless the person set the variable, whose value, even `0`, it keeps. On the tray icon, which then sent the app no click on Linux: "Menu is fine". With Tauri 2.13's StatusNotifierItem tray (`linux-ksni`), a click does reach the app, so a click on the icon shows the window, and its menu has Show and Quit ([ADR 0014](adr/0014-linux-release.md)).
 
-## Check every pull request on our own runners
+## Run task check in CI on every pull request
 
 Accepted on 2026-11-30. The owner said, relayed by the orchestrator: "Move all the CI runs on labels to the following label: `egr-ubuntu-24.04` … This is a self-hosted runner. It's a Linux machine with 2 vCPUs and 8 GB of RAM each. Currently, 5 runners run in parallel." Asked whether to add a workflow that runs `task check` on every pull request there, the owner chose "Yes, task check on PRs (Recommended)". So `.github/workflows/check.yml` runs `task check` on every pull request and on each push to `main`, on runners labelled `egr-ubuntu-24.04`, with no secrets and read-only access to the repository. Every CI job runs on that label, not on GitHub's hosted runners.
 
 The check runs on Linux only, and doesn't replace running `task check` on a Mac before pushing, which stays a manual step. Releases still don't use CI: they're built on the owner's machines and uploaded with `gh`. This narrows "Ignore GitHub CI" in [Release Orc Notes unsigned through our own Homebrew tap](#release-orc-notes-unsigned-through-our-own-homebrew-tap) to releases. [setup.md](development/setup.md#continuous-integration) says what the workflow runs.
+
+Changed on 2026-11-30: `Hexsis-LLC/orc-notes` is public, and the self-hosted runners take only private repositories, so the first run waited with no runner. Asked how CI should run for this public repository, the owner chose, relayed by the orchestrator: "GitHub-hosted for this repo (Recommended)". So the workflow runs on GitHub's hosted runners (`ubuntu-24.04`), which are free for public repositories, and a pull request from a fork never reaches the owner's machines. "Every CI job runs on that label" now holds for the owner's private repositories; `egr-ubuntu-24.04` stays private-only.
 
 ## Open
 

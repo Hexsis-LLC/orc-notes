@@ -1,8 +1,9 @@
-# Runs `task check` on every pull request and on each push to main, on the
-# owner's self-hosted runners: Ubuntu 24.04 guests with GitHub-hosted runner
-# parity, 2 vCPUs, and 8 GB of RAM. It checks Linux only, so it doesn't
-# replace running `task check` on a Mac. Releases don't use CI; they're built
-# on the owner's machines (docs/operations/release.md).
+# Runs `task check` on every pull request and on each push to main, on
+# GitHub's hosted Ubuntu 24.04 runners: this repository is public, and the
+# owner's self-hosted runners take only private repositories, so a fork's
+# pull request never reaches the owner's machines. It checks Linux only, so it
+# doesn't replace running `task check` on a Mac. Releases don't use CI;
+# they're built on the owner's machines (docs/operations/release.md).
 # docs/development/setup.md#continuous-integration says what runs here.
 name: Check
 
@@ -23,9 +24,10 @@ concurrency:
 jobs:
   check:
     name: task check
-    runs-on: egr-ubuntu-24.04
-    # A run with no cache builds every tool and crate on 2 vCPUs.
-    timeout-minutes: 90
+    runs-on: ubuntu-24.04
+    # A run with no cache builds every tool and crate on the runner's
+    # 4 vCPUs.
+    timeout-minutes: 60
     env:
       CARGO_TERM_COLOR: always
       # A run starts from a clean target folder or a cached one, so
