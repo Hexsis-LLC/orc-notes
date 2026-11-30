@@ -37,3 +37,10 @@ The archived `cli-proof-of-concept` learning (`.cadre/archive/cli-proof-of-conce
 - **Commit markers in a revised plan use the short SHA the journal recorded.** A full SHA was rejected as not preserving the completed task's commit.
 - **The instruction reference is decided** (ADR 0009): `ornotes:///instruction/<i>` for a global or harness instruction and `ornotes://<workspace>/instruction/<i>` for a workspace one. Phase 2 T2.5 makes the core's `Reference.workspace` optional.
 - **The command contract follows `strict-cli`'s approved spec,** not merged code. Phase 2 T2.1 reconciles it first.
+
+## Phase 10: Track-level User Manual Verification
+
+- Execution `2026-11-29T18-32-13-212Z`; verified on the first Homebrew release, Orc Notes 0.3.0, built from `74ae0df` (tag `v0.3.0`, published 2026-11-30T09:35:57Z).
+- **The owner accepted the installed 0.3.0 (AC-030).** They installed it with `brew install --cask hexsis-llc/tap/orc-notes` on 2026-11-30, and their data moved to `com.hexsis.orcnotes`. The orchestrator checked, read-only, that both workspaces are in the new folder, `orcnotes --version` prints 0.3.0, the `orcnotes` skill is acknowledged, and `ornotes` is gone from `PATH`. Asked for the remaining checks, the owner answered: "You can resolve orcnotes://or-notes/entry/e83 now as well."
+- **NFR-005's interaction targets were accepted, not measured.** The owner accepted the release without hand timings, so nothing records the list (1 s), filter (200 ms), or chain-highlight times on a release build. Only `task bench`'s read-command averages (AC-027) and T9.7's debug-build launch times exist, and the latter don't count. Issue [#46](https://github.com/Hexsis-LLC/orc-notes/issues/46) tracked this check. If a later change could slow these interactions, time them on a release build then.
+- **The track's steps still name `ornotes`**, as written before the rename: the app now opens `orcnotes://` references and still opens old ones.

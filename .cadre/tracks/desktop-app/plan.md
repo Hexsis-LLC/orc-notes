@@ -457,9 +457,9 @@ The track is verified on the first Homebrew release, not on a local build: the o
 
 The track passes when every step works and nothing in the real database or the real skill copy changes. Issues the owner finds in use are reported against the release. Issue [#46](https://github.com/Hexsis-LLC/or-notes/issues/46) tracks this check until the release.
 
-- [ ] T10.1 User Manual Verification
+- [x] T10.1 User Manual Verification <!-- commit: 74ae0df1ddced7bf8d5976896193ec73fe0b940f -->
 
-- Phase completion commit: pending
+- Phase completion commit: `74ae0df1ddced7bf8d5976896193ec73fe0b940f`
 
 ## Approval
 

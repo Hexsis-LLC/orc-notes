@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "operationId": "implement-61d2953a0e4dc654bf8e798928ff5b30",
+  "kind": "implement",
+  "status": "completed",
+  "approvalDigest": "f1f73d6e02f8c9229837277e0f71b2f87602d9a387be92233e096b5d338f283e",
+  "baseCommit": "d06c566c3899fa51eafc396b0fad9c2a2e222eaf",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "8ca5e109e25aea249c07577e36589920f66023d5058995f26eb7c475501e600e"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T18-32-13-212Z.json",
+      "sha256": "9e5d933cd6858982827e1b094a711292937b9011e9e975f0c86d3ce45196a4df"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/learning.md",
+      "sha256": "75f4e4e81baf0095fc236c074758c9a5e448c82281b44dc35010df0af44fa8d1"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/plan.md",
+      "sha256": "49cf74f102ef0d8f29b1f98a84222ffac33290ab30710cd0e155c342d6d05ea8"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/state.json",
+      "sha256": "df4059db1cf2f80973a5df6b09122fd8fdd518413492cf47b00026053e986be4"
+    }
+  ]
+}
