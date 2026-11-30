@@ -332,7 +332,7 @@ What to do for each code the strict CLI and 0.3.0 added:
 | --- | --- |
 | `NOT_INSTALLED_CLI` | Run the installed `orcnotes`, the first on PATH. To try another build, set both `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` to temporary folders. |
 | `ENV_VAR_RENAMED` | Orc Notes was OR Notes, and its variables lost the `ORNOTES_` prefix: run the `export` and `unset` lines the message gives, which keep each value under its `ORCNOTES_` name, then retry. |
-| `DATA_MOVE_FAILED` | The data folder from before the rename couldn't be moved; nothing changed. Fix the cause the message names, then retry. |
+| `DATA_MOVE_FAILED` | The data folder from before the rename couldn't be moved, or the move couldn't finish; nothing was lost, and the message says whether anything changed. Fix the cause the message names, then retry: a move that couldn't finish finishes then. |
 | `DATA_FOLDERS_CONFLICT` | Both the old and the new data folder hold a database. Tell the user, and with their say run the command the message gives that sets one aside, then retry. |
 | `LEGACY_INSTALL_FOUND` | An `ornotes` binary or skill copy from before the rename is left. Run each removal command in `details.items`, then retry. Reads and the `skills` commands still work. |
 | `REFERENCE_SCHEME_RENAMED` | References now start `orcnotes://`: run the command the message gives, which is yours with the reference rewritten. |

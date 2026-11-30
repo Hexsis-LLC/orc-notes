@@ -16,7 +16,7 @@ Most of it happens by itself: the first `orcnotes` command, or the first start o
    The command prints one `notice:` line naming the new folder and the backup; the app says the same on the workspace list once, and in Settings, About, for good. It then migrates the database to the current schema, backing it up beside itself first, as every upgrade does. To check that old links now open in Orc Notes, run `open "ornotes://<workspace>"` with one of your workspaces.
 
    If it is refused:
-   - `DATA_MOVE_FAILED`: nothing changed. Fix what the message names (usually free space, an `ornotes` command or OR Notes app still using the old database, or another Orc Notes process holding the move), then run the command again.
+   - `DATA_MOVE_FAILED`: nothing was lost; the message says whether anything changed. Before the database is copied into place, nothing has; after, the data is in the new folder and the next command finishes the move. Fix what the message names (usually free space, an `ornotes` command or OR Notes app still using the old database, or another Orc Notes process holding the move), then run the command again.
    - `DATA_FOLDERS_CONFLICT`: both folders hold a database, for example because an old `ornotes` ran after an earlier move. Nothing is merged. Decide which to keep, then run the command the message gives for it, and run the command again.
 4. **Remove what OR Notes left.** While an `ornotes` binary is on your `PATH`, or an `ornotes` skill copy that OR Notes wrote is in `~/.claude/skills/` or a repository, every write is refused with `LEGACY_INSTALL_FOUND`, which names the command that removes each. Typically:
    - `cargo uninstall --root ~/.local ornotes`, for the CLI `task install` put there;
