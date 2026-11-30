@@ -138,6 +138,9 @@ pub fn ensure_installed_cli() -> Result<()> {
     if let (Ok(running), Some(shadowing)) = (&running, &on_path)
         && is_packaged(running)
     {
+        // An empty or relative PATH entry names it relative to the current
+        // folder; the message and the advice name it in full.
+        let shadowing = &std::path::absolute(shadowing).unwrap_or_else(|_| shadowing.clone());
         let remove = removal_of_cli(shadowing);
         let commands: Vec<String> = remove
             .split(" && ")

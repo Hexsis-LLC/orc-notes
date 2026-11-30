@@ -98,6 +98,46 @@ mod given_another_orcnotes_before_the_packaged_one_on_path {
     }
 }
 
+// An empty PATH entry is the current folder, so an `orcnotes` there comes
+// first; the refusal names it in full, never as a bare `orcnotes` that a
+// `sudo rm` would then be advised for.
+mod given_an_orcnotes_in_the_current_folder_and_an_empty_path_entry_first {
+    use super::*;
+
+    fn act() -> (Machine, serde_json::Value) {
+        let machine = setup();
+        let here = machine.env.repo.join("orcnotes");
+        std::fs::write(&here, "#!/bin/sh\nexit 0\n").unwrap();
+        make_executable(&here);
+        let mut path = std::ffi::OsString::from(":");
+        path.push(machine.packaged.parent().unwrap());
+        let refused = run_packaged_with_path(&machine, &path, &["--json", "skills", "status"]);
+        (machine, refused.json())
+    }
+
+    #[test]
+    fn when_the_packaged_cli_runs_then_the_message_names_it_by_its_full_path() {
+        let (machine, envelope) = act();
+        let full = machine.env.repo.join("orcnotes").display().to_string();
+        assert_eq!(envelope["error"]["details"]["shadowing"], full.as_str());
+    }
+
+    #[test]
+    fn when_the_packaged_cli_runs_then_the_advice_removes_it_by_its_full_path_without_sudo() {
+        let (machine, envelope) = act();
+        let message = envelope["error"]["message"].as_str().unwrap().to_owned();
+        let full = machine.env.repo.join("orcnotes").display().to_string();
+        assert_eq!(
+            (
+                message.contains(&format!("`rm '{full}'`")),
+                message.contains("sudo")
+            ),
+            (true, false),
+            "{message}"
+        );
+    }
+}
+
 /// Runs the package's CLI, as PATH reaches it after the other folder, with
 /// neither isolating variable set, so the installed-CLI check applies.
 fn run_packaged(machine: &Machine, args: &[&str]) -> Run {
@@ -108,6 +148,12 @@ fn run_packaged(machine: &Machine, args: &[&str]) -> Run {
         Path::new("/bin"),
     ])
     .unwrap();
+    run_packaged_with_path(machine, &path, args)
+}
+
+/// Runs the package's CLI with `path` as PATH, with neither isolating
+/// variable set.
+fn run_packaged_with_path(machine: &Machine, path: &std::ffi::OsStr, args: &[&str]) -> Run {
     let output = Command::new(&machine.packaged)
         .args(args)
         .current_dir(&machine.env.repo)
