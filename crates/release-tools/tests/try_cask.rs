@@ -171,19 +171,20 @@ mod given_a_dry_run_that_installs {
 
     // Homebrew's own cache is never written, not even for a moment.
     #[test]
-    fn then_it_installs_with_a_cache_of_its_own() {
+    fn then_it_installs_with_a_cache_in_its_own_temporary_folder() {
         let (sandbox, _) = act();
-        let install = sandbox
-            .calls()
-            .lines()
-            .find(|line| line.starts_with("install with HOMEBREW_CACHE="))
-            .unwrap_or_default()
-            .to_owned();
-        assert!(
-            !install.ends_with("=unset") && !install.is_empty(),
-            "{}",
-            sandbox.calls()
-        );
+        let calls = sandbox.calls();
+        let value = |prefix: &str| {
+            calls
+                .lines()
+                .find_map(|line| line.split_once(prefix).map(|(_, rest)| rest.to_owned()))
+                .unwrap_or_default()
+        };
+        let cache = std::path::PathBuf::from(value("install with HOMEBREW_CACHE="));
+        let appdir = std::path::PathBuf::from(value("--appdir=").split(' ').next().unwrap());
+        // The run's temporary folder holds both the app folder and the cache.
+        assert!(cache.is_absolute(), "{calls}");
+        assert_eq!(cache.parent(), appdir.parent(), "{calls}");
     }
 
     #[test]
