@@ -2,10 +2,12 @@
 //! the acting session for writes, which the output names.
 
 use crate::cli::Cli;
+use ornotes_core::carry_out::{self, CarryOut};
+use ornotes_core::checkpoint::{self, CheckpointDue};
 use ornotes_core::detect::{self, Locator};
 use ornotes_core::instruction::Instruction;
 use ornotes_core::session::{self, Session};
-use ornotes_core::session_work;
+use ornotes_core::session_work::{self, WriteOptions};
 use ornotes_core::workspace::{self, Workspace};
 use ornotes_core::{Error, ErrorCode, Result, Store};
 use rusqlite::Transaction;
@@ -19,20 +21,33 @@ pub struct Context {
     pub verbose: bool,
     pub workspace_flag: Option<String>,
     pub session_flag: Option<String>,
+    /// The pending instructions `--for` names, which the session write
+    /// carries out.
+    pub carry_out: Vec<String>,
+    /// The command as a `--for` acknowledgement's evidence names it, such
+    /// as `log add`.
+    pub command: String,
     store: Option<Store>,
     /// The session the command acts in, once it is known: the envelope's
     /// `session` field and the text's `Session: <name>.` line.
     acting: Option<String>,
+    /// The checkpoint the command's write opened, once it committed: the
+    /// envelope's `checkpoint` field and the text's `Checkpoint c<N> due:`
+    /// block.
+    checkpoint: Option<CheckpointDue>,
 }
 
 impl Context {
-    pub fn new(cli: &Cli) -> Context {
+    pub fn new(cli: &Cli, command: String) -> Context {
         Context {
             verbose: cli.verbose,
             workspace_flag: cli.workspace.clone(),
             session_flag: cli.session.clone(),
+            carry_out: cli.carry_out.clone(),
+            command,
             store: None,
             acting: None,
+            checkpoint: None,
         }
     }
 
@@ -89,6 +104,17 @@ impl Context {
         self.acting.clone()
     }
 
+    /// Records the checkpoint the command's write opened, so the output
+    /// prints it.
+    pub fn opened(&mut self, checkpoint: Option<CheckpointDue>) {
+        self.checkpoint = checkpoint;
+    }
+
+    /// The checkpoint the command's write opened, if any.
+    pub fn opened_checkpoint(&mut self) -> Option<CheckpointDue> {
+        self.checkpoint.take()
+    }
+
     /// Runs a read against the current workspace.
     pub fn read<T>(
         &mut self,
@@ -114,8 +140,9 @@ impl Context {
     }
 
     /// Runs a write in the acting session, in one transaction: refuses it
-    /// while instructions are pending in the session, then while the session
-    /// holds an overdue entry, then does its work, counts the write, and
+    /// while instructions are pending in the session, unless it names each
+    /// with `--for`, then while the session holds an overdue entry, then does
+    /// its work, counts the write, acknowledges what `--for` names, and
     /// returns the `every:<N>` instructions it makes pending. Once the
     /// session is found, the output names it, even when the write is
     /// refused.
@@ -123,31 +150,52 @@ impl Context {
         &mut self,
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
-        self.write_in_session(None, f)
+        self.write_in_session(WriteOptions::default(), f)
     }
 
     /// [`Context::session_write`] for a write that can resolve an overdue
-    /// entry, the `entry` it acts on: `entry status`, `entry workflow`,
-    /// `entry move`, and `entry touch`. When that entry is overdue, the
-    /// session's overdue entries don't hold the write (ADR 0006).
+    /// entry, the `entry` it acts on: `entry move` and `entry touch`; the
+    /// commands that can give a next step pass [`WriteOptions`] themselves,
+    /// so a new next step also goes through the checkpoint. When that entry
+    /// is overdue, the session's overdue entries don't
+    /// hold the write, and when a pending checkpoint item is about it, the
+    /// checkpoint doesn't (ADR 0006).
     pub fn session_write_resolving<T>(
         &mut self,
         entry: &str,
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
-        self.write_in_session(Some(entry), f)
+        self.write_in_session(WriteOptions::resolving(entry), f)
+    }
+
+    /// [`Context::session_write`] with the options a command gives the
+    /// write protocol: the entry or fog item it acts on, which a pending
+    /// checkpoint item about it lets through, and whether it can resolve
+    /// that entry being overdue (ADR 0006).
+    pub fn session_write_with<T>(
+        &mut self,
+        options: WriteOptions<'_>,
+        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+    ) -> Result<(T, Vec<Instruction>)> {
+        self.write_in_session(options, f)
     }
 
     fn write_in_session<T>(
         &mut self,
-        resolving: Option<&str>,
+        options: WriteOptions<'_>,
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<(T, Vec<Instruction>)> {
-        self.in_acting_session(|tx, workspace, acting| {
-            session_work::session_write(tx, workspace, acting, resolving, || {
+        let carry_out = self.carry_out.clone();
+        let command = self.command.clone();
+        let written = self.in_acting_session(|tx, workspace, acting| {
+            let ids: Vec<&str> = carry_out.iter().map(String::as_str).collect();
+            let carry_out = CarryOut::new(&command, &ids);
+            carry_out::session_write_for(tx, workspace, acting, &options, &carry_out, || {
                 f(tx, workspace, acting)
             })
-        })
+        })?;
+        self.checkpoint = written.checkpoint;
+        Ok((written.value, written.due))
     }
 
     /// Runs `instructions ack` in the acting session, in one transaction:
@@ -159,6 +207,40 @@ impl Context {
         f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
     ) -> Result<T> {
         self.in_acting_session(f)
+    }
+
+    /// Runs `friction settle` in the acting session, in one transaction: held
+    /// only by pending instructions, not by the friction it settles, the
+    /// session's checkpoint, or its overdue entries, and not counted as a
+    /// write (ADR 0006).
+    pub fn session_settle_friction<T>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+    ) -> Result<T> {
+        self.in_acting_session(|tx, workspace, acting| {
+            session_work::settle_friction(tx, acting, || f(tx, workspace, acting))
+        })
+    }
+
+    /// Runs `checkpoint settle` in the acting session, in one transaction:
+    /// held by pending instructions and friction, not by the checkpoint it
+    /// settles or overdue entries, and not counted as a write (ADR 0006).
+    pub fn session_settle_checkpoint<T>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>, &Workspace, &Session) -> Result<T>,
+    ) -> Result<T> {
+        self.in_acting_session(|tx, workspace, acting| {
+            session_work::settle_checkpoint(tx, workspace, acting, || f(tx, workspace, acting))
+        })
+    }
+
+    /// Runs `checkpoint run` in the acting session, in one transaction:
+    /// held by pending instructions, friction, and an open checkpoint, and
+    /// not counted as a write (spec FR-033).
+    pub fn session_run_checkpoint(&mut self) -> Result<checkpoint::Checkpoint> {
+        self.in_acting_session(|tx, workspace, acting| {
+            session_work::run_checkpoint(tx, workspace, acting)
+        })
     }
 
     /// Runs `f` in one transaction with the acting session, which must be

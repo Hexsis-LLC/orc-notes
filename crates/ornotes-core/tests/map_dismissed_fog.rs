@@ -28,7 +28,7 @@ mod given_dismissed_fog_on_an_entry_that_is_then_deleted {
 
     fn setup_deleted() -> (TestWorkspace, Workspace) {
         let (mut test, workspace, session) = setup();
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
         test.write(|tx| entry::delete(tx, &workspace, &session, "e1", &reason("obsolete")));
         (test, workspace)
     }

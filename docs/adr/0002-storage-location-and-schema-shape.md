@@ -12,6 +12,8 @@ status: accepted
 
 > Amended on 2026-11-29: `session start` also refuses a name a deleted session holds, ignoring case, so a new session never hides a deleted one from `session restore`. The `sessions` index still covers only sessions that aren't deleted, because data from before this rule can hold several deleted sessions of one name; `session restore --deleted-at <time>` picks one of them ([decision](../product-decisions.md#make-the-cli-as-strict-as-possible-for-agents)).
 
+> Amended on 2026-11-29: schema version 5 adds next steps, follow-ups, checkpoints, friction, and workspace thresholds, and an entry version's snapshot gains the entry's `next_step` and `next_by`; [ADR 0010](0010-tracking-health-schema-version-5.md) records them ([decision](../product-decisions.md#give-every-unfinished-entry-a-next-step)).
+
 OR Notes keeps every workspace in one SQLite database ([ADR 0001](0001-sqlite-for-workspace-data-and-history.md)). This records where that database lives and the shape of its schema, which the CLI, the core, and the future desktop app all depend on.
 
 ## Location

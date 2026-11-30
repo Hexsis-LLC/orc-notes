@@ -90,8 +90,9 @@ mod given_a_status_that_requires_a_reason {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_marked();
-            let error =
-                test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "doing"));
+            let error = test.write_err(|tx| {
+                crate::support::set_status(tx, &workspace, &session, "e1", "doing")
+            });
             (test, workspace, error)
         }
 
@@ -119,7 +120,7 @@ mod given_a_status_that_requires_a_reason {
             let (mut test, workspace, session) = setup_marked();
             let why = reason("starting now");
             test.write(|tx| {
-                entry::set_status_with(
+                crate::support::set_status_with(
                     tx,
                     &workspace,
                     &session,
@@ -176,7 +177,7 @@ mod given_a_status_that_doesnt_require_a_reason {
         let why = reason("picked up");
 
         test.write(|tx| {
-            entry::set_status_with(
+            crate::support::set_status_with(
                 tx,
                 &workspace,
                 &session,
@@ -193,7 +194,8 @@ mod given_a_status_that_doesnt_require_a_reason {
     fn when_an_entry_moves_into_it_without_a_reason_then_it_moves() {
         let (mut test, workspace, session) = setup();
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "doing"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "doing"));
 
         assert_eq!(moved.status, "doing");
     }
@@ -223,8 +225,9 @@ mod given_a_transition_that_requires_a_reason {
 
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_marked();
-            let error =
-                test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "doing"));
+            let error = test.write_err(|tx| {
+                crate::support::set_status(tx, &workspace, &session, "e1", "doing")
+            });
             (test, workspace, error)
         }
 
@@ -274,7 +277,8 @@ mod given_a_transition_that_requires_a_reason {
             )
         });
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "doing"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "doing"));
 
         assert_eq!(moved.status, "doing");
     }
@@ -341,7 +345,8 @@ mod given_a_specific_and_an_any_transition_to_the_same_status {
      {
         let (mut test, workspace, session) = setup_both(true, false);
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "doing"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "doing"));
 
         assert_eq!(moved.status, "doing");
     }
@@ -350,7 +355,8 @@ mod given_a_specific_and_an_any_transition_to_the_same_status {
     fn when_only_the_specific_transition_requires_a_reason_then_the_move_is_refused_without_one() {
         let (mut test, workspace, session) = setup_both(false, true);
 
-        let error = test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "doing"));
+        let error = test
+            .write_err(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "doing"));
 
         assert_eq!(error.code, ErrorCode::ReasonRequired);
     }
@@ -379,8 +385,8 @@ mod given_a_finished_entry {
     fn setup_finished() -> (TestWorkspace, Workspace, Session) {
         let (mut test, workspace, session) = setup();
         test.write(|tx| {
-            entry::set_status(tx, &workspace, &session, "e1", "doing")?;
-            entry::set_status(tx, &workspace, &session, "e1", "done")?;
+            crate::support::set_status(tx, &workspace, &session, "e1", "doing")?;
+            crate::support::set_status(tx, &workspace, &session, "e1", "done")?;
             build_workflow(
                 tx,
                 &workspace,
@@ -399,7 +405,7 @@ mod given_a_finished_entry {
         fn act() -> (TestWorkspace, Workspace, Error) {
             let (mut test, workspace, session) = setup_finished();
             let error = test.write_err(|tx| {
-                entry::set_workflow(tx, &workspace, &session, "e1", "other", "open")
+                crate::support::set_workflow(tx, &workspace, &session, "e1", "other", "open")
             });
             (test, workspace, error)
         }
@@ -423,7 +429,7 @@ mod given_a_finished_entry {
             let (mut test, workspace, session) = setup_finished();
             let why = reason("came back as a question");
             test.write(|tx| {
-                entry::set_workflow_with(
+                crate::support::set_workflow_with(
                     tx,
                     &workspace,
                     &session,
@@ -470,8 +476,9 @@ mod given_an_unfinished_entry {
             )
         });
 
-        let moved =
-            test.write(|tx| entry::set_workflow(tx, &workspace, &session, "e1", "other", "open"));
+        let moved = test.write(|tx| {
+            crate::support::set_workflow(tx, &workspace, &session, "e1", "other", "open")
+        });
 
         assert_eq!(moved.workflow, "other");
     }
@@ -493,8 +500,8 @@ mod given_a_new_baseline_workspace {
     fn when_an_entry_is_dropped_without_a_reason_then_it_is_refused_as_reason_required() {
         let (mut test, workspace, session) = setup_baseline();
 
-        let error =
-            test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "dropped"));
+        let error = test
+            .write_err(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "dropped"));
 
         assert_eq!(error.code, ErrorCode::ReasonRequired);
     }
@@ -504,8 +511,8 @@ mod given_a_new_baseline_workspace {
         let (mut test, workspace, session) = setup_baseline();
         add_entry(&mut test, &session, "ask", "question", "open");
 
-        let error =
-            test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e2", "dropped"));
+        let error = test
+            .write_err(|tx| crate::support::set_status(tx, &workspace, &session, "e2", "dropped"));
 
         assert_eq!(error.code, ErrorCode::ReasonRequired);
     }
@@ -513,9 +520,10 @@ mod given_a_new_baseline_workspace {
     #[test]
     fn when_a_done_entry_is_reopened_without_a_reason_then_it_is_refused_as_reason_required() {
         let (mut test, workspace, session) = setup_baseline();
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
 
-        let error = test.write_err(|tx| entry::set_status(tx, &workspace, &session, "e1", "doing"));
+        let error = test
+            .write_err(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "doing"));
 
         assert_eq!(error.code, ErrorCode::ReasonRequired);
     }
@@ -524,7 +532,8 @@ mod given_a_new_baseline_workspace {
     fn when_an_entry_is_finished_without_a_reason_then_it_moves() {
         let (mut test, workspace, session) = setup_baseline();
 
-        let moved = test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        let moved =
+            test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
 
         assert_eq!(moved.status, "done");
     }

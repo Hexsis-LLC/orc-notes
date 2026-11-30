@@ -1,0 +1,673 @@
+{
+  "schemaVersion": 2,
+  "trackId": "tracking-health",
+  "title": "Tracking health",
+  "type": "feature",
+  "status": "completed",
+  "checkpoint": "completed",
+  "revision": 3,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:revise-26aedae2f71ace52873ae0a04f009de7",
+    "plan": "op:review-6df065f53eb465f6a4b0eb462c379412",
+    "dependencyContext": "op:review-6df065f53eb465f6a4b0eb462c379412"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": {
+    "executionId": "2026-11-29T17-21-59-786Z",
+    "journal": "executions/execution-2026-11-29T17-21-59-786Z.json",
+    "approvalMode": "autonomous",
+    "approvalPolicyVersion": 2,
+    "planRevision": 7,
+    "graphDigest": "638ae3f50214a72e93d2949834eeb89ac7a84afde3489cf4dfa91bbc44c7a809",
+    "headCommit": "4529b06df85fba6872cec245b2f5353055ba1646",
+    "completedAt": "2026-11-29T17:24:24.890Z"
+  },
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-29T08-28-47-929Z",
+      "planRevision": 1,
+      "graphDigest": "a1d34ee9df1b25c4145107bc081485d6042d7d3796e9354ccffb598f6d248dc1",
+      "reviewedHead": "484537a01cf3625781ca28b683e00677d66b6e9c",
+      "commitRange": "fec87d03e1650acbba10352982db5c767f317762..484537a01cf3625781ca28b683e00677d66b6e9c",
+      "bugs": [
+        "tracks/tracking-health/bugs/review-1.md"
+      ],
+      "attemptedFindingIds": [
+        "drift-bypass-same-next-step",
+        "follow-up-needs-human-advice-unfollowable",
+        "instruction-hold-advice-loop",
+        "friction-recorded-misses-opening-write",
+        "subject-writes-held-by-checkpoint",
+        "for-ack-repends-combined-cadence",
+        "combined-cadence-no-start-event-storage-error",
+        "skill-baseline-instruction-ids",
+        "skill-next-step-required-advice",
+        "drift-guard-destination-writes",
+        "checkpoint-advice-and-text",
+        "checkpoint-resolve-scan",
+        "cadence-and-settings-display",
+        "docs-and-skill-accuracy",
+        "ac-test-gaps"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-29T08-28-47-929Z",
+        "operation": "op:review-54059b817d2f866f18c45a4af5c9cef3"
+      }
+    },
+    {
+      "cycle": 2,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-29T13-47-01-144Z",
+      "planRevision": 2,
+      "graphDigest": "a76fbf6f853815f066594985dfd2c69a599b15eea90a83fb42ad1efb3ff12cef",
+      "reviewedHead": "8e4856f8e79c1f544cb50341ac18564ac8165a18",
+      "commitRange": "fec87d03e1650acbba10352982db5c767f317762..8e4856f8e79c1f544cb50341ac18564ac8165a18",
+      "bugs": [
+        "tracks/tracking-health/bugs/review-2.md"
+      ],
+      "attemptedFindingIds": [
+        "follow-up-needs-human-advice-unfollowable",
+        "next-step-required-advice-no-session",
+        "entries-overdue-advice-omits-entry-next",
+        "skill-settle-text-gaps"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-29T08-28-47-929Z",
+        "operation": "op:review-b9b505d6213f6b4d5a2ce9c30f190a16"
+      }
+    },
+    {
+      "cycle": 3,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-29T15-57-14-404Z",
+      "planRevision": 4,
+      "graphDigest": "f9f600ea67af0a657288703a71668faa43e51cd4fbd057c7f53005bc560db795",
+      "reviewedHead": "f8527f39f4da03686a98376dfd1cbdb8aa98c3a1",
+      "commitRange": "fec87d03e1650acbba10352982db5c767f317762..f8527f39f4da03686a98376dfd1cbdb8aa98c3a1",
+      "bugs": [
+        "tracks/tracking-health/bugs/review-3.md"
+      ],
+      "attemptedFindingIds": [
+        "adding-write-counts-toward-cadence"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-29T08-28-47-929Z",
+        "operation": "op:review-4b7b9542599ee5bd277d9880fc14b61b"
+      }
+    },
+    {
+      "cycle": 4,
+      "outcome": "changes_requested",
+      "executionId": "2026-11-29T17-06-28-578Z",
+      "planRevision": 6,
+      "graphDigest": "a45120d5dbbd1ebd29c466062335e227c3cf22b69dd11d9f7d111fc9337df990",
+      "reviewedHead": "eaabca81267c54ef0b2e09bbb713e19355436ba4",
+      "commitRange": "fec87d03e1650acbba10352982db5c767f317762..eaabca81267c54ef0b2e09bbb713e19355436ba4",
+      "bugs": [
+        "tracks/tracking-health/bugs/review-4.md"
+      ],
+      "attemptedFindingIds": [
+        "skill-holds-bullet-stale"
+      ],
+      "authorization": {
+        "kind": "persisted-mode",
+        "originExecutionId": "2026-11-29T08-28-47-929Z",
+        "operation": "op:review-6df065f53eb465f6a4b0eb462c379412"
+      }
+    },
+    {
+      "cycle": 5,
+      "reviewedAt": "2026-11-29T17:25:48.703Z",
+      "outcome": "clean",
+      "executionId": "2026-11-29T17-21-59-786Z",
+      "planRevision": 7,
+      "graphDigest": "638ae3f50214a72e93d2949834eeb89ac7a84afde3489cf4dfa91bbc44c7a809",
+      "reviewedHead": "4529b06df85fba6872cec245b2f5353055ba1646",
+      "commitRange": "fec87d03e1650acbba10352982db5c767f317762..4529b06df85fba6872cec245b2f5353055ba1646",
+      "reviewEvidence": "Clean Autonomous review of tracking-health (spec revision 3), cumulative range fec87d0..4529b06 (execution 2026-11-29T17-21-59-786Z, head 4529b06). PR #38 separate review round 2 at 1868287 (review 6103944308) found 0 High, 0 Medium, 1 Low; that Low is fixed in 4529b06, whose product diff against 1868287 is the skill's Holds bullet and its skill_text test only, replied on the review. Earlier: review cycles 1-3 and PR round 1 fixed with tests that failed first; spec revisions 2 and 3 approved by the orchestrator under rules 2 and 5. All 20 Autonomous findings resolved. Verification at 4529b06: task check exit 0 (2841 tests); task bench at 7666b54: reads avg 8.4 ms, writes 11.9 ms with 106,102 settled checkpoint items (later product changes touch no hot path). AC-050 dogfood passed on the orchestrator's real database at 484537a. Left for after merge: issue #42; desktop app read contract is issue #40.",
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "e34f32b0c65825ae904d9dccfdd14f041bd95544bd5a5a1611b15fa78e5a654a",
+        "confirmedAt": "2026-11-29T17:42:22.615Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-2a0791292212c061b97546a7c6962cc3"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-964ec8d65b2755678ab02b126fe625e9"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-54059b817d2f866f18c45a4af5c9cef3"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-5fbf85f089dff34ee4b5fae4b75708ed"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-b9b505d6213f6b4d5a2ce9c30f190a16"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-dbe946f6bb45c5690015bb1516a6e2b1"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-974ec4272a5b0b606d15fe492c5f7207",
+      "previousAutonomousReview": {
+        "policyVersion": 2,
+        "originExecutionId": "2026-11-29T08-28-47-929Z",
+        "authorizedAt": "2026-11-29T08:28:47.929Z",
+        "initialBaseCommit": "fec87d03e1650acbba10352982db5c767f317762",
+        "specCommit": "op:track-2a0791292212c061b97546a7c6962cc3",
+        "checkpoint": "reviewing",
+        "reviewedExecutionId": "2026-11-29T13-47-01-144Z",
+        "reviewedHead": "8e4856f8e79c1f544cb50341ac18564ac8165a18",
+        "findings": [
+          {
+            "id": "drift-bypass-same-next-step",
+            "summary": "A status, workflow, or restore change that repeats the next step resets the drift mark and clears drift, against FR-015.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "follow-up-needs-human-advice-unfollowable",
+            "summary": "A follow-up into a status that needs the human gets advice that can't be followed as written: first HUMAN_NOTE_REQUIRED flags log add can't take (fixed), then a missing --reason when the target status requires one, against the actionable-refusals rule.",
+            "status": "open",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "instruction-hold-advice-loop",
+            "summary": "A pending instruction with an open checkpoint or pending friction sends the agent between INSTRUCTIONS_PENDING and CHECKPOINT_PENDING with no advice that gets out, against FR-043.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "friction-recorded-misses-opening-write",
+            "summary": "--outcome recorded ignores friction recorded by the write that opened the checkpoint, and its advice double-counts it, against FR-035.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "subject-writes-held-by-checkpoint",
+            "summary": "entry delete of a pending item's entry is refused with CHECKPOINT_PENDING, against FR-037 and the refusal's own text.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "for-ack-repends-combined-cadence",
+            "summary": "Carrying out an every:N/duration instruction with --for makes it pending again in the same write, against FR-052 and FR-053.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "combined-cadence-no-start-event-storage-error",
+            "summary": "A combined-cadence instruction fails every write with STORAGE in a session with no start event, against FR-053.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "skill-baseline-instruction-ids",
+            "summary": "The skill names baseline instruction IDs i1 and i2, which differ in every database, against FR-044.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "skill-next-step-required-advice",
+            "summary": "The skill's NEXT_STEP_REQUIRED advice reruns commands with flags they don't take, against FR-044 and the actionable-refusals rule.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "drift-guard-destination-writes",
+            "summary": "fog move --entry attaches fog to a drifting entry that fog add --entry would refuse; link targets are undocumented.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "checkpoint-advice-and-text",
+            "summary": "Hold refusals print every item's full advice twice, the first checkpoint is labelled on the cadence, an overdue item advises a refused touch, and --for refusal advice lacks --session (includes the dogfood findings).",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "checkpoint-resolve-scan",
+            "summary": "Checkpoint resolution scans every stored item on each session write, so writes slow with history, against NFR-001 over time.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "cadence-and-settings-display",
+            "summary": "Combined cadence durations aren't shown as written, friction state is mislabelled under a lowered threshold, a threshold set to its default records a change, and help omits the combined cadence.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "docs-and-skill-accuracy",
+            "summary": "The skill, ADR 0006, the overview, and the upgrade steps hold statements that don't match the built CLI or the register.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "ac-test-gaps",
+            "summary": "AC-011, AC-027, AC-047 and AC-001 have partial evidence, and the contract doesn't pin multi-ID arity.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "next-step-required-advice-no-session",
+            "summary": "NEXT_STEP_REQUIRED advice on entry status, workflow, and restore leaves out --session, so it fails with SESSION_REQUIRED as written.",
+            "status": "open",
+            "attemptExecutionIds": []
+          },
+          {
+            "id": "entries-overdue-advice-omits-entry-next",
+            "summary": "ENTRIES_OVERDUE advice doesn't name entry next for an overdue entry with no next step or one that drifts, whose advised touch is refused.",
+            "status": "open",
+            "attemptExecutionIds": []
+          },
+          {
+            "id": "skill-settle-text-gaps",
+            "summary": "The skill and docs omit that fog move to another session settles open_fog, and say a missing next step raises next_step_missing where an overdue entry raises overdue.",
+            "status": "open",
+            "attemptExecutionIds": []
+          }
+        ]
+      }
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-25faeac4751e4f7c05d2b333ff671cce"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-4b7b9542599ee5bd277d9880fc14b61b"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-445100447926b49084ad10b61a23fba9"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-26aedae2f71ace52873ae0a04f009de7",
+      "previousAutonomousReview": {
+        "policyVersion": 2,
+        "originExecutionId": "2026-11-29T08-28-47-929Z",
+        "authorizedAt": "2026-11-29T08:28:47.929Z",
+        "initialBaseCommit": "fec87d03e1650acbba10352982db5c767f317762",
+        "specCommit": "op:revise-974ec4272a5b0b606d15fe492c5f7207",
+        "checkpoint": "reviewing",
+        "reviewedExecutionId": "2026-11-29T15-57-14-404Z",
+        "reviewedHead": "f8527f39f4da03686a98376dfd1cbdb8aa98c3a1",
+        "findings": [
+          {
+            "id": "drift-bypass-same-next-step",
+            "summary": "A status, workflow, or restore change that repeats the next step resets the drift mark and clears drift, against FR-015.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "follow-up-needs-human-advice-unfollowable",
+            "summary": "A follow-up into a status that needs the human gets advice that can't be followed as written: first HUMAN_NOTE_REQUIRED flags log add can't take (fixed), then a missing --reason when the target status requires one, against the actionable-refusals rule.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "instruction-hold-advice-loop",
+            "summary": "A pending instruction with an open checkpoint or pending friction sends the agent between INSTRUCTIONS_PENDING and CHECKPOINT_PENDING with no advice that gets out, against FR-043.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "friction-recorded-misses-opening-write",
+            "summary": "--outcome recorded ignores friction recorded by the write that opened the checkpoint, and its advice double-counts it, against FR-035.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "subject-writes-held-by-checkpoint",
+            "summary": "entry delete of a pending item's entry is refused with CHECKPOINT_PENDING, against FR-037 and the refusal's own text.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "for-ack-repends-combined-cadence",
+            "summary": "Carrying out an every:N/duration instruction with --for makes it pending again in the same write, against FR-052 and FR-053.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "combined-cadence-no-start-event-storage-error",
+            "summary": "A combined-cadence instruction fails every write with STORAGE in a session with no start event, against FR-053.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "skill-baseline-instruction-ids",
+            "summary": "The skill names baseline instruction IDs i1 and i2, which differ in every database, against FR-044.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "skill-next-step-required-advice",
+            "summary": "The skill's NEXT_STEP_REQUIRED advice reruns commands with flags they don't take, against FR-044 and the actionable-refusals rule.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "drift-guard-destination-writes",
+            "summary": "fog move --entry attaches fog to a drifting entry that fog add --entry would refuse; link targets are undocumented.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "checkpoint-advice-and-text",
+            "summary": "Hold refusals print every item's full advice twice, the first checkpoint is labelled on the cadence, an overdue item advises a refused touch, and --for refusal advice lacks --session (includes the dogfood findings).",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "checkpoint-resolve-scan",
+            "summary": "Checkpoint resolution scans every stored item on each session write, so writes slow with history, against NFR-001 over time.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "cadence-and-settings-display",
+            "summary": "Combined cadence durations aren't shown as written, friction state is mislabelled under a lowered threshold, a threshold set to its default records a change, and help omits the combined cadence.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "docs-and-skill-accuracy",
+            "summary": "The skill, ADR 0006, the overview, and the upgrade steps hold statements that don't match the built CLI or the register.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "ac-test-gaps",
+            "summary": "AC-011, AC-027, AC-047 and AC-001 have partial evidence, and the contract doesn't pin multi-ID arity.",
+            "status": "resolved",
+            "attemptExecutionIds": [
+              "2026-11-29T13-47-01-144Z"
+            ]
+          },
+          {
+            "id": "next-step-required-advice-no-session",
+            "summary": "NEXT_STEP_REQUIRED advice on entry status, workflow, and restore leaves out --session, so it fails with SESSION_REQUIRED as written.",
+            "status": "resolved",
+            "attemptExecutionIds": []
+          },
+          {
+            "id": "entries-overdue-advice-omits-entry-next",
+            "summary": "ENTRIES_OVERDUE advice doesn't name entry next for an overdue entry with no next step or one that drifts, whose advised touch is refused.",
+            "status": "resolved",
+            "attemptExecutionIds": []
+          },
+          {
+            "id": "skill-settle-text-gaps",
+            "summary": "The skill and docs omit that fog move to another session settles open_fog, and say a missing next step raises next_step_missing where an overdue entry raises overdue.",
+            "status": "resolved",
+            "attemptExecutionIds": []
+          },
+          {
+            "id": "adding-write-counts-toward-cadence",
+            "summary": "An every:N/duration instruction added or edited with --session counts the adding write toward its N writes, so it comes due one write early, against AC-056.",
+            "status": "open",
+            "attemptExecutionIds": []
+          }
+        ]
+      }
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-354ea27c6df190a63b27a60e23f67640"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-6df065f53eb465f6a4b0eb462c379412"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-f6f5f5c23cc1d621a9f869f50aa6710a"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-71b3a54e0ae3a6df4e22f68ed425ee0b"
+    }
+  ],
+  "autonomousReview": {
+    "policyVersion": 2,
+    "originExecutionId": "2026-11-29T08-28-47-929Z",
+    "authorizedAt": "2026-11-29T08:28:47.929Z",
+    "initialBaseCommit": "fec87d03e1650acbba10352982db5c767f317762",
+    "specCommit": "op:revise-26aedae2f71ace52873ae0a04f009de7",
+    "checkpoint": "completed",
+    "reviewedExecutionId": "2026-11-29T17-21-59-786Z",
+    "reviewedHead": "4529b06df85fba6872cec245b2f5353055ba1646",
+    "findings": [
+      {
+        "id": "drift-bypass-same-next-step",
+        "summary": "A status, workflow, or restore change that repeats the next step resets the drift mark and clears drift, against FR-015.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "follow-up-needs-human-advice-unfollowable",
+        "summary": "A follow-up into a status that needs the human gets advice that can't be followed as written: first HUMAN_NOTE_REQUIRED flags log add can't take (fixed), then a missing --reason when the target status requires one, against the actionable-refusals rule.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "instruction-hold-advice-loop",
+        "summary": "A pending instruction with an open checkpoint or pending friction sends the agent between INSTRUCTIONS_PENDING and CHECKPOINT_PENDING with no advice that gets out, against FR-043.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "friction-recorded-misses-opening-write",
+        "summary": "--outcome recorded ignores friction recorded by the write that opened the checkpoint, and its advice double-counts it, against FR-035.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "subject-writes-held-by-checkpoint",
+        "summary": "entry delete of a pending item's entry is refused with CHECKPOINT_PENDING, against FR-037 and the refusal's own text.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "for-ack-repends-combined-cadence",
+        "summary": "Carrying out an every:N/duration instruction with --for makes it pending again in the same write, against FR-052 and FR-053.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "combined-cadence-no-start-event-storage-error",
+        "summary": "A combined-cadence instruction fails every write with STORAGE in a session with no start event, against FR-053.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "skill-baseline-instruction-ids",
+        "summary": "The skill names baseline instruction IDs i1 and i2, which differ in every database, against FR-044.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "skill-next-step-required-advice",
+        "summary": "The skill's NEXT_STEP_REQUIRED advice reruns commands with flags they don't take, against FR-044 and the actionable-refusals rule.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "drift-guard-destination-writes",
+        "summary": "fog move --entry attaches fog to a drifting entry that fog add --entry would refuse; link targets are undocumented.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "checkpoint-advice-and-text",
+        "summary": "Hold refusals print every item's full advice twice, the first checkpoint is labelled on the cadence, an overdue item advises a refused touch, and --for refusal advice lacks --session (includes the dogfood findings).",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "checkpoint-resolve-scan",
+        "summary": "Checkpoint resolution scans every stored item on each session write, so writes slow with history, against NFR-001 over time.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "cadence-and-settings-display",
+        "summary": "Combined cadence durations aren't shown as written, friction state is mislabelled under a lowered threshold, a threshold set to its default records a change, and help omits the combined cadence.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "docs-and-skill-accuracy",
+        "summary": "The skill, ADR 0006, the overview, and the upgrade steps hold statements that don't match the built CLI or the register.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "ac-test-gaps",
+        "summary": "AC-011, AC-027, AC-047 and AC-001 have partial evidence, and the contract doesn't pin multi-ID arity.",
+        "status": "resolved",
+        "attemptExecutionIds": [
+          "2026-11-29T13-47-01-144Z"
+        ]
+      },
+      {
+        "id": "next-step-required-advice-no-session",
+        "summary": "NEXT_STEP_REQUIRED advice on entry status, workflow, and restore leaves out --session, so it fails with SESSION_REQUIRED as written.",
+        "status": "resolved",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "entries-overdue-advice-omits-entry-next",
+        "summary": "ENTRIES_OVERDUE advice doesn't name entry next for an overdue entry with no next step or one that drifts, whose advised touch is refused.",
+        "status": "resolved",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "skill-settle-text-gaps",
+        "summary": "The skill and docs omit that fog move to another session settles open_fog, and say a missing next step raises next_step_missing where an overdue entry raises overdue.",
+        "status": "resolved",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "adding-write-counts-toward-cadence",
+        "summary": "An every:N/duration instruction added or edited with --session counts the adding write toward its N writes, so it comes due one write early, against AC-056.",
+        "status": "resolved",
+        "attemptExecutionIds": []
+      },
+      {
+        "id": "skill-holds-bullet-stale",
+        "summary": "The skill's checkpoint Holds bullet still says any entry command giving a new next step passes an open checkpoint, against FR-043 revision 3 and AC-059.",
+        "status": "resolved",
+        "attemptExecutionIds": []
+      }
+    ]
+  }
+}

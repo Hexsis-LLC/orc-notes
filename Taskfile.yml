@@ -12,19 +12,50 @@ tasks:
     cmds:
       - ./scripts/install-cli.sh
 
+  app:dev:
+    desc: Run the desktop app from this checkout, read-only on your real OR Notes database (see docs/development/desktop-app.md)
+    dir: apps/desktop
+    cmds:
+      - pnpm install --frozen-lockfile
+      - pnpm tauri dev
+
   fmt:
-    desc: Format the Rust code
+    desc: Format the Rust code and the desktop app's front end
     cmds:
       - cargo fmt --all
+      - task: app:fmt
 
   check:
-    desc: Check formatting, run clippy with warnings denied, and run every test
+    desc: Check the front end, then check formatting, run clippy with warnings denied, and run every test
     cmds:
+      # The desktop app's Rust crate embeds the built front end, so the front
+      # end's checks and build run before any cargo step.
+      - task: app:check
       - cargo fmt --all --check
-      - cargo clippy --workspace --all-targets -- -D warnings
-      - cargo test --workspace
+      - cargo clippy --locked --workspace --all-targets -- -D warnings
+      - cargo test --locked --workspace --exclude ornotes-desktop
+      # The desktop tests run with every path to real data pointing nowhere.
+      - scripts/test-desktop.sh
+
+  app:check:
+    internal: true
+    dir: apps/desktop
+    cmds:
+      - pnpm install --frozen-lockfile
+      - pnpm lint
+      - pnpm check
+      - pnpm test
+      - pnpm build
+
+  app:fmt:
+    internal: true
+    dir: apps/desktop
+    cmds:
+      - pnpm install --frozen-lockfile
+      - pnpm format
 
   bench:
-    desc: Measure CLI response times against the NFR-004 targets
+    desc: Measure CLI response times against the targets of 50 ms per read and 100 ms per write, then the desktop app's read commands against NFR-005's
     cmds:
       - ./scripts/bench-cli.sh
+      - ./scripts/bench-desktop.sh

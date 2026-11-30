@@ -1,0 +1,319 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SkillStatus } from '$lib/api';
+import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
+import { settle } from '$lib/testing/entries';
+import { toasts } from '$lib/nav/toasts.svelte';
+import Page from './+page.svelte';
+
+vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
+
+// The page's history state; the menu's About OR Notes names the About section.
+const address = vi.hoisted(() => ({ state: {} as { section?: 'about' } }));
+vi.mock('$app/state', () => ({ page: address }));
+
+const disabledReason =
+	"Updates aren't available yet: OR Notes isn't published, so there's no release to check for or download.";
+
+const updateStatus = (checkForUpdates = true) => ({
+	enabled: false,
+	reason: disabledReason,
+	settings: {
+		check_for_updates: checkForUpdates,
+		last_checked_at: null,
+		latest_release: null,
+		acknowledged_releases: []
+	},
+	settings_path: '/data/settings.json',
+	availability: { state: 'unknown' },
+	repository: 'exaby73/or-notes'
+});
+
+const skill = (installed: boolean, version: string | null): SkillStatus => ({
+	harness: 'claude-code',
+	path: '/tmp/claude/skills/ornotes/SKILL.md',
+	installed,
+	version,
+	content: installed ? 'abcdef0123456789' : null,
+	copy: !installed ? 'missing' : version === '0.2.0' ? 'current' : 'outdated'
+});
+
+function backend(
+	cli: { found: boolean; version: string | null; path: string | null },
+	status: SkillStatus
+) {
+	return mockBackend({
+		app_versions: () => ({
+			app: { version: '0.2.0' },
+			cli,
+			skills: [status],
+			skill: { version: '0.2.0', content: 'abcdef0123456789', acknowledged: false },
+			project_copies: [
+				{
+					workspace: 'skills',
+					path: '/dev/skills/.claude/skills/ornotes/SKILL.md',
+					copy: 'outdated'
+				}
+			],
+			about: {
+				license: 'MIT',
+				repository: 'https://github.com/exaby73/or-notes',
+				data_dir: '/data'
+			},
+			mismatch: false
+		}),
+		update_status: () => updateStatus(),
+		set_update_check: (args) => updateStatus(Boolean(args.enabled)),
+		check_for_updates: () => ({
+			check: { outcome: 'disabled', reason: disabledReason },
+			status: updateStatus()
+		}),
+		reveal_data_folder: () => null,
+		skill_install: () => skill(true, '0.2.0'),
+		skill_update: () => skill(true, '0.2.0'),
+		skill_remove: () => skill(false, null)
+	});
+}
+
+async function show() {
+	render(Page);
+	await settle();
+	flushSync();
+}
+
+const found = { found: true, version: '0.2.0', path: '/usr/local/bin/ornotes' };
+
+describe('Given an older skill and a CLI that reports a version', () => {
+	let calls: Backend;
+
+	beforeEach(async () => {
+		calls = backend(found, skill(true, '0.1.0'));
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it("Then the screen shows the CLI's version and path", () => {
+		expect(screen.getByText('/usr/local/bin/ornotes')).toBeTruthy();
+	});
+
+	it("Then the screen shows the skill's path and version", () => {
+		expect(screen.getByText('0.1.0')).toBeTruthy();
+	});
+
+	it('Then the screen points out that the versions differ', () => {
+		expect(screen.getByRole('note').textContent).toContain('the Claude Code skill is 0.1.0');
+	});
+
+	describe('When the skill is updated', () => {
+		beforeEach(() => userEvent.click(screen.getByRole('button', { name: 'Update to 0.2.0' })));
+
+		it('Then the app updates it', () => {
+			expect(calls.calls.map((c) => c.command)).toContain('skill_update');
+		});
+
+		it('Then the screen says agents acknowledge it before their next write', async () => {
+			expect((await screen.findByText(/run/)).textContent).toMatch(
+				/reread the skill and run ornotes skills ack before their next write/
+			);
+		});
+	});
+
+	describe('When removal is asked for but not confirmed', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Remove…' }));
+			await userEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+		});
+
+		it('Then nothing is removed', () => {
+			expect(calls.calls.map((c) => c.command)).not.toContain('skill_remove');
+		});
+	});
+
+	describe('When removal is confirmed', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Remove…' }));
+			await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+		});
+
+		it('Then the app removes it', () => {
+			expect(calls.calls.map((c) => c.command)).toContain('skill_remove');
+		});
+	});
+});
+
+describe('Given no installed skill', () => {
+	let calls: Backend;
+
+	beforeEach(async () => {
+		calls = backend(found, skill(false, null));
+		await show();
+		await userEvent.click(screen.getByRole('button', { name: 'Install' }));
+	});
+
+	afterEach(() => {
+		clearMocks();
+		toasts.clear();
+	});
+
+	it('When install is pressed, then the app installs it', () => {
+		expect(calls.calls.map((c) => c.command)).toContain('skill_install');
+	});
+
+	it('When install is pressed, then a toast says it', () => {
+		expect(toasts.items.map((t) => t.text)).toEqual(['Installed the Claude Code skill to 0.2.0']);
+	});
+});
+
+describe('Given no CLI', () => {
+	beforeEach(async () => {
+		backend({ found: false, version: null, path: null }, skill(true, '0.2.0'));
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the screen says no CLI was found', () => {
+		expect(screen.getByText(/Not found on your login shell/)).toBeTruthy();
+	});
+});
+
+describe('Given a skill folder the core refuses to touch', () => {
+	beforeEach(async () => {
+		mockBackend({
+			app_versions: () => ({
+				app: { version: '0.2.0' },
+				cli: found,
+				skills: [skill(true, '0.2.0')],
+				mismatch: false
+			}),
+			skill_remove: () => {
+				throw {
+					code: 'SKILL_SYMLINK',
+					message: 'The skill folder is a symbolic link; remove it yourself.',
+					details: null
+				};
+			}
+		});
+		await show();
+		await userEvent.click(screen.getByRole('button', { name: 'Remove…' }));
+		await userEvent.click(screen.getByRole('button', { name: 'Remove' }));
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	it("When removal is refused, then the core's message shows", () => {
+		expect(screen.getByRole('alert').textContent).toContain('symbolic link');
+	});
+});
+
+describe('Given this build, with updates switched off until OR Notes is published', () => {
+	let calls: Backend;
+
+	beforeEach(async () => {
+		calls = backend(found, skill(true, '0.2.0'));
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When Settings opens', () => {
+		it('Then Check now is disabled, described by the reason', () => {
+			const button = screen.getByRole('button', { name: 'Check now' }) as HTMLButtonElement;
+			const reason = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+
+			expect([button.disabled, reason?.textContent]).toEqual([true, disabledReason]);
+		});
+
+		it('Then updating the app and the CLI are disabled, described by the reason', () => {
+			const buttons = ['Update app', 'Update CLI'].map(
+				(name) => screen.getByRole('button', { name }) as HTMLButtonElement
+			);
+			const described = buttons.map(
+				(b) => document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent
+			);
+
+			expect([
+				buttons.map((b) => b.disabled),
+				described.every((d) => d?.includes(disabledReason))
+			]).toEqual([[true, true], true]);
+		});
+
+		it('Then the automatic check switch shows on, as the shared settings say', () => {
+			const toggle = screen.getByRole('switch', { name: 'Check for updates automatically' });
+
+			expect(toggle.getAttribute('aria-checked')).toBe('true');
+		});
+
+		it("Then the skill's content hash shows, and that no agent has acknowledged it", () => {
+			expect([
+				screen.queryByText('abcdef0123456789') !== null,
+				screen.queryByText('not yet acknowledged by an agent') !== null
+			]).toEqual([true, true]);
+		});
+
+		it('Then the out-of-date project copy is listed with its workspace', () => {
+			expect(screen.getByText('/dev/skills/.claude/skills/ornotes/SKILL.md')).toBeTruthy();
+		});
+
+		it('Then About names the MIT licence and the repository', () => {
+			expect([
+				screen.queryByText('MIT') !== null,
+				screen.getByRole('link', { name: 'github.com/exaby73/or-notes' }).getAttribute('href')
+			]).toEqual([true, 'https://github.com/exaby73/or-notes']);
+		});
+	});
+
+	describe('When the automatic check is switched off', () => {
+		beforeEach(() =>
+			userEvent.click(screen.getByRole('switch', { name: 'Check for updates automatically' }))
+		);
+
+		it('Then a toast says update checks are off', async () => {
+			await settle();
+			expect(toasts.items.map((t) => t.text)).toContain('Update checks turned off');
+		});
+
+		it('Then the shared setting is written off', () => {
+			expect(calls.calls.find((c) => c.command === 'set_update_check')?.args).toEqual({
+				enabled: false
+			});
+		});
+	});
+
+	describe('When Reveal in Finder is pressed', () => {
+		beforeEach(() => userEvent.click(screen.getByRole('button', { name: 'Reveal in Finder' })));
+
+		it('Then the app shows the data folder', () => {
+			expect(calls.calls.map((c) => c.command)).toContain('reveal_data_folder');
+		});
+	});
+});
+
+describe('Given About OR Notes chosen from the app menu', () => {
+	let scrolled: string[];
+
+	beforeEach(async () => {
+		address.state = { section: 'about' };
+		scrolled = [];
+		vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+			scrolled.push(this.id);
+		});
+		backend(found, skill(true, '0.2.0'));
+		await show();
+		await settle();
+	});
+
+	afterEach(() => {
+		address.state = {};
+		vi.restoreAllMocks();
+		clearMocks();
+	});
+
+	it('When Settings opens, then it scrolls to its About section', () => {
+		expect(scrolled.length).toBe(1);
+	});
+});

@@ -212,6 +212,30 @@ impl HumanNote {
     }
 }
 
+/// The user's words that asked for a change only the user decides, such as a
+/// workspace threshold, given with `--user-said` and stored verbatim where
+/// people read them (ADR 0010). OR Notes can't verify them; it only refuses
+/// blank text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserSaid(String);
+
+impl UserSaid {
+    /// Accepts `text`, refusing blank text with `INVALID_INPUT`.
+    pub fn new(text: &str) -> Result<UserSaid> {
+        if text.trim().is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                "--user-said can't be blank; give the user's words that asked for this change",
+            ));
+        }
+        Ok(UserSaid(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// The refusal of a blank note, such as "a human note" or "the human note
 /// for e12": it names the headings to write.
 pub(crate) fn blank_note_message(subject: &str) -> String {

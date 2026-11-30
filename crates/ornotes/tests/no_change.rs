@@ -264,7 +264,7 @@ mod given_an_entry_and_a_fog_item {
 mod given_a_workspace_instruction {
     use super::*;
 
-    /// The session s1 with the workspace instruction i4 "Check the map." at
+    /// The session s1 with the workspace instruction i3 "Check the map." at
     /// every:5.
     fn setup() -> Env {
         let env = Env::with_session();
@@ -278,8 +278,8 @@ mod given_a_workspace_instruction {
             "every:5",
         ]);
         assert_eq!(
-            added["data"]["instruction"]["id"], "i4",
-            "the baseline has i1 to i3"
+            added["data"]["instruction"]["id"], "i3",
+            "the baseline has i1 and i2"
         );
         env
     }
@@ -295,7 +295,7 @@ mod given_a_workspace_instruction {
                 &[
                     "instructions",
                     "edit",
-                    "i4",
+                    "i3",
                     "--text",
                     "Check the map.",
                     "--cadence",
@@ -321,7 +321,7 @@ mod given_a_workspace_instruction {
     fn when_only_its_cadence_changes_then_the_edit_succeeds() {
         let env = setup();
 
-        let edited = env.write(&["instructions", "edit", "i4", "--cadence", "every:6"]);
+        let edited = env.write(&["instructions", "edit", "i3", "--cadence", "every:6"]);
 
         assert_eq!(edited["data"]["instruction"]["cadence"], "every:6");
     }

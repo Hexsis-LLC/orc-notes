@@ -1,0 +1,71 @@
+import { render, screen } from '@testing-library/svelte';
+import { beforeEach, describe, expect, it } from 'vitest';
+import HumanNote from './HumanNote.svelte';
+
+const note = [
+	'## What this is',
+	'',
+	'Three looks.',
+	'',
+	'## What I need from you',
+	'',
+	'Pick one.',
+	'',
+	'## Why it needs you',
+	'',
+	'The look is yours.',
+	'',
+	'## Options',
+	'',
+	'1. A.',
+	'2. B.',
+	'',
+	'## My recommendation',
+	'',
+	'A.',
+	'',
+	'## How to answer',
+	'',
+	'Say the letter.'
+].join('\n');
+
+const sections = [
+	'What this is',
+	'What I need from you',
+	'Why it needs you',
+	'Options',
+	'My recommendation',
+	'How to answer'
+];
+
+describe('Given a human note in the six-section shape', () => {
+	describe('When it shows under a level-2 "Note for you"', () => {
+		beforeEach(() => {
+			render(HumanNote, { note, workspace: 'or-notes', entry: 'e30', session: 'orchestrator' });
+		});
+
+		it('Then its six sections are level-3 headings, in order', () => {
+			expect(
+				screen.getAllByRole('heading', { level: 3 }).map((h) => h.textContent?.trim())
+			).toEqual(sections);
+		});
+	});
+
+	describe('When it shows under a level-4 "Note for you", as on Waiting on you', () => {
+		beforeEach(() => {
+			render(HumanNote, {
+				note,
+				workspace: 'or-notes',
+				entry: 'e30',
+				session: 'orchestrator',
+				level: 4
+			});
+		});
+
+		it('Then its six sections are level-5 headings, in order', () => {
+			expect(
+				screen.getAllByRole('heading', { level: 5 }).map((h) => h.textContent?.trim())
+			).toEqual(sections);
+		});
+	});
+});

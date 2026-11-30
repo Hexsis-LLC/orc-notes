@@ -7,7 +7,7 @@
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
 use crate::session::{self, Session};
-use crate::types::{Reason, validate_harness, validate_slug};
+use crate::types::{Reason, StalenessRule, validate_harness, validate_slug};
 use crate::workflow_reference::{WorkflowReference, workflow_reference};
 use crate::workspace::Workspace;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
@@ -81,10 +81,70 @@ pub enum Cadence {
     Close,
     /// Every N writes in a session, for N of at least 1.
     Every(u32),
+    /// At the first write at which at least `writes` writes and at least
+    /// `within` have passed since it last came due in the session, or, the
+    /// first time, since the session's latest start (spec FR-053). Written
+    /// `every:<N>/<duration>`, such as `every:10/30m`, and shown with the
+    /// duration in `unit`, the unit it was written in, so `every:2/60m`
+    /// stays `every:2/60m`.
+    EveryWithin {
+        writes: u32,
+        within: StalenessRule,
+        unit: DurationUnit,
+    },
+}
+
+/// The unit a combined cadence's duration was written in: `s`, `m`, `h`,
+/// or `d`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DurationUnit {
+    Seconds,
+    Minutes,
+    Hours,
+    Days,
+}
+
+impl DurationUnit {
+    pub const ALL: [DurationUnit; 4] = [
+        DurationUnit::Seconds,
+        DurationUnit::Minutes,
+        DurationUnit::Hours,
+        DurationUnit::Days,
+    ];
+
+    /// The suffix it is written with: `s`, `m`, `h`, or `d`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DurationUnit::Seconds => "s",
+            DurationUnit::Minutes => "m",
+            DurationUnit::Hours => "h",
+            DurationUnit::Days => "d",
+        }
+    }
+
+    /// The seconds in one of it.
+    pub fn secs(self) -> i64 {
+        match self {
+            DurationUnit::Seconds => 1,
+            DurationUnit::Minutes => 60,
+            DurationUnit::Hours => 3_600,
+            DurationUnit::Days => 86_400,
+        }
+    }
+
+    /// The unit `duration`, such as `30m`, is written in.
+    fn of(duration: &str) -> Option<DurationUnit> {
+        DurationUnit::ALL
+            .into_iter()
+            .find(|unit| duration.ends_with(unit.as_str()))
+    }
 }
 
 impl Cadence {
-    /// Whether this cadence is due at a moment.
+    /// Whether this cadence is due at a moment, for the cadences that depend
+    /// on the moment alone. An `every:<N>/<duration>` cadence depends on
+    /// when it last came due in the session, so this never finds it due;
+    /// [`make_pending`] finds it.
     pub fn is_due(self, moment: Moment) -> bool {
         match (self, moment) {
             (Cadence::Start, Moment::Start) | (Cadence::Close, Moment::Close) => true,
@@ -100,6 +160,16 @@ impl fmt::Display for Cadence {
             Cadence::Start => f.write_str("start"),
             Cadence::Close => f.write_str("close"),
             Cadence::Every(n) => write!(f, "every:{n}"),
+            Cadence::EveryWithin {
+                writes,
+                within,
+                unit,
+            } => write!(
+                f,
+                "every:{writes}/{}{}",
+                within.secs() / unit.secs(),
+                unit.as_str()
+            ),
         }
     }
 }
@@ -114,26 +184,41 @@ impl FromStr for Cadence {
                 .and_then(|count| count.parse::<u32>().ok())
                 .filter(|n| *n >= 1)
         };
-        match text {
-            "start" => Ok(Cadence::Start),
-            "close" => Ok(Cadence::Close),
+        let within = |duration: &str| {
+            let unit = DurationUnit::of(duration)?;
+            crate::clock::parse_duration(duration)
+                .and_then(|duration| StalenessRule::from_secs(duration.whole_seconds()).ok())
+                .map(|within| (within, unit))
+        };
+        let parsed = match text {
+            "start" => Some(Cadence::Start),
+            "close" => Some(Cadence::Close),
             _ => text
                 .strip_prefix("every:")
-                .and_then(every)
-                .map(Cadence::Every)
-                .ok_or_else(|| {
-                    Error::new(
-                        ErrorCode::InvalidInput,
-                        format!(
-                            "'{text}' isn't a cadence; use start, close, or every:<N> with N of at least 1"
-                        ),
-                    )
-                    .with_details(serde_json::json!({
-                        "cadence": text,
-                        "valid": ["start", "close", "every:<N>"],
-                    }))
+                .and_then(|rest| match rest.split_once('/') {
+                    None => every(rest).map(Cadence::Every),
+                    Some((count, duration)) => {
+                        let (within, unit) = within(duration)?;
+                        Some(Cadence::EveryWithin {
+                            writes: every(count)?,
+                            within,
+                            unit,
+                        })
+                    }
                 }),
-        }
+        };
+        parsed.ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "'{text}' isn't a cadence; use start, close, every:<N> with N of at least 1, or every:<N>/<duration> with a duration of at least 1s, such as every:10/30m"
+                ),
+            )
+            .with_details(serde_json::json!({
+                "cadence": text,
+                "valid": ["start", "close", "every:<N>", "every:<N>/<duration>"],
+            }))
+        })
     }
 }
 
@@ -378,7 +463,7 @@ pub fn add(
             old: None,
             new: Some(&added),
             reason: None,
-            details: None,
+            details: cadence_start(conn, &added, acting)?,
             acting,
         },
     )?;
@@ -431,6 +516,11 @@ pub fn edit(
         [instruction.row_id],
         from_row,
     )?;
+    let details = if edited.cadence == instruction.cadence {
+        None
+    } else {
+        cadence_start(conn, &edited, acting)?
+    };
     record_event(
         conn,
         &Event {
@@ -439,7 +529,7 @@ pub fn edit(
             old: Some(&instruction),
             new: Some(&edited),
             reason: None,
-            details: None,
+            details,
             acting,
         },
     )?;
@@ -551,6 +641,50 @@ fn ensure_not_pending_in_open_sessions(
             .map(|(name, workspace)| serde_json::json!({"name": name, "workspace": workspace}))
             .collect::<Vec<_>>(),
     })))
+}
+
+/// The key, in the details of the `added` or `edited` event that gave an
+/// instruction an `every:<N>/<duration>` cadence, of each open session's
+/// write count at that moment, by session row: before the instruction
+/// first comes due in a session that was open then, its writes count from
+/// there ([`due_within`]). It is bookkeeping no read shows.
+const SESSION_WRITE_COUNTS: &str = "session_write_counts";
+
+/// The details of the event that gives `instruction` its cadence: for an
+/// `every:<N>/<duration>` cadence, the write count of each open session it
+/// can apply to (every open session, or the workspace's for a workspace
+/// instruction), under [`SESSION_WRITE_COUNTS`]; for any other cadence,
+/// none. The adding or editing command is itself a session write of
+/// `acting`, counted after its work, so that session's count is recorded as
+/// the count after it: the instruction then waits N writes after the
+/// command, as it does in a session the command didn't act in.
+fn cadence_start(
+    conn: &Connection,
+    instruction: &Instruction,
+    acting: Option<&Session>,
+) -> Result<Option<serde_json::Value>> {
+    if !matches!(instruction.cadence, Cadence::EveryWithin { .. }) {
+        return Ok(None);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT s.id, s.write_count FROM sessions s
+           JOIN instructions i ON i.id = ?1
+          WHERE s.closed_at IS NULL AND s.deleted_at IS NULL
+            AND (i.workspace_id IS NULL OR s.workspace_id = i.workspace_id)",
+    )?;
+    let counts: serde_json::Map<String, serde_json::Value> = stmt
+        .query_map([instruction.row_id], |row| {
+            let session: i64 = row.get(0)?;
+            let count: i64 = row.get(1)?;
+            let after = if acting.is_some_and(|acting| acting.id == session) {
+                count + 1
+            } else {
+                count
+            };
+            Ok((session.to_string(), after.into()))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Some(serde_json::json!({ SESSION_WRITE_COUNTS: counts })))
 }
 
 /// One change to an instruction, for `instruction_events` (ADR 0005).
@@ -724,13 +858,130 @@ pub fn make_pending(
     if moment == Moment::Close {
         return Ok(Vec::new());
     }
-    let due = due(conn, workspace, &session.harness, moment)?;
+    let mut due = due(conn, workspace, &session.harness, moment)?;
     let write_count = match moment {
-        Moment::Write { count } => count,
+        Moment::Write { count } => {
+            due.extend(due_within(conn, workspace, session, count)?);
+            count
+        }
         _ => session.write_count,
     };
     insert_pending(conn, session, moment, write_count, &due)?;
     Ok(due)
+}
+
+/// The `every:<N>/<duration>` instructions due at the session write that
+/// brings `session`'s write count to `count`: those not pending in it for
+/// which at least N writes have passed since they last came due in the
+/// session and at least the duration since they were last acknowledged
+/// there. Both are read from the instruction's latest acknowledgement in the
+/// session, its `write_count` (when it came due, or the write that carried
+/// it out with `--for`) and its `acked_at`, unless its cadence was set
+/// after that acknowledgement. Without such an acknowledgement, or with one
+/// from before schema version 5 without a `write_count`, both count from
+/// the later of the session's latest start, resume, or reopen, whose event
+/// keeps the write count it happened at, and the instruction's addition or
+/// latest cadence edit, whose event keeps each open session's write count
+/// then; with no start event, from the session's first write and creation
+/// time (spec FR-053, ADR 0010).
+fn due_within(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    count: i64,
+) -> Result<Vec<Instruction>> {
+    let mut candidates = applicable(conn, Some(workspace), Some(&session.harness))?;
+    candidates.retain(|instruction| matches!(instruction.cadence, Cadence::EveryWithin { .. }));
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let start = latest_start(conn, session)?;
+    let mut pending = conn.prepare(
+        "SELECT 1 FROM pending_instructions WHERE session_id = ?1 AND instruction_id = ?2",
+    )?;
+    let mut acked = conn.prepare(
+        "SELECT write_count, acked_at FROM instruction_acks
+          WHERE session_id = ?1 AND instruction_id = ?2 ORDER BY id DESC LIMIT 1",
+    )?;
+    let mut cadence_set = conn.prepare(
+        "SELECT at, details FROM instruction_events
+          WHERE instruction_id = ?1
+            AND (kind = 'added' OR (kind = 'edited' AND old_cadence IS NOT new_cadence))
+          ORDER BY id DESC LIMIT 1",
+    )?;
+    let mut due = Vec::new();
+    for instruction in candidates {
+        let Cadence::EveryWithin { writes, within, .. } = instruction.cadence else {
+            continue;
+        };
+        if pending.exists(params![session.id, instruction.row_id])? {
+            continue;
+        }
+        let last: Option<(Option<i64>, String)> = acked
+            .query_row(params![session.id, instruction.row_id], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?;
+        let set: Option<(String, Option<String>)> = cadence_set
+            .query_row([instruction.row_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        let (since_count, since_at) = match (last, set) {
+            (Some((Some(write_count), acked_at)), set)
+                if set.as_ref().is_none_or(|(at, _)| *at <= acked_at) =>
+            {
+                (write_count, acked_at)
+            }
+            (_, Some((at, details))) if at > start.1 => (
+                count_at_set(details.as_deref(), session).unwrap_or(start.0),
+                at,
+            ),
+            _ => start.clone(),
+        };
+        if count - since_count >= i64::from(writes) && since_at <= clock::seconds_ago(within.secs())
+        {
+            due.push(instruction);
+        }
+    }
+    Ok(due)
+}
+
+/// The write count `session` had when an instruction's cadence was set, from
+/// that event's `details`, if it was recorded then.
+fn count_at_set(details: Option<&str>, session: &Session) -> Option<i64> {
+    let details: serde_json::Value = serde_json::from_str(details?).ok()?;
+    details
+        .get(SESSION_WRITE_COUNTS)?
+        .get(session.id.to_string())?
+        .as_i64()
+}
+
+/// The write count and time of the session's latest start, resume, or
+/// reopen. An event from before its write count was recorded counts from
+/// the session's first write. A session with no such event, one started
+/// before schema version 3 and never resumed since, counts from its first
+/// write and its creation time.
+fn latest_start(conn: &Connection, session: &Session) -> Result<(i64, String)> {
+    let latest: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT at, details FROM session_events
+              WHERE session_id = ?1 AND kind IN ('started', 'resumed', 'reopened')
+              ORDER BY id DESC LIMIT 1",
+            [session.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((at, details)) = latest else {
+        return Ok((0, session.created_at.clone()));
+    };
+    let write_count = details
+        .and_then(|details| serde_json::from_str::<serde_json::Value>(&details).ok())
+        .and_then(|details| {
+            details
+                .get(session::START_WRITE_COUNT)
+                .and_then(|count| count.as_i64())
+        })
+        .unwrap_or(0);
+    Ok((write_count, at))
 }
 
 /// Stores `close`, the close instructions a refused `session close` found
@@ -826,6 +1077,85 @@ pub fn ensure_none_pending(conn: &Connection, session: &Session) -> Result<()> {
     Err(pending_error(session, &pending, "write again"))
 }
 
+/// A command that settles or opens a hold and isn't counted as a write, so
+/// it can't carry out an instruction: `checkpoint settle`, `checkpoint run`,
+/// or `friction settle`. Pending instructions refuse it, and the write that
+/// would carry them out is held until the settling is done, so the way out
+/// is to acknowledge each first (ADR 0006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settling {
+    /// `checkpoint settle`.
+    CheckpointItem,
+    /// `checkpoint run`.
+    CheckpointRun,
+    /// `friction settle`.
+    Friction,
+}
+
+/// Refuses `settling` with `INSTRUCTIONS_PENDING` while any start or write
+/// instruction is pending in the session, as [`ensure_none_pending`] does,
+/// with advice in the order that works: acknowledge each now, run the
+/// command again and settle what holds the session's writes, then do what
+/// each asked (spec FR-043).
+pub fn ensure_none_pending_to_settle(
+    conn: &Connection,
+    session: &Session,
+    settling: Settling,
+) -> Result<()> {
+    let pending: Vec<Instruction> = pending(conn, session)?
+        .into_iter()
+        .filter(|pending| pending.moment != Moment::Close.as_str())
+        .map(|pending| pending.instruction)
+        .collect();
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let name = &session.name;
+    let ack = ack_command(session, &pending);
+    let (what, order) = match settling {
+        Settling::CheckpointItem => (
+            "settle a checkpoint item",
+            format!(
+                "the open checkpoint holds the writes that would carry them out, so acknowledge each now with `{ack}`, then run this command again and settle the checkpoint's other items, and only then do what each says"
+            ),
+        ),
+        Settling::CheckpointRun => (
+            "open a checkpoint",
+            format!(
+                "acknowledge each now with `{ack}`, then run this command again and settle each item of the checkpoint it opens, which holds the session's writes, and only then do what each says"
+            ),
+        ),
+        Settling::Friction => (
+            "settle friction",
+            format!(
+                "the pending friction holds the writes that would carry them out, so acknowledge each now with `{ack}`, then run this command again, and only then do what each says"
+            ),
+        ),
+    };
+    Err(Error::new(
+        ErrorCode::InstructionsPending,
+        format!(
+            "the session '{name}' has instructions to acknowledge before it can {what}: {}; {order} (reads still work)",
+            joined_ids(&pending),
+        ),
+    )
+    .with_details(serde_json::json!({ "instructions": pending })))
+}
+
+/// The one `instructions ack` command that acknowledges every one of
+/// `instructions` in `session`.
+pub(crate) fn ack_command(session: &Session, instructions: &[Instruction]) -> String {
+    let ids: Vec<&str> = instructions
+        .iter()
+        .map(|instruction| instruction.id.as_str())
+        .collect();
+    format!(
+        "ornotes instructions ack {} --session {}",
+        ids.join(" "),
+        session.name
+    )
+}
+
 /// Refuses `session close` with `INSTRUCTIONS_PENDING` while any instruction
 /// is pending in the session, close instructions an earlier refused close
 /// stored among them, listing each in `details.instructions`.
@@ -880,7 +1210,7 @@ pub(crate) fn pending_error(session: &Session, instructions: &[Instruction], wha
     Error::new(
         ErrorCode::InstructionsPending,
         format!(
-            "the session '{}' has instructions to acknowledge before it can {what}: {}; do what each says, then run `ornotes instructions ack <id> --session {}` for each (reads still work)",
+            "the session '{}' has instructions to acknowledge before it can {what}: {}; do what each says, then run `ornotes instructions ack <id> --session {}` for each, or name each with `--for <id>` on the write that carries it out (reads still work)",
             session.name,
             joined_ids(instructions),
             session.name
@@ -949,35 +1279,220 @@ pub fn ack(
     id: &str,
     note: Option<&Reason>,
 ) -> Result<Acknowledgement> {
-    let instruction = get(conn, id, Some(workspace))?;
-    let pending: Option<(String, String)> = conn
-        .query_row(
-            "SELECT moment, due_at FROM pending_instructions
-              WHERE session_id = ?1 AND instruction_id = ?2",
-            params![session.id, instruction.row_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let Some((moment, due_at)) = pending else {
-        return Err(not_pending(conn, workspace, &instruction, session)?);
-    };
+    let mut acknowledged = ack_many(conn, workspace, session, &[id], note)?;
+    Ok(acknowledged.remove(0))
+}
+
+/// Acknowledges each of the instructions `ids` in `session`, as [`ack`]
+/// does, each with the shared `note`, in the order named. Naming one twice
+/// is refused with `INVALID_INPUT`, and when any named instruction isn't
+/// pending the whole call is refused with `INSTRUCTION_NOT_PENDING`,
+/// listing each such ID in `details.not_pending`, and acknowledges none
+/// (spec FR-050).
+pub fn ack_many(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    ids: &[&str],
+    note: Option<&Reason>,
+) -> Result<Vec<Acknowledgement>> {
+    let named = pending_named(conn, workspace, session, ids)?;
+    let note = note.map(|note| note.as_str().to_owned());
+    named
+        .into_iter()
+        .map(|pending| {
+            remove_pending(conn, session, &pending)?;
+            record_ack(conn, session, pending, note.clone(), None)
+        })
+        .collect()
+}
+
+/// A named instruction's pending row in a session.
+pub(crate) struct Named {
+    instruction: Instruction,
+    moment: String,
+    due_at: String,
+    /// The session's write count when it came due.
+    write_count: i64,
+}
+
+/// The acknowledgements [`take_carried_out`] recorded for the instructions
+/// a session write carries out, which [`record_carried_out`] gives their
+/// evidence once the write is done.
+pub(crate) struct CarriedOut {
+    acks: Vec<i64>,
+}
+
+/// Takes the instructions `ids` that a session write carries out (`--for`)
+/// off the session's pending instructions, so the write passes the pending
+/// check, and acknowledges each before the write's work, in the same
+/// transaction. Each acknowledgement counts the instruction as last due at
+/// the write that carries it out: its `write_count` is the count that write
+/// brings the session to, and its `due_at` is now, so an `every:<N>/<duration>`
+/// instruction doesn't come due again until N more writes and the duration
+/// have passed (spec FR-052, FR-053). [`record_carried_out`] fills in the
+/// evidence once the write is done. Refuses as [`ack_many`] does an ID that
+/// names nothing, one named twice, or one that isn't pending, and with
+/// `INSTRUCTIONS_PENDING`, listing each, while any start or write
+/// instruction pending in the session isn't named.
+pub(crate) fn take_carried_out(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    ids: &[&str],
+) -> Result<CarriedOut> {
+    let named = pending_named(conn, workspace, session, ids)?;
+    let unnamed: Vec<Instruction> = pending(conn, session)?
+        .into_iter()
+        .filter(|pending| pending.moment != Moment::Close.as_str())
+        .filter(|pending| {
+            !named
+                .iter()
+                .any(|named| named.instruction.row_id == pending.instruction.row_id)
+        })
+        .map(|pending| pending.instruction)
+        .collect();
+    if !unnamed.is_empty() {
+        return Err(pending_error(session, &unnamed, "write again"));
+    }
+    let this_write: i64 = conn.query_row(
+        "SELECT write_count + 1 FROM sessions WHERE id = ?1",
+        [session.id],
+        |row| row.get(0),
+    )?;
+    let now = clock::now();
+    let mut acks = Vec::new();
+    for pending in named {
+        remove_pending(conn, session, &pending)?;
+        let due_at_this_write = Named {
+            write_count: this_write,
+            due_at: now.clone(),
+            ..pending
+        };
+        record_ack(conn, session, due_at_this_write, None, None)?;
+        acks.push(conn.last_insert_rowid());
+    }
+    Ok(CarriedOut { acks })
+}
+
+/// Gives each acknowledgement [`take_carried_out`] recorded `evidence`, what
+/// the write that carried it out did.
+pub(crate) fn record_carried_out(
+    conn: &Connection,
+    carried: CarriedOut,
+    evidence: &serde_json::Value,
+) -> Result<()> {
+    let evidence = evidence.to_string();
+    for ack in carried.acks {
+        conn.execute(
+            "UPDATE instruction_acks SET evidence = ?2 WHERE id = ?1",
+            params![ack, evidence],
+        )?;
+    }
+    Ok(())
+}
+
+/// Finds the pending row of each named instruction in `session`, in the
+/// order named, refusing an ID that names nothing, one named twice
+/// (`INVALID_INPUT`), and, listing every one, those not pending
+/// (`INSTRUCTION_NOT_PENDING`).
+fn pending_named(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    ids: &[&str],
+) -> Result<Vec<Named>> {
+    let mut instructions: Vec<Instruction> = Vec::new();
+    for id in ids {
+        let instruction = get(conn, id, Some(workspace))?;
+        if instructions
+            .iter()
+            .any(|named| named.row_id == instruction.row_id)
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{} is named more than once; name each instruction once",
+                    instruction.id
+                ),
+            )
+            .with_details(serde_json::json!({ "instruction": instruction.id })));
+        }
+        instructions.push(instruction);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT moment, due_at, write_count FROM pending_instructions
+          WHERE session_id = ?1 AND instruction_id = ?2",
+    )?;
+    let mut named = Vec::new();
+    let mut not_pending = Vec::new();
+    for instruction in instructions {
+        let row: Option<(String, String, i64)> = stmt
+            .query_row(params![session.id, instruction.row_id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .optional()?;
+        match row {
+            Some((moment, due_at, write_count)) => named.push(Named {
+                instruction,
+                moment,
+                due_at,
+                write_count,
+            }),
+            None => not_pending.push(instruction),
+        }
+    }
+    if !not_pending.is_empty() {
+        return Err(not_pending_error(
+            conn,
+            workspace,
+            session,
+            &not_pending,
+            ids.len(),
+        )?);
+    }
+    Ok(named)
+}
+
+/// Deletes one named instruction's pending row in the session.
+fn remove_pending(conn: &Connection, session: &Session, named: &Named) -> Result<()> {
     conn.execute(
         "DELETE FROM pending_instructions WHERE session_id = ?1 AND instruction_id = ?2",
-        params![session.id, instruction.row_id],
+        params![session.id, named.instruction.row_id],
     )?;
+    Ok(())
+}
+
+/// Records the acknowledgement of one named instruction whose pending row
+/// [`remove_pending`] deleted, with its note and `evidence`, if any.
+fn record_ack(
+    conn: &Connection,
+    session: &Session,
+    named: Named,
+    note: Option<String>,
+    evidence: Option<&serde_json::Value>,
+) -> Result<Acknowledgement> {
+    let Named {
+        instruction,
+        moment,
+        due_at,
+        write_count,
+    } = named;
     let due_at = Some(due_at);
     let acked_at = clock::now();
-    let note = note.map(|note| note.as_str().to_owned());
     conn.execute(
-        "INSERT INTO instruction_acks (session_id, instruction_id, moment, due_at, acked_at, note)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT INTO instruction_acks
+             (session_id, instruction_id, moment, due_at, acked_at, note, evidence, write_count)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             session.id,
             instruction.row_id,
             moment,
             due_at,
             acked_at,
-            note
+            note,
+            evidence.map(|evidence| evidence.to_string()),
+            write_count
         ],
     )?;
     Ok(Acknowledgement {
@@ -990,29 +1505,61 @@ pub fn ack(
     })
 }
 
-/// The `INSTRUCTION_NOT_PENDING` refusal for `instruction`. A close
-/// instruction the session has yet to acknowledge becomes pending only when
-/// a close is refused over it, so the refusal says to run `session close`.
-fn not_pending(
+/// The `INSTRUCTION_NOT_PENDING` refusal for `not_pending`, the named
+/// instructions that aren't pending, of `named` named in all, listing each
+/// in `details.not_pending`. A close instruction the session has yet to
+/// acknowledge becomes pending only when a close is refused over it, so for
+/// one the refusal says to run `session close`.
+fn not_pending_error(
     conn: &Connection,
     workspace: &Workspace,
-    instruction: &Instruction,
     session: &Session,
+    not_pending: &[Instruction],
+    named: usize,
 ) -> Result<Error> {
     let name = &session.name;
-    let id = &instruction.id;
-    let close_to_come = instruction.cadence == Cadence::Close
-        && close_due(conn, workspace, session)?
-            .iter()
-            .any(|due| due.row_id == instruction.row_id);
-    let message = if close_to_come {
+    let close_due = close_due(conn, workspace, session)?;
+    let close_to_come: Vec<&Instruction> = not_pending
+        .iter()
+        .filter(|instruction| {
+            instruction.cadence == Cadence::Close
+                && close_due.iter().any(|due| due.row_id == instruction.row_id)
+        })
+        .collect();
+    let close_advice = |id: &str| {
         format!(
             "{id} is a close instruction that isn't pending in the session '{name}' yet: it becomes pending only when `ornotes session close {name}` is refused over it; run `ornotes session close {name}` first, do what that refusal asks, and once a close is refused over {id}, acknowledge it"
         )
-    } else {
-        format!(
-            "{id} isn't pending in the session '{name}', so there is nothing to acknowledge; run `ornotes instructions pending --session {name}` to see what is"
-        )
     };
-    Ok(Error::new(ErrorCode::InstructionNotPending, message))
+    let message = match (named, not_pending, close_to_come.as_slice()) {
+        (1, [instruction], [_]) => close_advice(&instruction.id),
+        (1, [instruction], _) => format!(
+            "{} isn't pending in the session '{name}', so there is nothing to acknowledge; run `ornotes instructions pending --session {name}` to see what is",
+            instruction.id
+        ),
+        _ => {
+            let mut message = format!(
+                "{} {} pending in the session '{name}', so none of the {named} instructions named was acknowledged; name only pending ones (run `ornotes instructions pending --session {name}` to see them)",
+                joined_ids(not_pending),
+                if not_pending.len() == 1 {
+                    "isn't"
+                } else {
+                    "aren't"
+                },
+            );
+            for instruction in close_to_come {
+                message.push_str(". ");
+                message.push_str(&close_advice(&instruction.id));
+            }
+            message
+        }
+    };
+    Ok(
+        Error::new(ErrorCode::InstructionNotPending, message).with_details(serde_json::json!({
+            "not_pending": not_pending
+                .iter()
+                .map(|instruction| instruction.id.as_str())
+                .collect::<Vec<_>>(),
+        })),
+    )
 }

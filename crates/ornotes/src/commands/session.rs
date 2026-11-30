@@ -5,14 +5,14 @@ use crate::commands::instructions::pending_lines;
 use crate::context::Context;
 use crate::output::{CommandResult, Failure, Output, to_value};
 use crate::render::{
-    EntryState, describe_changes, entry_line, fog_line, log_line, section, session_event_line,
-    session_line,
+    EntryState, describe_changes, entry_with_next_step, fog_line, log_line, section,
+    session_event_line, session_line,
 };
 use ornotes_core::clock;
 use ornotes_core::detect::Locator;
 use ornotes_core::instruction::{self, Moment};
 use ornotes_core::session::{self, Session, SessionState};
-use ornotes_core::session_work::{self, Resumption};
+use ornotes_core::session_work::{self, Resumption, SessionView};
 use ornotes_core::staleness;
 use ornotes_core::types::Reason;
 use ornotes_core::{Error, ErrorCode};
@@ -39,7 +39,7 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                 let due = instruction::due(
                     tx,
                     workspace,
-                    &resumption.summary.session.harness,
+                    &resumption.view.summary.session.harness,
                     Moment::Start,
                 )?;
                 Ok((resumption, due))
@@ -48,6 +48,14 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
                 Output::new(to_value(&resumption), resumption_text(&resumption))
                     .with_instructions(due),
             )
+        }
+        SessionCommand::Show { name } => {
+            let view = ctx.read(|tx, workspace| session_work::show(tx, workspace, name))?;
+            let text = std::iter::once(session_line(&view.summary.session))
+                .chain(view_sections(&view))
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok(Output::new(to_value(&view), text))
         }
         SessionCommand::List { all } => {
             let sessions = ctx
@@ -198,8 +206,25 @@ fn close(name: &str, ctx: &mut Context) -> CommandResult {
 }
 
 fn resumption_text(resumption: &Resumption) -> String {
-    let summary = &resumption.summary;
-    let session = &summary.session;
+    let session = &resumption.view.summary.session;
+    let mut lines = vec![format!(
+        "Resumed the session {} in {}.",
+        session.name, session.harness
+    )];
+    if let Some(change) = &resumption.harness_changed {
+        lines.push(format!(
+            "Harness changed from {} to {}.",
+            change.from, change.to
+        ));
+    }
+    lines.extend(view_sections(&resumption.view));
+    lines.join("\n")
+}
+
+/// Where a session stands, section by section, as `session resume` and
+/// `session show` print it (spec FR-051).
+fn view_sections(view: &SessionView) -> Vec<String> {
+    let summary = &view.summary;
     let recent = summary.recent.iter().map(|version| {
         format!(
             "{} v{}  {}  {}  ({} by {})",
@@ -211,38 +236,60 @@ fn resumption_text(resumption: &Resumption) -> String {
             version.session
         )
     });
-    let mut lines = vec![format!(
-        "Resumed the session {} in {}.",
-        session.name, session.harness
-    )];
-    if let Some(change) = &resumption.harness_changed {
-        lines.push(format!(
-            "Harness changed from {} to {}.",
-            change.from, change.to
-        ));
-    }
-    lines.extend([
+    vec![
         section(
             "Unfinished entries",
-            summary.unfinished.iter().map(entry_line),
+            summary
+                .unfinished
+                .iter()
+                .map(|entry| entry_with_next_step(entry, 4)),
         ),
         section(
             "Waiting on the human",
-            summary.waiting_on_human.iter().map(entry_line),
+            summary
+                .waiting_on_human
+                .iter()
+                .map(|entry| entry_with_next_step(entry, 4)),
         ),
         section("Fog", summary.fog.iter().map(fog_line)),
         section("Recent log", summary.log_lines.iter().map(log_line)),
         section("Recent versions", recent),
-        section(
-            "Session events",
-            resumption.events.iter().map(session_event_line),
-        ),
+        section("Session events", view.events.iter().map(session_event_line)),
         section(
             "Pending instructions",
-            pending_lines(&resumption.pending_instructions)
+            pending_lines(&view.pending_instructions)
                 .into_iter()
                 .map(|line| line[2..].to_owned()),
         ),
-    ]);
-    lines.join("\n")
+        open_checkpoint_section(summary.checkpoint.as_ref()),
+        pending_friction_section(&summary.pending_friction),
+    ]
+}
+
+/// The session's open checkpoint with its pending items and the command
+/// that settles each (spec FR-038).
+pub fn open_checkpoint_section(open: Option<&ornotes_core::checkpoint::Checkpoint>) -> String {
+    let Some(open) = open else {
+        return section("Open checkpoint", std::iter::empty());
+    };
+    section(
+        &format!("Open checkpoint {}", open.id),
+        open.pending()
+            .flat_map(|item| crate::commands::checkpoint::item_lines(item, &open.session))
+            .map(|line| line.strip_prefix("- ").map(str::to_owned).unwrap_or(line)),
+    )
+}
+
+/// The friction keys pending in the session with the command each policy
+/// allows (spec FR-038).
+pub fn pending_friction_section(pending: &[ornotes_core::friction::FrictionDue]) -> String {
+    section(
+        "Pending friction",
+        pending.iter().flat_map(|due| {
+            [
+                crate::output::friction_due_line(due)[2..].to_owned(),
+                format!("    settle it with `{}`", due.settle),
+            ]
+        }),
+    )
 }

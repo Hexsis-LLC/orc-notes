@@ -145,7 +145,7 @@ mod given_e1_in_doing_two_days_past_its_latest_version {
     fn when_e1_is_moved_to_waiting_then_it_is_no_longer_overdue() {
         let (mut test, workspace, session) = setup();
 
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "waiting"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "waiting"));
 
         assert!(overdue_ids(&mut test, &workspace).is_empty());
     }
@@ -161,7 +161,7 @@ mod given_e1_in_doing_two_days_past_its_latest_version {
             workflow::set_status(tx, &workspace, &session, "work", "waiting", change)
         });
 
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "waiting"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "waiting"));
 
         assert!(overdue_ids(&mut test, &workspace).is_empty());
     }

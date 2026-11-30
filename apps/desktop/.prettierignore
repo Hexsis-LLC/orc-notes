@@ -1,0 +1,7 @@
+# Cadre's files change only through Cadre's commands.
+.cadre/
+node_modules/
+.svelte-kit/
+build/
+pnpm-lock.yaml
+src-tauri/

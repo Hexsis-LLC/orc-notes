@@ -10,6 +10,8 @@ use crate::output::{CommandResult, Output, to_value};
 use crate::render::{entry_line, fog_line, section, session_line};
 use ornotes_core::entry::{self, ListFilter};
 use ornotes_core::fog;
+use ornotes_core::instruction::Instruction;
+use ornotes_core::instruction_read;
 use ornotes_core::reference::{self, Reference, Target, ViewFilter};
 use ornotes_core::session;
 use ornotes_core::session_work;
@@ -17,6 +19,15 @@ use ornotes_core::workspace;
 use serde_json::json;
 
 pub fn link(command: &LinkCommand, ctx: &mut Context) -> CommandResult {
+    // An instruction's reference names its own workspace, or none for a
+    // global or harness one, so it doesn't need the current workspace.
+    if let LinkCommand::Instruction { instruction } = command {
+        let built = ctx
+            .store()?
+            .read(|tx| instruction_read::reference_of(tx, instruction))?;
+        let text = built.to_string();
+        return Ok(Output::new(json!({"reference": text}), text));
+    }
     let session_flag = ctx.session_flag.clone();
     let built = ctx.read(|tx, workspace| {
         let target = match command {
@@ -71,6 +82,7 @@ pub fn link(command: &LinkCommand, ctx: &mut Context) -> CommandResult {
                     deleted: list.deleted,
                 })
             }
+            LinkCommand::Instruction { .. } => unreachable!("built above"),
         };
         Ok(Reference::new(workspace.name.clone(), target))
     })?;
@@ -81,6 +93,10 @@ pub fn link(command: &LinkCommand, ctx: &mut Context) -> CommandResult {
 pub fn show(args: &ShowArgs, ctx: &mut Context) -> CommandResult {
     let parsed = reference::parse(&args.reference)?;
     let store = ctx.store()?;
+    if matches!(parsed.target, Target::Instruction(_)) {
+        let found = store.read(|tx| instruction_read::resolve(tx, &parsed))?;
+        return Ok(instruction_output(&found));
+    }
     store
         .read(|tx| {
             let found = workspace::find_by_name(tx, &parsed.workspace)?;
@@ -171,7 +187,20 @@ pub fn show(args: &ShowArgs, ctx: &mut Context) -> CommandResult {
                     };
                     Output::new(json!({"entries": to_value(&entries)}), text)
                 }
+                Target::Instruction(_) => unreachable!("shown above"),
             })
         })
         .map_err(Into::into)
+}
+
+/// An instruction a reference names: `<id> [<layer>, <cadence>] <text>`.
+fn instruction_output(instruction: &Instruction) -> Output {
+    let text = format!(
+        "{} [{}, {}] {}",
+        instruction.id,
+        instruction.layer_label(),
+        instruction.cadence,
+        instruction.text
+    );
+    Output::new(json!({"instruction": to_value(instruction)}), text)
 }

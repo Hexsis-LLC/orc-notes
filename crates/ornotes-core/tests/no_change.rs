@@ -72,7 +72,7 @@ mod given_an_entry_and_a_fog_item {
             let (mut test, workspace, session) = setup();
             let note = human_note("Changed.");
             let error = test.write_err(|tx| {
-                entry::set_status_with(
+                crate::support::set_status_with(
                     tx,
                     &workspace,
                     &session,
@@ -107,7 +107,7 @@ mod given_an_entry_and_a_fog_item {
         fn act() -> (TestWorkspace, Workspace, ErrorCode) {
             let (mut test, workspace, session) = setup();
             let error = test.write_err(|tx| {
-                entry::set_workflow(tx, &workspace, &session, "e1", "work", "todo")
+                crate::support::set_workflow(tx, &workspace, &session, "e1", "work", "todo")
             });
             (test, workspace, error.code)
         }

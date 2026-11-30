@@ -1,0 +1,316 @@
+# The Desktop App
+
+How the OR Notes desktop app is built: its structure, its routes, and the contract between its Rust backend and its Svelte front end. Read this before you change `apps/desktop`. The product side is in [overview.md](../product/overview.md#the-desktop-app); the boundary, live updates, and routing are in ADRs [0007](../adr/0007-desktop-app-read-only-boundary.md), [0008](../adr/0008-desktop-app-live-updates.md), and [0009](../adr/0009-desktop-app-deep-links-and-routes.md).
+
+The app is a read-only view for people ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)). It reads everything through `ornotes-core` over a read-only connection, and writes only the skill copy, the update-check switch in the data folder's `settings.json` (`set_update_check`), its log, and its view preferences.
+
+## Structure
+
+```text
+apps/desktop/
+  src/                  SvelteKit front end (Svelte 5, TypeScript), a single-page app
+    lib/api/            the typed client: one function per command, the events, the error
+                        type, and the dev-only fixture backend (fixtures/)
+    lib/nav/            references, filters, the journey (back, forward, places), the
+                        lineage, toasts, refresh, shortcuts, and the app menu's events
+    lib/markdown/       Markdown rendered from its syntax tree (NFR-003)
+    lib/components/     shared components, grouped by screen
+    lib/testing/        test helpers, including every view as the router reaches it
+    routes/             one folder per route below
+  src-tauri/            the Rust shell, the `ornotes-desktop` crate in the Cargo workspace
+    src/commands.rs     the commands as plain functions over the app state
+    src/ipc.rs          their Tauri wrappers, taking the contract's named arguments
+    src/state.rs        the read-only store, reopened when the database appears or changes schema
+    src/watcher.rs      the `data_version` poller (ADR 0008)
+    src/deep_link.rs    the `ornotes` scheme (ADR 0009)
+    src/menu.rs         the app menu
+    src/macos.rs        the window chrome, through AppKit
+    src/versions.rs     the versions Settings shows; src/updater.rs, the switched-off updater
+    src/lib.rs          the app's setup: plugins, hide on close, reopen from the Dock
+    examples/           `bench_reads`, which `task bench` runs (AC-027)
+    capabilities/       the granted commands and plugin permissions (ADR 0007)
+```
+
+- SvelteKit runs with `@sveltejs/adapter-static` in SPA mode: `fallback: 'index.html'`, `ssr = false`, and no prerendering. Tauri serves the built front end from `apps/desktop/build`, so the Rust crate builds after the front end.
+- The app's identifier is `com.exaby73.ornotes`, its product name is "OR Notes", and its version is the Cargo workspace's.
+- The front end never touches the database or the file system. It calls the commands below through `@tauri-apps/api`'s `invoke`, and listens for the events below.
+
+## Routes
+
+Every route is a SvelteKit path. Filtered views carry [ADR 0003](../adr/0003-references-and-ids.md)'s filters as search parameters, with the same names and order, so a view's URL and its reference convert one to one.
+
+| Path | Shows |
+| --- | --- |
+| `/` | The workspace list, or the screen for a missing, older, or newer database. |
+| `/waiting` | Waiting on you, across every workspace. |
+| `/instructions` | The machine's instructions; `?focus=<instruction>` brings one into view. |
+| `/about` | Settings: updates, versions with their update actions, and About. The sidebar names it Settings. |
+| `/add-project` | Add a project: the setup prompt to copy to an agent, tailored by harness, repository, session, and the repository rule. |
+| `/w/<workspace>` | Redirects to the workspace's remembered view. |
+| `/w/<workspace>/list` | The grouped list, with filters as search parameters. |
+| `/w/<workspace>/kanban` | The Kanban view, with filters as search parameters. |
+| `/w/<workspace>/map` | The workspace map, with filters as search parameters; `?focus=<entry>` opens it centred on that entry's card. |
+| `/w/<workspace>/map/session/<session>` | A session's map; `?focus=<entry>` as above. |
+| `/w/<workspace>/map/entry/<entry>` | An entry's own map, with a breadcrumb back whose links open each map up the chain centred on the card it came from; `?focus=<entry>` as above. |
+| `/w/<workspace>/activity` | The activity feed; `?session=<session>` filters it. |
+| `/w/<workspace>/session/<session>/log` | A session's Log tab: its session log, newest first. |
+| `/w/<workspace>/instructions` | The workspace's Instructions tab; `?focus=<instruction>` brings one into view. |
+| `/w/<workspace>/entry/<entry>` | Entry detail. |
+| `/w/<workspace>/entry/<entry>/human-note` | Entry detail with its human note in view and focused. |
+| `/w/<workspace>/entry/<entry>/version/<n>` | The entry as it was at version `n`. |
+| `/w/<workspace>/entry/<entry>/compare/<from>..<to>` | A comparison of two versions. |
+
+The remembered view (list, map, or Kanban), the "Show dismissed fog" toggle, and each map's pan and zoom are view preferences in the webview's storage. None is part of any reference, `?focus=` included, and a storage failure falls back to the list, to dismissed fog hidden, and to each map fitted.
+
+### The map canvas
+
+Each map is a canvas that pans and zooms like Figma's ([decision](../product-decisions.md#make-the-map-a-canvas-that-pans-and-zooms)), on the workspace map, a session's map, and an entry's own map.
+
+- **The camera:** a pan and a zoom, `{ x, y, zoom }`, where a map point `(mx, my)` is drawn at `(x + mx × zoom, y + my × zoom)` (`src/lib/components/map/camera.ts`). The map is laid out once at 100% and moved by one CSS `transform` on its layer, so a gesture never lays out a card again. The layer takes `will-change: transform` only during a gesture, so at rest WebKit draws text sharp at the new zoom.
+- **Pan:** two-finger scrolling and the wheel pan in both directions, through a non-passive `wheel` listener that stops the page scrolling. A drag on empty canvas, or with Space held, or with the middle button, pans; a drag that starts on a card, link, or button doesn't. Arrow keys pan 64 px, or 256 px with Shift, while the canvas itself has focus.
+- **Zoom:** WebKit's `gesturestart` and `gesturechange` (a trackpad pinch) and the wheel with Cmd or Ctrl zoom about the pointer, at most 1.25× an event. Cmd +, Cmd −, and Cmd 0 step through 10, 25, 50, 75, 100, 125, 150, 200, 300, and 400% about the canvas's centre, or go to 100%; Shift 1 fits. Zoom stays between 10% and 400%. None of these keys acts while a text field has focus.
+- **Zoom control and key:** bottom left, on the gutter: zoom out, the zoom as a percentage, zoom in, Fit, and 100%, each with its shortcut in its tooltip, then a Key button. The key is closed by default ([decision](../product-decisions.md#hide-the-maps-key-ring-the-canvas-only-for-the-keyboard-and-dot-its-background)); the button opens it as a panel above, and the button, Esc, or a click outside closes it. Whether it's open is remembered on this machine (`ornotes.showMapKey`).
+- **Focus ring:** the canvas takes focus so arrow keys can pan it, and shows a 2 px ring inside its edge only after keyboard input. WebKit keeps `:focus-visible` on a container a click focuses, so the app follows the input modality itself (`src/lib/nav/modality.svelte.ts`): a key sets it, a pointer press clears it, and pressing the canvas after Tab hides the ring while focus stays. Every container that takes focus (`tabindex`, not a control) follows the same rule through `<html data-input>`.
+- **Dot grid:** a dot every 24 px of the map, one `radial-gradient` background on the canvas whose size and position follow the camera, in `--line-2` so it never competes with the cards. Below 50% every 4th dot shows, and below 20% they fade out, gone at 10%. It eases only with the zoom control's and keys' zooms, never with reduced motion.
+- **Opening:** a map opens centred on the card in `?focus=` at the zoom that shows it whole (never above 100%), or else where it was left on this machine (`ornotes.camera.<workspace>[/session/<s> | /entry/<e>]`), or else fitted to its cards from the canvas's top left, never above 100%, with the map's own padding as the margin, so a map that fits at 100% opens with its cards on the gutter, as before the canvas. Fit (Shift 1) does the same. A card that takes focus while it's off screen, such as the card you come back to, is centred at the zoom the map has; one in view stays where it is. The map remembers its view when it closes, too, so Back returns to it as it was.
+- **Motion:** the zoom control's and the keys' zooms ease for 150 ms; gestures follow the fingers. With reduced motion, every zoom is an instant jump.
+- **Kept:** chain highlighting, drill-down, filter dimming, the dismissed-fog toggle, the cards' focus order, and the list below 640 px work as before; the list has no canvas.
+
+### Getting back to a place
+
+Every card, row, and item that opens an entry is a place, `data-place="<workspace>/<entry>"`, and the map card, the list row, and the Waiting on you item for one entry share that key ([decision](../product-decisions.md#open-an-entry-over-its-place-and-come-back-to-it); `src/lib/nav/places.ts`, `journey.svelte.ts`, `morph.ts`).
+
+- **Waiting on you:** each item, on its page and on the workspace list, is a link to the entry with its own copy link. Following it goes through the map the entry's card is on, `?focus=<entry>` (a child's card is on its parent's own map), and then to the entry, so the history is the item, the map, and the entry.
+- **Show on map:** entry detail links to the same map, centred on the card, and highlights it.
+- **Back and forward** ([decision](../product-decisions.md#go-back-and-forward-like-a-mac-app-and-show-where-you-are-as-a-lineage)): ⌘[ and ⌘], the toolbar's back and forward controls, the trackpad's two-finger swipe (WebKit's own gesture, turned on in `macos.rs`; the map's canvas keeps the wheel for panning), or Esc on an entry's page when no menu is open. The two controls lead the toolbar as one fixed-width group, always shown and dimmed when there's nowhere to go, so the breadcrumb starts on the same line on every page; the first control's icon starts on the gutter. Each control's tooltip names where it goes, "Back to e4 · Desktop app track", from the breadcrumb that page had when it was left.
+- **Where you were:** Back and Forward restore the page as it was left: each scrolled box's position (saved per history entry, restored once the page draws far enough), the filters in the address, and a map's pan and zoom, which wins over the address's `?focus=` when the map is reached by Back or Forward.
+- **The lineage:** the breadcrumb is the workspace, the view (Map, List, Kanban, or the tab), each entry in the "part of" chain, and the current entry or map, with each entry's ID before its title. It follows the entry's real chain, so a link straight to a deep entry still shows every level. Every crumb but the last goes up to its level: the view opens with the level below's card or row highlighted, and a parent opens its own map centred on the child you came from, highlighted. Going up is a new page in the history. Entry detail's view is the workspace's remembered view. Past four crumbs, the middle ones fold into a "…" menu, as a macOS path control does, keeping the first and the last two (`src/lib/nav/lineage.ts`, `Crumbs.svelte`).
+- **Nested maps:** an entry's own map names its entry in its header with the map glyph, and a card that opens a map shows a bordered mark with the map glyph, how many entries are inside, and its fog, with a tooltip saying it opens that map.
+- **The app menu:** Settings… (⌘,) opens Settings, and About OR Notes opens Settings at its About section.
+- **The list and the map** ([decision](../product-decisions.md#apply-the-maps-feedback-to-the-list-too-where-it-fits)):
+
+  | Behaviour | Map | List | Kanban |
+  | --- | --- | --- | --- |
+  | Waiting on you and roll-up links land on the entry's place | Card on the map it's in (`?focus=`) | Row | Card |
+  | Back and forward restore the view | Pan, zoom, scroll | Scroll, filters | Scroll, filters |
+  | A level you step into | An entry's own map | Its children (`?parent=`), from a row's "in e4" or its roll-up's done of total | Its children (`?parent=`) |
+  | Lineage breadcrumb | Parents open their maps | Parents open their children's list | Parents open their children's Kanban |
+  | Grow and shrink, return highlight | Card | Row | Card |
+  | Roll-up | On the card and its map mark | On the row | On the card, without a list |
+  | Pan, zoom, zoom control, Fit, key, dot grid | Yes | No: the list scrolls | No |
+
+  Where a link lands follows the view the workspace opens in (`placeHref`), so the owner's own view is where Back returns.
+- **What's inside, rolled up** ([decision](../product-decisions.md#surface-what-waits-on-you-inside-a-nested-map)): a card or row with entries inside keeps its own status and shows, beside it, what's inside at any depth. Waiting on you is the accent mark with the "needs you" glyph and a count; pressing it lists each, and each opens over its place on the map it's in, with the transition and the highlight. Then, quietly: done of total inside (in the card's map mark), open fog inside, and the blocked glyph when some are blocked. Map cards and list rows have the list; a Kanban card is one link, so its count names them in a tooltip. Every crumb of a lineage shows how many wait on you inside it, and the "…" shows the largest of the levels it folds, so a branch beside the one you're in never hides what waits on you.
+- **The trail:** opening a place records the page it was opened from. Going back to that page finds the same place in the live screen, gives its link focus (an off-screen map card centres itself at the zoom it had), highlights it, and announces "Back to <id>, <title>" politely.
+- **The transition:** opening grows the new screen out of the place's rectangle into the whole screen by `clip-path`, over a frozen copy of the page left behind; going back shrinks a frozen copy of the page into the place, fading at the end. 220 ms, eased, no bounce. It clips a copy with the Web Animations API rather than using the View Transitions API, which needs Safari 18's WebKit and so isn't on every Mac at the app's macOS 13 floor. With reduced motion, nothing animates and pages switch at once.
+- **The highlight:** `data-returned` draws an accent ring and a soft accent tint inside the place for 1.5 s, fading after the first 40%. With reduced motion it shows still and goes when the time is up, so it never depends on motion.
+
+### Toasts
+
+A toast confirms an action that has no result of its own on screen ([decision](../product-decisions.md#confirm-actions-that-show-nothing-with-a-small-toast); `src/lib/nav/toasts.svelte.ts`, `Toaster.svelte`).
+
+- **Where and how:** in the window's bottom right corner, on the gutter, clear of the map's zoom control and Key on the left. One line on the raised surface with a hairline border, a glyph before it, and a dismiss button. At most two show; a newer one pushes out the oldest. Each goes after 2 s, waiting while the pointer rests on the toasts. An error has the accent's border, tint, and alert glyph, gives the reason, and stays until it's dismissed.
+- **Heard too:** every toast is announced through the app's one polite live region. With reduced motion it appears and goes with no fade.
+- **What gets one:**
+  - copy link from any button (the toolbar's, a card's, a row's, a workspace card's, a Waiting on you item's, a human note's, an instruction's), ⌘⇧C, and the app menu: "Link copied";
+  - refresh by its button, ⌘R, or the app menu: "Up to date", in place of the spoken-only "Refreshed";
+  - in Settings: installing, updating, or removing the skill; turning the update check on or off; and Check now, which says why updates aren't available;
+  - every failure with nothing else to show it: a link that can't be copied, a refresh that fails, a reference that can't open (from Open reference, which also shows it inline, a link in a note, or macOS), a skill action the core refuses (also inline), the update switch, Check now, Reveal in Finder, and a web link the browser can't open.
+- **What doesn't:** navigating, opening a map, a filter or toggle, the key, zooming, Reveal in Finder and web links that work (Finder and the browser show them), and Back's return, which has its own highlight and announcement.
+
+### Settings
+
+Settings lays out like a macOS settings pane: a heading over each group, a bordered box of rows, the label on the left in one 200 px column, the value in the next, and the control on the right ([decision](../product-decisions.md#show-every-update-setting-built-and-switched-off)).
+
+- **Updates:** "Check for updates automatically", the switch the CLI shares, written to the data folder's `settings.json`; the status, which today says plainly that updates aren't available because OR Notes isn't published; when the last check ran; and Check now, disabled with that reason as its description.
+- **Versions:** the desktop app, with Update app; the `ornotes` CLI on the login shell's `PATH`, its path, and whether it matches the app, with Install CLI or Update CLI; the Claude Code skill's version, content hash, whether an agent has acknowledged it, and its path, with Install, Update, and Remove, which work today from the bundled copy; and each workspace repository's per-project copy that's out of date. Update app and the CLI's action need a release, so they're disabled, and the group's footer gives the reason they're described by.
+- **About:** the version, the MIT licence, the repository (opened in the browser), and the data folder, with Reveal in Finder.
+- Updates are built and switched off ([ADR 0011](../adr/0011-desktop-app-updater.md)): nothing on this screen reaches the network.
+
+## The command contract
+
+The backend and the front end build to this contract, so they can be built in parallel. A Rust test and a TypeScript test pin the same list of command names. Each command takes one object of named arguments and returns one object; field names are snake_case, times are RFC 3339 in UTC, and IDs are strings such as `"e12"`, `"f3"`, and `"i4"`, as in the CLI's JSON ([ADR 0004](../adr/0004-cli-output-contract.md)).
+
+The contract matches the core at schema version 5: track `strict-cli`'s human notes, fog resolutions, soft-removed instructions, and skill gate ([#26](https://github.com/exaby73/or-notes/issues/26)), and the next steps, checkpoints, and friction schema 5 adds ([ADR 0010](../adr/0010-tracking-health-schema-version-5.md)). Where the app needs more than the CLI's JSON carries, the core's app reads add it:
+
+- `FogItem`'s `resolved_at` and `promoted_entry`, which the CLI's fog JSON leaves out;
+- `compare`'s `human_note_diff`, since the core's comparison only says whether the note changed (`human_note_changed`) and never shows its text to the CLI;
+- a session's log newest first with a cursor, where the CLI lists the most recent lines oldest first;
+- the instruction reference.
+
+### Shared shapes
+
+```ts
+type Group = 'todo' | 'in_progress' | 'waiting' | 'done';
+
+type Workspace = { name: string; repo_root: string | null; created_at: string; last_activity_at: string | null };
+type Session = {
+	name: string; harness: string; state: 'open' | 'closed';
+	created_at: string; last_activity_at: string | null; closed_at: string | null;
+	unfinished_count: number; fog_count: number; // open fog only
+};
+type Workflow = {
+	name: string;
+	statuses: { name: string; group: Group; needs_human: boolean }[];
+	transitions: { from: string | null; to: string }[]; // from null: from any status
+};
+
+// One row in a list, a card, or a Waiting on you item. Never carries a body or a human note's text.
+type EntrySummary = {
+	id: string; title: string; workflow: string; status: string; status_group: Group;
+	needs_human: boolean; session: string; parent: string | null;
+	version: number; updated_at: string; deleted: boolean;
+	has_human_note: boolean;
+};
+
+type FogItem = {
+	id: string; title: string; session: string; entry: string | null;
+	created_at: string; updated_at: string;
+	resolution: null | 'promoted' | 'dismissed'; // null while open
+	resolved_at: string | null; reason: string | null; // reason: a dismissal's
+	promoted_entry: string | null;
+};
+
+type Instruction = {
+	id: string; layer: 'global' | 'harness' | 'workspace'; harness: string | null;
+	cadence: string; // as the core prints it: "start", "close", or "every:<N>"
+	text: string;
+	reference: string; // the ADR 0009 instruction reference
+};
+```
+
+### Commands
+
+| Command | Arguments | Returns |
+| --- | --- | --- |
+| `database_status` | none | `{ state: 'ready' \| 'missing' \| 'older' \| 'newer', path: string, schema_version: number \| null, app_schema_version: number }`; the app's schema version is the core's, 5, and it also reads schemas 3 and 4 as `ready`, through a copy in memory migrated to 5, never changing the file (ADR 0007) |
+| `workspaces` | none | `{ workspaces: (Workspace & { open_sessions: number; waiting_on_human: number; reference: string })[] }`, most recently active first, then by creation |
+| `waiting_on_you` | none | `{ total: number, workspaces: { workspace: string; entries: EntrySummary[] }[] }`, each group most recently changed first |
+| `workspace` | `{ workspace }` | `{ workspace: Workspace, sessions: Session[], workflows: Workflow[], reference: string }`, sessions including closed ones |
+| `entries` | `{ workspace, filter }` | `{ entries: EntrySummary[], fog: FogItem[] }`; `filter` holds ADR 0003's filters: `session`, `workflow`, `status`, `group`, `needs_human`, `parent`, `text`, `all`, `deleted`. Each entry also carries `rollup`, what's inside it (below). |
+| `map` | `{ workspace, scope: { session?: string; entry?: string } }` | The CLI's `map` shape: `{ scope, entry, sessions }`, each node `{ id, title, session, status, status_group, needs_human, has_human_note, blocked_by, children, fog: FogItem[] }`, with blockers outside the map named by ID; every fog item is included with its `resolution`, and the front end hides dismissed ones unless asked. Each node also carries `rollup`, what's inside it (below). |
+| `entry` | `{ workspace, entry }` | `{ entry: EntrySummary & { body: string; blocked_by: string[]; related_to: string[]; created_at: string }, children: EntrySummary[], blocks: EntrySummary[], fog: FogItem[], deleted_links: string[] }` |
+| `human_note` | `{ workspace, entry, version?: number }` | `{ entry: string, version: number, human_note: string \| null }`: the note now, or as of a version |
+| `history` | `{ workspace, entry }` | `{ entry: string, versions: { version: number; written_at: string; session: string; changed: string[]; reason: string \| null }[] }` |
+| `version` | `{ workspace, entry, version }` | `{ version: { entry, version, written_at, session, changed, snapshot } }`, the snapshot as `entry show --version` returns it, with `has_human_note` |
+| `compare` | `{ workspace, entry, from, to }` | `{ diff: { entry, from, to, fields: { field: string; before: unknown; after: unknown }[], body_diff: string \| null, human_note_diff: string \| null } }`, both line diffs computed by the core |
+| `activity` | `{ workspace, session?: string, before?: number }` | `{ items: { version_id: number; entry: string; title: string; version: number; session: string; written_at: string; changed: string[] }[], next_before: number \| null }`, newest first, 100 per page, `before` a version ID |
+| `session_log` | `{ workspace, session, before?: number }` | `{ lines: { row: number; text: string; written_at: string; entries: string[] }[], next_before: number \| null }`, the session's log, newest first, 100 per page, `before` a line's `row` |
+| `machine_instructions` | none | `{ global: Instruction[], harness: { harness: string; instructions: Instruction[] }[] }`, removed instructions left out |
+| `workspace_instructions` | `{ workspace }` | `{ instructions: Instruction[], workflows: Workflow[] }`, the workflows as the generated reference shows them |
+| `build_reference` | `{ target }` | `{ reference: string }`; `target` names a workspace, session, entry, human note, version, comparison, filtered view, or instruction |
+| `resolve_reference` | `{ reference }` | `{ route: string }`, the app path from the table above, after checking that what it names exists |
+| `setup_prompt` | `{ options: { harness, repository: string \| null, session: string \| null, repository_rule: boolean } }` | `{ prompt: string }`, the core's setup prompt (`ornotes_core::setup_prompt`); it reads and writes nothing, and refuses an unknown harness with `HARNESS_UNKNOWN` and an invalid session name with `INVALID_NAME` |
+| `app_versions` | none | `{ app: { version }, cli: { found: boolean; version: string \| null; path: string \| null; matches: boolean }, skills: { harness; path; installed: boolean; version: string \| null; content: string \| null; copy: 'missing' \| 'current' \| 'newer' \| 'outdated' \| 'unreadable' }[], skill: { version; content; acknowledged: boolean \| null }, project_copies: { workspace; path; copy }[], about: { license; repository; data_dir }, mismatch: boolean }`. `project_copies` lists each workspace repository's `.claude/skills/ornotes/SKILL.md` that isn't the app's; `acknowledged` is null when the database can't be read. |
+| `skill_install` | `{ harness }` | The `skills` entry for that harness after the install. |
+| `skill_update` | `{ harness }` | The `skills` entry after the update. |
+| `skill_remove` | `{ harness }` | The `skills` entry after the removal. |
+| `update_status` | none | `{ enabled: boolean, reason: string \| null, settings: { check_for_updates: boolean; last_checked_at; latest_release; acknowledged_releases: string[] }, settings_path, availability: { state: 'unknown' \| 'up_to_date' } \| { state: 'newer'; version }, repository }` from `ornotes_core::updates` |
+| `set_update_check` | `{ enabled: boolean }` | The `update_status` result after writing the switch to `settings.json`. |
+| `check_for_updates` | none | `{ check: { outcome: 'disabled'; reason } \| { outcome: 'off' } \| { outcome: 'not_due' } \| { outcome: 'checked'; availability }, status }`. While updates are switched off it's always `disabled`, and nothing is asked. |
+| `reveal_data_folder` | none | `null`, after Finder shows the data folder. |
+
+The app shows no overdue or stale state. One that's added comes from `ornotes_core::staleness`, which measures overdue from `entries.checked_at`, never from `updated_at`.
+
+`rollup` is what's inside an entry at any depth, from `ornotes_core::rollup` (FR-040): `{ waiting: { id, title, parent }[], done, total, open_fog, blocked }`, or `null` for an entry with nothing inside. It counts descendants through "part of" links, leaving out deleted entries and entries of deleted sessions, as every view does. `waiting` lists the descendants whose status needs the human, by number; `blocked` counts the ones still to do whose blockers aren't all done; `open_fog` counts open fog on the descendants.
+
+Only OR Notes' own management writes anything (ADR 0007): the three skill commands write only the skill's file, and `set_update_check` writes only the update-check switch in the data folder's `settings.json`, which the CLI shares; none writes the database. The skill gate from [ADR 0006](../adr/0006-acknowledgement-model.md) applies to a copy the app installs or updates as to one the CLI writes: the CLI holds writes until an agent rereads it and runs `ornotes skills ack`, which Settings says after an install or update. `machine_instructions` and `workspace_instructions` leave out instructions removed with `ornotes instructions remove`. The human note's text appears only in `human_note` and in `compare`'s `human_note_diff`; every other command carries `has_human_note` alone, as the CLI's reads do.
+
+### Errors
+
+A failed command rejects with `{ code: string, message: string, details: object | null }`, the core's error code, message, and details, as in the CLI's JSON envelope. Besides the core's codes, a command on a database that isn't ready rejects with `DATABASE_MISSING`, `DATABASE_TOO_OLD`, or `DATABASE_TOO_NEW`, and the front end shows the matching screen.
+
+### Events
+
+| Event | Payload | Meaning |
+| --- | --- | --- |
+| `data-changed` | none | Another process committed to the database, or it appeared, changed schema, or was replaced: deleted, or another file renamed over it, which the app notices by the file's device and inode (ADR 0008). The visible view fetches its data again, keeping filters, scroll, and focus. |
+| `refresh` | none | The person asked for a manual refresh from the app menu (`Cmd+R`). The front end treats the toolbar button the same way. |
+| `menu` | `{ item: 'about' \| 'settings' \| 'open-reference' \| 'copy-link' }` | The person chose About OR Notes, Settings… (`Cmd+,`), Open Reference (`Cmd+L`), or Copy Link (`Cmd+Shift+C`) from the app menu. A menu shortcut takes its key before the webview sees it, so the front end does here what the shortcut does in the window. |
+| `open-reference` | `{ reference: string }` | macOS opened an `ornotes://` reference (ADR 0009). The front end routes it as the Open reference field does. The reference that launched the app arrives before the front end listens, so the front end also reads it once with the deep-link plugin's `getCurrent`. |
+
+## Visual design
+
+The app follows treatment A, "quiet neutral", which the owner picked on 2026-11-29 ([decision](../product-decisions.md#design-the-desktop-app-with-treatment-a-quiet-neutral)), within [Design the desktop app functionally, with strict alignment](../product-decisions.md#design-the-desktop-app-functionally-with-strict-alignment). Its prototypes, in light and dark, are the reference for every screen: [prototypes/quiet-neutral](prototypes/quiet-neutral/README.md). The `impeccable` skill's design rules and craft floor apply to every UI change.
+
+The owner approved the built look on 2026-11-29, in a review of screenshots of the workspace list, the workspace shell, the Sessions menu, a session's Log tab, and the design system, in light and dark. The approval covers two departures from the prototypes: the sessions in a menu at the header's right, and 16/24 card padding on the spacing scale. It first covered a third, macOS's standard title bar, which the owner reversed the same day, asking to "get rid of the title bar and have the traffic lights in the app itself" ([decision](../product-decisions.md#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)).
+
+The tokens live in `apps/desktop/src/lib/styles/tokens.css`. Change a value there, never in a component, and keep this section in step.
+
+### Colour
+
+Warm greys with one accent. The accent marks only "needs you" (an entry whose status needs the human), the Waiting on you badge, and focus. The current view and the selection use the text colour, never the accent. The app follows the system's appearance.
+
+| Token | Light | Dark | Use |
+| --- | --- | --- | --- |
+| `--bg` | `#ffffff` | `#151514` | The main column. |
+| `--side` | `#f6f6f4` | `#1b1b1a` | The sidebar and side panels. |
+| `--canvas` | `#f6f6f4` | `#111110` | The map's canvas. |
+| `--raise` | `#ffffff` | `#1c1c1b` | Cards on the canvas. |
+| `--hover` / `--sel` | `#f4f4f1` / `#ecece8` | `#1f1f1e` / `#272725` | Hover, and the current item. |
+| `--line` / `--line-2` | `#e8e8e4` / `#d5d5cf` | `#2a2a28` / `#3a3a37` | Hairline rules, and control borders. |
+| `--text` / `--text-2` / `--text-3` | `#1b1b19` / `#55554f` / `#63635d` | `#ededea` / `#b0b0aa` / `#9a9a94` | Primary, secondary, and tertiary text. |
+| `--accent` | `#c83c0c` | `#ff7a4a` | Needs you, the badge, and focus. |
+| `--accent-soft` / `--accent-line` | `#fdf1ec` / `#efb9a4` | 9% / 24% of the accent | The Waiting on you band and its rules. |
+
+A unit test checks that every text colour reaches 4.5:1 on every surface it's set on, in both themes. A status always shows as a glyph and a word, never by colour alone.
+
+### Type
+
+- **Faces:** Hanken Grotesk (variable, 100 to 900) for the interface, and Fragment Mono for IDs, paths, and references. Both are bundled in `apps/desktop/static/fonts` under the SIL Open Font License, and a test fails if a stylesheet loads a font or anything else from a remote origin.
+- **Sizes:** 13/20 base, 12/16 meta, 15/20 card names, 20/28 titles. A human note is 14/22, with a 16/24 lead: the text under its "What I need from you" section, or an older note's first paragraph. Its six `##` sections are 13/20 semibold labels in the secondary text colour, one heading level under "Note for you", so the text under them leads.
+- **Numbers:** every number uses tabular numerals, set on `body`.
+- **Shortcut hints:** every hint, such as ⌘L and ⇧⌘C, is one `Shortcut` component drawn as a macOS menu draws one: the system font (`-apple-system`), since Hanken Grotesk and Fragment Mono have no ⌃ ⌥ ⇧ ⌘ glyphs; macOS's order (⌃ ⌥ ⇧ ⌘, then the key); the key in uppercase; each glyph its own element, tightly spaced; meta size and the hint's colour.
+
+### Spacing and alignment
+
+- **One scale:** 4, 8, 12, 16, 24, 32, and 48 px (`--space-1` to `--space-7`). No other spacing value.
+- **One gutter:** every main-column element (breadcrumb, title, view tabs, filters, the ID column, and map cards) starts on the 24 px gutter.
+- **Fixed heights:** the window's top band (the toolbar and the sidebar's top) is 52 px, other bars 44 px, list rows 40 px, and controls 28 px, so rows and controls share edges. The band's 52 px is off the scale on purpose: it's macOS's own unified title bar and toolbar height, in which the system centres the traffic lights (`--titlebar`).
+- **One column template per view:** the column header and every row of a view share one `grid-template-columns`, so ID, Status, Workflow, Session, and Changed line up down the whole list, and Changed is right-aligned.
+- **Surfaces:** hairline rules and no shadows. Corners are 6 px on controls and 8 px on cards.
+
+- **No scroll bars of our own:** the filter row never scrolls sideways. At normal widths it's one 48 px row; when it doesn't fit, the text filter gives way to 140 px, then the row wraps onto a second line, as a Mac toolbar does, with its toggles kept at the right. The list drops its Workflow and Session columns when it's narrower than 760 px, so titles keep their room. Scroll bars are macOS's own thin overlay bars, following `color-scheme`: the app doesn't style `::-webkit-scrollbar`, which would make them thick, always-visible classic bars. Kanban's columns still scroll sideways, with those overlay bars.
+
+### Accessible names
+
+- A control's name contains the text it shows (WCAG's Label in Name): the refresh button is "Refresh ⌘R", a version link is "v2", and a roll-up's done of total is "1/4 inside done: show what's inside e4".
+- What only a glyph or a number shows is named in visually hidden text (`.visually-hidden`), not `aria-label` on a `span`, which assistive technology ignores: "2 waiting on you inside", "1 open fog", "3 blocked inside".
+- Each human note is a region named for its entry, "Note for you on or-notes e30", so Waiting on you's notes are told apart. A note's `##` sections are headings one level under "Note for you".
+
+### Icons and glyphs
+
+The icons are one set on a 24-unit grid, drawn at 16 px with a 1.6 stroke (`src/lib/components/icons.ts`). The seven status glyphs (to do, in progress, waiting, needs you, done, blocked, ready) are on a 16-unit grid (`StatusGlyph.svelte`). Neither uses emoji or text glyphs as icons.
+
+### Motion
+
+Motion shows state only, in 150 ms with an ease-out curve, such as the "Agent notes" chevron turning, or the map easing to a new zoom. Reduced motion turns it off.
+
+### The bundle
+
+The name people see is `productName` and the copyright is `bundle.copyright`, both in `tauri.conf.json`, so a rename or a new holder changes one place (and `LICENSE`). Tauri writes the bundle's `Info.plist` from `tauri.conf.json` ([decision](../product-decisions.md#give-the-app-bundle-real-metadata-and-an-icon-the-owner-picks)); `src-tauri/tests/config.rs` pins each value.
+
+| Key | Value | From |
+| --- | --- | --- |
+| `CFBundleName`, `CFBundleDisplayName` | OR Notes | `productName` |
+| `CFBundleIdentifier` | `com.exaby73.ornotes` | `identifier` (ADR 0002) |
+| `CFBundleShortVersionString`, `CFBundleVersion` | The workspace's version, such as 0.3.0 | The crate's `version.workspace = true`; the config sets no `version` or `bundleVersion` |
+| `NSHumanReadableCopyright` | © 2026 Hexsis Limited. MIT License. | `bundle.copyright`, which a test keeps equal to `LICENSE`'s holder and year |
+| `LSApplicationCategoryType` | `public.app-category.developer-tools` | `bundle.category`, `DeveloperTool` |
+| `LSMinimumSystemVersion` | 13.0 | `bundle.macOS.minimumSystemVersion` |
+| `CFBundleURLTypes` | The `ornotes` scheme | The deep-link plugin's `schemes` (ADR 0009) |
+| `CFBundleIconFile`, `CFBundleIconName` | `icon.icns`, and on macOS 26 and later the Icon Composer icon in `Assets.car` | `bundle.icon`, made from the masters in [brand/](brand/README.md) |
+
+The app has no system About panel: About OR Notes opens Settings at its About section, which names the version, the licence, and the repository.
+
+### The window
+
+The window has no title bar, as the prototypes show ([decision](../product-decisions.md#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)). It has a unified title bar and toolbar, as Finder, Notes, and Mail do, so macOS itself places the traffic lights.
+
+- `tauri.conf.json` sets `titleBarStyle: "Overlay"` and `hiddenTitle: true`. At launch, `src-tauri/src/macos.rs` gives the window an empty, icon-only `NSToolbar` with the unified style, a transparent title bar, and a full-size content view. The system then sizes the band at 52 pt and centres the lights in it, with the close button 19 pt in. No offset is hand-picked.
+- The app's toolbar and the sidebar's top band are 52 px too, so the toolbar's contents and the lights share one centre line, and the sidebar's first row starts below the band.
+- Clicks in the band reach the webview, not the empty system toolbar, so the toolbar's links and buttons work. For the same reason the system doesn't drag or zoom from the band; the app's drag regions do. The band and the toolbar drag the window, and a double click on either zooms it, as a Mac title bar does. The toolbar's drag region is `deep`, so its text drags while its links and buttons still click.
+- In full screen, macOS hides the lights and the band stays as the toolbar, as Finder's does.
+- Debug builds measure the chrome after launch and log, to stderr and the app's log, the band's height, each button's left edge and vertical centre, whether the centres match the band's within 1 pt, and which view a click in the band lands on.
+- Calling AppKit needs the window's raw handle, so `macos.rs` is the one module that allows `unsafe`. The crate denies `unsafe_code` instead of forbidding it, so that module can allow it; every other crate keeps the workspace's `forbid`.
+- Dragging and zooming use [ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)'s two window permissions, which move or zoom the window and nothing else.

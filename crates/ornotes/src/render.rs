@@ -4,7 +4,9 @@ use ornotes_core::clock;
 use ornotes_core::entry::EntrySummary;
 use ornotes_core::fog::{FogEvent, FogItem, Resolution};
 use ornotes_core::log::LogLine;
+use ornotes_core::next_step::NextBy;
 use ornotes_core::session::{EventKind, Session, SessionEvent};
+use ornotes_core::types::StatusGroup;
 use ornotes_core::version::Snapshot;
 
 /// One entry as a list line.
@@ -23,6 +25,49 @@ pub fn entry_line(entry: &EntrySummary) -> String {
     }
     if entry.deleted {
         line.push_str("  deleted");
+    }
+    line
+}
+
+/// An unfinished entry's next step as a line, such as `next (agent): Ship
+/// it.`, or `next: none` when it has none; `None` for a finished or deleted
+/// entry, which has none (spec FR-011).
+pub fn next_step_line(
+    status_group: StatusGroup,
+    deleted: bool,
+    next_step: Option<&str>,
+    next_by: Option<NextBy>,
+) -> Option<String> {
+    if deleted || status_group == StatusGroup::Done {
+        return None;
+    }
+    Some(match (next_step, next_by) {
+        (Some(text), Some(by)) => format!("next ({by}): {text}"),
+        _ => "next: none".to_owned(),
+    })
+}
+
+/// The marker of a drifting entry, such as `drifting (3 log lines since the
+/// next step changed)`, or `None` for one that isn't drifting (spec FR-014).
+pub fn drift_marker(drifting: bool, drift_count: i64) -> Option<String> {
+    drifting.then(|| format!("drifting ({drift_count} log lines since the next step changed)"))
+}
+
+/// One entry as a list line with its next step on the line under it,
+/// indented by `indent` spaces, when it is unfinished, followed by its
+/// drift marker when it is drifting.
+pub fn entry_with_next_step(entry: &EntrySummary, indent: usize) -> String {
+    let mut line = entry_line(entry);
+    if let Some(next) = next_step_line(
+        entry.status_group,
+        entry.deleted,
+        entry.next_step.as_deref(),
+        entry.next_by,
+    ) {
+        line.push_str(&format!("\n{}{next}", " ".repeat(indent)));
+        if let Some(marker) = drift_marker(entry.drifting, entry.drift_count) {
+            line.push_str(&format!("  {marker}"));
+        }
     }
     line
 }
@@ -96,8 +141,9 @@ pub fn fog_event_line(event: &FogEvent) -> String {
     line
 }
 
-/// One log line: its age, session, text, and the entries it names. Further
-/// lines of a multi-line text are indented under it.
+/// One log line: its age, session, text, and the entries it names, then
+/// the follow-ups it created on a line of their own. Further lines of a
+/// multi-line text are indented under it.
 pub fn log_line(line: &LogLine) -> String {
     let mut rendered = format!(
         "{}  {}  {}",
@@ -107,6 +153,12 @@ pub fn log_line(line: &LogLine) -> String {
     );
     if !line.entries.is_empty() {
         rendered.push_str(&format!("  ({})", line.entries.join(", ")));
+    }
+    if !line.follow_ups.is_empty() {
+        rendered.push_str(&format!(
+            "\n    → follow-ups: {}",
+            line.follow_ups.join(", ")
+        ));
     }
     rendered
 }
@@ -173,6 +225,7 @@ pub struct EntryState<'a> {
     pub status: &'a str,
     pub session: &'a str,
     pub deleted: bool,
+    pub has_next_step: bool,
 }
 
 impl<'a> From<&'a Snapshot> for EntryState<'a> {
@@ -182,6 +235,7 @@ impl<'a> From<&'a Snapshot> for EntryState<'a> {
             status: &snapshot.status,
             session: &snapshot.session,
             deleted: snapshot.deleted,
+            has_next_step: snapshot.next_step.is_some(),
         }
     }
 }
@@ -192,6 +246,7 @@ impl<'a> From<&'a Snapshot> for EntryState<'a> {
 /// workflow change, such as a status rename, changed the entry.
 pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<String> {
     let status_changed = changed.iter().any(|field| field == "status");
+    let next_step_changed = changed.iter().any(|field| field == "next_step");
     changed
         .iter()
         .filter_map(|field| match field.as_str() {
@@ -211,6 +266,10 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "deleted" => Some("restored".to_owned()),
             "human_note" => Some("human note changed".to_owned()),
             "touched" => Some("touched".to_owned()),
+            "next_step" if state.has_next_step => Some("next step changed".to_owned()),
+            "next_step" => Some("next step cleared".to_owned()),
+            "next_by" if next_step_changed => None,
+            "next_by" => Some("next step's owner changed".to_owned()),
             other => Some(format!("{other} changed")),
         })
         .collect()

@@ -1,0 +1,33 @@
+---
+status: accepted
+---
+
+# Build updates on Tauri's updater plugin and a core updates module, switched off until the release track
+
+Each OR Notes release is one bundle (the desktop app, the CLI, and the skill at one version) from GitHub Releases, updated through the app's updater or `ornotes update` after a check at most once a day, with one setting that turns checks off ([decision](../product-decisions.md#ship-one-bundle-from-github-releases-macos-first)). The owner asked on 2026-11-29 for the Settings screen to show all of it now, "even though it's switched off in the background, in the backend" ([decision](../product-decisions.md#show-every-update-setting-built-and-switched-off)). Updates are the only network traffic OR Notes may make ([decision](../product-decisions.md#keep-or-notes-offline-only-and-open-source)), so the switch that keeps them off has to hold everywhere.
+
+## The core updates module
+
+`ornotes_core::updates` holds everything the CLI and the app share, so `ornotes update` reuses it later:
+
+- **The settings file**, `<data folder>/settings.json`: the update-check switch (`check_for_updates`, on by default), when the last check finished, the newest release it found, and each newer release acknowledged, once per version. A missing file or field takes its default; a file that isn't valid JSON is refused, naming it, never overwritten. Writes go to a temporary file renamed over the old one.
+- **The release source**: the `ReleaseSource` trait, the one thing in OR Notes that may reach the network, and `RELEASE_REPOSITORY`, `exaby73/or-notes`.
+- **Version comparison** over `semver`, **the once-a-day schedule** (`is_due`), and **the per-version acknowledgement** (`needs_acknowledgement`, `acknowledge`).
+- **The release switch**, `updates::ENABLED`, false. While it's false, `check` returns `Disabled` with a plain reason before it reads the settings or asks any source. A test runs a check with a source that counts how often it's asked, and asserts zero, in the core and through the app's command.
+- **Placeholders, not values:** `UPDATER_ENDPOINT` and `UPDATER_PUBLIC_KEY` are named strings (`RELEASE_TRACK_SETS_…`) that nothing reads while the switch is off. No signing key or endpoint is invented here.
+
+## The app's updater
+
+The app depends on `tauri-plugin-updater` `~2.14.1` (Apache-2.0 OR MIT), the official Tauri plugin, which verifies each download's minisign signature against the release's public key before installing it. It adds 48 crates to `Cargo.lock`, all under permissive licences compatible with MIT: MIT, Apache-2.0, ISC, BSD-3-Clause, Zlib, CC0-1.0, and CDLA-Permissive-2.0 (the `webpki-root-certs` data). The app registers the plugin only `if ornotes_core::updates::ENABLED`, so today it never loads; the capability grants the webview no updater permission, and the Rust commands, not the webview, would drive it. `AppReleaseSource` is where the release track connects the plugin's check to the core's `ReleaseSource`.
+
+## What the release track does
+
+Sets `ENABLED` to true, fills in the endpoint and public key, adds the signing key to Releases CI, connects `AppReleaseSource` to the plugin, and adds `ornotes update` to the CLI on the same module. Until then, Settings shows every control, and the ones that need a release are disabled with the reason.
+
+## Considered Options
+
+- **Our own HTTP client and download code.** Rejected: signature checking and replacing a running app bundle are what the plugin already does, reviewed, for Tauri apps.
+- **A build feature that leaves the plugin out.** Rejected for now: one constant in the core is simpler to see and to test, and keeps the CLI and the app on one switch. The release track may move to a feature if build size matters.
+- **No updater code until the release track.** Rejected: the owner asked to see it built, and the core module has to exist for the CLI's follow-up.
+
+Accepted on 2026-11-29 ([track](https://github.com/exaby73/or-notes/issues/17)).

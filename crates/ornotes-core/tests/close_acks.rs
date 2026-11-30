@@ -1,6 +1,5 @@
 mod support;
 
-use ornotes_core::entry;
 use ornotes_core::instruction::{self, Cadence, Layer};
 use ornotes_core::session::{self, Session, SessionState};
 use ornotes_core::workspace::Workspace;
@@ -11,7 +10,7 @@ use support::{TestWorkspace, add_entry, start_session};
 const START: &str = "i1";
 
 /// The baseline's close instruction.
-const CLOSE: &str = "i3";
+const CLOSE: &str = "i2";
 
 /// A baseline workspace with the session s1 just started: its start
 /// instruction pending, its close instruction not yet acknowledged.
@@ -79,7 +78,7 @@ mod given_a_started_session_with_an_unfinished_entry_and_its_close_instruction_u
         fn act() -> (TestWorkspace, Workspace, Session, Error) {
             let (mut test, workspace, started) = setup();
             close_err(&mut test);
-            test.write(|tx| entry::set_status(tx, &workspace, &started, "e1", "done"));
+            test.write(|tx| crate::support::set_status(tx, &workspace, &started, "e1", "done"));
             let error = close_err(&mut test);
             (test, workspace, started, error)
         }

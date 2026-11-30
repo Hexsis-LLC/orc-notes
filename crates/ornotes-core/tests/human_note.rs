@@ -132,7 +132,7 @@ mod given_an_entry_without_a_human_note {
         let written = note("please decide");
 
         test.write(|tx| {
-            entry::set_status_with(
+            crate::support::set_status_with(
                 tx,
                 &workspace,
                 &session,
@@ -187,6 +187,7 @@ mod given_an_entry_added_with_a_human_note {
             workflow: "work".into(),
             status: "todo".into(),
             human_note: Some(note("SECRET-NOTE-TEXT")),
+            next_step: Some(crate::support::next_step()),
             ..Default::default()
         };
         test.write(|tx| entry::add(tx, &workspace, &session, &new));
@@ -260,7 +261,7 @@ mod given_a_deleted_entry {
     #[test]
     fn when_it_is_restored_with_a_note_then_it_has_the_note() {
         let (mut test, workspace, session) = setup();
-        test.write(|tx| entry::set_status(tx, &workspace, &session, "e1", "done"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &session, "e1", "done"));
         test.write(|tx| entry::delete(tx, &workspace, &session, "e1", &support::reason("done")));
         let written = note("restored for a person");
 
@@ -273,6 +274,7 @@ mod given_a_deleted_entry {
                 ChangeNotes {
                     reason: Some(&reason("still needed")),
                     human_note: Some(&written),
+                    next_step: None,
                 },
             )
         });
@@ -301,6 +303,7 @@ mod given_a_fog_item {
                 "f1",
                 "work",
                 "todo",
+                &crate::support::next_step(),
                 Some(&written),
             )
         });

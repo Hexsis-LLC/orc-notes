@@ -126,7 +126,7 @@ mod given_the_baseline {
     {
         let env = Env::with_session();
         env.command(&env.repo)
-            .args([
+            .args(env.args_with_next_step(&[
                 "--session",
                 "s1",
                 "entry",
@@ -138,7 +138,7 @@ mod given_the_baseline {
                 "needs-human",
                 "--human-note-file",
                 "-",
-            ])
+            ]))
             .write_stdin(noted("Please decide."))
             .assert()
             .success();

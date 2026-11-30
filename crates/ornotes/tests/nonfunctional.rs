@@ -11,9 +11,6 @@ mod given_eight_processes_adding_entries_at_once {
 
     fn act() -> (Env, Vec<i32>) {
         let env = Env::with_session();
-        // The baseline's every:10 instruction would hold the writes once it
-        // came due; this test is about concurrent writers, so it never comes due.
-        env.write(&["instructions", "edit", "i2", "--cadence", "close"]);
         let codes = std::thread::scope(|scope| {
             let handles: Vec<_> = (0..WRITERS)
                 .map(|writer| {
@@ -119,39 +116,6 @@ mod given_a_write_that_fails_partway {
         assert_eq!(
             env.json(&["session", "list"])["data"]["sessions"][0]["write_count"],
             0
-        );
-    }
-}
-
-mod given_the_committed_cargo_lock {
-    // OR Notes makes no network connection (NFR-001): the proof of concept has
-    // no update check, so no HTTP client may be compiled in. The later update
-    // track replaces this with a check that allows only the release endpoint.
-    #[test]
-    fn then_it_names_no_http_client_crate() {
-        let lock =
-            std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../Cargo.lock"))
-                .unwrap();
-        let forbidden = [
-            "hyper",
-            "reqwest",
-            "ureq",
-            "isahc",
-            "curl",
-            "attohttpc",
-            "surf",
-            "h2",
-        ];
-
-        let found: Vec<&str> = forbidden
-            .iter()
-            .copied()
-            .filter(|name| lock.contains(&format!("name = \"{name}\"")))
-            .collect();
-
-        assert!(
-            found.is_empty(),
-            "HTTP client crates in Cargo.lock: {found:?}"
         );
     }
 }

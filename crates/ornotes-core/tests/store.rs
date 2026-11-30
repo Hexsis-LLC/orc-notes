@@ -40,6 +40,12 @@ mod given_an_empty_data_folder {
         }
 
         #[test]
+        fn then_the_database_is_at_schema_5() {
+            let (_parent, dir) = act();
+            assert_eq!(user_version(&dir), 5);
+        }
+
+        #[test]
         fn then_no_backup_is_written() {
             let (_parent, dir) = act();
             assert!(backups(&dir).is_empty());
@@ -429,9 +435,9 @@ mod given_a_database_at_schema_3_holding_work {
         }
 
         #[test]
-        fn then_the_database_reaches_schema_4() {
+        fn then_the_database_reaches_the_newest_schema() {
             let dir = act();
-            assert_eq!(user_version(dir.path()), 4);
+            assert_eq!(user_version(dir.path()), SCHEMA_VERSION);
         }
 
         #[test]
@@ -503,6 +509,201 @@ mod given_a_database_at_schema_3_holding_work {
             .collect::<rusqlite::Result<_>>()
             .unwrap();
         assert_eq!(moments, [(2, "close".to_owned())]);
+    }
+}
+
+mod given_a_database_at_schema_4_holding_work {
+    use super::*;
+
+    /// A database as schema 4 (OR Notes 0.2.0) left it: a workspace with a
+    /// workflow, the session s1 with its start instruction pending and an
+    /// earlier acknowledgement, the entries e1 (two versions) and e2, a fog
+    /// item, a global start instruction, and two log lines, one naming e1.
+    fn setup() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        create_at_version(&conn, 4).unwrap();
+        conn.execute_batch(
+            "INSERT INTO workspaces (id, name, created_at) VALUES (1, 'kept', 't');
+             INSERT INTO sessions (id, workspace_id, name, harness, write_count, created_at, last_activity_at)
+                 VALUES (1, 1, 's1', 'claude-code', 7, 't', 't');
+             INSERT INTO workflows (id, workspace_id, name, created_at) VALUES (1, 1, 'work', 't');
+             INSERT INTO statuses (id, workflow_id, name, status_group, position)
+                 VALUES (1, 1, 'doing', 'in_progress', 1), (2, 1, 'done', 'done', 2);
+             INSERT INTO entries (id, workspace_id, number, session_id, workflow_id, status_id,
+                                  title, version, created_at, updated_at, checked_at)
+                 VALUES (1, 1, 1, 1, 1, 1, 'Kept entry', 2, 't', 't', 't'),
+                        (2, 1, 2, 1, 1, 2, 'Finished entry', 1, 't', 't', 't');
+             INSERT INTO entry_versions (entry_id, version, session_id, written_at, changed, snapshot)
+                 VALUES (1, 1, 1, 't', '[\"created\"]', '{}'),
+                        (1, 2, 1, 't', '[\"body\"]', '{}'),
+                        (2, 1, 1, 't', '[\"created\"]', '{}');
+             INSERT INTO fog_items (workspace_id, number, session_id, title, created_at, updated_at)
+                 VALUES (1, 1, 1, 'Kept fog', 't', 't');
+             INSERT INTO instructions (id, layer, cadence, text, created_at, updated_at)
+                 VALUES (1, 'global', 'start', 'Kept instruction', 't', 't');
+             INSERT INTO instruction_acks (session_id, instruction_id, moment, due_at, acked_at, note)
+                 VALUES (1, 1, 'start', 't', 't', 'kept note');
+             INSERT INTO pending_instructions (session_id, instruction_id, moment, write_count, due_at)
+                 VALUES (1, 1, 'start', 7, 'kept due');
+             INSERT INTO log_lines (id, session_id, text, written_at)
+                 VALUES (1, 1, 'Kept line', 't'), (2, 1, 'Second kept line', 't');
+             INSERT INTO log_line_entries (log_line_id, entry_id) VALUES (1, 1);",
+        )
+        .unwrap();
+        dir
+    }
+
+    mod when_the_store_opens {
+        use super::*;
+
+        fn act() -> tempfile::TempDir {
+            let dir = setup();
+            Store::open(dir.path()).unwrap();
+            dir
+        }
+
+        #[test]
+        fn then_a_backup_named_for_schema_4_is_written() {
+            let dir = act();
+            assert!(
+                backups(dir.path()).iter().any(|path| path
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with(&format!("{DATABASE_FILE}.backup-v4-"))),
+                "backups: {:?}",
+                backups(dir.path())
+            );
+        }
+
+        #[test]
+        fn then_the_backup_is_still_at_schema_4() {
+            let dir = act();
+            let backup = Connection::open(&backups(dir.path())[0]).unwrap();
+            let version: i64 = backup
+                .pragma_query_value(None, "user_version", |row| row.get(0))
+                .unwrap();
+            assert_eq!(version, 4);
+        }
+
+        #[test]
+        fn then_the_database_reaches_schema_5() {
+            let dir = act();
+            assert_eq!(user_version(dir.path()), 5);
+        }
+
+        #[test]
+        fn then_every_row_it_held_is_kept() {
+            let dir = act();
+            let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            let kept: Vec<(String, i64)> = [
+                "workspaces",
+                "sessions",
+                "workflows",
+                "statuses",
+                "entries",
+                "entry_versions",
+                "fog_items",
+                "instructions",
+                "instruction_acks",
+                "pending_instructions",
+                "log_lines",
+                "log_line_entries",
+            ]
+            .iter()
+            .map(|table| {
+                let count = conn
+                    .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                        row.get(0)
+                    })
+                    .unwrap();
+                ((*table).to_owned(), count)
+            })
+            .collect();
+            let expected: Vec<(String, i64)> = [
+                ("workspaces", 1),
+                ("sessions", 1),
+                ("workflows", 1),
+                ("statuses", 2),
+                ("entries", 2),
+                ("entry_versions", 3),
+                ("fog_items", 1),
+                ("instructions", 1),
+                ("instruction_acks", 1),
+                ("pending_instructions", 1),
+                ("log_lines", 2),
+                ("log_line_entries", 1),
+            ]
+            .iter()
+            .map(|(table, count)| ((*table).to_owned(), *count))
+            .collect();
+            assert_eq!(kept, expected);
+        }
+
+        #[test]
+        fn then_the_pending_instruction_keeps_its_write_count() {
+            let dir = act();
+            let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            let write_count: i64 = conn
+                .query_row("SELECT write_count FROM pending_instructions", [], |row| {
+                    row.get(0)
+                })
+                .unwrap();
+            assert_eq!(write_count, 7);
+        }
+
+        #[test]
+        fn then_the_tracking_health_tables_exist() {
+            let dir = act();
+            let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            let count: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master
+                      WHERE type = 'table' AND name IN (
+                        'log_line_follow_ups', 'workspace_setting_events', 'checkpoints',
+                        'checkpoint_items', 'friction_keys', 'friction_occurrences',
+                        'friction_settlements', 'friction_policies', 'friction_policy_events')",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(count, 9);
+        }
+
+        // ADR 0010: "Migration invents nothing."
+        #[test]
+        fn then_no_next_step_setting_checkpoint_friction_or_evidence_is_invented() {
+            let dir = act();
+            let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            let invented: i64 = conn
+                .query_row(
+                    "SELECT (SELECT COUNT(*) FROM entries
+                              WHERE next_step IS NOT NULL OR next_by IS NOT NULL
+                                 OR next_step_changed_at IS NOT NULL
+                                 OR next_step_log_mark IS NOT NULL)
+                          + (SELECT COUNT(*) FROM workspaces
+                              WHERE drift_after IS NOT NULL OR friction_after IS NOT NULL
+                                 OR checkpoint_every IS NOT NULL
+                                 OR checkpoint_min_interval_secs IS NOT NULL)
+                          + (SELECT COUNT(*) FROM instruction_acks
+                              WHERE write_count IS NOT NULL OR evidence IS NOT NULL)
+                          + (SELECT COUNT(*) FROM log_line_follow_ups)
+                          + (SELECT COUNT(*) FROM workspace_setting_events)
+                          + (SELECT COUNT(*) FROM checkpoints)
+                          + (SELECT COUNT(*) FROM checkpoint_items)
+                          + (SELECT COUNT(*) FROM friction_keys)
+                          + (SELECT COUNT(*) FROM friction_occurrences)
+                          + (SELECT COUNT(*) FROM friction_settlements)
+                          + (SELECT COUNT(*) FROM friction_policies)
+                          + (SELECT COUNT(*) FROM friction_policy_events)",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(invented, 0);
+        }
     }
 }
 

@@ -2,6 +2,8 @@
 //! contract with agents (ADR 0004), pinned by the contract tests.
 
 use clap::{Args, Parser, Subcommand};
+use ornotes_core::checkpoint::Outcome as CheckpointOutcome;
+use ornotes_core::friction::{Mode, OutcomeKind, Scope};
 use ornotes_core::instruction::{Cadence, Layer};
 use ornotes_core::types::StatusGroup;
 
@@ -23,6 +25,12 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "NAME")]
     pub session: Option<String>,
 
+    /// A pending instruction this session write carries out, acknowledged
+    /// with what the write did once it succeeds; repeat for several. The
+    /// write needs every pending start and write instruction named.
+    #[arg(long = "for", global = true, value_name = "INSTRUCTION")]
+    pub carry_out: Vec<String>,
+
     /// Write diagnostic logging to standard error.
     #[arg(long, global = true)]
     pub verbose: bool,
@@ -38,7 +46,7 @@ pub enum Command {
     /// List and show workspaces.
     #[command(subcommand)]
     Workspace(WorkspaceCommand),
-    /// Start, resume, list, and close sessions.
+    /// Start, resume, show, list, and close sessions.
     #[command(subcommand)]
     Session(SessionCommand),
     /// Print the instructions that apply to a session or a harness, or
@@ -59,6 +67,12 @@ pub enum Command {
     Changes(ChangesArgs),
     /// List the session log, or write a line in it.
     Log(LogArgs),
+    /// Record friction, settle it under the user's policy, and read it.
+    #[command(subcommand)]
+    Friction(FrictionCommand),
+    /// Run a checkpoint, settle its items one by one, and read checkpoints.
+    #[command(subcommand)]
+    Checkpoint(CheckpointCommand),
     /// Build an ornotes:// reference.
     #[command(subcommand)]
     Link(LinkCommand),
@@ -77,9 +91,9 @@ pub enum Kind {
     Read,
     /// Changes the database; meets the skill gate first.
     Write,
-    /// Manages the skill itself (`skills install`, `skills status`, and
-    /// `skills ack`), so the skill gate never blocks the command that clears
-    /// it.
+    /// Manages the skill itself (`skills install`, `skills status`, `skills
+    /// ack`, and `skills remove`), so the skill gate never blocks the command
+    /// that clears it.
     Skills,
 }
 
@@ -94,7 +108,7 @@ impl Command {
                 WorkspaceCommand::Set { .. } => Kind::Write,
             },
             Command::Session(command) => match command {
-                SessionCommand::List { .. } => Kind::Read,
+                SessionCommand::List { .. } | SessionCommand::Show { .. } => Kind::Read,
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
                 | SessionCommand::Close { .. }
@@ -138,6 +152,7 @@ impl Command {
                 | EntryCommand::Status { .. }
                 | EntryCommand::Workflow { .. }
                 | EntryCommand::Move { .. }
+                | EntryCommand::Next { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
@@ -159,8 +174,23 @@ impl Command {
                 None => Kind::Read,
                 Some(LogCommand::Add { .. }) => Kind::Write,
             },
+            Command::Friction(command) => match command {
+                FrictionCommand::List { .. } | FrictionCommand::Show { .. } => Kind::Read,
+                FrictionCommand::Policy(args) => match &args.command {
+                    None | Some(PolicyCommand::History) => Kind::Read,
+                    Some(PolicyCommand::Set { .. } | PolicyCommand::Clear { .. }) => Kind::Write,
+                },
+                FrictionCommand::Add { .. } | FrictionCommand::Settle { .. } => Kind::Write,
+            },
+            Command::Checkpoint(command) => match command {
+                CheckpointCommand::Show { .. } | CheckpointCommand::List => Kind::Read,
+                CheckpointCommand::Run | CheckpointCommand::Settle { .. } => Kind::Write,
+            },
             Command::Skills(command) => match command {
-                SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => Kind::Skills,
+                SkillsCommand::Install
+                | SkillsCommand::Status
+                | SkillsCommand::Ack
+                | SkillsCommand::Remove => Kind::Skills,
             },
         }
     }
@@ -190,6 +220,7 @@ impl Command {
                 SessionCommand::List { .. } => uses(false),
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
+                | SessionCommand::Show { .. }
                 | SessionCommand::Close { .. }
                 | SessionCommand::Reopen { .. }
                 | SessionCommand::Delete { .. }
@@ -228,6 +259,7 @@ impl Command {
                 | EntryCommand::Status { .. }
                 | EntryCommand::Workflow { .. }
                 | EntryCommand::Move { .. }
+                | EntryCommand::Next { .. }
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
@@ -248,16 +280,150 @@ impl Command {
                 None => uses(true),
             },
             Command::Changes(_) | Command::Log(_) => uses(true),
+            Command::Friction(command) => match command {
+                FrictionCommand::List { .. } | FrictionCommand::Show { .. } => uses(false),
+                FrictionCommand::Policy(args) => match &args.command {
+                    None | Some(PolicyCommand::History) => uses(false),
+                    Some(PolicyCommand::Set { .. } | PolicyCommand::Clear { .. }) => uses(true),
+                },
+                FrictionCommand::Add { .. } | FrictionCommand::Settle { .. } => uses(true),
+            },
+            Command::Checkpoint(command) => match command {
+                CheckpointCommand::Show { .. }
+                | CheckpointCommand::List
+                | CheckpointCommand::Run
+                | CheckpointCommand::Settle { .. } => uses(true),
+            },
             Command::Link(command) => match command {
                 LinkCommand::View(_) => uses(true),
                 LinkCommand::Workspace
                 | LinkCommand::Session { .. }
                 | LinkCommand::Entry { .. }
-                | LinkCommand::Compare { .. } => uses(false),
+                | LinkCommand::Compare { .. }
+                | LinkCommand::Instruction { .. } => uses(false),
             },
             Command::Show(_) => uses(false),
             Command::Skills(command) => match command {
-                SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => uses(false),
+                SkillsCommand::Install
+                | SkillsCommand::Status
+                | SkillsCommand::Ack
+                | SkillsCommand::Remove => uses(false),
+            },
+        }
+    }
+}
+
+/// Why a command can't take `--for` (spec FR-052).
+const NOT_A_SESSION_WRITE: &str =
+    "only a session write carries out instructions, and this command isn't one";
+const ACKS_BY_ITSELF: &str = "`instructions ack` acknowledges the instructions it names itself";
+const RUN_ISNT_COUNTED: &str = "`checkpoint run` isn't counted as a write, so it can't carry out an instruction; acknowledge it with `ornotes instructions ack <id> --session <name>`";
+const SETTLE_ISNT_COUNTED: &str = "`checkpoint settle` isn't counted as a write, so it can't carry out an instruction; acknowledge it with `ornotes instructions ack <id> --session <name>`";
+const SETTLES_BY_ITSELF: &str = "`friction settle` isn't counted as a write, so it can't carry out an instruction; acknowledge it with `ornotes instructions ack <id> --session <name>`";
+
+impl Command {
+    /// Why the command refuses the global `--for` flag, or `None` when it
+    /// takes it: every session write takes it, which is every command that
+    /// runs through `session_work::session_write`, and nothing else does.
+    /// Every subcommand is listed, so a new one must be classified.
+    pub fn refuses_carry_out(&self) -> Option<&'static str> {
+        let takes = |takes: bool| {
+            if takes {
+                None
+            } else {
+                Some(NOT_A_SESSION_WRITE)
+            }
+        };
+        match self {
+            Command::Init(_) => takes(false),
+            Command::Workspace(command) => match command {
+                WorkspaceCommand::List | WorkspaceCommand::Show => takes(false),
+                WorkspaceCommand::Set { .. } => takes(true),
+            },
+            Command::Session(command) => match command {
+                SessionCommand::Start { .. }
+                | SessionCommand::Resume { .. }
+                | SessionCommand::Show { .. }
+                | SessionCommand::List { .. }
+                | SessionCommand::Close { .. }
+                | SessionCommand::Reopen { .. }
+                | SessionCommand::Delete { .. }
+                | SessionCommand::Restore { .. }
+                | SessionCommand::Keep { .. } => takes(false),
+            },
+            Command::Instructions(args) => match &args.command {
+                None | Some(InstructionsCommand::List { .. } | InstructionsCommand::Pending) => {
+                    takes(false)
+                }
+                Some(InstructionsCommand::Ack { .. }) => Some(ACKS_BY_ITSELF),
+                Some(
+                    InstructionsCommand::Add { .. }
+                    | InstructionsCommand::Edit { .. }
+                    | InstructionsCommand::Remove { .. },
+                ) => takes(true),
+            },
+            Command::Workflow(command) => match command {
+                WorkflowCommand::List | WorkflowCommand::Show { .. } => takes(false),
+                WorkflowCommand::Create { .. }
+                | WorkflowCommand::Rename { .. }
+                | WorkflowCommand::Delete { .. }
+                | WorkflowCommand::Status(_)
+                | WorkflowCommand::Transition(_)
+                | WorkflowCommand::MoveEntries { .. } => takes(true),
+            },
+            Command::Entry(command) => match command {
+                EntryCommand::Show { .. }
+                | EntryCommand::List(_)
+                | EntryCommand::Transitions { .. }
+                | EntryCommand::History { .. }
+                | EntryCommand::Diff { .. } => takes(false),
+                EntryCommand::HumanNote(args) => takes(args.command.is_some()),
+                EntryCommand::Add { .. }
+                | EntryCommand::Edit { .. }
+                | EntryCommand::Status { .. }
+                | EntryCommand::Workflow { .. }
+                | EntryCommand::Move { .. }
+                | EntryCommand::Touch { .. }
+                | EntryCommand::Delete { .. }
+                | EntryCommand::Restore { .. }
+                | EntryCommand::Link(_)
+                | EntryCommand::Unlink(_)
+                | EntryCommand::Next { .. } => takes(true),
+            },
+            Command::Fog(command) => match command {
+                FogCommand::List { .. } | FogCommand::History { .. } => takes(false),
+                FogCommand::Add { .. }
+                | FogCommand::Edit { .. }
+                | FogCommand::Promote { .. }
+                | FogCommand::Move { .. }
+                | FogCommand::Dismiss { .. } => takes(true),
+            },
+            Command::Map(_) | Command::Changes(_) | Command::Link(_) | Command::Show(_) => {
+                takes(false)
+            }
+            Command::Log(args) => match &args.command {
+                None => takes(false),
+                Some(LogCommand::Add { .. }) => takes(true),
+            },
+            Command::Friction(command) => match command {
+                FrictionCommand::List { .. } | FrictionCommand::Show { .. } => takes(false),
+                FrictionCommand::Policy(args) => match &args.command {
+                    None | Some(PolicyCommand::History) => takes(false),
+                    Some(PolicyCommand::Set { .. } | PolicyCommand::Clear { .. }) => takes(true),
+                },
+                FrictionCommand::Add { .. } => takes(true),
+                FrictionCommand::Settle { .. } => Some(SETTLES_BY_ITSELF),
+            },
+            Command::Checkpoint(command) => match command {
+                CheckpointCommand::Show { .. } | CheckpointCommand::List => takes(false),
+                CheckpointCommand::Run => Some(RUN_ISNT_COUNTED),
+                CheckpointCommand::Settle { .. } => Some(SETTLE_ISNT_COUNTED),
+            },
+            Command::Skills(command) => match command {
+                SkillsCommand::Install
+                | SkillsCommand::Status
+                | SkillsCommand::Ack
+                | SkillsCommand::Remove => takes(false),
             },
         }
     }
@@ -282,17 +448,108 @@ pub enum WorkspaceCommand {
     List,
     /// Show the current workspace.
     Show,
-    /// Set or clear the workspace's idle-after rule, a session write.
-    #[command(group(clap::ArgGroup::new("rule").required(true).args(["idle_after", "clear_idle_after"])))]
+    /// Set or clear the workspace's idle-after rule and its tracking
+    /// thresholds, a session write. Changing a threshold needs the user's
+    /// words that asked for it, given with --user-said.
+    #[command(
+        override_usage = "ornotes workspace set [--idle-after <DURATION> | --clear-idle-after] \
+        [--drift-after <N> | --clear-drift-after] [--friction-after <N> | --clear-friction-after] \
+        [--checkpoint-every <N> | --clear-checkpoint-every] \
+        [--checkpoint-min-interval <DURATION> | --clear-checkpoint-min-interval] \
+        [--user-said <TEXT>, required with any threshold flag]"
+    )]
+    #[command(group(
+        clap::ArgGroup::new("setting")
+            .required(true)
+            .multiple(true)
+            .args([
+                "idle_after",
+                "clear_idle_after",
+                "drift_after",
+                "clear_drift_after",
+                "friction_after",
+                "clear_friction_after",
+                "checkpoint_every",
+                "clear_checkpoint_every",
+                "checkpoint_min_interval",
+                "clear_checkpoint_min_interval",
+            ])
+    ))]
+    #[command(group(
+        clap::ArgGroup::new("threshold")
+            .multiple(true)
+            .requires("user_said")
+            .args([
+                "drift_after",
+                "clear_drift_after",
+                "friction_after",
+                "clear_friction_after",
+                "checkpoint_every",
+                "clear_checkpoint_every",
+                "checkpoint_min_interval",
+                "clear_checkpoint_min_interval",
+            ])
+    ))]
     Set {
         /// Its sessions' staleness rule: an open session idle longer than
         /// this, such as 3d, is stale, and holds starting and resuming
         /// sessions until it is closed or kept.
-        #[arg(long, value_name = "DURATION")]
+        #[arg(long, value_name = "DURATION", conflicts_with = "clear_idle_after")]
         idle_after: Option<String>,
         /// Clear the idle-after rule.
         #[arg(long)]
         clear_idle_after: bool,
+        /// How many log lines may name an entry after its next step last
+        /// changed before it is drifting (default 3).
+        #[arg(
+            long,
+            value_name = "N",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_drift_after"
+        )]
+        drift_after: Option<String>,
+        /// Return drift after to its default.
+        #[arg(long)]
+        clear_drift_after: bool,
+        /// How many occurrences make a friction key pending (default 3).
+        #[arg(
+            long,
+            value_name = "N",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_friction_after"
+        )]
+        friction_after: Option<String>,
+        /// Return friction after to its default.
+        #[arg(long)]
+        clear_friction_after: bool,
+        /// How many session writes after a checkpoint opened make the next
+        /// one due (default 10).
+        #[arg(
+            long,
+            value_name = "N",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_checkpoint_every"
+        )]
+        checkpoint_every: Option<String>,
+        /// Return checkpoint every to its default.
+        #[arg(long)]
+        clear_checkpoint_every: bool,
+        /// How long after a checkpoint is settled before the next can open,
+        /// such as 20m (default 20m).
+        #[arg(
+            long,
+            value_name = "DURATION",
+            allow_negative_numbers = true,
+            conflicts_with = "clear_checkpoint_min_interval"
+        )]
+        checkpoint_min_interval: Option<String>,
+        /// Return the checkpoint minimum interval to its default.
+        #[arg(long)]
+        clear_checkpoint_min_interval: bool,
+        /// The user's words that asked for the threshold change, recorded
+        /// with it. Required with every threshold flag.
+        #[arg(long, value_name = "TEXT", requires = "threshold")]
+        user_said: Option<String>,
     },
 }
 
@@ -313,6 +570,9 @@ pub enum SessionCommand {
         #[arg(long)]
         harness: Option<String>,
     },
+    /// Show a session as `session resume` does, without resuming it: it
+    /// records nothing and makes no instruction pending.
+    Show { name: String },
     /// List open sessions.
     List {
         /// Include closed sessions.
@@ -377,7 +637,7 @@ pub enum InstructionsCommand {
         /// The harness, for the harness layer.
         #[arg(long)]
         harness: Option<String>,
-        /// start, close, or every:<N>.
+        /// start, close, every:<N>, or every:<N>/<duration> (such as every:10/30m).
         #[arg(long, value_parser = parse_cadence)]
         cadence: Cadence,
     },
@@ -406,11 +666,13 @@ pub enum InstructionsCommand {
         #[arg(long)]
         removed: bool,
     },
-    /// Acknowledge an instruction pending in the acting session, once you
-    /// have done what it says.
+    /// Acknowledge instructions pending in the acting session, once you
+    /// have done what each says.
     Ack {
-        id: String,
-        /// What you did, kept with the acknowledgement.
+        /// Each instruction to acknowledge; if any isn't pending, none is.
+        #[arg(id = "id", value_name = "ID", required = true)]
+        ids: Vec<String>,
+        /// What you did, kept with each acknowledgement.
         #[arg(long)]
         note: Option<String>,
     },
@@ -629,6 +891,31 @@ pub struct HumanNoteFlags {
     pub human_note_file: Option<String>,
 }
 
+/// The flags that give an entry's next step where a command requires one.
+#[derive(Debug, Args)]
+pub struct RequiredNextStep {
+    /// The entry's next step: one line of up to 200 characters saying what
+    /// moves it on.
+    #[arg(long)]
+    pub next_step: String,
+    /// Who takes the next step: agent, subagent, or human.
+    #[arg(long, value_name = "OWNER")]
+    pub next_by: String,
+}
+
+/// The flags that give an entry's next step, together or not at all.
+#[derive(Debug, Args)]
+pub struct NextStepFlags {
+    /// The entry's next step: one line of up to 200 characters saying what
+    /// moves it on. Required when the entry lands in an unfinished status;
+    /// refused when it lands in a done-group status.
+    #[arg(long, requires = "next_by")]
+    pub next_step: Option<String>,
+    /// Who takes the next step: agent, subagent, or human.
+    #[arg(long, value_name = "OWNER", requires = "next_step")]
+    pub next_by: Option<String>,
+}
+
 #[derive(Debug, Args)]
 pub struct ListArgs {
     #[arg(long)]
@@ -680,6 +967,8 @@ pub enum EntryCommand {
         body: BodyArgs,
         #[command(flatten)]
         human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: RequiredNextStep,
         #[arg(long, value_name = "ENTRY")]
         part_of: Option<String>,
         #[arg(long, value_name = "ENTRY")]
@@ -710,6 +999,8 @@ pub enum EntryCommand {
         clear_body: bool,
         #[command(flatten)]
         human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: NextStepFlags,
     },
     /// Move an entry to another status.
     Status {
@@ -721,6 +1012,8 @@ pub enum EntryCommand {
         reason: Option<String>,
         #[command(flatten)]
         human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: NextStepFlags,
     },
     /// List the statuses an entry can move to.
     Transitions { entry: String },
@@ -737,6 +1030,8 @@ pub enum EntryCommand {
         reason: Option<String>,
         #[command(flatten)]
         human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: NextStepFlags,
     },
     /// Move an entry, and its fog, to another session: one of the acting
     /// session's entries to any open session, or another session's entry to
@@ -748,6 +1043,13 @@ pub enum EntryCommand {
         /// Why the entry moves, kept on its version.
         #[arg(long)]
         reason: String,
+    },
+    /// Change an unfinished entry's next step and who takes it, which also
+    /// restarts its status's check-within clock.
+    Next {
+        entry: String,
+        #[command(flatten)]
+        next_step: RequiredNextStep,
     },
     /// Keep an unfinished entry fresh: write a version with a note on where
     /// it stands, which restarts its status's check-within clock.
@@ -780,6 +1082,8 @@ pub enum EntryCommand {
         reason: String,
         #[command(flatten)]
         human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: NextStepFlags,
     },
     /// Show an entry's human note, or set it.
     HumanNote(HumanNoteArgs),
@@ -885,6 +1189,8 @@ pub enum FogCommand {
         status: String,
         #[command(flatten)]
         human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: RequiredNextStep,
     },
     /// Move a fog item to another session.
     Move {
@@ -938,13 +1244,209 @@ pub struct LogArgs {
 
 #[derive(Debug, Subcommand)]
 pub enum LogCommand {
-    /// Write a line in the acting session's log.
+    /// Write a line in the acting session's log. A line that defers,
+    /// promises, or hands off something creates each follow-up as an entry
+    /// in the same command with --follow-up.
     Add {
         text: String,
         /// An entry the line is about; repeat for several.
         #[arg(long, value_name = "ENTRY")]
         entry: Vec<String>,
+        #[command(flatten)]
+        follow_ups: FollowUpFlags,
     },
+}
+
+/// The flags of `log add` that create follow-ups: the n-th `--follow-up`
+/// takes the n-th `--follow-up-next` and `--follow-up-by`, and every
+/// follow-up starts in `--follow-up-workflow` and `--follow-up-status`
+/// (spec FR-018).
+#[derive(Debug, Args)]
+pub struct FollowUpFlags {
+    /// The title of a follow-up entry the line creates, in the acting
+    /// session, related to each entry the line names and with the line's
+    /// text as its body; repeat for several.
+    #[arg(
+        long = "follow-up",
+        value_name = "TITLE",
+        requires_all = ["follow_up_workflow", "follow_up_status"]
+    )]
+    pub follow_up: Vec<String>,
+    /// The next step of a follow-up, one per --follow-up, in the same order.
+    #[arg(long, value_name = "TEXT", requires = "follow_up")]
+    pub follow_up_next: Vec<String>,
+    /// Who takes a follow-up's next step (agent, subagent, or human), one
+    /// per --follow-up, in the same order.
+    #[arg(long, value_name = "OWNER", requires = "follow_up")]
+    pub follow_up_by: Vec<String>,
+    /// The workflow every follow-up starts in.
+    #[arg(long, value_name = "WORKFLOW", requires = "follow_up")]
+    pub follow_up_workflow: Option<String>,
+    /// The unfinished status every follow-up starts in.
+    #[arg(long, value_name = "STATUS", requires = "follow_up")]
+    pub follow_up_status: Option<String>,
+}
+
+impl FollowUpFlags {
+    /// Why the counts of `--follow-up`, `--follow-up-next`, and
+    /// `--follow-up-by` can't be paired by order, or `None` when they can.
+    pub fn count_mismatch(&self) -> Option<String> {
+        let counts = [
+            self.follow_up.len(),
+            self.follow_up_next.len(),
+            self.follow_up_by.len(),
+        ];
+        if counts.iter().all(|count| *count == counts[0]) {
+            return None;
+        }
+        Some(format!(
+            "each --follow-up takes its own --follow-up-next and --follow-up-by, paired by order, but got {} --follow-up, {} --follow-up-next, and {} --follow-up-by",
+            counts[0], counts[1], counts[2]
+        ))
+    }
+}
+
+#[derive(Debug, Subcommand)]
+pub enum FrictionCommand {
+    /// Record one occurrence of friction, a session write. Its key names the
+    /// cause, such as shell:quote-in-log-text, so repeats count together; the
+    /// occurrence that brings it to the workspace's friction after makes it
+    /// pending in the acting session.
+    Add {
+        /// error, slow-command, ignored-warning, shell, process-gap, or
+        /// tool-gap.
+        kind: String,
+        /// The stable key: lowercase letters, digits, '-', '.', ':', and
+        /// '/', starting with a letter or digit, at most 120 characters.
+        #[arg(long)]
+        key: String,
+        /// What happened this time.
+        #[arg(long)]
+        note: Option<String>,
+    },
+    /// Settle a key pending in the acting session, with the outcome its
+    /// policy allows or dismissed. It isn't counted as a write.
+    Settle {
+        key: String,
+        /// surfaced (needs --note), filed (needs --link), instruction (needs
+        /// --add-instruction, --layer, and --cadence), or dismissed (needs
+        /// --reason).
+        #[arg(long, value_parser = parse_outcome)]
+        outcome: OutcomeKind,
+        /// For surfaced: the proposal you made to the user.
+        #[arg(long, required_if_eq("outcome", "surfaced"))]
+        note: Option<String>,
+        /// For filed: the issue, pull request, or commit that fixed or filed
+        /// it.
+        #[arg(long, required_if_eq("outcome", "filed"))]
+        link: Option<String>,
+        /// For instruction: the instruction's text, added as `instructions
+        /// add` would.
+        #[arg(long, value_name = "TEXT", required_if_eq("outcome", "instruction"))]
+        add_instruction: Option<String>,
+        /// For instruction: global, harness, or workspace.
+        #[arg(long, value_parser = parse_layer, required_if_eq("outcome", "instruction"))]
+        layer: Option<Layer>,
+        /// For instruction: the harness, for the harness layer.
+        #[arg(long)]
+        harness: Option<String>,
+        /// For instruction: start, close, every:<N>, or every:<N>/<duration>
+        /// (such as every:10/30m).
+        #[arg(long, value_parser = parse_cadence, required_if_eq("outcome", "instruction"))]
+        cadence: Option<Cadence>,
+        /// For dismissed: why it isn't worth acting on.
+        #[arg(long, required_if_eq("outcome", "dismissed"))]
+        reason: Option<String>,
+    },
+    /// List the workspace's friction keys with their counts and state.
+    List {
+        /// Only keys pending in a session.
+        #[arg(long)]
+        pending: bool,
+        /// Only keys of this kind.
+        #[arg(long)]
+        kind: Option<String>,
+    },
+    /// Show a key's occurrences and settlements.
+    Show { key: String },
+    /// Print the effective friction policy of every kind, or change one.
+    Policy(PolicyArgs),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CheckpointCommand {
+    /// Print the session's open checkpoint, or the one named, with each
+    /// item's kind, subject, state, outcome, and note.
+    Show {
+        /// A checkpoint of the session, such as c3; the open one when left
+        /// out.
+        checkpoint: Option<String>,
+    },
+    /// List the session's checkpoints with when each opened, why, and when
+    /// it was settled.
+    List,
+    /// Open a checkpoint now, whatever the cadence, and restart the cadence.
+    /// Run it to check nothing slipped. It isn't counted as a write.
+    Run,
+    /// Settle one or more named items of the session's open checkpoint with
+    /// one outcome that every item's kind takes. It isn't counted as a
+    /// write.
+    Settle {
+        /// The items, such as c3.2; name each one.
+        #[arg(required = true, value_name = "ITEM")]
+        items: Vec<String>,
+        /// no-update-needed (needs --note), still-current, still-open (needs
+        /// --note), no-promise, follow-up (needs the follow-up flags), none,
+        /// or recorded.
+        #[arg(long, value_parser = parse_checkpoint_outcome)]
+        outcome: CheckpointOutcome,
+        /// Why: what you checked, or why the item needs no change.
+        #[arg(long)]
+        note: Option<String>,
+        #[command(flatten)]
+        follow_ups: FollowUpFlags,
+    },
+}
+
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true)]
+pub struct PolicyArgs {
+    #[command(subcommand)]
+    pub command: Option<PolicyCommand>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PolicyCommand {
+    /// Set the policy for a kind, or for every kind with `all`, only on the
+    /// user's words. A workspace policy is a session write; a global one is
+    /// when --session is given.
+    Set {
+        /// A friction kind, or all.
+        kind: String,
+        /// surface, fix, or instruct.
+        #[arg(value_parser = parse_mode)]
+        mode: Mode,
+        /// global or workspace.
+        #[arg(long, value_parser = parse_scope)]
+        scope: Scope,
+        /// The user's words that asked for the change, recorded with it.
+        #[arg(long, value_name = "TEXT")]
+        user_said: String,
+    },
+    /// Clear the policy for a kind, or for every kind with `all`, only on
+    /// the user's words.
+    Clear {
+        /// A friction kind, or all.
+        kind: String,
+        /// global or workspace.
+        #[arg(long, value_parser = parse_scope)]
+        scope: Scope,
+        /// The user's words that asked for the change, recorded with it.
+        #[arg(long, value_name = "TEXT")]
+        user_said: String,
+    },
+    /// List the policy changes, with the user's words for each.
+    History,
 }
 
 #[derive(Debug, Subcommand)]
@@ -966,6 +1468,8 @@ pub enum LinkCommand {
     Compare { entry: String, from: i64, to: i64 },
     /// A reference to a filtered view of entries.
     View(ListArgs),
+    /// A reference to an instruction, in the form its layer takes.
+    Instruction { instruction: String },
 }
 
 #[derive(Debug, Args)]
@@ -981,9 +1485,31 @@ pub enum SkillsCommand {
     Status,
     /// Record that you reread the skill this CLI installed or refreshed.
     Ack,
+    /// Remove the skill from Claude Code's global skill folder.
+    Remove,
 }
 
 fn parse_cadence(text: &str) -> Result<Cadence, String> {
+    text.parse()
+        .map_err(|error: ornotes_core::Error| error.message)
+}
+
+fn parse_outcome(text: &str) -> Result<OutcomeKind, String> {
+    text.parse()
+        .map_err(|error: ornotes_core::Error| error.message)
+}
+
+fn parse_checkpoint_outcome(text: &str) -> Result<CheckpointOutcome, String> {
+    text.parse()
+        .map_err(|error: ornotes_core::Error| error.message)
+}
+
+fn parse_mode(text: &str) -> Result<Mode, String> {
+    text.parse()
+        .map_err(|error: ornotes_core::Error| error.message)
+}
+
+fn parse_scope(text: &str) -> Result<Scope, String> {
     text.parse()
         .map_err(|error: ornotes_core::Error| error.message)
 }
@@ -996,4 +1522,54 @@ fn parse_layer(text: &str) -> Result<Layer, String> {
 fn parse_group(text: &str) -> Result<StatusGroup, String> {
     text.parse()
         .map_err(|error: ornotes_core::Error| error.message)
+}
+
+/// A usage error clap's argument rules can't express, rendered as clap
+/// renders its own, so it exits 2 the same way: follow-up flags whose counts
+/// differ, on `log add` or `checkpoint settle`, and `checkpoint settle
+/// --outcome follow-up` without the follow-ups it creates.
+pub fn usage_error(cli: &Cli) -> Option<clap::Error> {
+    use clap::CommandFactory;
+    let (group, sub, follow_ups, outcome) = match &cli.command {
+        Command::Log(LogArgs {
+            command: Some(LogCommand::Add { follow_ups, .. }),
+            ..
+        }) => ("log", "add", follow_ups, None),
+        Command::Checkpoint(CheckpointCommand::Settle {
+            follow_ups,
+            outcome,
+            ..
+        }) => ("checkpoint", "settle", follow_ups, Some(*outcome)),
+        _ => return None,
+    };
+    let message = follow_ups.count_mismatch().or_else(|| {
+        (outcome == Some(CheckpointOutcome::FollowUp) && follow_ups.follow_up.is_empty()).then(
+            || {
+                "--outcome follow-up needs the follow-ups it creates: --follow-up <title> --follow-up-next <text> --follow-up-by <owner> --follow-up-workflow <workflow> --follow-up-status <status>".to_owned()
+            },
+        )
+    })?;
+    let mut command = Cli::command();
+    command.build();
+    let found = command
+        .find_subcommand_mut(group)?
+        .find_subcommand_mut(sub)?;
+    let kind = if outcome.is_some() && follow_ups.count_mismatch().is_none() {
+        clap::error::ErrorKind::MissingRequiredArgument
+    } else {
+        clap::error::ErrorKind::WrongNumberOfValues
+    };
+    Some(found.error(kind, message))
+}
+
+/// The subcommand path `matches` names, such as `log add` or `workflow
+/// status add`: the command a `--for` acknowledgement's evidence names.
+pub fn command_name(matches: &clap::ArgMatches) -> String {
+    let mut names = Vec::new();
+    let mut current = matches;
+    while let Some((name, sub)) = current.subcommand() {
+        names.push(name);
+        current = sub;
+    }
+    names.join(" ")
 }

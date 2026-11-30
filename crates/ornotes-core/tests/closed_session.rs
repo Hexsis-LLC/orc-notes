@@ -25,11 +25,12 @@ fn setup() -> (TestWorkspace, Workspace, Session) {
         workflow: "work".into(),
         status: "doing".into(),
         parent: Some("e1".into()),
+        next_step: Some(crate::support::next_step()),
         ..Default::default()
     };
     test.write(|tx| entry::add(tx, &workspace, &s1, &child));
     for id in ["e2", "e1"] {
-        test.write(|tx| entry::set_status(tx, &workspace, &s1, id, "done"));
+        test.write(|tx| crate::support::set_status(tx, &workspace, &s1, id, "done"));
     }
     add_entry(&mut test, &s1, "deleted", "work", "todo");
     // Deleting an unfinished entry is refused, so it is deleted directly, as

@@ -68,3 +68,37 @@ mod given_a_workspace_with_the_baseline {
 ```
 
 Utilities used by one test file go at the bottom of that file. Utilities shared by several test files of a crate go in its `tests/support/` folder, which each test file loads with `mod support;`. Every test that touches storage sets `ORNOTES_DATA_DIR`, and every test that installs the skill sets `CLAUDE_CONFIG_DIR`, to a temporary folder, so no test reads or writes real data.
+
+## Write Given/When/Then in Vitest
+
+The desktop app's front-end tests use Vitest, with jsdom and `@testing-library/svelte` for components. Vitest has suite blocks, so the structure maps onto them directly:
+
+- `describe('Given …')` holds a scenario. A `beforeEach` in it builds the shared context: the mocked IPC, seeded data, a rendered component.
+- `describe('When …')` inside it holds one action, run once in a `beforeEach` or in each test.
+- Each `it('Then …')` only asserts.
+- A `When` with one `Then` may collapse into `it('When …, then …')`.
+- Nesting stops at `Given`, `When`, `Then`.
+
+```ts
+describe('Given a workspace with one entry needing the human', () => {
+	beforeEach(() => mockCommands({ waiting_on_you: oneWaitingEntry }));
+
+	describe('When Waiting on you opens', () => {
+		beforeEach(() => render(WaitingOnYou));
+
+		it('Then it lists the entry under its workspace', async () => {
+			expect(await screen.findByText('Deploy the docs')).toBeTruthy();
+		});
+	});
+});
+```
+
+Find elements the way a person would, by role, label, or text, and not by class names or the DOM's shape, so a markup change that keeps the behaviour doesn't fail the test. Front-end tests never reach the backend: they mock Tauri's IPC with `@tauri-apps/api/mocks`, through the shared helpers in `apps/desktop/src/lib/api`. Test files sit beside the code they test as `<name>.test.ts`.
+
+## Test Tauri commands
+
+The desktop app's commands are plain Rust functions over the app state, wrapped by thin `#[tauri::command]` functions. Test the plain functions, and the wrappers through `tauri::test`'s mock runtime, with the same Given/When/Then modules as any Rust test.
+
+- Each test builds its state with `tests/support`: a temporary data folder seeded through `ornotes-core`'s read-write store, and a fixed host, whose Claude Code folder is another temporary folder and whose CLI isn't found. It then runs the command over the app's read-only store. No test runs the login shell or the installed `ornotes`, or reads the real Claude Code folder; `tests/isolation.rs` fails if a test names the system host, the real data folder, or the environment variables they read, and `task check` runs these tests through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so code that still reaches one fails.
+- A test that a command doesn't write checks the database's `data_version`, row counts, and newest version ID before and after.
+- The command list, the granted permissions, and the CSP's origins are contract lists: pin them exactly, as [Pin a whole list only where the list is the contract](#pin-a-whole-list-only-where-the-list-is-the-contract) says, with a comment that an addition needs review against [ADR 0007](../adr/0007-desktop-app-read-only-boundary.md).

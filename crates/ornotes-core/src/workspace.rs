@@ -6,7 +6,8 @@ use crate::clock;
 use crate::detect::Locator;
 use crate::error::{Error, ErrorCode, Result};
 use crate::instruction;
-use crate::types::{StalenessRule, slugify, validate_slug};
+use crate::session::Session;
+use crate::types::{StalenessRule, UserSaid, slugify, validate_slug};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -51,34 +52,511 @@ pub fn set_idle_after(
     workspace: &Workspace,
     rule: Option<StalenessRule>,
 ) -> Result<Workspace> {
+    if !apply_idle_after(conn, workspace, rule)? {
+        return Err(
+            Error::new(ErrorCode::NoChange, idle_after_unchanged(workspace, rule))
+                .with_details(serde_json::json!({"workspace": workspace.name, "idle_after": rule})),
+        );
+    }
+    reread(conn, workspace)
+}
+
+/// Stores the idle-after rule `rule`, returning whether it changed.
+fn apply_idle_after(
+    conn: &Connection,
+    workspace: &Workspace,
+    rule: Option<StalenessRule>,
+) -> Result<bool> {
     let current: Option<i64> = conn.query_row(
         "SELECT session_idle_after_secs FROM workspaces WHERE id = ?1",
         [workspace.id],
         |row| row.get(0),
     )?;
     if current == rule.map(StalenessRule::secs) {
-        let message = match rule {
-            Some(rule) => format!(
-                "the workspace '{}' already has the idle-after rule {rule}; nothing changed",
-                workspace.name
-            ),
-            None => format!(
-                "the workspace '{}' has no idle-after rule to clear; nothing changed",
-                workspace.name
-            ),
-        };
-        return Err(Error::new(ErrorCode::NoChange, message)
-            .with_details(serde_json::json!({"workspace": workspace.name, "idle_after": rule})));
+        return Ok(false);
     }
     conn.execute(
         "UPDATE workspaces SET session_idle_after_secs = ?2 WHERE id = ?1",
         params![workspace.id, rule.map(StalenessRule::secs)],
     )?;
+    Ok(true)
+}
+
+fn idle_after_unchanged(workspace: &Workspace, rule: Option<StalenessRule>) -> String {
+    match rule {
+        Some(rule) => format!(
+            "the workspace '{}' already has the idle-after rule {rule}; nothing changed",
+            workspace.name
+        ),
+        None => format!(
+            "the workspace '{}' has no idle-after rule to clear; nothing changed",
+            workspace.name
+        ),
+    }
+}
+
+fn reread(conn: &Connection, workspace: &Workspace) -> Result<Workspace> {
     Ok(conn.query_row(
         &format!("{SELECT} WHERE w.id = ?1"),
         [workspace.id],
         from_row,
     )?)
+}
+
+/// A workspace threshold that decides when OR Notes brings something that
+/// slipped back to the agent (ADR 0010). Each is null in the database for its
+/// default, and only the user's words change it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Threshold {
+    /// How many log lines may name an entry after its next step last changed
+    /// before the entry is drifting.
+    #[serde(rename = "drift_after")]
+    DriftAfter,
+    /// How many occurrences of a friction key make it pending.
+    #[serde(rename = "friction_after")]
+    FrictionAfter,
+    /// How many session writes after a checkpoint opened make the next one
+    /// due.
+    #[serde(rename = "checkpoint_every")]
+    CheckpointEvery,
+    /// How many seconds must pass after a checkpoint is settled before the
+    /// next one is due.
+    #[serde(rename = "checkpoint_min_interval_secs")]
+    CheckpointMinInterval,
+}
+
+impl Threshold {
+    /// Every threshold, in the order `workspace show` lists them.
+    pub const ALL: [Threshold; 4] = [
+        Threshold::DriftAfter,
+        Threshold::FrictionAfter,
+        Threshold::CheckpointEvery,
+        Threshold::CheckpointMinInterval,
+    ];
+
+    /// Its name, which is its column in `workspaces` and its `setting` in
+    /// `workspace_setting_events`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Threshold::DriftAfter => "drift_after",
+            Threshold::FrictionAfter => "friction_after",
+            Threshold::CheckpointEvery => "checkpoint_every",
+            Threshold::CheckpointMinInterval => "checkpoint_min_interval_secs",
+        }
+    }
+
+    /// The value it has while the workspace hasn't set it: 3 log lines, 3
+    /// occurrences, 10 writes, and 20 minutes.
+    pub fn default_value(self) -> i64 {
+        match self {
+            Threshold::DriftAfter | Threshold::FrictionAfter => 3,
+            Threshold::CheckpointEvery => 10,
+            Threshold::CheckpointMinInterval => 1_200,
+        }
+    }
+
+    /// The `workspace set` flag that sets it.
+    pub fn flag(self) -> &'static str {
+        match self {
+            Threshold::DriftAfter => "--drift-after",
+            Threshold::FrictionAfter => "--friction-after",
+            Threshold::CheckpointEvery => "--checkpoint-every",
+            Threshold::CheckpointMinInterval => "--checkpoint-min-interval",
+        }
+    }
+
+    /// Parses the value given to its flag: a whole number of at least 1, or
+    /// for the checkpoint's minimum interval a duration above zero such as
+    /// `30m`, in seconds. Anything else is refused with `INVALID_INPUT`.
+    pub fn parse(self, text: &str) -> Result<i64> {
+        let flag = self.flag();
+        let value = match self {
+            Threshold::CheckpointMinInterval => crate::clock::parse_duration(text)
+                .map(|duration| duration.whole_seconds())
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidInput,
+                        format!(
+                            "{flag} '{text}' isn't a duration; use a whole number with s, m, h, or d, such as 20m or 1h"
+                        ),
+                    )
+                })?,
+            _ => text.parse::<i64>().map_err(|_| {
+                Error::new(
+                    ErrorCode::InvalidInput,
+                    format!("{flag} '{text}' isn't a whole number; give one of at least 1"),
+                )
+            })?,
+        };
+        self.validate(value)?;
+        Ok(value)
+    }
+
+    /// Refuses a value below 1 with `INVALID_INPUT`.
+    fn validate(self, value: i64) -> Result<()> {
+        if value >= 1 {
+            return Ok(());
+        }
+        let flag = self.flag();
+        let message = match self {
+            Threshold::CheckpointMinInterval => {
+                format!("{flag} must be a duration above zero, such as 20m, not {value}s")
+            }
+            _ => format!("{flag} must be a whole number of at least 1, not {value}"),
+        };
+        Err(Error::new(ErrorCode::InvalidInput, message))
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Threshold::DriftAfter => 0,
+            Threshold::FrictionAfter => 1,
+            Threshold::CheckpointEvery => 2,
+            Threshold::CheckpointMinInterval => 3,
+        }
+    }
+
+    fn parse_stored(text: &str) -> Option<Threshold> {
+        Threshold::ALL.into_iter().find(|t| t.as_str() == text)
+    }
+}
+
+/// A workspace's tracking thresholds, as stored: each is the workspace's own
+/// value or, when it has none, the default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrackingSettings {
+    stored: [Option<i64>; 4],
+}
+
+impl TrackingSettings {
+    /// The effective value of `threshold`.
+    pub fn get(&self, threshold: Threshold) -> i64 {
+        self.stored[threshold.index()].unwrap_or_else(|| threshold.default_value())
+    }
+
+    /// Whether `threshold` has its default, because the workspace never set it
+    /// or cleared it.
+    pub fn is_default(&self, threshold: Threshold) -> bool {
+        self.stored[threshold.index()].is_none()
+    }
+
+    /// The workspace's own value of `threshold`, or `None` for the default.
+    pub fn stored(&self, threshold: Threshold) -> Option<i64> {
+        self.stored[threshold.index()]
+    }
+
+    pub fn drift_after(&self) -> i64 {
+        self.get(Threshold::DriftAfter)
+    }
+
+    pub fn friction_after(&self) -> i64 {
+        self.get(Threshold::FrictionAfter)
+    }
+
+    pub fn checkpoint_every(&self) -> i64 {
+        self.get(Threshold::CheckpointEvery)
+    }
+
+    pub fn checkpoint_min_interval_secs(&self) -> i64 {
+        self.get(Threshold::CheckpointMinInterval)
+    }
+}
+
+/// The workspace's tracking thresholds (ADR 0010).
+pub fn settings(conn: &Connection, workspace: &Workspace) -> Result<TrackingSettings> {
+    Ok(conn.query_row(
+        "SELECT drift_after, friction_after, checkpoint_every, checkpoint_min_interval_secs
+           FROM workspaces WHERE id = ?1",
+        [workspace.id],
+        |row| {
+            Ok(TrackingSettings {
+                stored: [row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?],
+            })
+        },
+    )?)
+}
+
+/// One recorded change of a threshold: its old and new value (`None` for the
+/// default), the user's words that asked for it, the acting session, and
+/// when.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SettingEvent {
+    pub setting: Threshold,
+    pub old: Option<i64>,
+    pub new: Option<i64>,
+    pub user_said: String,
+    pub session: String,
+    pub at: String,
+}
+
+/// A threshold as `workspace show` presents it: its effective value, whether
+/// it is the default, and its latest recorded change, if any.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ThresholdView {
+    #[serde(skip)]
+    pub threshold: Threshold,
+    pub value: i64,
+    pub default: bool,
+    pub last_change: Option<SettingEvent>,
+}
+
+/// Every threshold of the workspace, in [`Threshold::ALL`]'s order, with its
+/// latest change.
+pub fn threshold_views(conn: &Connection, workspace: &Workspace) -> Result<Vec<ThresholdView>> {
+    let current = settings(conn, workspace)?;
+    let mut stmt = conn.prepare(
+        "SELECT e.setting, e.old_value, e.new_value, e.user_said, s.name, e.at
+           FROM workspace_setting_events e JOIN sessions s ON s.id = e.session_id
+          WHERE e.workspace_id = ?1 AND e.setting = ?2
+          ORDER BY e.id DESC LIMIT 1",
+    )?;
+    Threshold::ALL
+        .into_iter()
+        .map(|threshold| {
+            let last_change = stmt
+                .query_row(params![workspace.id, threshold.as_str()], event_from_row)
+                .optional()?;
+            Ok(ThresholdView {
+                threshold,
+                value: current.get(threshold),
+                default: current.is_default(threshold),
+                last_change,
+            })
+        })
+        .collect()
+}
+
+fn event_from_row(row: &Row<'_>) -> rusqlite::Result<SettingEvent> {
+    let setting: String = row.get(0)?;
+    Ok(SettingEvent {
+        setting: Threshold::parse_stored(&setting).ok_or_else(|| {
+            rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                format!("unknown workspace setting '{setting}'").into(),
+            )
+        })?,
+        old: row.get(1)?,
+        new: row.get(2)?,
+        user_said: row.get(3)?,
+        session: row.get(4)?,
+        at: row.get(5)?,
+    })
+}
+
+/// A change of one threshold to a value, or with `None` back to its default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThresholdChange {
+    pub threshold: Threshold,
+    pub value: Option<i64>,
+}
+
+impl ThresholdChange {
+    pub fn new(threshold: Threshold, value: Option<i64>) -> ThresholdChange {
+        ThresholdChange { threshold, value }
+    }
+}
+
+/// What `workspace set` changes: the idle-after rule (`Some(None)` clears
+/// it), any thresholds, and the user's words, which every threshold change
+/// requires.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SettingsChange {
+    pub idle_after: Option<Option<StalenessRule>>,
+    pub thresholds: Vec<ThresholdChange>,
+    pub user_said: Option<UserSaid>,
+}
+
+/// The workspace after [`set_settings`], whether its idle-after rule
+/// changed, and one event per threshold it changed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettingsChanged {
+    pub workspace: Workspace,
+    pub idle_changed: bool,
+    pub settings: TrackingSettings,
+    pub events: Vec<SettingEvent>,
+}
+
+/// Changes the workspace's idle-after rule and thresholds in the acting
+/// session. A threshold change without the user's words, or with a value
+/// below 1, is refused with `INVALID_INPUT`. Each threshold that changes
+/// records a setting event with the user's words. A call is refused as a
+/// whole with `NO_CHANGE`, writing nothing, when any value it gives would
+/// change nothing: the idle-after rule the workspace already has, a
+/// threshold given its current effective value (the default while it has
+/// never been set included), or cleared while at its default. The refusal
+/// names each such flag (ADR 0010).
+pub fn set_settings(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    change: &SettingsChange,
+) -> Result<SettingsChanged> {
+    let user_said = match (&change.user_said, change.thresholds.first()) {
+        (Some(words), _) => Some(words),
+        (None, Some(first)) => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "changing {} needs the user's words that asked for it: pass --user-said <text>",
+                    first.threshold.as_str()
+                ),
+            ));
+        }
+        (None, None) => None,
+    };
+    for threshold in &change.thresholds {
+        if let Some(value) = threshold.value {
+            threshold.threshold.validate(value)?;
+        }
+    }
+
+    let idle_changed = match change.idle_after {
+        Some(rule) => apply_idle_after(conn, workspace, rule)?,
+        None => false,
+    };
+    let before = settings(conn, workspace)?;
+    let unchanged: Vec<&ThresholdChange> = change
+        .thresholds
+        .iter()
+        .filter(|threshold| match threshold.value {
+            Some(value) => before.get(threshold.threshold) == value,
+            None => before.stored(threshold.threshold).is_none(),
+        })
+        .collect();
+    let idle_unchanged = change.idle_after.filter(|_| !idle_changed);
+    if idle_unchanged.is_some() || !unchanged.is_empty() {
+        let given = usize::from(change.idle_after.is_some()) + change.thresholds.len();
+        let named = usize::from(idle_unchanged.is_some()) + unchanged.len();
+        return Err(nothing_changed(
+            workspace,
+            idle_unchanged,
+            &unchanged,
+            &before,
+            named < given,
+        ));
+    }
+    let now = clock::now();
+    let mut events = Vec::new();
+    for threshold in &change.thresholds {
+        let old = before.stored(threshold.threshold);
+        let words = user_said.expect("checked above").as_str();
+        conn.execute(
+            &format!(
+                "UPDATE workspaces SET {} = ?2 WHERE id = ?1",
+                threshold.threshold.as_str()
+            ),
+            params![workspace.id, threshold.value],
+        )?;
+        conn.execute(
+            "INSERT INTO workspace_setting_events
+                 (workspace_id, setting, old_value, new_value, user_said, session_id, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                workspace.id,
+                threshold.threshold.as_str(),
+                old,
+                threshold.value,
+                words,
+                acting.id,
+                now
+            ],
+        )?;
+        events.push(SettingEvent {
+            setting: threshold.threshold,
+            old,
+            new: threshold.value,
+            user_said: words.to_owned(),
+            session: acting.name.clone(),
+            at: now.clone(),
+        });
+    }
+
+    Ok(SettingsChanged {
+        workspace: reread(conn, workspace)?,
+        idle_changed,
+        settings: settings(conn, workspace)?,
+        events,
+    })
+}
+
+/// The `NO_CHANGE` refusal of a `workspace set` that gives values the
+/// workspace already has: `idle_after` (`Some(None)` for no rule) and
+/// `thresholds`. It names each such value and its flag, in `details.flags`
+/// too, and, when the call gave `others` that would change, says to run it
+/// again without the flags named.
+fn nothing_changed(
+    workspace: &Workspace,
+    idle_after: Option<Option<StalenessRule>>,
+    thresholds: &[&ThresholdChange],
+    current: &TrackingSettings,
+    others: bool,
+) -> Error {
+    let mut parts = Vec::new();
+    let mut flags = Vec::new();
+    if let Some(rule) = idle_after {
+        let (part, flag) = match rule {
+            Some(rule) => (
+                format!("the idle-after rule {rule}"),
+                "--idle-after".to_owned(),
+            ),
+            None => (
+                "no idle-after rule".to_owned(),
+                "--clear-idle-after".to_owned(),
+            ),
+        };
+        parts.push(format!("{part} ({flag})"));
+        flags.push(flag);
+    }
+    let mut unchanged = serde_json::Map::new();
+    for threshold in thresholds {
+        let name = threshold.threshold.as_str();
+        let flag = threshold.threshold.flag();
+        let (part, flag) = match threshold.value {
+            Some(value) if current.is_default(threshold.threshold) => {
+                (format!("{name} {value} (the default)"), flag.to_owned())
+            }
+            Some(value) => (format!("{name} {value}"), flag.to_owned()),
+            None => (
+                format!(
+                    "the default {name} ({})",
+                    threshold.threshold.default_value()
+                ),
+                format!("--clear-{}", flag.trim_start_matches("--")),
+            ),
+        };
+        parts.push(format!("{part} ({flag})"));
+        flags.push(flag);
+        unchanged.insert(
+            name.to_owned(),
+            serde_json::json!({
+                "value": current.get(threshold.threshold),
+                "default": current.is_default(threshold.threshold),
+            }),
+        );
+    }
+    let advice = if others {
+        format!(
+            "; nothing was written, so run the command again without {}",
+            flags.join(", ")
+        )
+    } else {
+        "; nothing changed".to_owned()
+    };
+    Error::new(
+        ErrorCode::NoChange,
+        format!(
+            "the workspace '{}' already has {}{advice}",
+            workspace.name,
+            parts.join(", ")
+        ),
+    )
+    .with_details(serde_json::json!({
+        "workspace": workspace.name,
+        "idle_after": idle_after.flatten(),
+        "thresholds": unchanged,
+        "flags": flags,
+    }))
 }
 
 fn path_text(path: &Path) -> String {

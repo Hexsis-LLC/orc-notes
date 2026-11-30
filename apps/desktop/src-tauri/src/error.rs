@@ -1,0 +1,77 @@
+//! A failed command: the core's error code, message, and details, as the
+//! command contract defines them, plus the app's own codes for a database
+//! that isn't ready (`docs/design/desktop-app.md`).
+
+use ornotes_core::read_only::{DatabaseState, DatabaseStatus};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+/// What a command rejects with.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct CommandError {
+    pub code: String,
+    pub message: String,
+    pub details: Option<Value>,
+}
+
+/// A command's result: its object, or why it failed.
+pub type CommandResult<T = Value> = Result<T, CommandError>;
+
+impl CommandError {
+    pub fn new(code: &str, message: impl Into<String>) -> CommandError {
+        CommandError {
+            code: code.to_owned(),
+            message: message.into(),
+            details: None,
+        }
+    }
+
+    /// The error for a database that isn't ready: missing, older, or newer
+    /// than the app's schema. The front end shows a screen for each.
+    pub fn not_ready(status: &DatabaseStatus) -> CommandError {
+        let path = status.path.display();
+        let (code, message) = match status.state {
+            DatabaseState::Missing => (
+                "DATABASE_MISSING",
+                format!("No OR Notes database is at {path} yet; run `ornotes init` to create it."),
+            ),
+            DatabaseState::Older => (
+                "DATABASE_TOO_OLD",
+                format!(
+                    "The database at {path} uses an older schema; run any `ornotes` command to upgrade it."
+                ),
+            ),
+            DatabaseState::Newer | DatabaseState::Ready => (
+                "DATABASE_TOO_NEW",
+                format!(
+                    "The database at {path} uses a newer schema than this app; update OR Notes."
+                ),
+            ),
+        };
+        CommandError {
+            code: code.to_owned(),
+            message,
+            details: Some(json!({
+                "path": status.path.display().to_string(),
+                "schema_version": status.schema_version,
+                "app_schema_version": status.app_schema_version,
+            })),
+        }
+    }
+}
+
+impl From<ornotes_core::Error> for CommandError {
+    fn from(error: ornotes_core::Error) -> CommandError {
+        CommandError {
+            code: error.code.as_str().to_owned(),
+            message: error.message,
+            details: error.details,
+        }
+    }
+}
+
+impl From<serde_json::Error> for CommandError {
+    fn from(error: serde_json::Error) -> CommandError {
+        CommandError::new("STORAGE", error.to_string())
+    }
+}

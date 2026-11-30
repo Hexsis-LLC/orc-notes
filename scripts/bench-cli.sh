@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Measure the ornotes CLI against the response-time targets of NFR-004:
-# with a release build and a workspace of 1,000 entries, reads average under
-# 50 ms and writes under 100 ms, over 100 calls each. Uses a temporary data
-# folder, Claude Code folder, and repository, so it never touches real OR
-# Notes data or the installed skill. Builds into CARGO_TARGET_DIR when set.
-# The project's `bench` task runs this. Exits 1 when a target is missed.
+# Measure the ornotes CLI against the response-time targets of NFR-001 of
+# track tracking-health: with a release build and a workspace of 1,000
+# entries, 5,000 log lines, and about 100,000 settled checkpoint items,
+# reads average under 50 ms and writes under 100 ms, including a write that
+# opens a checkpoint and a `log add` with two follow-ups. Uses a temporary data folder, Claude Code folder, and
+# repository, so it never touches real OR Notes data or the installed skill.
+# Builds into CARGO_TARGET_DIR when set. The project's `bench` task runs
+# this. Exits 1 when a target is missed or a timed write didn't take effect.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -23,19 +25,73 @@ export CLAUDE_CONFIG_DIR="$WORK/claude"
 mkdir -p "$WORK/repo/.git"
 cd "$WORK/repo"
 
+s() { "$BIN" --session bench "$@"; }
+
+# Settles every pending item of the session's open checkpoint, grouped by
+# kind, with the outcome that says nothing needed doing. The bench's data
+# raises no item that only a write settles.
+settle_all() {
+  local kind ids
+  for kind in log_line friction entry_not_updated next_step_stale open_fog; do
+    ids=$(s checkpoint show | awk -v kind="[$kind]" '
+      /^- c[0-9]+\.[0-9]+ \[/ { id = $2; k = $3; next }
+      /^    pending:/ && k == kind { print id }')
+    [ -z "$ids" ] && continue
+    case "$kind" in
+      log_line) set -- --outcome no-promise ;;
+      friction) set -- --outcome none ;;
+      entry_not_updated) set -- --outcome no-update-needed --note "Bench." ;;
+      next_step_stale) set -- --outcome still-current ;;
+      open_fog) set -- --outcome still-open --note "Bench." ;;
+    esac
+    # shellcheck disable=SC2086
+    s checkpoint settle $ids "$@" >/dev/null
+  done
+}
+
 "$BIN" skills install >/dev/null
 "$BIN" skills ack >/dev/null
 "$BIN" init >/dev/null
 "$BIN" session start bench --harness claude-code >/dev/null
-# Acknowledge the baseline's start instruction (i1), and remove its every:10
-# instruction (i2), so no instruction comes due while the writes are timed.
-"$BIN" --session bench instructions ack i1 >/dev/null
-"$BIN" --session bench instructions remove i2 --reason "not timed in the benchmark" >/dev/null
+# Acknowledge the baseline's start instruction (i1); the baseline has no
+# write instruction, so none comes due while the writes are timed. Open and
+# settle the session's first checkpoint (c1), so no checkpoint holds the
+# seeding: the next comes due only 20 minutes after it was settled.
+s instructions ack i1 >/dev/null
+s checkpoint run >/dev/null
+settle_all
 
-echo "Seeding 1,000 entries..."
+echo "Seeding 1,000 entries and 5,000 log lines..."
 for n in $(seq 1 1000); do
-  "$BIN" --session bench entry add "Seeded entry $n" --workflow work --status todo --body "Body of entry $n." >/dev/null
+  s entry add "Seeded entry $n" --workflow work --status todo --next-step "Start it." --next-by agent --body "Body of entry $n." >/dev/null
 done
+# One line in five names an entry, each entry once, so drift counts read
+# real rows and no entry drifts.
+for n in $(seq 1 5000); do
+  if [ $((n % 5)) -eq 0 ]; then
+    s log add "Seeded line $n." --entry "e$((n / 5))" >/dev/null
+  else
+    s log add "Seeded line $n." >/dev/null
+  fi
+done
+# Raise and settle everything the seeding wrote, so each timed checkpoint
+# below covers what a working session would: the lines since the last
+# checkpoint, and every entry whose next step is older than a line naming
+# it.
+s checkpoint run >/dev/null
+settle_all
+# Seed settled checkpoint history, as a long-lived database holds: each
+# `checkpoint run` raises a next_step_stale item for every seeded entry,
+# each named by a line since its next step changed, and the friction
+# question, and each is settled, so every timed write below runs against
+# about 100,000 settled items.
+echo "Seeding settled checkpoint history..."
+for n in $(seq 1 100); do
+  s checkpoint run >/dev/null
+  settle_all
+done
+settled_items=$(s --json checkpoint list | grep -o '"items":[0-9]*' | awk -F: '{ total += $2 } END { print total }')
+echo "Settled checkpoint items: $settled_items"
 
 TIMEFORMAT=%R
 
@@ -48,32 +104,65 @@ average_ms() {
 
 list() { "$BIN" entry list --all >/dev/null; }
 show() { "$BIN" entry show "e$1"; }
-add() { "$BIN" --session bench entry add "Timed entry $1" --workflow work --status todo; }
-status() { "$BIN" --session bench entry status "e$1" doing; }
+add() { s entry add "Timed entry $1" --workflow work --status todo --next-step "Start it." --next-by agent; }
+status() { s entry status "e$1" doing --next-step "Finish it." --next-by agent; }
+follow_ups() {
+  s log add "Timed line $1 promises two things." --entry "e$((100 + $1))" \
+    --follow-up "Timed follow-up $1a" --follow-up-next "Do it." --follow-up-by agent \
+    --follow-up "Timed follow-up $1b" --follow-up-next "Do it." --follow-up-by agent \
+    --follow-up-workflow work --follow-up-status todo
+}
 
 list_ms=$(average_ms list)
 show_ms=$(average_ms show)
 add_ms=$(average_ms add)
 status_ms=$(average_ms status)
+follow_ups_ms=$(average_ms follow_ups)
+
+# A write that opens a checkpoint: with the cadence at every write and one
+# second, each timed `log add` opens one. Settling it and waiting the second
+# aren't timed. Runs 20 times, since each waits a second. The setting's own
+# write opens one too, under the new cadence, which is settled first.
+s workspace set --checkpoint-every 1 --checkpoint-min-interval 1s --user-said "Bench: open a checkpoint at every write." >/dev/null
+settle_all
+cadence_before=$(s checkpoint list | grep -c "(on the cadence)" || true)
+opening_total=0
+for n in $(seq 1 20); do
+  sleep 1.1
+  took=$( { time s log add "Timed line opening a checkpoint $n." >/dev/null; } 2>&1 )
+  opening_total=$(awk -v a="$opening_total" -v b="$took" 'BEGIN { print a + b }')
+  settle_all
+done
+opening_ms=$(awk -v total="$opening_total" 'BEGIN { printf "%.1f", total * 1000 / 20 }')
 
 # A refused write runs fast, so check that every timed write took effect.
 added=$("$BIN" entry list --all | grep -c "Timed entry" || true)
 moved=$("$BIN" entry list --all --status doing | grep -c "Seeded entry" || true)
-if [ "$added" -ne 50 ] || [ "$moved" -ne 50 ]; then
-  echo "Timed writes failed: $added of 50 entries added, $moved of 50 moved." >&2
+followed=$("$BIN" entry list --all | grep -c "Timed follow-up" || true)
+opened=$(( $(s checkpoint list | grep -c "(on the cadence)" || true) - cadence_before ))
+if [ "$added" -ne 50 ] || [ "$moved" -ne 50 ] || [ "$followed" -ne 100 ] || [ "$opened" -ne 20 ]; then
+  echo "Timed writes failed: $added of 50 entries added, $moved of 50 moved, $followed of 100 follow-ups created, $opened of 20 checkpoints opened." >&2
   exit 1
 fi
 
 read_ms=$(awk -v a="$list_ms" -v b="$show_ms" 'BEGIN { printf "%.1f", (a + b) / 2 }')
-write_ms=$(awk -v a="$add_ms" -v b="$status_ms" 'BEGIN { printf "%.1f", (a + b) / 2 }')
+write_ms=$(awk -v a="$add_ms" -v b="$status_ms" -v c="$follow_ups_ms" -v d="$opening_ms" \
+  'BEGIN { printf "%.1f", (a + b + c + d) / 4 }')
+slowest_write=$(awk -v a="$add_ms" -v b="$status_ms" -v c="$follow_ups_ms" -v d="$opening_ms" \
+  'BEGIN { m = a; if (b > m) m = b; if (c > m) m = c; if (d > m) m = d; print m }')
+slowest_read=$(awk -v a="$list_ms" -v b="$show_ms" 'BEGIN { print (a > b ? a : b) }')
 
-echo "entry list:   ${list_ms} ms"
-echo "entry show:   ${show_ms} ms"
-echo "entry add:    ${add_ms} ms"
-echo "entry status: ${status_ms} ms"
+echo "entry list:                      ${list_ms} ms"
+echo "entry show:                      ${show_ms} ms"
+echo "entry add:                       ${add_ms} ms"
+echo "entry status:                    ${status_ms} ms"
+echo "log add with two follow-ups:     ${follow_ups_ms} ms"
+echo "log add opening a checkpoint:    ${opening_ms} ms"
 echo "reads average ${read_ms} ms (target under 50 ms); writes average ${write_ms} ms (target under 100 ms)"
 
-awk -v r="$read_ms" -v w="$write_ms" 'BEGIN { exit !(r < 50 && w < 100) }' || {
+# Each timed operation must meet its target on its own, so a slow new write
+# can't hide behind fast ones in the average.
+awk -v r="$slowest_read" -v w="$slowest_write" 'BEGIN { exit !(r < 50 && w < 100) }' || {
   echo "A response-time target was missed." >&2
   exit 1
 }

@@ -10,14 +10,14 @@ use serde_json::Value;
 use support::{Env, Run};
 
 /// The baseline's workspace close instruction.
-const CLOSE: &str = "i3";
+const CLOSE: &str = "i2";
 
 /// The global close instruction the setup adds.
-const GLOBAL_CLOSE: &str = "i4";
+const GLOBAL_CLOSE: &str = "i3";
 
 /// A baseline workspace with the empty session s1, a global close
-/// instruction (i4), and the session s2, both sessions' start instructions
-/// acknowledged: the close instructions i3 and i4 apply to s1, and neither
+/// instruction (i3), and the session s2, both sessions' start instructions
+/// acknowledged: the close instructions i2 and i3 apply to s1, and neither
 /// is acknowledged.
 fn setup() -> Env {
     let env = Env::with_session();

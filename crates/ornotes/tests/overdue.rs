@@ -63,6 +63,28 @@ mod given_e1_overdue_in_s1 {
         assert_eq!(refusal(&run), (1, "ENTRIES_OVERDUE".to_owned()));
     }
 
+    mod when_s1_writes_something_else {
+        use super::*;
+
+        fn message() -> String {
+            let env = setup();
+            let run = attempt(&env, "s1", &["entry", "edit", "e2", "--title", "renamed"]);
+            run.json()["error"]["message"].as_str().unwrap().to_owned()
+        }
+
+        #[test]
+        fn then_the_refusal_names_entry_next_for_an_entry_with_no_next_step_or_one_that_drifts() {
+            assert!(message().contains(
+                "`ornotes entry next <entry> --next-step <text> --next-by <owner> --session s1`"
+            ));
+        }
+
+        #[test]
+        fn then_the_refusal_names_the_session_in_its_touch_command() {
+            assert!(message().contains("`ornotes entry touch <entry> --note <text> --session s1`"));
+        }
+    }
+
     mod when_the_overdue_entries_are_listed_as_json {
         use super::*;
 
@@ -328,6 +350,61 @@ mod given_e1_overdue_and_a_start_instruction_pending_in_s1 {
         let env = setup_pending();
 
         let run = attempt(&env, "s1", &["instructions", "ack", "i1"]);
+
+        assert_eq!(run.code, 0, "{}", run.stdout);
+    }
+}
+
+// An entry that went overdue after a checkpoint opened has no item, so the
+// checkpoint hold must not refuse the write that resolves it (ADR 0006).
+mod given_a_checkpoint_open_in_s1_and_e1_overdue_with_no_item_about_it {
+    use super::*;
+
+    /// Session s1 with `doing` of `work` checked within 1d and e1 "ship" in
+    /// `doing`; `checkpoint run` opens a checkpoint, whose only item is the
+    /// friction question, then e1 is made overdue.
+    fn setup_open_checkpoint() -> Env {
+        let env = Env::with_session();
+        env.write(&[
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "doing",
+            "--check-within",
+            "1d",
+        ]);
+        env.write(&[
+            "entry",
+            "add",
+            "ship",
+            "--workflow",
+            "work",
+            "--status",
+            "doing",
+        ]);
+        env.ok(&["checkpoint", "run", "--session", "s1"]);
+        age_entry(&env, 1, TWO_DAYS);
+        env
+    }
+
+    #[test]
+    fn when_e1_is_given_a_next_step_with_entry_next_then_it_succeeds() {
+        let env = setup_open_checkpoint();
+
+        let run = attempt(
+            &env,
+            "s1",
+            &[
+                "entry",
+                "next",
+                "e1",
+                "--next-step",
+                "Ship it today",
+                "--next-by",
+                "agent",
+            ],
+        );
 
         assert_eq!(run.code, 0, "{}", run.stdout);
     }

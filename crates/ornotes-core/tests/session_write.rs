@@ -36,9 +36,13 @@ mod given_a_session_with_its_start_instruction_pending {
         fn act() -> (ornotes_core::Error, i64, i64) {
             let (mut test, workspace, session) = setup();
             let error = test.write_err(|tx| {
-                session_work::session_write(tx, &workspace, &session, None, || {
-                    entry::add(tx, &workspace, &session, &new_entry())
-                })
+                session_work::session_write(
+                    tx,
+                    &workspace,
+                    &session,
+                    &ornotes_core::session_work::WriteOptions::default(),
+                    || entry::add(tx, &workspace, &session, &new_entry()),
+                )
             });
             let entries = entry_count(&mut test);
             (error, entries, write_count(&mut test, &workspace))
@@ -101,13 +105,19 @@ mod given_s1_holding_e1_overdue_and_e2_in_todo {
             let version_before = version_of(&mut test, &workspace, "e2");
             let count_before = write_count(&mut test, &workspace);
             let error = test.write_err(|tx| {
-                session_work::session_write(tx, &workspace, &session, None, || {
-                    let edit = EntryEdit {
-                        title: Some("renamed".to_owned()),
-                        ..Default::default()
-                    };
-                    entry::edit(tx, &workspace, &session, "e2", &edit)
-                })
+                session_work::session_write(
+                    tx,
+                    &workspace,
+                    &session,
+                    &ornotes_core::session_work::WriteOptions::default(),
+                    || {
+                        let edit = EntryEdit {
+                            title: Some("renamed".to_owned()),
+                            ..Default::default()
+                        };
+                        entry::edit(tx, &workspace, &session, "e2", &edit)
+                    },
+                )
             });
             let versions = (version_before, version_of(&mut test, &workspace, "e2"));
             let counts = (count_before, write_count(&mut test, &workspace));
@@ -142,9 +152,13 @@ mod given_s1_holding_e1_overdue_and_e2_in_todo {
             let version_before = version_of(&mut test, &workspace, "e1");
             let count_before = write_count(&mut test, &workspace);
             test.write(|tx| {
-                session_work::session_write(tx, &workspace, &session, Some("e1"), || {
-                    entry::touch(tx, &workspace, &session, "e1", &reason("still going"))
-                })
+                session_work::session_write(
+                    tx,
+                    &workspace,
+                    &session,
+                    &ornotes_core::session_work::WriteOptions::resolving("e1"),
+                    || entry::touch(tx, &workspace, &session, "e1", &reason("still going")),
+                )
             });
             let versions = (version_before, version_of(&mut test, &workspace, "e1"));
             let counts = (count_before, write_count(&mut test, &workspace));
@@ -178,9 +192,13 @@ mod given_a_session_able_to_write {
         let before = write_count(&mut test, &workspace);
 
         test.write_err(|tx| {
-            session_work::session_write(tx, &workspace, &session, Some("e1"), || {
-                entry::set_status(tx, &workspace, &session, "e1", "todo")
-            })
+            session_work::session_write(
+                tx,
+                &workspace,
+                &session,
+                &ornotes_core::session_work::WriteOptions::resolving("e1"),
+                || crate::support::set_status(tx, &workspace, &session, "e1", "todo"),
+            )
         });
 
         assert_eq!(write_count(&mut test, &workspace), before);
@@ -193,6 +211,7 @@ fn new_entry() -> NewEntry {
         title: "ship".to_owned(),
         workflow: "work".to_owned(),
         status: "todo".to_owned(),
+        next_step: Some(crate::support::next_step()),
         ..Default::default()
     }
 }

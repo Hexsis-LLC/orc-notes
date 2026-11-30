@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "operationId": "revise-64476eca65feadf1b1a4ea9efed8c84d",
+  "kind": "revise",
+  "status": "completed",
+  "approvalDigest": "d5d69903621d07fda2e699863abeac7503a90fbadf253487752126b3a07a6fda",
+  "baseCommit": "b0ce37746cdac95ecf6292b39ab9b87743413ec7",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "ac56522c4ecfb3350d903707f873496a4dbc0777bb856f56ecd707467a8d211c"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/dependency-context.json",
+      "sha256": "1cc0c58f98d306e5b7f7e630c3819690a7ecf415008b1c0bbee4adc701b0c72c"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T00-59-44-832Z.json",
+      "sha256": "569577e9d348b1fa7d88fedabc36fdaf01b3ba7a683608d484fd3908319aa635"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/learning.md",
+      "sha256": "be87e6a66cb8881b2e7a61f89b516b571e0e35fa74a7a1867c2bfcbec10f1805"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/plan.md",
+      "sha256": "b26632e8258110ab1b0df5676005acc627269aa2a7018ddca4efe2d9bfe99ad5"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-7.md",
+      "sha256": "bd66ccb62c22b43ac7c99941bc5cc70cb5400d2259bd8f9f6a068f4de40ae686"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/spec.md",
+      "sha256": "cc4cb63d1d84dac93033e2d756306adb2f8a0760ea5ad5a2267037926d1fb486"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/state.json",
+      "sha256": "aaaed8ac62caaf903844bca1aad6db24abdb582362b61c1e0402cd0be0d3a8da"
+    }
+  ]
+}

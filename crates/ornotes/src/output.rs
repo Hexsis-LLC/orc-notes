@@ -1,10 +1,13 @@
 //! The output contract (ADR 0004): readable text by default, one JSON
-//! envelope with `--json`, due instructions and notices beside the result,
-//! and the session the command acted in. In text, notices print on standard
+//! envelope with `--json`, due instructions, friction the command made
+//! pending, the checkpoint it opened, and notices beside the result, and the session the command acted
+//! in. In text, notices print on standard
 //! output as `notice:` lines before the command's output, never on standard
 //! error.
 
+use ornotes_core::checkpoint::{CheckpointDue, ItemKind, ways_text};
 use ornotes_core::clock;
+use ornotes_core::friction::{self, FrictionDue};
 use ornotes_core::instruction::Instruction;
 use ornotes_core::{Error, ErrorCode};
 use serde_json::{Value, json};
@@ -17,6 +20,12 @@ pub struct Output {
     pub data: Value,
     pub text: String,
     pub instructions: Vec<Instruction>,
+    /// The friction keys the command made pending: the envelope's
+    /// `friction_due` field, and the text's `Friction due:` block.
+    pub friction_due: Vec<FrictionDue>,
+    /// The checkpoint the command's write opened: the envelope's
+    /// `checkpoint` field, and the text's `Checkpoint c<N> due:` block.
+    pub checkpoint: Option<CheckpointDue>,
     /// The session the command acted in: the envelope's `session` field, and
     /// the text's last line, `Session: <name>.`.
     pub session: Option<String>,
@@ -28,12 +37,19 @@ impl Output {
             data,
             text: text.into(),
             instructions: Vec::new(),
+            friction_due: Vec::new(),
+            checkpoint: None,
             session: None,
         }
     }
 
     pub fn with_instructions(mut self, instructions: Vec<Instruction>) -> Output {
         self.instructions = instructions;
+        self
+    }
+
+    pub fn with_friction_due(mut self, friction_due: Vec<FrictionDue>) -> Output {
+        self.friction_due = friction_due;
         self
     }
 }
@@ -86,6 +102,8 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                     "ok": true,
                     "data": output.data,
                     "instructions": output.instructions,
+                    "friction_due": output.friction_due,
+                    "checkpoint": output.checkpoint,
                     "notices": notices,
                     "session": output.session,
                 });
@@ -100,8 +118,23 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                     &output.instructions,
                     &ack_hint(output.session.as_deref()),
                 );
+                push_friction_due(
+                    &mut out,
+                    &output.friction_due,
+                    output.session.as_deref().unwrap_or("<name>"),
+                );
+                if let Some(checkpoint) = &output.checkpoint {
+                    push_checkpoint_due(
+                        &mut out,
+                        checkpoint,
+                        output.session.as_deref().unwrap_or("<name>"),
+                    );
+                }
                 if let Some(session) = &output.session {
-                    if !output.instructions.is_empty() {
+                    if !output.instructions.is_empty()
+                        || !output.friction_due.is_empty()
+                        || output.checkpoint.is_some()
+                    {
                         push_line(&mut out, "");
                     }
                     push_line(&mut out, &session_line(session));
@@ -124,7 +157,9 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                 push_notices(&mut before, notices);
                 let notices_written = write_stdout(&before);
                 let mut error = format!("error: {}\n", failure.error.message);
-                if let Some(details) = &failure.error.details {
+                if let Some(details) = &failure.error.details
+                    && !message_lists_details(failure.error.code)
+                {
                     for line in detail_lines(details) {
                         push_line(&mut error, &format!("  {line}"));
                     }
@@ -214,6 +249,8 @@ pub fn error_envelope(
             "details": error.details,
         },
         "instructions": instructions,
+        "friction_due": [],
+        "checkpoint": null,
         "notices": notices,
         "session": session,
     })
@@ -257,6 +294,75 @@ fn push_instructions(out: &mut String, instructions: &[Instruction], hint: &str)
     push_line(out, hint);
 }
 
+/// Prints the friction keys a command made pending, each of which holds the
+/// session's writes until it is settled with the command its policy allows
+/// (spec FR-023, ADR 0004).
+fn push_friction_due(out: &mut String, due: &[FrictionDue], session: &str) {
+    if due.is_empty() {
+        return;
+    }
+    push_line(out, "\nFriction due:");
+    for key in due {
+        push_line(out, &friction_due_line(key));
+        for note in &key.notes {
+            push_line(out, &format!("    note: {note}"));
+        }
+        push_line(
+            out,
+            &format!(
+                "    Settle it with `{}`, or dismiss it with `{}`.",
+                key.settle,
+                friction::dismiss_command(&key.key, session)
+            ),
+        );
+    }
+}
+
+/// Prints the checkpoint a command's write opened, which holds the
+/// session's writes until each item is settled, with every way to settle
+/// each, the action first (spec FR-032, ADR 0004).
+fn push_checkpoint_due(out: &mut String, checkpoint: &CheckpointDue, session: &str) {
+    push_line(out, &format!("\nCheckpoint {} due:", checkpoint.id));
+    for item in &checkpoint.items {
+        push_line(
+            out,
+            &checkpoint_item_line(&item.id, item.kind, item.subject.as_deref(), &item.text),
+        );
+        let ways = ways_text(item.kind, &item.settle, &item.alternatives, session);
+        push_line(out, &format!("    To settle it, {ways}."));
+    }
+    push_line(
+        out,
+        &format!(
+            "Each item holds the session's writes until it is settled. {}.",
+            ornotes_core::checkpoint::GOES_THROUGH
+        ),
+    );
+}
+
+/// One checkpoint item as a text line: `- <id> [<kind>] <subject> <text>`.
+pub fn checkpoint_item_line(id: &str, kind: ItemKind, subject: Option<&str>, text: &str) -> String {
+    let subject = subject
+        .map(|subject| format!("{subject} "))
+        .unwrap_or_default();
+    let text = text.lines().next().unwrap_or_default();
+    format!("- {id} [{kind}] {subject}{text}")
+}
+
+/// One pending friction key as a text line: `- <key> [<kind>] <count> of
+/// <threshold> occurrences; policy <mode>, from <source>`.
+pub fn friction_due_line(due: &FrictionDue) -> String {
+    format!(
+        "- {} [{}] {} of {} occurrences; policy {}, from {}",
+        due.key,
+        due.kind,
+        due.count,
+        due.threshold,
+        due.policy.mode,
+        due.policy.source.label(due.kind)
+    )
+}
+
 /// How to acknowledge each due or pending instruction in `session`.
 pub fn ack_hint(session: Option<&str>) -> String {
     format!(
@@ -283,6 +389,18 @@ pub fn instruction_line(instruction: &Instruction) -> String {
         instruction.cadence,
         instruction.text,
         instruction.id
+    )
+}
+
+/// Whether a refusal's message already lists, one by one, what its details
+/// hold, so the text leaves the detail lines out rather than print each item
+/// twice: `CHECKPOINT_PENDING` gives a line per pending item and
+/// `FRICTION_PENDING` each pending key with its settle command. `--json`
+/// keeps the details whole.
+fn message_lists_details(code: ErrorCode) -> bool {
+    matches!(
+        code,
+        ErrorCode::CheckpointPending | ErrorCode::FrictionPending
     )
 }
 
@@ -317,12 +435,12 @@ fn detail_lines(details: &Value) -> Vec<String> {
 }
 
 /// One listed item of a refusal's details as text: its ID or name, then its
-/// title or text, then how long it has been idle or overdue, or the item as
-/// JSON when it has none of these.
+/// title or text, then how long it has been idle or overdue, or when it was
+/// written, or the item as JSON when it has none of these.
 fn detail_item(item: &Value) -> String {
     let text = |key: &str| item.get(key).and_then(Value::as_str);
     let mut parts: Vec<String> = [
-        text("id").or_else(|| text("name")),
+        text("id").or_else(|| text("name")).or_else(|| text("key")),
         text("title").or_else(|| text("text")),
     ]
     .into_iter()
@@ -334,6 +452,9 @@ fn detail_item(item: &Value) -> String {
     }
     if let Some(secs) = item.get("overdue_by").and_then(Value::as_i64) {
         parts.push(format!("(overdue by {})", clock::span(secs)));
+    }
+    if let Some(at) = text("written_at") {
+        parts.push(format!("(written {})", clock::age(at)));
     }
     if parts.is_empty() {
         return item.to_string();

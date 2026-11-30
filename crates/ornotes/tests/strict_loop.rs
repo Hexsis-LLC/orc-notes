@@ -251,12 +251,8 @@ Tell me in the chat: \"stable\" or \"beta\".
 /// The baseline's start instruction.
 const START: &str = "i1";
 
-/// The baseline's every:10 instruction, which the loop removes so the
-/// every-N instruction it adds comes due on a known write.
-const EVERY_10: &str = "i2";
-
 /// The baseline's close instruction.
-const CLOSE: &str = "i3";
+const CLOSE: &str = "i2";
 
 const FOUR_DAYS: i64 = 4 * 86_400;
 
@@ -399,16 +395,6 @@ fn run_the_loop() -> Transcript {
     step("human-note e3", &["entry", "human-note", "e3"]);
 
     // An every-N instruction that comes due on the next write.
-    must(
-        &env,
-        &s1(&[
-            "instructions",
-            "remove",
-            EVERY_10,
-            "--reason",
-            "the loop adds its own",
-        ]),
-    );
     let every = write_count(&env, "s1") + 2;
     let cadence = format!("every:{every}");
     let added = step(

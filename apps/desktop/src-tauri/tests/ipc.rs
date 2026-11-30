@@ -1,0 +1,124 @@
+//! The commands through Tauri's IPC, in a mock app: each registered name
+//! takes the contract's named arguments, and a failure arrives as the
+//! contract's error object.
+
+mod support;
+
+use ornotes_desktop::ipc;
+use serde_json::{Value, json};
+use tauri::test::{
+    INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets,
+};
+use tauri::webview::InvokeRequest;
+
+fn webview(
+    state: ornotes_desktop::state::AppState,
+) -> (tauri::App<MockRuntime>, tauri::WebviewWindow<MockRuntime>) {
+    let app = mock_builder()
+        .manage(state)
+        .invoke_handler(ipc::handler())
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    (app, webview)
+}
+
+fn invoke(
+    webview: &tauri::WebviewWindow<MockRuntime>,
+    cmd: &str,
+    body: Value,
+) -> Result<Value, Value> {
+    get_ipc_response(
+        webview,
+        InvokeRequest {
+            cmd: cmd.into(),
+            callback: tauri::ipc::CallbackFn(0),
+            error: tauri::ipc::CallbackFn(1),
+            url: "tauri://localhost".parse().unwrap(),
+            body: tauri::ipc::InvokeBody::Json(body),
+            headers: Default::default(),
+            invoke_key: INVOKE_KEY.to_string(),
+        },
+    )
+    .map(|response| response.deserialize::<Value>().unwrap())
+}
+
+mod given_a_seeded_workspace_in_a_mock_app {
+    use super::*;
+
+    #[test]
+    fn when_entry_is_invoked_with_its_named_arguments_then_it_returns_the_entry() {
+        let seeded = support::seeded();
+        let (_app, webview) = webview(seeded.state);
+        let shown = invoke(&webview, "entry", json!({"workspace": "ws", "entry": "e2"})).unwrap();
+        assert_eq!(shown["entry"]["title"], "Build it");
+    }
+
+    #[test]
+    fn when_entries_is_invoked_with_a_filter_then_only_matches_come() {
+        let seeded = support::seeded();
+        let (_app, webview) = webview(seeded.state);
+        let listed = invoke(
+            &webview,
+            "entries",
+            json!({"workspace": "ws", "filter": {"needs_human": true}}),
+        )
+        .unwrap();
+        assert_eq!(listed["entries"][0]["id"], "e1");
+    }
+
+    #[test]
+    fn when_a_command_fails_then_the_error_has_the_contracts_fields() {
+        let seeded = support::seeded();
+        let (_app, webview) = webview(seeded.state);
+        let error = invoke(
+            &webview,
+            "entry",
+            json!({"workspace": "ws", "entry": "e99"}),
+        )
+        .unwrap_err();
+        assert_eq!(
+            (
+                &error["code"],
+                error["message"].is_string(),
+                error.get("details").is_some()
+            ),
+            (&json!("ENTRY_NOT_FOUND"), true, true)
+        );
+    }
+}
+
+mod given_every_command_name {
+    use super::*;
+
+    #[test]
+    fn when_each_is_invoked_then_none_is_unknown() {
+        let seeded = support::seeded();
+        let (_app, webview) = webview(seeded.state);
+        let unknown: Vec<&str> = ipc::COMMANDS
+            .iter()
+            .copied()
+            .filter(|cmd| !cmd.starts_with("skill_"))
+            .filter(|cmd| {
+                invoke(&webview, cmd, json!({}))
+                    .err()
+                    .is_some_and(|error| error.to_string().contains("not found"))
+            })
+            .collect();
+        assert!(unknown.is_empty(), "unregistered: {unknown:?}");
+    }
+}
+
+mod given_a_name_no_command_has {
+    use super::*;
+
+    #[test]
+    fn when_it_is_invoked_then_it_is_refused_as_not_found() {
+        let seeded = support::seeded();
+        let (_app, webview) = webview(seeded.state);
+        let error = invoke(&webview, "drop_everything", json!({})).unwrap_err();
+        assert!(error.to_string().contains("not found"), "{error}");
+    }
+}

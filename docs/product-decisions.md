@@ -14,6 +14,8 @@ Changed on 2026-11-28: OR Notes may now check for and download updates to the ap
 
 Changed on 2026-11-29: the source isn't public yet. The repository stays private until it goes public before the first release ([decision](#host-or-notes-on-github)).
 
+Changed on 2026-11-29: an HTTP library among OR Notes's dependencies is allowed; what's forbidden is a network request, apart from the update checks and downloads above. Tauri depends on an HTTP client for its Android and iOS builds, which put one into `Cargo.lock` and failed the CLI's test that no HTTP client crate appears there. The owner decided: "The offline check doesn't need to exist as long as we are just not doing any network requests, which we aren't. That's fine. We don't have to have strict rules that an HTTP library can't be in the dependencies." The test is removed; the desktop app's content security policy, capabilities, and ESLint ban on network APIs still guard against requests ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [issue #17](https://github.com/exaby73/or-notes/issues/17)).
+
 ## Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite
 
 Accepted on 2026-11-26. One Rust core library owns the domain and storage, a local SQLite database. A Rust CLI, the interface agents call, and a Tauri 2 desktop app with a React and TypeScript front end, the board people and agents watch, both build on that core. exaby73 asked for the recommended stack and approved this one with the setup plan: it gives agents a single fast-starting CLI binary, keeps the desktop app small, and lets the CLI and the app share one implementation of every rule.
@@ -21,7 +23,6 @@ Accepted on 2026-11-26. One Rust core library owns the domain and storage, a loc
 Changed on 2026-11-28: the desktop app is a read-only view for people, not a board agents watch ([decision](#keep-the-desktop-app-read-only-for-work)), and the stack itself is unchanged. The history is stored in the same SQLite database ([ADR 0001](adr/0001-sqlite-for-workspace-data-and-history.md)).
 
 Changed on 2026-11-29: the desktop app's front end is Svelte 5 with SvelteKit and TypeScript, not React. exaby73 chose it. Agents writing Svelte use Svelte's official MCP server and AI tooling, which is developer tooling only: OR Notes itself still offers agents no MCP server ([decision](#give-agents-a-cli-and-nothing-else)) and makes no network calls beyond updates. The rest of the stack is unchanged.
-
 
 Changed on 2026-11-29: the stack is unchanged by the rename to Orc Notes; the app's bundle identifier becomes `com.hexsis.orcnotes` ([decision](#rename-or-notes-to-orc-notes)). Releases are built with GitHub Actions and installed with Homebrew ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 ## Keep agent skills up to date in every pull request
@@ -67,6 +68,8 @@ Changed on 2026-11-29: a workspace's instructions are now one of three layers, b
 
 Changed on 2026-11-29: agents now declare their own staleness rules and the CLI enforces them; built-in thresholds stay rejected ([decision](#enforce-the-staleness-rules-agents-declare)).
 
+Changed on 2026-11-29: drift, friction, and checkpoints bring built-in defaults (3 log lines, 3 occurrences, and 10 writes and 20 minutes), which the agent changes for a workspace only on the user's word, recorded with `--user-said` ([drift](#refuse-writes-to-an-entry-whose-next-step-has-drifted), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), [friction](#track-friction-and-bring-it-to-the-user)). This narrows "OR Notes has no built-in threshold for stale work"; staleness rules still have no default. It also narrows "CLI updates never change an existing workspace": these defaults and the new rules apply to existing workspaces once the CLI is updated, but the CLI still changes no workspace's workflows or instructions. The baseline's instruction to list unfinished entries and open fog every 10 writes is left out only of new workspaces, and the agent removes it from older ones. The owner accepted both narrowings when approving those decisions.
+
 ## Organise work into resumable orchestration sessions
 
 Accepted on 2026-11-28. Every **Entry** belongs to one **Session**, an orchestration session that any agent can resume, so one orchestrator's work is never confused with another's. A session closes only when an agent deliberately closes it, and not while it holds any **Fog items** or unfinished entries, those in a status outside the done group. Before closing, an agent moves each unfinished entry to another session or abandons it by moving it to a done-group status such as "dropped", and turns each fog item into an entry, moves it to another session, or removes it. A fog item moves with the entry it's attached to; moved to another session on its own, it goes to that session's top level or to an entry there that the agent names. Agents judge which sessions are stale; the skill tells an agent to look for them when a new agent conversation starts and to ask the user whether to clean them up. Cleaning up closes a session, which stays readable and can be reopened; deleting one is a separate command.
@@ -74,6 +77,8 @@ Accepted on 2026-11-28. Every **Entry** belongs to one **Session**, an orchestra
 Changed on 2026-11-29: each session also keeps a **Session log**, and resuming a session shows where it stands, including its most recent log lines and the entries waiting on the human ([decision](#keep-the-orchestrators-log-in-or-notes)).
 
 Changed on 2026-11-29: a fog item is now dismissed with a reason instead of removed ([decision](#end-fog-by-promoting-or-dismissing-it)); stale sessions follow the idle-after rule an agent declares for the workspace ([decision](#enforce-the-staleness-rules-agents-declare)); and reopening, deleting, and restoring a session each need a reason ([decision](#require-a-reason-for-every-consequential-change)).
+
+Changed on 2026-11-29: closing a session is also refused while a checkpoint item or a friction key is pending in it ([checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), [friction](#track-friction-and-bring-it-to-the-user)).
 
 ## Version every change to an entry
 
@@ -91,10 +96,11 @@ Changed on 2026-11-29: an entry can't be finished while it holds fog items ([dec
 
 Changed on 2026-11-29: a fog item ends by promotion or by dismissal with a reason, never by removal ([decision](#end-fog-by-promoting-or-dismissing-it)).
 
+Changed on 2026-11-29: `ornotes map` gives each entry with children a roll-up over its live descendants: how many wait on the human, how much open fog sits on it and them, and how many are finished out of the total. Deleted entries and dismissed fog don't count. The owner approved it with the decisions of 2026-11-29 ([decision](#give-every-unfinished-entry-a-next-step)).
+
 ## Give agents a CLI and nothing else
 
 Accepted on 2026-11-28. Agents use OR Notes only through the `ornotes` CLI, which prints readable text by default and JSON on request. v1 has no MCP server. The CLI keeps no state between calls and never needs the desktop app running. Its settings, including the update-check switch it shares with the desktop app, and the time of its last update check live in the app-data folder.
-
 
 Changed on 2026-11-29: the CLI becomes `orcnotes` when the rename lands ([decision](#rename-or-notes-to-orc-notes)).
 
@@ -103,12 +109,13 @@ Changed on 2026-11-29: the CLI no longer checks for updates itself. The desktop 
 
 Accepted on 2026-11-28. In v1 the desktop app shows, live, what orchestrators are tracking, and lets people copy links; it changes no session or entry and sends no notifications. It may manage OR Notes itself: its skill, the CLI and app versions, and updates. This may change in a later version.
 
+Changed on 2026-11-29: the app also shows instructions, read-only, and changes none ([decision](#show-instructions-in-the-desktop-app-read-only)); "live" means every change shows with no refresh, with a manual refresh only as a fallback ([decision](#keep-the-desktop-app-live-with-a-manual-refresh)).
+
 ## Install and update the skill from the CLI
 
 Accepted on 2026-11-28. The CLI writes the OR Notes skill into the global skill folders of Claude Code and Codex, refreshes it after the CLI is upgraded, and warns when a copy installed inside a project is older. The skill is also published from this repository, for anyone who installs it per project.
 
 Changed on 2026-11-29: the CLI no longer warns. It refuses writes while the skill is missing, failed to refresh, would be downgraded, or is older inside the project, and after a refresh it waits for `ornotes skills ack` ([decision](#gate-writes-on-a-current-acknowledged-skill)).
-
 
 Changed on 2026-11-29: the skill becomes `orcnotes`, installed into an `orcnotes` folder, when the rename lands, and the CLI refuses while an old `ornotes` copy is left ([decision](#rename-or-notes-to-orc-notes)).
 ## Ship one bundle from GitHub Releases, macOS first
@@ -117,11 +124,15 @@ Accepted on 2026-11-28. Each release is one bundle at one version: the desktop a
 
 Changed on 2026-11-29: a newer release found by the update check needs one acknowledgement per version, instead of a notice ([decision](#gate-writes-on-a-current-acknowledged-skill)).
 
+Changed on 2026-11-29: the owner said "Brew only, app self-updates": the bundle installs through Homebrew, and the app updates itself. How the Homebrew release works is decided in [pull request #44](https://github.com/Hexsis-LLC/or-notes/pull/44), still open. The owner tests only Homebrew releases ([decision](#test-the-desktop-app-only-through-a-homebrew-release)).
 
 Changed on 2026-11-29: the bundle installs only through the Homebrew cask `orc-notes` from the Hexsis tap, which puts the CLI on the user's PATH by linking it from inside the app; releases are unsigned for now; and `orcnotes update` hands off to the app's updater ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
+
 ## License OR Notes under MIT
 
 Accepted on 2026-11-28. OR Notes is released under the MIT licence, whose text is in [LICENSE](../LICENSE).
+
+Changed on 2026-11-29: the copyright holder is Hexsis Limited; the licence stays MIT ([decision](#move-or-notes-to-hexsis-and-make-hexsis-limited-its-copyright-holder)).
 
 ## Host OR Notes on GitHub
 
@@ -129,12 +140,13 @@ Accepted on 2026-11-27. The owner hosts OR Notes at [github.com/exaby73/or-notes
 
 Changed on 2026-11-29: the issue tracker moved to this repository's GitHub Issues ([decision](#track-issues-in-github-issues)). Only when the repository goes public is still open.
 
+Changed on 2026-11-29: the repository moved to the Hexsis-LLC organisation, at [github.com/Hexsis-LLC/or-notes](https://github.com/Hexsis-LLC/or-notes) ([decision](#move-or-notes-to-hexsis-and-make-hexsis-limited-its-copyright-holder)).
 
 Changed on 2026-11-29: the repository becomes `Hexsis-LLC/orc-notes` with the rename ([decision](#rename-or-notes-to-orc-notes)), and the owner makes it public before the first release, after checking its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
+
 ## Track issues in GitHub Issues
 
 Accepted on 2026-11-29. Issues live in GitHub Issues at [exaby73/or-notes](https://github.com/exaby73/or-notes/issues), not in local markdown under `.scratch/`. Agents file, triage, and close them with the `gh` CLI, using the triage labels in [triage-labels.md](agents/triage-labels.md). [issue-tracker.md](agents/issue-tracker.md) says how.
-
 
 Changed on 2026-11-29: the issues move with the repository to `Hexsis-LLC/orc-notes` when the rename lands ([decision](#rename-or-notes-to-orc-notes)).
 ## Give each session harness-aware instructions
@@ -142,6 +154,12 @@ Changed on 2026-11-29: the issues move with the repository to `Hexsis-LLC/orc-no
 Accepted on 2026-11-29. Each **Session** records the **Harness** its agent runs in, such as T3 Code, Claude Code, or Codex. Besides each workspace's instructions, the user's machine holds **global instructions**, for every session, and **harness instructions**, for every session in one harness, in the same local SQLite database. Each instruction has a cadence: on session start or resume, every N writes, or on session close. The CLI adds the instructions that are due to its normal output, so the agent can't miss them. They hold chores that don't belong in a repository rule; the owner's example is unlinking merged pull requests from the thread in T3 Code. This extends the workspace instructions in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and keeps OR Notes out of repositories ([decision](#scope-workspaces-to-repositories-and-keep-data-out-of-them)). [overview.md](product/overview.md#instructions) describes them.
 
 Changed on 2026-11-29: due instructions are pending until the agent acknowledges each one ([decision](#have-agents-acknowledge-due-instructions)), and harness names come from a closed set ([decision](#make-every-write-explicit)).
+
+Changed on 2026-11-29: the orchestrator's interim instructions that stand in for the decisions of 2026-11-29 on next steps, drift, follow-ups, checkpoints, and friction (global i12, i13, and i15, and workspace i16, in its own database) can be removed once OR Notes 0.3.0 ships. For each one, the orchestrator names the mechanism that replaces it ([next steps](#give-every-unfinished-entry-a-next-step), [drift](#refuse-writes-to-an-entry-whose-next-step-has-drifted), [follow-ups](#turn-promises-in-the-log-into-follow-up-entries), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), or [friction](#track-friction-and-bring-it-to-the-user)), shows from its own database that the mechanism has done its work at least once, gets the user's agreement, and removes the instruction with a reason naming the mechanism. An instruction that no mechanism replaces stays, and the orchestrator records why.
+
+Changed on 2026-11-29: a cadence can also be `every:<N>/<duration>`, such as `every:10/30m`: due at the first write when at least N writes and at least the duration have passed since it last came due in the session, the same combined cadence checkpoints use ([decision](#run-checkpoints-for-the-agent-and-settle-each-item)). `every:<N>` keeps its meaning ([issue #33](https://github.com/exaby73/or-notes/issues/33)).
+
+Changed on 2026-11-29: an `every:<N>/<duration>` instruction's duration now counts from its latest acknowledgement in the session, whether by `instructions ack` or by a write carrying it out with `--for`, and its writes from when it last came due. Before it first comes due in a session, both count from the later of the session's latest start and the instruction's addition or latest cadence edit, so an instruction added or edited mid-session waits its full cadence. The orchestrator decided it under standing rule 5, from review of [PR #38](https://github.com/Hexsis-LLC/or-notes/pull/38) and [issue #43](https://github.com/Hexsis-LLC/or-notes/issues/43).
 
 ## Build a CLI proof of concept and dogfood it
 
@@ -156,6 +174,12 @@ Changed on 2026-11-29: only open fog counts, and the refusal says to promote, mo
 ## Keep the orchestrator's log in OR Notes
 
 Accepted on 2026-11-29. OR Notes is meant to be an orchestrator's only log, so an orchestrator keeps no checkpoint file beside it, such as notes in `.scratch/` kept to survive compaction. Each **Session** keeps a **Session log**: a chronological, append-only journal whose lines each have their text, time, and session, and can name related entries. It holds decisions, approvals, merges, and other events that aren't one entry's state; an entry's own progress stays in the entry, whose body remains an editable note. The log records what happened in the orchestration, not documentation: owner decisions still go in a repository's decision register ([decision](#track-an-orchestrators-commitments-not-documentation)). Resuming a session is the "where am I" summary: besides its unfinished entries, fog, and recent versions, it shows the session's most recent log lines and its entries waiting on the human, with no separate command. The CLI's contract only grows for this: new commands and JSON fields, and no existing field or flag changes. The owner decided this from dogfooding ([issue #19](https://github.com/exaby73/or-notes/issues/19)). [overview.md](product/overview.md#workspaces-and-sessions) describes it.
+
+Changed on 2026-11-29: the desktop app shows each session's log to people, in a read-only Log tab on the session ([decision](#show-each-sessions-log-in-the-desktop-app)).
+
+Changed on 2026-11-29: `ornotes session show <name>` prints the same summary as resuming the session, for re-reading it, without recording a resume, changing the harness, or making any instruction pending again. Resuming still starts each agent conversation and follows compaction. This narrows "with no separate command" ([issue #32](https://github.com/exaby73/or-notes/issues/32)).
+
+Changed on 2026-11-29: resuming a session also shows each unfinished and waiting entry's next step, each log line's follow-ups, the open checkpoint's pending items, and the pending friction keys, and a log line can create follow-up entries in the same command ([follow-ups](#turn-promises-in-the-log-into-follow-up-entries), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item)). The "checkpoint file" this decision rules out is a file kept beside OR Notes, not a **Checkpoint**, which OR Notes runs itself.
 
 ## Manage all project tooling with asdf
 
@@ -173,9 +197,15 @@ Changed on 2026-11-29: a refused close stores the close instructions it was refu
 
 Changed on 2026-11-29: a close instruction can be acknowledged only while it is pending, that is, once a refused close stored it. Acknowledging one right after the session starts, or after a close refused for another reason, is refused with a pointer to `ornotes session close`, so every close instruction is seen at a close before it is acknowledged. The orchestrator accepted it under standing rule 2, from review of [PR #27](https://github.com/exaby73/or-notes/pull/27).
 
+Changed on 2026-11-29: `ornotes instructions ack` takes several instruction IDs in one call, with one shared note. If any named instruction isn't pending, the whole call is refused and acknowledges none. No form acknowledges every pending instruction at once ([issue #31](https://github.com/exaby73/or-notes/issues/31)).
+
+Changed on 2026-11-29: a session write that carries out pending instructions can name them with `--for <instruction>`, and then acknowledges them in the same command, recording what it wrote as the evidence. It passes the pending check only when it names every pending start and write instruction of the session, and a refused write acknowledges none ([issue #34](https://github.com/exaby73/or-notes/issues/34)).
+
 ## Enforce the staleness rules agents declare
 
 Accepted on 2026-11-29. Agents declare when their work goes stale, and the CLI enforces their rules: a status can carry a check-within rule (for example `workflow status set question asked --check-within 1d`), and a workspace an idle-after rule for its sessions. Built-in thresholds stay rejected: every rule is the agent's own. `entry list --overdue` lists entries past their rule, a session's writes are refused while it holds an overdue entry until each is moved or touched with a note, and starting or resuming a session is refused while another session is stale until each is closed or kept with a reason. This narrows "OR Notes has no built-in threshold for stale work" in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and "agents judge which sessions are stale" in [Organise work into resumable orchestration sessions](#organise-work-into-resumable-orchestration-sessions) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
+
+Changed on 2026-11-29: "Built-in thresholds stay rejected" now holds for staleness rules only: drift, friction, and checkpoints have built-in defaults, which the agent changes only on the user's word ([drift](#refuse-writes-to-an-entry-whose-next-step-has-drifted), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), [friction](#track-friction-and-bring-it-to-the-user)). The owner accepted this narrowing. A pending friction key or checkpoint item now refuses a session's writes before an overdue entry does, and giving an overdue entry a new next step with `ornotes entry next` clears it, as touching it does.
 
 ## Require a reason for every consequential change
 
@@ -201,6 +231,134 @@ Accepted on 2026-11-29. An entry can carry a **Human note**: a separate, version
 
 Changed on 2026-11-29: a new human note must follow a fixed shape. The owner found that real notes read badly in the desktop app: the orchestrator wrote each one as one line, so its bold labels ran together in one paragraph, and the notes left out the concrete ask and how to answer. In the owner's words, a note must say "what's needed from me, why it's needed from me", with context and proper formatting. So every new note is Markdown with these level-2 headings, in this order, each with text under it: `## What this is`, `## What I need from you`, `## Why it needs you`, `## Options`, `## My recommendation`, and `## How to answer`. Other headings and Markdown can go between them. Every path that writes a note refuses one that doesn't follow the shape with the new code `HUMAN_NOTE_INVALID`, names the missing, out-of-order, repeated, or empty headings, shows the template, and changes nothing. Notes stored before this change stay as they are: only new writes are checked. The orchestrator decided it under standing rule 5, as a strictness fix that serves [Make the CLI as strict as possible for agents](#make-the-cli-as-strict-as-possible-for-agents).
 
+## Show instructions in the desktop app, read-only
+
+Accepted on 2026-11-29. The owner asked: "In the desktop app view, I don't see the global instructions… where do those live? Did we not build those, or is that a follow-up? Did we decide not to put that in the desktop app because I never said that?" Asked where they should show and whether the app may change them, the owner answered "Machine + workspace" and "Read-only in v1". So the desktop app shows **Instructions**, which its first view list left out by oversight, not by decision. A machine-level Instructions screen in the navigation shows the global instructions and the harness instructions, grouped by **Harness**. Each workspace has an Instructions tab showing its own instructions and the reference generated from its live **Workflows**: each workflow's statuses with their status groups and needing-the-human marks, and its transitions. Each instruction shows its text, its **Cadence**, and its ID, with a copy-link to its `ornotes://` reference ([ADR 0009](adr/0009-desktop-app-deep-links-and-routes.md)). In v1 the app changes no instruction: a person asks an agent to change one, which keeps [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work). Showing which instructions are pending acknowledgement for a session waits for the strict CLI ([issue #26](https://github.com/exaby73/or-notes/issues/26)). The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
+
+## Keep the desktop app live, with a manual refresh
+
+Accepted on 2026-11-29. The owner said: "I do want the desktop app to be live… without a need for refresh… we should have a manual refresh button, maybe somewhere in the top toolbar…" So every new entry and every change shows in the desktop app with no refresh. As a fallback, a refresh button in the top toolbar and `⌘R` re-read everything the current view shows and give brief, quiet feedback that the refresh ran. The refresh never replaces the live updates, which keep running ([ADR 0008](adr/0008-desktop-app-live-updates.md)). The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
+
+## Design the desktop app functionally, with strict alignment
+
+Accepted on 2026-11-29. The owner said: "for the desktop app, we really should use the impeccable scale… I do not want fancy design. I want functional design that looks good, and I'm very, very pedantic on good alignment and good UI principles… minimal but not minimal in the extremities… Maybe some nice gradients, or I don't know if I want really neon colors or not. Probably want more prototypes… I don't want you to go through impeccable like 'give the user a design direction'…" So the desktop app is functional, clean, and uncluttered: minimal, but not stark. The owner is pedantic about alignment and UI principles, so the design keeps one spacing scale, shared edges and baselines, columns that line up across rows, and tabular numerals. The `impeccable` skill's design rules and craft floor guide the work, without its direction interview. Prototypes come first: the owner reviews prototype treatments, and the one the owner picks, with the owner's comments, becomes the design brief. The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
+
+## Design the desktop app with treatment A, quiet neutral
+
+Accepted on 2026-11-29. Of three prototype treatments, the owner picked treatment A, "quiet neutral", with an approving review on the second round of prototypes and the comment "Quiet neutral is the way to go." It's the brief that [Design the desktop app functionally, with strict alignment](#design-the-desktop-app-functionally-with-strict-alignment) asked for: warm greys with one vermilion accent, used only for what needs the human and for focus; Hanken Grotesk for the interface and Fragment Mono for IDs, paths, and references, both bundled; hairline rules and no shadows; and one spacing scale. The prototypes are kept in [design/prototypes/quiet-neutral](design/prototypes/quiet-neutral/README.md), and [design/desktop-app.md](design/desktop-app.md#visual-design) records the values. The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
+
+Changed on 2026-11-29: the window drops macOS's title bar and puts the traffic lights in the sidebar, as the prototypes show ([decision](#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)).
+
+## Approve the desktop app's first built look
+
+Accepted on 2026-11-29. The owner approved the built app's first look, reviewing screenshots of the workspace list, the workspace shell, the Sessions menu, a session's Log tab, and the design system, in light and dark, as the track's first-look check asked before the views were built. The approval covers two departures from the [treatment A](#design-the-desktop-app-with-treatment-a-quiet-neutral) prototypes: the sessions in a menu at the header's right, and 16/24 card padding on the spacing scale ([design](design/desktop-app.md#visual-design)). The owner's own words weren't recorded: the orchestrator relayed the approval that day.
+
+Changed on 2026-11-29: the approval first covered a third departure, macOS's standard title bar, which the owner reversed the same day ([decision](#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)).
+
+## Show each session's log in the desktop app
+
+Accepted on 2026-11-29. Asked "should the desktop app show each session's log?", the owner chose "Yes, on the session": each session has a Log tab showing its **Session log**, newest first, with the entries each line names linked to their detail. It is read-only, like the rest of the app ([decision](#keep-the-desktop-app-read-only-for-work)), and updates live ([decision](#keep-the-desktop-app-live-with-a-manual-refresh)). This adds the people's view to [Keep the orchestrator's log in OR Notes](#keep-the-orchestrators-log-in-or-notes). The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
+
+## Hide the desktop app's title bar and put the traffic lights in the app
+
+Accepted on 2026-11-29. The owner asked: "can we get rid of the title bar and have the traffic lights in the app itself, like every single other Mac app? The title bar is kind of ugly." The window has no title bar. macOS's traffic lights sit in the sidebar's top band, level with the toolbar, as the [treatment A](#design-the-desktop-app-with-treatment-a-quiet-neutral) prototypes show, and the toolbar and that band drag the window, with a double click zooming it. This reverses the standard title bar the owner approved as a departure from the prototypes when reviewing the built app's first look earlier that day ([decision](#approve-the-desktop-apps-first-built-look)). Dragging and zooming need two window permissions, which [ADR 0007](adr/0007-desktop-app-read-only-boundary.md) now allows because they move or zoom the window and nothing else ([track](https://github.com/exaby73/or-notes/issues/17)).
+
+Changed on 2026-11-29: after running the app, the owner said: "The positioning of the traffic lights is not good. It seems like there's too little padding on top. Please fix that according to Apple guidelines on how this should be working and how other apps do it. I want it to look like a native macOS app." The window now has a unified title bar and toolbar, as Finder, Notes, and Mail do, so macOS places the lights itself in its 52 pt band instead of at a hand-picked offset, and the app's toolbar and the sidebar's top band match that height ([design](design/desktop-app.md#the-window)).
+
+## Make the map a canvas that pans and zooms
+
+Accepted on 2026-11-29. The owner asked: "In the map view, I want it to work like a canvas. I want to be able to pan and scroll like Figma, similar to how Glass Page does it. You can look at Glass Page's code if you want, since it's also Svelte, but I want there to be scrolling, panning, zooming in, and all that jazz." The workspace map, a session's map, and an entry's own map pan with two fingers, a drag on empty canvas, Space and a drag, and the arrow keys, and zoom between 10% and 400% with a pinch, Cmd and the wheel, Cmd +, Cmd −, and Cmd 0, and Shift 1 to fit. A zoom control in the corner shows the percentage. A map opens fitted, or centred on the entry a link names, and remembers its pan and zoom on this machine, outside any reference. Glass Page was studied for the approach only; OR Notes has its own implementation ([design](design/desktop-app.md#the-map-canvas), [track](https://github.com/exaby73/or-notes/issues/17)).
+
+## Open an entry over its place, and come back to it
+
+Accepted on 2026-11-29. After trying the app, the owner said: "On the 'Waiting for you' page from the sidebar, it shows me notes but doesn't allow me to click into that note to go to that specific task in the map in that specific workspace. Kind of seems like an oversight there. I would really want to see it navigate to the map to that task itself and also be able to then go back and look at the position of that task in the map." And: "If I click into something in the map and then I click back out, you should show an animation where the page kind of shrinks into the map item. When you click on the map item, it kind of spawns into the full screen. … the main functional thing that I want with this animation is that it should essentially show the user where they are. It's a visual indicator of what you just opened or where you're coming back from." And: "Also add a small highlight, similar to how in Glass Page, when you open a thread in Glass Page and then you go back, it highlights a thread. It serves the same purpose, but if reduce motion is on, then it still highlights even if the animation doesn't play."
+
+So every Waiting on you item, on its page and on the workspace list, opens its entry by way of the entry's card on the map, centred on it: Back returns to the map with the card highlighted, and Back again to the item, highlighted. Back is ⌘[, the toolbar's back control, or Esc on an entry. Entry detail has Show on map. Opening a card, row, or item grows the new page out of it, and going back shrinks the page into it, in about 220 ms; the place you come back to is highlighted for 1.5 s and announced. With reduced motion, pages switch instantly and the highlight still shows, still. Glass Page was studied for the approach only ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
+
+## Show every update setting, built and switched off
+
+Accepted on 2026-11-29. After trying the app, the owner said: "There's an item called 'About and Settings.' That's extremely weird. Just have it say 'Settings.'" And: "The settings should include all the things that we decided on, which are the update, skill updates, CLI updates, desktop updates, all of those things. Those are not there right now. I understand that right now it's not a published product, so updates can't really happen, but I would like to see that implemented here, even though it's switched off in the background, in the backend."
+
+So the sidebar item is Settings. Settings shows updates, with the update-check switch the CLI shares; the app's, the CLI's, and the skill's versions with their update actions; and About. The update code is built in the core and the app, behind one release switch that's off: while it's off, nothing reaches the network, and every action that needs a release is disabled with the reason. The release track turns it on, and the CLI's `ornotes update` follows on the same core module ([design](design/desktop-app.md#settings), [ADR 0011](adr/0011-desktop-app-updater.md), [track](https://github.com/exaby73/or-notes/issues/17)).
+
+## Hide the map's key, ring the canvas only for the keyboard, and dot its background
+
+Accepted on 2026-11-29. Using the live app, the owner said: "The key should be hideable, collapsible, and shouldn't show by default." And: "When I press Shift-Tab … the entire map view has a border, and then it never goes away. If I click inside the canvas map, then it doesn't go away. If I click on the sidebar, it does go away until I click back onto the map, and then it comes back again. The focus never is removed." And: "For the background of the map, can you add a dotted kind of view so that there's a bit of texture there, and we kind of understand where we are in space?"
+
+So the map's key is closed by default, behind a Key button beside the zoom control, and remembered on this machine. The canvas shows a quiet 2 px inner focus ring only after keyboard input, never after a click, and so does every container that takes focus. The canvas has a subtle dot grid that moves and scales with pan and zoom ([design](design/desktop-app.md#the-map-canvas), [track](https://github.com/exaby73/or-notes/issues/17)).
+
+## Go back and forward like a Mac app, and show where you are as a lineage
+
+Accepted on 2026-11-29. The owner said: "There is no back button. I think that's very important, right? If I'm clicking into an item on the map or on the list, or whatever it is, how do I go back? And this is especially important when these items have nested maps within them. If I click into the nested map and I want to go one map back, I can't find that. Also, if there are nested maps, don't we have a proper way to show that you are inside a nested folder? I like the way that T3 Code does lineages. … I don't want to copy T3 Code, but the concept of a lineage where you can click into it and then click back, and also the breadcrumbs updating based on where you are, I like that idea."
+
+So back and forward lead the toolbar, as in Finder, Notes, and Safari: ⌘[ and ⌘], the trackpad's two-finger swipe, tooltips naming where they go, and a return to exactly where you were, the map's pan and zoom and the list's scroll, shrinking into the item you left and highlighting it. The breadcrumb is a lineage, the workspace, the view, each parent in the "part of" chain, and the current entry or map, and every crumb but the last goes up a level, with the place you came from highlighted. A long trail folds its middle into a "…" menu. An entry's own map names its entry with a map glyph, and a card that opens a map says so before you click. The app menu gains Settings… (⌘,), and About OR Notes opens Settings at About ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
+
+## Surface what waits on you inside a nested map
+
+Accepted on 2026-11-29. The owner said: "In the desktop track on the map, it shows 'In Progress.' When I click into there, I see a 'Waiting on Me' task. Now, if I did not click into that, how would I know that that task was waiting on me without going to the 'Waiting on Me' panel? I think it's quite important that we surface this information from nested maps."
+
+So every card and row of an entry with entries inside, on the workspace map, entry maps, the list, and Kanban, and every crumb of a lineage, rolls up what's inside it at any depth beside its own status: above all, how many wait on you, in the accent, listing each with a link straight to it; then, quietly, done of total, open fog, and whether some are blocked. Deleted entries and entries of deleted sessions are left out, so the counts match what the views show, and the core computes it for the reads the app already makes ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
+
+## Apply the map's feedback to the list too, where it fits
+
+Accepted on 2026-11-29. The owner said: "Anything that I'm talking about maps right now should be applied to the list view as well. I just prefer the map, which is why I'm testing that first. At least the things that do apply to the list view should apply there. Don't force something in there that doesn't really make sense."
+
+So the list, and Kanban where it fits, gets what the map gets for getting around: Waiting on you and roll-up links go through the view the workspace opens in, landing on the entry's row; back and forward restore the list's scroll and filters; a parent's children are a level of the list you can step into and back out of, with a lineage breadcrumb; rows grow into what they open and take the return highlight; and parent rows show their roll-up. What belongs to a canvas stays on the map: pan and zoom, the zoom control, Fit, the key, and the dot grid ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
+
+## Confirm actions that show nothing with a small toast
+
+Accepted on 2026-11-29. The owner said: "When doing an action like copying a link, either using the keyboard shortcut or clicking the button, there should be a small toast message in the corner (bottom corner, probably), saying 'Link copied' or something like that, so that the user has feedback that something has happened. This applies to any action where there's no feedback. We should have feedback, and if there's no natural feedback, then it should have a small toast message."
+
+So one toast system confirms every action with no result of its own on screen: copying a link, refreshing ("Up to date"), the skill and update actions in Settings, and any failure, such as a reference that can't open. Actions whose result is plain, such as navigating or toggling a filter, get none ([design](design/desktop-app.md#toasts), [track](https://github.com/exaby73/or-notes/issues/17)).
+
+## Give every unfinished entry a next step
+
+Accepted on 2026-11-29. Every unfinished **Entry** carries one short **Next step** and who takes it: the agent, a subagent, or the human. `entry add` and `fog promote` require it, and so does every change into an unfinished status; finishing an entry clears it. `ornotes entry next` changes it. `session resume`, `entry list`, and the desktop app show it, so a body that has gone out of date no longer hides what happens next. Reshaping a workflow keeps each moved entry's next step and needs none.
+
+The owner decided this and the four decisions after it on 2026-11-29, after a day of dogfooding OR Notes 0.2.0 in which entry bodies went hours out of date, promises lived only in log lines, a check that nothing had slipped answered "nothing slipped" while things had, and the same shell-quoting error came back several times without being raised. The principle behind all five: OR Notes makes the agent recognise these things and bring them to the user, and doesn't rely on the agent remembering. Each works offline and by rule, as a refusal or a requirement, never a warning ([decision](#make-the-cli-as-strict-as-possible-for-agents)). The owner approved them with the `tracking-health` track, with five smaller changes noted on the decisions they change. They change the CLI's commands and refusals, so the CLI, the core, and the skill go to 0.3.0 together.
+
+## Refuse writes to an entry whose next step has drifted
+
+Accepted on 2026-11-29. Once the **Session log** names an entry a set number of times after its next step last changed, the entry is drifting: every write to it is refused with `ENTRY_DRIFTING`, naming the lines that counted, until the same command changes its next step or finishes it. A log line naming it is refused too, so an agent can't keep talking about an entry without updating it. The default is 3 lines. The agent changes it for a workspace only on the user's word, and the CLI records those words with `--user-said`. This narrows "OR Notes has no built-in threshold for stale work" in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and "Built-in thresholds stay rejected" in [Enforce the staleness rules agents declare](#enforce-the-staleness-rules-agents-declare): drift has a built-in default, and it applies to existing workspaces once the CLI is updated. Staleness rules still have no default.
+
+## Turn promises in the log into follow-up entries
+
+Accepted on 2026-11-29. A log line that defers, promises, or hands off something creates each thing it promises as a **Follow-up** in the same command: `ornotes log add <text> --follow-up <title>`, repeatable, makes one entry per follow-up, each with its own next step, related to the entries the line names. The line and its follow-ups are written together or not at all, and the log and `session resume` show each line's follow-ups. OR Notes can't read a promise from text, so the skill tells agents to give every such line a follow-up, and each checkpoint raises every new line without one ([decision](#run-checkpoints-for-the-agent-and-settle-each-item)). A follow-up is related to the line's entries, not part of them, so it never blocks finishing them.
+
+## Run checkpoints for the agent and settle each item
+
+Accepted on 2026-11-29. OR Notes runs each **Checkpoint** for the agent instead of asking the agent to check its own work. A checkpoint computes what may have slipped in the session since the last one: overdue and drifting entries, unfinished entries with no next step, entries a log line named but nobody updated, next steps that may be out of date, open fog, log lines that created no follow-up, and one question about friction. Each becomes a pending item, and the session's writes are refused with `CHECKPOINT_PENDING` until the agent settles every item, each named explicitly; no command settles a whole checkpoint at once. Some items settle only by the write that clears them, such as changing a next step. A checkpoint comes due after 10 session writes and at least 20 minutes since the last one was settled, whichever comes later, and `ornotes checkpoint run` opens one at once. "Check that nothing slipped" means running a checkpoint and settling every item, never a bare answer.
+
+The checkpoint replaces the baseline's workspace instruction to list unfinished entries and open fog every 10 writes ([issue #33](https://github.com/exaby73/or-notes/issues/33)). A new workspace's baseline no longer adds it, and the skill tells the agent to remove it from an existing workspace. The defaults change for a workspace only on the user's word, recorded with `--user-said`. This narrows the same two lines as [Refuse writes to an entry whose next step has drifted](#refuse-writes-to-an-entry-whose-next-step-has-drifted), and "CLI updates never change an existing workspace" in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows): the checkpoint and its defaults apply to existing workspaces once the CLI is updated, but the CLI still changes no workspace's workflows or instructions.
+
+## Track friction and bring it to the user
+
+Accepted on 2026-11-29. The agent records each piece of **Friction** it meets with `ornotes friction add <kind> --key <key>`: a command that failed and was retried, a command far slower than expected, a warning left unaddressed, a shell-quoting error, a step of the process it had to work around, or a missing tool or flag. The key names the cause, not the instance, so repeats count together, and the kinds are a closed set that grows on purpose. When a key's occurrences in a workspace reach a threshold, 3 by default, it becomes pending and holds the session's writes with `FRICTION_PENDING` until the agent settles it as the user's **Friction policy** allows: surface it to the user with a proposal (the default), fix it or file an issue, or add an instruction for the agent itself. Dismissing it with a reason is always allowed. Only the user's words set a policy, globally or for a workspace, for one kind or every kind, or change the threshold, and the CLI records them with `--user-said`. OR Notes doesn't record the CLI's own refusals as friction, because a refused command changes nothing; that is left for a later decision. This narrows the same two lines as [Refuse writes to an entry whose next step has drifted](#refuse-writes-to-an-entry-whose-next-step-has-drifted).
+
+## Give the app bundle real metadata and an icon the owner picks
+
+Accepted on 2026-11-29. The owner asked: "can you configure the metadata of the application bundle, so the icon, the label, etc.?" So the bundle is named "OR Notes" with the identifier `com.exaby73.ornotes`; its version strings come from the Cargo workspace's version, so they can't drift; its copyright reads "© 2026 exaby73. MIT License.", as `LICENSE` says; and it's filed under developer tools, still for macOS 13.0 and later with the `ornotes://` scheme ([design](design/desktop-app.md#the-bundle)). The app icon is visible identity, so the owner picks it from three concepts in the quiet neutral treatment before it's built, replacing the blank placeholder.
+
+Changed on 2026-11-29: the copyright reads "© 2026 Hexsis Limited. MIT License." ([decision](#move-or-notes-to-hexsis-and-make-hexsis-limited-its-copyright-holder)).
+
+Changed on 2026-11-29: the owner picked concept C, Lookout ([decision](#use-concept-c-lookout-as-the-orc-notes-mascot-and-app-icon)).
+
+## Move OR Notes to Hexsis and make Hexsis Limited its copyright holder
+
+Accepted on 2026-11-29. The project moves to the Hexsis-LLC GitHub organisation, at `github.com/Hexsis-LLC/or-notes`, and its copyright holder becomes Hexsis Limited, the UK entity. The owner said: "Let's do the copyright to Hexsis Limited." `LICENSE` reads "Copyright (c) 2026 Hexsis Limited" and the app bundle's copyright "© 2026 Hexsis Limited. MIT License."; the licence stays MIT ([decision](#license-or-notes-under-mit)). The old repository address redirects; the references that still name `exaby73/or-notes` change with the rename track.
+
+## Use concept C, Lookout, as the Orc Notes mascot and app icon
+
+Accepted on 2026-11-29. Of three branding concepts for Orc Notes, the owner picked concept C, Lookout: "Oh, definitely this one." Its mark, an orc peering over the note it holds with one vermilion dot on it, is the mascot and the macOS app icon, with the "Orc Notes" wordmark in Hanken Grotesk ([brand](design/brand/README.md)). It replaces the blank placeholder icon. The app keeps the name "OR Notes" until the rename track.
+
+## Add a project by copying a setup prompt to an agent
+
+Accepted on 2026-11-29. The owner said: "I want the app to have a section where I can add a new project. Essentially, what that is is literally just a prompt I can copy-paste to any agent. That prompt will have all the information that the agent needs in order to set up Orc Notes in that repository for that machine." So an Add a project page, from a `+` beside the sidebar's Workspaces heading, a button on the Workspaces page, and the empty state, shows that prompt with Copy prompt. Its choices (the harness, the repository, the session, and whether the agent adds a short rule to the repository's `AGENTS.md` or `CLAUDE.md`) only tailor the text, which the core writes so the CLI can print the same one later. The app stays read-only for work: it writes nothing and runs nothing ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [design](design/desktop-app.md#routes)).
+
+## Test the desktop app only through a Homebrew release
+
+Accepted on 2026-11-29. The owner said: "I will use the app once the brew install version comes in. … After that, all testing will be done through a release in brew. I will not be testing the local dev versions." Asked how OR Notes is distributed, the owner answered "Brew only, app self-updates" ([decision](#ship-one-bundle-from-github-releases-macos-first)). So the desktop app's track-level check, AC-030, which runs the app against the owner's real dogfood workspace, and NFR-005's three hand-timed targets, none of which was met on a local build, run on the first Homebrew release, not on a local build ([issue #46](https://github.com/Hexsis-LLC/or-notes/issues/46)). No agent installs a local build into `/Applications` or registers one with Launch Services for the owner to test.
+
 ## Rename OR Notes to Orc Notes
 
 Accepted on 2026-11-29. The product becomes **Orc Notes**, as in the orc from The Lord of the Rings; "ORC" also abbreviates orchestrator. The owner decided every name at once:
@@ -213,7 +371,6 @@ Accepted on 2026-11-29. The product becomes **Orc Notes**, as in the orc from Th
 
 The existing data folder moves once, automatically, from the old identifier's folder (`com.exaby73.ornotes`) to the new one's, keeping a backup and saying clearly that it moved; the tests of that move never touch real data. An old `ornotes://` link, an old `ornotes` binary, or an old `ornotes` skill left on a machine is handled in strict style: the CLI refuses with advice that works. The Cadre track `rename-orc-notes` carries this out after pull requests #22 (the desktop app) and #38 (tracking health) merge, and holds the compatibility details for the owner's approval. Until it lands, the code, the CLI, and the docs still say OR Notes and `ornotes`, and the decisions above keep their titles; each gets a dated Changed note, not a rewrite. The first release, 0.3.0, ships as Orc Notes ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 
-
 Changed on 2026-11-29: the owner approved the rename's compatibility details as the track `rename-orc-notes` designed them. The CLI refuses, with advice that works: any old `ORNOTES_*` environment variable, on every command, before it finds the data folder (`ENV_VAR_RENAMED`); an `ornotes://` reference, giving the same command with `orcnotes://` (`REFERENCE_SCHEME_RENAMED`); and, for writes, an `ornotes` executable on the PATH or an `ornotes` skill copy that OR Notes wrote, naming the exact command that removes each (`LEGACY_INSTALL_FOUND`). The desktop app, being for people, still opens an `ornotes://` link and says quietly that links now start `orcnotes://`. The data folder's move keeps the old folder, renamed, as the backup, and leaves a plain file at the old path so an old `ornotes` binary stops instead of starting a second, empty database. Text agents stored, such as entry bodies and log lines, keeps whatever names it was written with.
 ## Release Orc Notes unsigned through our own Homebrew tap
 
@@ -223,8 +380,9 @@ Releases are **unsigned for now**: no Developer ID signature and no notarisation
 
 A GitHub Actions workflow builds each release when a `v*` tag is pushed: a universal macOS app (Apple silicon and Intel) built on a macOS runner with the tools `.tool-versions` pins, its update signed with Tauri's updater key from a repository secret, published as a GitHub Release with the updater's manifest, and the tap's cask updated with the new version and digest. The owner adds the secrets; [operations/release.md](operations/release.md) names each one and says how to create it, and the updater's private key is made on the owner's machine and never shared in chat. The repository must be public before the first release; the owner makes it public, after a check that no secret is anywhere in its history. The first release is 0.3.0, as Orc Notes, after the rename ([decision](#rename-or-notes-to-orc-notes)). The Cadre track `release-homebrew` carries this out.
 
-
 Changed on 2026-11-29: the owner answered the release track's open choices. After `orcnotes update` hands off, the app's updater installs the update and then asks the person to restart; it never restarts the app by itself. Only the app reaches the network: the CLI reads the app's last update check from the shared settings file and makes no request of its own. The cask's `zap` deletes the data folder, which holds every workspace's database, only on `brew uninstall --zap`. The release secrets live in a protected GitHub environment, `release`, with the owner as required reviewer, so each release needs the owner's approval, once before the build is signed and once before anything is published ([operations/release.md](operations/release.md#the-release-environment)). The secrets check uses gitleaks, installed through asdf. Going public makes everything public, as the owner intends: "Yes, all of it public": issues, pull requests, review comments, and Cadre records.
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)), and the owner makes it public after a check of its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)); the date isn't set.
+
