@@ -4,40 +4,52 @@
   "title": "Rename OR Notes to Orc Notes",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 1,
+  "checkpoint": "ready",
+  "revision": 2,
   "dependencies": [],
   "commits": {
-    "spec": "op:track-9de949c4d0436dc0de6dcb493a8a4da3",
-    "plan": "op:track-9de949c4d0436dc0de6dcb493a8a4da3",
-    "dependencyContext": "op:track-9de949c4d0436dc0de6dcb493a8a4da3"
+    "spec": "op:revise-9069d51b4f3bc6811dfaa1885066f2a3",
+    "plan": "op:revise-9069d51b4f3bc6811dfaa1885066f2a3",
+    "dependencyContext": "op:revise-9069d51b4f3bc6811dfaa1885066f2a3"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "97df4ed41c7f54150c824b44962ef270d2198122",
-    "expectedCommit": "cadre(implement): start rename-orc-notes",
-    "approvedArtifacts": [
-      "executions/execution-2026-11-29T16-47-40-074Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-11-29T16:47:40.074Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-11-29T16-47-40-074Z",
     "journal": "executions/execution-2026-11-29T16-47-40-074Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "graphDigest": "0ea73d65a00725cbfe5182ba8d5d7c272b81f4a696266452396e2dcc05fe28f5",
-    "planRevision": 1
+    "planRevision": 1,
+    "graphDigest": "0ea73d65a00725cbfe5182ba8d5d7c272b81f4a696266452396e2dcc05fe28f5"
   },
-  "lastExecution": null,
   "reviewCycles": [],
   "history": [
     {
       "action": "track",
       "commit": "op:track-9de949c4d0436dc0de6dcb493a8a4da3"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-9069d51b4f3bc6811dfaa1885066f2a3",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "97df4ed41c7f54150c824b44962ef270d2198122",
+        "expectedCommit": "cadre(implement): start rename-orc-notes",
+        "approvedArtifacts": [
+          "executions/execution-2026-11-29T16-47-40-074Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-11-29T16:47:40.074Z",
+        "executionId": "2026-11-29T16-47-40-074Z",
+        "journal": "executions/execution-2026-11-29T16-47-40-074Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "0ea73d65a00725cbfe5182ba8d5d7c272b81f4a696266452396e2dcc05fe28f5",
+        "planRevision": 1
+      }
     }
   ]
 }
