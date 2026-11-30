@@ -109,7 +109,7 @@ Orc Notes runs on the user's machine. Its only network traffic is checking for a
 - One bundle, at one version: the desktop app, the CLI inside it, and the skill. v1 has no install without the app.
 - It installs only through Homebrew, from the Hexsis tap: `brew install --cask hexsis-llc/tap/orc-notes`. The cask puts the app in `/Applications` and links the CLI onto the user's PATH from inside the app, and the app updates itself ([operations/install.md](../operations/install.md)).
 - Releases are unsigned for now: macOS asks the person to allow the app the first time they open it.
-- Releases come from GitHub Releases, so the repository must be public before the first one.
+- Releases are built on the owner's Mac and published to GitHub Releases, so the repository must be public before the first one ([operations/release.md](../operations/release.md)).
 - macOS first; Linux and Windows later.
 - MIT licence.
 
