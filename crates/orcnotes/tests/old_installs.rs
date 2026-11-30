@@ -201,3 +201,53 @@ mod given_the_old_cli_installed_by_task_install {
         );
     }
 }
+
+mod given_the_old_cli_installed_under_asdfs_rust {
+    use super::*;
+
+    // Before `task install`, the old CLI was installed with `cargo install`
+    // under an asdf Rust, which leaves a shim `asdf reshim rust` recreates;
+    // the advice removes the binary behind it, then the shim.
+    #[test]
+    fn when_a_write_runs_then_the_advice_uninstalls_it_from_that_rust_and_reshims() {
+        let env = Env::with_session();
+        let asdf = env.root.path().join("asdf");
+        let shims = asdf.join("shims");
+        write_executable(&shims.join(legacy::CLI));
+        let rust = asdf.join("installs/rust/1.99.0");
+        write_executable(&rust.join("bin").join(legacy::CLI));
+        let mut command = env.command(&env.repo);
+        command.env("ASDF_DATA_DIR", &asdf).env(
+            "PATH",
+            std::env::join_paths([shims, env.bin.clone()]).unwrap(),
+        );
+        let output = command
+            .args([
+                "--json",
+                "--session",
+                "s1",
+                "entry",
+                "add",
+                "Ship it",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+                "--next-step",
+                "Write it",
+                "--next-by",
+                "agent",
+            ])
+            .output()
+            .unwrap();
+        let refused: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let message = refused["error"]["message"].as_str().unwrap();
+        assert!(
+            message.contains(&format!(
+                "`asdf exec cargo uninstall --root '{}' ornotes`",
+                rust.display()
+            )) && message.contains("`asdf reshim rust`"),
+            "{message}"
+        );
+    }
+}

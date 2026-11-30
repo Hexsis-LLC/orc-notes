@@ -11,7 +11,7 @@ Each `Then` checks the claim in its own name, and nothing that another feature o
 | The test says                                     | Assert                                                     | Not                                                  |
 | ------------------------------------------------- | ---------------------------------------------------------- | ---------------------------------------------------- |
 | A status added after Doing appears right after it | the index of the new status is the index of `Doing` plus 1 | the workflow's whole status list equals a fixed list |
-| `ornotes show` prints the entry's status          | the output contains the status                             | the whole output equals a fixed string               |
+| `orcnotes show` prints the entry's status          | the output contains the status                             | the whole output equals a fixed string               |
 | A deleted entry is left out of the session's list | the listed IDs don't contain the deleted entry's ID        | the whole list                                       |
 
 Use a contains check, an order comparison, or a filter to the items under test before an equality check.
@@ -22,7 +22,7 @@ Some lists must fail on any addition, because an addition needs a person to revi
 
 - the commands, flags, and machine-readable output fields the CLI offers agents, which agents depend on;
 - the fields an export returns;
-- the network origins OR Notes may reach, which the offline-only decision limits to update checks and downloads.
+- the network origins Orc Notes may reach, which the offline-only decision limits to update checks and downloads.
 
 ## Delete the tests of a removed feature
 
@@ -67,7 +67,7 @@ mod given_a_workspace_with_the_baseline {
 }
 ```
 
-Utilities used by one test file go at the bottom of that file. Utilities shared by several test files of a crate go in its `tests/support/` folder, which each test file loads with `mod support;`. Every test that touches storage sets `ORNOTES_DATA_DIR`, and every test that installs the skill sets `CLAUDE_CONFIG_DIR`, to a temporary folder, so no test reads or writes real data.
+Utilities used by one test file go at the bottom of that file. Utilities shared by several test files of a crate go in its `tests/support/` folder, which each test file loads with `mod support;`. Every test that touches storage sets `ORCNOTES_DATA_DIR`, and every test that installs the skill sets `CLAUDE_CONFIG_DIR`, to a temporary folder, so no test reads or writes real data.
 
 ## Write Given/When/Then in Vitest
 
@@ -99,6 +99,6 @@ Find elements the way a person would, by role, label, or text, and not by class 
 
 The desktop app's commands are plain Rust functions over the app state, wrapped by thin `#[tauri::command]` functions. Test the plain functions, and the wrappers through `tauri::test`'s mock runtime, with the same Given/When/Then modules as any Rust test.
 
-- Each test builds its state with `tests/support`: a temporary data folder seeded through `ornotes-core`'s read-write store, and a fixed host, whose Claude Code folder is another temporary folder and whose CLI isn't found. It then runs the command over the app's read-only store. No test runs the login shell or the installed `ornotes`, or reads the real Claude Code folder; `tests/isolation.rs` fails if a test names the system host, the real data folder, or the environment variables they read, and `task check` runs these tests through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so code that still reaches one fails.
+- Each test builds its state with `tests/support`: a temporary data folder seeded through `orcnotes-core`'s read-write store, and a fixed host, whose Claude Code folder is another temporary folder and whose CLI isn't found. It then runs the command over the app's read-only store. No test runs the login shell or the installed `orcnotes`, or reads the real Claude Code folder; `tests/isolation.rs` fails if a test names the system host, the real data folder, or the environment variables they read, and `task check` runs these tests through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so code that still reaches one fails.
 - A test that a command doesn't write checks the database's `data_version`, row counts, and newest version ID before and after.
 - The command list, the granted permissions, and the CSP's origins are contract lists: pin them exactly, as [Pin a whole list only where the list is the contract](#pin-a-whole-list-only-where-the-list-is-the-contract) says, with a comment that an addition needs review against [ADR 0007](../adr/0007-desktop-app-read-only-boundary.md).

@@ -1,8 +1,8 @@
 # The Desktop App
 
-How the OR Notes desktop app is built: its structure, its routes, and the contract between its Rust backend and its Svelte front end. Read this before you change `apps/desktop`. The product side is in [overview.md](../product/overview.md#the-desktop-app); the boundary, live updates, and routing are in ADRs [0007](../adr/0007-desktop-app-read-only-boundary.md), [0008](../adr/0008-desktop-app-live-updates.md), and [0009](../adr/0009-desktop-app-deep-links-and-routes.md).
+How the Orc Notes desktop app is built: its structure, its routes, and the contract between its Rust backend and its Svelte front end. Read this before you change `apps/desktop`. The product side is in [overview.md](../product/overview.md#the-desktop-app); the boundary, live updates, and routing are in ADRs [0007](../adr/0007-desktop-app-read-only-boundary.md), [0008](../adr/0008-desktop-app-live-updates.md), and [0009](../adr/0009-desktop-app-deep-links-and-routes.md).
 
-The app is a read-only view for people ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)). It reads everything through `ornotes-core` over a read-only connection, and writes only the skill copy, the update-check switch in the data folder's `settings.json` (`set_update_check`), its log, and its view preferences.
+The app is a read-only view for people ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)). It reads everything through `orcnotes-core` over a read-only connection, and writes only the skill copy, the update-check switch in the data folder's `settings.json` (`set_update_check`), its log, and its view preferences.
 
 ## Structure
 
@@ -17,12 +17,12 @@ apps/desktop/
     lib/components/     shared components, grouped by screen
     lib/testing/        test helpers, including every view as the router reaches it
     routes/             one folder per route below
-  src-tauri/            the Rust shell, the `ornotes-desktop` crate in the Cargo workspace
+  src-tauri/            the Rust shell, the `orcnotes-desktop` crate in the Cargo workspace
     src/commands.rs     the commands as plain functions over the app state
     src/ipc.rs          their Tauri wrappers, taking the contract's named arguments
     src/state.rs        the read-only store, reopened when the database appears or changes schema
     src/watcher.rs      the `data_version` poller (ADR 0008)
-    src/deep_link.rs    the `ornotes` scheme (ADR 0009)
+    src/deep_link.rs    the `orcnotes` scheme (ADR 0009)
     src/menu.rs         the app menu
     src/macos.rs        the window chrome, through AppKit
     src/versions.rs     the versions Settings shows; src/updater.rs, the switched-off updater
@@ -32,7 +32,7 @@ apps/desktop/
 ```
 
 - SvelteKit runs with `@sveltejs/adapter-static` in SPA mode: `fallback: 'index.html'`, `ssr = false`, and no prerendering. Tauri serves the built front end from `apps/desktop/build`, so the Rust crate builds after the front end.
-- The app's identifier is `com.exaby73.ornotes`, its product name is "OR Notes", and its version is the Cargo workspace's.
+- The app's identifier is `com.hexsis.orcnotes`, its product name is "Orc Notes", and its version is the Cargo workspace's.
 - The front end never touches the database or the file system. It calls the commands below through `@tauri-apps/api`'s `invoke`, and listens for the events below.
 
 ## Routes
@@ -69,10 +69,10 @@ Each map is a canvas that pans and zooms like Figma's ([decision](../product-dec
 - **The camera:** a pan and a zoom, `{ x, y, zoom }`, where a map point `(mx, my)` is drawn at `(x + mx × zoom, y + my × zoom)` (`src/lib/components/map/camera.ts`). The map is laid out once at 100% and moved by one CSS `transform` on its layer, so a gesture never lays out a card again. The layer takes `will-change: transform` only during a gesture, so at rest WebKit draws text sharp at the new zoom.
 - **Pan:** two-finger scrolling and the wheel pan in both directions, through a non-passive `wheel` listener that stops the page scrolling. A drag on empty canvas, or with Space held, or with the middle button, pans; a drag that starts on a card, link, or button doesn't. Arrow keys pan 64 px, or 256 px with Shift, while the canvas itself has focus.
 - **Zoom:** WebKit's `gesturestart` and `gesturechange` (a trackpad pinch) and the wheel with Cmd or Ctrl zoom about the pointer, at most 1.25× an event. Cmd +, Cmd −, and Cmd 0 step through 10, 25, 50, 75, 100, 125, 150, 200, 300, and 400% about the canvas's centre, or go to 100%; Shift 1 fits. Zoom stays between 10% and 400%. None of these keys acts while a text field has focus.
-- **Zoom control and key:** bottom left, on the gutter: zoom out, the zoom as a percentage, zoom in, Fit, and 100%, each with its shortcut in its tooltip, then a Key button. The key is closed by default ([decision](../product-decisions.md#hide-the-maps-key-ring-the-canvas-only-for-the-keyboard-and-dot-its-background)); the button opens it as a panel above, and the button, Esc, or a click outside closes it. Whether it's open is remembered on this machine (`ornotes.showMapKey`).
+- **Zoom control and key:** bottom left, on the gutter: zoom out, the zoom as a percentage, zoom in, Fit, and 100%, each with its shortcut in its tooltip, then a Key button. The key is closed by default ([decision](../product-decisions.md#hide-the-maps-key-ring-the-canvas-only-for-the-keyboard-and-dot-its-background)); the button opens it as a panel above, and the button, Esc, or a click outside closes it. Whether it's open is remembered on this machine (`orcnotes.showMapKey`).
 - **Focus ring:** the canvas takes focus so arrow keys can pan it, and shows a 2 px ring inside its edge only after keyboard input. WebKit keeps `:focus-visible` on a container a click focuses, so the app follows the input modality itself (`src/lib/nav/modality.svelte.ts`): a key sets it, a pointer press clears it, and pressing the canvas after Tab hides the ring while focus stays. Every container that takes focus (`tabindex`, not a control) follows the same rule through `<html data-input>`.
 - **Dot grid:** a dot every 24 px of the map, one `radial-gradient` background on the canvas whose size and position follow the camera, in `--line-2` so it never competes with the cards. Below 50% every 4th dot shows, and below 20% they fade out, gone at 10%. It eases only with the zoom control's and keys' zooms, never with reduced motion.
-- **Opening:** a map opens centred on the card in `?focus=` at the zoom that shows it whole (never above 100%), or else where it was left on this machine (`ornotes.camera.<workspace>[/session/<s> | /entry/<e>]`), or else fitted to its cards from the canvas's top left, never above 100%, with the map's own padding as the margin, so a map that fits at 100% opens with its cards on the gutter, as before the canvas. Fit (Shift 1) does the same. A card that takes focus while it's off screen, such as the card you come back to, is centred at the zoom the map has; one in view stays where it is. The map remembers its view when it closes, too, so Back returns to it as it was.
+- **Opening:** a map opens centred on the card in `?focus=` at the zoom that shows it whole (never above 100%), or else where it was left on this machine (`orcnotes.camera.<workspace>[/session/<s> | /entry/<e>]`), or else fitted to its cards from the canvas's top left, never above 100%, with the map's own padding as the margin, so a map that fits at 100% opens with its cards on the gutter, as before the canvas. Fit (Shift 1) does the same. A card that takes focus while it's off screen, such as the card you come back to, is centred at the zoom the map has; one in view stays where it is. The map remembers its view when it closes, too, so Back returns to it as it was.
 - **Motion:** the zoom control's and the keys' zooms ease for 150 ms; gestures follow the fingers. With reduced motion, every zoom is an instant jump.
 - **Kept:** chain highlighting, drill-down, filter dimming, the dismissed-fog toggle, the cards' focus order, and the list below 640 px work as before; the list has no canvas.
 
@@ -86,7 +86,7 @@ Every card, row, and item that opens an entry is a place, `data-place="<workspac
 - **Where you were:** Back and Forward restore the page as it was left: each scrolled box's position (saved per history entry, restored once the page draws far enough), the filters in the address, and a map's pan and zoom, which wins over the address's `?focus=` when the map is reached by Back or Forward.
 - **The lineage:** the breadcrumb is the workspace, the view (Map, List, Kanban, or the tab), each entry in the "part of" chain, and the current entry or map, with each entry's ID before its title. It follows the entry's real chain, so a link straight to a deep entry still shows every level. Every crumb but the last goes up to its level: the view opens with the level below's card or row highlighted, and a parent opens its own map centred on the child you came from, highlighted. Going up is a new page in the history. Entry detail's view is the workspace's remembered view. Past four crumbs, the middle ones fold into a "…" menu, as a macOS path control does, keeping the first and the last two (`src/lib/nav/lineage.ts`, `Crumbs.svelte`).
 - **Nested maps:** an entry's own map names its entry in its header with the map glyph, and a card that opens a map shows a bordered mark with the map glyph, how many entries are inside, and its fog, with a tooltip saying it opens that map.
-- **The app menu:** Settings… (⌘,) opens Settings, and About OR Notes opens Settings at its About section.
+- **The app menu:** Settings… (⌘,) opens Settings, and About Orc Notes opens Settings at its About section.
 - **The list and the map** ([decision](../product-decisions.md#apply-the-maps-feedback-to-the-list-too-where-it-fits)):
 
   | Behaviour | Map | List | Kanban |
@@ -122,8 +122,8 @@ A toast confirms an action that has no result of its own on screen ([decision](.
 
 Settings lays out like a macOS settings pane: a heading over each group, a bordered box of rows, the label on the left in one 200 px column, the value in the next, and the control on the right ([decision](../product-decisions.md#show-every-update-setting-built-and-switched-off)).
 
-- **Updates:** "Check for updates automatically", the switch the CLI shares, written to the data folder's `settings.json`; the status, which today says plainly that updates aren't available because OR Notes isn't published; when the last check ran; and Check now, disabled with that reason as its description.
-- **Versions:** the desktop app, with Update app; the `ornotes` CLI on the login shell's `PATH`, its path, and whether it matches the app, with Install CLI or Update CLI; the Claude Code skill's version, content hash, whether an agent has acknowledged it, and its path, with Install, Update, and Remove, which work today from the bundled copy; and each workspace repository's per-project copy that's out of date. Update app and the CLI's action need a release, so they're disabled, and the group's footer gives the reason they're described by.
+- **Updates:** "Check for updates automatically", the switch the CLI shares, written to the data folder's `settings.json`; the status, which today says plainly that updates aren't available because Orc Notes isn't published; when the last check ran; and Check now, disabled with that reason as its description.
+- **Versions:** the desktop app, with Update app; the `orcnotes` CLI on the login shell's `PATH`, its path, and whether it matches the app, with Install CLI or Update CLI; the Claude Code skill's version, content hash, whether an agent has acknowledged it, and its path, with Install, Update, and Remove, which work today from the bundled copy; and each workspace repository's per-project copy that's out of date. Update app and the CLI's action need a release, so they're disabled, and the group's footer gives the reason they're described by.
 - **About:** the version, the MIT licence, the repository (opened in the browser), and the data folder, with Reveal in Finder.
 - Updates are built and switched off ([ADR 0011](../adr/0011-desktop-app-updater.md)): nothing on this screen reaches the network.
 
@@ -200,21 +200,21 @@ type Instruction = {
 | `workspace_instructions` | `{ workspace }` | `{ instructions: Instruction[], workflows: Workflow[] }`, the workflows as the generated reference shows them |
 | `build_reference` | `{ target }` | `{ reference: string }`; `target` names a workspace, session, entry, human note, version, comparison, filtered view, or instruction |
 | `resolve_reference` | `{ reference }` | `{ route: string }`, the app path from the table above, after checking that what it names exists |
-| `setup_prompt` | `{ options: { harness, repository: string \| null, session: string \| null, repository_rule: boolean } }` | `{ prompt: string }`, the core's setup prompt (`ornotes_core::setup_prompt`); it reads and writes nothing, and refuses an unknown harness with `HARNESS_UNKNOWN` and an invalid session name with `INVALID_NAME` |
-| `app_versions` | none | `{ app: { version }, cli: { found: boolean; version: string \| null; path: string \| null; matches: boolean }, skills: { harness; path; installed: boolean; version: string \| null; content: string \| null; copy: 'missing' \| 'current' \| 'newer' \| 'outdated' \| 'unreadable' }[], skill: { version; content; acknowledged: boolean \| null }, project_copies: { workspace; path; copy }[], about: { license; repository; data_dir }, mismatch: boolean }`. `project_copies` lists each workspace repository's `.claude/skills/ornotes/SKILL.md` that isn't the app's; `acknowledged` is null when the database can't be read. |
+| `setup_prompt` | `{ options: { harness, repository: string \| null, session: string \| null, repository_rule: boolean } }` | `{ prompt: string }`, the core's setup prompt (`orcnotes_core::setup_prompt`); it reads and writes nothing, and refuses an unknown harness with `HARNESS_UNKNOWN` and an invalid session name with `INVALID_NAME` |
+| `app_versions` | none | `{ app: { version }, cli: { found: boolean; version: string \| null; path: string \| null; matches: boolean }, skills: { harness; path; installed: boolean; version: string \| null; content: string \| null; copy: 'missing' \| 'current' \| 'newer' \| 'outdated' \| 'unreadable' }[], skill: { version; content; acknowledged: boolean \| null }, project_copies: { workspace; path; copy }[], about: { license; repository; data_dir }, mismatch: boolean }`. `project_copies` lists each workspace repository's `.claude/skills/orcnotes/SKILL.md` that isn't the app's; `acknowledged` is null when the database can't be read. |
 | `skill_install` | `{ harness }` | The `skills` entry for that harness after the install. |
 | `skill_update` | `{ harness }` | The `skills` entry after the update. |
 | `skill_remove` | `{ harness }` | The `skills` entry after the removal. |
-| `update_status` | none | `{ enabled: boolean, reason: string \| null, settings: { check_for_updates: boolean; last_checked_at; latest_release; acknowledged_releases: string[] }, settings_path, availability: { state: 'unknown' \| 'up_to_date' } \| { state: 'newer'; version }, repository }` from `ornotes_core::updates` |
+| `update_status` | none | `{ enabled: boolean, reason: string \| null, settings: { check_for_updates: boolean; last_checked_at; latest_release; acknowledged_releases: string[] }, settings_path, availability: { state: 'unknown' \| 'up_to_date' } \| { state: 'newer'; version }, repository }` from `orcnotes_core::updates` |
 | `set_update_check` | `{ enabled: boolean }` | The `update_status` result after writing the switch to `settings.json`. |
 | `check_for_updates` | none | `{ check: { outcome: 'disabled'; reason } \| { outcome: 'off' } \| { outcome: 'not_due' } \| { outcome: 'checked'; availability }, status }`. While updates are switched off it's always `disabled`, and nothing is asked. |
 | `reveal_data_folder` | none | `null`, after Finder shows the data folder. |
 
-The app shows no overdue or stale state. One that's added comes from `ornotes_core::staleness`, which measures overdue from `entries.checked_at`, never from `updated_at`.
+The app shows no overdue or stale state. One that's added comes from `orcnotes_core::staleness`, which measures overdue from `entries.checked_at`, never from `updated_at`.
 
-`rollup` is what's inside an entry at any depth, from `ornotes_core::rollup` (FR-040): `{ waiting: { id, title, parent }[], done, total, open_fog, blocked }`, or `null` for an entry with nothing inside. It counts descendants through "part of" links, leaving out deleted entries and entries of deleted sessions, as every view does. `waiting` lists the descendants whose status needs the human, by number; `blocked` counts the ones still to do whose blockers aren't all done; `open_fog` counts open fog on the descendants.
+`rollup` is what's inside an entry at any depth, from `orcnotes_core::rollup` (FR-040): `{ waiting: { id, title, parent }[], done, total, open_fog, blocked }`, or `null` for an entry with nothing inside. It counts descendants through "part of" links, leaving out deleted entries and entries of deleted sessions, as every view does. `waiting` lists the descendants whose status needs the human, by number; `blocked` counts the ones still to do whose blockers aren't all done; `open_fog` counts open fog on the descendants.
 
-Only OR Notes' own management writes anything (ADR 0007): the three skill commands write only the skill's file, and `set_update_check` writes only the update-check switch in the data folder's `settings.json`, which the CLI shares; none writes the database. The skill gate from [ADR 0006](../adr/0006-acknowledgement-model.md) applies to a copy the app installs or updates as to one the CLI writes: the CLI holds writes until an agent rereads it and runs `ornotes skills ack`, which Settings says after an install or update. `machine_instructions` and `workspace_instructions` leave out instructions removed with `ornotes instructions remove`. The human note's text appears only in `human_note` and in `compare`'s `human_note_diff`; every other command carries `has_human_note` alone, as the CLI's reads do.
+Only Orc Notes' own management writes anything (ADR 0007): the three skill commands write only the skill's file, and `set_update_check` writes only the update-check switch in the data folder's `settings.json`, which the CLI shares; none writes the database. The skill gate from [ADR 0006](../adr/0006-acknowledgement-model.md) applies to a copy the app installs or updates as to one the CLI writes: the CLI holds writes until an agent rereads it and runs `orcnotes skills ack`, which Settings says after an install or update. `machine_instructions` and `workspace_instructions` leave out instructions removed with `orcnotes instructions remove`. The human note's text appears only in `human_note` and in `compare`'s `human_note_diff`; every other command carries `has_human_note` alone, as the CLI's reads do.
 
 ### Errors
 
@@ -226,8 +226,8 @@ A failed command rejects with `{ code: string, message: string, details: object 
 | --- | --- | --- |
 | `data-changed` | none | Another process committed to the database, or it appeared, changed schema, or was replaced: deleted, or another file renamed over it, which the app notices by the file's device and inode (ADR 0008). The visible view fetches its data again, keeping filters, scroll, and focus. |
 | `refresh` | none | The person asked for a manual refresh from the app menu (`Cmd+R`). The front end treats the toolbar button the same way. |
-| `menu` | `{ item: 'about' \| 'settings' \| 'open-reference' \| 'copy-link' }` | The person chose About OR Notes, Settings… (`Cmd+,`), Open Reference (`Cmd+L`), or Copy Link (`Cmd+Shift+C`) from the app menu. A menu shortcut takes its key before the webview sees it, so the front end does here what the shortcut does in the window. |
-| `open-reference` | `{ reference: string }` | macOS opened an `ornotes://` reference (ADR 0009). The front end routes it as the Open reference field does. The reference that launched the app arrives before the front end listens, so the front end also reads it once with the deep-link plugin's `getCurrent`. |
+| `menu` | `{ item: 'about' \| 'settings' \| 'open-reference' \| 'copy-link' }` | The person chose About Orc Notes, Settings… (`Cmd+,`), Open Reference (`Cmd+L`), or Copy Link (`Cmd+Shift+C`) from the app menu. A menu shortcut takes its key before the webview sees it, so the front end does here what the shortcut does in the window. |
+| `open-reference` | `{ reference: string }` | macOS opened an `orcnotes://` reference (ADR 0009). The front end routes it as the Open reference field does. The reference that launched the app arrives before the front end listens, so the front end also reads it once with the deep-link plugin's `getCurrent`. |
 
 ## Visual design
 
@@ -292,16 +292,16 @@ The name people see is `productName` and the copyright is `bundle.copyright`, bo
 
 | Key | Value | From |
 | --- | --- | --- |
-| `CFBundleName`, `CFBundleDisplayName` | OR Notes | `productName` |
-| `CFBundleIdentifier` | `com.exaby73.ornotes` | `identifier` (ADR 0002) |
+| `CFBundleName`, `CFBundleDisplayName` | Orc Notes | `productName` |
+| `CFBundleIdentifier` | `com.hexsis.orcnotes` | `identifier` (ADR 0002) |
 | `CFBundleShortVersionString`, `CFBundleVersion` | The workspace's version, such as 0.3.0 | The crate's `version.workspace = true`; the config sets no `version` or `bundleVersion` |
 | `NSHumanReadableCopyright` | © 2026 Hexsis Limited. MIT License. | `bundle.copyright`, which a test keeps equal to `LICENSE`'s holder and year |
 | `LSApplicationCategoryType` | `public.app-category.developer-tools` | `bundle.category`, `DeveloperTool` |
 | `LSMinimumSystemVersion` | 13.0 | `bundle.macOS.minimumSystemVersion` |
-| `CFBundleURLTypes` | The `ornotes` scheme | The deep-link plugin's `schemes` (ADR 0009) |
+| `CFBundleURLTypes` | The `orcnotes` scheme | The deep-link plugin's `schemes` (ADR 0009) |
 | `CFBundleIconFile`, `CFBundleIconName` | `icon.icns`, and on macOS 26 and later the Icon Composer icon in `Assets.car` | `bundle.icon`, made from the masters in [brand/](brand/README.md) |
 
-The app has no system About panel: About OR Notes opens Settings at its About section, which names the version, the licence, and the repository.
+The app has no system About panel: About Orc Notes opens Settings at its About section, which names the version, the licence, and the repository.
 
 ### The window
 

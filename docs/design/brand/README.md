@@ -1,6 +1,6 @@
 # Brand Assets
 
-The Orc Notes mascot, app icon, and wordmark: concept C, Lookout, an orc peering over the note it holds, which the owner picked on 2026-11-29 ([decision](../../product-decisions.md#use-concept-c-lookout-as-the-orc-notes-mascot-and-app-icon)). The app keeps the name "OR Notes" until the rename track; only the artwork is Orc Notes' so far. Use these files; don't redraw the mark.
+The Orc Notes mascot, app icon, and wordmark: concept C, Lookout, an orc peering over the note it holds, which the owner picked on 2026-11-29 ([decision](../../product-decisions.md#use-concept-c-lookout-as-the-orc-notes-mascot-and-app-icon)). The app carries the name Orc Notes since the rename ([decision](../../product-decisions.md#rename-or-notes-to-orc-notes)). Use these files; don't redraw the mark.
 
 ## Files
 

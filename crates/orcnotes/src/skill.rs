@@ -206,9 +206,11 @@ pub fn ensure_no_leftovers(cwd: &Path) -> Result<()> {
     if leftovers.is_empty() {
         return Ok(());
     }
+    // Each command in its own backticks, in order, as an agent runs them.
     let commands: Vec<String> = leftovers
         .iter()
-        .map(|leftover| format!("`{}`", leftover.remove))
+        .flat_map(|leftover| leftover.remove.split(" && "))
+        .map(|command| format!("`{command}`"))
         .collect();
     let items: Vec<serde_json::Value> = leftovers
         .iter()
@@ -241,13 +243,29 @@ pub fn ensure_no_leftovers(cwd: &Path) -> Result<()> {
 fn leftovers(cwd: &Path) -> Result<Vec<Leftover>> {
     let mut found = Vec::new();
     for binary in old_binaries_on_path() {
-        let remove = match cargo_install_root(&binary) {
-            Some(root) => format!(
+        let remove = if let Some(roots) = asdf_rust_roots(&binary) {
+            // A shim `asdf reshim rust` recreates from the binary under an
+            // asdf Rust: remove each such binary, then the shim.
+            let mut steps: Vec<String> = roots
+                .iter()
+                .map(|root| {
+                    format!(
+                        "asdf exec cargo uninstall --root {} {}",
+                        shell_quote(root),
+                        legacy::CLI
+                    )
+                })
+                .collect();
+            steps.push("asdf reshim rust".to_owned());
+            steps.join(" && ")
+        } else if let Some(root) = cargo_install_root(&binary) {
+            format!(
                 "cargo uninstall --root {} {}",
                 shell_quote(&root),
                 legacy::CLI
-            ),
-            None => format!("rm {}", shell_quote(&binary)),
+            )
+        } else {
+            format!("rm {}", shell_quote(&binary))
         };
         found.push(Leftover {
             kind: "binary",
@@ -295,6 +313,32 @@ fn old_binaries_on_path() -> Vec<PathBuf> {
         }
     }
     found
+}
+
+/// When `binary` is asdf's `ornotes` shim, the install folders of the asdf
+/// Rusts whose `bin` holds an `ornotes`, which may be none for a stale shim.
+fn asdf_rust_roots(binary: &Path) -> Option<Vec<PathBuf>> {
+    let data = std::env::var_os("ASDF_DATA_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|home| !home.is_empty())
+                .map(|home| PathBuf::from(home).join(".asdf"))
+        })?;
+    if binary.parent() != Some(data.join("shims").as_path()) {
+        return None;
+    }
+    let mut roots: Vec<PathBuf> = std::fs::read_dir(data.join("installs").join("rust"))
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+                .filter(|root| is_executable(&root.join("bin").join(legacy::CLI)))
+                .collect()
+        })
+        .unwrap_or_default();
+    roots.sort();
+    Some(roots)
 }
 
 /// `~/.local` when `binary` is `~/.local/bin/ornotes`, where `task install`

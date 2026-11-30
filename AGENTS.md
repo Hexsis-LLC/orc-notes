@@ -1,6 +1,6 @@
-# OR Notes
+# Orc Notes
 
-OR Notes is a local desktop app and CLI where orchestrator agents keep track of everything they have committed to, so nothing slips: entries in sessions, following workflows whose statuses and transitions the agents define and evolve. The app is a read-only view for people. It is open source.
+Orc Notes is a local desktop app and CLI where orchestrator agents keep track of everything they have committed to, so nothing slips: entries in sessions, following workflows whose statuses and transitions the agents define and evolve. The app is a read-only view for people. It is open source.
 
 Read these before changing anything:
 

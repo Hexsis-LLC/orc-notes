@@ -1,6 +1,6 @@
 # Set Up a Machine
 
-How to go from a fresh machine to a passing `task check`, and how to change the tools OR Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)). Read this before you set up a machine, or add, remove, or upgrade a tool.
+How to go from a fresh machine to a passing `task check`, and how to change the tools Orc Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)). Read this before you set up a machine, or add, remove, or upgrade a tool.
 
 ## What you need first
 
@@ -25,9 +25,9 @@ task check
 
 ## Install the CLI
 
-`task install` builds the `ornotes` CLI from the checkout with the pinned Rust and installs it into `~/.local/bin`, outside asdf's per-version folders, so `ornotes` runs from any folder whatever Rust asdf selects there. Put `~/.local/bin` on your `PATH` ahead of any other `ornotes`. `task install` refuses, naming the folder, when `~/.local/bin` isn't on `PATH` or another `ornotes` comes first.
+`task install` builds the `orcnotes` CLI from the checkout with the pinned Rust and installs it into `~/.local/bin`, outside asdf's per-version folders, so `orcnotes` runs from any folder whatever Rust asdf selects there. Put `~/.local/bin` on your `PATH` ahead of any other `orcnotes`. `task install` refuses, naming the folder, when `~/.local/bin` isn't on `PATH` or another `orcnotes` comes first.
 
-A machine that installed `ornotes` under asdf's Rust before `task install` existed, with `cargo install` and `asdf reshim rust`, has an `ornotes` shim in asdf's shims folder, which comes first on `PATH`. Removing only the shim doesn't last: the next `task setup` runs `asdf reshim rust`, which makes it again from the binary still in asdf's install folder. Remove that binary instead. It sits in the install folder of the asdf Rust that was selected when you installed it, `$ASDF_DATA_DIR/installs/rust/<version>`, or `~/.asdf/installs/rust/<version>` by default. That can be a Rust other than the one this checkout pins, and the pinned Rust's cargo looks only in its own install folder, so name the folder. From this checkout, for each folder whose `bin` holds an `ornotes`, run `asdf exec cargo uninstall --root <that folder> ornotes`; for example, `asdf exec cargo uninstall --root ~/.asdf/installs/rust/1.99.0 ornotes`. Then run `asdf reshim rust`, then `task install`. `task install` names each of those folders, with the same steps, when it finds that shim.
+A machine that installed the CLI from before the rename to Orc Notes, `ornotes`, under asdf's Rust (before `task install` existed, with `cargo install` and `asdf reshim rust`) has an `ornotes` shim in asdf's shims folder. Removing only the shim doesn't last: the next `task setup` runs `asdf reshim rust`, which makes it again from the binary still in asdf's install folder. `orcnotes` refuses writes while that shim is on `PATH` (`LEGACY_INSTALL_FOUND`), naming, for each asdf Rust whose `bin` holds an `ornotes`, the exact `asdf exec cargo uninstall --root <that folder> ornotes`, then `asdf reshim rust`. The binary sits in the install folder of the asdf Rust that was selected when it was installed, `$ASDF_DATA_DIR/installs/rust/<version>`, or `~/.asdf/installs/rust/<version>` by default, which can be a Rust other than the one this checkout pins, so the commands name the folder.
 
 ## The pinned tools
 
