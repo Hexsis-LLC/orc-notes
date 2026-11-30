@@ -20,7 +20,7 @@ The service reads its settings from environment variables only, and refuses to s
 | --- | --- | --- |
 | `ORCNOTES_SYNC_ADMIN_SECRET` | Yes | The secret you sign in to the web UI with. At least 64 characters: make it with `openssl rand -hex 32`, which gives 64 random hex characters, 256 bits. Sign-in never locks, so this is what keeps guessing out. Machines never see it. |
 | `ORCNOTES_SYNC_PUBLIC_URL` | Yes | The `https://` address your machines use, such as `https://sync.example.com`. The web UI puts it in every connect command. `http://` is accepted only for `localhost`. |
-| `ORCNOTES_SYNC_TRUST_PROXY` | No | `true` behind a reverse proxy, which the compose file uses unless you set it: the service then counts each client under the address the proxy puts last in `X-Forwarded-For`, for its rate limits on connects and sign-in tries. It trusts the header only on a connection from a private or loopback address, as the proxy on Docker's network is. Set it to `false` when nothing sits in front of the service, as when you publish its port directly, so that no client can pick the address it's counted under. |
+| `ORCNOTES_SYNC_TRUST_PROXY` | No | `true` behind a reverse proxy, which the compose file uses unless you set it: the service then counts each client under the address the proxy puts last in `X-Forwarded-For`, for its rate limits on connects and wrong sign-in tries. It trusts the header only on a connection from a private or loopback address, as the proxy on Docker's network is. Set it to `false` whenever no reverse proxy sits in front of the service, as when you publish its port directly. This matters most when Docker publishes the port through its userland proxy, `docker-proxy`, as it does for a port bound to `127.0.0.1` or with Docker's iptables rules off: every connection then arrives from Docker's private gateway, so with `true` any client could pick the address it's counted under. That affects only the rate limits; the right secret always signs in. |
 | `ORCNOTES_SYNC_BACKUP_KEEP` | No | How many nightly backups to keep. 7 by default. |
 | `ORCNOTES_SYNC_DATA_DIR` | Set by the image | `/data`. |
 | `ORCNOTES_SYNC_PORT`, `ORCNOTES_SYNC_BIND` | No | 8080 and `0.0.0.0` by default. |
@@ -48,6 +48,7 @@ To try the service on your own machine:
 cd deploy/sync
 export ORCNOTES_SYNC_ADMIN_SECRET="$(openssl rand -hex 32)"
 export ORCNOTES_SYNC_PUBLIC_URL=http://localhost:8080
+export ORCNOTES_SYNC_TRUST_PROXY=false   # nothing sits in front of it here
 echo "$ORCNOTES_SYNC_ADMIN_SECRET"   # you sign in with this
 ```
 
