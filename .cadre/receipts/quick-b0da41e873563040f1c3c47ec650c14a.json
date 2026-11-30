@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-b0da41e873563040f1c3c47ec650c14a",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "aafb5cb4c22596fd78b9c9df1fe3c9209f21d71ea7f38f7efed3dbf1cbe1dcc9",
+  "baseCommit": "b373345362b9e1f3b5a5071b7fab7ba459310077",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/gh-shim-by-marker.json",
+      "sha256": "ec6e51bcac6868f814ed86597ecc6e50494022870e3827e3cbb35a68ca7f4057"
+    }
+  ]
+}
