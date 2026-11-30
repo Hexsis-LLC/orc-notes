@@ -1196,3 +1196,23 @@ mod given_a_file_in_the_old_folder_the_user_cant_read {
         assert!(data_move::resolve(base.path()).unwrap().is_some());
     }
 }
+
+// The new folder is the user's alone from the moment it exists, so a kill
+// right after it's made leaves no folder others can read (#51).
+#[cfg(unix)]
+mod given_a_move_killed_right_after_making_the_new_folder {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn then_the_new_folder_is_readable_only_by_the_user() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        base.kill_at(Stop::AfterClaim);
+        let mode = std::fs::metadata(base.new_folder())
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+}

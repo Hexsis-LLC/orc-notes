@@ -392,16 +392,19 @@ fn fresh_move(paths: &Paths, hooks: Hooks) -> Result<Option<DataMoved>> {
 /// Steps 2 to 6: everything up to and including the commit.
 fn before_commit(paths: &Paths, hooks: Hooks, created_new: &mut bool) -> Result<Journal> {
     let fail = |step: Step, error: Error| failed(step, paths, error);
-    match fs::create_dir(&paths.new) {
+    // Made the user's alone in the same call, so no kill leaves it open to
+    // others; the mode is set again in case the umask removed the owner's
+    // bits.
+    match create_private_dir(&paths.new) {
         Ok(()) => {
             *created_new = true;
+            stop(hooks, Stop::AfterClaim);
             make_private(&paths.new).map_err(|error| fail(Step::Claim, error))?;
         }
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(fail(Step::Claim, error.into())),
     }
     inject(hooks, Step::Claim).map_err(|error| fail(Step::Claim, error))?;
-    stop(hooks, Stop::AfterClaim);
 
     // An OR Notes process with the old database open could write to it
     // during the copy, or to the backup after the rename, and the write would
@@ -721,6 +724,17 @@ fn backup_path(old: &Path) -> PathBuf {
 
 fn stamp() -> String {
     clock::now().chars().filter(char::is_ascii_digit).collect()
+}
+
+/// Makes `dir` with mode `0700` in one call.
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)
 }
 
 fn make_private(dir: &Path) -> Result<()> {
