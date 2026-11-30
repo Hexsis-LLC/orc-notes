@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 1,
+  "quickId": "user-install-advice",
+  "title": "Tell users how they install Orc Notes, not task install",
+  "intent": "Tell users how they actually install Orc Notes (Homebrew on macOS, the orc-notes-bin package on Arch Linux) in the CLI's advice and the skill, keeping `task install` only where the text is about a build from a checkout",
+  "outcome": "The core's updates module gains BREW_INSTALL, PACKAGE (orc-notes-bin), listed() (moved from update.rs), install_advice(delivery) and newest_release_advice(delivery). SKILL_NEWER_THAN_CLI (core install and CLI check) and the skills status text for a newer copy now say, on macOS, update with `orcnotes update` or, where Orc Notes isn't installed, `brew install --cask hexsis-llc/tap/orc-notes`; on Linux, install the newest orc-notes-bin package with PACKAGE_UPDATE_COMMANDS. NOT_INSTALLED_CLI's generic message adds the platform's user install and keeps `task install` only as installing this build from its checkout. NOT_BUNDLED_CLI already scoped `task install` to checkouts and now reads the shared BREW_INSTALL. Error codes and details are unchanged. The skill's closing paragraph gives the macOS cask and the Arch package (minimal, since install.md has no Arch section yet), with `task install` for contributors; its NOT_INSTALLED_CLI and SKILL_NEWER_THAN_CLI rows say how to install or get the newer CLI. The setup prompt already scopes `task install` to checkouts and is unchanged.",
+  "acceptance": [
+    "No CLI message or skill text tells a user, rather than a contributor building from a checkout, to run `task install`",
+    "SKILL_NEWER_THAN_CLI and skills status give the platform's way to get the newest release, with tests",
+    "NOT_INSTALLED_CLI gives the platform's user install and keeps `task install` for a checkout build, with tests",
+    "Codes and details shapes are unchanged; the embedded skill and its hash stay in step with skills/orcnotes/SKILL.md",
+    "task check passes"
+  ],
+  "affectedPaths": [
+    "crates/orcnotes-core/src/skill.rs",
+    "crates/orcnotes-core/src/updates.rs",
+    "crates/orcnotes/src/commands/skills.rs",
+    "crates/orcnotes/src/commands/update.rs",
+    "crates/orcnotes/src/skill.rs",
+    "crates/orcnotes/tests/skill_gate.rs",
+    "crates/orcnotes/tests/skills.rs",
+    "skills/orcnotes/SKILL.md"
+  ],
+  "verification": [
+    {
+      "check": "task check",
+      "result": "passed",
+      "evidence": "Exit 0 on macOS: Prettier, ESLint, svelte-check, Vitest (57 files, 678 tests passed), the front-end build, scripts/check-names.sh, cargo fmt --check, clippy -D warnings, and every Rust test (3489 passed, 0 failed), the desktop crate's through scripts/test-desktop.sh."
+    },
+    {
+      "check": "Focused tests",
+      "result": "passed",
+      "evidence": "orcnotes-core updates::install_advice (9 passed); orcnotes tests skill_gate, skills, packaged_cli, skill_text, skill_ack, contract all passed, including the new SKILL_NEWER_THAN_CLI, skills status, and NOT_INSTALLED_CLI advice tests."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "c41f04262cbc468e73895d095691efe19c39177d09ed46eeb73d563930e75e42"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "fcbdd0370f4862a1e961accbaf8a5456a9e8a94168b8d898b8e18bac663545b2"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "e8d8c361625dc20fc5b36f5df93be8efbe5f914d1d79562a79d5279888c8c0f7"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "b9a8624129fd8f7f13c9942d736a166643243bc533431b0b4ba0e8a39531ec19"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "38996e8a5895e88a29a24c9766ff3ab203eadebb5708f83328ac217a60823708"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/state.json",
+      "sha256": "c10783d7b4be570fe78f2ce67d59d8711d428f33fa641ccfdfc1f2fbda541399"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T14-04-40-996Z.json",
+      "sha256": "89e232046724603ef902468e42128f8faeebf4748266628b7c1e6667e0568cb1"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/plan.md",
+      "sha256": "bdd238cc18e1e157ebe6c1546f24213737e46b0d1ebe71b92bcc7914c75d36fd"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/spec.md",
+      "sha256": "2761a0f5bc8dbaff17d02283a59acc195515dd36b7c400e35671b294f6518767"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "a7a93305c9db3d3278362a7507222a183065b6530d15b5bda08b54468a8f8d4c"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/state.json",
+      "sha256": "5e757d88343c43ab4461e6b9bf2bab0723d13df98116eb5565055537fc2370fe"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/state.json",
+      "sha256": "104aa70e2fcf5df751a5ab8adca7db177ad980063720a331a84aa059d138b289"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-4d597626cd65b5d2e8532b5db2c5794a",
+  "product": {
+    "baseCommit": "c6c3a912fffa662f63b40b744bb0ad2a10655c3e",
+    "verificationDigest": "8f505800dd698401b9fc21f6adb017c186faeed0e3ada69fd78a53a278a413fd",
+    "changes": [
+      {
+        "path": "crates/orcnotes-core/src/skill.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "b25cbc88928aaeec1b6b846c37575efbcfcf712bca54df698a31c47a3b082406"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "979c5aa1cddee22a0a9ab40a2c185f909d8ae4ef77e0ac980c19a155d928b73a"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/updates.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "00d458e286f0dbcfa20d4959199f8ff69629a28ea7ab04ec39e45adfae5f75cd"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "0bd2c91c03fb34a99b810d113ac0b6624a8ee350c500b36e9c9b562685fd384b"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/commands/skills.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "b0c575b01a94079546a9c0c1c8ee21497a4c65903f199572ec3ba818d83cd50e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c51094f7bfe7ce551a49a667176f4a17b8e477f7036cb2bc0158290d483de772"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/commands/update.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "3066b880b8b5267d68cfe858f74df99c3e390b33695494b70e5f96dee5eb1c67"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "029f7c430a84b45a091da18ca22ba70008de310def4a5bf2f129e605663c1d1d"
+        }
+      },
+      {
+        "path": "crates/orcnotes/src/skill.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "1219a19e0306199d5ffc3b9054baead94d3d8861372be6b304931c1d7676285a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "12c1dfb3c707c4918d960c0d290a66e48788c69624c3cf1e70210db887f1fe39"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/skill_gate.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "e253cfe4683fb3ed698e4a3b9748227bc8bf4b6ee40b5a1a001b39dee1c84d32"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "862a9f9bc877d3954900f53db67de203c1494a98e50bdc03b8ce85bf995bfde3"
+        }
+      },
+      {
+        "path": "crates/orcnotes/tests/skills.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "cb9a9c84547fbeb7fc99f6577d8276936d0663a26f5709eb3f83d645223d3b37"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "74caa4fdb138308b1793ef858126f8aeefba7970efb7f841fedbb2922fa31c20"
+        }
+      },
+      {
+        "path": "skills/orcnotes/SKILL.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "7b43ac24c578efce380cf9cfebd27a5cf4985394bcfcd0368389f7cbc551db2d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "0a9cf88c3f56bea82dc9fd4b3c1e2353f542bc5bc3489736e34aeb05bd3bb347"
+        }
+      }
+    ]
+  }
+}

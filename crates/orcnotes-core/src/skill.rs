@@ -320,8 +320,9 @@ pub fn install(path: &Path) -> Result<()> {
         return Err(Error::new(
             ErrorCode::SkillNewerThanCli,
             format!(
-                "the Orc Notes skill at {} is version {version}, newer than this CLI's {CLI_VERSION}, and Orc Notes never downgrades it: install the newer CLI with `task install`, or remove that copy",
-                path.display()
+                "the Orc Notes skill at {} is version {version}, newer than this CLI's {CLI_VERSION}, and Orc Notes never downgrades it: to get the newer CLI, {}; or remove that copy",
+                path.display(),
+                crate::updates::newest_release_advice(crate::updates::DELIVERY)
             ),
         ));
     }
