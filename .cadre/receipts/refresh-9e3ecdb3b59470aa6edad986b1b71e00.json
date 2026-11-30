@@ -1,0 +1,638 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-9e3ecdb3b59470aa6edad986b1b71e00",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "76c5d53baf10e169918afd5cbe79151af20d896204a7de46110a621c22fd1c26",
+  "baseCommit": "7189e5ca1bccb437375b492d5fe13e7f3e91f575",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/archive/.quick/post-release-docs-release-md.json",
+      "sha256": "7b0f30c69a0b39faa865047057418709c9ffd187b8bff23837903a2585c6d40a"
+    },
+    {
+      "path": ".cadre/archive/.quick/post-release-docs-review-1.json",
+      "sha256": "ddb8be37859840bf7b549ad392a093c258da6ac9f1fb1d6e200e349818afeedb"
+    },
+    {
+      "path": ".cadre/archive/.quick/post-release-docs.json",
+      "sha256": "a3fcb92c1949da455ae2246d4a34e02de7c2d443fadb7a278625e26567d32626"
+    },
+    {
+      "path": ".cadre/archive/.quick/root-readme.json",
+      "sha256": "1f62a99ae1c896470683b1783482b49531f1b2ad2efc4fa6e2d1e3ee7a872057"
+    },
+    {
+      "path": ".cadre/archive/.quick/session-exists-advice-review-2.json",
+      "sha256": "8eced20b6f8571e415af65c8aeb44966164a13975e19dd2d0b38ef1633bb0f2b"
+    },
+    {
+      "path": ".cadre/archive/.quick/session-exists-advice-review.json",
+      "sha256": "78f96336455f3cc1a06e605148750ba4539983daa774b7ce3923dc4937cb4cdc"
+    },
+    {
+      "path": ".cadre/archive/.quick/session-exists-deleted-at-advice.json",
+      "sha256": "6e4a87e9c5504802d88e9d82cc5aa43513887e94173fde313a10627121350ac4"
+    },
+    {
+      "path": ".cadre/archive/.quick/structured-human-notes-html-docs.json",
+      "sha256": "24ef7783d5704f3fc374d7c39bc6e383729a535214cbdff7c495e5b29e40da9c"
+    },
+    {
+      "path": ".cadre/archive/.quick/structured-human-notes-parser.json",
+      "sha256": "736bb4ec1fde7dc7dbd71c71a1d41b8f0498ccab77b6345d0ad620f898dc88ec"
+    },
+    {
+      "path": ".cadre/archive/.quick/structured-human-notes-review.json",
+      "sha256": "a6188fa56bb7e794666fe931ecf9dd1abc36a12b8061b7f7aeae34ebf8e39134"
+    },
+    {
+      "path": ".cadre/archive/.quick/structured-human-notes.json",
+      "sha256": "e24af7ee67e11f2a78d9add1167d76551e7a6a3db9e2c81ef135a320362f3783"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/dependency-context.json",
+      "sha256": "bdbbf0915e90825ff0724599fcc9a7d149508938e66ec5df856c37769885d8b7"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-28T23-43-24-319Z.json",
+      "sha256": "c8137fe972c5377ce946e7ecf3da1faf691a79023b98c7316c90086d6b385d6b"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T00-07-38-351Z.json",
+      "sha256": "72310a594e6b7d4487bd2a6ed7327560c3c7ac2074ffca512e4b7c8df6e2e4ec"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T00-16-14-382Z.json",
+      "sha256": "8850f3ce27575c3ea547cb64384fd915fe071edd477ec731eab3b7a2b5beea89"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T00-58-40-328Z.json",
+      "sha256": "9bf87cc09dd3b1131fa5889ccd340771ade9b4e23024ca38c419dcfa0608ff92"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T00-59-44-832Z.json",
+      "sha256": "569577e9d348b1fa7d88fedabc36fdaf01b3ba7a683608d484fd3908319aa635"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T08-27-44-052Z.json",
+      "sha256": "9539b896ae1ba17689ca5559a86acbe14ff999ad9f65ede3d5aacf4c870243d3"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T08-47-09-237Z.json",
+      "sha256": "90a3209eff4820ed5b402b7f0a8ae06bb0dd50982f1c49299d34aee6a990e661"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T09-09-13-477Z.json",
+      "sha256": "1a64565126919a3ab398cdc1a8c24d3200fbe172a026d1eb74cebcb7943b19b5"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T09-29-32-862Z.json",
+      "sha256": "473a9370b05f05ed3a0569eff5d53e8593a071537ad2d5c9ac8e72acb7e33143"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T09-42-05-966Z.json",
+      "sha256": "ec758f3294046868d4c0eeda58de34ab7e9deed471404135e986f596e22fd19d"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T09-48-35-758Z.json",
+      "sha256": "a026d203e744ea2ca299913b63b9398ca9fbaa3e59be8d496740598c340d8206"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T13-55-18-184Z.json",
+      "sha256": "e95b078a525efd76bca9ffa80892185591cc99e3aaaae25e92b6679f10f7a09a"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T14-40-13-698Z.json",
+      "sha256": "878387870c25c2f0d0b3196fd6ad7b3ffd46ae0c2515fa1219d634f7949bfa1d"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T17-09-11-032Z.json",
+      "sha256": "cc94efb0986b9587c00b3525e314952e9f79fbf09ac5c3c3846b8b4db39674cd"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T18-07-41-758Z.json",
+      "sha256": "f3ff784a5ffc5416b1d5027a81be85cdc666e6dfc888ed7531ff9889f2988ac5"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/executions/execution-2026-11-29T18-32-13-212Z.json",
+      "sha256": "9e5d933cd6858982827e1b094a711292937b9011e9e975f0c86d3ce45196a4df"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/learning.md",
+      "sha256": "75f4e4e81baf0095fc236c074758c9a5e448c82281b44dc35010df0af44fa8d1"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/plan.md",
+      "sha256": "49cf74f102ef0d8f29b1f98a84222ffac33290ab30710cd0e155c342d6d05ea8"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-10.md",
+      "sha256": "ae063c162870a7898ce91cff87196b9add3e080c7372781f3967d03cd1ac28f6"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-11.md",
+      "sha256": "08c1648752524322aebaaebe34f28fa0f1ac04069b829452c8ceb5b73c513fc1"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-12.md",
+      "sha256": "9dc204662e14d450cb2305c5823546fc6e3914b49c5e370ce68981920bb53cdf"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-13.md",
+      "sha256": "6cb5b6207dfb655c106f5ac85f64ea515e647992783a308f0dadf2d62947ead3"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-14.md",
+      "sha256": "6d0a04430a3f4aee3d779945f6db8358be26a3254ea82bc496dadc9aa71ae141"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-15.md",
+      "sha256": "f57e96be1a153b310b98d215b2773f8d2e3c86a6bb30391a1942a610a391880f"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-16.md",
+      "sha256": "5f1ab4d80db5e8079b69ed24ec1410c948e2bb248ad169ad8e950b68e6809d2a"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-17.md",
+      "sha256": "10e4f3ce17558808fd9bafcf0bbec3d15615434a3f5088d9f69e4b867950e342"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-2.md",
+      "sha256": "2a62737b9f88235f82e87c1d92f9e0f3a6a0e30ef12bae68a019347a0f681957"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-3.md",
+      "sha256": "8209f643923876b7bc37879a31ba91cdbb8ce6077d3327d5738a7e555729fe6f"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-4.md",
+      "sha256": "18e5ee86bdca04b9b17c10be408f7e32c92daed701c346582a9309c51aa0238e"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-5.md",
+      "sha256": "ec4dc34682642cd65f402c4a58e56f609bfdb05fb84af3cc014f1722408cb964"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-6.md",
+      "sha256": "9fa39aefac0ca9f3fa68e8bc811359dda01a6a52356458a426c6d7d03bc55bc1"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-7.md",
+      "sha256": "bd66ccb62c22b43ac7c99941bc5cc70cb5400d2259bd8f9f6a068f4de40ae686"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-8.md",
+      "sha256": "16aa84fe8c2ff8eb1169c0f897676e69344ea399955e067ff01500af96363319"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/revisions/revision-9.md",
+      "sha256": "00e9e38ef92b039ba1ab2ccb16f17338ad422ef5ff274b2930cd01cf544dd7d8"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/spec.md",
+      "sha256": "1b5e1c50978b5e89ba7ddf072ed3dd36e32717e9ebff32d7d0ee43d1d469d7fd"
+    },
+    {
+      "path": ".cadre/archive/desktop-app/state.json",
+      "sha256": "8b98e87fef8c47e9609e75d130a8d1b86893fc3e8803c72ed804555b7f215b6d"
+    },
+    {
+      "path": ".cadre/archive/release-homebrew/dependency-context.json",
+      "sha256": "cea9b5469a9047af83965c6703599654b2051ca65ba843336a15b2b4207fa286"
+    },
+    {
+      "path": ".cadre/archive/release-homebrew/executions/execution-2026-11-29T16-51-24-781Z.json",
+      "sha256": "032eb383d60f5bfa0a522152891f577e15db85b3574be00e26e09ff8d2586a46"
+    },
+    {
+      "path": ".cadre/archive/release-homebrew/executions/execution-2026-11-30T07-09-31-964Z.json",
+      "sha256": "3beba19a2946dcde25fdf375f4e209360442a92c02151be05359a9a4a63000fb"
+    },
+    {
+      "path": ".cadre/archive/release-homebrew/executions/execution-2026-11-30T08-49-19-055Z.json",
+      "sha256": "de2f323c838956946bd9acb3c176f5003141c408ba0a5d1fa98e499417c78bcf"
+    },
+    {
+      "path": ".cadre/archive/release-homebrew/learning.md",
+      "sha256": "d3db5c0d5b6d480d89410368c58345beae577aa3be324de4d203ab55630cffd9"
+    },
+    {
+      "path": ".cadre/archive/release-homebrew/plan.md",
+      "sha256": "2c4ccb439dd6bb216d4ade0669c1a427a3e0d9943f71812691f323a2294dee55"
+    },
+    {
+      "path": ".cadre/archive/release-homebrew/revisions/revision-2.md",
+      "sha256": "811fa5cbc7132f51223fc5844a73876526a9157c9354579a438456a42eb55475"
+    },
+    {
+      "path": ".cadre/archive/release-homebrew/revisions/revision-3.md",
+      "sha256": "4399e851dc9ae0b2f6395663a2492034549d554731718edaadfd230587a51bc8"
+    },
+    {
+      "path": ".cadre/archive/release-homebrew/spec.md",
+      "sha256": "940f9b8e16c3a36526256e1c41c6b88e38c4453eed06deadf66f8d34d78f4308"
+    },
+    {
+      "path": ".cadre/archive/release-homebrew/state.json",
+      "sha256": "61d9e7f6d5a3801455b5395b5a22c5405d3941dcf58bce71e2c6efc1163d4565"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/dependency-context.json",
+      "sha256": "dbaa8df830eab959b887aaaa243323065517ed35432ef50823b31c25de9944c6"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/executions/execution-2026-11-29T16-47-40-074Z.json",
+      "sha256": "cac4795f3808dbf3c657c307a543441d1bb05235bf757ae2d37a9c0edaa6930f"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/executions/execution-2026-11-30T06-17-32-071Z.json",
+      "sha256": "81a3be9c22a3be1301649d3f66191ac185a3687e4bb27fa618f03288ec067483"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/executions/execution-2026-11-30T07-14-06-004Z.json",
+      "sha256": "e81067751aa6e0d5ba28cd8476f4f9bb93d69be5956f7304654ff27166eaee33"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/executions/execution-2026-11-30T07-59-46-450Z.json",
+      "sha256": "170a84540a8236eb32b7ede5c4e43a244b346b2bf7f9de665bbf8730063e174a"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/executions/execution-2026-11-30T08-10-49-670Z.json",
+      "sha256": "e5f7c4187d375096ec21fdc13693b6c2aecfff7e66314c18480bc62c7524eb98"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/learning.md",
+      "sha256": "4e7480792db8f3790d3a9fd23cad6dba4dceba96845ae0de6fa39ce53a1a470a"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/plan.md",
+      "sha256": "579349eef70f56ccb1b9dd87a30d63e5e6f25d7be5c5b5c6e13e9a3c40b75deb"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/revisions/revision-2.md",
+      "sha256": "9128be7fe747afbaa2e7a6362afe9b67557e7ef380750854d5d4f454c9df0b54"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/revisions/revision-3.md",
+      "sha256": "dad736ff2e48487694f740a276119becfe805fda7ec1478468b45c1be3c69b2f"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/revisions/revision-4.md",
+      "sha256": "7f57540ae7b876034be39e9c6a936e949a0acf09bd082765d78e96f5db6eddbc"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/revisions/revision-5.md",
+      "sha256": "b78246f1cfb8c94da45d68f7fe31916b6bdb7be8c12e67b3623af3c29c21cad4"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/spec.md",
+      "sha256": "88c0bf804221d5b5fa672b7e25d39e4f0ad46d6dd5e0226561c1e7430ea071fa"
+    },
+    {
+      "path": ".cadre/archive/rename-orc-notes/state.json",
+      "sha256": "6e6ad2eb0b6761fef2bc20a61bde0ec84fba513d72b72c669a21e717b471daa8"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "94e7c95e8dd346f157a688a0d0c818ebfed9a3426d89d269d8703f9438729bb3"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "feb5822d3de44b109d7b6f96398a4bf84fdf75ccc7147cb5be92b90603842a1c"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "3db891299e7e405ce1b8ee1862f28e9eb1e3d261722431e39bddafb33396b31b"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "e5b39395ea29fc5bcdb02d77f883aad079de1a02189669dea622ee598a7c95a3"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "572b4701430e074b1fdfdde722134d00fec66e3b31ed0f28d4c024703a2e55bb"
+    },
+    {
+      "path": ".cadre/quick/post-release-docs-release-md.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/post-release-docs-review-1.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/post-release-docs.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/root-readme.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/session-exists-advice-review-2.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/session-exists-advice-review.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/session-exists-deleted-at-advice.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/structured-human-notes-html-docs.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/structured-human-notes-parser.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/structured-human-notes-review.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/structured-human-notes.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261130d.md",
+      "sha256": "ec39ce436c51bed6241a53b604cbcf5a95892a9a62387113166083b5928c2e2e"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "cf4bc01baaec30b9e11d30944994bdf3d00be8c67ccbe3160c8ea73406c50dd6"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "cd39a5fcb901b572f2978be83d225b602902c5a0603a2b5587b0fb8517f1d67b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-28T23-43-24-319Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T00-07-38-351Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T00-16-14-382Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T00-58-40-328Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T00-59-44-832Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T08-27-44-052Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T08-47-09-237Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T09-09-13-477Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T09-29-32-862Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T09-42-05-966Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T09-48-35-758Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T13-55-18-184Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T14-40-13-698Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T17-09-11-032Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T18-07-41-758Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T18-32-13-212Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-10.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-11.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-12.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-13.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-14.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-15.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-16.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-17.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-4.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-5.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-6.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-7.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-8.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/revisions/revision-9.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/dependency-context.json",
+      "sha256": "cea9b5469a9047af83965c6703599654b2051ca65ba843336a15b2b4207fa286"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/learning.md",
+      "sha256": "6591cf38c91b2279e174d8ad7a1d12871177399d1ae77f9969b8fb288714bc5b"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "c83c476eaafbb9e936a0c9fd26ff6f4e9b907456dbb3b22d266d618f81563d9c"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/executions/execution-2026-11-29T16-51-24-781Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/executions/execution-2026-11-30T07-09-31-964Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/executions/execution-2026-11-30T08-49-19-055Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/revisions/revision-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/state.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/dependency-context.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/executions/execution-2026-11-29T16-47-40-074Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/executions/execution-2026-11-30T06-17-32-071Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/executions/execution-2026-11-30T07-14-06-004Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/executions/execution-2026-11-30T07-59-46-450Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/executions/execution-2026-11-30T08-10-49-670Z.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/learning.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/plan.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/revisions/revision-2.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/revisions/revision-3.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/revisions/revision-4.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/revisions/revision-5.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/spec.md",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/state.json",
+      "sha256": null
+    }
+  ]
+}

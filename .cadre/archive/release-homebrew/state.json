@@ -3,8 +3,8 @@
   "trackId": "release-homebrew",
   "title": "Release Orc Notes through Homebrew",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 3,
   "dependencies": [],
   "commits": {
@@ -121,6 +121,10 @@
     {
       "action": "review",
       "commit": "op:review-d0e16408a30690e38152ff69083b7e07"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-9e3ecdb3b59470aa6edad986b1b71e00"
     }
   ]
 }

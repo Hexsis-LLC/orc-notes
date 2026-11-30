@@ -3,8 +3,8 @@
   "trackId": "rename-orc-notes",
   "title": "Rename OR Notes to Orc Notes",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 5,
   "dependencies": [],
   "commits": {
@@ -183,6 +183,10 @@
     {
       "action": "review",
       "commit": "op:review-d2c7bf3cd6048677c9fb98985f872ba0"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-9e3ecdb3b59470aa6edad986b1b71e00"
     }
   ]
 }
