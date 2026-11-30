@@ -556,6 +556,17 @@ pub fn check_for_updates_with(state: &AppState, source: &dyn ReleaseSource) -> C
     }))
 }
 
+/// What the move from OR Notes did, from the record it left in the data
+/// folder, or null when nothing moved (rename track FR-005). Only reads.
+pub fn data_move_record(state: &AppState) -> CommandResult {
+    let path = state.dir().join(orcnotes_core::data_move::MOVED_RECORD);
+    match std::fs::read(&path) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
+        Err(error) => Err(CommandError::new("IO", error.to_string())),
+    }
+}
+
 /// Shows the data folder in Finder (FR-036).
 pub fn reveal_data_folder(state: &AppState) -> CommandResult {
     tauri_plugin_opener::reveal_item_in_dir(state.dir())

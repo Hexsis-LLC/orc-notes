@@ -196,6 +196,15 @@ export type AppVersions = {
 	mismatch: boolean;
 };
 
+/** What the move from OR Notes did: the record it left in the data folder (rename track FR-005). */
+export type DataMoveRecord = {
+	from: string;
+	to: string;
+	backup: string;
+	moved_at: string;
+	version: string;
+};
+
 /** The settings the CLI and the app share (FR-037). */
 export type UpdateSettings = {
 	check_for_updates: boolean;

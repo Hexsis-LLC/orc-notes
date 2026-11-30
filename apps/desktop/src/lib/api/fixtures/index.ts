@@ -591,6 +591,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		status: updateStatus()
 	}),
 	reveal_data_folder: () => null,
+	data_move_record: () => null,
 	'plugin:clipboard-manager|write_text': () => null
 };
 

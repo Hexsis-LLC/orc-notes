@@ -2,6 +2,7 @@
 	import { resolve } from '$app/paths';
 	import { api, live } from '$lib/api';
 	import CopyLink from '$lib/components/CopyLink.svelte';
+	import DataMovedNotice from '$lib/components/DataMovedNotice.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import WorkspaceCard from '$lib/components/WorkspaceCard.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
@@ -13,6 +14,8 @@
 
 	const cards = live(() => api.workspaces());
 	const waiting = live(() => api.waitingOnYou());
+	// The move from OR Notes, said once (rename track FR-005); nothing shows when it can't be read.
+	const moved = live(() => api.dataMoveRecord());
 
 	let count = $derived(cards.value?.workspaces.length ?? 0);
 	let queue = $derived(
@@ -33,6 +36,10 @@
 		{/if}
 		<a class="add" href={resolve('/add-project')}><Icon name="plus" />Add a project</a>
 	</header>
+
+	{#if moved.value}
+		<DataMovedNotice record={moved.value} />
+	{/if}
 
 	<section class="cards" aria-label="Workspaces">
 		{#if cards.error && !cards.value}

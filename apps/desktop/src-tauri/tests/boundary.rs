@@ -42,7 +42,7 @@ mod given_the_registered_commands {
 
     // Pinned: every command is a door through the read-only boundary.
     #[test]
-    fn then_they_are_exactly_the_contracts_26() {
+    fn then_they_are_exactly_the_contracts_27() {
         assert_eq!(
             COMMANDS,
             [
@@ -72,6 +72,7 @@ mod given_the_registered_commands {
                 "set_update_check",
                 "check_for_updates",
                 "reveal_data_folder",
+                "data_move_record",
             ]
         );
     }

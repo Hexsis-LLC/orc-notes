@@ -30,6 +30,7 @@ const COMMANDS: &[&str] = &[
     "set_update_check",
     "check_for_updates",
     "reveal_data_folder",
+    "data_move_record",
 ];
 
 fn main() {

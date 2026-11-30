@@ -10,7 +10,7 @@ use tauri::State;
 /// Every command the app registers, in the contract's order. The front end
 /// pins the same list (ADR 0007): adding one needs review against the
 /// read-only boundary.
-pub const COMMANDS: [&str; 26] = [
+pub const COMMANDS: [&str; 27] = [
     "database_status",
     "workspaces",
     "waiting_on_you",
@@ -37,6 +37,7 @@ pub const COMMANDS: [&str; 26] = [
     "set_update_check",
     "check_for_updates",
     "reveal_data_folder",
+    "data_move_record",
 ];
 
 #[tauri::command(rename_all = "snake_case")]
@@ -229,6 +230,11 @@ pub async fn reveal_data_folder(state: State<'_, AppState>) -> CommandResult {
     commands::reveal_data_folder(&state)
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub async fn data_move_record(state: State<'_, AppState>) -> CommandResult {
+    commands::data_move_record(&state)
+}
+
 /// The invoke handler for every command in [`COMMANDS`].
 pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
 {
@@ -259,5 +265,6 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         set_update_check,
         check_for_updates,
         reveal_data_folder,
+        data_move_record,
     ]
 }

@@ -22,6 +22,8 @@
 
 	const versions = live(() => api.appVersions());
 	const updates = live(() => api.updateStatus());
+	// The move from OR Notes, kept here for good (rename track FR-005).
+	const moved = live(() => api.dataMoveRecord());
 
 	setCrumbs(() => [{ label: 'Settings' }]);
 
@@ -272,6 +274,17 @@
 							<ActionButton onclick={() => void reveal()}>Reveal in Finder</ActionButton>
 						{/snippet}
 					</SettingsRow>
+					{#if moved.value}
+						{@const record = moved.value}
+						<SettingsRow label="Moved from OR Notes">
+							{#snippet value()}
+								<span>
+									Moved <RelativeTime iso={record.moved_at} />; the untouched original is at
+								</span>
+								<span class="path">{record.backup}</span>
+							{/snippet}
+						</SettingsRow>
+					{/if}
 				</SettingsGroup>
 			</div>
 		{/if}

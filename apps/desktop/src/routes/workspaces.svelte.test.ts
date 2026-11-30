@@ -3,6 +3,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { WorkspaceCard } from '$lib/api';
 import { clearMocks, mockBackend } from '$lib/api/testing';
+import { movedNotice } from '$lib/prefs/preferences.svelte';
 import Page from './+page.svelte';
 
 const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
@@ -108,5 +109,57 @@ describe('Given no workspaces', () => {
 
 	it('Then the list says how a workspace is created', () => {
 		expect(screen.getByText(/orcnotes init/)).toBeTruthy();
+	});
+});
+
+describe('Given data the move from OR Notes brought into a new folder', () => {
+	const record = {
+		from: '/home/Library/Application Support/com.exaby73.ornotes',
+		to: '/home/Library/Application Support/com.hexsis.orcnotes',
+		backup: '/home/Library/Application Support/com.exaby73.ornotes.backup-20261130',
+		moved_at: '2026-11-30T10:00:00Z',
+		version: '0.3.0'
+	};
+
+	beforeEach(async () => {
+		localStorage.clear();
+		movedNotice.dismissed = null;
+		mockBackend({
+			workspaces: () => ({ workspaces: [card('or-notes', {})] }),
+			waiting_on_you: () => ({ total: 0, workspaces: [] }),
+			data_move_record: () => record
+		});
+		render(Page);
+		await settle();
+	});
+
+	afterEach(() => {
+		clearMocks();
+		localStorage.clear();
+	});
+
+	describe('When the workspace list renders', () => {
+		it('Then a notice says where the untouched original is kept', () => {
+			expect(screen.getByRole('region', { name: /OR Notes data/ }).textContent).toContain(
+				record.backup
+			);
+		});
+	});
+
+	describe('When the notice is dismissed', () => {
+		beforeEach(async () => {
+			screen.getByRole('button', { name: 'Dismiss' }).click();
+			await settle();
+		});
+
+		it('Then it goes', () => {
+			expect(screen.queryByRole('region', { name: /OR Notes data/ })).toBeNull();
+		});
+
+		it('Then it stays gone the next time the list renders', async () => {
+			render(Page);
+			await settle();
+			expect(screen.queryByRole('region', { name: /OR Notes data/ })).toBeNull();
+		});
 	});
 });

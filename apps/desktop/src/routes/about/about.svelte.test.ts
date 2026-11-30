@@ -42,9 +42,11 @@ const skill = (installed: boolean, version: string | null): SkillStatus => ({
 
 function backend(
 	cli: { found: boolean; version: string | null; path: string | null },
-	status: SkillStatus
+	status: SkillStatus,
+	extra: Parameters<typeof mockBackend>[0] = {}
 ) {
 	return mockBackend({
+		...extra,
 		app_versions: () => ({
 			app: { version: '0.2.0' },
 			cli,
@@ -315,5 +317,30 @@ describe('Given About Orc Notes chosen from the app menu', () => {
 
 	it('When Settings opens, then it scrolls to its About section', () => {
 		expect(scrolled.length).toBe(1);
+	});
+});
+
+describe('Given data the move from OR Notes brought into the data folder', () => {
+	const backup = '/data/com.exaby73.ornotes.backup-20261130';
+
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			data_move_record: () => ({
+				from: '/data/com.exaby73.ornotes',
+				to: '/data/com.hexsis.orcnotes',
+				backup,
+				moved_at: '2026-11-30T10:00:00Z',
+				version: '0.3.0'
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When Settings shows About', () => {
+		it('Then it says where the untouched original is kept', () => {
+			expect(screen.getByText(backup)).toBeTruthy();
+		});
 	});
 });
