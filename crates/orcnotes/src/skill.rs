@@ -62,8 +62,9 @@ pub fn check(refresh: &Refresh, cwd: &Path) -> Result<PathBuf> {
         return Err(Error::new(
             ErrorCode::SkillNewerThanCli,
             format!(
-                "the Orc Notes skill at {} is version {version}, newer than this CLI's {CLI_VERSION}, and Orc Notes never downgrades it: install the newer CLI with `task install`, or remove that copy",
-                path.display()
+                "the Orc Notes skill at {} is version {version}, newer than this CLI's {CLI_VERSION}, and Orc Notes never downgrades it: to get the newer CLI, {}; or remove that copy",
+                path.display(),
+                orcnotes_core::updates::newest_release_advice(orcnotes_core::updates::DELIVERY)
             ),
         ));
     }
@@ -168,7 +169,9 @@ pub fn ensure_installed_cli() -> Result<()> {
     Err(Error::new(
         ErrorCode::NotInstalledCli,
         format!(
-            "{running} isn't the installed CLI ({found}): run the installed `orcnotes`, install this build with `task install`, or set both {DATA_DIR_ENV} and {CONFIG_DIR_ENV} to temporary folders to run it against them"
+            "{running} isn't the installed CLI ({found}): run the installed `orcnotes`, or, where {} isn't installed, {}; to run this build, install it from its checkout with `task install`, or set both {DATA_DIR_ENV} and {CONFIG_DIR_ENV} to temporary folders to run it against them",
+            orcnotes_core::names::PRODUCT,
+            orcnotes_core::updates::install_advice(orcnotes_core::updates::DELIVERY)
         ),
     ))
 }

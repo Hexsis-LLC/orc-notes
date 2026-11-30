@@ -503,6 +503,13 @@ mod given_another_orcnotes_on_path {
         }
 
         #[test]
+        fn then_the_message_says_how_users_install_orc_notes() {
+            let message = error_message(&act().1);
+            let advice = orcnotes_core::updates::install_advice(orcnotes_core::updates::DELIVERY);
+            assert!(message.contains(&advice), "{message}");
+        }
+
+        #[test]
         fn then_the_message_names_the_orcnotes_on_path() {
             let (path, run) = act();
             let named = format!(

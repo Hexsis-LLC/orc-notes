@@ -6,7 +6,7 @@ use crate::cli::SkillsCommand;
 use crate::context::Context;
 use crate::output::{CommandResult, Output};
 use crate::skill::{self, CLI_VERSION, CONTENT_HASH, Copy, Refresh};
-use orcnotes_core::{Error, ErrorCode, Result, skill_ack, store};
+use orcnotes_core::{Error, ErrorCode, Result, skill_ack, store, updates};
 use serde_json::json;
 use std::path::Path;
 
@@ -55,11 +55,12 @@ fn status(ctx: &mut Context) -> CommandResult {
     let shown = status.path.display().to_string();
     let mut text = if status.installed {
         let verdict = match status.copy {
-            Copy::Current => "It is up to date.",
-            Copy::Newer(_) => {
-                "It is newer than the CLI; install the newer CLI with `task install`."
-            }
-            _ => "It is out of date; run `orcnotes skills install` to refresh it.",
+            Copy::Current => "It is up to date.".to_owned(),
+            Copy::Newer(_) => format!(
+                "It is newer than the CLI; to get the newer CLI, {}.",
+                updates::newest_release_advice(updates::DELIVERY)
+            ),
+            _ => "It is out of date; run `orcnotes skills install` to refresh it.".to_owned(),
         };
         format!(
             "The Orc Notes skill is installed at {shown}: version {} (content {}); the CLI is version {CLI_VERSION} (content {CONTENT_HASH}).\n{verdict}",
