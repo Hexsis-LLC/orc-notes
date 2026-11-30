@@ -98,5 +98,5 @@ Searched every doc, ADR, dated record, the skill, `README.md`, `AGENTS.md`, and 
 
 ### Phase completion
 
-- Commit: pending. Product commits `b742024` (service-core), `775fb2e` (machine-api), `7659230` (web-ui), `2f1b319` (limits), `7ee5456` (deploy), and `1c2e481` (decisions); `task check` passed on that tree.
+- Commit: pending. Product commits `b742024` (service-core), `775fb2e` (machine-api), `7659230` (web-ui), `2f1b319` (limits), `7ee5456` (deploy), and `1c2e481` (decisions); `task check` passed on that tree. After `origin/main` (`c6c3a91`, PR #61) was merged in, `task check` failed once: `when_it_sends_more_than_its_burst_then_it_is_rate_limited` raced the bucket's refill of 20 a second. `1c39d84` stops the test clock (`ShiftedClock::stop`) in both rate-limit tests and widens the keep-alive test's window; `task check` then passed.
 - Human verification: pending. T1.8 waits for the owner's AC-011 checks on Coolify or Dokploy.
