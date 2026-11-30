@@ -4,6 +4,8 @@ status: accepted
 
 # Open `ornotes://` references in the desktop app through one router
 
+> Amended on 2026-11-30: references now use `orcnotes://`. The app registers `ornotes://` too: the one router rewrites an old link to `orcnotes://`, opens the same place, and shows a toast with Copy new link ([decision](../product-decisions.md#rename-or-notes-to-orc-notes), [ADR 0012](0012-rename-to-orc-notes.md)).
+
 People paste and click **References** between the CLI, agent chats, and the desktop app ([ADR 0003](0003-references-and-ids.md)). The app has to open one from anywhere in macOS, from its own Open reference field, and from links inside rendered Markdown, and land on the same view each time.
 
 ## Registering the scheme

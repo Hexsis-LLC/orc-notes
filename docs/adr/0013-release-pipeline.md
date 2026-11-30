@@ -6,8 +6,6 @@ status: accepted
 
 Orc Notes ships as one bundle at one version (the desktop app, the `orcnotes` CLI inside it, and the skill), installed only through the Homebrew cask `orc-notes` in `Hexsis-LLC/homebrew-tap`, and updated by the app's Tauri updater from GitHub Releases. Releases are unsigned for now ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). This ADR records how the release is built and published, which is hard to change once installed apps depend on it: the updater's manifest address, its platform keys, and its signing key are fixed in every copy people have. [operations/release.md](../operations/release.md) is the runbook.
 
-ADRs 0007 to 0012 are taken by the desktop-app, tracking-health, agent-skills, and rename tracks, which land through their own pull requests.
-
 ## The build
 
 - **One universal app.** `scripts/release/build-macos.sh` builds the CLI for `aarch64-apple-darwin` and `x86_64-apple-darwin`, joins them with `lipo`, and bundles the result as the app's sidecar, so it sits at `Orc Notes.app/Contents/MacOS/orcnotes` beside the app's own binary. The app is built with `tauri build --target universal-apple-darwin --bundles app`. A universal build checks for each architecture's sidecar while it builds that slice, so the script provides `<name>-aarch64-apple-darwin`, `<name>-x86_64-apple-darwin`, and `<name>-universal-apple-darwin`.
