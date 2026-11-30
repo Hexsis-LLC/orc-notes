@@ -38,6 +38,10 @@
     {
       "action": "track",
       "commit": "op:track-3ed79aa70d98df328a37fb00fc3ccaac"
+    },
+    {
+      "action": "refresh",
+      "commit": "op:refresh-4b4fa7b2330d282c344cae00ffd1fb57"
     }
   ]
 }

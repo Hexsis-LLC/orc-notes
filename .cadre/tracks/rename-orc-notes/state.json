@@ -161,6 +161,10 @@
         "planRevision": 3,
         "graphDigest": "c0b8656846cef7f19ac306078e17c48517082f216db0cfcfa5a5e5422efe1a16"
       }
+    },
+    {
+      "action": "refresh",
+      "commit": "op:refresh-4b4fa7b2330d282c344cae00ffd1fb57"
     }
   ]
 }
