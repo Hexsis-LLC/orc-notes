@@ -32,6 +32,7 @@ pub fn data_dir() -> Result<PathBuf> {
 /// folder from before the rename, for the notice that reports it. With
 /// `ORCNOTES_DATA_DIR` set nothing moves.
 pub fn data_dir_resolving_move() -> Result<(PathBuf, Option<crate::data_move::DataMoved>)> {
+    crate::renamed::ensure_no_renamed_variables()?;
     if let Some(dir) = std::env::var_os(DATA_DIR_ENV).filter(|dir| !dir.is_empty()) {
         return Ok((PathBuf::from(dir), None));
     }

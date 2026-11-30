@@ -35,6 +35,12 @@ fn main() -> ExitCode {
             };
         }
     };
+    // An environment variable from before the rename, refused before any
+    // folder is read, so one meant to isolate a run can't fall through to
+    // the real data folder (rename track FR-006).
+    if let Err(error) = orcnotes_core::renamed::ensure_no_renamed_variables() {
+        return output::emit(Err(error.into()), cli.json, &[], None);
+    }
     // Before anything else, so a build that isn't the installed CLI never
     // reads or writes real data (FR-005). `--help` and `--version` return above.
     if let Err(error) = skill::ensure_installed_cli() {
@@ -101,6 +107,33 @@ fn main() -> ExitCode {
     let acknowledged = matches!(refresh, skill::Refresh::Refreshed(_))
         && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
     notices.extend(refresh.notice(acknowledged));
-    let result = commands::run(&cli.command, &mut ctx);
+    let mut result = commands::run(&cli.command, &mut ctx);
+    if let Err(failure) = &mut result
+        && failure.error.code == orcnotes_core::ErrorCode::ReferenceSchemeRenamed
+    {
+        failure.error.message = renamed_reference_advice(&args, &failure.error.message);
+    }
     output::emit(result, cli.json, &notices, data_moved)
+}
+
+/// A REFERENCE_SCHEME_RENAMED refusal's message ending with the command the
+/// agent ran, its old references rewritten, so the advice is one command it
+/// can run as given (rename track FR-007).
+fn renamed_reference_advice(args: &[std::ffi::OsString], message: &str) -> String {
+    let words: Vec<String> = std::iter::once(orcnotes_core::names::CLI.to_owned())
+        .chain(args.iter().skip(1).map(|arg| {
+            let arg = arg.to_string_lossy();
+            let arg = orcnotes_core::renamed::rewritten_reference(&arg).unwrap_or(arg.into_owned());
+            if arg
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_./:=@,+%".contains(c))
+            {
+                arg
+            } else {
+                orcnotes_core::renamed::shell_quote(&arg)
+            }
+        }))
+        .collect();
+    let base = message.split(": use '").next().unwrap_or(message);
+    format!("{base}: run `{}`", words.join(" "))
 }

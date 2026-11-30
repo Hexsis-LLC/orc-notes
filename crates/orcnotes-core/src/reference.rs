@@ -146,6 +146,16 @@ impl FromStr for Reference {
 /// Parses a reference, accepting one trailing `/` and rejecting anything
 /// that doesn't match a form in ADR 0003.
 pub fn parse(text: &str) -> Result<Reference> {
+    if let Some(rewritten) = crate::renamed::rewritten_reference(text) {
+        return Err(Error::new(
+            ErrorCode::ReferenceSchemeRenamed,
+            format!(
+                "'{text}' has the scheme from before the rename to {}; references now start {PREFIX}: use '{rewritten}'",
+                crate::names::PRODUCT
+            ),
+        )
+        .with_details(serde_json::json!({ "reference": text, "rewritten": rewritten })));
+    }
     parse_parts(text).map_err(|reason| {
         Error::new(
             ErrorCode::InvalidReference,
