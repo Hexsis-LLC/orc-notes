@@ -134,10 +134,12 @@ pub fn run() {
         .invoke_handler(ipc::handler())
         .build(tauri::generate_context!())
         .expect("the Orc Notes app failed to start");
-    app.run(|handle, event| {
-        // The Dock icon brings a hidden window back.
-        if let tauri::RunEvent::Reopen { .. } = event {
-            deep_link::show_main(handle);
+    app.run(|_handle, _event| {
+        // The Dock icon brings a hidden window back. Only macOS has a Dock
+        // and this event.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = _event {
+            deep_link::show_main(_handle);
         }
     });
 }

@@ -14,12 +14,16 @@ use tauri::webview::InvokeRequest;
 fn webview(
     state: orcnotes_desktop::state::AppState,
 ) -> (tauri::App<MockRuntime>, tauri::WebviewWindow<MockRuntime>) {
+    // On Linux, Tauri puts a webview's data in the app-data folder unless it
+    // is given one, which would reach the real folder, so it gets the test's.
+    let webview_data = state.dir().join("webview");
     let app = mock_builder()
         .manage(state)
         .invoke_handler(ipc::handler())
         .build(mock_context(noop_assets()))
         .unwrap();
     let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .data_directory(webview_data)
         .build()
         .unwrap();
     (app, webview)

@@ -68,7 +68,7 @@ mod given_this_build {
     use super::*;
 
     #[test]
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     fn then_the_app_s_origin_is_tauri_localhost() {
         assert_eq!(app_url(), mac());
     }

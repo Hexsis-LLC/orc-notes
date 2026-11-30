@@ -109,7 +109,9 @@ split_names() {
 # The tracked binary files the check covers: every file but those Git
 # reads as text.
 binary_files() {
-  comm -23 \
+  # Compared in the C locale, as both lists are sorted: comm in another
+  # locale, such as en_US.UTF-8 on Linux, reads them as out of order.
+  LC_ALL=C comm -23 \
     <(git -c core.quotePath=false ls-files -- "${pathspecs[@]}" | LC_ALL=C sort) \
     <(git -c core.quotePath=false grep -Il '' -- "${pathspecs[@]}" | LC_ALL=C sort)
 }
