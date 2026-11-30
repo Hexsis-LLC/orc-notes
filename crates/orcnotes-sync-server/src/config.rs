@@ -2,7 +2,7 @@
 //! refusal names the variable and what to set it to.
 
 use std::fmt;
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 pub const ADMIN_SECRET: &str = "ORCNOTES_SYNC_ADMIN_SECRET";
@@ -149,6 +149,37 @@ impl Config {
             backup_keep,
         })
     }
+}
+
+/// The address `orcnotes-sync healthcheck` asks for `/healthz`: the port the
+/// service listens on, at the address it binds, or the loopback address when
+/// it binds every address (`0.0.0.0` or `::`).
+pub fn health_address(bind: Option<&str>, port: Option<&str>) -> Result<SocketAddr, ConfigError> {
+    let ip = match bind.map(str::trim) {
+        None => IpAddr::from([127, 0, 0, 1]),
+        Some(text) => match text.parse::<IpAddr>() {
+            Ok(IpAddr::V4(ip)) if ip.is_unspecified() => IpAddr::from([127, 0, 0, 1]),
+            Ok(IpAddr::V6(ip)) if ip.is_unspecified() => IpAddr::V6(std::net::Ipv6Addr::LOCALHOST),
+            Ok(ip) => ip,
+            Err(_) => {
+                return Err(ConfigError(format!(
+                    "{BIND} is `{text}`; set it to an IP address to listen on, such as `0.0.0.0` or `127.0.0.1`, or leave it unset for `0.0.0.0`."
+                )));
+            }
+        },
+    };
+    let port = match port.map(str::trim) {
+        None => DEFAULT_PORT,
+        Some(text) => match text.parse::<u16>() {
+            Ok(port) if port > 0 => port,
+            _ => {
+                return Err(ConfigError(format!(
+                    "{PORT} is `{text}`; set it to a port number from 1 to 65535, or leave it unset for {DEFAULT_PORT}."
+                )));
+            }
+        },
+    };
+    Ok(SocketAddr::new(ip, port))
 }
 
 /// Checks the public URL: `https://`, or `http://` on a loopback host for

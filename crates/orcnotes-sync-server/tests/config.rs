@@ -190,6 +190,48 @@ mod given_settings_missing_or_invalid {
     }
 }
 
+mod given_the_health_check_address {
+    use orcnotes_sync_server::config::health_address;
+
+    #[test]
+    fn when_the_service_binds_every_ipv4_address_then_it_dials_ipv4_loopback() {
+        let addr = health_address(Some("0.0.0.0"), Some("8080")).expect("an address");
+
+        assert_eq!(addr.to_string(), "127.0.0.1:8080");
+    }
+
+    #[test]
+    fn when_the_service_binds_every_ipv6_address_then_it_dials_ipv6_loopback() {
+        let addr = health_address(Some("::"), Some("8080")).expect("an address");
+
+        assert_eq!(addr.to_string(), "[::1]:8080");
+    }
+
+    #[test]
+    fn when_the_service_binds_one_address_then_it_dials_that_address() {
+        let addr = health_address(Some("10.0.0.5"), Some("9000")).expect("an address");
+
+        assert_eq!(addr.to_string(), "10.0.0.5:9000");
+    }
+
+    #[test]
+    fn when_nothing_is_set_then_it_dials_loopback_on_the_default_port() {
+        let addr = health_address(None, None).expect("an address");
+
+        assert_eq!(addr.to_string(), "127.0.0.1:8080");
+    }
+
+    #[test]
+    fn when_the_bind_address_isnt_an_ip_then_the_refusal_names_it() {
+        let error = health_address(Some("example"), None).expect_err("refused");
+
+        assert!(
+            error.0.starts_with("ORCNOTES_SYNC_BIND is `example`"),
+            "{error}"
+        );
+    }
+}
+
 mod given_the_built_binary {
     use super::*;
 
@@ -263,6 +305,7 @@ mod given_a_running_service {
                 .arg("healthcheck")
                 .env_clear()
                 .env("ORCNOTES_SYNC_PORT", port)
+                .env("ORCNOTES_SYNC_BIND", "127.0.0.1")
                 .status()
                 .expect("the binary runs")
         })

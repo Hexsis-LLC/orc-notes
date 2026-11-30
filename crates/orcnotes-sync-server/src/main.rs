@@ -7,7 +7,7 @@
 
 use orcnotes_sync_server::{Options, VERSION, config};
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::TcpStream;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -109,11 +109,16 @@ async fn wait_for_signal() {
 }
 
 fn healthcheck() -> ExitCode {
-    let port = std::env::var(config::PORT)
-        .ok()
-        .and_then(|port| port.trim().parse::<u16>().ok())
-        .unwrap_or(config::DEFAULT_PORT);
-    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    let addr = match config::health_address(
+        std::env::var(config::BIND).ok().as_deref(),
+        std::env::var(config::PORT).ok().as_deref(),
+    ) {
+        Ok(addr) => addr,
+        Err(error) => {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let answered = (|| -> std::io::Result<bool> {
         let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(3))?;
         stream.set_read_timeout(Some(Duration::from_secs(3)))?;
@@ -128,11 +133,11 @@ fn healthcheck() -> ExitCode {
     match answered {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => {
-            eprintln!("orcnotes-sync on port {port} isn't healthy");
+            eprintln!("orcnotes-sync at {addr} isn't healthy");
             ExitCode::FAILURE
         }
         Err(error) => {
-            eprintln!("orcnotes-sync on port {port} didn't answer: {error}");
+            eprintln!("orcnotes-sync at {addr} didn't answer: {error}");
             ExitCode::FAILURE
         }
     }
