@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":2,"planRevision":2,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"}]}
+{"schemaVersion":1,"specRevision":3,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -121,3 +121,12 @@ The core-invariant and scope-guard patterns don't apply: this track adds no core
 
 - Commit: 9b1db7d
 - Human verification: not claimed; Track mode, agent-verified
+
+## Revision 3: the orchestrator's rulings after the first dry run
+
+- The hand-off is `orcnotes://app/update` (`3ef7013`): `orcnotes://update` is the reference of a workspace named `update`, and a workspace reference never has an `update` segment.
+- `try-cask.sh` fails, naming them, if any formula installed before it is gone afterwards (`3ab34ce`).
+- The agent's once-per-version acknowledgement of a newer release is out of scope for 0.3.0 and comes with the agent-skills track; the overview says so (`998c3c3`). The agent-skills spec on its branch keeps skill acknowledgements per version, but doesn't yet list this one.
+- T2.1's handoff named `docs/product-decisions.md` with a placeholder hash of zeros, which a revise can't change in the journal; the correct value, the file's hash at `580ffa9`, is 94997bf7b86d8ec6297949f2420d311b58218a1d18c9dc6c11ed7669056c23cf.
+- The dry run's `--version` run of the quarantined CLI put macOS's block message on the owner's screen, and with the bundle deleted, Privacy & Security had no Open Anyway. The dry run now runs nothing from the quarantined install.
+- Review round 1 of PR #50 changed the build: only a real release is marked, Tauri makes no updater artifacts and the script signs the archive with `tauri signer sign --app-version`, and `crates/release-tools/tests/build_macos.rs` runs `build-macos.sh` with stand-in `cargo`, `rustup`, `pnpm`, `lipo`, and `codesign` in a temporary repository, which needs the real `.tool-versions` for asdf's `node`. The app keeps the install's state (`updater::Installs` in `AppState`).

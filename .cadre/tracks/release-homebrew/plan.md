@@ -1,8 +1,8 @@
 # Plan: Release Orc Notes through Homebrew
 
 - Track: `release-homebrew`
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 - Status: approved
 
 Phase 1 (complete) reviewed and recorded the release scaffolding built ahead of approval. Revision 2 follows the owner's decisions of 2026-11-30: no CI, releases built and uploaded from the owner's Mac, the tap created by the orchestrator, and the updater on with the owner's key. Phase 2 replaces the GitHub Actions workflow with local scripts and docs. Phase 3 switches the updater on and adds `orcnotes update`. Phase 4 runs the local dry run through a throwaway tap and adds the secrets scan. Phase 5 is the first release, which the orchestrator runs with the owner's go. Phases 2 to 4 stack on `feat/rename-and-release` (PR #44) until it merges into `main`; the branch merges it, then `origin/main`, never rebasing. Before Phase 5, the orchestrator runs a Cadre refresh that adds Homebrew to `.cadre/tech-stack.md` and the release to `.cadre/product.md`. No builder creates the tap, pushes a tag, uploads or publishes a release, pushes to the tap, or changes the repository's visibility; the builders prepare the exact commands. Tests and dry runs never touch the owner's real data, `~/.claude`, `~/.local/bin`, `/Applications`, or real taps, and never launch a built app (NFR-005). Every refusal follows `.cadre/patterns/actionable-refusals.md`, every test `docs/development/writing-tests.md` and the `gwt-tester` skill, and every Svelte change uses the `svelte` MCP server and `svelte-autofixer`. Every phase ends with `task check` passing.
@@ -43,21 +43,21 @@ The register records the owner's release decision, the operations docs say how t
 
 A release is built, checked, uploaded as a draft, published, and pushed to the tap by local scripts on the owner's Mac, with the updater's key read from the owner's files and never shown; the GitHub Actions workflow and its action are gone; the register, ADR 0013, and the operations docs say so. Manual verification: read the register's 2026-11-30 notes against the owner's words, `docs/operations/release.md`'s command list, and the scripts; run `cargo test -p release-tools`; `task check` passes.
 
-- [ ] T2.1 Confirm PR #22 has merged into `main` and the branch stacks on `origin/feat/rename-and-release` (PR #44) with the final names (`Orc Notes`, `orcnotes`, `com.hexsis.orcnotes`, `Hexsis-LLC/orc-notes`); run `task setup` and `task check`; add a dated Changed note to "Release Orc Notes unsigned through our own Homebrew tap" quoting the owner's three decisions of 2026-11-30 in their exact words, with notes on the entries they touch; run the agreement search over every doc and `.cadre/` file and record each outcome; amend `docs/product/overview.md`'s Distribution section to agree (FR-001, AC-001).
+- [x] T2.1 Confirm PR #22 has merged into `main` and the branch stacks on `origin/feat/rename-and-release` (PR #44) with the final names (`Orc Notes`, `orcnotes`, `com.hexsis.orcnotes`, `Hexsis-LLC/orc-notes`); run `task setup` and `task check`; add a dated Changed note to "Release Orc Notes unsigned through our own Homebrew tap" quoting the owner's three decisions of 2026-11-30 in their exact words, with notes on the entries they touch; run the agreement search over every doc and `.cadre/` file and record each outcome; amend `docs/product/overview.md`'s Distribution section to agree (FR-001, AC-001). <!-- commit: 580ffa9 -->
   - Task dependencies: none
   - Commit group: local-decision
-- [ ] T2.2 Test-first: Given/When/Then tests in `crates/release-tools` with stand-in `gh` and `git` for each script refusal and the tap and publish flows; then change `build-macos.sh` (the key and password read from `ORCNOTES_UPDATER_KEY_FILE` and `ORCNOTES_UPDATER_KEY_PASSWORD_FILE`, defaulting to `~/.orcnotes-release/`, a set `TAURI_SIGNING_PRIVATE_KEY` refused, a real release needing a clean tree and `packaging/updater/update-key.pub`, the build record, `RELEASE_DRY_RUN`, the release mark kept), `publish-release.sh` (the owner's `gh` login, the build record and tag checks, the private-repository refusal, a draft by default and `--publish` after checking its files), and `update-tap.sh` (`gh` as Git's credential helper, the missing-tap and logged-out refusals, the owner's Git identity) (FR-004, FR-005, FR-007, FR-008, FR-009, NFR-003, NFR-004, NFR-007, AC-002).
+- [x] T2.2 Test-first: Given/When/Then tests in `crates/release-tools` with stand-in `gh` and `git` for each script refusal and the tap and publish flows; then change `build-macos.sh` (the key and password read from `ORCNOTES_UPDATER_KEY_FILE` and `ORCNOTES_UPDATER_KEY_PASSWORD_FILE`, defaulting to `~/.orcnotes-release/`, a set `TAURI_SIGNING_PRIVATE_KEY` refused, a real release needing a clean tree and `packaging/updater/update-key.pub`, the build record, `RELEASE_DRY_RUN`, the release mark kept), `publish-release.sh` (the owner's `gh` login, the build record and tag checks, the private-repository refusal, a draft by default and `--publish` after checking its files), and `update-tap.sh` (`gh` as Git's credential helper, the missing-tap and logged-out refusals, the owner's Git identity) (FR-004, FR-005, FR-007, FR-008, FR-009, NFR-003, NFR-004, NFR-007, AC-002). <!-- commit: 460a25a -->
   - Task dependencies: T2.1
   - Commit group: local-scripts
-- [ ] T2.3 Test-first: change `try-cask.sh` to install into a temporary `--appdir`, refuse when Orc Notes is already installed through Homebrew or `$(brew --prefix)/bin/orcnotes` exists, run the CLI with a temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`, and always uninstall, untrust, and untap; add `scripts/release/dry-run.sh`, which makes a throwaway key in a temporary folder and runs the build as a dry run, then `try-cask.sh` (FR-006, NFR-005).
+- [x] T2.3 Test-first: change `try-cask.sh` to install into a temporary `--appdir`, refuse when Orc Notes is already installed through Homebrew or `$(brew --prefix)/bin/orcnotes` exists, run the CLI with a temporary `HOME`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`, and always uninstall, untrust, and untap; add `scripts/release/dry-run.sh`, which makes a throwaway key in a temporary folder and runs the build as a dry run, then `try-cask.sh` (FR-006, NFR-005). <!-- commit: 460a25a -->
   - Task dependencies: T2.2
   - Commit group: local-scripts
-- [ ] T2.4 Delete `.github/workflows/release.yml` and `.github/actions/setup-macos-build` after confirming nothing else uses them; rewrite `docs/operations/release.md` for the local release (the parts, what is published, what each script refuses, the local dry run, the updater's key and its backup, the order before the first release, every command of a release in order, recovery, signing later); amend ADR 0013 with a dated note and `docs/operations/install.md` where it disagrees; check `docs/README.md` and every link (FR-004, FR-009, FR-012, AC-001, AC-004).
+- [x] T2.4 Delete `.github/workflows/release.yml` and `.github/actions/setup-macos-build` after confirming nothing else uses them; rewrite `docs/operations/release.md` for the local release (the parts, what is published, what each script refuses, the local dry run, the updater's key and its backup, the order before the first release, every command of a release in order, recovery, signing later); amend ADR 0013 with a dated note and `docs/operations/install.md` where it disagrees; check `docs/README.md` and every link (FR-004, FR-009, FR-012, AC-001, AC-004). <!-- commit: 201f7c9 -->
   - Task dependencies: T2.3
   - Commit group: local-docs
-- [ ] T2.5 User Manual Verification
+- [x] T2.5 User Manual Verification <!-- commit: 201f7c9 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `201f7c9`
 
 ## Phase 3: Switch the updater on and add `orcnotes update`
 
@@ -67,24 +67,24 @@ A release is built, checked, uploaded as a draft, published, and pushed to the t
 
 The app checks for, verifies, downloads, and installs updates from the latest GitHub Release, and `orcnotes update` hands off to it, with the CLI making no network request. Manual verification: read the counting-source and once-a-day tests and the signature refusal; run `orcnotes update` from a copy of the CLI inside a temporary `Orc Notes.app` and from a `task install` build, with temporary `HOME` and `ORCNOTES_DATA_DIR`, and follow each refusal; `task check` passes.
 
-- [ ] T3.1 Commit the contents of `~/.orcnotes-release/updater.key.pub` as `packaging/updater/update-key.pub`, never reading the private key; make `updates::UPDATER_PUBLIC_KEY` read it at compile time; set `UPDATER_ENDPOINT`; a test that the release's signature check and the app read the same file (FR-009, FR-010).
+- [x] T3.1 Commit the contents of `~/.orcnotes-release/updater.key.pub` as `packaging/updater/update-key.pub`, never reading the private key; make `updates::UPDATER_PUBLIC_KEY` read it at compile time; set `UPDATER_ENDPOINT`; a test that the release's signature check and the app read the same file (FR-009, FR-010). <!-- commit: c9af41a -->
   - Task dependencies: none
   - Commit group: updater
-- [ ] T3.2 Set `updates::ENABLED` to true; connect `AppReleaseSource` to the plugin's check; register the plugin with the endpoint and key; run the check at most once a day while the switch is on, writing the newest release to `settings.json`; add download and install with progress and a restart prompt to Settings; enable Settings' update actions and show the reason only for checks turned off; keep the CSP and capabilities free of remote origins and the network test passing; tests with a counting release source (FR-010, NFR-006, AC-005).
+- [x] T3.2 Set `updates::ENABLED` to true; connect `AppReleaseSource` to the plugin's check; register the plugin with the endpoint and key; run the check at most once a day while the switch is on, writing the newest release to `settings.json`; add download and install with progress and a restart prompt to Settings; enable Settings' update actions and show the reason only for checks turned off; keep the CSP and capabilities free of remote origins and the network test passing; tests with a counting release source (FR-010, NFR-006, AC-005). <!-- commit: c9af41a -->
   - Task dependencies: T3.1
   - Commit group: updater
-- [ ] T3.3 Handle `orcnotes://update` in the app: open Settings and start the check, download, verification, and install, then ask the person to restart; deep-link and component tests, including that nothing changes a session or entry (FR-011).
+- [x] T3.3 Handle `orcnotes://update` in the app: open Settings and start the check, download, verification, and install, then ask the person to restart; deep-link and component tests, including that nothing changes a session or entry (FR-011). <!-- commit: bf17d18 -->
   - Task dependencies: T3.2
   - Commit group: update-handoff
-- [ ] T3.4 Test-first: add `orcnotes update`: read the newest release from `settings.json`, hand off with `orcnotes://update` to the app bundle the CLI is inside, print and return `{handed_off, from, to}`; refuse with `UPDATES_OFF`, `NOT_BUNDLED_CLI`, and `NO_CHANGE`; add the codes inside `skill_text.rs`'s range and the command to `Command::kind()`; advice-running tests; update the skill, the pinned contract, and `docs/development/cli.md` (FR-011, AC-006).
+- [x] T3.4 Test-first: add `orcnotes update`: read the newest release from `settings.json`, hand off with `orcnotes://update` to the app bundle the CLI is inside, print and return `{handed_off, from, to}`; refuse with `UPDATES_OFF`, `NOT_BUNDLED_CLI`, and `NO_CHANGE`; add the codes inside `skill_text.rs`'s range and the command to `Command::kind()`; advice-running tests; update the skill, the pinned contract, and `docs/development/cli.md` (FR-011, AC-006). <!-- commit: bf17d18 -->
   - Task dependencies: T3.2
   - Commit group: update-handoff
-- [ ] T3.5 Add the Changed note on "Show every update setting, built and switched off", and amend ADR 0011; amend the overview's CLI section for `orcnotes update` (FR-001, FR-011).
+- [x] T3.5 Add the Changed note on "Show every update setting, built and switched off", and amend ADR 0011; amend the overview's CLI section for `orcnotes update` (FR-001, FR-011). <!-- commit: 2b10456 -->
   - Task dependencies: T3.3, T3.4
   - Commit group: update-docs
-- [ ] T3.6 User Manual Verification
+- [x] T3.6 User Manual Verification <!-- commit: 753d83a -->
 
-- Phase completion commit: pending
+- Phase completion commit: `753d83a`
 
 ## Phase 4: The local dry run and the secrets scan
 
@@ -94,15 +94,15 @@ The app checks for, verifies, downloads, and installs updates from the latest Gi
 
 A dry run passes on the owner's Mac with the final names, through a throwaway tap and a temporary app folder, and gitleaks is pinned through asdf with a dated scan of every ref. Manual verification: read the dry run's log, including `brew style`, `brew audit --cask --strict`, and Gatekeeper's assessment, and confirm the throwaway tap is gone; read the scan's record; `task check` passes.
 
-- [ ] T4.1 Run `scripts/release/dry-run.sh` on the branch with the final names; fix what it finds; record the result and Gatekeeper's assessment in the phase's learning, and correct `docs/operations/install.md` if the dry run shows behaviour it doesn't describe (FR-002, FR-006, AC-003).
+- [x] T4.1 Run `scripts/release/dry-run.sh` on the branch with the final names; fix what it finds; record the result and Gatekeeper's assessment in the phase's learning, and correct `docs/operations/install.md` if the dry run shows behaviour it doesn't describe (FR-002, FR-006, AC-003). <!-- commit: 337aa75 -->
   - Task dependencies: none
   - Commit group: dry-run
-- [ ] T4.2 Add gitleaks to `.tool-versions` and `scripts/bootstrap.sh` (plugin repository, commit, and command) and `docs/development/setup.md`; scan every branch, tag, and pull-request ref and write `docs/qualification/secrets-scan-YYYY-MM-DD.md` with counts and paths only; bring every finding to the orchestrator for the owner to rotate (FR-013, AC-007).
+- [x] T4.2 Add gitleaks to `.tool-versions` and `scripts/bootstrap.sh` (plugin repository, commit, and command) and `docs/development/setup.md`; scan every branch, tag, and pull-request ref and write `docs/qualification/secrets-scan-YYYY-MM-DD.md` with counts and paths only; bring every finding to the orchestrator for the owner to rotate (FR-013, AC-007). <!-- commit: 2ce4bca -->
   - Task dependencies: none
   - Commit group: secrets-scan
-- [ ] T4.3 User Manual Verification
+- [x] T4.3 User Manual Verification <!-- commit: 9b1db7d -->
 
-- Phase completion commit: pending
+- Phase completion commit: `9b1db7d`
 
 ## Phase 5: The first release
 
@@ -137,7 +137,7 @@ The human verifies the complete track against the approved specification and acc
 
 ## Approval
 
-The owner approved revision 1 on 2026-11-29. Revision 2 carries the owner's decisions of 2026-11-30, relayed by the orchestrator, who approves it under them.
+The owner approved revision 1 on 2026-11-29. Revision 2 carries the owner's decisions of 2026-11-30, relayed by the orchestrator, who approves it under them. Revision 3 changes no task: it records Phases 2 to 4's commits and the orchestrator's rulings of 2026-11-30 in the spec, and is approved by the orchestrator under standing rule 2.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->
