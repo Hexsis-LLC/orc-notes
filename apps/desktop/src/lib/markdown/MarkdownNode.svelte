@@ -1,7 +1,7 @@
 <!--
 	One Markdown syntax-tree node, rendered as Svelte elements (NFR-003): raw
 	HTML shows as literal text, images show as links with their alt text and
-	are never loaded, ornotes:// links route in the app, http, https, and
+	are never loaded, orcnotes:// links route in the app, http, https, and
 	mailto links open in the default app, and any other link shows as text.
 -->
 <script lang="ts">
@@ -36,7 +36,7 @@
 	{#if linkKind(url) === 'text'}
 		<span class="unlinked">{@render content()}</span>
 	{:else}
-		<!-- A link in an entry's text: the app routes ornotes:// itself, and the opener takes http, https, and mailto. -->
+		<!-- A link in an entry's text: the app routes orcnotes:// itself, and the opener takes http, https, and mailto. -->
 		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 		<a href={url} title={title ?? undefined} onclick={(event) => activate(event, url)}>
 			{@render content()}

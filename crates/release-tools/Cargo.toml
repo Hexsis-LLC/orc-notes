@@ -1,0 +1,23 @@
+[package]
+name = "release-tools"
+description = "Release and repository helpers: the macOS bundle's version check, updater manifest, Homebrew cask, and update-signature check, and the tests of scripts/check-names.sh."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+base64 = "0.23.1"
+clap = { version = "4.6.10", features = ["derive"] }
+minisign-verify = "0.3.0"
+serde_json = "1.0.154"
+time = { version = "0.3.55", features = ["formatting", "parsing"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+assert_cmd = "2"
+tempfile = "3.27.0"

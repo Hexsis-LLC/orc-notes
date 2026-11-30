@@ -4,9 +4,11 @@
 
 use crate::error::{CommandError, CommandResult};
 use crate::versions::{self, CliVersion};
-use ornotes_core::read_only::{self, DatabaseStatus, Opened, ReadOnlyStore};
-use ornotes_core::skill;
+use orcnotes_core::read_only::{self, DatabaseStatus, Opened, ReadOnlyStore};
+use orcnotes_core::renamed::{self, RenamedVariable};
+use orcnotes_core::{data_move, names, skill, store};
 use rusqlite::Transaction;
+use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -27,7 +29,7 @@ pub enum Host {
 
 impl Host {
     /// Where the skill is installed.
-    pub fn skill_path(&self) -> ornotes_core::Result<PathBuf> {
+    pub fn skill_path(&self) -> orcnotes_core::Result<PathBuf> {
         match self {
             Host::System => skill::path(),
             Host::Fixed { claude_config, .. } => Ok(skill::path_in(claude_config)),
@@ -43,12 +45,66 @@ impl Host {
     }
 }
 
+/// Why the app can't use its data folder yet, said in place of "no database":
+/// data from before the rename still to move, or a refusal while resolving
+/// the folder (rename track FR-004, review round 1).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Blocked {
+    /// The code: `DATA_NOT_MOVED`, or the core's refusal code.
+    pub code: String,
+    /// What to do, in words for people.
+    pub message: String,
+    /// The core's exact message, with the commands it gives, when it has one.
+    pub detail: Option<String>,
+}
+
+/// How the app resolves its data folder again while it is blocked: the
+/// OS app-data folder, whether this build may move data, and the old
+/// variables it was started with.
+#[derive(Debug, Clone)]
+struct Resolver {
+    base: PathBuf,
+    allow_move: bool,
+    renamed: Vec<RenamedVariable>,
+}
+
+/// The variable `scripts/release/build-macos.sh` sets to `1` while it builds
+/// the release, which the app reads at build time.
+pub const RELEASE_MARK: &str = "ORCNOTES_RELEASE_BUILD";
+
+/// Whether this build may move the data folder from before the rename: only
+/// a release build marked by `scripts/release/build-macos.sh`, wherever that
+/// script runs, running from an app bundle. A debug or development build
+/// (`task app:dev`), or a bundle from a plain `tauri build` copied into
+/// `/Applications` to test deep links, never moves
+/// the real folder under an old CLI still in use (rename track, reviews
+/// round 1 and 2). The CLI's move comes after `NOT_INSTALLED_CLI` for the
+/// same reason.
+pub fn may_move_data() -> bool {
+    may_move(
+        option_env!("ORCNOTES_RELEASE_BUILD") == Some("1"),
+        cfg!(debug_assertions),
+        std::env::current_exe().ok().as_deref(),
+    )
+}
+
+/// [`may_move_data`]'s decision from its inputs: whether the release script
+/// marked the build, whether it is a debug build, and where the
+/// running executable is.
+pub fn may_move(release_mark: bool, debug: bool, exe: Option<&Path>) -> bool {
+    release_mark
+        && !debug
+        && exe.is_some_and(|exe| exe.to_string_lossy().contains(".app/Contents/MacOS/"))
+}
+
 /// The data folder, the store the commands read, and the host.
 #[derive(Debug)]
 pub struct AppState {
     dir: PathBuf,
     store: Mutex<Option<ReadOnlyStore>>,
     host: Host,
+    blocked: Mutex<Option<Blocked>>,
+    resolver: Option<Resolver>,
 }
 
 impl AppState {
@@ -58,14 +114,83 @@ impl AppState {
             dir: dir.into(),
             store: Mutex::new(None),
             host,
+            blocked: Mutex::new(None),
+            resolver: None,
         }
     }
 
-    /// The state for the data folder the CLI uses, `ORNOTES_DATA_DIR` or the
+    /// The state for the default data folder under the OS app-data folder
+    /// `base`: it moves the data from before the rename only when
+    /// `allow_move`, and otherwise, or when resolving is refused, it is
+    /// blocked with what to do, and tries again each time its status is read.
+    pub fn resolving(
+        base: PathBuf,
+        allow_move: bool,
+        renamed: Vec<RenamedVariable>,
+        host: Host,
+    ) -> AppState {
+        let resolver = Resolver {
+            base: base.clone(),
+            allow_move,
+            renamed,
+        };
+        let blocked = resolver.attempt();
+        AppState {
+            dir: base.join(names::IDENTIFIER),
+            store: Mutex::new(None),
+            host,
+            blocked: Mutex::new(blocked),
+            resolver: Some(resolver),
+        }
+    }
+
+    /// Why the data folder couldn't be used when last resolved, without
+    /// resolving it again: for startup, which has just resolved it.
+    pub fn blocked_now(&self) -> Option<Blocked> {
+        self.blocked
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Why the data folder can't be used yet, after resolving it again.
+    pub fn blocked(&self) -> Option<Blocked> {
+        let mut guard = self
+            .blocked
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.is_some()
+            && let Some(resolver) = &self.resolver
+        {
+            *guard = resolver.attempt();
+        }
+        guard.clone()
+    }
+
+    /// The state for the data folder the CLI uses, `ORCNOTES_DATA_DIR` or the
     /// app-data folder, on the person's machine.
     pub fn from_env() -> CommandResult<AppState> {
-        Ok(AppState::new(
-            ornotes_core::store::data_dir()?,
+        let renamed = renamed::renamed_variables(std::env::vars_os());
+        if let Some(dir) = std::env::var_os(store::DATA_DIR_ENV).filter(|dir| !dir.is_empty()) {
+            // A folder named by the variable: nothing moves.
+            let state = AppState::new(PathBuf::from(dir), Host::System);
+            *state.blocked.lock().unwrap_or_else(|p| p.into_inner()) =
+                renamed::refusal(&renamed).map(|error| Blocked::from_refusal(&error));
+            return Ok(state);
+        }
+        let base = store::app_data_base().ok_or_else(|| {
+            CommandError::new(
+                "IO",
+                format!(
+                    "couldn't find the app-data folder; set {} to choose one",
+                    store::DATA_DIR_ENV
+                ),
+            )
+        })?;
+        Ok(AppState::resolving(
+            base,
+            may_move_data(),
+            renamed,
             Host::System,
         ))
     }
@@ -80,6 +205,9 @@ impl AppState {
 
     /// The database's state, read afresh.
     pub fn status(&self) -> CommandResult<DatabaseStatus> {
+        if let Some(blocked) = self.blocked() {
+            return Err(CommandError::new(&blocked.code, blocked.message));
+        }
         Ok(read_only::status(&self.dir)?)
     }
 
@@ -87,8 +215,11 @@ impl AppState {
     /// open, and refusing with the database's state when it isn't ready.
     pub fn read<T>(
         &self,
-        f: impl FnOnce(&Transaction<'_>) -> ornotes_core::Result<T>,
+        f: impl FnOnce(&Transaction<'_>) -> orcnotes_core::Result<T>,
     ) -> CommandResult<T> {
+        if let Some(blocked) = self.blocked() {
+            return Err(CommandError::new(&blocked.code, blocked.message));
+        }
         let mut guard = self
             .store
             .lock()
@@ -127,5 +258,68 @@ impl AppState {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         guard.as_ref().and_then(|store| store.data_version().ok())
+    }
+}
+
+impl Resolver {
+    /// Resolves the folder once: refuses old variables, then moves the data
+    /// when this build may, or says it's waiting to move when it may not.
+    fn attempt(&self) -> Option<Blocked> {
+        if let Some(error) = renamed::refusal(&self.renamed) {
+            return Some(Blocked::from_refusal(&error));
+        }
+        if self.allow_move {
+            return data_move::resolve(&self.base)
+                .err()
+                .map(|error| Blocked::from_refusal(&error));
+        }
+        match data_move::waiting(&self.base) {
+            Ok(false) => None,
+            Ok(true) => Some(Blocked {
+                code: "DATA_NOT_MOVED".to_owned(),
+                message: format!(
+                    "Your {} data is still in its old folder, and this build of {} doesn't move it. Run any `{}` command, such as `{} session list`, or open the installed {}, and this window picks it up.",
+                    names::legacy::PRODUCT,
+                    names::PRODUCT,
+                    names::CLI,
+                    names::CLI,
+                    names::PRODUCT
+                ),
+                detail: None,
+            }),
+            Err(error) => Some(Blocked::from_refusal(&error)),
+        }
+    }
+}
+
+impl Blocked {
+    /// What the app says for a refusal from resolving the folder, in words
+    /// for people, keeping the core's exact message as the detail.
+    pub fn from_refusal(error: &orcnotes_core::Error) -> Blocked {
+        use orcnotes_core::ErrorCode;
+        let message = match error.code {
+            ErrorCode::EnvVarRenamed => format!(
+                "{} was started with settings from {}, which it no longer reads. Rename them as the details say, then start {} again.",
+                names::PRODUCT,
+                names::legacy::PRODUCT,
+                names::PRODUCT
+            ),
+            ErrorCode::DataFoldersConflict => format!(
+                "Both the old {} folder and {}'s folder hold a database, so {} won't choose between them. Decide which to keep, then do what the details say; this window picks it up after a refresh.",
+                names::legacy::PRODUCT,
+                names::PRODUCT,
+                names::PRODUCT
+            ),
+            _ => format!(
+                "{} couldn't move your {} data yet, and nothing was lost. Do what the details say; this window tries again on a refresh.",
+                names::PRODUCT,
+                names::legacy::PRODUCT
+            ),
+        };
+        Blocked {
+            code: error.code.as_str().to_owned(),
+            message,
+            detail: Some(error.message.clone()),
+        }
     }
 }

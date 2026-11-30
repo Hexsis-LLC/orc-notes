@@ -1,6 +1,6 @@
 # Product Decisions
 
-The owner's decisions about OR Notes, one entry each. A changed decision gets a dated note, not a rewrite. Questions the owner has not decided yet are under [Open](#open).
+The owner's decisions about Orc Notes (formerly OR Notes), one entry each. A changed decision gets a dated note, not a rewrite. Questions the owner has not decided yet are under [Open](#open).
 
 ## Let the owner decide the tech stack and agents own the engineering
 
@@ -24,6 +24,7 @@ Changed on 2026-11-28: the desktop app is a read-only view for people, not a boa
 
 Changed on 2026-11-29: the desktop app's front end is Svelte 5 with SvelteKit and TypeScript, not React. exaby73 chose it. Agents writing Svelte use Svelte's official MCP server and AI tooling, which is developer tooling only: OR Notes itself still offers agents no MCP server ([decision](#give-agents-a-cli-and-nothing-else)) and makes no network calls beyond updates. The rest of the stack is unchanged.
 
+Changed on 2026-11-29: the stack is unchanged by the rename to Orc Notes; the app's bundle identifier becomes `com.hexsis.orcnotes` ([decision](#rename-or-notes-to-orc-notes)). Releases are built with GitHub Actions and installed with Homebrew ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 ## Keep agent skills up to date in every pull request
 
 Accepted on 2026-11-26. `skills-lock.json` lists the agent skills this repository uses, and `task setup` installs the latest version of each. When an update changes `skills-lock.json`, the agent commits it in the pull request it is working on, so skills never fall behind. [manage-agent-skills.md](development/manage-agent-skills.md) says how.
@@ -101,6 +102,9 @@ Changed on 2026-11-29: `ornotes map` gives each entry with children a roll-up ov
 
 Accepted on 2026-11-28. Agents use OR Notes only through the `ornotes` CLI, which prints readable text by default and JSON on request. v1 has no MCP server. The CLI keeps no state between calls and never needs the desktop app running. Its settings, including the update-check switch it shares with the desktop app, and the time of its last update check live in the app-data folder.
 
+Changed on 2026-11-29: the CLI becomes `orcnotes` when the rename lands ([decision](#rename-or-notes-to-orc-notes)).
+
+Changed on 2026-11-29: the CLI no longer checks for updates itself. The desktop app checks, at most once a day, and the CLI reads the app's last check from the shared settings file; `orcnotes update` hands off to the app ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)). This narrows "the time of its last update check" above.
 ## Keep the desktop app read-only for work
 
 Accepted on 2026-11-28. In v1 the desktop app shows, live, what orchestrators are tracking, and lets people copy links; it changes no session or entry and sends no notifications. It may manage OR Notes itself: its skill, the CLI and app versions, and updates. This may change in a later version.
@@ -113,6 +117,7 @@ Accepted on 2026-11-28. The CLI writes the OR Notes skill into the global skill 
 
 Changed on 2026-11-29: the CLI no longer warns. It refuses writes while the skill is missing, failed to refresh, would be downgraded, or is older inside the project, and after a refresh it waits for `ornotes skills ack` ([decision](#gate-writes-on-a-current-acknowledged-skill)).
 
+Changed on 2026-11-29: the skill becomes `orcnotes`, installed into an `orcnotes` folder, when the rename lands, and the CLI refuses while an old `ornotes` copy is left ([decision](#rename-or-notes-to-orc-notes)).
 ## Ship one bundle from GitHub Releases, macOS first
 
 Accepted on 2026-11-28. Each release is one bundle at one version: the desktop app, the CLI it puts on the user's PATH, and the skill. It updates from GitHub Releases, through the app's updater or `ornotes update`, after a check at most once a day. The first release is for macOS, and v1 has no install without the app. The repository must be public before the first release, so the updater can reach its releases.
@@ -120,6 +125,8 @@ Accepted on 2026-11-28. Each release is one bundle at one version: the desktop a
 Changed on 2026-11-29: a newer release found by the update check needs one acknowledgement per version, instead of a notice ([decision](#gate-writes-on-a-current-acknowledged-skill)).
 
 Changed on 2026-11-29: the owner said "Brew only, app self-updates": the bundle installs through Homebrew, and the app updates itself. How the Homebrew release works is decided in [pull request #44](https://github.com/Hexsis-LLC/or-notes/pull/44), still open. The owner tests only Homebrew releases ([decision](#test-the-desktop-app-only-through-a-homebrew-release)).
+
+Changed on 2026-11-29: the bundle installs only through the Homebrew cask `orc-notes` from the Hexsis tap, which puts the CLI on the user's PATH by linking it from inside the app; releases are unsigned for now; and `orcnotes update` hands off to the app's updater ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 
 ## License OR Notes under MIT
 
@@ -135,10 +142,15 @@ Changed on 2026-11-29: the issue tracker moved to this repository's GitHub Issue
 
 Changed on 2026-11-29: the repository moved to the Hexsis-LLC organisation, at [github.com/Hexsis-LLC/or-notes](https://github.com/Hexsis-LLC/or-notes) ([decision](#move-or-notes-to-hexsis-and-make-hexsis-limited-its-copyright-holder)).
 
+Changed on 2026-11-29: the repository becomes `Hexsis-LLC/orc-notes` with the rename ([decision](#rename-or-notes-to-orc-notes)), and the owner makes it public before the first release, after checking its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
+
+
+Changed on 2026-11-30: the owner renamed the repository to [Hexsis-LLC/orc-notes](https://github.com/Hexsis-LLC/orc-notes); GitHub redirects the old address ([decision](#rename-or-notes-to-orc-notes)).
 ## Track issues in GitHub Issues
 
 Accepted on 2026-11-29. Issues live in GitHub Issues at [exaby73/or-notes](https://github.com/exaby73/or-notes/issues), not in local markdown under `.scratch/`. Agents file, triage, and close them with the `gh` CLI, using the triage labels in [triage-labels.md](agents/triage-labels.md). [issue-tracker.md](agents/issue-tracker.md) says how.
 
+Changed on 2026-11-29: the issues move with the repository to `Hexsis-LLC/orc-notes` when the rename lands ([decision](#rename-or-notes-to-orc-notes)).
 ## Give each session harness-aware instructions
 
 Accepted on 2026-11-29. Each **Session** records the **Harness** its agent runs in, such as T3 Code, Claude Code, or Codex. Besides each workspace's instructions, the user's machine holds **global instructions**, for every session, and **harness instructions**, for every session in one harness, in the same local SQLite database. Each instruction has a cadence: on session start or resume, every N writes, or on session close. The CLI adds the instructions that are due to its normal output, so the agent can't miss them. They hold chores that don't belong in a repository rule; the owner's example is unlinking merged pull requests from the thread in T3 Code. This extends the workspace instructions in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and keeps OR Notes out of repositories ([decision](#scope-workspaces-to-repositories-and-keep-data-out-of-them)). [overview.md](product/overview.md#instructions) describes them.
@@ -273,6 +285,8 @@ Accepted on 2026-11-29. After trying the app, the owner said: "There's an item c
 
 So the sidebar item is Settings. Settings shows updates, with the update-check switch the CLI shares; the app's, the CLI's, and the skill's versions with their update actions; and About. The update code is built in the core and the app, behind one release switch that's off: while it's off, nothing reaches the network, and every action that needs a release is disabled with the reason. The release track turns it on, and the CLI's `ornotes update` follows on the same core module ([design](design/desktop-app.md#settings), [ADR 0011](adr/0011-desktop-app-updater.md), [track](https://github.com/exaby73/or-notes/issues/17)).
 
+
+Changed on 2026-11-30: the CLI this decision names is now `orcnotes`, and the repository the updates read follows the rename to `Hexsis-LLC/orc-notes` ([decision](#rename-or-notes-to-orc-notes)).
 ## Hide the map's key, ring the canvas only for the keyboard, and dot its background
 
 Accepted on 2026-11-29. Using the live app, the owner said: "The key should be hideable, collapsible, and shouldn't show by default." And: "When I press Shift-Tab … the entire map view has a border, and then it never goes away. If I click inside the canvas map, then it doesn't go away. If I click on the sidebar, it does go away until I click back onto the map, and then it comes back again. The focus never is removed." And: "For the background of the map, can you add a dotted kind of view so that there's a bit of texture there, and we kind of understand where we are in space?"
@@ -339,10 +353,14 @@ Changed on 2026-11-29: the owner picked concept C, Lookout ([decision](#use-conc
 
 Accepted on 2026-11-29. The project moves to the Hexsis-LLC GitHub organisation, at `github.com/Hexsis-LLC/or-notes`, and its copyright holder becomes Hexsis Limited, the UK entity. The owner said: "Let's do the copyright to Hexsis Limited." `LICENSE` reads "Copyright (c) 2026 Hexsis Limited" and the app bundle's copyright "© 2026 Hexsis Limited. MIT License."; the licence stays MIT ([decision](#license-or-notes-under-mit)). The old repository address redirects; the references that still name `exaby73/or-notes` change with the rename track.
 
+
+Changed on 2026-11-30: the rename track changes the references that still name `exaby73/or-notes` or `Hexsis-LLC/or-notes` once the owner renames the repository to `Hexsis-LLC/orc-notes` ([decision](#rename-or-notes-to-orc-notes)).
 ## Use concept C, Lookout, as the Orc Notes mascot and app icon
 
 Accepted on 2026-11-29. Of three branding concepts for Orc Notes, the owner picked concept C, Lookout: "Oh, definitely this one." Its mark, an orc peering over the note it holds with one vermilion dot on it, is the mascot and the macOS app icon, with the "Orc Notes" wordmark in Hanken Grotesk ([brand](design/brand/README.md)). It replaces the blank placeholder icon. The app keeps the name "OR Notes" until the rename track.
 
+
+Changed on 2026-11-30: the app now carries the name Orc Notes, with the bundle identifier `com.hexsis.orcnotes` ([decision](#rename-or-notes-to-orc-notes)).
 ## Add a project by copying a setup prompt to an agent
 
 Accepted on 2026-11-29. The owner said: "I want the app to have a section where I can add a new project. Essentially, what that is is literally just a prompt I can copy-paste to any agent. That prompt will have all the information that the agent needs in order to set up Orc Notes in that repository for that machine." So an Add a project page, from a `+` beside the sidebar's Workspaces heading, a button on the Workspaces page, and the empty state, shows that prompt with Copy prompt. Its choices (the harness, the repository, the session, and whether the agent adds a short rule to the repository's `AGENTS.md` or `CLAUDE.md`) only tailor the text, which the core writes so the CLI can print the same one later. The app stays read-only for work: it writes nothing and runs nothing ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [design](design/desktop-app.md#routes)).
@@ -351,11 +369,34 @@ Accepted on 2026-11-29. The owner said: "I want the app to have a section where 
 
 Accepted on 2026-11-29. The owner said: "I will use the app once the brew install version comes in. … After that, all testing will be done through a release in brew. I will not be testing the local dev versions." Asked how OR Notes is distributed, the owner answered "Brew only, app self-updates" ([decision](#ship-one-bundle-from-github-releases-macos-first)). So the desktop app's track-level check, AC-030, which runs the app against the owner's real dogfood workspace, and NFR-005's three hand-timed targets, none of which was met on a local build, run on the first Homebrew release, not on a local build ([issue #46](https://github.com/Hexsis-LLC/or-notes/issues/46)). No agent installs a local build into `/Applications` or registers one with Launch Services for the owner to test.
 
+## Rename OR Notes to Orc Notes
+
+Accepted on 2026-11-29. The product becomes **Orc Notes**, as in the orc from The Lord of the Rings; "ORC" also abbreviates orchestrator. The owner decided every name at once:
+
+- the CLI is `orcnotes`, references use the `orcnotes://` scheme, and the app's bundle identifier is `com.hexsis.orcnotes`;
+- the Homebrew cask is `orc-notes` ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap));
+- the repository becomes `Hexsis-LLC/orc-notes`; it already moved to the Hexsis-LLC organisation;
+- the copyright holder stays Hexsis Limited and the licence MIT;
+- environment variables, crate and package names, the skill's name and the folder it installs into, the docs, the glossary, `AGENTS.md`, and the issue-tracker docs follow the new name.
+
+The existing data folder moves once, automatically, from the old identifier's folder (`com.exaby73.ornotes`) to the new one's, keeping a backup and saying clearly that it moved; the tests of that move never touch real data. An old `ornotes://` link, an old `ornotes` binary, or an old `ornotes` skill left on a machine is handled in strict style: the CLI refuses with advice that works. The Cadre track `rename-orc-notes` carries this out after pull requests #22 (the desktop app) and #38 (tracking health) merge, and holds the compatibility details for the owner's approval. Until it lands, the code, the CLI, and the docs still say OR Notes and `ornotes`, and the decisions above keep their titles; each gets a dated Changed note, not a rewrite. The first release, 0.3.0, ships as Orc Notes ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
+
+Changed on 2026-11-29: the owner approved the rename's compatibility details as the track `rename-orc-notes` designed them. The CLI refuses, with advice that works: any old `ORNOTES_*` environment variable, on every command, before it finds the data folder (`ENV_VAR_RENAMED`); an `ornotes://` reference, giving the same command with `orcnotes://` (`REFERENCE_SCHEME_RENAMED`); and, for writes, an `ornotes` executable on the PATH or an `ornotes` skill copy that OR Notes wrote, naming the exact command that removes each (`LEGACY_INSTALL_FOUND`). The desktop app, being for people, still opens an `ornotes://` link and says quietly that links now start `orcnotes://`. The data folder's move keeps the old folder, renamed, as the backup, and leaves a plain file at the old path so an old `ornotes` binary stops instead of starting a second, empty database. Text agents stored, such as entry bodies and log lines, keeps whatever names it was written with.
+## Release Orc Notes unsigned through our own Homebrew tap
+
+Accepted on 2026-11-29. Orc Notes installs only through Homebrew, from the Hexsis tap `Hexsis-LLC/homebrew-tap`: `brew install --cask hexsis-llc/tap/orc-notes`. The cask installs the app into `/Applications` and links the `orcnotes` CLI from inside the app bundle (its `binary` stanza), and is marked `auto_updates true`, because the app updates itself, and the CLI inside it, with Tauri's updater, which this release switches on. `orcnotes update` hands off to the app's updater, which delivers the CLI inside the bundle; this replaces the separate CLI-side updater the desktop-app track left for later.
+
+Releases are **unsigned for now**: no Developer ID signature and no notarisation, which come later. [operations/install.md](operations/install.md) says what people see the first time they open the app and how to allow it.
+
+A GitHub Actions workflow builds each release when a `v*` tag is pushed: a universal macOS app (Apple silicon and Intel) built on a macOS runner with the tools `.tool-versions` pins, its update signed with Tauri's updater key from a repository secret, published as a GitHub Release with the updater's manifest, and the tap's cask updated with the new version and digest. The owner adds the secrets; [operations/release.md](operations/release.md) names each one and says how to create it, and the updater's private key is made on the owner's machine and never shared in chat. The repository must be public before the first release; the owner makes it public, after a check that no secret is anywhere in its history. The first release is 0.3.0, as Orc Notes, after the rename ([decision](#rename-or-notes-to-orc-notes)). The Cadre track `release-homebrew` carries this out.
+
+Changed on 2026-11-29: the owner answered the release track's open choices. After `orcnotes update` hands off, the app's updater installs the update and then asks the person to restart; it never restarts the app by itself. Only the app reaches the network: the CLI reads the app's last update check from the shared settings file and makes no request of its own. The cask's `zap` deletes the data folder, which holds every workspace's database, only on `brew uninstall --zap`. The release secrets live in a protected GitHub environment, `release`, with the owner as required reviewer, so each release needs the owner's approval, once before the build is signed and once before anything is published ([operations/release.md](operations/release.md#the-release-environment)). The secrets check uses gitleaks, installed through asdf. Going public makes everything public, as the owner intends: "Yes, all of it public": issues, pull requests, review comments, and Cadre records.
+
 ## Install GitHub CLI outside asdf
 
 Accepted on 2026-11-30. The owner said: "Remove GitHub CLI from the tool versions. I think that's something that we can keep as a machine dependency, and remove it from ASDF, please. Right now, my global GH CLI does not work because ASDF is picking it up." asdf's `gh` shim, which `scripts/bootstrap.sh` put first on `PATH` through the `github-cli` plugin, shadowed the owner's own `gh` in every folder outside this repository, where it failed with "No version is set for command gh". So GitHub CLI is a machine prerequisite beside asdf and Git: `.tool-versions` no longer pins it, and each machine installs it outside asdf, from [cli.github.com](https://cli.github.com) or with its package manager. `scripts/bootstrap.sh` checks no `gh` version, and refuses when `gh` isn't on `PATH`, or when it still resolves to asdf's shim. This makes an exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf); [setup.md](development/setup.md) says how.
 
 ## Open
 
-- **Whether OR Notes is renamed Orc Notes:** the brand, the [mascot](#use-concept-c-lookout-as-the-orc-notes-mascot-and-app-icon), and the copyright entry already say "Orc Notes" and "the rename track", but the rename's register entry is in [pull request #44](https://github.com/Hexsis-LLC/or-notes/pull/44), still open. Until it merges, the app, the CLI, and the docs keep the name OR Notes.
-- **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)); the timing isn't set.
+- **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)), and the owner makes it public after a check of its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)); the date isn't set.
+

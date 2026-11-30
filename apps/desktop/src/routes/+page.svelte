@@ -2,17 +2,30 @@
 	import { resolve } from '$app/paths';
 	import { api, live } from '$lib/api';
 	import CopyLink from '$lib/components/CopyLink.svelte';
+	import DataMovedNotice from '$lib/components/DataMovedNotice.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import WorkspaceCard from '$lib/components/WorkspaceCard.svelte';
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
+	import type { Attachment } from 'svelte/attachments';
 
 	setCrumbs(() => [{ label: 'Workspaces' }]);
 
 	const cards = live(() => api.workspaces());
 	const waiting = live(() => api.waitingOnYou());
+	// The move from OR Notes, said once (rename track FR-005); nothing shows when it can't be read.
+	const moved = live(() => api.dataMoveRecord());
+
+	// Where focus goes when the moved-data notice is dismissed.
+	let heading: HTMLElement | undefined;
+	const keepHeading: Attachment<HTMLElement> = (node) => {
+		heading = node;
+		return () => {
+			heading = undefined;
+		};
+	};
 
 	let count = $derived(cards.value?.workspaces.length ?? 0);
 	let queue = $derived(
@@ -24,7 +37,7 @@
 
 <div class="home">
 	<header class="head">
-		<h1>Workspaces</h1>
+		<h1 tabindex="-1" {@attach keepHeading}>Workspaces</h1>
 		{#if cards.value}
 			<p class="sub">
 				{count}
@@ -34,6 +47,10 @@
 		<a class="add" href={resolve('/add-project')}><Icon name="plus" />Add a project</a>
 	</header>
 
+	{#if moved.value}
+		<DataMovedNotice record={moved.value} ondismiss={() => heading?.focus()} />
+	{/if}
+
 	<section class="cards" aria-label="Workspaces">
 		{#if cards.error && !cards.value}
 			<p class="empty">Couldn't read the workspaces: {cards.error.message}</p>
@@ -41,7 +58,7 @@
 			<div class="empty">
 				<p>No workspaces yet.</p>
 				<p class="hint">
-					An agent creates one when it runs <code>ornotes init</code> in a repository, and it shows here
+					An agent creates one when it runs <code>orcnotes init</code> in a repository, and it shows here
 					straight away.
 				</p>
 				<a class="add first" href={resolve('/add-project')}><Icon name="plus" />Add a project</a>
@@ -121,6 +138,13 @@
 		margin: 0;
 		font: var(--type-title);
 		letter-spacing: -0.01em;
+	}
+	h1:focus {
+		outline: none;
+	}
+	h1:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
 	}
 	.sub {
 		margin: 0;

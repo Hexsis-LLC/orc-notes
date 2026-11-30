@@ -2,9 +2,9 @@
 //! page sends, which only builds text. The dev fixtures' sample prompts are
 //! the core's own, so the browser preview can't drift from the app.
 
-use ornotes_core::setup_prompt::{SetupOptions, setup_prompt};
-use ornotes_core::types::HARNESSES;
-use ornotes_desktop::commands::{self, SetupArgs};
+use orcnotes_core::setup_prompt::{SetupOptions, setup_prompt};
+use orcnotes_core::types::HARNESSES;
+use orcnotes_desktop::commands::{self, SetupArgs};
 use serde_json::{Map, Value};
 
 const FIXTURE: &str = concat!(
@@ -67,12 +67,12 @@ mod given_the_page_s_options {
 mod given_the_dev_fixtures_sample_prompts {
     use super::*;
 
-    /// Run with `ORNOTES_WRITE_FIXTURES=1` to rewrite the file after the
+    /// Run with `ORCNOTES_WRITE_FIXTURES=1` to rewrite the file after the
     /// core's text changes, then `task fmt` to format it.
     #[test]
     fn then_they_are_the_core_s_text() {
         let expected = core_prompts();
-        if std::env::var_os("ORNOTES_WRITE_FIXTURES").is_some() {
+        if std::env::var_os("ORCNOTES_WRITE_FIXTURES").is_some() {
             let text = serde_json::to_string_pretty(&expected).unwrap() + "\n";
             std::fs::write(FIXTURE, text).unwrap();
         }

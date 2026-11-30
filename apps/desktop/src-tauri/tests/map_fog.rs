@@ -3,9 +3,9 @@
 
 mod support;
 
-use ornotes_core::types::Reason;
-use ornotes_core::{Store, entry, fog, session, workspace};
-use ornotes_desktop::commands::{self, ScopeArgs};
+use orcnotes_core::types::Reason;
+use orcnotes_core::{Store, entry, fog, session, workspace};
+use orcnotes_desktop::commands::{self, ScopeArgs};
 use serde_json::{Value, json};
 
 /// The seeded workspace with fog f3 on e3 dismissed, then e3 dropped and

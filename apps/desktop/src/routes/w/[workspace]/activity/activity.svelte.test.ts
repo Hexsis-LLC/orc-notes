@@ -59,7 +59,7 @@ async function show(search = '') {
 				workspace: { name: 'ws', repo_root: null, created_at: '', last_activity_at: null },
 				sessions: testSessions,
 				workflows: testWorkflows,
-				reference: 'ornotes://ws'
+				reference: 'orcnotes://ws'
 			}
 		})
 	});

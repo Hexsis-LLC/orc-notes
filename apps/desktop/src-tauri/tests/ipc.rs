@@ -4,7 +4,7 @@
 
 mod support;
 
-use ornotes_desktop::ipc;
+use orcnotes_desktop::ipc;
 use serde_json::{Value, json};
 use tauri::test::{
     INVOKE_KEY, MockRuntime, get_ipc_response, mock_builder, mock_context, noop_assets,
@@ -12,7 +12,7 @@ use tauri::test::{
 use tauri::webview::InvokeRequest;
 
 fn webview(
-    state: ornotes_desktop::state::AppState,
+    state: orcnotes_desktop::state::AppState,
 ) -> (tauri::App<MockRuntime>, tauri::WebviewWindow<MockRuntime>) {
     let app = mock_builder()
         .manage(state)

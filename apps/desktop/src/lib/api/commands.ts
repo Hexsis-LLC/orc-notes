@@ -16,6 +16,7 @@ import type {
 	Session,
 	SetupOptions,
 	AppVersions,
+	DataMoveRecord,
 	SkillStatus,
 	UpdateCheck,
 	UpdateStatus,
@@ -56,7 +57,8 @@ export const commandNames = [
 	'update_status',
 	'set_update_check',
 	'check_for_updates',
-	'reveal_data_folder'
+	'reveal_data_folder',
+	'data_move_record'
 ] as const;
 
 export type CommandName = (typeof commandNames)[number];
@@ -144,5 +146,6 @@ export const api = {
 	updateStatus: () => call<UpdateStatus>('update_status'),
 	setUpdateCheck: (enabled: boolean) => call<UpdateStatus>('set_update_check', { enabled }),
 	checkForUpdates: () => call<{ check: UpdateCheck; status: UpdateStatus }>('check_for_updates'),
-	revealDataFolder: () => call<null>('reveal_data_folder')
+	revealDataFolder: () => call<null>('reveal_data_folder'),
+	dataMoveRecord: () => call<DataMoveRecord | null>('data_move_record')
 };

@@ -1,0 +1,232 @@
+//! How the app finds its data folder after the rename (rename track FR-004,
+//! review round 1): only an installed release build moves the data from
+//! before the rename, and every other build says how to move it. Every test
+//! uses a temporary app-data folder.
+
+mod support;
+
+use orcnotes_core::names::{self, legacy};
+use orcnotes_core::store::Store;
+use orcnotes_desktop::commands;
+use orcnotes_desktop::state::AppState;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+/// A temporary app-data folder whose old data folder holds a database.
+fn with_old_folder() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("app-data");
+    let seed = dir.path().join("seed");
+    Store::open(&seed).unwrap();
+    std::fs::create_dir_all(&base).unwrap();
+    let old = base.join(legacy::IDENTIFIER);
+    std::fs::rename(&seed, &old).unwrap();
+    std::fs::rename(
+        old.join(names::DATABASE_FILE),
+        old.join(legacy::DATABASE_FILE),
+    )
+    .unwrap();
+    (dir, base)
+}
+
+fn state(dir: &Path, base: &Path, allow_move: bool) -> AppState {
+    AppState::resolving(
+        base.to_path_buf(),
+        allow_move,
+        Vec::new(),
+        support::host(&dir.join("claude")),
+    )
+}
+
+mod given_a_build_that_may_not_move_the_data {
+    use super::*;
+
+    fn act() -> (tempfile::TempDir, PathBuf, Value) {
+        let (dir, base) = with_old_folder();
+        let app = state(dir.path(), &base, false);
+        let status = commands::database_status(&app).unwrap();
+        (dir, base, status)
+    }
+
+    #[test]
+    fn when_it_starts_then_the_old_folder_is_left_where_it_is() {
+        let (_dir, base, _) = act();
+        assert!(
+            base.join(legacy::IDENTIFIER)
+                .join(legacy::DATABASE_FILE)
+                .is_file()
+        );
+    }
+
+    #[test]
+    fn when_it_starts_then_it_says_the_data_hasnt_moved() {
+        let (_dir, _base, status) = act();
+        assert_eq!(status["state"], "blocked");
+        assert_eq!(status["code"], "DATA_NOT_MOVED");
+    }
+
+    #[test]
+    fn when_it_starts_then_it_says_to_run_the_cli() {
+        let (_dir, _base, status) = act();
+        assert!(
+            status["message"].as_str().unwrap().contains("orcnotes"),
+            "{status}"
+        );
+    }
+}
+
+mod given_an_installed_release_build {
+    use super::*;
+
+    #[test]
+    fn when_it_starts_then_it_moves_the_data_and_reads_it() {
+        let (dir, base) = with_old_folder();
+        let app = state(dir.path(), &base, true);
+        assert_eq!(commands::database_status(&app).unwrap()["state"], "ready");
+        assert!(
+            base.join(names::IDENTIFIER)
+                .join(names::DATABASE_FILE)
+                .is_file()
+        );
+    }
+}
+
+// Only a release build the release script marked, running from an app bundle, may
+// move the data (review A, round 2): each input to that decision can stop
+// it on its own.
+mod given_how_the_app_was_built {
+    use orcnotes_desktop::state::{RELEASE_MARK, may_move, may_move_data};
+    use std::path::Path;
+
+    const IN_BUNDLE: &str = "/Applications/Orc Notes.app/Contents/MacOS/orcnotes-desktop";
+    const OUTSIDE: &str = "/checkout/target/release/orcnotes-desktop";
+
+    #[test]
+    fn when_the_release_script_marked_it_and_it_runs_from_a_bundle_then_it_may_move() {
+        assert!(may_move(true, false, Some(Path::new(IN_BUNDLE))));
+    }
+
+    #[test]
+    fn when_a_plain_tauri_build_made_the_bundle_then_it_may_not_move() {
+        assert!(!may_move(false, false, Some(Path::new(IN_BUNDLE))));
+    }
+
+    #[test]
+    fn when_it_is_a_debug_build_then_it_may_not_move() {
+        assert!(!may_move(true, true, Some(Path::new(IN_BUNDLE))));
+    }
+
+    #[test]
+    fn when_it_runs_outside_a_bundle_then_it_may_not_move() {
+        assert!(!may_move(true, false, Some(Path::new(OUTSIDE))));
+    }
+
+    #[test]
+    fn when_its_path_is_unknown_then_it_may_not_move() {
+        assert!(!may_move(true, false, None));
+    }
+
+    // Tests build without the release script's mark.
+    #[test]
+    fn when_the_tests_run_then_this_build_may_not_move() {
+        assert!(!may_move_data());
+    }
+
+    #[test]
+    fn then_the_release_script_sets_the_mark_the_app_reads() {
+        let script = include_str!("../../../../scripts/release/build-macos.sh");
+        assert!(
+            script.contains(&format!("export {RELEASE_MARK}=1")),
+            "build-macos.sh doesn't export {RELEASE_MARK}=1"
+        );
+    }
+}
+
+// A refusal while finding the folder is said as such, with its code and the
+// CLI's exact advice, never as a missing database at a placeholder path, and
+// the app finds the data once the cause is cleared (review round 1).
+mod given_a_refusal_while_finding_the_folder {
+    use super::*;
+    use orcnotes_core::renamed::renamed_variables;
+    use std::ffi::OsString;
+
+    #[test]
+    fn when_started_with_an_old_variable_then_it_reports_env_var_renamed() {
+        let (dir, base) = with_old_folder();
+        let renamed = renamed_variables([(
+            OsString::from("ORNOTES_DATA_DIR"),
+            OsString::from("/tmp/old"),
+        )]);
+        let app = AppState::resolving(
+            base,
+            true,
+            renamed,
+            support::host(&dir.path().join("claude")),
+        );
+        let status = commands::database_status(&app).unwrap();
+        assert_eq!(status["code"], "ENV_VAR_RENAMED");
+        assert!(
+            status["detail"]
+                .as_str()
+                .unwrap()
+                .contains("export ORCNOTES_DATA_DIR=")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn when_the_move_is_refused_then_it_reports_data_move_failed_with_the_way_out() {
+        let (dir, base) = with_old_folder();
+        let old = base.join(legacy::IDENTIFIER);
+        let real = base.join("elsewhere");
+        std::fs::rename(&old, &real).unwrap();
+        std::os::unix::fs::symlink(&real, &old).unwrap();
+        let status = commands::database_status(&state(dir.path(), &base, true)).unwrap();
+        assert_eq!(status["code"], "DATA_MOVE_FAILED");
+        assert!(
+            status["detail"].as_str().unwrap().contains("`mv "),
+            "{status}"
+        );
+    }
+
+    fn with_both_folders() -> (tempfile::TempDir, PathBuf) {
+        let (dir, base) = with_old_folder();
+        Store::open(&base.join(names::IDENTIFIER)).unwrap();
+        (dir, base)
+    }
+
+    #[test]
+    fn when_both_folders_hold_a_database_then_it_reports_the_conflict() {
+        let (dir, base) = with_both_folders();
+        let status = commands::database_status(&state(dir.path(), &base, true)).unwrap();
+        assert_eq!(status["state"], "blocked");
+        assert_eq!(status["code"], "DATA_FOLDERS_CONFLICT");
+    }
+
+    #[test]
+    fn when_the_conflict_is_settled_then_the_next_status_reads_the_database() {
+        let (dir, base) = with_both_folders();
+        let app = state(dir.path(), &base, true);
+        commands::database_status(&app).unwrap();
+        std::fs::rename(base.join(legacy::IDENTIFIER), base.join("set-aside")).unwrap();
+        assert_eq!(commands::database_status(&app).unwrap()["state"], "ready");
+    }
+}
+
+// Startup reads why the folder is blocked without resolving it again, so a
+// wait on the move's lock happens once, not twice (review A, round 2).
+mod given_an_app_started_while_blocked {
+    use super::*;
+
+    #[test]
+    fn when_the_cause_clears_then_the_stored_block_is_still_what_startup_found() {
+        let (dir, base) = with_old_folder();
+        Store::open(&base.join(names::IDENTIFIER)).unwrap();
+        let app = state(dir.path(), &base, true);
+        std::fs::rename(base.join(legacy::IDENTIFIER), base.join("set-aside")).unwrap();
+        assert_eq!(
+            app.blocked_now().map(|blocked| blocked.code),
+            Some("DATA_FOLDERS_CONFLICT".to_owned())
+        );
+    }
+}

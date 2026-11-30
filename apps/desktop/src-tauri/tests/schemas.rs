@@ -1,11 +1,11 @@
 //! The app reads schemas 3, 4, and 5 (see
-//! `ornotes_core::read_only::OLDEST_READABLE`): 5 directly, and 3 and 4
+//! `orcnotes_core::read_only::OLDEST_READABLE`): 5 directly, and 3 and 4
 //! through a copy in memory that the core's migrations bring to 5, never
 //! changing the file or writing beside it.
 
 mod support;
 
-use ornotes_desktop::commands;
+use orcnotes_desktop::commands;
 use serde_json::json;
 use support::{Seeded, at_schema, every_read, seeded};
 
@@ -19,7 +19,7 @@ fn files(seeded: &Seeded) -> Vec<String> {
 }
 
 fn database_bytes(seeded: &Seeded) -> Vec<u8> {
-    std::fs::read(seeded.dir.path().join("ornotes.db")).unwrap()
+    std::fs::read(seeded.dir.path().join("orcnotes.db")).unwrap()
 }
 
 fn failures(seeded: &Seeded) -> Vec<(&'static str, String)> {
@@ -91,7 +91,7 @@ macro_rules! older_schema {
                 let seeded = at_schema($version);
                 commands::entry(&seeded.state, "ws", "e2").unwrap();
                 let conn =
-                    rusqlite::Connection::open(seeded.dir.path().join("ornotes.db")).unwrap();
+                    rusqlite::Connection::open(seeded.dir.path().join("orcnotes.db")).unwrap();
                 conn.execute("UPDATE entries SET title = 'Renamed' WHERE number = 2", [])
                     .unwrap();
                 drop(conn);

@@ -1,6 +1,6 @@
 //! The app's commands as plain functions over [`AppState`], one per command
 //! in the contract (`docs/design/desktop-app.md`). Every one reads through
-//! the read-only store except OR Notes' own management: the three skill
+//! the read-only store except Orc Notes' own management: the three skill
 //! commands, which write only the skill's file, and the update-check
 //! switch, which writes only the shared settings file (ADR 0007). `ipc.rs`
 //! wraps each as a Tauri command.
@@ -9,16 +9,16 @@ use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 use crate::updater::AppReleaseSource;
 use crate::versions;
-use ornotes_core::entry::{self, ListFilter};
-use ornotes_core::map::{self, MapScope};
-use ornotes_core::overview::{self, FogView};
-use ornotes_core::reference::{self, Reference, Target, ViewFilter};
-use ornotes_core::rollup::{self, Rollup};
-use ornotes_core::types::StatusGroup;
-use ornotes_core::updates::{self, ReleaseSource};
-use ornotes_core::workflow_reference::workflow_reference;
-use ornotes_core::workspace::{self, Workspace};
-use ornotes_core::{instruction_read, note_history, session, skill};
+use orcnotes_core::entry::{self, ListFilter};
+use orcnotes_core::map::{self, MapScope};
+use orcnotes_core::overview::{self, FogView};
+use orcnotes_core::reference::{self, Reference, Target, ViewFilter};
+use orcnotes_core::rollup::{self, Rollup};
+use orcnotes_core::types::StatusGroup;
+use orcnotes_core::updates::{self, ReleaseSource};
+use orcnotes_core::workflow_reference::workflow_reference;
+use orcnotes_core::workspace::{self, Workspace};
+use orcnotes_core::{instruction_read, note_history, session, skill};
 use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -130,7 +130,7 @@ pub enum TargetArgs {
     },
 }
 
-fn find(conn: &Connection, name: &str) -> ornotes_core::Result<Workspace> {
+fn find(conn: &Connection, name: &str) -> orcnotes_core::Result<Workspace> {
     workspace::find_by_name(conn, name)
 }
 
@@ -140,6 +140,19 @@ fn value(serializable: impl serde::Serialize) -> CommandResult {
 
 /// The database's state and where it is (FR-002).
 pub fn database_status(state: &AppState) -> CommandResult {
+    // Data that can't be reached yet is said as such, never as a missing
+    // database (rename track, review round 1).
+    if let Some(blocked) = state.blocked() {
+        return Ok(json!({
+            "state": "blocked",
+            "path": state.dir().display().to_string(),
+            "schema_version": null,
+            "app_schema_version": orcnotes_core::schema::SCHEMA_VERSION,
+            "code": blocked.code,
+            "message": blocked.message,
+            "detail": blocked.detail,
+        }));
+    }
     value(state.status()?)
 }
 
@@ -172,7 +185,7 @@ pub fn workspace(state: &AppState, name: &str) -> CommandResult {
 fn fog_by_id(
     conn: &Connection,
     found: &Workspace,
-) -> ornotes_core::Result<HashMap<String, FogView>> {
+) -> orcnotes_core::Result<HashMap<String, FogView>> {
     Ok(overview::fog_items(conn, found)?
         .into_iter()
         .map(|item| (item.id.clone(), item))
@@ -199,7 +212,7 @@ pub fn entries(state: &AppState, name: &str, filter: &FilterArgs) -> CommandResu
         let found = find(tx, name)?;
         let rollups = rollup::rollups(tx, &found)?;
         let mut listed = serde_json::to_value(entry::list(tx, &found, &filter.list())?)
-            .map_err(ornotes_core::Error::from)?;
+            .map_err(orcnotes_core::Error::from)?;
         for item in listed.as_array_mut().into_iter().flatten() {
             with_rollup(item, &rollups);
         }
@@ -247,7 +260,7 @@ pub fn map(state: &AppState, name: &str, scope: &ScopeArgs) -> CommandResult {
         let built = map::map(tx, &found, scope)?;
         let fog = fog_by_id(tx, &found)?;
         let rollups = rollup::rollups(tx, &found)?;
-        let mut json = serde_json::to_value(built).map_err(ornotes_core::Error::from)?;
+        let mut json = serde_json::to_value(built).map_err(orcnotes_core::Error::from)?;
         if let Some(sessions) = json.get_mut("sessions").and_then(Value::as_array_mut) {
             for session in sessions {
                 fill_fog(session, &fog, &rollups);
@@ -330,7 +343,7 @@ pub fn compare(state: &AppState, name: &str, id: &str, from: i64, to: i64) -> Co
     state.read(|tx| {
         let found = find(tx, name)?;
         let diff = entry::diff(tx, &found, id, from, Some(to))?;
-        let mut json = serde_json::to_value(diff).map_err(ornotes_core::Error::from)?;
+        let mut json = serde_json::to_value(diff).map_err(orcnotes_core::Error::from)?;
         json["human_note_diff"] = json!(note_history::human_note_diff(tx, &found, id, from, to)?);
         Ok(json!({ "diff": json }))
     })
@@ -370,7 +383,7 @@ pub fn workspace_instructions(state: &AppState, name: &str) -> CommandResult {
 /// core. It only builds text: nothing is read, written, or run.
 pub fn setup_prompt(options: &SetupArgs) -> CommandResult {
     let prompt =
-        ornotes_core::setup_prompt::setup_prompt(&ornotes_core::setup_prompt::SetupOptions {
+        orcnotes_core::setup_prompt::setup_prompt(&orcnotes_core::setup_prompt::SetupOptions {
             harness: options.harness.clone(),
             repository: options.repository.clone(),
             session: options.session.clone(),
@@ -529,12 +542,12 @@ fn settings_path(state: &AppState) -> PathBuf {
 pub fn update_status(state: &AppState) -> CommandResult {
     value(updates::status(
         &settings_path(state),
-        ornotes_core::VERSION,
+        orcnotes_core::VERSION,
     )?)
 }
 
 /// Turns the update-check switch the CLI and the app share on or off. It
-/// writes only the settings file in the data folder, OR Notes' own
+/// writes only the settings file in the data folder, Orc Notes' own
 /// management (ADR 0007).
 pub fn set_update_check(state: &AppState, enabled: bool) -> CommandResult {
     updates::set_check_for_updates(&settings_path(state), enabled)?;
@@ -549,11 +562,22 @@ pub fn check_for_updates(state: &AppState) -> CommandResult {
 
 /// [`check_for_updates`] against `source`.
 pub fn check_for_updates_with(state: &AppState, source: &dyn ReleaseSource) -> CommandResult {
-    let check = updates::check_now(&settings_path(state), source, ornotes_core::VERSION, true)?;
+    let check = updates::check_now(&settings_path(state), source, orcnotes_core::VERSION, true)?;
     Ok(json!({
         "check": check,
-        "status": updates::status(&settings_path(state), ornotes_core::VERSION)?,
+        "status": updates::status(&settings_path(state), orcnotes_core::VERSION)?,
     }))
+}
+
+/// What the move from OR Notes did, from the record it left in the data
+/// folder, or null when nothing moved (rename track FR-005). Only reads.
+pub fn data_move_record(state: &AppState) -> CommandResult {
+    let path = state.dir().join(orcnotes_core::data_move::MOVED_RECORD);
+    match std::fs::read(&path) {
+        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Value::Null),
+        Err(error) => Err(CommandError::new("IO", error.to_string())),
+    }
 }
 
 /// Shows the data folder in Finder (FR-036).

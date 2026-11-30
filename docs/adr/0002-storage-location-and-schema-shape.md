@@ -14,6 +14,8 @@ status: accepted
 
 > Amended on 2026-11-29: schema version 5 adds next steps, follow-ups, checkpoints, friction, and workspace thresholds, and an entry version's snapshot gains the entry's `next_step` and `next_by`; [ADR 0010](0010-tracking-health-schema-version-5.md) records them ([decision](../product-decisions.md#give-every-unfinished-entry-a-next-step)).
 
+> Amended on 2026-11-30: with the rename to Orc Notes the database is `orcnotes.db` in `<app-data>/com.hexsis.orcnotes/`, and `ORCNOTES_DATA_DIR` replaces the folder. The first resolution after the rename moves the old `com.exaby73.ornotes` folder there once, keeping it renamed as a backup and leaving a plain file at its path; any `ORNOTES_*` variable is refused with `ENV_VAR_RENAMED` ([decision](../product-decisions.md#rename-or-notes-to-orc-notes), [ADR 0012](0012-rename-to-orc-notes.md)).
+
 OR Notes keeps every workspace in one SQLite database ([ADR 0001](0001-sqlite-for-workspace-data-and-history.md)). This records where that database lives and the shape of its schema, which the CLI, the core, and the future desktop app all depend on.
 
 ## Location

@@ -1,17 +1,17 @@
 # Glossary
 
-OR Notes is a local desktop app and CLI where orchestrator agents keep track of everything they have committed to, so nothing slips.
+Orc Notes is a local desktop app and CLI where orchestrator agents keep track of everything they have committed to, so nothing slips.
 
 ## Language
 
 ### Agents
 
 **Orchestrator**:
-The agent that coordinates the work in a **Session** and the only one that writes to OR Notes. "OR" in OR Notes stands for orchestrator.
+The agent that coordinates the work in a **Session** and the only one that writes to Orc Notes. "Orc" in Orc Notes abbreviates orchestrator, and the orc is its mascot.
 _Avoid_: Manager, lead agent
 
 **Subagent**:
-An agent the **Orchestrator** starts to do part of the work. It never writes to OR Notes; the orchestrator records what it did.
+An agent the **Orchestrator** starts to do part of the work. It never writes to Orc Notes; the orchestrator records what it did.
 _Avoid_: Worker, child agent
 
 **Harness**:
@@ -21,7 +21,7 @@ _Avoid_: Client, host, agent app
 ### Where work lives
 
 **Workspace**:
-Everything OR Notes holds for one Git repository, shared by all of its worktrees, or for work outside any repository under a name the agent gives it: its **Workflows**, its workspace **Instructions**, and its **Sessions**.
+Everything Orc Notes holds for one Git repository, shared by all of its worktrees, or for work outside any repository under a name the agent gives it: its **Workflows**, its workspace **Instructions**, and its **Sessions**.
 _Avoid_: Board, project
 
 **Session**:
@@ -42,7 +42,7 @@ _Avoid_: Next action, to-do, plan
 
 **Session log**:
 A **Session**'s chronological, append-only journal: lines that each have their text, time, and session, and can name related **Entries** and create **Follow-ups**. It holds decisions, approvals, merges, and other events that aren't one entry's state.
-_Avoid_: Checkpoint (a **Checkpoint** is the check OR Notes runs over a session, not its log), activity feed, changelog
+_Avoid_: Checkpoint (a **Checkpoint** is the check Orc Notes runs over a session, not its log), activity feed, changelog
 
 **Follow-up**:
 An **Entry** that a **Session log** line creates for something the line defers, promises, or hands off, related to the entries the line names.
@@ -83,11 +83,11 @@ When one of the **Instructions** applies: when a **Session** starts, resumes, or
 _Avoid_: Schedule, frequency, trigger
 
 **Acknowledgement**:
-An agent's record that it has read and acted on something the CLI held its writes for: a due instruction (`ornotes instructions ack`) or a refreshed skill (`ornotes skills ack`).
+An agent's record that it has read and acted on something the CLI held its writes for: a due instruction (`orcnotes instructions ack`) or a refreshed skill (`orcnotes skills ack`).
 _Avoid_: Confirmation, receipt
 
 **Staleness rule**:
-A rule an agent declares for when its work goes stale: a check-within rule on a **Status**, after which an **Entry** in it is overdue, or an idle-after rule on a **Workspace**, after which an open **Session** is stale. The CLI enforces it; OR Notes has no default staleness rule.
+A rule an agent declares for when its work goes stale: a check-within rule on a **Status**, after which an **Entry** in it is overdue, or an idle-after rule on a **Workspace**, after which an open **Session** is stale. The CLI enforces it; Orc Notes has no default staleness rule.
 _Avoid_: Timeout, deadline, threshold
 
 ### Catching what slips
@@ -97,7 +97,7 @@ The state of an unfinished **Entry** that the **Session log** has named a set nu
 _Avoid_: Stale, overdue
 
 **Checkpoint**:
-A check OR Notes runs for a **Session**, listing what may have slipped since the last one as items the **Orchestrator** settles one by one. It is neither the **Session log** nor a file kept beside it.
+A check Orc Notes runs for a **Session**, listing what may have slipped since the last one as items the **Orchestrator** settles one by one. It is neither the **Session log** nor a file kept beside it.
 _Avoid_: Review, sweep, audit
 
 **Friction**:
@@ -125,5 +125,5 @@ _Avoid_: Placeholder, stub, todo
 ### Referencing
 
 **Reference**:
-An `ornotes://` link to a **Workspace**, **Session**, **Entry**, **Version**, comparison, or filtered view.
+An `orcnotes://` link to a **Workspace**, **Session**, **Entry**, **Version**, comparison, or filtered view.
 _Avoid_: Permalink, URL, ID

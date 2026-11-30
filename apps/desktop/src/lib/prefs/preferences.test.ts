@@ -4,11 +4,11 @@ import { lastView, rememberCamera, rememberedCamera, rememberView } from './pref
 describe('Given a workspace last viewed as a map', () => {
 	beforeEach(() => {
 		localStorage.clear();
-		rememberView('or-notes', 'map');
+		rememberView('orc-notes', 'map');
 	});
 
 	it('When it opens again, then it opens in the map view', () => {
-		expect(lastView('or-notes')).toBe('map');
+		expect(lastView('orc-notes')).toBe('map');
 	});
 
 	it('When a second workspace opens, then it opens in the list view', () => {
@@ -18,9 +18,9 @@ describe('Given a workspace last viewed as a map', () => {
 
 describe('Given a stored view the app does not know', () => {
 	it('When the workspace opens, then it opens in the list view', () => {
-		localStorage.setItem('ornotes.view.or-notes', 'gallery');
+		localStorage.setItem('orcnotes.view.orc-notes', 'gallery');
 
-		expect(lastView('or-notes')).toBe('list');
+		expect(lastView('orc-notes')).toBe('list');
 	});
 });
 
@@ -37,33 +37,33 @@ describe('Given storage that fails', () => {
 	afterEach(() => vi.restoreAllMocks());
 
 	it('When a view is remembered, then nothing throws', () => {
-		expect(() => rememberView('or-notes', 'kanban')).not.toThrow();
+		expect(() => rememberView('orc-notes', 'kanban')).not.toThrow();
 	});
 
 	it('When the workspace opens, then it opens in the list view', () => {
-		expect(lastView('or-notes')).toBe('list');
+		expect(lastView('orc-notes')).toBe('list');
 	});
 });
 
 describe("Given a session's map panned and zoomed to (-120, 40) at 50%", () => {
 	beforeEach(() => {
 		localStorage.clear();
-		rememberCamera('or-notes/session/s1', { x: -120, y: 40, zoom: 0.5 });
+		rememberCamera('orc-notes/session/s1', { x: -120, y: 40, zoom: 0.5 });
 	});
 
 	it('When that map opens again, then it opens where it was left', () => {
-		expect(rememberedCamera('or-notes/session/s1')).toEqual({ x: -120, y: 40, zoom: 0.5 });
+		expect(rememberedCamera('orc-notes/session/s1')).toEqual({ x: -120, y: 40, zoom: 0.5 });
 	});
 
 	it("When the workspace's map opens, then it has no remembered view", () => {
-		expect(rememberedCamera('or-notes')).toBeNull();
+		expect(rememberedCamera('orc-notes')).toBeNull();
 	});
 });
 
 describe('Given a stored map view that is not a camera', () => {
 	it('When the map opens, then it has no remembered view', () => {
-		localStorage.setItem('ornotes.camera.or-notes', '{"x":0,"y":0,"zoom":"far"}');
+		localStorage.setItem('orcnotes.camera.orc-notes', '{"x":0,"y":0,"zoom":"far"}');
 
-		expect(rememberedCamera('or-notes')).toBeNull();
+		expect(rememberedCamera('orc-notes')).toBeNull();
 	});
 });

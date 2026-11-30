@@ -1,0 +1,248 @@
+//! The SQLite store: where the database lives, how connections are set up, and
+//! how each command runs in one transaction (ADR 0002).
+
+use crate::clock;
+use crate::error::{Error, ErrorCode, Result};
+use crate::schema;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The app identifier the database folder is named after, shared with the
+/// desktop app.
+pub const APP_IDENTIFIER: &str = crate::names::IDENTIFIER;
+
+/// The environment variable that replaces the data folder.
+pub const DATA_DIR_ENV: &str = crate::names::DATA_DIR_ENV;
+
+/// The database's file name inside the data folder.
+pub const DATABASE_FILE: &str = crate::names::DATABASE_FILE;
+
+/// How long a command waits for another writer before giving up.
+pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// The OS app-data folder the data folder lives in, such as
+/// `~/Library/Application Support` on macOS.
+pub fn app_data_base() -> Option<PathBuf> {
+    dirs::data_dir()
+}
+
+/// The data folder: `ORCNOTES_DATA_DIR` when set, else the OS app-data folder
+/// joined with [`APP_IDENTIFIER`], after moving the data folder from before
+/// the rename into it ([`crate::data_move`]).
+pub fn data_dir() -> Result<PathBuf> {
+    data_dir_resolving_move().map(|(dir, _)| dir)
+}
+
+/// [`data_dir`], and what the move did when this call moved the data
+/// folder from before the rename, for the notice that reports it. With
+/// `ORCNOTES_DATA_DIR` set nothing moves.
+pub fn data_dir_resolving_move() -> Result<(PathBuf, Option<crate::data_move::DataMoved>)> {
+    crate::renamed::ensure_no_renamed_variables()?;
+    if let Some(dir) = std::env::var_os(DATA_DIR_ENV).filter(|dir| !dir.is_empty()) {
+        return Ok((PathBuf::from(dir), None));
+    }
+    let base = dirs::data_dir().ok_or_else(|| {
+        Error::new(
+            ErrorCode::Io,
+            format!("couldn't find the app-data folder; set {DATA_DIR_ENV} to choose one"),
+        )
+    })?;
+    let moved = crate::data_move::resolve(&base)?;
+    Ok((base.join(APP_IDENTIFIER), moved))
+}
+
+/// An open Orc Notes database.
+#[derive(Debug)]
+pub struct Store {
+    conn: Connection,
+    path: PathBuf,
+}
+
+impl Store {
+    /// Opens the database in [`data_dir`].
+    pub fn open_default() -> Result<Store> {
+        Store::open(&data_dir()?)
+    }
+
+    /// Opens (creating if needed) the database in `dir`, migrating it to the
+    /// newest schema and backing it up first when it already existed.
+    pub fn open(dir: &Path) -> Result<Store> {
+        let path = dir.join(DATABASE_FILE);
+        let existed = std::fs::metadata(&path)
+            .map(|meta| meta.len() > 0)
+            .unwrap_or(false);
+        if !existed {
+            create_private_dir(dir)?;
+        }
+        let mut conn = Connection::open(&path)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version != schema::SCHEMA_VERSION {
+            if version > schema::SCHEMA_VERSION {
+                return Err(Error::new(
+                    ErrorCode::DatabaseTooNew,
+                    format!(
+                        "the database at {} uses schema {version}, newer than this CLI's {}; upgrade orcnotes",
+                        path.display(),
+                        schema::SCHEMA_VERSION
+                    ),
+                ));
+            }
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            schema::migrate(&mut conn, |found| {
+                if existed {
+                    backup(&path, dir, found)?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(Store { conn, path })
+    }
+
+    /// The database file's path.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The underlying connection, for reads outside a command transaction.
+    pub fn connection(&self) -> &Connection {
+        &self.conn
+    }
+
+    /// Runs `f` in one read transaction.
+    pub fn read<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Deferred)?;
+        let value = f(&tx)?;
+        tx.commit()?;
+        Ok(value)
+    }
+
+    /// Runs `f` in one `BEGIN IMMEDIATE` transaction, committing only when it
+    /// succeeds, so a failed command leaves the database as it was.
+    pub fn write<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let value = f(&tx)?;
+        tx.commit()?;
+        Ok(value)
+    }
+}
+
+fn create_private_dir(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+/// Writes a copy of the database, at schema `version`, next to it. It runs
+/// inside the migration's write transaction, so it reads through a second
+/// connection, which WAL lets read while the first holds the write lock. The
+/// reader opens before the backup file exists, so failing to open it leaves
+/// no file behind.
+fn backup(path: &Path, dir: &Path, version: i64) -> Result<()> {
+    let reader = Connection::open(path)?;
+    reader.busy_timeout(BUSY_TIMEOUT)?;
+    let stamp: String = clock::now()
+        .chars()
+        .filter(|c| c.is_ascii_digit())
+        .collect();
+    copy_to_new_file(
+        &reader,
+        dir,
+        &format!("{DATABASE_FILE}.backup-v{version}-{stamp}"),
+    )?;
+    Ok(())
+}
+
+/// Copies the database `reader` reads into a new file named after `name` in
+/// `dir`, and removes that file again when the copy fails, so a failed backup
+/// leaves no empty file.
+fn copy_to_new_file(reader: &Connection, dir: &Path, name: &str) -> Result<PathBuf> {
+    let target = new_backup_file(dir, name)?;
+    if let Err(error) = reader.execute("VACUUM INTO ?1", [target.to_string_lossy().into_owned()]) {
+        let _ = std::fs::remove_file(&target);
+        return Err(error.into());
+    }
+    Ok(target)
+}
+
+/// Creates an empty file named `name` in `dir`, or `name-2`, `name-3`, and so
+/// on when that name is taken, so two backups never share a file. `VACUUM
+/// INTO` writes into an empty file.
+fn new_backup_file(dir: &Path, name: &str) -> Result<PathBuf> {
+    const ATTEMPTS: u32 = 1_000;
+    for attempt in 1..=ATTEMPTS {
+        let target = if attempt == 1 {
+            dir.join(name)
+        } else {
+            dir.join(format!("{name}-{attempt}"))
+        };
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+        {
+            Ok(_) => return Ok(target),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(Error::new(
+        ErrorCode::Io,
+        format!(
+            "couldn't name a backup of the database in {}",
+            dir.display()
+        ),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // `VACUUM INTO` refuses to run inside a transaction, which makes the copy
+    // fail after its file has been created.
+    mod given_a_reader_inside_a_transaction {
+        use super::*;
+
+        fn setup() -> (tempfile::TempDir, Connection) {
+            let dir = tempfile::tempdir().unwrap();
+            let reader = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+            reader
+                .execute_batch("CREATE TABLE kept (id INTEGER); BEGIN;")
+                .unwrap();
+            (dir, reader)
+        }
+
+        mod when_a_backup_is_copied {
+            use super::*;
+
+            fn act() -> (tempfile::TempDir, Result<PathBuf>) {
+                let (dir, reader) = setup();
+                let result = copy_to_new_file(&reader, dir.path(), "orcnotes.db.backup-test");
+                (dir, result)
+            }
+
+            #[test]
+            fn then_it_fails() {
+                let (_dir, result) = act();
+                assert!(result.is_err());
+            }
+
+            #[test]
+            fn then_no_backup_file_is_left() {
+                let (dir, _) = act();
+                assert!(!dir.path().join("orcnotes.db.backup-test").exists());
+            }
+        }
+    }
+}

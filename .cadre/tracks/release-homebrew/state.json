@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 2,
+  "trackId": "release-homebrew",
+  "title": "Release Orc Notes through Homebrew",
+  "type": "feature",
+  "status": "in_progress",
+  "checkpoint": "executing",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-3ed79aa70d98df328a37fb00fc3ccaac",
+    "plan": "op:track-3ed79aa70d98df328a37fb00fc3ccaac",
+    "dependencyContext": "op:track-3ed79aa70d98df328a37fb00fc3ccaac"
+  },
+  "artifactProgress": [],
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "943cbb1693dfe090ab010c1d71ef420a50bbd521",
+    "expectedCommit": "cadre(implement): start release-homebrew",
+    "approvedArtifacts": [
+      "executions/execution-2026-11-29T16-51-24-781Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-11-29T16:51:24.781Z",
+    "executionId": "2026-11-29T16-51-24-781Z",
+    "journal": "executions/execution-2026-11-29T16-51-24-781Z.json",
+    "mode": "sequential",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "6a146497f0d664b1e7192f531807adb01509ff057245c1cd6ac631a884b628e1",
+    "planRevision": 1
+  },
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-3ed79aa70d98df328a37fb00fc3ccaac"
+    }
+  ]
+}

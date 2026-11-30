@@ -25,12 +25,12 @@ describe('Given the Open reference field', () => {
 		goto.mockReset();
 		mockBackend({
 			resolve_reference: ({ reference }) => {
-				if (reference === 'ornotes://or-notes/entry/e12') {
-					return { route: '/w/or-notes/entry/e12' };
+				if (reference === 'orcnotes://orc-notes/entry/e12') {
+					return { route: '/w/orc-notes/entry/e12' };
 				}
 				throw {
 					code: 'INVALID_REFERENCE',
-					message: `'${String(reference)}' isn't a valid reference: it must start with ornotes://`,
+					message: `'${String(reference)}' isn't a valid reference: it must start with orcnotes://`,
 					details: null
 				};
 			}
@@ -44,10 +44,10 @@ describe('Given the Open reference field', () => {
 	});
 
 	describe('When a valid reference is opened', () => {
-		beforeEach(() => open('ornotes://or-notes/entry/e12'));
+		beforeEach(() => open('orcnotes://orc-notes/entry/e12'));
 
 		it('Then the app goes to its route', () => {
-			expect(goto).toHaveBeenCalledWith('/w/or-notes/entry/e12');
+			expect(goto).toHaveBeenCalledWith('/w/orc-notes/entry/e12');
 		});
 	});
 
@@ -62,7 +62,7 @@ describe('Given the Open reference field', () => {
 			expect(toasts.items.map((t) => [t.tone, t.text])).toEqual([
 				[
 					'error',
-					"Couldn't open https://example.com: 'https://example.com' isn't a valid reference: it must start with ornotes://"
+					"Couldn't open https://example.com: 'https://example.com' isn't a valid reference: it must start with orcnotes://"
 				]
 			]);
 		});

@@ -1,0 +1,209 @@
+//! The setup prompt (desktop-app spec FR-046): one text per harness, tailored
+//! by the repository, the session, and the repository rule, naming the CLI,
+//! its version, and the product from one place.
+
+use orcnotes_core::ErrorCode;
+use orcnotes_core::names::{CLI, PRODUCT, VERSION};
+use orcnotes_core::setup_prompt::{INSTALL_CLI, SetupOptions, setup_prompt};
+
+fn prompt(harness: &str) -> String {
+    setup_prompt(&SetupOptions {
+        harness: harness.to_owned(),
+        ..Default::default()
+    })
+    .unwrap()
+}
+
+/// The prompt's step headings, leaving out lines inside fenced code.
+fn headings(text: &str) -> Vec<&str> {
+    let mut fenced = false;
+    text.lines()
+        .filter(|line| {
+            if line.starts_with("```") {
+                fenced = !fenced;
+            }
+            !fenced && line.starts_with("## ")
+        })
+        .collect()
+}
+
+mod given_claude_code_and_no_other_choice {
+    use super::*;
+
+    #[test]
+    fn then_it_starts_the_orchestrator_session_in_claude_code() {
+        assert!(prompt("claude-code").contains(&format!(
+            "`{CLI} session start orchestrator --harness claude-code`"
+        )));
+    }
+
+    #[test]
+    fn then_it_says_claude_code_loads_the_skill_by_itself() {
+        assert!(prompt("claude-code").contains("Claude Code loads the installed skill by itself"));
+    }
+
+    #[test]
+    fn then_it_asks_for_this_version_of_the_cli() {
+        assert!(prompt("claude-code").contains(&format!("it prints `{CLI} {VERSION}`")));
+    }
+
+    #[test]
+    fn then_it_gives_today_s_install_step() {
+        assert!(prompt("claude-code").contains(INSTALL_CLI));
+    }
+
+    #[test]
+    fn then_it_uses_the_repository_the_agent_works_in() {
+        assert!(prompt("claude-code").contains("Use the repository you're working in"));
+    }
+
+    #[test]
+    fn then_it_has_five_steps_without_the_repository_rule() {
+        assert_eq!(
+            headings(&prompt("claude-code")),
+            [
+                "## 1. Check the CLI",
+                "## 2. Install and read the skill",
+                "## 3. Create the workspace",
+                "## 4. Start your session",
+                "## 5. Verify"
+            ]
+        );
+    }
+
+    #[test]
+    fn then_it_opens_with_what_the_product_is() {
+        assert!(prompt("claude-code").starts_with(&format!(
+            "# Set up {PRODUCT} in this repository\n\n{PRODUCT} keeps track of everything"
+        )));
+    }
+}
+
+mod given_codex {
+    use super::*;
+
+    #[test]
+    fn then_it_starts_the_session_in_codex() {
+        assert!(prompt("codex").contains("--harness codex`"));
+    }
+
+    #[test]
+    fn then_it_tells_codex_to_read_the_installed_skill_file() {
+        assert!(
+            prompt("codex")
+                .contains("Codex doesn't load Claude Code's skills: read the installed file")
+        );
+    }
+}
+
+mod given_t3_code {
+    use super::*;
+
+    #[test]
+    fn then_it_starts_the_session_in_t3_code() {
+        assert!(prompt("t3-code").contains("--harness t3-code`"));
+    }
+
+    #[test]
+    fn then_it_tells_the_agent_to_read_the_installed_skill_file() {
+        assert!(prompt("t3-code").contains("Read the installed file at the path"));
+    }
+}
+
+mod given_a_repository_path_and_a_session_name {
+    use super::*;
+
+    fn tailored() -> String {
+        setup_prompt(&SetupOptions {
+            harness: "claude-code".to_owned(),
+            repository: Some("~/dev/shop".to_owned()),
+            session: Some("lead".to_owned()),
+            repository_rule: false,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn then_it_works_in_that_repository() {
+        assert!(tailored().contains("Work in the repository at `~/dev/shop`"));
+    }
+
+    #[test]
+    fn then_it_starts_that_session() {
+        assert!(tailored().contains(&format!("`{CLI} session start lead --harness claude-code`")));
+    }
+}
+
+mod given_the_repository_rule {
+    use super::*;
+
+    fn with_rule() -> String {
+        setup_prompt(&SetupOptions {
+            harness: "codex".to_owned(),
+            repository_rule: true,
+            ..Default::default()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn then_step_5_adds_the_rule_and_step_6_verifies() {
+        assert_eq!(
+            headings(&with_rule())[4..],
+            ["## 5. Add the repository rule", "## 6. Verify"]
+        );
+    }
+
+    #[test]
+    fn then_the_rule_tells_agents_to_use_the_skill_and_keep_it_in_sync() {
+        assert!(with_rule().contains(&format!(
+            "use the {PRODUCT} skill and keep {PRODUCT} in sync"
+        )));
+    }
+}
+
+mod given_a_harness_or_session_name_the_cli_refuses {
+    use super::*;
+
+    #[test]
+    fn then_an_unknown_harness_is_refused() {
+        let error = setup_prompt(&SetupOptions {
+            harness: "cursor".to_owned(),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::HarnessUnknown);
+    }
+
+    #[test]
+    fn then_a_session_name_with_a_control_character_is_refused() {
+        let error = setup_prompt(&SetupOptions {
+            harness: "codex".to_owned(),
+            session: Some("a\tb".to_owned()),
+            ..Default::default()
+        })
+        .unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidName);
+    }
+}
+
+// A person pastes the prompt into an agent, which follows it literally; a
+// name from before the rename would install or run the old CLI (rename track
+// FR-010).
+mod given_every_harness {
+    use super::*;
+    use orcnotes_core::names::legacy;
+
+    #[test]
+    fn then_no_prompt_names_the_cli_or_skill_from_before_the_rename() {
+        for harness in ["claude-code", "codex", "t3-code"] {
+            let text = prompt(harness);
+            assert!(
+                !text.contains(&format!("{} ", legacy::CLI))
+                    && !text.contains(&format!("skills/{}/", legacy::SKILL))
+                    && !text.contains(legacy::PRODUCT),
+                "{harness}: {text}"
+            );
+        }
+    }
+}

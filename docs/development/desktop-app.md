@@ -1,6 +1,6 @@
 # Work on the Desktop App
 
-How to run, check, and build the OR Notes desktop app in `apps/desktop`. Read this before you change it, and read [design/desktop-app.md](../design/desktop-app.md) for how it's built.
+How to run, check, and build the Orc Notes desktop app in `apps/desktop`. Read this before you change it, and read [design/desktop-app.md](../design/desktop-app.md) for how it's built.
 
 ## What you need first
 
@@ -16,17 +16,17 @@ Every front-end tool, including Tauri's CLI, comes from the app's pnpm devDepend
 task app:dev
 ```
 
-`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It doesn't set `ORNOTES_DATA_DIR`, so it opens **your real OR Notes database**. That's safe because the app opens the database read-only and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)).
+`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It doesn't set `ORCNOTES_DATA_DIR`, so it opens **your real Orc Notes database**. That's safe because the app opens the database read-only and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)), and a development build never moves the data folder from before the rename to Orc Notes: when that folder still holds a database, it says so and asks you to run any `orcnotes` command, which moves it. Only an installed release build marked by `scripts/release/build-macos.sh` moves it itself ([ADR 0012](../adr/0012-rename-to-orc-notes.md)).
 
 To run it against other data, set the data folder for the app and for the CLI that seeds it:
 
 ```sh
-export ORNOTES_DATA_DIR="$(mktemp -d)" CLAUDE_CONFIG_DIR="$(mktemp -d)"
-ornotes init   # then add sessions and entries with the same variables set
+export ORCNOTES_DATA_DIR="$(mktemp -d)" CLAUDE_CONFIG_DIR="$(mktemp -d)"
+orcnotes init   # then add sessions and entries with the same variables set
 task app:dev
 ```
 
-`CLAUDE_CONFIG_DIR` keeps Settings' skill install and removal away from your real skill copy, and `ORNOTES_DATA_DIR` keeps its update-check switch away from your real settings file.
+`CLAUDE_CONFIG_DIR` keeps Settings' skill install and removal away from your real skill copy, and `ORCNOTES_DATA_DIR` keeps its update-check switch away from your real settings file.
 
 ## View the screens in a browser
 
@@ -34,14 +34,14 @@ From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`.
 
 ## Check and format
 
-`task check` runs the front end's checks before the Rust checks, because the `ornotes-desktop` crate embeds the built front end:
+`task check` runs the front end's checks before the Rust checks, because the `orcnotes-desktop` crate embeds the built front end:
 
 1. `pnpm install --frozen-lockfile`;
 2. Prettier's check and ESLint, which bans `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, and `{@html}`;
 3. `svelte-check`;
 4. Vitest;
 5. the front-end build;
-6. `cargo fmt --check`, then clippy with warnings denied and every Rust test, both with `--locked` so a stale `Cargo.lock` fails rather than being rewritten. `ornotes-desktop`'s tests run through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so a test that still reaches the real machine fails.
+6. `cargo fmt --check`, then clippy with warnings denied and every Rust test, both with `--locked` so a stale `Cargo.lock` fails rather than being rewritten. `orcnotes-desktop`'s tests run through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so a test that still reaches the real machine fails.
 
 `task fmt` formats the Rust code and the front end. From `apps/desktop`, `pnpm test`, `pnpm lint`, and `pnpm check` run one step on its own.
 
@@ -65,13 +65,13 @@ When you write or change Svelte, use the `svelte` MCP server as `AGENTS.md` says
 task bench
 ```
 
-After the CLI's benchmark, `task bench` runs `scripts/bench-desktop.sh`: it builds the front end, then runs the `ornotes-desktop` example `bench_reads` with a release build. That seeds NFR-005's reference workspace in a temporary folder (1,000 entries, 10,000 versions, and 20 sessions, one holding 200 top-level entries) and times each read command 20 times. Each must average under 50 ms, or it exits 1 (AC-027).
+After the CLI's benchmark, `task bench` runs `scripts/bench-desktop.sh`: it builds the front end, then runs the `orcnotes-desktop` example `bench_reads` with a release build. That seeds NFR-005's reference workspace in a temporary folder (1,000 entries, 10,000 versions, and 20 sessions, one holding 200 top-level entries) and times each read command 20 times. Each must average under 50 ms, or it exits 1 (AC-027).
 
 The interaction targets are checked by hand on the same workspace. Seed it into a folder of your own, then open the app on it:
 
 ```sh
-scripts/bench-desktop.sh --seed /tmp/ornotes-reference
-ORNOTES_DATA_DIR=/tmp/ornotes-reference CLAUDE_CONFIG_DIR="$(mktemp -d)" task app:dev
+scripts/bench-desktop.sh --seed /tmp/orcnotes-reference
+ORCNOTES_DATA_DIR=/tmp/orcnotes-reference CLAUDE_CONFIG_DIR="$(mktemp -d)" task app:dev
 ```
 
 Opening `bench` should show its list within 1 second, a filter change should update it within 200 ms, and session `s01`'s map should render and highlight chains without visible lag. Only one `task app:dev` runs at a time, since Vite's port is fixed.
@@ -83,14 +83,16 @@ cd apps/desktop
 pnpm tauri build --bundles app
 ```
 
-It needs Xcode 26 or later, whose `actool` compiles the icon from `Icon.icon` ([brand README](../design/brand/README.md)). The bundle lands in `target/release/bundle/macos/OR Notes.app`. It isn't signed or notarised; the release track adds that.
+It needs Xcode 26 or later, whose `actool` compiles the icon from `Icon.icon` ([brand README](../design/brand/README.md)). The bundle lands in `target/release/bundle/macos/Orc Notes.app`. It isn't signed or notarised; the release track adds that.
+
+**A bundle from `pnpm tauri build` never moves the data folder from before the rename.** Only a release build marked by `scripts/release/build-macos.sh` may, wherever the script runs, because the script sets `ORCNOTES_RELEASE_BUILD=1` at build time ([ADR 0012](../adr/0012-rename-to-orc-notes.md#the-data-folder-move)). On a machine whose old data folder still holds a database, your bundle shows "hasn't moved yet" (`DATA_NOT_MOVED`) instead of moving it. Leave it so: don't set `ORCNOTES_RELEASE_BUILD` yourself, and don't run `orcnotes` against your real data to clear it, unless you mean to move that machine to Orc Notes with the [runbook](../operations/rename-from-or-notes.md).
 
 ## Test deep links
 
-macOS opens `ornotes://` references only for an installed bundle, because it reads the scheme from the bundle's `Info.plist` ([ADR 0009](../adr/0009-desktop-app-deep-links-and-routes.md)). `task app:dev` can't receive them. To test them by hand:
+macOS opens `orcnotes://` references only for an installed bundle, because it reads the scheme from the bundle's `Info.plist` ([ADR 0009](../adr/0009-desktop-app-deep-links-and-routes.md)). `task app:dev` can't receive them. To test them by hand:
 
-1. Build the bundle as above and copy `OR Notes.app` into `/Applications`.
+1. Build the bundle as above and copy `Orc Notes.app` into `/Applications`. It won't move the data folder from before the rename (see the warning above).
 2. Open it once, so macOS registers the scheme.
-3. Run `open "ornotes://<workspace>/entry/<entry>"` and check that the app comes forward on that entry.
+3. Run `open "orcnotes://<workspace>/entry/<entry>"` and check that the app comes forward on that entry.
 
 Routing itself has automated tests through the Open reference field, which uses the same router.

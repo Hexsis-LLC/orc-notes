@@ -1,0 +1,86 @@
+# Where a name from before the rename to Orc Notes may stay (rename track
+# FR-012). scripts/check-names.sh reads it; its header says the format.
+# Every line says why. Prefer a line rule to a whole file.
+
+# Records of their day, which keep the names they were written with.
+.cadre/archive/** # archived tracks are history
+.cadre/receipts/** # Cadre's receipts are history
+.cadre/refreshes/** # dated records of Cadre's refreshes
+.cadre/quick/** # dated records of quick changes
+.cadre/tracks/rename-orc-notes/** # the rename's track names what it renames
+.cadre/tracks.md :: Rename OR Notes to Orc Notes # the rename track's title
+docs/adr/0001-sqlite-for-workspace-data-and-history.md # a dated record from before the rename: it keeps its text above its dated amendment notes
+docs/adr/0002-storage-location-and-schema-shape.md # a dated record from before the rename: it keeps its text above its dated amendment notes
+docs/adr/0003-references-and-ids.md # a dated record from before the rename: it keeps its text above its dated amendment notes
+docs/adr/0004-cli-output-contract.md # a dated record from before the rename: it keeps its text above its dated amendment notes
+docs/adr/0005-schema-version-3-reasons-events-and-rules.md # a dated record from before the rename: it keeps its text above its dated amendment notes
+docs/adr/0006-acknowledgement-model.md # a dated record from before the rename: it keeps its text above its dated amendment notes
+docs/adr/0007-desktop-app-read-only-boundary.md # a dated record from before the rename: it keeps its text above its dated amendment notes
+docs/adr/0008-desktop-app-live-updates.md # a dated record from before the rename: it keeps its text above its dated amendment notes
+docs/adr/0009-desktop-app-deep-links-and-routes.md # a dated record from before the rename: it keeps its text above its dated amendment notes
+docs/adr/0010-tracking-health-schema-version-5.md # a dated record from before the rename: it keeps its text above its dated amendment notes
+docs/adr/0011-desktop-app-updater.md # a dated record from before the rename: it keeps its text above its dated amendment notes
+docs/adr/0012-rename-to-orc-notes.md # the rename's record names what it renames
+docs/adr/README.md :: ^\| \[(000[1-9]|001[01])\]\(.* # the index keeps each ADR from before the rename under its own title
+docs/product-decisions.md # the owner's register: Accepted paragraphs keep the names of their day, with dated Changed notes
+docs/design/prototypes/** # the prototypes the owner reviewed, kept as they were
+
+# Code and docs whose job is the rename.
+scripts/check-names.sh # the check names the patterns it looks for
+crates/release-tools/tests/check_names.rs # the check's tests write old names to see it fail
+crates/release-tools/tests/install_cli.rs # tests install-cli.sh refusing while the old CLI is left
+docs/operations/rename-from-or-notes.md # the runbook for leaving OR Notes
+crates/orcnotes-core/src/names.rs # names::legacy holds every old name the code still recognises
+crates/orcnotes-core/src/data_move.rs # moves the old data folder, which its docs and marker text name
+crates/orcnotes-core/src/renamed.rs # refuses old variables and references
+crates/orcnotes-core/tests/data_move.rs # tests of the move build an old data folder
+crates/orcnotes-core/tests/renamed.rs # tests of old variables and references
+crates/orcnotes/tests/data_move.rs # tests of the move build an old data folder
+crates/orcnotes/tests/old_inputs.rs # tests of ENV_VAR_RENAMED and REFERENCE_SCHEME_RENAMED
+crates/orcnotes/tests/old_installs.rs # tests of LEGACY_INSTALL_FOUND build old installs
+apps/desktop/src-tauri/tests/config.rs # pins the old scheme the app registers
+apps/desktop/src-tauri/tests/data_move_record.rs # the record names the old folder
+apps/desktop/src-tauri/tests/deep_link.rs # tests of old links
+apps/desktop/src/lib/nav/deep-links.test.ts # tests of old links
+apps/desktop/src/lib/nav/open.test.ts # tests of old links
+apps/desktop/src/lib/markdown/Markdown.test.ts # tests of old links in Markdown
+apps/desktop/src/lib/components/shell/Toaster.svelte.test.ts # tests the old-link toast
+apps/desktop/src/routes/workspaces.svelte.test.ts # tests the moved-data notice
+apps/desktop/src/routes/about/about.svelte.test.ts # tests the moved-data row
+apps/desktop/src-tauri/tauri.conf.json :: ^[[:space:]]*"ornotes"$ # the app registers the old scheme to open old links
+
+# Lines that describe the rename. Each regex covers the old name it allows.
+crates/orcnotes/tests/support/mod.rs :: starts_with\("ORNOTES_"\) # the harness clears any inherited ORNOTES_ variable
+scripts/bootstrap.sh :: build, and test OR Notes # main's script (PR #48) still names the product as it was, wrapped across lines; its next change renames it
+scripts/install-cli.sh :: was `ornotes` before the rename|\$bin/ornotes|every OR Notes build|'<!-- ornotes-skill-version: '|'"ornotes '|closed_quote\}' ornotes # refuses while the old CLI is in ~/.local/bin, by the CLI's rules
+apps/desktop/src/lib/nav/open.ts :: an old OR Notes link|before the rename, ornotes://|'ornotes://' # the router rewrites old links
+apps/desktop/src/lib/nav/deep-links.ts :: an old ornotes:// one|'ornotes://' # the app opens old links
+apps/desktop/src/lib/markdown/parse.ts :: An old ornotes:// link|'ornotes' # old links in Markdown route in the app
+apps/desktop/src/lib/components/DataMovedNotice.svelte :: from OR Notes|Your OR Notes data # says the data moved from OR Notes
+apps/desktop/src-tauri/src/deep_link.rs :: old `ornotes://` # the app opens old links
+* :: rename-from-or-notes\.md|#rename-or-notes-to-orc-notes # links to the runbook and to the register's rename entry
+crates/orcnotes/src/skill.rs :: an `ornotes` (executable|skill copy)|that OR Notes wrote|old `ornotes`|~/\.local/bin/ornotes # the leftovers check names what it looks for
+skills/orcnotes/SKILL.md :: ^## Moving from OR Notes$|was (called )?OR Notes|its CLI `ornotes`|started `ornotes://`|(starts|the|old) `ORNOTES_`|an `ornotes://` reference|name `ornotes` commands|(An|an|old) `ornotes` (binary|skill copy)|that OR Notes wrote # the skill explains the move from OR Notes
+docs/development/cli.md :: was OR Notes|from OR Notes|removed `ORNOTES_SESSION` # the upgrade from 0.2.x says what OR Notes was
+docs/development/setup.md :: the rename to Orc Notes, `ornotes`|an `ornotes`|<that folder> ornotes # removing the old CLI under asdf
+docs/README.md :: ran OR Notes # indexes the runbook for leaving OR Notes
+apps/desktop/src-tauri/src/commands.rs :: from OR Notes # the command that reads the move's record
+apps/desktop/src/lib/api/types.ts :: from OR Notes # the move's record type
+apps/desktop/src/lib/prefs/preferences.svelte.ts :: from OR Notes # the moved-data notice's preference
+apps/desktop/src/routes/+page.svelte :: from OR Notes # shows the moved-data notice
+apps/desktop/src/routes/about/+page.svelte :: from OR Notes # the moved-data row in Settings
+apps/desktop/src/lib/components/DatabaseState.svelte :: OR Notes data # the screens for data from before the rename
+apps/desktop/src-tauri/tests/data_folder.rs # tests of the app finding data from before the rename
+
+# Cadre's live context, which changes only through Cadre's commands. The
+# AC-013 refresh, after the rename merges, renames these; remove each line
+# then, so the check covers them again.
+.cadre/project.json # until the AC-013 refresh
+.cadre/product.md # until the AC-013 refresh
+.cadre/tech-stack.md # until the AC-013 refresh
+.cadre/guidelines.md # until the AC-013 refresh
+.cadre/patterns/actionable-refusals.md # until the AC-013 refresh
+.cadre/patterns/core-invariant-guards.md # until the AC-013 refresh
+.cadre/tracks/desktop-app/** # until the AC-013 refresh archives it
+.cadre/tracks/tracking-health/** # until the AC-013 refresh archives it
+.cadre/tracks/release-homebrew/** # until the AC-013 refresh reseeds it with the new names

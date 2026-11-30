@@ -1,0 +1,323 @@
+//! The core's error type. Every refusal carries a stable code that the CLI
+//! reports unchanged (ADR 0004).
+
+use serde_json::Value;
+use std::fmt;
+
+/// A stable, upper-snake-case error code (ADR 0004).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ErrorCode {
+    Usage,
+    NotInWorkspace,
+    WorkspaceNotFound,
+    WorkspaceNotInitialised,
+    WorkspaceExists,
+    InvalidName,
+    SessionRequired,
+    SessionNotFound,
+    SessionExists,
+    SessionClosed,
+    SessionOpen,
+    SessionNotEmpty,
+    WorkflowNotFound,
+    WorkflowExists,
+    StatusNotFound,
+    StatusExists,
+    TransitionNotAllowed,
+    TransitionExists,
+    TransitionNotFound,
+    EntryNotFound,
+    EntryDeleted,
+    EntryNotDeleted,
+    EntryHoldsFog,
+    VersionNotFound,
+    LinkSelf,
+    LinkLoop,
+    LinkExists,
+    LinkNotFound,
+    FogNotFound,
+    InstructionNotFound,
+    NotInstalledCli,
+    EnvVarRenamed,
+    DataMoveFailed,
+    DataFoldersConflict,
+    LegacyInstallFound,
+    ReferenceSchemeRenamed,
+    SkillMissing,
+    SkillRefreshFailed,
+    SkillNewerThanCli,
+    SkillProjectCopyOutdated,
+    SkillAckRequired,
+    HarnessUnknown,
+    NotInActingSession,
+    WorkspaceMismatch,
+    GitLayoutInvalid,
+    WorkspaceNameTaken,
+    InstructionsPending,
+    InstructionNotPending,
+    NextStepRequired,
+    EntryDrifting,
+    CheckpointPending,
+    CheckpointItemNotPending,
+    FrictionPending,
+    FrictionNotPending,
+    FrictionOutcomeNotAllowed,
+    FrictionKindUnknown,
+    EntryBlocked,
+    EntryHasUnfinishedChildren,
+    StatusDoneNotAllowed,
+    EntryUnfinished,
+    EntryHasChildren,
+    EntryHasDependents,
+    ReasonRequired,
+    HumanNoteRequired,
+    HumanNoteInvalid,
+    NoChange,
+    RegroupChangesDone,
+    NoPathToDone,
+    EntriesOverdue,
+    StaleSessions,
+    InvalidInput,
+    InvalidReference,
+    DatabaseBusy,
+    DatabaseTooNew,
+    Storage,
+    Io,
+}
+
+impl ErrorCode {
+    /// Every code, in the order ADR 0004 lists them.
+    pub const ALL: &'static [ErrorCode] = &[
+        ErrorCode::Usage,
+        ErrorCode::NotInWorkspace,
+        ErrorCode::WorkspaceNotFound,
+        ErrorCode::WorkspaceNotInitialised,
+        ErrorCode::WorkspaceExists,
+        ErrorCode::InvalidName,
+        ErrorCode::SessionRequired,
+        ErrorCode::SessionNotFound,
+        ErrorCode::SessionExists,
+        ErrorCode::SessionClosed,
+        ErrorCode::SessionOpen,
+        ErrorCode::SessionNotEmpty,
+        ErrorCode::WorkflowNotFound,
+        ErrorCode::WorkflowExists,
+        ErrorCode::StatusNotFound,
+        ErrorCode::StatusExists,
+        ErrorCode::TransitionNotAllowed,
+        ErrorCode::TransitionExists,
+        ErrorCode::TransitionNotFound,
+        ErrorCode::EntryNotFound,
+        ErrorCode::EntryDeleted,
+        ErrorCode::EntryNotDeleted,
+        ErrorCode::EntryHoldsFog,
+        ErrorCode::VersionNotFound,
+        ErrorCode::LinkSelf,
+        ErrorCode::LinkLoop,
+        ErrorCode::LinkExists,
+        ErrorCode::LinkNotFound,
+        ErrorCode::FogNotFound,
+        ErrorCode::InstructionNotFound,
+        ErrorCode::NotInstalledCli,
+        ErrorCode::EnvVarRenamed,
+        ErrorCode::DataMoveFailed,
+        ErrorCode::DataFoldersConflict,
+        ErrorCode::LegacyInstallFound,
+        ErrorCode::ReferenceSchemeRenamed,
+        ErrorCode::SkillMissing,
+        ErrorCode::SkillRefreshFailed,
+        ErrorCode::SkillNewerThanCli,
+        ErrorCode::SkillProjectCopyOutdated,
+        ErrorCode::SkillAckRequired,
+        ErrorCode::HarnessUnknown,
+        ErrorCode::NotInActingSession,
+        ErrorCode::WorkspaceMismatch,
+        ErrorCode::GitLayoutInvalid,
+        ErrorCode::WorkspaceNameTaken,
+        ErrorCode::InstructionsPending,
+        ErrorCode::InstructionNotPending,
+        ErrorCode::NextStepRequired,
+        ErrorCode::EntryDrifting,
+        ErrorCode::CheckpointPending,
+        ErrorCode::CheckpointItemNotPending,
+        ErrorCode::FrictionPending,
+        ErrorCode::FrictionNotPending,
+        ErrorCode::FrictionOutcomeNotAllowed,
+        ErrorCode::FrictionKindUnknown,
+        ErrorCode::EntryBlocked,
+        ErrorCode::EntryHasUnfinishedChildren,
+        ErrorCode::StatusDoneNotAllowed,
+        ErrorCode::EntryUnfinished,
+        ErrorCode::EntryHasChildren,
+        ErrorCode::EntryHasDependents,
+        ErrorCode::ReasonRequired,
+        ErrorCode::HumanNoteRequired,
+        ErrorCode::HumanNoteInvalid,
+        ErrorCode::NoChange,
+        ErrorCode::RegroupChangesDone,
+        ErrorCode::NoPathToDone,
+        ErrorCode::EntriesOverdue,
+        ErrorCode::StaleSessions,
+        ErrorCode::InvalidInput,
+        ErrorCode::InvalidReference,
+        ErrorCode::DatabaseBusy,
+        ErrorCode::DatabaseTooNew,
+        ErrorCode::Storage,
+        ErrorCode::Io,
+    ];
+
+    /// The code as agents see it, such as `TRANSITION_NOT_ALLOWED`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ErrorCode::Usage => "USAGE",
+            ErrorCode::NotInWorkspace => "NOT_IN_WORKSPACE",
+            ErrorCode::WorkspaceNotFound => "WORKSPACE_NOT_FOUND",
+            ErrorCode::WorkspaceNotInitialised => "WORKSPACE_NOT_INITIALISED",
+            ErrorCode::WorkspaceExists => "WORKSPACE_EXISTS",
+            ErrorCode::InvalidName => "INVALID_NAME",
+            ErrorCode::SessionRequired => "SESSION_REQUIRED",
+            ErrorCode::SessionNotFound => "SESSION_NOT_FOUND",
+            ErrorCode::SessionExists => "SESSION_EXISTS",
+            ErrorCode::SessionClosed => "SESSION_CLOSED",
+            ErrorCode::SessionOpen => "SESSION_OPEN",
+            ErrorCode::SessionNotEmpty => "SESSION_NOT_EMPTY",
+            ErrorCode::WorkflowNotFound => "WORKFLOW_NOT_FOUND",
+            ErrorCode::WorkflowExists => "WORKFLOW_EXISTS",
+            ErrorCode::StatusNotFound => "STATUS_NOT_FOUND",
+            ErrorCode::StatusExists => "STATUS_EXISTS",
+            ErrorCode::TransitionNotAllowed => "TRANSITION_NOT_ALLOWED",
+            ErrorCode::TransitionExists => "TRANSITION_EXISTS",
+            ErrorCode::TransitionNotFound => "TRANSITION_NOT_FOUND",
+            ErrorCode::EntryNotFound => "ENTRY_NOT_FOUND",
+            ErrorCode::EntryDeleted => "ENTRY_DELETED",
+            ErrorCode::EntryNotDeleted => "ENTRY_NOT_DELETED",
+            ErrorCode::EntryHoldsFog => "ENTRY_HOLDS_FOG",
+            ErrorCode::VersionNotFound => "VERSION_NOT_FOUND",
+            ErrorCode::LinkSelf => "LINK_SELF",
+            ErrorCode::LinkLoop => "LINK_LOOP",
+            ErrorCode::LinkExists => "LINK_EXISTS",
+            ErrorCode::LinkNotFound => "LINK_NOT_FOUND",
+            ErrorCode::FogNotFound => "FOG_NOT_FOUND",
+            ErrorCode::InstructionNotFound => "INSTRUCTION_NOT_FOUND",
+            ErrorCode::NotInstalledCli => "NOT_INSTALLED_CLI",
+            ErrorCode::EnvVarRenamed => "ENV_VAR_RENAMED",
+            ErrorCode::DataMoveFailed => "DATA_MOVE_FAILED",
+            ErrorCode::DataFoldersConflict => "DATA_FOLDERS_CONFLICT",
+            ErrorCode::LegacyInstallFound => "LEGACY_INSTALL_FOUND",
+            ErrorCode::ReferenceSchemeRenamed => "REFERENCE_SCHEME_RENAMED",
+            ErrorCode::SkillMissing => "SKILL_MISSING",
+            ErrorCode::SkillRefreshFailed => "SKILL_REFRESH_FAILED",
+            ErrorCode::SkillNewerThanCli => "SKILL_NEWER_THAN_CLI",
+            ErrorCode::SkillProjectCopyOutdated => "SKILL_PROJECT_COPY_OUTDATED",
+            ErrorCode::SkillAckRequired => "SKILL_ACK_REQUIRED",
+            ErrorCode::HarnessUnknown => "HARNESS_UNKNOWN",
+            ErrorCode::NotInActingSession => "NOT_IN_ACTING_SESSION",
+            ErrorCode::WorkspaceMismatch => "WORKSPACE_MISMATCH",
+            ErrorCode::GitLayoutInvalid => "GIT_LAYOUT_INVALID",
+            ErrorCode::WorkspaceNameTaken => "WORKSPACE_NAME_TAKEN",
+            ErrorCode::InstructionsPending => "INSTRUCTIONS_PENDING",
+            ErrorCode::InstructionNotPending => "INSTRUCTION_NOT_PENDING",
+            ErrorCode::NextStepRequired => "NEXT_STEP_REQUIRED",
+            ErrorCode::EntryDrifting => "ENTRY_DRIFTING",
+            ErrorCode::CheckpointPending => "CHECKPOINT_PENDING",
+            ErrorCode::CheckpointItemNotPending => "CHECKPOINT_ITEM_NOT_PENDING",
+            ErrorCode::FrictionPending => "FRICTION_PENDING",
+            ErrorCode::FrictionNotPending => "FRICTION_NOT_PENDING",
+            ErrorCode::FrictionOutcomeNotAllowed => "FRICTION_OUTCOME_NOT_ALLOWED",
+            ErrorCode::FrictionKindUnknown => "FRICTION_KIND_UNKNOWN",
+            ErrorCode::EntryBlocked => "ENTRY_BLOCKED",
+            ErrorCode::EntryHasUnfinishedChildren => "ENTRY_HAS_UNFINISHED_CHILDREN",
+            ErrorCode::StatusDoneNotAllowed => "STATUS_DONE_NOT_ALLOWED",
+            ErrorCode::EntryUnfinished => "ENTRY_UNFINISHED",
+            ErrorCode::EntryHasChildren => "ENTRY_HAS_CHILDREN",
+            ErrorCode::EntryHasDependents => "ENTRY_HAS_DEPENDENTS",
+            ErrorCode::ReasonRequired => "REASON_REQUIRED",
+            ErrorCode::HumanNoteRequired => "HUMAN_NOTE_REQUIRED",
+            ErrorCode::HumanNoteInvalid => "HUMAN_NOTE_INVALID",
+            ErrorCode::NoChange => "NO_CHANGE",
+            ErrorCode::RegroupChangesDone => "REGROUP_CHANGES_DONE",
+            ErrorCode::NoPathToDone => "NO_PATH_TO_DONE",
+            ErrorCode::EntriesOverdue => "ENTRIES_OVERDUE",
+            ErrorCode::StaleSessions => "STALE_SESSIONS",
+            ErrorCode::InvalidInput => "INVALID_INPUT",
+            ErrorCode::InvalidReference => "INVALID_REFERENCE",
+            ErrorCode::DatabaseBusy => "DATABASE_BUSY",
+            ErrorCode::DatabaseTooNew => "DATABASE_TOO_NEW",
+            ErrorCode::Storage => "STORAGE",
+            ErrorCode::Io => "IO",
+        }
+    }
+}
+
+impl fmt::Display for ErrorCode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A refusal or failure, with a stable code, a readable message, and optional
+/// structured details.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Error {
+    pub code: ErrorCode,
+    pub message: String,
+    pub details: Option<Value>,
+}
+
+impl Error {
+    pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
+        Error {
+            code,
+            message: message.into(),
+            details: None,
+        }
+    }
+
+    pub fn with_details(mut self, details: Value) -> Self {
+        self.details = Some(details);
+        self
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<rusqlite::Error> for Error {
+    fn from(error: rusqlite::Error) -> Self {
+        if let rusqlite::Error::SqliteFailure(failure, _) = &error
+            && matches!(
+                failure.code,
+                rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+            )
+        {
+            return Error::new(
+                ErrorCode::DatabaseBusy,
+                "the Orc Notes database stayed busy past the timeout; try the command again",
+            );
+        }
+        Error::new(ErrorCode::Storage, format!("database error: {error}"))
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        Error::new(ErrorCode::Io, format!("file error: {error}"))
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(error: serde_json::Error) -> Self {
+        Error::new(
+            ErrorCode::Storage,
+            format!("stored data is malformed: {error}"),
+        )
+    }
+}
+
+/// The core's result type.
+pub type Result<T, E = Error> = std::result::Result<T, E>;

@@ -8,11 +8,11 @@ import { currentView } from '$lib/nav/current.svelte';
 import { settle, summary, testSessions, testWorkflows } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
-const state = vi.hoisted(() => ({ url: new URL('http://app/w/or-notes/list') }));
+const state = vi.hoisted(() => ({ url: new URL('http://app/w/orc-notes/list') }));
 vi.mock('$app/state', () => ({
 	page: {
 		get params() {
-			return { workspace: 'or-notes' };
+			return { workspace: 'orc-notes' };
 		},
 		get url() {
 			return state.url;
@@ -43,14 +43,14 @@ function entriesFor(filter: Filter) {
 }
 
 function show(search: string) {
-	state.url = new URL(`http://app/w/or-notes/list${search}`);
+	state.url = new URL(`http://app/w/orc-notes/list${search}`);
 	render(Page, {
 		context: workspaceContext({
 			value: {
-				workspace: { name: 'or-notes', repo_root: null, created_at: '', last_activity_at: null },
+				workspace: { name: 'orc-notes', repo_root: null, created_at: '', last_activity_at: null },
 				sessions: testSessions,
 				workflows: testWorkflows,
-				reference: 'ornotes://or-notes'
+				reference: 'orcnotes://orc-notes'
 			}
 		})
 	});
@@ -150,9 +150,9 @@ describe('Given e8 and e9 inside e7, which is inside e6', () => {
 
 		it('Then the breadcrumb is the lineage up from e7, a level inside the list', () => {
 			expect(currentView.crumbs.map((c) => [c.id ?? c.label, c.href])).toEqual([
-				['or-notes', '/w/or-notes'],
-				['List', '/w/or-notes/list'],
-				['e6', '/w/or-notes/list?parent=e6'],
+				['orc-notes', '/w/orc-notes'],
+				['List', '/w/orc-notes/list'],
+				['e6', '/w/orc-notes/list?parent=e6'],
 				['e7', undefined]
 			]);
 		});
@@ -162,7 +162,7 @@ describe('Given e8 and e9 inside e7, which is inside e6', () => {
 				name: 'in e7'
 			});
 
-			expect(label.getAttribute('href')).toBe('/w/or-notes/list?parent=e7');
+			expect(label.getAttribute('href')).toBe('/w/orc-notes/list?parent=e7');
 		});
 	});
 });

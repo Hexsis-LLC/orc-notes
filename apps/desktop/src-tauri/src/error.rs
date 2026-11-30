@@ -2,7 +2,7 @@
 //! command contract defines them, plus the app's own codes for a database
 //! that isn't ready (`docs/design/desktop-app.md`).
 
-use ornotes_core::read_only::{DatabaseState, DatabaseStatus};
+use orcnotes_core::read_only::{DatabaseState, DatabaseStatus};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -33,18 +33,20 @@ impl CommandError {
         let (code, message) = match status.state {
             DatabaseState::Missing => (
                 "DATABASE_MISSING",
-                format!("No OR Notes database is at {path} yet; run `ornotes init` to create it."),
+                format!(
+                    "No Orc Notes database is at {path} yet; run `orcnotes init` to create it."
+                ),
             ),
             DatabaseState::Older => (
                 "DATABASE_TOO_OLD",
                 format!(
-                    "The database at {path} uses an older schema; run any `ornotes` command to upgrade it."
+                    "The database at {path} uses an older schema; run any `orcnotes` command to upgrade it."
                 ),
             ),
             DatabaseState::Newer | DatabaseState::Ready => (
                 "DATABASE_TOO_NEW",
                 format!(
-                    "The database at {path} uses a newer schema than this app; update OR Notes."
+                    "The database at {path} uses a newer schema than this app; update Orc Notes."
                 ),
             ),
         };
@@ -60,8 +62,8 @@ impl CommandError {
     }
 }
 
-impl From<ornotes_core::Error> for CommandError {
-    fn from(error: ornotes_core::Error) -> CommandError {
+impl From<orcnotes_core::Error> for CommandError {
+    fn from(error: orcnotes_core::Error) -> CommandError {
         CommandError {
             code: error.code.as_str().to_owned(),
             message: error.message,

@@ -1,0 +1,307 @@
+//! scripts/check-names.sh fails on a name from before the rename to Orc Notes
+//! in a tracked file, except where its allowlist says why (rename track
+//! FR-012). Each test runs it in a temporary Git repository.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../scripts/check-names.sh");
+
+struct Repo {
+    dir: tempfile::TempDir,
+}
+
+impl Repo {
+    /// A repository with the script, an allowlist of `allow`, and nothing
+    /// else.
+    fn new(allow: &str) -> Repo {
+        let repo = Repo {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        repo.git(&["init", "-q"]);
+        repo.write("scripts/check-names.allow", allow);
+        repo
+    }
+
+    fn path(&self) -> &Path {
+        self.dir.path()
+    }
+
+    fn git(&self, args: &[&str]) {
+        let status = Command::new("git")
+            .current_dir(self.path())
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+
+    /// Writes `text` to `path` and tracks it.
+    fn write(&self, path: &str, text: &str) {
+        let full: PathBuf = self.path().join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(&full, text).unwrap();
+        self.git(&["add", path]);
+    }
+
+    fn check(&self) -> (i32, String) {
+        let output = Command::new("bash")
+            .arg(SCRIPT)
+            .arg(self.path())
+            .output()
+            .unwrap();
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+        )
+    }
+}
+
+mod given_tracked_files_with_only_new_names {
+    use super::*;
+
+    #[test]
+    fn when_checked_then_it_passes() {
+        let repo = Repo::new("");
+        repo.write(
+            "README.md",
+            "Run `orcnotes init` in the orc-notes repository.\n",
+        );
+        assert_eq!(repo.check().0, 0);
+    }
+
+    // Words that end in "or" before "notes" aren't the old name.
+    #[test]
+    fn when_a_word_ends_in_or_before_notes_then_it_passes() {
+        let repo = Repo::new("");
+        repo.write(
+            "README.md",
+            "Editor notes, for notes, and Major Notes are fine.\n",
+        );
+        assert_eq!(repo.check().0, 0);
+    }
+}
+
+mod given_an_old_name_in_another_case_or_spelling {
+    use super::*;
+
+    // Review A: each of these passed a case-sensitive check.
+    const SPELLINGS: [&str; 10] = [
+        "Ornotes",
+        "OrNotes",
+        "ORNotes",
+        "Or Notes",
+        "or notes",
+        "or_notes",
+        "OR_NOTES",
+        "OR-Notes",
+        "dev-or-notes",
+        "then_the_name_is_or_notes",
+    ];
+
+    #[test]
+    fn when_checked_then_each_fails() {
+        for spelling in SPELLINGS {
+            let repo = Repo::new("");
+            repo.write("docs/guide.md", &format!("Open {spelling} here.\n"));
+            assert_eq!(repo.check().0, 1, "{spelling} passed");
+        }
+    }
+}
+
+// Three kinds of old name that got past a line-by-line, word-boundary check
+// (review A, round 2).
+mod given_an_old_name_in_camel_case {
+    use super::*;
+
+    #[test]
+    fn when_checked_then_each_fails() {
+        for name in [
+            "fromOrNotes",
+            "isOrNotesLink",
+            "legacyORNotesScheme",
+            "orNotes",
+        ] {
+            let repo = Repo::new("");
+            repo.write("src/link.ts", &format!("const {name} = 1;\n"));
+            assert_eq!(repo.check().0, 1, "{name} passed");
+        }
+    }
+
+    #[test]
+    fn when_a_word_ending_in_or_runs_into_notes_then_it_passes() {
+        let repo = Repo::new("");
+        repo.write("src/notes.ts", "const editorNotes = majorNotes;\n");
+        assert_eq!(repo.check().0, 0);
+    }
+}
+
+mod given_an_old_name_split_across_lines {
+    use super::*;
+
+    #[test]
+    fn when_markup_wraps_it_then_it_fails() {
+        let repo = Repo::new("");
+        repo.write(
+            "src/Notice.svelte",
+            "<p>\n\tYour OR\n\tNotes data moved.\n</p>\n",
+        );
+        assert_eq!(repo.check().0, 1);
+    }
+
+    #[test]
+    fn when_a_comment_wraps_it_then_it_fails() {
+        let repo = Repo::new("");
+        repo.write("src/lib.rs", "// The data from OR\n// Notes moves once.\n");
+        assert_eq!(repo.check().0, 1);
+    }
+
+    #[test]
+    fn when_a_line_rule_allows_the_joined_text_then_it_passes() {
+        let repo = Repo::new("src/Notice.svelte :: Your OR Notes data # says the data moved\n");
+        repo.write(
+            "src/Notice.svelte",
+            "<p>\n\tYour OR\n\tNotes data moved.\n</p>\n",
+        );
+        assert_eq!(repo.check().0, 0);
+    }
+}
+
+mod given_an_old_name_in_a_file_path {
+    use super::*;
+
+    #[test]
+    fn when_checked_then_it_fails() {
+        let repo = Repo::new("");
+        repo.write("crates/orcnotes/src/ornotes_helper.rs", "fn help() {}\n");
+        assert_eq!(repo.check().0, 1);
+    }
+
+    #[test]
+    fn when_the_allowlist_names_the_file_then_it_passes() {
+        let repo = Repo::new("docs/rename-from-or-notes.md # the runbook\n");
+        repo.write("docs/rename-from-or-notes.md", "Moving machines.\n");
+        assert_eq!(repo.check().0, 0);
+    }
+}
+
+mod given_a_stray_old_name {
+    use super::*;
+
+    fn act() -> (i32, String) {
+        let repo = Repo::new("");
+        repo.write("docs/guide.md", "Then run `ornotes skills ack`.\n");
+        repo.check()
+    }
+
+    #[test]
+    fn when_checked_then_it_fails() {
+        assert_eq!(act().0, 1);
+    }
+
+    #[test]
+    fn when_checked_then_it_names_the_file_and_line() {
+        assert!(act().1.contains("docs/guide.md:1:"));
+    }
+}
+
+mod given_an_allowlisted_file {
+    use super::*;
+
+    #[test]
+    fn when_checked_then_its_old_names_pass() {
+        let repo = Repo::new("docs/history.md # a dated record\n");
+        repo.write("docs/history.md", "OR Notes 0.2 shipped `ornotes`.\n");
+        assert_eq!(repo.check().0, 0);
+    }
+}
+
+mod given_a_line_rule {
+    use super::*;
+
+    const ALLOW: &str = "docs/skill.md :: was `ornotes` # explains the rename\n";
+
+    #[test]
+    fn when_a_line_matches_it_then_that_line_passes() {
+        let repo = Repo::new(ALLOW);
+        repo.write(
+            "docs/skill.md",
+            "The CLI was `ornotes` before the rename.\n",
+        );
+        assert_eq!(repo.check().0, 0);
+    }
+
+    #[test]
+    fn when_another_line_of_the_file_doesnt_match_then_it_fails() {
+        let repo = Repo::new(ALLOW);
+        repo.write(
+            "docs/skill.md",
+            "The CLI was `ornotes` before the rename.\nRun `ornotes init`.\n",
+        );
+        assert_eq!(repo.check().0, 1);
+    }
+
+    // Review A: a line rule allows only the text it matches, not the line.
+    #[test]
+    fn when_the_line_has_another_old_name_beside_the_match_then_it_fails() {
+        let repo = Repo::new(ALLOW);
+        repo.write(
+            "docs/skill.md",
+            "The CLI was `ornotes`; run `ornotes init` now.\n",
+        );
+        assert_eq!(repo.check().0, 1);
+    }
+}
+
+mod given_a_line_rule_for_the_rename_entrys_anchor {
+    use super::*;
+
+    // A link to the register's rename entry holds "or-notes" inside a word.
+    #[test]
+    fn when_a_link_names_the_rename_entry_then_it_passes() {
+        let repo = Repo::new("* :: #rename-or-notes-to-orc-notes # links to the rename entry\n");
+        repo.write(
+            "README.md",
+            "See [the decision](docs/product-decisions.md#rename-or-notes-to-orc-notes).\n",
+        );
+        assert_eq!(repo.check().0, 0);
+    }
+}
+
+mod given_a_binary_file_with_an_old_name {
+    use super::*;
+
+    /// A tracked binary file whose metadata says OR Notes.
+    fn write_binary(repo: &Repo) {
+        let full = repo.path().join("icons/icon.icns");
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(&full, b"\x00\x01icns\x00OR Notes\x00\xff").unwrap();
+        repo.git(&["add", "icons/icon.icns"]);
+    }
+
+    // Review A: binary files were skipped, whatever they held.
+    #[test]
+    fn when_checked_then_it_fails() {
+        let repo = Repo::new("");
+        write_binary(&repo);
+        assert_eq!(repo.check().0, 1);
+    }
+
+    #[test]
+    fn when_the_allowlist_names_it_then_it_passes() {
+        let repo = Repo::new("icons/icon.icns # made before the rename\n");
+        write_binary(&repo);
+        assert_eq!(repo.check().0, 0);
+    }
+}
+
+mod given_an_allowlist_line_without_a_reason {
+    use super::*;
+
+    #[test]
+    fn when_checked_then_it_is_refused() {
+        let repo = Repo::new("docs/history.md\n");
+        repo.write("docs/history.md", "OR Notes\n");
+        assert_eq!(repo.check().0, 2);
+    }
+}

@@ -27,7 +27,7 @@ const body = [
 	'',
 	'![diagram](https://example.com/diagram.png)',
 	'',
-	'[the entry](ornotes://or-notes/entry/e12) and [the docs](https://example.com/docs) and [a trap](javascript:alert(1))'
+	'[the entry](orcnotes://orc-notes/entry/e12) and [the docs](https://example.com/docs) and [a trap](javascript:alert(1))'
 ].join('\n');
 
 describe('Given an entry body with hostile Markdown', () => {
@@ -36,7 +36,7 @@ describe('Given an entry body with hostile Markdown', () => {
 
 	beforeEach(() => {
 		goto.mockReset();
-		backend = mockBackend({ resolve_reference: () => ({ route: '/w/or-notes/entry/e12' }) });
+		backend = mockBackend({ resolve_reference: () => ({ route: '/w/orc-notes/entry/e12' }) });
 		container = render(Markdown, { source: body }).container;
 	});
 
@@ -77,14 +77,14 @@ describe('Given an entry body with hostile Markdown', () => {
 		expect(screen.queryByRole('link', { name: 'a trap' })).toBeNull();
 	});
 
-	describe('When the ornotes:// link is activated', () => {
+	describe('When the orcnotes:// link is activated', () => {
 		beforeEach(async () => {
 			await userEvent.click(screen.getByRole('link', { name: 'the entry' }));
 			await new Promise((resolve) => setTimeout(resolve, 0));
 		});
 
 		it('Then the app routes it', () => {
-			expect(goto).toHaveBeenCalledWith('/w/or-notes/entry/e12');
+			expect(goto).toHaveBeenCalledWith('/w/orc-notes/entry/e12');
 		});
 	});
 
@@ -100,8 +100,14 @@ describe('Given an entry body with hostile Markdown', () => {
 });
 
 describe('Given link URLs', () => {
-	it('When one is ornotes://, then it routes in the app', () => {
-		expect(linkKind('ornotes://or-notes/entry/e1')).toBe('app');
+	it('When one is orcnotes://, then it routes in the app', () => {
+		expect(linkKind('orcnotes://orc-notes/entry/e1')).toBe('app');
+	});
+
+	// A link from before the rename routes in the app, which rewrites it
+	// (rename track FR-007).
+	it('Then an old ornotes:// link routes in the app too', () => {
+		expect(linkKind('ornotes://orc-notes/entry/e1')).toBe('app');
 	});
 
 	it('When one is mailto:, then it opens externally', () => {

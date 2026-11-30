@@ -214,6 +214,7 @@ const ALLOWED_COMMANDS = new Set([
 	'set_update_check',
 	'check_for_updates',
 	'reveal_data_folder',
+	'data_move_record',
 	'plugin:clipboard-manager|write_text',
 	'plugin:opener|open_url',
 	'plugin:deep-link|get_current',

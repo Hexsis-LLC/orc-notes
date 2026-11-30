@@ -1,0 +1,595 @@
+//! Updates (desktop-app spec FR-037, ADR 0011): the settings file the CLI and
+//! the app share, where releases come from, comparing versions, the
+//! once-a-day check, and acknowledging each newer release once.
+//!
+//! It's built and switched off. [`ENABLED`] is the one release switch: while
+//! it's false, [`check`] returns [`Check::Disabled`] without asking any
+//! [`ReleaseSource`], so nothing in Orc Notes makes a network request. The
+//! release track turns it on, and fills in [`UPDATER_ENDPOINT`] and
+//! [`UPDATER_PUBLIC_KEY`].
+
+use crate::clock;
+use crate::error::{Error, ErrorCode, Result};
+use crate::semver;
+use crate::whole_file;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+/// The release switch. While it's false, no check runs and nothing reaches
+/// the network; the release track turns it on.
+pub const ENABLED: bool = false;
+
+/// Why updates are off, said plainly wherever they're offered.
+pub const DISABLED_REASON: &str = "Updates aren't available yet: Orc Notes isn't published, so there's no release to check for or download.";
+
+/// The GitHub repository whose releases carry each bundle: the app, the CLI,
+/// and the skill at one version.
+pub const RELEASE_REPOSITORY: &str = crate::names::REPOSITORY;
+
+/// The repository's page.
+pub const REPOSITORY_URL: &str = "https://github.com/Hexsis-LLC/orc-notes";
+
+/// The licence Orc Notes is released under.
+pub const LICENSE: &str = "MIT";
+
+/// A placeholder: the release track sets the updater's endpoint, the
+/// release manifest the app's updater reads. Nothing reads it while
+/// [`ENABLED`] is false.
+pub const UPDATER_ENDPOINT: &str = "RELEASE_TRACK_SETS_THE_UPDATER_ENDPOINT";
+
+/// A placeholder: the release track sets the public key that verifies each
+/// release's signature. Nothing reads it while [`ENABLED`] is false.
+pub const UPDATER_PUBLIC_KEY: &str = "RELEASE_TRACK_SETS_THE_UPDATER_PUBLIC_KEY";
+
+/// The settings file's name in the data folder.
+pub const SETTINGS_FILE: &str = "settings.json";
+
+/// How often an automatic check may run: at most once a day.
+pub const CHECK_EVERY: time::Duration = time::Duration::DAY;
+
+/// The settings the CLI and the app share, in `<data folder>/settings.json`.
+/// A missing file or field takes its default, so an older file still reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settings {
+    /// The one update-check switch: on by default, and off stops every
+    /// check, automatic or not.
+    #[serde(default = "on")]
+    pub check_for_updates: bool,
+    /// When the last check finished, as stored text.
+    #[serde(default)]
+    pub last_checked_at: Option<String>,
+    /// The newest release the last check found.
+    #[serde(default)]
+    pub latest_release: Option<String>,
+    /// Each newer release acknowledged, once per version.
+    #[serde(default)]
+    pub acknowledged_releases: Vec<String>,
+}
+
+fn on() -> bool {
+    true
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            check_for_updates: true,
+            last_checked_at: None,
+            latest_release: None,
+            acknowledged_releases: Vec::new(),
+        }
+    }
+}
+
+/// The settings file in the data folder `dir`.
+pub fn settings_path(dir: &Path) -> PathBuf {
+    dir.join(SETTINGS_FILE)
+}
+
+/// Reads the settings at `path`: the defaults when there's no file, and an
+/// error naming the file when it isn't valid, so nothing overwrites it
+/// unread.
+pub fn read(path: &Path) -> Result<Settings> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "the settings file at {} isn't valid ({error}); fix it or remove it to start from the defaults",
+                    path.display()
+                ),
+            )
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+        Err(error) => Err(error.into()),
+    }
+}
+
+/// Held while the settings are read, changed, and written, so two changes
+/// in one process, such as the app's commands running at once, don't lose
+/// one another.
+static CHANGES: Mutex<()> = Mutex::new(());
+
+/// Writes the settings to `path` whole: to a temporary file of its own beside
+/// it, then renamed over it, so a reader never sees half a file.
+pub fn write(path: &Path, settings: &Settings) -> Result<()> {
+    let _held = CHANGES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    write_held(path, settings)
+}
+
+fn write_held(path: &Path, settings: &Settings) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut text = serde_json::to_string_pretty(settings)
+        .map_err(|error| Error::new(ErrorCode::Io, error.to_string()))?;
+    text.push('\n');
+    whole_file::replace(path, text.as_bytes())?;
+    Ok(())
+}
+
+/// Reads the settings, changes them with `change`, and writes them when it
+/// says they changed, all while holding [`CHANGES`].
+fn change(path: &Path, change: impl FnOnce(&mut Settings) -> bool) -> Result<Settings> {
+    let _held = CHANGES
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut settings = read(path)?;
+    if change(&mut settings) {
+        write_held(path, &settings)?;
+    }
+    Ok(settings)
+}
+
+/// Turns the update-check switch on or off and returns the settings.
+pub fn set_check_for_updates(path: &Path, on: bool) -> Result<Settings> {
+    change(path, |settings| {
+        settings.check_for_updates = on;
+        true
+    })
+}
+
+/// A release found by a check.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Release {
+    pub version: String,
+}
+
+/// Where releases come from. Asking one is the only thing in Orc Notes that
+/// may reach the network, and only [`check`] asks, only while [`ENABLED`].
+pub trait ReleaseSource {
+    /// The newest release.
+    fn latest(&self) -> Result<Release>;
+}
+
+/// What comparing this version with the newest release found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Availability {
+    /// No check has found a release yet.
+    Unknown,
+    /// This version is the newest, or newer.
+    UpToDate,
+    /// A newer release is out.
+    Newer { version: String },
+}
+
+/// Compares `current` with the newest release found, if any.
+pub fn availability(current: &str, latest: Option<&str>) -> Availability {
+    match latest {
+        None => Availability::Unknown,
+        Some(version) if semver::is_newer(version, current) => Availability::Newer {
+            version: version.to_owned(),
+        },
+        Some(_) => Availability::UpToDate,
+    }
+}
+
+/// Whether an automatic check is due at `now`: the switch is on and no check
+/// has run in the last day. A last-checked time that can't be read counts
+/// as never.
+pub fn is_due(settings: &Settings, now: OffsetDateTime) -> bool {
+    if !settings.check_for_updates {
+        return false;
+    }
+    match settings
+        .last_checked_at
+        .as_deref()
+        .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok())
+    {
+        Some(last) => now - last >= CHECK_EVERY,
+        None => true,
+    }
+}
+
+/// Whether `version`, a release newer than `current`, still needs its one
+/// acknowledgement.
+pub fn needs_acknowledgement(settings: &Settings, current: &str, version: &str) -> bool {
+    semver::is_newer(version, current)
+        && !settings.acknowledged_releases.iter().any(|v| v == version)
+}
+
+/// Records the one acknowledgement of `version`, and returns the settings.
+pub fn acknowledge(path: &Path, version: &str) -> Result<Settings> {
+    change(path, |settings| {
+        let new = !settings.acknowledged_releases.iter().any(|v| v == version);
+        if new {
+            settings.acknowledged_releases.push(version.to_owned());
+        }
+        new
+    })
+}
+
+/// What a check did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum Check {
+    /// Updates are switched off for this build; nothing was asked.
+    Disabled { reason: &'static str },
+    /// The person turned update checks off.
+    Off,
+    /// An automatic check ran less than a day ago.
+    NotDue,
+    /// The source was asked and answered.
+    Checked { availability: Availability },
+}
+
+/// Checks for a newer release than `current`: by hand when `by_hand`, or
+/// automatically, at most once a day. While [`ENABLED`] is false it returns
+/// [`Check::Disabled`] and never asks `source`.
+pub fn check(
+    path: &Path,
+    source: &dyn ReleaseSource,
+    current: &str,
+    by_hand: bool,
+    now: OffsetDateTime,
+) -> Result<Check> {
+    check_when(ENABLED, path, source, current, by_hand, now)
+}
+
+/// [`check`] at the current time.
+pub fn check_now(
+    path: &Path,
+    source: &dyn ReleaseSource,
+    current: &str,
+    by_hand: bool,
+) -> Result<Check> {
+    check(path, source, current, by_hand, OffsetDateTime::now_utc())
+}
+
+/// [`check`] with the release switch given, so tests can run the check as the
+/// release track will turn it on.
+pub fn check_when(
+    enabled: bool,
+    path: &Path,
+    source: &dyn ReleaseSource,
+    current: &str,
+    by_hand: bool,
+    now: OffsetDateTime,
+) -> Result<Check> {
+    if !enabled {
+        return Ok(Check::Disabled {
+            reason: DISABLED_REASON,
+        });
+    }
+    let settings = read(path)?;
+    if !settings.check_for_updates {
+        return Ok(Check::Off);
+    }
+    if !by_hand && !is_due(&settings, now) {
+        return Ok(Check::NotDue);
+    }
+    let release = source.latest()?;
+    change(path, |settings| {
+        settings.last_checked_at = Some(clock::format(now));
+        settings.latest_release = Some(release.version.clone());
+        true
+    })?;
+    Ok(Check::Checked {
+        availability: availability(current, Some(&release.version)),
+    })
+}
+
+/// What the settings screen shows about updates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Status {
+    /// Whether this build can update at all ([`ENABLED`]).
+    pub enabled: bool,
+    /// Why it can't, when it can't.
+    pub reason: Option<&'static str>,
+    pub settings: Settings,
+    pub settings_path: String,
+    /// This version compared with the newest release found.
+    pub availability: Availability,
+    pub repository: &'static str,
+}
+
+/// The update status for this version, `current`, from the settings at
+/// `path`.
+pub fn status(path: &Path, current: &str) -> Result<Status> {
+    let settings = read(path)?;
+    Ok(Status {
+        enabled: ENABLED,
+        reason: (!ENABLED).then_some(DISABLED_REASON),
+        availability: availability(current, settings.latest_release.as_deref()),
+        settings_path: path.display().to_string(),
+        settings,
+        repository: RELEASE_REPOSITORY,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use time::macros::datetime;
+
+    /// A release source that counts how often it's asked.
+    struct Counting {
+        asked: Cell<usize>,
+        version: &'static str,
+    }
+
+    impl Counting {
+        fn new(version: &'static str) -> Counting {
+            Counting {
+                asked: Cell::new(0),
+                version,
+            }
+        }
+    }
+
+    impl ReleaseSource for Counting {
+        fn latest(&self) -> Result<Release> {
+            self.asked.set(self.asked.get() + 1);
+            Ok(Release {
+                version: self.version.to_owned(),
+            })
+        }
+    }
+
+    const NOW: OffsetDateTime = datetime!(2026-11-29 12:00 UTC);
+
+    fn folder() -> tempfile::TempDir {
+        tempfile::tempdir().unwrap()
+    }
+
+    mod given_this_build {
+        use super::*;
+
+        #[test]
+        fn then_updates_are_switched_off_until_the_release_track() {
+            let dir = folder();
+            let shown = status(&settings_path(dir.path()), "0.2.0").unwrap();
+            assert_eq!(
+                (shown.enabled, shown.reason),
+                (false, Some(DISABLED_REASON))
+            );
+        }
+
+        #[test]
+        fn when_a_check_is_asked_for_by_hand_then_no_source_is_asked() {
+            let dir = folder();
+            let source = Counting::new("9.9.9");
+            let outcome = check(&settings_path(dir.path()), &source, "0.2.0", true, NOW).unwrap();
+            assert_eq!(
+                (outcome, source.asked.get()),
+                (
+                    Check::Disabled {
+                        reason: DISABLED_REASON
+                    },
+                    0
+                )
+            );
+        }
+
+        #[test]
+        fn when_a_check_is_due_then_nothing_is_written() {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            check(&path, &Counting::new("9.9.9"), "0.2.0", false, NOW).unwrap();
+            assert!(!path.exists());
+        }
+    }
+
+    mod given_no_settings_file {
+        use super::*;
+
+        #[test]
+        fn when_it_is_read_then_update_checks_are_on_and_nothing_is_known() {
+            let dir = folder();
+            assert_eq!(
+                read(&settings_path(dir.path())).unwrap(),
+                Settings::default()
+            );
+        }
+
+        #[test]
+        fn when_update_checks_are_turned_off_then_the_file_says_so() {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            set_check_for_updates(&path, false).unwrap();
+            assert!(!read(&path).unwrap().check_for_updates);
+        }
+    }
+
+    mod given_many_switch_changes_at_once {
+        use super::*;
+
+        /// Turns the switch on and off from 8 threads, 10 times each.
+        fn act() -> tempfile::TempDir {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            std::thread::scope(|scope| {
+                for thread in 0..8 {
+                    let path = &path;
+                    scope.spawn(move || {
+                        for round in 0..10 {
+                            set_check_for_updates(path, (thread + round) % 2 == 0).unwrap();
+                        }
+                    });
+                }
+            });
+            dir
+        }
+
+        #[test]
+        fn then_the_file_is_still_valid_settings() {
+            let dir = act();
+            assert!(read(&settings_path(dir.path())).is_ok());
+        }
+
+        #[test]
+        fn then_no_temporary_file_is_left_beside_it() {
+            let dir = act();
+            let names: Vec<String> = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|item| item.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            assert_eq!(names, vec![SETTINGS_FILE.to_owned()]);
+        }
+    }
+
+    mod given_a_settings_file_from_an_older_version {
+        use super::*;
+
+        #[test]
+        fn when_it_is_read_then_missing_fields_take_their_defaults() {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            std::fs::write(&path, r#"{ "check_for_updates": false }"#).unwrap();
+            assert_eq!(
+                read(&path).unwrap(),
+                Settings {
+                    check_for_updates: false,
+                    ..Settings::default()
+                }
+            );
+        }
+    }
+
+    mod given_a_settings_file_that_is_not_json {
+        use super::*;
+
+        #[test]
+        fn when_it_is_read_then_it_is_refused_naming_the_file() {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            std::fs::write(&path, "check = yes").unwrap();
+            let error = read(&path).unwrap_err();
+            assert_eq!(
+                (error.code, error.message.contains("settings.json")),
+                (ErrorCode::InvalidInput, true)
+            );
+        }
+    }
+
+    mod given_the_release_switch_on {
+        use super::*;
+
+        #[test]
+        fn when_checked_by_hand_then_the_source_is_asked_once_and_the_newer_release_recorded() {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            let source = Counting::new("0.3.0");
+            let outcome = check_when(true, &path, &source, "0.2.0", true, NOW).unwrap();
+            let settings = read(&path).unwrap();
+            assert_eq!(
+                (
+                    outcome,
+                    source.asked.get(),
+                    settings.latest_release.as_deref(),
+                    settings.last_checked_at.as_deref()
+                ),
+                (
+                    Check::Checked {
+                        availability: Availability::Newer {
+                            version: "0.3.0".to_owned()
+                        }
+                    },
+                    1,
+                    Some("0.3.0"),
+                    Some("2026-11-29T12:00:00.000Z")
+                )
+            );
+        }
+
+        #[test]
+        fn when_update_checks_are_off_then_no_source_is_asked() {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            set_check_for_updates(&path, false).unwrap();
+            let source = Counting::new("0.3.0");
+            let outcome = check_when(true, &path, &source, "0.2.0", true, NOW).unwrap();
+            assert_eq!((outcome, source.asked.get()), (Check::Off, 0));
+        }
+
+        #[test]
+        fn when_an_automatic_check_ran_an_hour_ago_then_it_is_not_due() {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            let settings = Settings {
+                last_checked_at: Some("2026-11-29T11:00:00.000Z".to_owned()),
+                ..Settings::default()
+            };
+            write(&path, &settings).unwrap();
+            let source = Counting::new("0.3.0");
+            let outcome = check_when(true, &path, &source, "0.2.0", false, NOW).unwrap();
+            assert_eq!((outcome, source.asked.get()), (Check::NotDue, 0));
+        }
+    }
+
+    mod given_the_last_check_a_day_ago {
+        use super::*;
+
+        #[test]
+        fn when_asked_whether_a_check_is_due_then_it_is() {
+            let settings = Settings {
+                last_checked_at: Some("2026-11-28T12:00:00.000Z".to_owned()),
+                ..Settings::default()
+            };
+            assert!(is_due(&settings, NOW));
+        }
+    }
+
+    mod given_versions {
+        use super::*;
+
+        #[test]
+        fn when_the_newest_release_is_older_then_this_version_is_up_to_date() {
+            assert_eq!(availability("0.3.0", Some("0.2.9")), Availability::UpToDate);
+        }
+
+        #[test]
+        fn when_no_release_is_known_then_availability_is_unknown() {
+            assert_eq!(availability("0.2.0", None), Availability::Unknown);
+        }
+    }
+
+    mod given_release_0_3_0_found {
+        use super::*;
+
+        #[test]
+        fn when_it_is_acknowledged_then_it_needs_no_acknowledgement_again() {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            let before = needs_acknowledgement(&read(&path).unwrap(), "0.2.0", "0.3.0");
+            let after =
+                needs_acknowledgement(&acknowledge(&path, "0.3.0").unwrap(), "0.2.0", "0.3.0");
+            assert_eq!((before, after), (true, false));
+        }
+
+        #[test]
+        fn when_0_4_0_comes_out_then_it_needs_its_own_acknowledgement() {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            let settings = acknowledge(&path, "0.3.0").unwrap();
+            assert!(needs_acknowledgement(&settings, "0.2.0", "0.4.0"));
+        }
+    }
+}

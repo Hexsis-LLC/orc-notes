@@ -1,0 +1,33 @@
+[package]
+name = "orcnotes-core"
+description = "The domain and storage of Orc Notes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "orcnotes_core"
+
+[dependencies]
+dirs = "7.0.0"
+percent-encoding = "2.3.2"
+pulldown-cmark = { version = "0.13.6", default-features = false }
+rusqlite = { version = "0.43.0", features = ["bundled", "backup"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+similar = "3.2.1"
+tempfile = "3.27.0"
+time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
+
+# Reading SQLite's file locks on the database from before the rename, before
+# it moves, without opening it (rename track, review B2).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+nix = { version = "0.32.0", features = ["fs"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]

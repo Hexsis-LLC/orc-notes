@@ -143,3 +143,64 @@ describe('Given reduced motion', () => {
 		expect(shown()).toEqual([]);
 	});
 });
+
+describe('Given a toast that offers an action', () => {
+	const ran: string[] = [];
+
+	beforeEach(async () => {
+		toasts.show('That was an old OR Notes link. Links now start orcnotes://.', {
+			action: { label: 'Copy new link', run: () => void ran.push('copied') }
+		});
+		await vi.advanceTimersByTimeAsync(0);
+		flushSync();
+	});
+
+	afterEach(() => {
+		ran.length = 0;
+	});
+
+	describe('When its action is chosen', () => {
+		beforeEach(async () => {
+			await fireEvent.click(screen.getByRole('button', { name: 'Copy new link' }));
+		});
+
+		it('Then the action runs', () => {
+			expect(ran).toEqual(['copied']);
+		});
+	});
+
+	describe('When its time passes', () => {
+		beforeEach(async () => {
+			await vi.advanceTimersByTimeAsync(TOAST_FOR * 2);
+			flushSync();
+		});
+
+		it('Then it stays, so the action can still be chosen', () => {
+			expect(shown()).toEqual(['That was an old OR Notes link. Links now start orcnotes://.']);
+		});
+	});
+});
+
+// A screen reader hears that a toast has an action and can reach it from
+// the landmarks (review A).
+describe('Given the toaster', () => {
+	describe('When a toast that offers an action shows', () => {
+		beforeEach(async () => {
+			toasts.show('Links now start orcnotes://.', {
+				action: { label: 'Copy new link', run: () => {} }
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			flushSync();
+		});
+
+		it('Then the polite live region says its action is in the notifications', () => {
+			expect(announcements.message).toBe(
+				'Links now start orcnotes://. Copy new link is in the notifications'
+			);
+		});
+
+		it('Then the toasts are a landmark named Notifications', () => {
+			expect(screen.getByRole('region', { name: 'Notifications' })).toBeTruthy();
+		});
+	});
+});

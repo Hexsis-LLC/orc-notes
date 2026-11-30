@@ -409,7 +409,7 @@ describe('Given AC-046: a map opened with ?focus=e3', () => {
 describe('Given AC-046: a map panned so every card is off screen', () => {
 	beforeEach(() => {
 		localStorage.setItem(
-			'ornotes.camera.ws/session/s1',
+			'orcnotes.camera.ws/session/s1',
 			JSON.stringify({ x: -9000, y: 0, zoom: 1 })
 		);
 		show();
@@ -586,7 +586,7 @@ describe('Given FR-039: the map key on a fresh machine', () => {
 		});
 
 		it('Then the key opens, and stays open on this machine', () => {
-			expect([keyShown(), localStorage.getItem('ornotes.showMapKey')]).toEqual([true, 'true']);
+			expect([keyShown(), localStorage.getItem('orcnotes.showMapKey')]).toEqual([true, 'true']);
 		});
 	});
 
@@ -620,7 +620,7 @@ describe('Given FR-039: the map key on a fresh machine', () => {
 describe('Given FR-038: a map left panned and zoomed, reached again by Back with ?focus=e3', () => {
 	beforeEach(() => {
 		localStorage.setItem(
-			'ornotes.camera.ws/session/s1',
+			'orcnotes.camera.ws/session/s1',
 			JSON.stringify({ x: -300, y: 40, zoom: 0.5 })
 		);
 		arrival.byHistory = true;

@@ -43,7 +43,7 @@
 				// After an install or update, the CLI holds writes until an agent acknowledges it (ADR 0006).
 				onmessage({
 					kind: 'ack',
-					text: 'Agents reread the skill and run ornotes skills ack before their next write; the CLI holds writes until then.'
+					text: 'Agents reread the skill and run orcnotes skills ack before their next write; the CLI holds writes until then.'
 				});
 			}
 			toasts.show(
@@ -81,8 +81,8 @@
 <dialog id={dialogId} aria-labelledby={`${dialogId}-title`} aria-describedby={`${dialogId}-body`}>
 	<h3 id={`${dialogId}-title`}>Remove the {name} skill?</h3>
 	<p id={`${dialogId}-body`}>
-		This deletes <code>{skill.path}</code>. Until it's installed again, the <code>ornotes</code> CLI refuses
-		agents' writes, because they'd work without its instructions.
+		This deletes <code>{skill.path}</code>. Until it's installed again, the <code>orcnotes</code> CLI
+		refuses agents' writes, because they'd work without its instructions.
 	</p>
 	<div class="buttons">
 		<ActionButton onclick={() => dialog()?.close()}>Keep it</ActionButton>

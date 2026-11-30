@@ -1,6 +1,6 @@
 <!--
 	Add a project (FR-046): a prompt a person copies to any agent, which sets
-	OR Notes up in a repository on this Mac. The choices only tailor the text,
+	Orc Notes up in a repository on this Mac. The choices only tailor the text,
 	which the core writes; the app writes nothing and runs nothing.
 -->
 <script lang="ts">
@@ -101,7 +101,7 @@
 			{#snippet value()}
 				<span id="rule-note">
 					Have the agent add a short section to <code>AGENTS.md</code> or <code>CLAUDE.md</code> saying
-					to use the OR Notes skill and keep OR Notes in sync.
+					to use the Orc Notes skill and keep Orc Notes in sync.
 				</span>
 			{/snippet}
 			{#snippet control()}

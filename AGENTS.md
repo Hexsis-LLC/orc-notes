@@ -1,6 +1,6 @@
-# OR Notes
+# Orc Notes
 
-OR Notes is a local desktop app and CLI where orchestrator agents keep track of everything they have committed to, so nothing slips: entries in sessions, following workflows whose statuses and transitions the agents define and evolve. The app is a read-only view for people. It is open source.
+Orc Notes is a local desktop app and CLI where orchestrator agents keep track of everything they have committed to, so nothing slips: entries in sessions, following workflows whose statuses and transitions the agents define and evolve. The app is a read-only view for people. It is open source.
 
 Read these before changing anything:
 
@@ -43,7 +43,7 @@ When you review a pull request, or before you merge one, follow `docs/agents/rev
 
 ### Issue tracker
 
-Issues live in GitHub Issues at `exaby73/or-notes`, worked with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues at `Hexsis-LLC/orc-notes`, worked with the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

@@ -8,12 +8,12 @@ tasks:
       - ./scripts/install-skills.sh
 
   install:
-    desc: Install the ornotes CLI from this checkout into ~/.local/bin, which must come before any other ornotes on PATH
+    desc: Install the orcnotes CLI from this checkout into ~/.local/bin, which must come before any other orcnotes on PATH
     cmds:
       - ./scripts/install-cli.sh
 
   app:dev:
-    desc: Run the desktop app from this checkout, read-only on your real OR Notes database (see docs/development/desktop-app.md)
+    desc: Run the desktop app from this checkout, read-only on your real Orc Notes database (see docs/development/desktop-app.md)
     dir: apps/desktop
     cmds:
       - pnpm install --frozen-lockfile
@@ -26,14 +26,15 @@ tasks:
       - task: app:fmt
 
   check:
-    desc: Check the front end, then check formatting, run clippy with warnings denied, and run every test
+    desc: Check the front end, check that no name from before the rename to Orc Notes is left, then check formatting, run clippy with warnings denied, and run every test
     cmds:
       # The desktop app's Rust crate embeds the built front end, so the front
       # end's checks and build run before any cargo step.
       - task: app:check
+      - ./scripts/check-names.sh
       - cargo fmt --all --check
       - cargo clippy --locked --workspace --all-targets -- -D warnings
-      - cargo test --locked --workspace --exclude ornotes-desktop
+      - cargo test --locked --workspace --exclude orcnotes-desktop
       # The desktop tests run with every path to real data pointing nowhere.
       - scripts/test-desktop.sh
 

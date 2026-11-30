@@ -9,10 +9,11 @@ import { isCamera, type Camera } from '$lib/components/map/camera';
 export type EntriesView = 'list' | 'map' | 'kanban';
 
 const views: readonly EntriesView[] = ['list', 'map', 'kanban'];
-const viewKey = (workspace: string) => `ornotes.view.${workspace}`;
-const fogKey = 'ornotes.showDismissedFog';
-const mapKeyKey = 'ornotes.showMapKey';
-const cameraKey = (map: string) => `ornotes.camera.${map}`;
+const viewKey = (workspace: string) => `orcnotes.view.${workspace}`;
+const fogKey = 'orcnotes.showDismissedFog';
+const mapKeyKey = 'orcnotes.showMapKey';
+const cameraKey = (map: string) => `orcnotes.camera.${map}`;
+const movedNoticeKey = 'orcnotes.dataMoveNoticeDismissed';
 
 function read(key: string): string | null {
 	try {
@@ -77,3 +78,23 @@ export function rememberedCamera(map: string): Camera | null {
 export function rememberCamera(map: string, camera: Camera): void {
 	write(cameraKey(map), JSON.stringify({ x: camera.x, y: camera.y, zoom: camera.zoom }));
 }
+
+class MovedNoticePreference {
+	dismissed = $state(read(movedNoticeKey));
+
+	/** Whether the notice for the move recorded at `movedAt` still shows. */
+	shows(movedAt: string): boolean {
+		return this.dismissed !== movedAt;
+	}
+
+	dismiss(movedAt: string): void {
+		this.dismissed = movedAt;
+		write(movedNoticeKey, movedAt);
+	}
+}
+
+/**
+ * Whether the workspace list still shows the notice that the data moved
+ * from OR Notes (rename track FR-005): until it's dismissed, once per move.
+ */
+export const movedNotice = new MovedNoticePreference();

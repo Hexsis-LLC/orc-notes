@@ -2,7 +2,7 @@
 //! the unified toolbar band's centre, within 1 pt.
 #![cfg(target_os = "macos")]
 
-use ornotes_desktop::macos::Chrome;
+use orcnotes_desktop::macos::Chrome;
 
 fn chrome(centres: [f64; 3]) -> Chrome {
     Chrome {

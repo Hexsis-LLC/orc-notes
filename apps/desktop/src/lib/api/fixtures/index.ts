@@ -36,7 +36,7 @@ const APP_VERSION = '0.1.0';
 const SKILL_HASH = '4f1c2a9e7b3d5c80';
 const skill: SkillStatus = {
 	harness: 'claude-code',
-	path: '~/.claude/skills/ornotes/SKILL.md',
+	path: '~/.claude/skills/orcnotes/SKILL.md',
 	installed: true,
 	version: '0.0.9',
 	content: '0be7a41d93c2e6f5',
@@ -52,11 +52,11 @@ const updateSettings = {
 const updateStatus = () => ({
 	enabled: false,
 	reason:
-		"Updates aren't available yet: OR Notes isn't published, so there's no release to check for or download.",
+		"Updates aren't available yet: Orc Notes isn't published, so there's no release to check for or download.",
 	settings: { ...updateSettings },
-	settings_path: '~/Library/Application Support/com.exaby73.ornotes/settings.json',
+	settings_path: '~/Library/Application Support/com.hexsis.orcnotes/settings.json',
 	availability: { state: 'unknown' as const },
-	repository: 'exaby73/or-notes'
+	repository: 'Hexsis-LLC/orc-notes'
 });
 
 class Refusal {
@@ -331,17 +331,17 @@ const encode = (value: string) =>
 function buildReference(target: ReferenceTarget): string {
 	switch (target.kind) {
 		case 'workspace':
-			return `ornotes://${target.workspace}`;
+			return `orcnotes://${target.workspace}`;
 		case 'session':
-			return `ornotes://${target.workspace}/session/${encode(target.session)}`;
+			return `orcnotes://${target.workspace}/session/${encode(target.session)}`;
 		case 'entry':
-			return `ornotes://${target.workspace}/entry/${target.entry}`;
+			return `orcnotes://${target.workspace}/entry/${target.entry}`;
 		case 'human_note':
-			return `ornotes://${target.workspace}/entry/${target.entry}/human-note`;
+			return `orcnotes://${target.workspace}/entry/${target.entry}/human-note`;
 		case 'version':
-			return `ornotes://${target.workspace}/entry/${target.entry}/version/${target.version}`;
+			return `orcnotes://${target.workspace}/entry/${target.entry}/version/${target.version}`;
 		case 'compare':
-			return `ornotes://${target.workspace}/entry/${target.entry}/compare/${target.from}..${target.to}`;
+			return `orcnotes://${target.workspace}/entry/${target.entry}/compare/${target.from}..${target.to}`;
 		case 'view': {
 			const order: [keyof Filter, string][] = [
 				['session', 'session'],
@@ -357,12 +357,12 @@ function buildReference(target: ReferenceTarget): string {
 			const parts = order
 				.filter(([key]) => target.filter[key] !== undefined && target.filter[key] !== false)
 				.map(([key, name]) => `${name}=${encode(String(target.filter[key]))}`);
-			return `ornotes://${target.workspace}/entries${parts.length ? `?${parts.join('&')}` : ''}`;
+			return `orcnotes://${target.workspace}/entries${parts.length ? `?${parts.join('&')}` : ''}`;
 		}
 		case 'instruction':
 			return target.workspace
-				? `ornotes://${target.workspace}/instruction/${target.instruction}`
-				: `ornotes:///instruction/${target.instruction}`;
+				? `orcnotes://${target.workspace}/instruction/${target.instruction}`
+				: `orcnotes:///instruction/${target.instruction}`;
 	}
 }
 
@@ -370,10 +370,10 @@ function resolveReference(reference: string): { route: string } {
 	const invalid = () =>
 		new Refusal(
 			'INVALID_REFERENCE',
-			`'${reference}' isn't a valid reference: it must start with ornotes:// and name something OR Notes holds.`,
+			`'${reference}' isn't a valid reference: it must start with orcnotes:// and name something Orc Notes holds.`,
 			{ reference }
 		);
-	const match = reference.match(/^ornotes:\/\/([a-z0-9-]*)(\/[^?#]*)?(\?[^#]*)?$/);
+	const match = reference.match(/^orcnotes:\/\/([a-z0-9-]*)(\/[^?#]*)?(\?[^#]*)?$/);
 	if (!match) throw invalid();
 	const [, workspace, path = '', query = ''] = match;
 	const parts = path.split('/').filter(Boolean);
@@ -414,7 +414,7 @@ type Args = Record<string, unknown>;
 const handlers: Record<string, (args: Args) => unknown> = {
 	database_status: () => ({
 		state: 'ready',
-		path: '~/Library/Application Support/com.exaby73.ornotes/ornotes.db',
+		path: '~/Library/Application Support/com.hexsis.orcnotes/orcnotes.db',
 		schema_version: 3,
 		app_schema_version: 3
 	}),
@@ -529,7 +529,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		list(String(workspace));
 		return {
 			instructions:
-				workspace === 'or-notes' ? instructions.filter((i) => i.layer === 'workspace') : [],
+				workspace === 'orc-notes' ? instructions.filter((i) => i.layer === 'workspace') : [],
 			workflows
 		};
 	},
@@ -543,25 +543,25 @@ const handlers: Record<string, (args: Args) => unknown> = {
 			o.repository_rule ? `${o.harness}+rule` : o.harness
 		];
 		if (!prompt)
-			throw new Refusal('HARNESS_UNKNOWN', `'${o.harness}' isn't a harness OR Notes knows`);
+			throw new Refusal('HARNESS_UNKNOWN', `'${o.harness}' isn't a harness Orc Notes knows`);
 		return { prompt };
 	},
 	app_versions: () => ({
 		app: { version: APP_VERSION },
-		cli: { found: true, version: APP_VERSION, path: '~/.local/bin/ornotes', matches: true },
+		cli: { found: true, version: APP_VERSION, path: '~/.local/bin/orcnotes', matches: true },
 		skills: [{ ...skill }],
 		skill: { version: APP_VERSION, content: SKILL_HASH, acknowledged: skill.copy === 'current' },
 		project_copies: [
 			{
 				workspace: 'skills',
-				path: '~/dev/skills/.claude/skills/ornotes/SKILL.md',
+				path: '~/dev/skills/.claude/skills/orcnotes/SKILL.md',
 				copy: 'outdated' as const
 			}
 		],
 		about: {
 			license: 'MIT',
-			repository: 'https://github.com/exaby73/or-notes',
-			data_dir: '~/Library/Application Support/com.exaby73.ornotes'
+			repository: 'https://github.com/Hexsis-LLC/orc-notes',
+			data_dir: '~/Library/Application Support/com.hexsis.orcnotes'
 		},
 		mismatch: skill.installed && skill.version !== APP_VERSION
 	}),
@@ -591,6 +591,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		status: updateStatus()
 	}),
 	reveal_data_folder: () => null,
+	data_move_record: () => null,
 	'plugin:clipboard-manager|write_text': () => null
 };
 

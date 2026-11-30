@@ -3,7 +3,7 @@
 //! such as one WebKit's context menu would open in place, is refused, and an
 //! http, https, or mailto one goes to the default app instead.
 
-use ornotes_desktop::navigation::{Decision, app_url, decide};
+use orcnotes_desktop::navigation::{Decision, app_url, decide};
 use tauri::Url;
 
 fn url(text: &str) -> Url {
@@ -30,7 +30,7 @@ mod given_the_app_s_own_pages {
     #[test]
     fn then_tauri_localhost_loads() {
         assert_eq!(
-            decide(&url("tauri://localhost/w/or-notes/list"), &mac(), None),
+            decide(&url("tauri://localhost/w/orc-notes/list"), &mac(), None),
             Decision::Load
         );
     }

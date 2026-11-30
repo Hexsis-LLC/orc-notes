@@ -67,7 +67,7 @@ pub fn unify_toolbar<R: Runtime>(window: &WebviewWindow<R>) -> tauri::Result<()>
     with_ns_window(window, |ns_window, mtm| {
         let toolbar = NSToolbar::initWithIdentifier(
             NSToolbar::alloc(mtm),
-            &NSString::from_str("ornotes-main"),
+            &NSString::from_str("orcnotes-main"),
         );
         // Icon-only, as Finder's: the unified band is then the standard 52 pt;
         // with labels it grows taller.

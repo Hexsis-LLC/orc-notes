@@ -3,8 +3,8 @@
 
 mod support;
 
-use ornotes_desktop::commands::{self, FilterArgs, ScopeArgs, TargetArgs};
-use ornotes_desktop::state::AppState;
+use orcnotes_desktop::commands::{self, FilterArgs, ScopeArgs, TargetArgs};
+use orcnotes_desktop::state::AppState;
 use serde_json::{Value, json};
 use support::{SECOND_NOTE, seeded};
 
@@ -50,7 +50,7 @@ mod given_no_database {
     fn when_the_database_appears_then_the_next_read_succeeds() {
         let (dir, state) = state();
         let _ = commands::workspaces(&state);
-        ornotes_core::Store::open(&dir.path().join("data")).unwrap();
+        orcnotes_core::Store::open(&dir.path().join("data")).unwrap();
         assert_eq!(
             commands::workspaces(&state).unwrap()["workspaces"],
             json!([])
@@ -89,7 +89,7 @@ mod given_a_seeded_workspace {
                 &card["waiting_on_human"],
                 &card["reference"]
             ),
-            (&json!("ws"), &json!(1), &json!(1), &json!("ornotes://ws"))
+            (&json!("ws"), &json!(1), &json!(1), &json!("orcnotes://ws"))
         );
     }
 
@@ -119,7 +119,7 @@ mod given_a_seeded_workspace {
                 workflows.contains(&"work"),
                 &found["reference"]
             ),
-            (&json!("s1"), true, &json!("ornotes://ws"))
+            (&json!("s1"), true, &json!("orcnotes://ws"))
         );
     }
 
@@ -288,7 +288,7 @@ mod given_a_seeded_workspace {
         let machine = commands::machine_instructions(&seeded.state).unwrap();
         assert_eq!(
             machine["global"][0]["reference"],
-            json!(format!("ornotes:///instruction/{}", seeded.global))
+            json!(format!("orcnotes:///instruction/{}", seeded.global))
         );
     }
 
@@ -310,7 +310,7 @@ mod given_a_seeded_workspace {
         let seeded = seeded();
         assert_eq!(
             commands::app_versions(&seeded.state).unwrap()["app"]["version"],
-            json!(ornotes_core::VERSION)
+            json!(orcnotes_core::VERSION)
         );
     }
 }
@@ -344,15 +344,15 @@ mod given_targets_of_every_kind {
         assert_eq!(
             references,
             [
-                "ornotes://ws",
-                "ornotes://ws/session/s%201",
-                "ornotes://ws/entry/e1",
-                "ornotes://ws/entry/e1/human-note",
-                "ornotes://ws/entry/e1/version/2",
-                "ornotes://ws/entry/e1/compare/1..2",
-                "ornotes://ws/entries?session=s1&needs-human=true",
-                "ornotes:///instruction/i4",
-                "ornotes://ws/instruction/i1",
+                "orcnotes://ws",
+                "orcnotes://ws/session/s%201",
+                "orcnotes://ws/entry/e1",
+                "orcnotes://ws/entry/e1/human-note",
+                "orcnotes://ws/entry/e1/version/2",
+                "orcnotes://ws/entry/e1/compare/1..2",
+                "orcnotes://ws/entries?session=s1&needs-human=true",
+                "orcnotes:///instruction/i4",
+                "orcnotes://ws/instruction/i1",
             ]
         );
     }
@@ -394,17 +394,17 @@ mod given_references_to_what_the_workspace_holds {
     #[test]
     fn when_each_is_resolved_then_it_routes_to_its_screen() {
         let seeded = seeded();
-        let global = format!("ornotes:///instruction/{}", seeded.global);
+        let global = format!("orcnotes:///instruction/{}", seeded.global);
         let routes: Vec<String> = [
-            "ornotes://ws",
-            "ornotes://ws/session/s1",
-            "ornotes://ws/entry/e1",
-            "ornotes://ws/entry/e1/human-note",
-            "ornotes://ws/entry/e1/version/1",
-            "ornotes://ws/entry/e1/compare/1..2",
-            "ornotes://ws/entries?group=todo&needs-human=true",
+            "orcnotes://ws",
+            "orcnotes://ws/session/s1",
+            "orcnotes://ws/entry/e1",
+            "orcnotes://ws/entry/e1/human-note",
+            "orcnotes://ws/entry/e1/version/1",
+            "orcnotes://ws/entry/e1/compare/1..2",
+            "orcnotes://ws/entries?group=todo&needs-human=true",
             global.as_str(),
-            "ornotes://ws/instruction/i1",
+            "orcnotes://ws/instruction/i1",
         ]
         .iter()
         .map(|reference| route(&seeded, reference))
@@ -429,11 +429,11 @@ mod given_references_to_what_the_workspace_holds {
     fn when_ones_naming_nothing_are_resolved_then_each_is_refused_with_its_code() {
         let seeded = seeded();
         let codes: Vec<String> = [
-            "ornotes://ws/entry/e99",
-            "ornotes://nope",
-            "ornotes://ws/session/nobody",
-            "ornotes://ws/entry/e1/version/9",
-            "ornotes://ws/instruction/i99",
+            "orcnotes://ws/entry/e99",
+            "orcnotes://nope",
+            "orcnotes://ws/session/nobody",
+            "orcnotes://ws/entry/e1/version/9",
+            "orcnotes://ws/instruction/i99",
             "https://example.com",
         ]
         .iter()

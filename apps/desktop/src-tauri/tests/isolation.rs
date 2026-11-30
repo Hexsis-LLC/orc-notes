@@ -5,7 +5,7 @@
 
 mod support;
 
-use ornotes_desktop::commands;
+use orcnotes_desktop::commands;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -24,7 +24,7 @@ const REAL_MACHINE: &[&str] = &[
     "\"HOME\"",
     "\"SHELL\"",
     "\"CLAUDE_CONFIG_DIR\"",
-    "\"ORNOTES_DATA_DIR\"",
+    "\"ORCNOTES_DATA_DIR\"",
     "home_dir",
 ];
 

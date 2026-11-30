@@ -1,7 +1,7 @@
 {
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "default",
-	"description": "The main window's only permissions (ADR 0007): the app's read commands, its skill commands and update-check switch (OR Notes' own management), revealing the data folder, listening to the app's events, dragging and zooming the window from its toolbar, reading the deep link that launched the app, writing to the clipboard, and opening http, https, and mailto links.",
+	"description": "The main window's only permissions (ADR 0007): the app's read commands, its skill commands and update-check switch (Orc Notes' own management), revealing the data folder, listening to the app's events, dragging and zooming the window from its toolbar, reading the deep link that launched the app, writing to the clipboard, and opening http, https, and mailto links.",
 	"windows": [
 		"main"
 	],
@@ -51,6 +51,7 @@
 		"allow-update-status",
 		"allow-set-update-check",
 		"allow-check-for-updates",
-		"allow-reveal-data-folder"
+		"allow-reveal-data-folder",
+		"allow-data-move-record"
 	]
 }

@@ -1,16 +1,16 @@
 //! A temporary data folder seeded through the core, for the command tests.
 #![allow(dead_code)]
 
-use ornotes_core::detect::Locator;
-use ornotes_core::entry::{self, NewEntry};
-use ornotes_core::instruction::{self, Cadence, Layer};
-use ornotes_core::next_step::NextStep;
-use ornotes_core::types::{HumanNote, Reason};
-use ornotes_core::workspace::{self, InitSource};
-use ornotes_core::{Store, fog, log, session};
-use ornotes_desktop::commands::{self, FilterArgs, ScopeArgs};
-use ornotes_desktop::state::{AppState, Host};
-use ornotes_desktop::versions::CliVersion;
+use orcnotes_core::detect::Locator;
+use orcnotes_core::entry::{self, NewEntry};
+use orcnotes_core::instruction::{self, Cadence, Layer};
+use orcnotes_core::next_step::NextStep;
+use orcnotes_core::types::{HumanNote, Reason};
+use orcnotes_core::workspace::{self, InitSource};
+use orcnotes_core::{Store, fog, log, session};
+use orcnotes_desktop::commands::{self, FilterArgs, ScopeArgs};
+use orcnotes_desktop::state::{AppState, Host};
+use orcnotes_desktop::versions::CliVersion;
 use serde_json::Value;
 use std::path::Path;
 use tempfile::TempDir;
@@ -123,18 +123,18 @@ pub fn seeded() -> Seeded {
     }
 }
 
-/// The seeded workspace as an older OR Notes left it: a database created
+/// The seeded workspace as an older Orc Notes left it: a database created
 /// at schema `version` by the core's own migrations, holding the seeded
 /// rows, each table's columns that schema has. A row an older schema's
 /// checks refuse is left out.
 pub fn at_schema(version: i64) -> Seeded {
     let seeded = seeded();
     let dir = tempfile::tempdir().unwrap();
-    let conn = rusqlite::Connection::open(dir.path().join("ornotes.db")).unwrap();
-    ornotes_core::schema::create_at_version(&conn, version).unwrap();
+    let conn = rusqlite::Connection::open(dir.path().join("orcnotes.db")).unwrap();
+    orcnotes_core::schema::create_at_version(&conn, version).unwrap();
     conn.execute(
         "ATTACH DATABASE ?1 AS seeded",
-        [seeded.dir.path().join("ornotes.db").to_str().unwrap()],
+        [seeded.dir.path().join("orcnotes.db").to_str().unwrap()],
     )
     .unwrap();
     let tables: Vec<String> = conn
@@ -179,7 +179,7 @@ pub fn at_schema(version: i64) -> Seeded {
 /// Every read command over the seeded workspace, each with its result or
 /// its error's code and message.
 pub fn every_read(state: &AppState) -> Vec<(&'static str, Result<Value, String>)> {
-    let run = |result: Result<Value, ornotes_desktop::error::CommandError>| {
+    let run = |result: Result<Value, orcnotes_desktop::error::CommandError>| {
         result.map_err(|error| format!("{} {}", error.code, error.message))
     };
     vec![
@@ -217,7 +217,7 @@ pub fn every_read(state: &AppState) -> Vec<(&'static str, Result<Value, String>)
         ),
         (
             "resolve_reference",
-            run(commands::resolve_reference(state, "ornotes://ws/entry/e1")),
+            run(commands::resolve_reference(state, "orcnotes://ws/entry/e1")),
         ),
     ]
 }

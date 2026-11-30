@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// The log's file name in the app-data folder.
-pub const FILE: &str = "ornotes-desktop.log";
+pub const FILE: &str = "orcnotes-desktop.log";
 
 /// The size past which the log starts over, keeping one older copy.
 const MAX_BYTES: u64 = 1024 * 1024;
@@ -40,6 +40,6 @@ pub fn open(dir: &Path) -> std::io::Result<PathBuf> {
 pub fn line(message: impl AsRef<str>) {
     let mut guard = LOG.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some(file) = guard.as_mut() {
-        let _ = writeln!(file, "{} {}", ornotes_core::clock::now(), message.as_ref());
+        let _ = writeln!(file, "{} {}", orcnotes_core::clock::now(), message.as_ref());
     }
 }

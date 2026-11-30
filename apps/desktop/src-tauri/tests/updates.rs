@@ -4,23 +4,23 @@
 
 mod support;
 
-use ornotes_core::Store;
-use ornotes_core::detect::Locator;
-use ornotes_core::updates::{self, Release, ReleaseSource};
-use ornotes_core::workspace::{self, InitSource};
-use ornotes_desktop::commands;
-use ornotes_desktop::state::AppState;
+use orcnotes_core::Store;
+use orcnotes_core::detect::Locator;
+use orcnotes_core::updates::{self, Release, ReleaseSource};
+use orcnotes_core::workspace::{self, InitSource};
+use orcnotes_desktop::commands;
+use orcnotes_desktop::state::AppState;
 use serde_json::json;
 use std::cell::Cell;
 
 /// A release source that counts how often it's asked: asking is the only
-/// way OR Notes could reach the network.
+/// way Orc Notes could reach the network.
 struct Counting {
     asked: Cell<usize>,
 }
 
 impl ReleaseSource for Counting {
-    fn latest(&self) -> ornotes_core::Result<Release> {
+    fn latest(&self) -> orcnotes_core::Result<Release> {
         self.asked.set(self.asked.get() + 1);
         Ok(Release {
             version: "9.9.9".to_owned(),
@@ -96,7 +96,7 @@ mod given_update_checks_on {
         #[test]
         fn then_the_database_is_untouched() {
             let seeded = support::seeded();
-            let database = seeded.dir.path().join("ornotes.db");
+            let database = seeded.dir.path().join("orcnotes.db");
             let before = std::fs::read(&database).unwrap();
             commands::set_update_check(&seeded.state, false).unwrap();
             assert_eq!(std::fs::read(&database).unwrap(), before);
@@ -130,11 +130,11 @@ mod given_a_workspace_whose_repository_holds_an_old_skill_copy {
             })
             .unwrap();
         drop(store);
-        let skill = root.join(".claude/skills/ornotes/SKILL.md");
+        let skill = root.join(".claude/skills/orcnotes/SKILL.md");
         std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
         std::fs::write(
             &skill,
-            "# OR Notes\n<!-- ornotes-skill-version: 0.0.1 content: 0000000000000000 -->\n",
+            "# Orc Notes\n<!-- orcnotes-skill-version: 0.0.1 content: 0000000000000000 -->\n",
         )
         .unwrap();
         let (state, home) = support::state(data.path());
@@ -168,7 +168,7 @@ mod given_a_workspace_whose_repository_holds_an_old_skill_copy {
             let skill = commands::app_versions(&state).unwrap()["skill"].clone();
             assert_eq!(
                 (skill["content"].clone(), skill["acknowledged"].clone()),
-                (json!(ornotes_core::skill::CONTENT_HASH), json!(false))
+                (json!(orcnotes_core::skill::CONTENT_HASH), json!(false))
             );
         }
 

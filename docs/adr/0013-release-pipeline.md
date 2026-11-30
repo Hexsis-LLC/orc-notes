@@ -1,0 +1,38 @@
+---
+status: accepted
+---
+
+# Release pipeline: one universal build, ad-hoc signing, a static updater manifest, and the tap
+
+Orc Notes ships as one bundle at one version (the desktop app, the `orcnotes` CLI inside it, and the skill), installed only through the Homebrew cask `orc-notes` in `Hexsis-LLC/homebrew-tap`, and updated by the app's Tauri updater from GitHub Releases. Releases are unsigned for now ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). This ADR records how the release is built and published, which is hard to change once installed apps depend on it: the updater's manifest address, its platform keys, and its signing key are fixed in every copy people have. [operations/release.md](../operations/release.md) is the runbook.
+
+## The build
+
+- **One universal app.** `scripts/release/build-macos.sh` builds the CLI for `aarch64-apple-darwin` and `x86_64-apple-darwin`, joins them with `lipo`, and bundles the result as the app's sidecar, so it sits at `Orc Notes.app/Contents/MacOS/orcnotes` beside the app's own binary. The app is built with `tauri build --target universal-apple-darwin --bundles app`. A universal build checks for each architecture's sidecar while it builds that slice, so the script provides `<name>-aarch64-apple-darwin`, `<name>-x86_64-apple-darwin`, and `<name>-universal-apple-darwin`.
+- **A release-only config overlay.** The script writes a JSON file that `tauri build --config` merges over `tauri.conf.json` (JSON Merge Patch): `createUpdaterArtifacts`, the sidecar, the ad-hoc identity, and `plugins.updater` with the public key and the endpoint, which the bundler needs to make update artifacts. The sidecar stays out of `tauri.conf.json`, so `tauri dev` never needs it.
+- **Ad-hoc signing.** `bundle.macOS.signingIdentity` is `-`: the whole bundle, sidecar first, carries an ad-hoc signature. Apple silicon runs only signed code, and a quarantined bundle with no valid signature is reported as damaged with no way to open it; with an ad-hoc signature macOS offers Open Anyway instead. There is no Developer ID and no notarisation yet.
+- **Checks before anything ships.** The build refuses unless both binaries are universal, `codesign --verify --deep --strict` passes, the bundled CLI reports the workspace version, and the update archive's signature verifies with the app's public key (`release-tools verify-signature`).
+- **Tools from asdf.** CI installs asdf with `asdf-vm/actions/setup` and runs `scripts/bootstrap.sh`, so every tool comes from `.tool-versions`, as on a developer's machine.
+
+## The updater
+
+- **One archive, a static manifest.** The release publishes `Orc.Notes_<version>_universal.app.tar.gz`, its `.sig`, `latest.json`, and `SHA256SUMS`. The app reads `https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/latest.json`, which always resolves to the newest published release.
+- **Platform keys.** Each slice of the universal app looks up its own architecture: the updater tries `<os>-<arch>-app`, then `<os>-<arch>`. The manifest lists `darwin-aarch64`, `darwin-x86_64`, `darwin-aarch64-app`, and `darwin-x86_64-app`, all pointing at the one archive and signature. `release-tools` pins that list in a test.
+- **One public key.** The updater's public key lives in `packaging/updater/update-key.pub`; the app embeds that file, and the release checks each signature against it, so a release signed with any other key never ships.
+
+## Publishing
+
+- **Three jobs.** `dry-run` runs for every branch push to `release-dry-run/**` and every manual run, with a throwaway key and a local-tap install of the cask, and needs no secrets. For a pushed `v*` tag, `build` signs and builds, and `publish` creates the GitHub Release (a draft with every file, then published as the latest, so the updater never sees a release without its manifest) and pushes the cask to the tap.
+- **A protected environment.** The three secrets live in the `release` environment, which only `v*` tags can use and which needs the owner's approval. Only `build` and `publish` name it, so the owner approves each release twice: before the key signs, and before anything is published. The build job's token can only read; only `publish` can write contents.
+- **Safe reruns.** `publish` refuses a leftover draft and a release published with other files, and skips a release already published with the same `SHA256SUMS`, so it can be rerun after the tap push fails. Pushing the same cask to the tap changes nothing.
+- **The tap.** `packaging/homebrew/orc-notes.rb.in` holds the cask; only `{{version}}` and `{{sha256}}` change per release. It installs the app, links the CLI from inside the bundle with a `binary` stanza, and is marked `auto_updates true`, so `brew upgrade` leaves the app to its own updater.
+
+## Considered Options
+
+- **tauri-apps/tauri-action.** It builds, uploads, and writes `latest.json` in one step. Rejected: it installs its own toolchain rather than the pinned asdf tools, hides the checks this pipeline runs before publishing, and would hold write permission in the job that builds third-party code.
+- **A `.dmg` instead of the `.app.tar.gz`.** Rejected for now: Homebrew installs from either, and the updater needs the `.app.tar.gz` anyway, so one archive serves both. A `.dmg` can be added when there is an install without Homebrew.
+- **A Homebrew formula for the CLI alone.** Rejected: v1 has no install without the app, and the CLI must stay at the app's version, which the bundle guarantees.
+- **Separate Apple silicon and Intel builds.** Rejected: two archives double the release's files and the cask's logic, while one universal archive serves both with one signature.
+- **One approval per release.** Possible only by publishing from the build job, which would give write permission to the job that runs the build's dependencies. Rejected for two approvals.
+
+Accepted on 2026-11-29 ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)).

@@ -13,7 +13,7 @@ export type View = {
 	load: () => Promise<{ default: Component }>;
 };
 
-const ws = { workspace: 'or-notes' };
+const ws = { workspace: 'orc-notes' };
 
 export const views: View[] = [
 	{
@@ -54,84 +54,84 @@ export const views: View[] = [
 	{
 		name: 'the list',
 		route: '/w/[workspace]/list',
-		url: '/w/or-notes/list',
+		url: '/w/orc-notes/list',
 		params: ws,
 		load: () => import('../../routes/w/[workspace]/list/+page.svelte')
 	},
 	{
 		name: 'Kanban',
 		route: '/w/[workspace]/kanban',
-		url: '/w/or-notes/kanban',
+		url: '/w/orc-notes/kanban',
 		params: ws,
 		load: () => import('../../routes/w/[workspace]/kanban/+page.svelte')
 	},
 	{
 		name: 'the map',
 		route: '/w/[workspace]/map',
-		url: '/w/or-notes/map',
+		url: '/w/orc-notes/map',
 		params: ws,
 		load: () => import('../../routes/w/[workspace]/map/+page.svelte')
 	},
 	{
 		name: "an entry's map",
 		route: '/w/[workspace]/map/entry/[entry]',
-		url: '/w/or-notes/map/entry/e4',
+		url: '/w/orc-notes/map/entry/e4',
 		params: { ...ws, entry: 'e4' },
 		load: () => import('../../routes/w/[workspace]/map/entry/[entry]/+page.svelte')
 	},
 	{
 		name: "a session's map",
 		route: '/w/[workspace]/map/session/[session]',
-		url: '/w/or-notes/map/session/orchestrator',
+		url: '/w/orc-notes/map/session/orchestrator',
 		params: { ...ws, session: 'orchestrator' },
 		load: () => import('../../routes/w/[workspace]/map/session/[session]/+page.svelte')
 	},
 	{
 		name: 'the activity feed',
 		route: '/w/[workspace]/activity',
-		url: '/w/or-notes/activity',
+		url: '/w/orc-notes/activity',
 		params: ws,
 		load: () => import('../../routes/w/[workspace]/activity/+page.svelte')
 	},
 	{
 		name: "a workspace's Instructions tab",
 		route: '/w/[workspace]/instructions',
-		url: '/w/or-notes/instructions',
+		url: '/w/orc-notes/instructions',
 		params: ws,
 		load: () => import('../../routes/w/[workspace]/instructions/+page.svelte')
 	},
 	{
 		name: "a session's Log tab",
 		route: '/w/[workspace]/session/[session]/log',
-		url: '/w/or-notes/session/orchestrator/log',
+		url: '/w/orc-notes/session/orchestrator/log',
 		params: { ...ws, session: 'orchestrator' },
 		load: () => import('../../routes/w/[workspace]/session/[session]/log/+page.svelte')
 	},
 	{
 		name: 'an entry',
 		route: '/w/[workspace]/entry/[entry]',
-		url: '/w/or-notes/entry/e30',
+		url: '/w/orc-notes/entry/e30',
 		params: { ...ws, entry: 'e30' },
 		load: () => import('../../routes/w/[workspace]/entry/[entry]/+page.svelte')
 	},
 	{
 		name: "an entry's human note",
 		route: '/w/[workspace]/entry/[entry]/human-note',
-		url: '/w/or-notes/entry/e30/human-note',
+		url: '/w/orc-notes/entry/e30/human-note',
 		params: { ...ws, entry: 'e30' },
 		load: () => import('../../routes/w/[workspace]/entry/[entry]/human-note/+page.svelte')
 	},
 	{
 		name: 'a past version',
 		route: '/w/[workspace]/entry/[entry]/version/[n]',
-		url: '/w/or-notes/entry/e30/version/1',
+		url: '/w/orc-notes/entry/e30/version/1',
 		params: { ...ws, entry: 'e30', n: '1' },
 		load: () => import('../../routes/w/[workspace]/entry/[entry]/version/[n]/+page.svelte')
 	},
 	{
 		name: 'a comparison',
 		route: '/w/[workspace]/entry/[entry]/compare/[range]',
-		url: '/w/or-notes/entry/e30/compare/1..2',
+		url: '/w/orc-notes/entry/e30/compare/1..2',
 		params: { ...ws, entry: 'e30', range: '1..2' },
 		load: () => import('../../routes/w/[workspace]/entry/[entry]/compare/[range]/+page.svelte')
 	}

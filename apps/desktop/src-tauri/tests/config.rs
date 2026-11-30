@@ -14,12 +14,12 @@ mod given_the_tauri_config {
 
     #[test]
     fn then_the_identifier_is_the_one_adr_0002_names() {
-        assert_eq!(config()["identifier"], "com.exaby73.ornotes");
+        assert_eq!(config()["identifier"], "com.hexsis.orcnotes");
     }
 
     #[test]
-    fn then_the_product_name_is_or_notes() {
-        assert_eq!(config()["productName"], "OR Notes");
+    fn then_the_product_name_is_orc_notes() {
+        assert_eq!(config()["productName"], "Orc Notes");
     }
 
     #[test]
@@ -78,11 +78,13 @@ mod given_the_tauri_config {
         assert_eq!(config()["bundle"]["macOS"]["minimumSystemVersion"], "13.0");
     }
 
+    // Pinned: the app opens orcnotes:// references, and old ornotes:// links
+    // from before the rename, which it rewrites (rename track FR-007).
     #[test]
-    fn then_it_registers_the_ornotes_scheme() {
+    fn then_it_registers_the_orcnotes_scheme_and_the_old_ornotes_one() {
         assert_eq!(
             config()["plugins"]["deep-link"]["desktop"]["schemes"],
-            serde_json::json!(["ornotes"])
+            serde_json::json!(["orcnotes", "ornotes"])
         );
     }
 

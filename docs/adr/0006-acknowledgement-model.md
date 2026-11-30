@@ -26,6 +26,8 @@ status: accepted
 
 > Amended on 2026-11-29: the check-5 exemption of the round-1 note above is narrowed to `entry next` itself (spec FR-043 revision 3, decided by the orchestrator under standing rule 5 before PR #38's review round 2). A write that merely carries `--next-step`, such as `entry edit`, `entry status`, `entry workflow`, `entry restore`, or a follow-up, again meets check 5 unless its subject is a pending item's entry, so an agent can't write through an open checkpoint by changing next steps; `entry next` still clears the deadlock.
 
+> Amended on 2026-11-30: the order of refusals gains the rename's checks: `ENV_VAR_RENAMED` first, for every command; then `NOT_INSTALLED_CLI`; then the data folder from before the rename (`DATA_MOVE_FAILED`, `DATA_FOLDERS_CONFLICT`), for every command; then, for writes, `LEGACY_INSTALL_FOUND` before the skill gate. Reads and the `skills` commands skip `LEGACY_INSTALL_FOUND`, so its advice is never blocked. Variables are `ORCNOTES_*` and the CLI `orcnotes` ([decision](../product-decisions.md#rename-or-notes-to-orc-notes), [ADR 0012](0012-rename-to-orc-notes.md)).
+
 The owner decided that due instructions and a refreshed skill must be acknowledged before an agent writes again ([instructions](../product-decisions.md#have-agents-acknowledge-due-instructions), [skill](../product-decisions.md#gate-writes-on-a-current-acknowledged-skill)). This records how the CLI tracks what is pending, what clears it, the order in which writes are refused, and how an agent can always get unstuck. The tables are in [ADR 0005](0005-schema-version-3-reasons-events-and-rules.md).
 
 ## Instructions

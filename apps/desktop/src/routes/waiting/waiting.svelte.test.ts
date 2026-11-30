@@ -10,12 +10,12 @@ vi.mock('$app/state', () => ({ page: { params: {}, url: new URL('http://app/wait
 const hours = (n: number) => new Date(Date.UTC(2026, 10, 28, n)).toISOString();
 const asked = { status_group: 'waiting' as const, status: 'needs-human', needs_human: true };
 
-// Three entries need the human: two in or-notes, one in skills. Only e2 has a note.
+// Three entries need the human: two in orc-notes, one in skills. Only e2 has a note.
 const waiting = {
 	total: 3,
 	workspaces: [
 		{
-			workspace: 'or-notes',
+			workspace: 'orc-notes',
 			entries: [
 				summary('e1', { ...asked, title: 'Older ask', updated_at: hours(1), session: 's1' }),
 				summary('e2', {
@@ -46,7 +46,7 @@ const workspace = (args: Record<string, unknown>) => ({
 	workspace: { name: args.workspace, repo_root: null, created_at: '', last_activity_at: null },
 	sessions: testSessions,
 	workflows: [],
-	reference: `ornotes://${args.workspace}`
+	reference: `orcnotes://${args.workspace}`
 });
 
 const entry = (args: Record<string, unknown>) => ({
@@ -75,8 +75,8 @@ describe('Given entries needing the human in two workspaces', () => {
 	describe('When Waiting on you opens', () => {
 		beforeEach(async () => {
 			// Both workspaces last shown as maps.
-			localStorage.setItem('ornotes.view.or-notes', 'map');
-			localStorage.setItem('ornotes.view.skills', 'map');
+			localStorage.setItem('orcnotes.view.orc-notes', 'map');
+			localStorage.setItem('orcnotes.view.skills', 'map');
 			mockBackend({
 				waiting_on_you: () => waiting,
 				workspace,
@@ -97,7 +97,7 @@ describe('Given entries needing the human in two workspaces', () => {
 			}));
 
 			expect(groups).toEqual([
-				{ workspace: 'or-notes', entries: ['Newer ask', 'Older ask'] },
+				{ workspace: 'orc-notes', entries: ['Newer ask', 'Older ask'] },
 				{ workspace: 'skills', entries: ['Skills ask'] }
 			]);
 		});
@@ -130,8 +130,8 @@ describe('Given entries needing the human in two workspaces', () => {
 			});
 
 			expect([link.getAttribute('href'), link.dataset.via]).toEqual([
-				'/w/or-notes/entry/e2',
-				'/w/or-notes/map?focus=e2'
+				'/w/orc-notes/entry/e2',
+				'/w/orc-notes/map?focus=e2'
 			]);
 		});
 
@@ -153,7 +153,7 @@ describe('Given entries needing the human in two workspaces', () => {
 			const item = screen.getByRole('article', { name: 'Newer ask' }).closest('li')!;
 
 			expect([item.dataset.place, item.dataset.placeLabel]).toEqual([
-				'or-notes/e2',
+				'orc-notes/e2',
 				'e2, Newer ask'
 			]);
 		});
@@ -168,7 +168,7 @@ describe('Given a workspace last shown as the list, with an entry waiting on you
 
 	describe('When Waiting on you opens', () => {
 		beforeEach(async () => {
-			localStorage.setItem('ornotes.view.or-notes', 'list');
+			localStorage.setItem('orcnotes.view.orc-notes', 'list');
 			mockBackend({ waiting_on_you: () => waiting, workspace, entry, human_note: humanNote });
 			render(Page);
 			await settle();
@@ -180,7 +180,7 @@ describe('Given a workspace last shown as the list, with an entry waiting on you
 				name: 'Newer ask'
 			});
 
-			expect(link.dataset.via).toBe('/w/or-notes/list');
+			expect(link.dataset.via).toBe('/w/orc-notes/list');
 		});
 	});
 });
@@ -194,8 +194,8 @@ describe("Given entries needing the human, one of which can't be read", () => {
 				waiting_on_you: () => waiting,
 				workspace,
 				entry: (args) => {
-					if (args.workspace === 'or-notes' && args.entry === 'e1') {
-						throw { code: 'ENTRY_NOT_FOUND', message: 'No entry e1 in or-notes.', details: null };
+					if (args.workspace === 'orc-notes' && args.entry === 'e1') {
+						throw { code: 'ENTRY_NOT_FOUND', message: 'No entry e1 in orc-notes.', details: null };
 					}
 					return entry(args);
 				},
@@ -214,7 +214,7 @@ describe("Given entries needing the human, one of which can't be read", () => {
 
 		it("Then the unread entry says it couldn't be read, and why", () => {
 			const unread = screen.getByRole('article', { name: 'Older ask' });
-			expect(unread.textContent).toContain("Couldn't read this entry: No entry e1 in or-notes.");
+			expect(unread.textContent).toContain("Couldn't read this entry: No entry e1 in orc-notes.");
 		});
 	});
 });

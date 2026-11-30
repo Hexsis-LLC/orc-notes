@@ -5,7 +5,7 @@
 //! over it. Each tick costs one `data_version` query and one `stat` while the
 //! database is ready.
 
-use ornotes_core::read_only::{self, DatabaseState, FileIdentity, Opened, ReadOnlyStore};
+use orcnotes_core::read_only::{self, DatabaseState, FileIdentity, Opened, ReadOnlyStore};
 use std::path::PathBuf;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -90,7 +90,7 @@ impl Watcher {
 /// Starts the watcher thread, calling `on_change` after each change.
 pub fn spawn(dir: PathBuf, on_change: impl Fn() + Send + 'static) -> JoinHandle<()> {
     std::thread::Builder::new()
-        .name("ornotes-watcher".to_owned())
+        .name("orcnotes-watcher".to_owned())
         .spawn(move || {
             let mut watcher = Watcher::new(dir);
             loop {

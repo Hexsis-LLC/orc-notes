@@ -17,9 +17,11 @@ describe('Given a copy link for an entry', () => {
 
 	beforeEach(async () => {
 		backend = mockBackend({
-			build_reference: () => ({ reference: 'ornotes://or-notes/entry/e12' })
+			build_reference: () => ({ reference: 'orcnotes://orc-notes/entry/e12' })
 		});
-		render(CopyLink, { props: { target: { kind: 'entry', workspace: 'or-notes', entry: 'e12' } } });
+		render(CopyLink, {
+			props: { target: { kind: 'entry', workspace: 'orc-notes', entry: 'e12' } }
+		});
 		await userEvent.click(screen.getByRole('button', { name: /copy link/i }));
 		await settle();
 	});
@@ -32,12 +34,12 @@ describe('Given a copy link for an entry', () => {
 	it('Then the core builds the reference for that entry', () => {
 		expect(backend.calls).toContainEqual({
 			command: 'build_reference',
-			args: { target: { kind: 'entry', workspace: 'or-notes', entry: 'e12' } }
+			args: { target: { kind: 'entry', workspace: 'orc-notes', entry: 'e12' } }
 		});
 	});
 
 	it('Then the clipboard holds the reference', () => {
-		expect(backend.clipboard).toEqual(['ornotes://or-notes/entry/e12']);
+		expect(backend.clipboard).toEqual(['orcnotes://orc-notes/entry/e12']);
 	});
 
 	it('Then a toast says "Link copied", announced politely', () => {

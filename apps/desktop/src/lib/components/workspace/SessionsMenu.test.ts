@@ -30,8 +30,8 @@ describe('Given an open session and a closed one', () => {
 				session('poc-build', 'closed')
 			],
 			filterHref: (name: string | null) =>
-				name ? `/w/or-notes/list?session=${name}` : '/w/or-notes/list',
-			logHref: (name: string) => `/w/or-notes/session/${name}/log`
+				name ? `/w/orc-notes/list?session=${name}` : '/w/orc-notes/list',
+			logHref: (name: string) => `/w/orc-notes/session/${name}/log`
 		});
 		await userEvent.click(screen.getByRole('button', { name: /all sessions/i }));
 	});
@@ -60,12 +60,12 @@ describe('Given an open session and a closed one', () => {
 		it('Then selecting the session sets the session filter', () => {
 			const link = within(panel()).getByText('orchestrator').closest('a');
 
-			expect(link?.getAttribute('href')).toBe('/w/or-notes/list?session=orchestrator');
+			expect(link?.getAttribute('href')).toBe('/w/orc-notes/list?session=orchestrator');
 		});
 
 		it('Then the session offers its Log tab', () => {
 			expect(within(panel()).getByRole('link', { name: 'Log' }).getAttribute('href')).toBe(
-				'/w/or-notes/session/orchestrator/log'
+				'/w/orc-notes/session/orchestrator/log'
 			);
 		});
 	});

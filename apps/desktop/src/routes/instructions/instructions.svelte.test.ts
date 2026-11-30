@@ -28,8 +28,8 @@ const instruction = (
 	text: `Instruction ${id}`,
 	reference:
 		harness || layer === 'global'
-			? `ornotes:///instruction/${id}`
-			: `ornotes://ws/instruction/${id}`
+			? `orcnotes:///instruction/${id}`
+			: `orcnotes://ws/instruction/${id}`
 });
 
 async function show(search = '') {

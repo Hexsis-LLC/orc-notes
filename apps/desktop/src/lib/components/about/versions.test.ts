@@ -5,7 +5,7 @@ const versions = (cli: string | null, skill: string | null, installed = true) =>
 	app: { version: '0.2.0' },
 	cli: { found: cli !== null, version: cli },
 	skills: [
-		{ harness: 'claude-code', path: '/c/skills/ornotes/SKILL.md', installed, version: skill }
+		{ harness: 'claude-code', path: '/c/skills/orcnotes/SKILL.md', installed, version: skill }
 	]
 });
 

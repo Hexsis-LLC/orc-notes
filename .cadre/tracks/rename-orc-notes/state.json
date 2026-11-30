@@ -1,0 +1,104 @@
+{
+  "schemaVersion": 2,
+  "trackId": "rename-orc-notes",
+  "title": "Rename OR Notes to Orc Notes",
+  "type": "feature",
+  "status": "in_progress",
+  "checkpoint": "executing",
+  "revision": 3,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:revise-778482bfffc3b5a80812bdf3577ab0ca",
+    "plan": "op:revise-778482bfffc3b5a80812bdf3577ab0ca",
+    "dependencyContext": "op:revise-778482bfffc3b5a80812bdf3577ab0ca"
+  },
+  "artifactProgress": [],
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "7aa19361b313d412ea4f807765af28904d920e5d",
+    "expectedCommit": "cadre(implement): start rename-orc-notes",
+    "approvedArtifacts": [
+      "executions/execution-2026-11-30T07-14-06-004Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-11-30T07:14:06.004Z",
+    "executionId": "2026-11-30T07-14-06-004Z",
+    "journal": "executions/execution-2026-11-30T07-14-06-004Z.json",
+    "mode": "sequential",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "c0b8656846cef7f19ac306078e17c48517082f216db0cfcfa5a5e5422efe1a16",
+    "planRevision": 3
+  },
+  "lastExecution": {
+    "executionId": "2026-11-30T06-17-32-071Z",
+    "journal": "executions/execution-2026-11-30T06-17-32-071Z.json",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "planRevision": 2,
+    "graphDigest": "0dab96164aab6feca1ae5902c51af726acd826af6478c17a7bdcda10802728f1"
+  },
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-9de949c4d0436dc0de6dcb493a8a4da3"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-9069d51b4f3bc6811dfaa1885066f2a3",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "97df4ed41c7f54150c824b44962ef270d2198122",
+        "expectedCommit": "cadre(implement): start rename-orc-notes",
+        "approvedArtifacts": [
+          "executions/execution-2026-11-29T16-47-40-074Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-11-29T16:47:40.074Z",
+        "executionId": "2026-11-29T16-47-40-074Z",
+        "journal": "executions/execution-2026-11-29T16-47-40-074Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "0ea73d65a00725cbfe5182ba8d5d7c272b81f4a696266452396e2dcc05fe28f5",
+        "planRevision": 1
+      }
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-778482bfffc3b5a80812bdf3577ab0ca",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "05d2ebe60603f313b1603becfc41e9b79a1fffcc",
+        "expectedCommit": "cadre(implement): start rename-orc-notes",
+        "approvedArtifacts": [
+          "executions/execution-2026-11-30T06-17-32-071Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-11-30T06:17:32.071Z",
+        "executionId": "2026-11-30T06-17-32-071Z",
+        "journal": "executions/execution-2026-11-30T06-17-32-071Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "0dab96164aab6feca1ae5902c51af726acd826af6478c17a7bdcda10802728f1",
+        "planRevision": 2
+      },
+      "previousLastExecution": {
+        "executionId": "2026-11-29T16-47-40-074Z",
+        "journal": "executions/execution-2026-11-29T16-47-40-074Z.json",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "planRevision": 1,
+        "graphDigest": "0ea73d65a00725cbfe5182ba8d5d7c272b81f4a696266452396e2dcc05fe28f5"
+      }
+    }
+  ]
+}

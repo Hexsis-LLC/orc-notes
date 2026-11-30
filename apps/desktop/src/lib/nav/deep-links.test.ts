@@ -3,19 +3,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { settle } from '$lib/testing/entries';
 import { listenForDeepLinks } from './deep-links';
+import { forgetOldLinkExplained } from './open';
+import { toasts } from './toasts.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
-describe('Given the app launched from ornotes://ws/entry/e1', () => {
+describe('Given the app launched from orcnotes://ws/entry/e1', () => {
 	let stop: () => void;
 
 	beforeEach(async () => {
 		mockIPC(
 			(command, args) => {
-				if (command === 'plugin:deep-link|get_current') return ['ornotes://ws/entry/e1'];
+				if (command === 'plugin:deep-link|get_current') return ['orcnotes://ws/entry/e1'];
 				if (command === 'resolve_reference') {
 					const reference = (args as { reference: string }).reference;
-					return { route: reference === 'ornotes://ws/entry/e1' ? '/w/ws/entry/e1' : '/' };
+					return { route: reference === 'orcnotes://ws/entry/e1' ? '/w/ws/entry/e1' : '/' };
 				}
 				return null;
 			},
@@ -34,6 +36,60 @@ describe('Given the app launched from ornotes://ws/entry/e1', () => {
 	describe('When deep links start being listened for', () => {
 		it("Then the app opens the launch reference's route", () => {
 			expect(vi.mocked(goto).mock.calls.map((call) => call[0])).toEqual(['/w/ws/entry/e1']);
+		});
+	});
+});
+
+describe('Given the app launched from an old OR Notes link, ornotes://ws/entry/e1', () => {
+	let stop: () => void;
+	const copied: string[] = [];
+
+	beforeEach(async () => {
+		toasts.clear();
+		forgetOldLinkExplained();
+		mockIPC(
+			(command, args) => {
+				if (command === 'plugin:deep-link|get_current') return ['ornotes://ws/entry/e1'];
+				if (command === 'resolve_reference') {
+					const reference = (args as { reference: string }).reference;
+					return { route: reference === 'orcnotes://ws/entry/e1' ? '/w/ws/entry/e1' : '/' };
+				}
+				if (command === 'plugin:clipboard-manager|write_text') {
+					copied.push((args as { text: string }).text);
+				}
+				return null;
+			},
+			{ shouldMockEvents: true }
+		);
+		stop = listenForDeepLinks();
+		await settle();
+	});
+
+	afterEach(() => {
+		stop();
+		clearMocks();
+		vi.mocked(goto).mockClear();
+		toasts.clear();
+		copied.length = 0;
+	});
+
+	describe('When deep links start being listened for', () => {
+		it('Then the app opens the route of the same place under orcnotes://', () => {
+			expect(vi.mocked(goto).mock.calls.map((call) => call[0])).toEqual(['/w/ws/entry/e1']);
+		});
+
+		it('Then a toast says links now start orcnotes://', () => {
+			expect(toasts.items.map((toast) => toast.text)).toContainEqual(
+				expect.stringContaining('orcnotes://')
+			);
+		});
+	});
+
+	describe("When the toast's Copy new link is chosen", () => {
+		it('Then the rewritten link is copied', async () => {
+			const toast = toasts.items.find((item) => item.action);
+			await toast?.action?.run();
+			expect(copied).toEqual(['orcnotes://ws/entry/e1']);
 		});
 	});
 });

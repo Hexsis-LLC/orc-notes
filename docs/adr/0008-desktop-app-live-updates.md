@@ -4,6 +4,8 @@ status: accepted
 
 # Detect changes by polling `PRAGMA data_version`, with a manual refresh as a fallback
 
+> Amended on 2026-11-30: the app is now Orc Notes; nothing here changed but the names ([decision](../product-decisions.md#rename-or-notes-to-orc-notes), [ADR 0012](0012-rename-to-orc-notes.md)).
+
 The desktop app shows every new entry and every change within a second, without the person refreshing ([decision](../product-decisions.md#keep-the-desktop-app-live-with-a-manual-refresh)). The CLI writes from other processes and keeps no state between calls, so the app has to notice another process's commits on its own.
 
 ## Decision

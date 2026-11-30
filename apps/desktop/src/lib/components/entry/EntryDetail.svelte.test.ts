@@ -73,7 +73,7 @@ function backendHandlers(
 			]
 		}),
 		entries: () => ({ entries: [], fog: [] }),
-		build_reference: () => ({ reference: 'ornotes://ws/entry/e1/human-note' })
+		build_reference: () => ({ reference: 'orcnotes://ws/entry/e1/human-note' })
 	};
 }
 
@@ -85,7 +85,7 @@ async function show(focusNote = false) {
 				workspace: { name: 'ws', repo_root: null, created_at: '', last_activity_at: null },
 				sessions: testSessions,
 				workflows: testWorkflows,
-				reference: 'ornotes://ws'
+				reference: 'orcnotes://ws'
 			}
 		})
 	});
@@ -153,7 +153,7 @@ describe("Given e2's human-note link when e2 has no note", () => {
 
 	it('Then the detail says a person asked for a human note and names the command', () => {
 		expect(screen.getByText(/A person asked for a human note/).textContent).toContain(
-			'ornotes entry human-note set'
+			'orcnotes entry human-note set'
 		);
 	});
 
@@ -232,7 +232,7 @@ describe('Given a top-level entry e1 opened from anywhere', () => {
 
 describe('Given e1 inside e4 inside e2, reached straight from a link', () => {
 	beforeEach(async () => {
-		localStorage.setItem('ornotes.view.ws', 'map');
+		localStorage.setItem('orcnotes.view.ws', 'map');
 		mockBackend({
 			...backendHandlers('A note.', [], 'e4'),
 			entries: () => ({
@@ -276,7 +276,7 @@ describe("Given e1's detail on screen", () => {
 					workspace: { name: 'ws', repo_root: null, created_at: '', last_activity_at: null },
 					sessions: testSessions,
 					workflows: testWorkflows,
-					reference: 'ornotes://ws'
+					reference: 'orcnotes://ws'
 				}
 			})
 		});
