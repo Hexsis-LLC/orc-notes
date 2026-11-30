@@ -1,5 +1,5 @@
 pkgbase = orc-notes-bin
-	pkgdesc = Local tracker where orchestrator agents keep their commitments: the desktop app and the orcnotes CLI
+	pkgdesc = Local tracker where orchestrator agents keep their commitments: app and CLI
 	pkgver = {{version}}
 	pkgrel = 1
 	url = https://github.com/Hexsis-LLC/orc-notes
