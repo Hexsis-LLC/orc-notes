@@ -218,6 +218,18 @@ pub fn is_due(settings: &Settings, now: OffsetDateTime) -> bool {
     }
 }
 
+/// When the next automatic check comes due: a day after the last check, or
+/// the last failed one, whichever is later; `None` when none has run.
+pub fn next_check_at(settings: &Settings) -> Option<String> {
+    let parsed = |at: &Option<String>| {
+        at.as_deref()
+            .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok())
+    };
+    parsed(&settings.last_checked_at)
+        .max(parsed(&settings.last_attempted_at))
+        .map(|last| clock::format(last + CHECK_EVERY))
+}
+
 /// Whether `version`, a release newer than `current`, still needs its one
 /// acknowledgement.
 pub fn needs_acknowledgement(settings: &Settings, current: &str, version: &str) -> bool {

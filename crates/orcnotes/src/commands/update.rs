@@ -61,10 +61,14 @@ fn hand_off() -> CommandResult {
             .as_deref()
             .map(|at| format!(" when it last checked, at {at}"))
             .unwrap_or_default();
+        let retry = match updates::next_check_at(&settings) {
+            Some(at) => format!("after {at}, when the app's next daily check is due"),
+            None => "after the app's next daily check".to_owned(),
+        };
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
-                "{PRODUCT} {current} is up to date: the newest release the app found{when} is {latest}; nothing to update. The app checks again within a day"
+                "{PRODUCT} {current} is up to date: the newest release the app found{when} is {latest}; there's nothing to update, so carry on with your work, and run `{CLI} update` again {retry}"
             ),
         )
         .into());

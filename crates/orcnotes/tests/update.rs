@@ -248,6 +248,18 @@ mod given_the_app_found_this_version_is_the_newest {
     fn when_update_runs_then_nothing_opens() {
         assert_eq!(act().0.opened(), None);
     }
+
+    // The advice is something an agent can do: carry on, and try again once
+    // the app has checked again, a day after its last check.
+    #[test]
+    fn when_update_runs_then_the_advice_names_the_retry_and_when() {
+        let (_, result) = act();
+        let message = result["error"]["message"].as_str().unwrap();
+        assert!(
+            message.contains("`orcnotes update`") && message.contains("2026-12-01T09:00:00"),
+            "{message}"
+        );
+    }
 }
 
 mod given_a_cli_outside_any_app {

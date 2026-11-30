@@ -374,7 +374,7 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `REASON_REQUIRED` | Run the command again with `--reason <text>`. |
 | `HUMAN_NOTE_REQUIRED` | Run it again with `--human-note-file`, `--human-note`, or `--human-notes <path>` covering every entry listed, each note in the [required shape](#human-notes). |
 | `HUMAN_NOTE_INVALID` | Nothing was written. Rewrite the note in the [required shape](#human-notes), fixing each heading the message names, then run the command again. |
-| `NO_CHANGE` | It already is that way and nothing was written: check the current state and move on. For `orcnotes update`, Orc Notes is already the newest release the app found; the app checks again within a day. |
+| `NO_CHANGE` | It already is that way and nothing was written: check the current state and move on. For `orcnotes update`, Orc Notes is already the newest release the app found: carry on, and run `orcnotes update` again after the time the refusal gives, when the app has checked again. |
 | `REGROUP_CHANGES_DONE` | Move the listed entries with `entry status` first, or add a new status instead. |
 | `NO_PATH_TO_DONE` | Add a transition toward a done status first (or `--from any --to <done status>`). |
 | `ENTRIES_OVERDUE` | Resolve each listed entry: `entry status`, `entry workflow`, `entry move`, `entry next`, or `entry touch --note`; `entry next` first for one with no next step, or that drifts. |
