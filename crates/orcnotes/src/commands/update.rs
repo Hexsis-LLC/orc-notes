@@ -17,10 +17,44 @@ use std::process::Command;
 const BREW_INSTALL: &str = "brew install --cask hexsis-llc/tap/orc-notes";
 
 pub fn run(args: &UpdateArgs) -> CommandResult {
+    // Where the system package manager updates Orc Notes, the app has no
+    // updater to hand off to and nothing checks for updates, so both refuse
+    // before reading the settings (release-arch-linux FR-006).
+    if updates::DELIVERY == updates::Delivery::PackageManager {
+        return Err(from_package_manager(args.command.is_some()).into());
+    }
     match &args.command {
         None => hand_off(),
         Some(UpdateCommand::Checks { state }) => checks(*state == Switch::On),
     }
+}
+
+/// `UPDATES_FROM_PACKAGE_MANAGER`, with the commands the user runs to update
+/// the package, in order, in the message and in `details.commands`.
+fn from_package_manager(checks: bool) -> Error {
+    let commands = updates::PACKAGE_UPDATE_COMMANDS;
+    let listed = match commands {
+        [only] => format!("`{only}`"),
+        [rest @ .., last] => format!(
+            "{}, then `{last}`",
+            rest.iter()
+                .map(|command| format!("`{command}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        [] => String::new(),
+    };
+    let message = if checks {
+        format!(
+            "on Linux nothing checks for updates, so there are no update checks to turn on or off: the system package manager updates {PRODUCT}. When the user wants the newest release, ask them to run {listed}, which install it, the app and `{CLI}` together"
+        )
+    } else {
+        format!(
+            "on Linux the system package manager updates {PRODUCT}, not `{CLI} update`: ask the user to run {listed}, which install the newest release, the app and `{CLI}` together; then carry on with your work"
+        )
+    };
+    Error::new(ErrorCode::UpdatesFromPackageManager, message)
+        .with_details(json!({ "commands": commands }))
 }
 
 fn settings_path() -> Result<PathBuf> {

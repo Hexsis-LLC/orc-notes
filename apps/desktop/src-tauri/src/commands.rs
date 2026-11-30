@@ -560,6 +560,11 @@ pub fn set_update_check(state: &AppState, enabled: bool) -> CommandResult {
 /// the CLI reads. It writes only that file, Orc Notes' own management
 /// (ADR 0007).
 pub fn check_for_updates_with(state: &AppState, source: &dyn ReleaseSource) -> CommandResult {
+    // Where the system package manager updates the app, there's nothing to
+    // check (release-arch-linux FR-006).
+    if updates::DELIVERY == updates::Delivery::PackageManager {
+        return Err(crate::updater::from_package_manager());
+    }
     let check = updates::check_now(&settings_path(state), source, orcnotes_core::VERSION, true)?;
     Ok(json!({
         "check": check,

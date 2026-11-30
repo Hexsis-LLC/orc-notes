@@ -26,6 +26,8 @@ status: accepted
 
 > Amended on 2026-11-30: the release track adds the command `orcnotes update`, which hands the update to the Orc Notes app the CLI is inside and returns `{handed_off, from, to}`, and `orcnotes update checks on|off`, which returns `{check_for_updates}`; and two codes, listed before `STALE_SESSIONS`: `UPDATES_OFF`, while update checks are off, and `NOT_BUNDLED_CLI`, for a CLI outside an Orc Notes app. `NO_CHANGE` also refuses `orcnotes update` when the app's last check found nothing newer. All are additions ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 
+> Amended on 2026-11-30: the Linux release adds the code `UPDATES_FROM_PACKAGE_MANAGER`, listed after `NOT_BUNDLED_CLI`. On Linux, `orcnotes update` and `orcnotes update checks` refuse with it, and its `details.commands` lists the commands that update the package, in order. It is an addition ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur), [ADR 0014](0014-linux-release.md)).
+
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 
 ## Text
