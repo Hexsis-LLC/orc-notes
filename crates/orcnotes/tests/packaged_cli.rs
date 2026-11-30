@@ -78,14 +78,27 @@ mod given_another_orcnotes_before_the_packaged_one_on_path {
     }
 
     #[test]
+    fn when_the_packaged_cli_runs_then_the_details_list_the_removal_commands_in_order() {
+        let machine = setup();
+        let refused = run_packaged(&machine, &["--json", "skills", "status"]);
+        let quoted = format!("'{}'", machine.shadowing.display());
+        assert_eq!(
+            refused.json()["error"]["details"]["commands"],
+            serde_json::json!([format!("rm {quoted}")])
+        );
+    }
+
+    #[test]
     fn when_the_advice_is_run_then_the_packaged_cli_runs() {
         let machine = setup();
         let refused = run_packaged(&machine, &["--json", "skills", "status"]);
-        let message = refused.json()["error"]["message"]
-            .as_str()
+        let commands: Vec<String> = refused.json()["error"]["details"]["commands"]
+            .as_array()
             .unwrap()
-            .to_owned();
-        for command in backticked(&message) {
+            .iter()
+            .map(|command| command.as_str().unwrap().to_owned())
+            .collect();
+        for command in commands {
             let status = Command::new("/bin/sh")
                 .args(["-c", &command])
                 .env("HOME", machine.env.home())
@@ -170,17 +183,6 @@ fn run_packaged_with_path(machine: &Machine, path: &std::ffi::OsStr, args: &[&st
         stdout: String::from_utf8(output.stdout).unwrap(),
         stderr: String::from_utf8(output.stderr).unwrap(),
     }
-}
-
-/// Each backticked command in `message`, in order.
-fn backticked(message: &str) -> Vec<String> {
-    message
-        .split('`')
-        .skip(1)
-        .step_by(2)
-        .filter(|text| text.starts_with("rm ") || text.starts_with("cargo "))
-        .map(str::to_owned)
-        .collect()
 }
 
 fn make_executable(path: &Path) {
