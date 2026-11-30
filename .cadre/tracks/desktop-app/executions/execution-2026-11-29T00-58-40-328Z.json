@@ -1,0 +1,1775 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-11-29T00-58-40-328Z",
+  "trackId": "desktop-app",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
+  "requestedMode": "parallel",
+  "effectiveMode": "parallel",
+  "approvalMode": "autonomous",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 5,
+  "planCommit": "4867fb0d80be970bc20324515b9bb36be7900102",
+  "planSource": ".cadre/tracks/desktop-app/plan.md",
+  "graphDigest": "7dc4364961a100b91f664f9ab7c884641d34060f83623bcdbcc53763fba73e5e",
+  "baseCommit": "4867fb0d80be970bc20324515b9bb36be7900102",
+  "startedAt": "2026-11-29T00:58:40.328Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e71555c",
+      "mergeCommit": "e71555c",
+      "verification": "Every Phase 1 task is complete: T1.1 c2e6e4b, T1.2 e71555c, T1.3 788517a, T1.4 to T1.6 5ff4e07, T1.7 9dcf2d7, T1.8 182adbf, and T1.9 verified at e71555c. task check exit 0 at e71555c.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-07-38-351Z.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "scaffold",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c2e6e4b",
+      "mergeCommit": null,
+      "verification": "task check exit 0 on the T1.1 tree (front-end install, Vitest 2 tests, build; cargo fmt check, clippy -D warnings, 41 test binaries ok, including ornotes-desktop's config tests). task app:dev built and launched the ornotes-desktop window process. The CLI's Cargo.lock HTTP-client test is removed and the register's offline-only decision has the dated Changed note; agreement search found no other doc repeating the old rule; link checker 0 broken.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-07-38-351Z; owner decision of 2026-11-29 on the offline check, revise d0992e5 approved by the orchestrator under rule 4.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Tauri 2.12 line pinned (tauri ~2.12.7, tauri-build ~2.7.6, @tauri-apps/api 2.12.5, @tauri-apps/cli 2.12.6) because 2.13.0 failed pnpm's minimum release age.",
+          "SvelteKit 2.70.4 as the spec names SvelteKit 2; TypeScript 6.0.3 for svelte-check and typescript-eslint compatibility.",
+          "tauri.conf.json sets no version, so the Cargo workspace version applies; a strict CSP and a devCsp for the Vite server are set now, and Phase 3 T3.2 pins them.",
+          "The app icon is a placeholder dark tile; the real icon comes with the visual design.",
+          "task check runs an internal app:build task (install, Vitest, build) before cargo, because generate_context! needs the built front end."
+        ],
+        "failedApproaches": [
+          "Tauri 2.13.0 rejected by pnpm's release-age policy."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.2 adds the front-end checks.",
+        "sources": [
+          {
+            "path": "apps/desktop/package.json",
+            "sha256": "acf2f3ae2c12d6e00794d1e54af80fed7d2d0c35bfb5cefbd2ffbcdcfa9489e0"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tauri.conf.json",
+            "sha256": "b1bfe8362ca070f3cc31ba2c43259a0ae35cf4b35d6b43cdfcc37531c0536452"
+          },
+          {
+            "path": "apps/desktop/src-tauri/Cargo.toml",
+            "sha256": "710de402960dea768c09bb838c9b34e1aac47b365f577437dd6dcf2f607dfea6"
+          },
+          {
+            "path": "Taskfile.yml",
+            "sha256": "0830864d1d932d37086af9d7289ea476295989125cc914fe4ff5ff956add4ca7"
+          },
+          {
+            "path": "crates/ornotes/tests/nonfunctional.rs",
+            "sha256": "a00fdc8d38a403f22e1e8e2c22a5475343e8f6a24d7f81e202f177e2cdf16686"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "4320ec1d51af9326ab609cf0f4b74d8e89f51aafab31ac7c2705f58d0bc62b8a"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "checks",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e71555c",
+      "mergeCommit": null,
+      "verification": "task check exit 0: app:check ran pnpm install --frozen-lockfile, pnpm lint (Prettier check and ESLint), pnpm check (svelte-check 0 errors 0 warnings), Vitest (3 tests), and the build, then cargo fmt check, clippy -D warnings, and 41 Rust test binaries ok. task fmt formats Rust and the front end with no changes left. A planted fetch, window.fetch, new WebSocket, globalThis.XMLHttpRequest, and {@html} each failed ESLint (6 errors) with the same config. svelte-autofixer reported no issues or suggestions for +page.svelte. readlink CLAUDE.md prints AGENTS.md.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-07-38-351Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "vite.config.ts picks Svelte's browser build for Vitest through mode === 'test', because svelte-check has no Node types for process.env.",
+          "ESLint bans network APIs both as globals (no-restricted-globals) and as member access or construction (no-restricted-syntax), so window.fetch and globalThis.XMLHttpRequest also fail.",
+          "src-tauri/ is outside Prettier and ESLint; Rust stays with cargo fmt and clippy."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.9, the phase's manual verification.",
+        "sources": [
+          {
+            "path": "AGENTS.md",
+            "sha256": "3da246207587ade3153351b9b5f7d17d5b39d69ac528717957ff3f987b2d9348"
+          },
+          {
+            "path": "Taskfile.yml",
+            "sha256": "cd0f35e7e92551594d310f9a8072e5ba56265a21f3c497d392226a58322d9d5c"
+          },
+          {
+            "path": "apps/desktop/eslint.config.js",
+            "sha256": "1357c3a5616d8f38b9ee5524fdccd16af98eb6614f3bfaf31b575db22ad98e6d"
+          },
+          {
+            "path": "apps/desktop/package.json",
+            "sha256": "4dc7563c86a18a66c954572b895a619ed28ecd93ef5ee871c63d356e79550768"
+          },
+          {
+            "path": "apps/desktop/.prettierignore",
+            "sha256": "0088d2254525897f954f3b15b4f64aa3b9b1c5cbdb1e3e17deac37f937640116"
+          },
+          {
+            "path": "apps/desktop/vite.config.ts",
+            "sha256": "cc2795545b10a84a5b000693cf133f9b10d25c5c1165bad73140147ec949052d"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "svelte-skills",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "788517a",
+      "mergeCommit": null,
+      "verification": "Read both SKILL.md sources in sveltejs/ai-tools (tools/skills/svelte-code-writer, tools/skills/svelte-core-bestpractices); installed with npx skills@1.8.1 add sveltejs/ai-tools --skill svelte-code-writer svelte-core-bestpractices --agent claude-code codex; skills-lock.json lists both. task check exit 0 on a clean worktree at 9dcf2d7 (37 test binaries ok).",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-28T23-43-24-319Z; orchestrator's Phase 1 instruction.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Installed the tools/skills copies, the source the skills CLI resolves for sveltejs/ai-tools.",
+          "The commit also carries the orchestrate skill's refreshed hash from task setup."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "skills-lock.json",
+            "sha256": "e3c8fdf0281efdfcc70cd0577737012d7ee7e89507cd889983b3cc4467c7c78d"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "adrs",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5ff4e07",
+      "mergeCommit": null,
+      "verification": "ADR 0007 written: read-only connection with SQLITE_OPEN_READ_ONLY and query_only, never create/migrate/back up; AppManifest::commands allow-list and capability file; exact plugin permissions; CSP with bundled fonts; skill commands as the only writers; instructions read-only. Listed in docs/adr/README.md. Links resolve. task check exit 0 at 9dcf2d7.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-28T23-43-24-319Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Numbered 0007 because strict-cli writes 0005 and 0006."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 3 T3.2 implements and pins it.",
+        "sources": [
+          {
+            "path": "docs/adr/0007-desktop-app-read-only-boundary.md",
+            "sha256": "8c331bc24aa43f731beea85f59693891ca6138916cc04f8fbc49fe35ae944d0b"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "adrs",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5ff4e07",
+      "mergeCommit": null,
+      "verification": "ADR 0008 written: background thread polls PRAGMA data_version every 250 ms on a dedicated read-only connection, notices the database appearing, emits data-changed; considered FSEvents, newest version ID polling, CLI notification, no manual refresh; manual refresh via refresh event and Cmd+R menu item never replaces the watcher. Links resolve.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-28T23-43-24-319Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Cmd+R goes through the app menu's Refresh item, which emits a refresh event, so the webview never reloads."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 3 T3.3 and T3.5, Phase 4 T4.6.",
+        "sources": [
+          {
+            "path": "docs/adr/0008-desktop-app-live-updates.md",
+            "sha256": "3a3a0d4fc90eafef08dbfdd0e7c7fcb80c414b922ccfad762b514dccda6c6e69"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "commitGroup": "adrs",
+      "id": "T1.6",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5ff4e07",
+      "mergeCommit": null,
+      "verification": "ADR 0009 written: deep-link scheme config and Info.plist, get_current and on_open_url, one router through reference::parse, route for every ADR 0003 form including human-note, instruction reference forms (ornotes:///instruction/<i> for global and harness, ornotes://<ws>/instruction/<i> for workspace) with an Amended note on ADR 0003. ADRs 0007 to 0009 listed in docs/adr/README.md. Link checker: 0 broken.",
+      "approval": "Persisted Autonomous mode (policy v2); orchestrator accepted the instruction reference under standing rule 4.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Machine-level instructions use an empty host, which can't collide with a workspace slug; the core's Reference.workspace becomes optional in Phase 2 T2.5."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 2 T2.5 builds the instruction reference in the core and CLI; Phase 3 T3.4 the deep links.",
+        "sources": [
+          {
+            "path": "docs/adr/0009-desktop-app-deep-links-and-routes.md",
+            "sha256": "082a7ae58ef16b6b86725206bfca48fce02f5147be97726f6543571b04f5ad99"
+          },
+          {
+            "path": "docs/adr/0003-references-and-ids.md",
+            "sha256": "c7a8d5945f4e95af03950ace8ad8c2885db22aca4a17ed615d310eedfdb6fe79"
+          },
+          {
+            "path": "docs/adr/README.md",
+            "sha256": "60cf653f1cb3b9927998d739cd3ce636d21675862b11afde0b5f18c9cecfd350"
+          }
+        ]
+      }
+    },
+    "T1.7": {
+      "commitGroup": "app-docs",
+      "id": "T1.7",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9dcf2d7",
+      "mergeCommit": null,
+      "verification": "docs/design/desktop-app.md: structure, routes table, shared shapes, 20 commands with arguments and results (human_note, compare with human_note_diff, machine_instructions, workspace_instructions, fog resolutions), error shape with DATABASE_MISSING/TOO_OLD/TOO_NEW, events data-changed/refresh/open-reference. docs/development/desktop-app.md: asdf plus Xcode CLT, task app:dev on the real database read-only, temporary ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, checks, bundle, deep links from /Applications. writing-tests.md gains Vitest and Tauri-command sections. docs/README.md lists both new docs. Link checker: 0 broken. task check exit 0 at 9dcf2d7 on a clean worktree.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-28T23-43-24-319Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The contract follows strict-cli's approved spec; Phase 2 T2.1 reconciles it with merged code.",
+          "Commands carry has_human_note only; note text appears only in human_note and compare.human_note_diff.",
+          "The map command returns every fog item with its resolution and the front end hides dismissed ones."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The development guide describes task app:dev and the front-end check steps that the parked T1.1 and T1.2 commits add."
+        ],
+        "nextAction": "T1.1 and T1.2 land once the Cargo.lock HTTP-client decision is made.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "358848d9ef9685cf98ff9e8fdc8d97c7200ce1e6830779ef550742ab4812cf14"
+          },
+          {
+            "path": "docs/development/desktop-app.md",
+            "sha256": "038511169889649e3c44ff1a519b18b751020373dc4880d542ca645f7efae2cf"
+          },
+          {
+            "path": "docs/development/writing-tests.md",
+            "sha256": "96b5c0bfccca6a5ecb65eb4b9f271c140fc11f719f7f0bdaaeda9d5040753356"
+          },
+          {
+            "path": "docs/README.md",
+            "sha256": "4a01d73f9a4a66ae639e0743a98b1d7798c8a7a6e2130be4ffc5390dd068f0dd"
+          }
+        ]
+      }
+    },
+    "T1.8": {
+      "commitGroup": "product-docs",
+      "id": "T1.8",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "182adbf",
+      "mergeCommit": null,
+      "verification": "Three register entries added, dated 2026-11-29, plus a Changed note on 'Keep the desktop app read-only for work'; overview desktop section updated for instructions, live updates with manual refresh, functional design with strict alignment, human notes first, hidden dismissed fog. Agreement search over docs/, GLOSSARY.md, AGENTS.md, skills/ornotes/SKILL.md: the read-only decision got the Changed note, the overview was amended, the glossary's Instructions term agrees, AGENTS.md agrees. Every relative link and anchor resolves (link checker: 0 broken). task check exit 0 at 9dcf2d7.",
+      "approval": "Persisted Autonomous mode (policy v2); orchestrator approved the three entries in revise digest f8fe9967.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The overview describes human notes inline as 'a note written for a person' without adding a glossary term, because strict-cli adds the Human note term."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "f3e56a5c3b95d390774a6db2627d5e3274aaacb1d80d00a419ecfc4d510ac5f0"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "89ebd2a44d675a94c7456c5a35847f2b2b32a79f618a1256c637f110523f81b8"
+          }
+        ]
+      }
+    },
+    "T1.9": {
+      "id": "T1.9",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5",
+        "T1.6",
+        "T1.7",
+        "T1.8"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e71555c",
+      "mergeCommit": null,
+      "verification": "At e71555c on feat/desktop-app: scripts/bootstrap.sh passed (every pinned tool installed, asdf shims first), task setup passed with no skills-lock.json change, task check exit 0 (front-end lint, svelte-check, Vitest 3 tests, build; cargo fmt check, clippy -D warnings, 41 Rust test binaries ok). task app:dev built and launched the ornotes-desktop window process with no errors in its log, and the process held no handle on ornotes.db, so the real database was untouched. The window itself could not be inspected (no accessibility permission for screenshots); its content is the single 'OR Notes' heading that page.test.ts checks. ADRs 0007 to 0009 are listed in docs/adr/README.md, the design and development docs in docs/README.md, and every relative link and anchor resolves. ADR 0007, the design doc's contract, the three register entries, the offline Changed note, and the overview agree with spec revision 3.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-07-38-351Z: automated phase verification, not a human approval.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "strict-cli-catch-up",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.2": {
+      "commitGroup": "read-only-store",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.3": {
+      "commitGroup": "overview-reads",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.4": {
+      "commitGroup": "human-note-reads",
+      "id": "T2.4",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.5": {
+      "commitGroup": "instruction-reads",
+      "id": "T2.5",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.6": {
+      "commitGroup": "skill-core",
+      "id": "T2.6",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.7": {
+      "id": "T2.7",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4",
+        "T2.5",
+        "T2.6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "commands",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.2": {
+      "commitGroup": "boundary",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.3": {
+      "commitGroup": "live-updates",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.4": {
+      "commitGroup": "deep-links",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.5": {
+      "commitGroup": "window",
+      "id": "T3.5",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.6": {
+      "id": "T3.6",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "design-foundation",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dc28719",
+      "mergeCommit": null,
+      "verification": "Front-end checks pass at dc28719: Prettier and ESLint clean, svelte-check 0 errors and 0 warnings, Vitest 58 tests (contrast of every used text and surface pair in light and dark, bundled fonts, no remote origin in any stylesheet), and the build copies static/fonts. svelte-autofixer reports no issues or suggestions for Icon, StatusGlyph, Sidebar, Toolbar, AppShell, +layout, and the stub pages. impeccable shot of the built app at 1200x800 shows the shell in the system's dark theme with Hanken Grotesk loaded from the bundle. Register: two entries dated 2026-11-29 and a Changed note on the log decision; overview updated; link checker 0 broken.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-16-14-382Z; owner's pick of treatment A relayed by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Tokens port treatment A's prototype CSS exactly; --sel normalised to #ecece8.",
+          "Fonts are committed woff2 files in static/fonts (Hanken Grotesk variable normal and italic, Fragment Mono 400, latin and latin-ext) with their OFL texts, loaded by our own @font-face; no fontsource dependency.",
+          "Vitest runs with css: true so ?raw stylesheet imports return their text.",
+          "The standard macOS title bar stays: an overlay title bar needs the window-dragging permission, which ADR 0007's pinned list lacks.",
+          "Stub pages exist for /waiting, /instructions, /about, and /w/[workspace] so typed resolve() links work; T4.3 to T4.5 replace them.",
+          "Icons are structured shape data rendered through svelte:element with the SVG namespace, never injected HTML.",
+          "The session-log icon (log) is new, drawn in the same stroke language."
+        ],
+        "failedApproaches": [
+          "Parsing icon markup with DOMParser at runtime; replaced with structured shape data."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.2, the typed API client.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/styles/tokens.css",
+            "sha256": "f5bd637d47d1ef909aaef3fc79643eafae6b2262f5e5f31467e97b26dc0aab05"
+          },
+          {
+            "path": "apps/desktop/src/lib/styles/fonts.css",
+            "sha256": "59401812b7d901a5c66386ab79d552e673e7cf908c2971d6f334fb3c9f1ced7b"
+          },
+          {
+            "path": "apps/desktop/src/lib/styles/tokens.test.ts",
+            "sha256": "3bbe44b298b92eed191aadaadc88cdb815f626790a44cbae43afe05c0261ac0e"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/shell/Sidebar.svelte",
+            "sha256": "4b141964aaa400e5ddc10e884c69fdb373170f3166dbd6800561a44b1c5866a4"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "f2477248bf984767ca203a4eeeb97bf72264e6b208bfd3a1764794c52b5de48b"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "004042b86c8513729a2501cd16c100777a6964e87cf4aaeb960cb8adac008733"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "commitGroup": "api-client",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6c43551",
+      "mergeCommit": null,
+      "verification": "At 6c43551: Prettier and ESLint clean, svelte-check 0 errors 0 warnings, Vitest 71 tests pass, including the pinned command list (21 commands), argument mapping for session_log, ApiError conversion keeping code and details, and the live query: first fetch, refetch on data-changed, refetch on refreshAll, live updates still applying after a manual refresh, error with the last good value kept, and a stopped query left out of a refresh. The design doc's contract gains session_log and the /w/<workspace>/session/<session>/log route.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-16-14-382Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Each live query listens for data-changed itself rather than one module-level listener, so tests that clear mocks between cases stay isolated.",
+          "The manual refresh is refreshAll() over a registry of active queries; the app menu's refresh event is wired by listenForMenuRefresh, used in T4.6.",
+          "Outside Tauri (a plain browser or tests without mocks) the live query skips event listening.",
+          "Test teardown stops the effect root and waits a tick before clearMocks, because unlistening is asynchronous."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The Rust command list pin in Phase 3 should read the same 21 names; Phase 2 T2.1 may adjust shapes once strict-cli lands."
+        ],
+        "nextAction": "T4.3 navigation.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/api/commands.ts",
+            "sha256": "8b486cade8bb98c2d429b2990180a2ad9e1a86cb548eb29e06bd1e3dca424651"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/live.svelte.ts",
+            "sha256": "ae444e90565fa58219de37806242c307c4afd21017e3d2baff408bd860bd7061"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/testing.ts",
+            "sha256": "2a69530ba610661e047bd1b23eb23b25324f807fd31abe72a2815bfcfad9661b"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "ece16d8538ca79191852a6568f95fe1e4b12f8bd9438b91065c560e2b8704c32"
+          }
+        ]
+      }
+    },
+    "T4.3": {
+      "commitGroup": "navigation",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.1",
+        "T4.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8a02ff3",
+      "mergeCommit": null,
+      "verification": "At 8a02ff3: Prettier and ESLint clean, svelte-check 0 errors 0 warnings, Vitest 91 tests pass, build succeeds. Tests cover the filter model (AC-014's filters to session=s1&group=waiting&needs-human=true&text=deploy and back, ADR 0003 order, unnamed parameters and invalid groups and flags left out), Copy link (the core builds the target's reference, the clipboard holds it, 'Link copied' is announced, a null target disables it), Open reference (a valid reference goes to its route; a malformed one shows the core's message and doesn't navigate; a focus request focuses the field), and the shortcuts (Cmd+L, Cmd+Shift+C, plain Cmd+C left alone). svelte-autofixer reports no issues or suggestions for every new or changed component and route.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-16-14-382Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Every ADR 0009 route exists as a stub page that sets the current view's reference target; Phases 5 to 8 replace the Placeholder content.",
+          "Deep links (onOpenReference) and the Open reference field share openReference(), which calls resolve_reference and goes to the returned app path.",
+          "Copy link goes through the core's build_reference and the clipboard plugin's writeText; announcements go through one polite live region.",
+          "testing-library cleanup runs through src/vitest-setup.ts; render a component with a prop named target via { props: { ... } }, because target is also a mount option.",
+          "Added @tauri-apps/plugin-clipboard-manager 2.5.0 (JS); Phase 3 registers the Rust plugin with only clipboard-manager:allow-write-text."
+        ],
+        "failedApproaches": [
+          "Passing { target } directly to render() mounted into a non-element."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.4, T4.5, and T4.6.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/filter.ts",
+            "sha256": "73366197b9b1eff0af96d8f5c7746664afc599285060458dfd37132f73529713"
+          },
+          {
+            "path": "apps/desktop/src/lib/nav/open.ts",
+            "sha256": "c3306b1a276d2ceba28256f0f6771438201be6548d1b8f8b621e31af207629b1"
+          },
+          {
+            "path": "apps/desktop/src/lib/nav/copy.ts",
+            "sha256": "d09295065447a9263237a156337b791815389488166e2d5cd9ef7b512e78258f"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/shell/OpenReference.svelte",
+            "sha256": "f0562f786f310e0672fecbaf375853c1d2b0ea5271fe796366095349e904347c"
+          },
+          {
+            "path": "apps/desktop/src/routes/+layout.svelte",
+            "sha256": "154109b139ef0c503a1c9ec9fe6d10fbfcd2373d0816547f5878f117d2ac4ff6"
+          }
+        ]
+      }
+    },
+    "T4.4": {
+      "commitGroup": "workspace-list",
+      "id": "T4.4",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "81d4cde",
+      "mergeCommit": null,
+      "verification": "At 81d4cde: Prettier and ESLint clean, svelte-check 0 errors 0 warnings, Vitest 115 tests pass, build succeeds and contains none of the dev fixtures. Tests cover AC-007 (cards keep the backend's most recently active first order; each shows its repository path or 'No repository', relative last activity with an exact time on hover, open sessions, entries waiting on you, and a copy link), the empty list's guidance, the three database-state screens (FR-002), and relative times. svelte-autofixer reports no issues or suggestions for DatabaseState, WorkspaceCard, Crumbs, RelativeTime, +page, and +layout. Screenshots of the list through the dev fixtures at 1440x900 in light and dark match treatment A, with the Workspaces title and the Waiting on you heading on one baseline.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-16-14-382Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The root layout holds the app-wide live queries (database_status, workspaces, waiting_on_you) for the sidebar and the database-state screens, which replace every screen while the database isn't ready.",
+          "The home page beside the cards shows the prototype's Waiting on you queue, newest first; the sidebar's per-workspace number is its waiting-on-you count.",
+          "Card padding is 16/24 on the spacing scale (the prototype's 20 isn't on it); metric columns are 112 px each so they line up across cards.",
+          "A dev-only fixture backend (src/lib/api/fixtures.ts) installs from +layout.ts when DEV and outside Tauri; ?theme=light forces the light tokens for screenshots on a dark Mac via data-theme, without duplicating the dark values.",
+          "Relative times re-render every 30 s through a createSubscriber clock.",
+          "Failed unlisten calls are caught: they fail only when the IPC is gone.",
+          "Copy link in the toolbar hides on screens with nothing to link to."
+        ],
+        "failedApproaches": [
+          "Headless Brave with --virtual-time-budget hung on Vite's socket, and without it wrote no screenshot; impeccable shot works."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.5, the workspace shell.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/+page.svelte",
+            "sha256": "3067f3da2f8b2ef71f47a3d31eec787a3a7716dfa3f3ddd979d46d9d4ab75901"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/WorkspaceCard.svelte",
+            "sha256": "82cee660fe2cd32be9c4cad54e2467ab22f0b3cbeb6cdf4ee167fe7d3d94a4e2"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/DatabaseState.svelte",
+            "sha256": "38caec08c16a6e230af1262c601d98190b48a262a6cd049c6bc59bbeb813e8f4"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/fixtures.ts",
+            "sha256": "7322bde6f053db89b9194f12092b045a31ba4d92d8eab6c263246e1016b48232"
+          },
+          {
+            "path": "apps/desktop/src/routes/+layout.svelte",
+            "sha256": "db4a2dd691035a09bc3e07f735bd43cbd1b769602f11ddd8d5ecae0147a6d78f"
+          },
+          {
+            "path": "apps/desktop/src/lib/styles/tokens.css",
+            "sha256": "16a2b507e44134cb21aea52b09a2213e72d9b8116ce6aa6a7d0181710cd3db68"
+          }
+        ]
+      }
+    },
+    "T4.5": {
+      "commitGroup": "workspace-shell",
+      "id": "T4.5",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "17e271a",
+      "mergeCommit": null,
+      "verification": "At 17e271a: Prettier and ESLint clean, svelte-check 0 errors 0 warnings, Vitest 134 tests pass. Tests cover AC-013 (a workspace last viewed as a map opens as a map, a second workspace opens as a list, an unknown stored view and failing storage fall back to the list without throwing), AC-016 (only open sessions listed by default with harness, last activity, unfinished and open fog counts; closed ones on request; selecting a session links the session filter; each session links its Log), and the tab model (the right tab per route, filters kept per tab). svelte-autofixer reports no issues or suggestions for SessionsMenu, WorkspaceHeader, and the workspace layout. A screenshot through the dev fixtures shows the header in treatment A with the Log tab for the chosen session.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-16-14-382Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The header shows on the tab routes only (list, map, kanban, activity, instructions, a session's log); entry detail and its versions have no header, as in the prototype.",
+          "Sessions live in a menu at the header's right instead of an inline row, so many sessions fit; it closes on Escape or when focus leaves it.",
+          "/w/[workspace] redirects in +page.ts to the remembered view; afterNavigate records list, map, or kanban as the last view.",
+          "Choosing a session from Instructions or a Log goes to the list with that session's filter.",
+          "dismissedFog is a shared preference (off by default) for Phases 6 and 7."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.7, the owner's first look.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/prefs/preferences.svelte.ts",
+            "sha256": "205ec274d0caec958671610c5d7f9feb197872ae88e09c8da264ebb51faa6f97"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/workspace/WorkspaceHeader.svelte",
+            "sha256": "4dadf83a11763c2d033ff0732341e05859e0b682e43a6524fcbdfc39179fb278"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/workspace/SessionsMenu.svelte",
+            "sha256": "a3fc2343ad79a34be19bee98ef4db59274064fd688efec35d68a0409a7eda3ba"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/workspace/views.ts",
+            "sha256": "fa79e0ce2804e1bd2e2a790a568c3efffec60887a4237c5d02f327e67a948390"
+          },
+          {
+            "path": "apps/desktop/src/routes/w/[workspace]/+layout.svelte",
+            "sha256": "03bd16bd8f719f6c0c61b2f48d63116cb3f25d5df479cbba7df78a989c50291c"
+          }
+        ]
+      }
+    },
+    "T4.6": {
+      "commitGroup": "manual-refresh",
+      "id": "T4.6",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.1",
+        "T4.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0401264",
+      "mergeCommit": null,
+      "verification": "At 0401264: Prettier and ESLint clean, svelte-check 0 errors 0 warnings, Vitest 98 tests pass, build succeeds. Tests cover AC-036: pressing Refresh re-reads both live queries on screen, announces 'Refreshed' politely, and finishes; the app menu's refresh event re-reads the view; Cmd+R maps to the refresh shortcut (the layout prevents its default, so the webview never reloads); the live-query tests already show filters' values kept during a refetch and live updates applying after a manual refresh. svelte-autofixer reports no issues or suggestions for RefreshControl and +layout.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-16-14-382Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The toolbar shows the prototype's quiet 'Live, updated HH:MM' status, stamped whenever any live query receives data.",
+          "The refresh icon turns once while a refresh runs; reduced motion turns it off through base.css.",
+          "freshness.updatedAt is a number, not a Date, to satisfy svelte/prefer-svelte-reactivity.",
+          "Tests that use runes are named *.svelte.test.ts."
+        ],
+        "failedApproaches": [
+          "$effect.root in a plain .test.ts file fails with rune_outside_svelte."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.4 and T4.5.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/refresh.svelte.ts",
+            "sha256": "5e015643b5bae58bed4bab833b21de6ebe61b7017d08a9dc476965bdc0cfb801"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/shell/RefreshControl.svelte",
+            "sha256": "a94dfbd9601ba0be1c29e640f4831035c66096a0efbbbdd59090aaa8903de0c3"
+          },
+          {
+            "path": "apps/desktop/src/lib/nav/shortcuts.ts",
+            "sha256": "780a906bf03c3dab5a5cd0041d7d93b61a2da195f073f97542f449c854a43e23"
+          },
+          {
+            "path": "apps/desktop/src/routes/+layout.svelte",
+            "sha256": "083d58e79de0ca781b06f0a4b5bbcf2ea8ef35fc0b876736090f98544473d006"
+          }
+        ]
+      }
+    },
+    "T4.7": {
+      "commitGroup": "design-first-look",
+      "id": "T4.7",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.4",
+        "T4.5",
+        "T4.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "89d49e3",
+      "mergeCommit": null,
+      "verification": "The owner approved the first look on 2026-11-29 with an approving review and no comments on https://glasspage.ai/p/2ya7qe4g43rzbgdh3s0q, which showed ten screenshots in light and dark: the workspace list, the workspace shell, the Sessions menu open, a session's Log tab (a mock in the approved prototype's style), and the design system. The approval covers the standard title bar, the sessions menu, and 16/24 card padding. docs/design/desktop-app.md records the date and those departures at 89d49e3; link checker 0 broken.",
+      "approval": "The owner's approval of the look, relayed by the orchestrator on 2026-11-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The approval date and the three approved departures are in docs/design/desktop-app.md's Visual design section.",
+          "T7.6's Log tab uses the built screens' time format (relative times, with the toolbar's locale clock), not the mock's 24-hour '23:34'."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.8 waits for Phase 3 to be integrated so task app:dev opens the real database read-only.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "39c7626fb37fa487732fa6c425ef500cef48f6394cff5fb0bbbc43ba21f98388"
+          }
+        ]
+      }
+    },
+    "T4.8": {
+      "id": "T4.8",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.1",
+        "T4.2",
+        "T4.3",
+        "T4.4",
+        "T4.5",
+        "T4.6",
+        "T4.7"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "filters",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.2": {
+      "commitGroup": "list-view",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.3": {
+      "commitGroup": "kanban-view",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.4": {
+      "id": "T5.4",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1",
+        "T5.2",
+        "T5.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "map-layout",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.2": {
+      "commitGroup": "map-render",
+      "id": "T6.2",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P4",
+        "T6.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.3": {
+      "commitGroup": "map-navigation",
+      "id": "T6.3",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P4",
+        "T6.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.4": {
+      "id": "T6.4",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P4",
+        "T6.1",
+        "T6.2",
+        "T6.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.1": {
+      "commitGroup": "markdown",
+      "id": "T7.1",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.2": {
+      "commitGroup": "entry-detail",
+      "id": "T7.2",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P4",
+        "T7.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.3": {
+      "commitGroup": "versions",
+      "id": "T7.3",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P4",
+        "T7.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.4": {
+      "commitGroup": "activity",
+      "id": "T7.4",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.5": {
+      "commitGroup": "waiting",
+      "id": "T7.5",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P4",
+        "T7.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.6": {
+      "commitGroup": "session-log",
+      "id": "T7.6",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.7": {
+      "id": "T7.7",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P4",
+        "T7.1",
+        "T7.2",
+        "T7.3",
+        "T7.4",
+        "T7.5",
+        "T7.6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P8": {
+      "id": "P8",
+      "kind": "phase",
+      "phaseId": "P8",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T8.1": {
+      "commitGroup": "about",
+      "id": "T8.1",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T8.2": {
+      "commitGroup": "skill-management",
+      "id": "T8.2",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P4",
+        "T8.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T8.3": {
+      "commitGroup": "instructions-screen",
+      "id": "T8.3",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T8.4": {
+      "commitGroup": "instructions-tab",
+      "id": "T8.4",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P4",
+        "T8.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T8.5": {
+      "id": "T8.5",
+      "kind": "manual-verification",
+      "phaseId": "P8",
+      "dependencies": [
+        "P4",
+        "T8.1",
+        "T8.2",
+        "T8.3",
+        "T8.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P9": {
+      "id": "P9",
+      "kind": "phase",
+      "phaseId": "P9",
+      "dependencies": [
+        "P5",
+        "P6",
+        "P7",
+        "P8"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T9.1": {
+      "commitGroup": "accessibility",
+      "id": "T9.1",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P5",
+        "P6",
+        "P7",
+        "P8"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T9.2": {
+      "commitGroup": "boundary-ui",
+      "id": "T9.2",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P5",
+        "P6",
+        "P7",
+        "P8"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T9.3": {
+      "commitGroup": "performance",
+      "id": "T9.3",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P5",
+        "P6",
+        "P7",
+        "P8"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T9.4": {
+      "commitGroup": "handoff",
+      "id": "T9.4",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "T9.1",
+        "T9.2",
+        "T9.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T9.5": {
+      "id": "T9.5",
+      "kind": "manual-verification",
+      "phaseId": "P9",
+      "dependencies": [
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "T9.1",
+        "T9.2",
+        "T9.3",
+        "T9.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P10": {
+      "id": "P10",
+      "kind": "phase",
+      "phaseId": "P10",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T10.1": {
+      "id": "T10.1",
+      "kind": "manual-verification",
+      "phaseId": "P10",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

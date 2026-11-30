@@ -1,0 +1,622 @@
+// Dev-only fixture backend: answers every command in the contract from the
+// invented data in data.ts, so `pnpm dev` in a plain browser shows every
+// screen before the backend's commands exist. The root layout installs it
+// only when import.meta.env.DEV is set outside Tauri, so it's never in a
+// build. Every result keeps the contract's shapes (types.ts) exactly.
+import { mockIPC } from '@tauri-apps/api/mocks';
+import type {
+	ActivityItem,
+	EntryDetail,
+	EntrySummary,
+	Filter,
+	FogItem,
+	Group,
+	Instruction,
+	MapNode,
+	Rollup,
+	MapResult,
+	ReferenceTarget,
+	SetupOptions,
+	SkillStatus,
+	Version
+} from '../types';
+import setupPrompts from './setup-prompts.json';
+import {
+	entries,
+	fog,
+	instructions,
+	logLines,
+	sessions,
+	workflows,
+	workspaces,
+	type FixtureEntry
+} from './data';
+
+const APP_VERSION = '0.1.0';
+const SKILL_HASH = '4f1c2a9e7b3d5c80';
+const skill: SkillStatus = {
+	harness: 'claude-code',
+	path: '~/.claude/skills/ornotes/SKILL.md',
+	installed: true,
+	version: '0.0.9',
+	content: '0be7a41d93c2e6f5',
+	copy: 'outdated'
+};
+// The settings the CLI and the app share, as the core keeps them.
+const updateSettings = {
+	check_for_updates: true,
+	last_checked_at: null as string | null,
+	latest_release: null as string | null,
+	acknowledged_releases: [] as string[]
+};
+const updateStatus = () => ({
+	enabled: false,
+	reason:
+		"Updates aren't available yet: OR Notes isn't published, so there's no release to check for or download.",
+	settings: { ...updateSettings },
+	settings_path: '~/Library/Application Support/com.exaby73.ornotes/settings.json',
+	availability: { state: 'unknown' as const },
+	repository: 'exaby73/or-notes'
+});
+
+class Refusal {
+	constructor(
+		readonly code: string,
+		readonly message: string,
+		readonly details: Record<string, unknown> | null = null
+	) {}
+}
+
+function statusOf(workflow: string, status: string): { group: Group; needs_human: boolean } {
+	const found = workflows.find((w) => w.name === workflow)?.statuses.find((s) => s.name === status);
+	return { group: found?.group ?? 'todo', needs_human: found?.needs_human ?? false };
+}
+
+function list(workspace: string): FixtureEntry[] {
+	const found = entries[workspace];
+	if (!found)
+		throw new Refusal('WORKSPACE_NOT_FOUND', `No workspace named ${workspace}.`, { workspace });
+	return found;
+}
+
+function find(workspace: string, id: string): FixtureEntry {
+	const found = list(workspace).find((e) => e.id === id);
+	if (!found)
+		throw new Refusal('ENTRY_NOT_FOUND', `No entry ${id} in ${workspace}.`, { entry: id });
+	return found;
+}
+
+function summary(e: FixtureEntry): EntrySummary {
+	const last = e.versions[e.versions.length - 1];
+	const { group, needs_human } = statusOf(e.workflow, e.status);
+	return {
+		id: e.id,
+		title: e.title,
+		workflow: e.workflow,
+		status: e.status,
+		status_group: group,
+		needs_human,
+		session: e.session,
+		parent: e.parent,
+		version: e.versions.length,
+		updated_at: last.written_at,
+		deleted: e.deleted,
+		has_human_note: last.human_note !== null
+	};
+}
+
+function detail(e: FixtureEntry): EntryDetail {
+	const last = e.versions[e.versions.length - 1];
+	return {
+		...summary(e),
+		body: last.body,
+		blocked_by: e.blocked_by,
+		related_to: e.related_to,
+		created_at: e.created_at
+	};
+}
+
+function matches(e: FixtureEntry, filter: Filter): boolean {
+	const s = summary(e);
+	if (filter.deleted ? !e.deleted : e.deleted) return false;
+	if (!filter.all && !filter.deleted && s.status_group === 'done') return false;
+	if (filter.session && e.session !== filter.session) return false;
+	if (filter.workflow && e.workflow !== filter.workflow) return false;
+	if (filter.status && e.status !== filter.status) return false;
+	if (filter.group && s.status_group !== filter.group) return false;
+	if (filter.needs_human && !s.needs_human) return false;
+	if (filter.parent && e.parent !== filter.parent) return false;
+	if (filter.text) {
+		const text = filter.text.toLowerCase();
+		const body = e.versions[e.versions.length - 1].body.toLowerCase();
+		if (!e.title.toLowerCase().includes(text) && !body.includes(text)) return false;
+	}
+	return true;
+}
+
+function fogFor(workspace: string): FogItem[] {
+	return fog[workspace] ?? [];
+}
+
+/** What's inside an entry at any depth, as the core rolls it up (FR-040). */
+function rollupOf(workspace: string, e: FixtureEntry): Rollup | null {
+	const all = list(workspace).filter((c) => !c.deleted);
+	const groupOf = (id: string) => {
+		const found = all.find((c) => c.id === id);
+		return found ? statusOf(found.workflow, found.status).group : 'done';
+	};
+	const rollup: Rollup = { waiting: [], done: 0, total: 0, open_fog: 0, blocked: 0 };
+	const stack = all.filter((c) => c.parent === e.id);
+	if (stack.length === 0) return null;
+	while (stack.length) {
+		const next = stack.pop()!;
+		const { group, needs_human } = statusOf(next.workflow, next.status);
+		rollup.total += 1;
+		if (group === 'done') rollup.done += 1;
+		if (needs_human) rollup.waiting.push({ id: next.id, title: next.title, parent: next.parent });
+		if (group === 'todo' && next.blocked_by.some((b) => groupOf(b) !== 'done')) rollup.blocked += 1;
+		rollup.open_fog += fogFor(workspace).filter(
+			(f) => f.entry === next.id && f.resolution === null
+		).length;
+		stack.push(...all.filter((c) => c.parent === next.id));
+	}
+	rollup.waiting.sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)));
+	return rollup;
+}
+
+function node(workspace: string, e: FixtureEntry): MapNode {
+	const s = summary(e);
+	return {
+		id: e.id,
+		title: e.title,
+		session: e.session,
+		status: e.status,
+		status_group: s.status_group,
+		needs_human: s.needs_human,
+		has_human_note: s.has_human_note,
+		blocked_by: e.blocked_by,
+		children: list(workspace)
+			.filter((c) => c.parent === e.id && !c.deleted)
+			.map((c) => node(workspace, c)),
+		fog: fogFor(workspace).filter((f) => f.entry === e.id),
+		rollup: rollupOf(workspace, e)
+	};
+}
+
+function map(workspace: string, scope: { session?: string; entry?: string }): MapResult {
+	if (scope.entry) {
+		return { scope: 'entry', entry: node(workspace, find(workspace, scope.entry)), sessions: [] };
+	}
+	const names = scope.session
+		? [scope.session]
+		: [...new Set(list(workspace).map((e) => e.session))];
+	return {
+		scope: scope.session ? 'session' : 'workspace',
+		entry: null,
+		sessions: names.map((session) => ({
+			session,
+			entries: list(workspace)
+				.filter((e) => e.session === session && e.parent === null && !e.deleted)
+				.map((e) => node(workspace, e)),
+			fog: fogFor(workspace).filter((f) => f.session === session && f.entry === null)
+		}))
+	};
+}
+
+/** A unified line diff in the core's shape (similar's unified_diff), or null when equal. */
+function lineDiff(before: string, after: string, from: number, to: number): string | null {
+	if (before === after) return null;
+	const a = before.split('\n');
+	const b = after.split('\n');
+	const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
+	for (let i = a.length - 1; i >= 0; i--)
+		for (let j = b.length - 1; j >= 0; j--)
+			lcs[i][j] = a[i] === b[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+	const lines: string[] = [];
+	let i = 0;
+	let j = 0;
+	while (i < a.length || j < b.length) {
+		if (i < a.length && j < b.length && a[i] === b[j]) {
+			lines.push(` ${a[i++]}`);
+			j++;
+		} else if (j < b.length && (i === a.length || lcs[i][j + 1] >= lcs[i + 1][j])) {
+			lines.push(`+${b[j++]}`);
+		} else {
+			lines.push(`-${a[i++]}`);
+		}
+	}
+	return (
+		[
+			`--- version ${from}`,
+			`+++ version ${to}`,
+			`@@ -1,${a.length} +1,${b.length} @@`,
+			...lines
+		].join('\n') + '\n'
+	);
+}
+
+function versionOf(workspace: string, id: string, n: number) {
+	const e = find(workspace, id);
+	const found = e.versions[n - 1];
+	if (!found)
+		throw new Refusal('VERSION_NOT_FOUND', `${id} has no version ${n}.`, { entry: id, version: n });
+	return { e, found };
+}
+
+function version(workspace: string, id: string, n: number): Version {
+	const { e, found } = versionOf(workspace, id, n);
+	const { group, needs_human } = statusOf(e.workflow, found.status);
+	return {
+		entry: e.id,
+		version: n,
+		written_at: found.written_at,
+		session: found.session,
+		changed: found.changed,
+		snapshot: {
+			title: found.title,
+			body: found.body,
+			workflow: e.workflow,
+			status: found.status,
+			status_group: group,
+			needs_human,
+			session: e.session,
+			parent: e.parent,
+			blocked_by: e.blocked_by,
+			related_to: e.related_to,
+			deleted: n === e.versions.length ? e.deleted : false,
+			has_human_note: found.human_note !== null
+		}
+	};
+}
+
+function activity(
+	workspace: string,
+	session?: string,
+	before?: number
+): { items: ActivityItem[]; next_before: number | null } {
+	let id = 0;
+	const all: ActivityItem[] = [];
+	for (const e of list(workspace)) {
+		e.versions.forEach((ver, index) => {
+			all.push({
+				version_id: 0,
+				entry: e.id,
+				title: ver.title,
+				version: index + 1,
+				session: ver.session,
+				written_at: ver.written_at,
+				changed: ver.changed
+			});
+		});
+	}
+	// Pad the feed so it pages: older, invented edits to e4.
+	for (let k = 0; k < 140; k++) {
+		all.push({
+			version_id: 0,
+			entry: 'e4',
+			title: 'Desktop app track (Tauri + SvelteKit, read-only)',
+			version: 1,
+			session: 'orchestrator',
+			written_at: new Date(
+				Date.parse(all[0]?.written_at ?? new Date().toISOString()) - (3000 + k * 30) * 60_000
+			).toISOString(),
+			changed: ['body']
+		});
+	}
+	all.sort((x, y) => Date.parse(x.written_at) - Date.parse(y.written_at));
+	for (const item of all) item.version_id = ++id;
+	all.reverse();
+	const shown = all.filter(
+		(item) =>
+			(!session || item.session === session) && (before === undefined || item.version_id < before)
+	);
+	const page = shown.slice(0, 100);
+	return { items: page, next_before: shown.length > 100 ? page[page.length - 1].version_id : null };
+}
+
+function sessionLog(workspace: string, session: string, before?: number) {
+	const lines = (logLines[`${workspace}/${session}`] ?? []).filter(
+		(l) => before === undefined || l.row < before
+	);
+	const page = lines.slice(0, 100);
+	return { lines: page, next_before: lines.length > 100 ? page[page.length - 1].row : null };
+}
+
+const encode = (value: string) =>
+	encodeURIComponent(value).replace(
+		/[!'()*]/g,
+		(c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+	);
+
+function buildReference(target: ReferenceTarget): string {
+	switch (target.kind) {
+		case 'workspace':
+			return `ornotes://${target.workspace}`;
+		case 'session':
+			return `ornotes://${target.workspace}/session/${encode(target.session)}`;
+		case 'entry':
+			return `ornotes://${target.workspace}/entry/${target.entry}`;
+		case 'human_note':
+			return `ornotes://${target.workspace}/entry/${target.entry}/human-note`;
+		case 'version':
+			return `ornotes://${target.workspace}/entry/${target.entry}/version/${target.version}`;
+		case 'compare':
+			return `ornotes://${target.workspace}/entry/${target.entry}/compare/${target.from}..${target.to}`;
+		case 'view': {
+			const order: [keyof Filter, string][] = [
+				['session', 'session'],
+				['workflow', 'workflow'],
+				['status', 'status'],
+				['group', 'group'],
+				['needs_human', 'needs-human'],
+				['parent', 'parent'],
+				['text', 'text'],
+				['all', 'all'],
+				['deleted', 'deleted']
+			];
+			const parts = order
+				.filter(([key]) => target.filter[key] !== undefined && target.filter[key] !== false)
+				.map(([key, name]) => `${name}=${encode(String(target.filter[key]))}`);
+			return `ornotes://${target.workspace}/entries${parts.length ? `?${parts.join('&')}` : ''}`;
+		}
+		case 'instruction':
+			return target.workspace
+				? `ornotes://${target.workspace}/instruction/${target.instruction}`
+				: `ornotes:///instruction/${target.instruction}`;
+	}
+}
+
+function resolveReference(reference: string): { route: string } {
+	const invalid = () =>
+		new Refusal(
+			'INVALID_REFERENCE',
+			`'${reference}' isn't a valid reference: it must start with ornotes:// and name something OR Notes holds.`,
+			{ reference }
+		);
+	const match = reference.match(/^ornotes:\/\/([a-z0-9-]*)(\/[^?#]*)?(\?[^#]*)?$/);
+	if (!match) throw invalid();
+	const [, workspace, path = '', query = ''] = match;
+	const parts = path.split('/').filter(Boolean);
+	if (!workspace) {
+		if (
+			parts[0] === 'instruction' &&
+			instructions.some((i) => i.id === parts[1] && i.layer !== 'workspace')
+		)
+			return { route: `/instructions?focus=${parts[1]}` };
+		throw invalid();
+	}
+	list(workspace);
+	if (parts.length === 0) return { route: `/w/${workspace}` };
+	if (parts[0] === 'entries' && parts.length === 1)
+		return { route: `/w/${workspace}/list${query}` };
+	if (parts[0] === 'session' && parts.length === 2)
+		return { route: `/w/${workspace}/list?session=${parts[1]}` };
+	if (parts[0] === 'instruction' && parts.length === 2) {
+		if (!instructions.some((i) => i.id === parts[1] && i.layer === 'workspace'))
+			throw new Refusal('INSTRUCTION_NOT_FOUND', `No instruction ${parts[1]} in ${workspace}.`);
+		return { route: `/w/${workspace}/instructions?focus=${parts[1]}` };
+	}
+	if (parts[0] === 'entry' && parts[1]) {
+		find(workspace, parts[1]);
+		const base = `/w/${workspace}/entry/${parts[1]}`;
+		if (parts.length === 2) return { route: base };
+		if (parts[2] === 'human-note' && parts.length === 3) return { route: `${base}/human-note` };
+		if (parts[2] === 'version' && parts.length === 4)
+			return { route: `${base}/version/${parts[3]}` };
+		if (parts[2] === 'compare' && parts.length === 4)
+			return { route: `${base}/compare/${parts[3]}` };
+	}
+	throw invalid();
+}
+
+type Args = Record<string, unknown>;
+
+const handlers: Record<string, (args: Args) => unknown> = {
+	database_status: () => ({
+		state: 'ready',
+		path: '~/Library/Application Support/com.exaby73.ornotes/ornotes.db',
+		schema_version: 3,
+		app_schema_version: 3
+	}),
+	workspaces: () => ({ workspaces }),
+	waiting_on_you: () => {
+		const groups = Object.keys(entries)
+			.map((workspace) => ({
+				workspace,
+				entries: list(workspace)
+					.filter((e) => !e.deleted && summary(e).needs_human)
+					.map(summary)
+					.sort((x, y) => Date.parse(y.updated_at) - Date.parse(x.updated_at))
+			}))
+			.filter((g) => g.entries.length > 0);
+		return { total: groups.reduce((n, g) => n + g.entries.length, 0), workspaces: groups };
+	},
+	workspace: ({ workspace }) => {
+		const card = workspaces.find((w) => w.name === workspace);
+		if (!card) throw new Refusal('WORKSPACE_NOT_FOUND', `No workspace named ${String(workspace)}.`);
+		const { name, repo_root, created_at, last_activity_at } = card;
+		return {
+			workspace: { name, repo_root, created_at, last_activity_at },
+			sessions,
+			workflows,
+			reference: card.reference
+		};
+	},
+	entries: ({ workspace, filter }) => {
+		const f = (filter ?? {}) as Filter;
+		return {
+			entries: list(String(workspace))
+				.filter((e) => matches(e, f))
+				.map((e) => ({ ...summary(e), rollup: rollupOf(String(workspace), e) })),
+			fog: fogFor(String(workspace)).filter((item) => !f.session || item.session === f.session)
+		};
+	},
+	map: ({ workspace, scope }) =>
+		map(String(workspace), (scope ?? {}) as { session?: string; entry?: string }),
+	entry: ({ workspace, entry }) => {
+		const e = find(String(workspace), String(entry));
+		const all = list(String(workspace));
+		return {
+			entry: detail(e),
+			children: all.filter((c) => c.parent === e.id).map(summary),
+			blocks: all.filter((c) => c.blocked_by.includes(e.id)).map(summary),
+			fog: fogFor(String(workspace)).filter((f) => f.entry === e.id),
+			deleted_links: []
+		};
+	},
+	human_note: ({ workspace, entry, version: n }) => {
+		const e = find(String(workspace), String(entry));
+		const index = n === undefined ? e.versions.length : Number(n);
+		const { found } = versionOf(String(workspace), String(entry), index);
+		return { entry: e.id, version: index, human_note: found.human_note };
+	},
+	history: ({ workspace, entry }) => {
+		const e = find(String(workspace), String(entry));
+		return {
+			entry: e.id,
+			versions: e.versions.map((ver, i) => ({
+				version: i + 1,
+				written_at: ver.written_at,
+				session: ver.session,
+				changed: ver.changed,
+				reason: ver.reason
+			}))
+		};
+	},
+	version: ({ workspace, entry, version: n }) => ({
+		version: version(String(workspace), String(entry), Number(n))
+	}),
+	compare: ({ workspace, entry, from, to }) => {
+		const a = version(String(workspace), String(entry), Number(from));
+		const b = version(String(workspace), String(entry), Number(to));
+		const fields = (['title', 'status', 'status_group', 'needs_human', 'deleted'] as const)
+			.filter((field) => a.snapshot[field] !== b.snapshot[field])
+			.map((field) => ({ field, before: a.snapshot[field], after: b.snapshot[field] }));
+		const notes = versionOf(String(workspace), String(entry), Number(from)).found.human_note ?? '';
+		const notesAfter =
+			versionOf(String(workspace), String(entry), Number(to)).found.human_note ?? '';
+		return {
+			diff: {
+				entry: a.entry,
+				from: Number(from),
+				to: Number(to),
+				fields,
+				body_diff: lineDiff(
+					String(a.snapshot.body),
+					String(b.snapshot.body),
+					Number(from),
+					Number(to)
+				),
+				human_note_diff: lineDiff(notes, notesAfter, Number(from), Number(to))
+			}
+		};
+	},
+	activity: ({ workspace, session, before }) =>
+		activity(String(workspace), session as string | undefined, before as number | undefined),
+	session_log: ({ workspace, session, before }) =>
+		sessionLog(String(workspace), String(session), before as number | undefined),
+	machine_instructions: () => {
+		const byHarness = new Map<string, Instruction[]>();
+		for (const i of instructions.filter((i) => i.layer === 'harness')) {
+			byHarness.set(i.harness!, [...(byHarness.get(i.harness!) ?? []), i]);
+		}
+		return {
+			global: instructions.filter((i) => i.layer === 'global'),
+			harness: [...byHarness].map(([harness, list]) => ({ harness, instructions: list }))
+		};
+	},
+	workspace_instructions: ({ workspace }) => {
+		list(String(workspace));
+		return {
+			instructions:
+				workspace === 'or-notes' ? instructions.filter((i) => i.layer === 'workspace') : [],
+			workflows
+		};
+	},
+	build_reference: ({ target }) => ({ reference: buildReference(target as ReferenceTarget) }),
+	resolve_reference: ({ reference }) => resolveReference(String(reference)),
+	// The core's own text for the default repository and session, which a
+	// Rust test keeps equal to the core (FR-046).
+	setup_prompt: ({ options }) => {
+		const o = options as SetupOptions;
+		const prompt = (setupPrompts as Record<string, string>)[
+			o.repository_rule ? `${o.harness}+rule` : o.harness
+		];
+		if (!prompt)
+			throw new Refusal('HARNESS_UNKNOWN', `'${o.harness}' isn't a harness OR Notes knows`);
+		return { prompt };
+	},
+	app_versions: () => ({
+		app: { version: APP_VERSION },
+		cli: { found: true, version: APP_VERSION, path: '~/.local/bin/ornotes', matches: true },
+		skills: [{ ...skill }],
+		skill: { version: APP_VERSION, content: SKILL_HASH, acknowledged: skill.copy === 'current' },
+		project_copies: [
+			{
+				workspace: 'skills',
+				path: '~/dev/skills/.claude/skills/ornotes/SKILL.md',
+				copy: 'outdated' as const
+			}
+		],
+		about: {
+			license: 'MIT',
+			repository: 'https://github.com/exaby73/or-notes',
+			data_dir: '~/Library/Application Support/com.exaby73.ornotes'
+		},
+		mismatch: skill.installed && skill.version !== APP_VERSION
+	}),
+	skill_install: () =>
+		Object.assign(skill, {
+			installed: true,
+			version: APP_VERSION,
+			content: SKILL_HASH,
+			copy: 'current'
+		}),
+	skill_update: () =>
+		Object.assign(skill, {
+			installed: true,
+			version: APP_VERSION,
+			content: SKILL_HASH,
+			copy: 'current'
+		}),
+	skill_remove: () =>
+		Object.assign(skill, { installed: false, version: null, content: null, copy: 'missing' }),
+	update_status: () => updateStatus(),
+	set_update_check: ({ enabled }) => {
+		updateSettings.check_for_updates = Boolean(enabled);
+		return updateStatus();
+	},
+	check_for_updates: () => ({
+		check: { outcome: 'disabled', reason: updateStatus().reason },
+		status: updateStatus()
+	}),
+	reveal_data_folder: () => null,
+	'plugin:clipboard-manager|write_text': () => null
+};
+
+/**
+ * Answers the app's commands from the sample data. `onCall` hears each
+ * command and its arguments first, for tests that check what a view calls.
+ */
+export function installFixtures(onCall?: (command: string, args: Args) => void): void {
+	mockIPC(
+		(command, payload) => {
+			onCall?.(command, (payload ?? {}) as Args);
+			const handler = handlers[command];
+			if (!handler)
+				throw {
+					code: 'NOT_BUILT',
+					message: `${command} isn't in the dev fixtures.`,
+					details: null
+				};
+			try {
+				return handler((payload ?? {}) as Args);
+			} catch (reason) {
+				if (reason instanceof Refusal)
+					throw { code: reason.code, message: reason.message, details: reason.details };
+				throw reason;
+			}
+		},
+		{ shouldMockEvents: true }
+	);
+}

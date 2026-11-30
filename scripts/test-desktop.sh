@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Runs the desktop app's Rust tests with every path to the person's own data
+# pointing at a folder that doesn't exist: HOME, CLAUDE_CONFIG_DIR,
+# ORNOTES_DATA_DIR, and SHELL. A test that still reaches the real machine,
+# through code its text doesn't name, then fails instead of reading real data
+# (writing-tests.md). Arguments go to `cargo test`.
+set -euo pipefail
+
+# The toolchain's own folders, found while HOME is still the real one, so
+# cargo and rustc keep working with HOME moved.
+export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+export ASDF_DATA_DIR="${ASDF_DATA_DIR:-$HOME/.asdf}"
+
+# Each path lies inside a regular file, so reading it, or creating a folder
+# or file there, fails with "not a directory".
+missing="$(mktemp)"
+trap 'rm -f "$missing"' EXIT
+HOME="$missing/home" \
+	CLAUDE_CONFIG_DIR="$missing/claude" \
+	ORNOTES_DATA_DIR="$missing/data" \
+	SHELL="$missing/shell" \
+	cargo test --locked -p ornotes-desktop "$@"

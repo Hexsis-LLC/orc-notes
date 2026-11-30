@@ -91,9 +91,9 @@ pub enum Kind {
     Read,
     /// Changes the database; meets the skill gate first.
     Write,
-    /// Manages the skill itself (`skills install`, `skills status`, and
-    /// `skills ack`), so the skill gate never blocks the command that clears
-    /// it.
+    /// Manages the skill itself (`skills install`, `skills status`, `skills
+    /// ack`, and `skills remove`), so the skill gate never blocks the command
+    /// that clears it.
     Skills,
 }
 
@@ -187,7 +187,10 @@ impl Command {
                 CheckpointCommand::Run | CheckpointCommand::Settle { .. } => Kind::Write,
             },
             Command::Skills(command) => match command {
-                SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => Kind::Skills,
+                SkillsCommand::Install
+                | SkillsCommand::Status
+                | SkillsCommand::Ack
+                | SkillsCommand::Remove => Kind::Skills,
             },
         }
     }
@@ -296,11 +299,15 @@ impl Command {
                 LinkCommand::Workspace
                 | LinkCommand::Session { .. }
                 | LinkCommand::Entry { .. }
-                | LinkCommand::Compare { .. } => uses(false),
+                | LinkCommand::Compare { .. }
+                | LinkCommand::Instruction { .. } => uses(false),
             },
             Command::Show(_) => uses(false),
             Command::Skills(command) => match command {
-                SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => uses(false),
+                SkillsCommand::Install
+                | SkillsCommand::Status
+                | SkillsCommand::Ack
+                | SkillsCommand::Remove => uses(false),
             },
         }
     }
@@ -413,7 +420,10 @@ impl Command {
                 CheckpointCommand::Settle { .. } => Some(SETTLE_ISNT_COUNTED),
             },
             Command::Skills(command) => match command {
-                SkillsCommand::Install | SkillsCommand::Status | SkillsCommand::Ack => takes(false),
+                SkillsCommand::Install
+                | SkillsCommand::Status
+                | SkillsCommand::Ack
+                | SkillsCommand::Remove => takes(false),
             },
         }
     }
@@ -1458,6 +1468,8 @@ pub enum LinkCommand {
     Compare { entry: String, from: i64, to: i64 },
     /// A reference to a filtered view of entries.
     View(ListArgs),
+    /// A reference to an instruction, in the form its layer takes.
+    Instruction { instruction: String },
 }
 
 #[derive(Debug, Args)]
@@ -1473,6 +1485,8 @@ pub enum SkillsCommand {
     Status,
     /// Record that you reread the skill this CLI installed or refreshed.
     Ack,
+    /// Remove the skill from Claude Code's global skill folder.
+    Remove,
 }
 
 fn parse_cadence(text: &str) -> Result<Cadence, String> {

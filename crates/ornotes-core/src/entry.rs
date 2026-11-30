@@ -2072,7 +2072,7 @@ pub struct ListFilter {
 
 /// The query that [`summary_from_row`] reads, with each entry's drift in
 /// the same query, so a list costs no query per entry (spec NFR-001).
-static SUMMARY_SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+pub(crate) static SUMMARY_SELECT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     format!(
         "SELECT e.number, e.title, w.name, st.name, st.status_group, st.needs_human, s.name,
         p.number, e.deleted_at IS NOT NULL, e.version, e.updated_at, e.human_note IS NOT NULL,

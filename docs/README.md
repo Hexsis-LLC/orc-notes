@@ -6,6 +6,12 @@ Start with [AGENTS.md](../AGENTS.md), then [product-decisions.md](product-decisi
 
 - [product/overview.md](product/overview.md): what OR Notes is and what v1 does: workspaces, sessions, entries, workflows, instructions, maps, checkpoints and friction, the CLI, the desktop app, and distribution. Read before you design or build any part of it.
 
+## Design
+
+- [design/desktop-app.md](design/desktop-app.md): how the desktop app is built: its structure, routes, and the command contract between its backend and front end. Read before you change `apps/desktop`.
+- [design/prototypes/quiet-neutral/](design/prototypes/quiet-neutral/README.md): the owner's chosen prototypes of the desktop app, treatment A. Read before you design a screen of the app.
+- [design/brand/](design/brand/README.md): the Orc Notes mascot, app icon, and wordmark masters, and how the app's icons are made from them. Read before you use the brand or change the app icon.
+
 ## Decisions
 
 - [product-decisions.md](product-decisions.md): the owner's decisions about OR Notes, one entry each. Read before you rely on, record, or reverse one.
@@ -15,6 +21,7 @@ Start with [AGENTS.md](../AGENTS.md), then [product-decisions.md](product-decisi
 
 - [development/setup.md](development/setup.md): how to set up a fresh machine with asdf, and how to add, remove, or upgrade a pinned tool. Read before you set up a machine or change `.tool-versions`.
 - [development/cli.md](development/cli.md): how to build, check, benchmark, and try the CLI and its skill without touching real data, upgrade an install, and run the 0.3.0 dogfood check. Read before you change `crates/` or `skills/ornotes/`.
+- [development/desktop-app.md](development/desktop-app.md): how to run the desktop app with `task app:dev`, check it, build a bundle, and test deep links. Read before you change `apps/desktop`.
 - [development/writing-tests.md](development/writing-tests.md): what a test checks. Read before you write, change, or delete a test.
 - [development/manage-agent-skills.md](development/manage-agent-skills.md): how to install, update, add, and remove agent skills. Read before you change a skill, or when `skills-lock.json` conflicts.
 

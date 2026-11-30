@@ -1,0 +1,56 @@
+{
+	"$schema": "../gen/schemas/desktop-schema.json",
+	"identifier": "default",
+	"description": "The main window's only permissions (ADR 0007): the app's read commands, its skill commands and update-check switch (OR Notes' own management), revealing the data folder, listening to the app's events, dragging and zooming the window from its toolbar, reading the deep link that launched the app, writing to the clipboard, and opening http, https, and mailto links.",
+	"windows": [
+		"main"
+	],
+	"permissions": [
+		"core:event:allow-listen",
+		"core:event:allow-unlisten",
+		"core:window:allow-start-dragging",
+		"core:window:allow-internal-toggle-maximize",
+		"deep-link:allow-get-current",
+		"clipboard-manager:allow-write-text",
+		{
+			"identifier": "opener:allow-open-url",
+			"allow": [
+				{
+					"url": "http://*"
+				},
+				{
+					"url": "https://*"
+				},
+				{
+					"url": "mailto:*"
+				}
+			]
+		},
+		"allow-database-status",
+		"allow-workspaces",
+		"allow-waiting-on-you",
+		"allow-workspace",
+		"allow-entries",
+		"allow-map",
+		"allow-entry",
+		"allow-human-note",
+		"allow-history",
+		"allow-version",
+		"allow-compare",
+		"allow-activity",
+		"allow-session-log",
+		"allow-machine-instructions",
+		"allow-workspace-instructions",
+		"allow-build-reference",
+		"allow-resolve-reference",
+		"allow-setup-prompt",
+		"allow-app-versions",
+		"allow-skill-install",
+		"allow-skill-update",
+		"allow-skill-remove",
+		"allow-update-status",
+		"allow-set-update-check",
+		"allow-check-for-updates",
+		"allow-reveal-data-folder"
+	]
+}

@@ -1,0 +1,310 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FogItem } from '$lib/api';
+import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
+import { currentView } from '$lib/nav/current.svelte';
+import { dismissedFog } from '$lib/prefs/preferences.svelte';
+import { settle, summary, testSessions, testWorkflows } from '$lib/testing/entries';
+import { workspaceContext } from '../workspace/context';
+import EntryDetail from './EntryDetail.svelte';
+
+vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+
+const fog = (
+	id: string,
+	resolution: FogItem['resolution'],
+	reason: string | null = null
+): FogItem => ({
+	id,
+	title: `Fog ${id}`,
+	session: 'orchestrator',
+	entry: 'e1',
+	created_at: '2026-11-28T00:00:00.000Z',
+	updated_at: '2026-11-28T00:00:00.000Z',
+	resolution,
+	resolved_at: resolution ? '2026-11-28T01:00:00.000Z' : null,
+	reason,
+	promoted_entry: null
+});
+
+function backend(note: string | null, fogItems: FogItem[] = []): Backend {
+	return mockBackend(backendHandlers(note, fogItems));
+}
+
+/** The backend's answers for e1, which sits inside `parent` when one is given. */
+function backendHandlers(
+	note: string | null,
+	fogItems: FogItem[] = [],
+	parent: string | null = null
+) {
+	return {
+		entry: () => ({
+			entry: {
+				...summary('e1', {
+					status_group: 'waiting',
+					needs_human: note !== null,
+					has_human_note: note !== null,
+					title: 'Pick a design',
+					parent
+				}),
+				body: 'The agent body.',
+				blocked_by: [],
+				related_to: [],
+				created_at: '2026-11-28T00:00:00.000Z'
+			},
+			children: [],
+			blocks: [],
+			fog: fogItems,
+			deleted_links: []
+		}),
+		human_note: () => ({ entry: 'e1', version: 2, human_note: note }),
+		history: () => ({
+			entry: 'e1',
+			versions: [
+				{
+					version: 1,
+					written_at: '2026-11-28T00:00:00.000Z',
+					session: 'orchestrator',
+					changed: ['created'],
+					reason: null
+				}
+			]
+		}),
+		entries: () => ({ entries: [], fog: [] }),
+		build_reference: () => ({ reference: 'ornotes://ws/entry/e1/human-note' })
+	};
+}
+
+async function show(focusNote = false) {
+	render(EntryDetail, {
+		props: { workspace: 'ws', entry: 'e1', focusNote },
+		context: workspaceContext({
+			value: {
+				workspace: { name: 'ws', repo_root: null, created_at: '', last_activity_at: null },
+				sessions: testSessions,
+				workflows: testWorkflows,
+				reference: 'ornotes://ws'
+			}
+		})
+	});
+	await settle();
+	flushSync();
+}
+
+const agentNotes = () => screen.getByText('Agent notes').closest('details') as HTMLDetailsElement;
+
+describe('Given an entry with a human note and a body', () => {
+	beforeEach(async () => {
+		backend('Pick **one** design.\n\nThe rest of the note.');
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When its detail renders', () => {
+		it('Then the human note renders first as Markdown', () => {
+			const note = screen.getByRole('region', { name: /^Note for you on / });
+
+			expect(note.querySelector('strong')?.textContent).toBe('one');
+		});
+
+		it('Then the body is inside a collapsed Agent notes section', () => {
+			expect(agentNotes().open).toBe(false);
+		});
+	});
+
+	describe('When Agent notes is expanded', () => {
+		beforeEach(() => userEvent.click(screen.getByText('Agent notes')));
+
+		it('Then the body shows', () => {
+			expect(agentNotes().open && agentNotes().textContent).toContain('The agent body.');
+		});
+	});
+});
+
+describe('Given an entry with no human note', () => {
+	beforeEach(async () => {
+		backend(null);
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says the entry has no human note', () => {
+		expect(screen.getByText('No human note yet.')).toBeTruthy();
+	});
+
+	it('Then Agent notes is expanded', () => {
+		expect(agentNotes().open).toBe(true);
+	});
+});
+
+describe("Given e2's human-note link when e2 has no note", () => {
+	let calls: Backend;
+
+	beforeEach(async () => {
+		calls = backend(null);
+		await show(true);
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the detail says a person asked for a human note and names the command', () => {
+		expect(screen.getByText(/A person asked for a human note/).textContent).toContain(
+			'ornotes entry human-note set'
+		);
+	});
+
+	it('When the ask link is copied, then the core builds the human-note reference', async () => {
+		await userEvent.click(screen.getByRole('button', { name: /ask for a note/ }));
+		await settle();
+
+		expect(calls.calls).toContainEqual({
+			command: 'build_reference',
+			args: { target: { kind: 'human_note', workspace: 'ws', entry: 'e1' } }
+		});
+	});
+});
+
+describe("Given e1's human-note link when e1 has a note", () => {
+	beforeEach(async () => {
+		backend('Decide now.');
+		await show(true);
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the human note takes focus', () => {
+		expect(document.activeElement).toBe(screen.getByRole('region', { name: /^Note for you on / }));
+	});
+});
+
+describe('Given an entry holding open fog f3 and dismissed fog f4', () => {
+	beforeEach(async () => {
+		dismissedFog.set(false);
+		backend(null, [fog('f3', null), fog('f4', 'dismissed', 'answered')]);
+		await show();
+	});
+
+	afterEach(() => {
+		dismissedFog.set(false);
+		clearMocks();
+	});
+
+	it('When its detail renders with the toggle off, then f3 is listed', () => {
+		expect(screen.getByText('Fog f3')).toBeTruthy();
+	});
+
+	it('When its detail renders with the toggle off, then f4 is not listed', () => {
+		expect(screen.queryByText('Fog f4')).toBeNull();
+	});
+
+	describe('When Show dismissed fog is turned on', () => {
+		beforeEach(() => userEvent.click(screen.getByRole('button', { name: /Show dismissed fog/ })));
+
+		it('Then f4 shows, marked dismissed with its reason', () => {
+			expect(screen.getByText('Dismissed: answered')).toBeTruthy();
+		});
+	});
+});
+
+describe('Given a top-level entry e1 opened from anywhere', () => {
+	beforeEach(async () => {
+		backend('Pick **one** design.');
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When its detail renders', () => {
+		it("Then Show on map opens the workspace map centred on e1's card", () => {
+			const link = screen.getByRole('link', { name: 'Show on map' });
+
+			expect([link.getAttribute('href'), link.dataset.showPlace]).toEqual([
+				'/w/ws/map?focus=e1',
+				'ws/e1'
+			]);
+		});
+	});
+});
+
+describe('Given e1 inside e4 inside e2, reached straight from a link', () => {
+	beforeEach(async () => {
+		localStorage.setItem('ornotes.view.ws', 'map');
+		mockBackend({
+			...backendHandlers('A note.', [], 'e4'),
+			entries: () => ({
+				entries: [
+					summary('e2', { status_group: 'in_progress', title: 'Outer' }),
+					summary('e4', { status_group: 'in_progress', title: 'Desktop app track', parent: 'e2' }),
+					summary('e1', { status_group: 'waiting', title: 'Pick a design', parent: 'e4' })
+				],
+				fog: []
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => {
+		localStorage.clear();
+		clearMocks();
+	});
+
+	it('Then the breadcrumb shows its whole lineage on the map', () => {
+		expect(currentView.crumbs.map((c) => [c.id ?? c.label, c.label])).toEqual([
+			['ws', 'ws'],
+			['Map', 'Map'],
+			['e2', 'Outer'],
+			['e4', 'Desktop app track'],
+			['e1', 'Pick a design']
+		]);
+	});
+});
+
+describe("Given e1's detail on screen", () => {
+	let rerender: (props: { workspace: string; entry: string }) => Promise<void>;
+	let backendNow: Backend;
+
+	beforeEach(async () => {
+		backendNow = backend('Pick **one** design.');
+		const rendered = render(EntryDetail, {
+			props: { workspace: 'ws', entry: 'e1' },
+			context: workspaceContext({
+				value: {
+					workspace: { name: 'ws', repo_root: null, created_at: '', last_activity_at: null },
+					sessions: testSessions,
+					workflows: testWorkflows,
+					reference: 'ornotes://ws'
+				}
+			})
+		});
+		rerender = rendered.rerender;
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When the page moves to e4, whose read fails', () => {
+		beforeEach(async () => {
+			backendNow.set({
+				...backendHandlers(null),
+				entry: () => {
+					throw { code: 'ENTRY_NOT_FOUND', message: 'No entry e4 in ws.', details: null };
+				}
+			});
+			await rerender({ workspace: 'ws', entry: 'e4' });
+			await settle();
+			flushSync();
+		});
+
+		it("Then it shows e4's error, not e1's title", () => {
+			expect([
+				screen.queryByText('Pick a design'),
+				screen.getByText(/No entry e4 in ws\./) !== null
+			]).toEqual([null, true]);
+		});
+	});
+});

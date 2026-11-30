@@ -1,0 +1,101 @@
+/*
+ * Design tokens: treatment A, quiet neutral (docs/design/desktop-app.md).
+ * Warm greys with one accent. The accent marks only "needs you", the
+ * Waiting on you badge, and focus; the current view and selection use the
+ * text colour. Colours follow the system's appearance.
+ *
+ * tokens.test.ts checks the contrast of every text and surface pair the
+ * design uses, in both themes. Add a colour here and to that test together.
+ */
+:root {
+	/* surfaces */
+	--bg: #ffffff;
+	--side: #f6f6f4;
+	--canvas: #f6f6f4;
+	--raise: #ffffff;
+	--hover: #f4f4f1;
+	--sel: #ecece8;
+
+	/* rules: hairlines, no shadows */
+	--line: #e8e8e4;
+	--line-2: #d5d5cf;
+
+	/* text */
+	--text: #1b1b19;
+	--text-2: #55554f;
+	--text-3: #63635d;
+
+	/* the one accent */
+	--accent: #c83c0c;
+	--accent-ink: #ffffff;
+	--accent-soft: #fdf1ec;
+	--accent-line: #efb9a4;
+
+	/* type: one sans for the UI, one mono for IDs, paths, and references */
+	--font-ui: 'Hanken Grotesk', system-ui, sans-serif;
+	--font-mono: 'Fragment Mono', ui-monospace, monospace;
+	--type-base: 400 13px/20px var(--font-ui);
+	--type-meta: 400 12px/16px var(--font-ui);
+	--type-card: 600 15px/20px var(--font-ui);
+	--type-title: 600 20px/28px var(--font-ui);
+	--type-note: 400 14px/22px var(--font-ui);
+	--type-lead: 500 16px/24px var(--font-ui);
+	--type-id: 400 12px/16px var(--font-mono);
+
+	/* spacing: one scale, 4 8 12 16 24 32 48 */
+	--space-1: 4px;
+	--space-2: 8px;
+	--space-3: 12px;
+	--space-4: 16px;
+	--space-5: 24px;
+	--space-6: 32px;
+	--space-7: 48px;
+	/* every main-column element starts on this gutter */
+	--gutter: var(--space-5);
+
+	/* fixed heights, so rows and controls share edges */
+	--bar: 44px;
+	/* The window's top band: macOS's unified title bar and toolbar height,
+	   which places the traffic lights. The system's, so it's off the scale. */
+	--titlebar: 52px;
+	--row: 40px;
+	--control: 28px;
+	--sidebar: 240px;
+
+	/* corners */
+	--radius-control: 6px;
+	--radius-card: 8px;
+
+	/* motion: state, never decoration */
+	--ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+	--fast: 150ms;
+
+	color-scheme: light;
+}
+
+/* The app follows the system. A light override (data-theme="light") exists
+   only for the dev fixtures' screenshots on a dark Mac. */
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+		--bg: #151514;
+		--side: #1b1b1a;
+		--canvas: #111110;
+		--raise: #1c1c1b;
+		--hover: #1f1f1e;
+		--sel: #272725;
+
+		--line: #2a2a28;
+		--line-2: #3a3a37;
+
+		--text: #ededea;
+		--text-2: #b0b0aa;
+		--text-3: #9a9a94;
+
+		--accent: #ff7a4a;
+		--accent-ink: #1a0c05;
+		--accent-soft: rgba(255, 122, 74, 0.09);
+		--accent-line: rgba(255, 122, 74, 0.24);
+
+		color-scheme: dark;
+	}
+}

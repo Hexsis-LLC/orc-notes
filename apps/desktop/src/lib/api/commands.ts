@@ -1,0 +1,148 @@
+import { invoke } from '@tauri-apps/api/core';
+import { ApiError } from './errors';
+import type {
+	ActivityItem,
+	Comparison,
+	DatabaseStatus,
+	EntryDetail,
+	EntrySummary,
+	Filter,
+	FogItem,
+	Instruction,
+	LogLine,
+	MapResult,
+	MapScope,
+	ReferenceTarget,
+	Session,
+	SetupOptions,
+	AppVersions,
+	SkillStatus,
+	UpdateCheck,
+	UpdateStatus,
+	Version,
+	Workflow,
+	Workspace,
+	WorkspaceCard
+} from './types';
+
+/**
+ * Every command the app's backend registers, in the design doc's order. The
+ * Rust side pins the same list (ADR 0007): an addition needs review against
+ * the read-only boundary, so a test pins this one exactly too.
+ */
+export const commandNames = [
+	'database_status',
+	'workspaces',
+	'waiting_on_you',
+	'workspace',
+	'entries',
+	'map',
+	'entry',
+	'human_note',
+	'history',
+	'version',
+	'compare',
+	'activity',
+	'session_log',
+	'machine_instructions',
+	'workspace_instructions',
+	'build_reference',
+	'resolve_reference',
+	'setup_prompt',
+	'app_versions',
+	'skill_install',
+	'skill_update',
+	'skill_remove',
+	'update_status',
+	'set_update_check',
+	'check_for_updates',
+	'reveal_data_folder'
+] as const;
+
+export type CommandName = (typeof commandNames)[number];
+
+async function call<T>(command: CommandName, args: Record<string, unknown> = {}): Promise<T> {
+	try {
+		return await invoke<T>(command, args);
+	} catch (reason) {
+		throw ApiError.from(reason);
+	}
+}
+
+export const api = {
+	databaseStatus: () => call<DatabaseStatus>('database_status'),
+	workspaces: () => call<{ workspaces: WorkspaceCard[] }>('workspaces'),
+	waitingOnYou: () =>
+		call<{ total: number; workspaces: { workspace: string; entries: EntrySummary[] }[] }>(
+			'waiting_on_you'
+		),
+	workspace: (workspace: string) =>
+		call<{ workspace: Workspace; sessions: Session[]; workflows: Workflow[]; reference: string }>(
+			'workspace',
+			{ workspace }
+		),
+	entries: (workspace: string, filter: Filter) =>
+		call<{ entries: EntrySummary[]; fog: FogItem[] }>('entries', { workspace, filter }),
+	map: (workspace: string, scope: MapScope) => call<MapResult>('map', { workspace, scope }),
+	entry: (workspace: string, entry: string) =>
+		call<{
+			entry: EntryDetail;
+			children: EntrySummary[];
+			blocks: EntrySummary[];
+			fog: FogItem[];
+			deleted_links: string[];
+		}>('entry', { workspace, entry }),
+	humanNote: (workspace: string, entry: string, version?: number) =>
+		call<{ entry: string; version: number; human_note: string | null }>('human_note', {
+			workspace,
+			entry,
+			version
+		}),
+	history: (workspace: string, entry: string) =>
+		call<{
+			entry: string;
+			versions: {
+				version: number;
+				written_at: string;
+				session: string;
+				changed: string[];
+				reason: string | null;
+			}[];
+		}>('history', { workspace, entry }),
+	version: (workspace: string, entry: string, version: number) =>
+		call<{ version: Version }>('version', { workspace, entry, version }),
+	compare: (workspace: string, entry: string, from: number, to: number) =>
+		call<{ diff: Comparison }>('compare', { workspace, entry, from, to }),
+	activity: (workspace: string, options: { session?: string; before?: number } = {}) =>
+		call<{ items: ActivityItem[]; next_before: number | null }>('activity', {
+			workspace,
+			...options
+		}),
+	sessionLog: (workspace: string, session: string, before?: number) =>
+		call<{ lines: LogLine[]; next_before: number | null }>('session_log', {
+			workspace,
+			session,
+			before
+		}),
+	machineInstructions: () =>
+		call<{ global: Instruction[]; harness: { harness: string; instructions: Instruction[] }[] }>(
+			'machine_instructions'
+		),
+	workspaceInstructions: (workspace: string) =>
+		call<{ instructions: Instruction[]; workflows: Workflow[] }>('workspace_instructions', {
+			workspace
+		}),
+	buildReference: (target: ReferenceTarget) =>
+		call<{ reference: string }>('build_reference', { target }),
+	resolveReference: (reference: string) =>
+		call<{ route: string }>('resolve_reference', { reference }),
+	setupPrompt: (options: SetupOptions) => call<{ prompt: string }>('setup_prompt', { options }),
+	appVersions: () => call<AppVersions>('app_versions'),
+	skillInstall: (harness: string) => call<SkillStatus>('skill_install', { harness }),
+	skillUpdate: (harness: string) => call<SkillStatus>('skill_update', { harness }),
+	skillRemove: (harness: string) => call<SkillStatus>('skill_remove', { harness }),
+	updateStatus: () => call<UpdateStatus>('update_status'),
+	setUpdateCheck: (enabled: boolean) => call<UpdateStatus>('set_update_check', { enabled }),
+	checkForUpdates: () => call<{ check: UpdateCheck; status: UpdateStatus }>('check_for_updates'),
+	revealDataFolder: () => call<null>('reveal_data_folder')
+};

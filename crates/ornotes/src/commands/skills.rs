@@ -1,6 +1,6 @@
 //! `ornotes skills`: install the OR Notes skill for Claude Code, compare the
-//! installed copy's version and content with the CLI's, and acknowledge it.
-//! None needs a workspace.
+//! installed copy's version and content with the CLI's, acknowledge it, and
+//! remove it. None needs a workspace.
 
 use crate::cli::SkillsCommand;
 use crate::context::Context;
@@ -15,23 +15,14 @@ pub fn run(command: &SkillsCommand, ctx: &mut Context) -> CommandResult {
         SkillsCommand::Install => install(ctx),
         SkillsCommand::Status => status(ctx),
         SkillsCommand::Ack => ack(ctx),
+        SkillsCommand::Remove => remove(),
     }
 }
 
 fn install(ctx: &mut Context) -> CommandResult {
     let path = skill::path()?;
-    // The CLI never downgrades the skill (FR-006).
-    if let Copy::Newer(version) = Copy::read(&path) {
-        return Err(Error::new(
-            ErrorCode::SkillNewerThanCli,
-            format!(
-                "the OR Notes skill at {} is version {version}, newer than this CLI's {CLI_VERSION}, and OR Notes never downgrades it: install the newer CLI with `task install`, or remove that copy",
-                path.display()
-            ),
-        )
-        .into());
-    }
-    skill::write(&path)?;
+    // The core never downgrades the skill (FR-006).
+    skill::install(&path)?;
     let shown = path.display().to_string();
     let next = if acknowledged(ctx)? {
         "It is already acknowledged."
@@ -41,6 +32,20 @@ fn install(ctx: &mut Context) -> CommandResult {
     Ok(Output::new(
         json!({"path": shown, "version": CLI_VERSION}),
         format!("Installed the OR Notes skill {CLI_VERSION} at {shown}.\n{next}"),
+    ))
+}
+
+/// Removes the global copy; the core refuses a symbolic link and a missing
+/// copy, as it does for the desktop app (FR-022).
+fn remove() -> CommandResult {
+    let path = skill::path()?;
+    skill::remove(&path)?;
+    let shown = path.display().to_string();
+    Ok(Output::new(
+        json!({"path": shown, "removed": true}),
+        format!(
+            "Removed the OR Notes skill from {shown}.\nUntil it's installed again with `ornotes skills install`, writes are refused."
+        ),
     ))
 }
 

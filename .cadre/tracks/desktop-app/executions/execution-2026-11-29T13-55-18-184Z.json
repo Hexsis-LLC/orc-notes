@@ -1,0 +1,2828 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-11-29T13-55-18-184Z",
+  "trackId": "desktop-app",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
+  "requestedMode": "parallel",
+  "effectiveMode": "parallel",
+  "approvalMode": "autonomous",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 13,
+  "planCommit": "175b88e0bb0467c7e964852926fa3a3aee6a9167",
+  "planSource": ".cadre/tracks/desktop-app/plan.md",
+  "graphDigest": "9bdbe46404524108bec08ba725b08e247e462a3f24fc2873a60d4e1e46ede13a",
+  "baseCommit": "175b88e0bb0467c7e964852926fa3a3aee6a9167",
+  "startedAt": "2026-11-29T13:55:18.184Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e71555c",
+      "mergeCommit": "e71555c",
+      "verification": "Every Phase 1 task is complete: T1.1 c2e6e4b, T1.2 e71555c, T1.3 788517a, T1.4 to T1.6 5ff4e07, T1.7 9dcf2d7, T1.8 182adbf, and T1.9 verified at e71555c. task check exit 0 at e71555c.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-07-38-351Z.",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "scaffold",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c2e6e4b",
+      "mergeCommit": null,
+      "verification": "task check exit 0 on the T1.1 tree (front-end install, Vitest 2 tests, build; cargo fmt check, clippy -D warnings, 41 test binaries ok, including ornotes-desktop's config tests). task app:dev built and launched the ornotes-desktop window process. The CLI's Cargo.lock HTTP-client test is removed and the register's offline-only decision has the dated Changed note; agreement search found no other doc repeating the old rule; link checker 0 broken.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-07-38-351Z; owner decision of 2026-11-29 on the offline check, revise d0992e5 approved by the orchestrator under rule 4.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Tauri 2.12 line pinned (tauri ~2.12.7, tauri-build ~2.7.6, @tauri-apps/api 2.12.5, @tauri-apps/cli 2.12.6) because 2.13.0 failed pnpm's minimum release age.",
+          "SvelteKit 2.70.4 as the spec names SvelteKit 2; TypeScript 6.0.3 for svelte-check and typescript-eslint compatibility.",
+          "tauri.conf.json sets no version, so the Cargo workspace version applies; a strict CSP and a devCsp for the Vite server are set now, and Phase 3 T3.2 pins them.",
+          "The app icon is a placeholder dark tile; the real icon comes with the visual design.",
+          "task check runs an internal app:build task (install, Vitest, build) before cargo, because generate_context! needs the built front end."
+        ],
+        "failedApproaches": [
+          "Tauri 2.13.0 rejected by pnpm's release-age policy."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.2 adds the front-end checks.",
+        "sources": [
+          {
+            "path": "apps/desktop/package.json",
+            "sha256": "acf2f3ae2c12d6e00794d1e54af80fed7d2d0c35bfb5cefbd2ffbcdcfa9489e0"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tauri.conf.json",
+            "sha256": "b1bfe8362ca070f3cc31ba2c43259a0ae35cf4b35d6b43cdfcc37531c0536452"
+          },
+          {
+            "path": "apps/desktop/src-tauri/Cargo.toml",
+            "sha256": "710de402960dea768c09bb838c9b34e1aac47b365f577437dd6dcf2f607dfea6"
+          },
+          {
+            "path": "Taskfile.yml",
+            "sha256": "0830864d1d932d37086af9d7289ea476295989125cc914fe4ff5ff956add4ca7"
+          },
+          {
+            "path": "crates/ornotes/tests/nonfunctional.rs",
+            "sha256": "a00fdc8d38a403f22e1e8e2c22a5475343e8f6a24d7f81e202f177e2cdf16686"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "4320ec1d51af9326ab609cf0f4b74d8e89f51aafab31ac7c2705f58d0bc62b8a"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "checks",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e71555c",
+      "mergeCommit": null,
+      "verification": "task check exit 0: app:check ran pnpm install --frozen-lockfile, pnpm lint (Prettier check and ESLint), pnpm check (svelte-check 0 errors 0 warnings), Vitest (3 tests), and the build, then cargo fmt check, clippy -D warnings, and 41 Rust test binaries ok. task fmt formats Rust and the front end with no changes left. A planted fetch, window.fetch, new WebSocket, globalThis.XMLHttpRequest, and {@html} each failed ESLint (6 errors) with the same config. svelte-autofixer reported no issues or suggestions for +page.svelte. readlink CLAUDE.md prints AGENTS.md.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-07-38-351Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "vite.config.ts picks Svelte's browser build for Vitest through mode === 'test', because svelte-check has no Node types for process.env.",
+          "ESLint bans network APIs both as globals (no-restricted-globals) and as member access or construction (no-restricted-syntax), so window.fetch and globalThis.XMLHttpRequest also fail.",
+          "src-tauri/ is outside Prettier and ESLint; Rust stays with cargo fmt and clippy."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.9, the phase's manual verification.",
+        "sources": [
+          {
+            "path": "AGENTS.md",
+            "sha256": "3da246207587ade3153351b9b5f7d17d5b39d69ac528717957ff3f987b2d9348"
+          },
+          {
+            "path": "Taskfile.yml",
+            "sha256": "cd0f35e7e92551594d310f9a8072e5ba56265a21f3c497d392226a58322d9d5c"
+          },
+          {
+            "path": "apps/desktop/eslint.config.js",
+            "sha256": "1357c3a5616d8f38b9ee5524fdccd16af98eb6614f3bfaf31b575db22ad98e6d"
+          },
+          {
+            "path": "apps/desktop/package.json",
+            "sha256": "4dc7563c86a18a66c954572b895a619ed28ecd93ef5ee871c63d356e79550768"
+          },
+          {
+            "path": "apps/desktop/.prettierignore",
+            "sha256": "0088d2254525897f954f3b15b4f64aa3b9b1c5cbdb1e3e17deac37f937640116"
+          },
+          {
+            "path": "apps/desktop/vite.config.ts",
+            "sha256": "cc2795545b10a84a5b000693cf133f9b10d25c5c1165bad73140147ec949052d"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "svelte-skills",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "788517a",
+      "mergeCommit": null,
+      "verification": "Read both SKILL.md sources in sveltejs/ai-tools (tools/skills/svelte-code-writer, tools/skills/svelte-core-bestpractices); installed with npx skills@1.8.1 add sveltejs/ai-tools --skill svelte-code-writer svelte-core-bestpractices --agent claude-code codex; skills-lock.json lists both. task check exit 0 on a clean worktree at 9dcf2d7 (37 test binaries ok).",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-28T23-43-24-319Z; orchestrator's Phase 1 instruction.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Installed the tools/skills copies, the source the skills CLI resolves for sveltejs/ai-tools.",
+          "The commit also carries the orchestrate skill's refreshed hash from task setup."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "skills-lock.json",
+            "sha256": "e3c8fdf0281efdfcc70cd0577737012d7ee7e89507cd889983b3cc4467c7c78d"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "adrs",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5ff4e07",
+      "mergeCommit": null,
+      "verification": "ADR 0007 written: read-only connection with SQLITE_OPEN_READ_ONLY and query_only, never create/migrate/back up; AppManifest::commands allow-list and capability file; exact plugin permissions; CSP with bundled fonts; skill commands as the only writers; instructions read-only. Listed in docs/adr/README.md. Links resolve. task check exit 0 at 9dcf2d7.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-28T23-43-24-319Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Numbered 0007 because strict-cli writes 0005 and 0006."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 3 T3.2 implements and pins it.",
+        "sources": [
+          {
+            "path": "docs/adr/0007-desktop-app-read-only-boundary.md",
+            "sha256": "8c331bc24aa43f731beea85f59693891ca6138916cc04f8fbc49fe35ae944d0b"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "adrs",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5ff4e07",
+      "mergeCommit": null,
+      "verification": "ADR 0008 written: background thread polls PRAGMA data_version every 250 ms on a dedicated read-only connection, notices the database appearing, emits data-changed; considered FSEvents, newest version ID polling, CLI notification, no manual refresh; manual refresh via refresh event and Cmd+R menu item never replaces the watcher. Links resolve.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-28T23-43-24-319Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Cmd+R goes through the app menu's Refresh item, which emits a refresh event, so the webview never reloads."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 3 T3.3 and T3.5, Phase 4 T4.6.",
+        "sources": [
+          {
+            "path": "docs/adr/0008-desktop-app-live-updates.md",
+            "sha256": "3a3a0d4fc90eafef08dbfdd0e7c7fcb80c414b922ccfad762b514dccda6c6e69"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "commitGroup": "adrs",
+      "id": "T1.6",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5ff4e07",
+      "mergeCommit": null,
+      "verification": "ADR 0009 written: deep-link scheme config and Info.plist, get_current and on_open_url, one router through reference::parse, route for every ADR 0003 form including human-note, instruction reference forms (ornotes:///instruction/<i> for global and harness, ornotes://<ws>/instruction/<i> for workspace) with an Amended note on ADR 0003. ADRs 0007 to 0009 listed in docs/adr/README.md. Link checker: 0 broken.",
+      "approval": "Persisted Autonomous mode (policy v2); orchestrator accepted the instruction reference under standing rule 4.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Machine-level instructions use an empty host, which can't collide with a workspace slug; the core's Reference.workspace becomes optional in Phase 2 T2.5."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 2 T2.5 builds the instruction reference in the core and CLI; Phase 3 T3.4 the deep links.",
+        "sources": [
+          {
+            "path": "docs/adr/0009-desktop-app-deep-links-and-routes.md",
+            "sha256": "082a7ae58ef16b6b86725206bfca48fce02f5147be97726f6543571b04f5ad99"
+          },
+          {
+            "path": "docs/adr/0003-references-and-ids.md",
+            "sha256": "c7a8d5945f4e95af03950ace8ad8c2885db22aca4a17ed615d310eedfdb6fe79"
+          },
+          {
+            "path": "docs/adr/README.md",
+            "sha256": "60cf653f1cb3b9927998d739cd3ce636d21675862b11afde0b5f18c9cecfd350"
+          }
+        ]
+      }
+    },
+    "T1.7": {
+      "commitGroup": "app-docs",
+      "id": "T1.7",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9dcf2d7",
+      "mergeCommit": null,
+      "verification": "docs/design/desktop-app.md: structure, routes table, shared shapes, 20 commands with arguments and results (human_note, compare with human_note_diff, machine_instructions, workspace_instructions, fog resolutions), error shape with DATABASE_MISSING/TOO_OLD/TOO_NEW, events data-changed/refresh/open-reference. docs/development/desktop-app.md: asdf plus Xcode CLT, task app:dev on the real database read-only, temporary ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR, checks, bundle, deep links from /Applications. writing-tests.md gains Vitest and Tauri-command sections. docs/README.md lists both new docs. Link checker: 0 broken. task check exit 0 at 9dcf2d7 on a clean worktree.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-28T23-43-24-319Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The contract follows strict-cli's approved spec; Phase 2 T2.1 reconciles it with merged code.",
+          "Commands carry has_human_note only; note text appears only in human_note and compare.human_note_diff.",
+          "The map command returns every fog item with its resolution and the front end hides dismissed ones."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The development guide describes task app:dev and the front-end check steps that the parked T1.1 and T1.2 commits add."
+        ],
+        "nextAction": "T1.1 and T1.2 land once the Cargo.lock HTTP-client decision is made.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "358848d9ef9685cf98ff9e8fdc8d97c7200ce1e6830779ef550742ab4812cf14"
+          },
+          {
+            "path": "docs/development/desktop-app.md",
+            "sha256": "038511169889649e3c44ff1a519b18b751020373dc4880d542ca645f7efae2cf"
+          },
+          {
+            "path": "docs/development/writing-tests.md",
+            "sha256": "96b5c0bfccca6a5ecb65eb4b9f271c140fc11f719f7f0bdaaeda9d5040753356"
+          },
+          {
+            "path": "docs/README.md",
+            "sha256": "4a01d73f9a4a66ae639e0743a98b1d7798c8a7a6e2130be4ffc5390dd068f0dd"
+          }
+        ]
+      }
+    },
+    "T1.8": {
+      "commitGroup": "product-docs",
+      "id": "T1.8",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "182adbf",
+      "mergeCommit": null,
+      "verification": "Three register entries added, dated 2026-11-29, plus a Changed note on 'Keep the desktop app read-only for work'; overview desktop section updated for instructions, live updates with manual refresh, functional design with strict alignment, human notes first, hidden dismissed fog. Agreement search over docs/, GLOSSARY.md, AGENTS.md, skills/ornotes/SKILL.md: the read-only decision got the Changed note, the overview was amended, the glossary's Instructions term agrees, AGENTS.md agrees. Every relative link and anchor resolves (link checker: 0 broken). task check exit 0 at 9dcf2d7.",
+      "approval": "Persisted Autonomous mode (policy v2); orchestrator approved the three entries in revise digest f8fe9967.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The overview describes human notes inline as 'a note written for a person' without adding a glossary term, because strict-cli adds the Human note term."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "f3e56a5c3b95d390774a6db2627d5e3274aaacb1d80d00a419ecfc4d510ac5f0"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "89ebd2a44d675a94c7456c5a35847f2b2b32a79f618a1256c637f110523f81b8"
+          }
+        ]
+      }
+    },
+    "T1.9": {
+      "id": "T1.9",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5",
+        "T1.6",
+        "T1.7",
+        "T1.8"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e71555c",
+      "mergeCommit": null,
+      "verification": "At e71555c on feat/desktop-app: scripts/bootstrap.sh passed (every pinned tool installed, asdf shims first), task setup passed with no skills-lock.json change, task check exit 0 (front-end lint, svelte-check, Vitest 3 tests, build; cargo fmt check, clippy -D warnings, 41 Rust test binaries ok). task app:dev built and launched the ornotes-desktop window process with no errors in its log, and the process held no handle on ornotes.db, so the real database was untouched. The window itself could not be inspected (no accessibility permission for screenshots); its content is the single 'OR Notes' heading that page.test.ts checks. ADRs 0007 to 0009 are listed in docs/adr/README.md, the design and development docs in docs/README.md, and every relative link and anchor resolves. ADR 0007, the design doc's contract, the three register entries, the offline Changed note, and the overview agree with spec revision 3.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-07-38-351Z: automated phase verification, not a human approval.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b4511eb",
+      "mergeCommit": "b4511eb",
+      "verification": "Every Phase 2 task is complete: T2.1 merge 282307a and 936d3ca, T2.2 caf71e0, T2.3 e4e5ccb with 4ab7c85, T2.4 1dfeee5, T2.5 117b0e3, T2.6 b4511eb, and T2.7 verified at b4511eb. task check exit 0 at b4511eb (Prettier, ESLint, svelte-check, Vitest 288, the front-end build, cargo fmt, clippy with warnings denied, every Rust test).",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "strict-cli-catch-up",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "936d3ca",
+      "mergeCommit": null,
+      "verification": "Merge 282307a brings origin/feat/strict-cli (1a4c870) into feat/desktop-app; its four conflicts (tracks table, ADR index, ADR 0003 amendments, decision register) were additive and keep both sides, and Cadre's tracks_render reproduces the merged tracks table unchanged. task setup left skills-lock.json unchanged. task check passed on the merge (Prettier, ESLint, svelte-check, Vitest 287, the front-end build, cargo fmt, clippy with warnings denied, every Rust test). At 936d3ca the design doc's contract matches the merged core at schema version 3 (human notes, fog resolutions, removed instructions, the skill gate and skills ack), and the About screen says agents run `ornotes skills ack` after an install or update (Vitest 288).",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2: start Phases 2 and 3 on strict-cli's branch; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "T2.1 merged origin/feat/strict-cli instead of main, as the orchestrator directed; the desktop branch re-merges strict-cli before each push until PR #27 merges, and PR #22 carries strict-cli's commits until then.",
+          "The contract's shapes stay as written; the core's app reads add what the CLI's JSON lacks: FogItem's resolved_at and promoted_entry, compare's human_note_diff (the core's Diff only has human_note_changed), a session log newest first with a cursor, and the instruction reference.",
+          "The app's skill commands write only the skill file; ADR 0006's gate means agents must run `ornotes skills ack` after an app install or update, which the About screen now says."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2 read-only open; then T2.3 to T2.6 in new core modules apart from strict-cli's write paths.",
+        "sources": []
+      }
+    },
+    "T2.2": {
+      "commitGroup": "read-only-store",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "caf71e0",
+      "mergeCommit": null,
+      "verification": "At caf71e0: cargo fmt clean, clippy -D warnings clean for ornotes-core, tests/read_only.rs passes 10 Given/When/Then tests. AC-002/NFR-002: an empty data folder reports missing and nothing is created; an older-schema database reports older with its version and the app's, keeps its bytes, and gets no backup; a newer one reports newer; a current one is ready; a write through the read-only store is refused and leaves the file's bytes unchanged; another connection's commit changes data_version.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "read_only.rs is a new core module beside store.rs, so strict-cli's store keeps merging cleanly.",
+          "The read-only open returns Opened::Ready(ReadOnlyStore) or Opened::Unavailable(DatabaseStatus); the app maps missing, older, and newer to DATABASE_MISSING, DATABASE_TOO_OLD, and DATABASE_TOO_NEW itself, so the core's ErrorCode list and the CLI's pinned contract codes don't change.",
+          "The connection uses SQLITE_OPEN_READ_ONLY plus query_only and the store's busy timeout."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.3 overview reads in a new core module.",
+        "sources": []
+      }
+    },
+    "T2.3": {
+      "commitGroup": "overview-reads",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4ab7c85",
+      "mergeCommit": null,
+      "verification": "At 4ab7c85 (feature e4e5ccb plus a clippy fix): cargo fmt clean, clippy -D warnings clean for ornotes-core, every ornotes-core test passes, tests/overview.rs 17 Given/When/Then tests. AC-007/FR-004: cards ordered busy, test, quiet (most recently active first, none last) with open-session and waiting counts (1,0), (1,1), (0,0) and their references. FR-015: Waiting on you totals 3 across two workspaces, groups most recently changed first, and carries no note text. FR-011: 105 versions page as 100 newest first then 5 with next_before the last shown, and a session filter shows only s2's 35. FR-012: an entry's blocks list both blocked entries. FR-026: fog items carry resolution, reason, and resolved_at; a session's fog count counts open fog only. FR-031/AC-043: 103 log lines page newest first as 100 then 3, with the entries each line names.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "overview.rs is a new read-only core module apart from strict-cli's write paths; the only change to strict-cli's code is entry.rs's SUMMARY_SELECT becoming pub(crate).",
+          "Open fog counts per session come from the core's existing Session.fog_count, which strict-cli already restricts to open fog; a test pins it.",
+          "Activity and Waiting on you leave out deleted sessions' rows; the activity title is the entry's current title."
+        ],
+        "failedApproaches": [
+          "The first commit (e4e5ccb) slipped past clippy because a pipe hid its exit status; 4ab7c85 fixes the lint, and later commands check exit codes directly."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.4 human-note reads.",
+        "sources": []
+      }
+    },
+    "T2.4": {
+      "commitGroup": "human-note-reads",
+      "id": "T2.4",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1dfeee5",
+      "mergeCommit": null,
+      "verification": "At 1dfeee5: cargo fmt clean, clippy -D warnings clean for ornotes-core, tests/note_history.rs passes 5 Given/When/Then tests. FR-024: the note now is version 2's text and as of version 1 is the first text. FR-014: comparing versions 1 and 2 gives a unified diff whose changed lines are '-A is quiet.' and '+A is quiet, B is soft.'; comparing a version with itself gives none. AC-033: entry::get, entry::list, map::map, entry::show_version, and entry::diff each serialize has_human_note true and never the note's text.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "strict-cli's entry::human_note already reads the note now or at a version, so T2.4 reuses it; the only new read is note_history::human_note_diff in its own module, using the same similar-crate unified diff and 'version N' headers as the body diff.",
+          "A version without a note diffs as an empty note."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.5 instruction reads and the instruction reference.",
+        "sources": []
+      }
+    },
+    "T2.5": {
+      "commitGroup": "instruction-reads",
+      "id": "T2.5",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "117b0e3",
+      "mergeCommit": null,
+      "verification": "At 117b0e3: cargo fmt clean, clippy --workspace -D warnings clean, every ornotes CLI test passes, core tests/instruction_read.rs 12 and tests/reference.rs 23 pass, CLI tests/instruction_references.rs 4 and tests/contract.rs pass. FR-028/AC-037: machine instructions give the global one without the removed one, then claude-code and t3-code groups in name order, each with text, cadence 'every:5', and an empty-host reference; a workspace's instructions are its own with ornotes://test/instruction/<i> and its workflow reference (question: open, asked, answered, dropped; 5 transitions). FR-030/AC-038/AC-039: references round-trip for both forms; malformed ones (no i, i0, an empty host with another path, extra segments, a query) are refused; resolving refuses a wrong-form or removed instruction with INSTRUCTION_NOT_FOUND. CLI: `ornotes link instruction` prints ornotes:///instruction/<i> or ornotes://repo/instruction/i1; `ornotes show` opens a global one outside any workspace in JSON and text, and refuses the wrong form with exit 1 and INSTRUCTION_NOT_FOUND.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The instruction form is one new Target::Instruction variant with an empty workspace string for global and harness instructions, so Reference keeps its shape and strict-cli's reference code changes in four small places; only an /instruction/<i> path may have an empty host.",
+          "instruction_read.rs is a new module built on strict-cli's instruction::list and instruction::get, apart from the instruction write paths.",
+          "`link instruction` and `show` of an instruction reference use the store without a current workspace; the show output is {instruction} with the text line `<id> [<layer>, <cadence>] <text>`.",
+          "The skill's references line now names `ornotes link instruction`, a one-line SKILL.md change that may need a merge with strict-cli's Phase 11 skill text."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.6 skill module in the core and `ornotes skills remove`.",
+        "sources": []
+      }
+    },
+    "T2.6": {
+      "commitGroup": "skill-core",
+      "id": "T2.6",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b4511eb",
+      "mergeCommit": null,
+      "verification": "At b4511eb: cargo fmt clean, clippy --workspace -D warnings clean, every ornotes CLI test passes (including skills, skill_gate, and contract), core tests/skill.rs passes 10. FR-022/AC-025: install writes the marker with this version and content hash and reads as current; an older copy is replaced; a newer copy is refused with SKILL_NEWER_THAN_CLI and kept; remove deletes the file and its folder; removing a missing copy is refused with NO_CHANGE; install and remove through a symlinked skill folder are refused and the linked file is kept. CLI: `ornotes skills remove` removes the global copy and reports its path, the next write is refused with SKILL_MISSING, a missing copy exits 1 with NO_CHANGE, and a symlinked folder is refused with its target kept; the contract pins `ornotes skills remove`.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ornotes_core::skill holds the shared rules (SKILL, CLI_VERSION as the workspace version, CONTENT_HASH, path, contents, Marker, Copy, Refresh, refresh, Status, status, write) plus install (never downgrades) and remove (refuses symlinks, NO_CHANGE when missing); the CLI's skill.rs re-exports what it uses and keeps check, project_paths, and ensure_installed_cli.",
+          "The never-downgrade check moved from the CLI's install command into core::skill::install, so the app's install and update refuse the same way (core-invariant-guards).",
+          "`skills remove` is Kind::Skills, so the gate and refresh never block it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Block T2.7 until Phase 3 can be checked by hand; start Phase 3 (T3.1 commands).",
+        "sources": []
+      }
+    },
+    "T2.7": {
+      "id": "T2.7",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4",
+        "T2.5",
+        "T2.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b4511eb",
+      "mergeCommit": null,
+      "verification": "Phase 2's manual verification at b4511eb. Automated: core tests read_only (refused write, missing and older databases untouched, no backup), overview (card counts and order, paged activity, Waiting on you across workspaces, open-fog counts, paged session log), note_history (notes now and as of a version, their diff, has_human_note without text), instruction_read and reference (instructions by layer and harness, instruction references built, parsed, and resolved), and skill; CLI tests instruction_references and skills. By hand, with the debug build and ORNOTES_DATA_DIR and CLAUDE_CONFIG_DIR set to scratch folders: `ornotes skills install` wrote the skill with its 0.1.0 marker, `skills status` reported it current and unacknowledged, `skills ack` acknowledged it; `ornotes link instruction` printed ornotes:///instruction/i4 for a global instruction and ornotes://repo/instruction/i1 for a workspace one; `ornotes show` opened the global one from outside the repository and refused the wrong form with exit 1; `skills remove` removed the copy, the next write was refused with the skill-missing message, and a second remove was refused as nothing to remove.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; Autonomous mode (policy v2) runs manual verification that needs only temporary folders.",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "commands",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "35678b5",
+      "mergeCommit": null,
+      "verification": "At 35678b5: cargo fmt clean, clippy --workspace -D warnings clean, ornotes-desktop tests pass: commands.rs 28 (a missing database reports missing, refuses reads with DATABASE_MISSING, creates nothing, and is read once it appears; database_status ready at the app's schema; workspaces card counts and reference; waiting_on_you; workspace with sessions, workflows, and reference, and WORKSPACE_NOT_FOUND; entries with fog and filters; session and entry maps with fog resolutions; entry e2's links, children, fog, deleted links, and e1's blocks; human_note; history; version; compare with human_note_diff; activity; session_log; machine and workspace instructions; app_versions; build_reference for all nine target kinds and INVALID_REFERENCE; resolve_reference routes for all nine forms and ENTRY/WORKSPACE/SESSION/VERSION/INSTRUCTION_NOT_FOUND and INVALID_REFERENCE), skill_commands.rs 6 (install at the app's version, update and remove refused when missing, update and remove of an older copy, HARNESS_UNKNOWN), ipc.rs 5 through Tauri's mock runtime (named arguments, a filter, the error object's fields, every contract name registered, and an unknown name refused). AC-003, AC-024, AC-025, AC-033, AC-043.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Commands are plain functions in commands.rs over AppState; ipc.rs holds async #[tauri::command(rename_all = \"snake_case\")] wrappers so reads never run on the main thread, plus the COMMANDS list and the invoke handler.",
+          "AppState keeps one ReadOnlyStore behind a Mutex, opened lazily, reopened when user_version no longer matches, and maps missing, older, and newer to DATABASE_MISSING, DATABASE_TOO_OLD, and DATABASE_TOO_NEW.",
+          "A session reference resolves to /w/<ws>/list?session=<name> as the front end's fixture does, with the search built by the core's view reference so encoding matches ADR 0003.",
+          "Skill commands have *_at(path) variants so tests never set CLAUDE_CONFIG_DIR (unsafe set_var is forbidden); core::skill gained status_at.",
+          "The clipboard-manager 2.5.0 and opener 2.7.3 plugins match the front end's JS packages; deep-link arrives in T3.4."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2 boundary: build.rs app manifest, capabilities, CSP pins, and the no-write test.",
+        "sources": []
+      }
+    },
+    "T3.2": {
+      "commitGroup": "boundary",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5c18f17",
+      "mergeCommit": null,
+      "verification": "At 5c18f17: cargo fmt clean, clippy --workspace -D warnings clean, every ornotes-desktop test passes, including tests/boundary.rs: COMMANDS pinned to the contract's 21 names, equal to build.rs's AppManifest list and all present in the front end's commands.ts (AC-004); capabilities/default.json's permissions pinned to core event listen and unlisten, clipboard-manager:allow-write-text, opener:allow-open-url scoped to http, https, and mailto, and allow-<command> for each command, for the main window only (AC-005); the CSP pinned to 'self' and Tauri's IPC with no remote origin (AC-026, NFR-001); and running every non-skill command over a seeded database leaves data_version as another connection sees it, every table's row count, the newest version ID, and the folder's files unchanged (NFR-002).",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "build.rs uses tauri_build::try_build with AppManifest::commands; its list is parsed and compared with ipc::COMMANDS in a test, since build.rs can't import the crate.",
+          "The opener permission is opener:allow-open-url with an explicit http/https/mailto scope instead of opener:default, which would also allow tel: and revealing files.",
+          "deep-link:allow-get-current from ADR 0007 is added with the deep-link plugin in T3.4, since a permission needs its plugin registered.",
+          "tauri-build's permissions/autogenerated folder is gitignored; it's regenerated every build."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3 watcher emitting data-changed.",
+        "sources": []
+      }
+    },
+    "T3.3": {
+      "commitGroup": "live-updates",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1c035e2",
+      "mergeCommit": null,
+      "verification": "At 1c035e2: cargo fmt clean, clippy --workspace -D warnings clean, tests/watcher.rs passes 3: AC-023/NFR-004, a commit through another connection is reported within 1 second by the spawned 250 ms watcher; a poll with no commit reports nothing; a database appearing in an empty folder is reported. The app's setup spawns the watcher on the state's data folder and emits data-changed on each change.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "watcher::Watcher keeps its own ReadOnlyStore and compares Ready(data_version) or Unavailable(state, schema) between ticks; the first poll only records what's there.",
+          "After a change it checks user_version once and drops its connection when the schema moved, so a migration by the CLI reopens on the next tick; AppState::read also reopens on a schema change."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.4 deep links.",
+        "sources": []
+      }
+    },
+    "T3.4": {
+      "commitGroup": "deep-links",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6afe95e",
+      "mergeCommit": null,
+      "verification": "At 6afe95e: cargo fmt clean, clippy --workspace -D warnings clean, every ornotes-desktop test passes, including tests/deep_link.rs (all nine reference forms, with the human-note and both instruction forms, pass through as written; https and mailto URLs are ignored) and boundary.rs with deep-link:allow-get-current pinned; commands.rs maps every form to its route and refuses malformed and missing ones (AC-022, FR-017, FR-025, FR-030). Front end: deep-links.test.ts routes the launch reference from the plugin's getCurrent to /w/ws/entry/e1; Prettier, ESLint, and svelte-check clean.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "tauri-plugin-deep-link ~2.6.3 and @tauri-apps/plugin-deep-link 2.6.3 (released 2026-10-28) register the ornotes scheme in tauri.conf.json's plugins.deep-link.desktop.schemes.",
+          "setup reads get_current and on_open_url, shows and focuses the main window, and emits open-reference {reference}; since a launch event arrives before the front end listens, listenForDeepLinks also calls getCurrent once, which is why ADR 0007 grants deep-link:allow-get-current. The design doc's events table says so.",
+          "Deep-link launch itself can only be checked by hand with an installed bundle (docs/development/desktop-app.md)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.5 window lifecycle, app menu, and log file.",
+        "sources": []
+      }
+    },
+    "T3.5": {
+      "commitGroup": "window",
+      "id": "T3.5",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ba7453b",
+      "mergeCommit": null,
+      "verification": "At ba7453b: cargo fmt clean, clippy --workspace -D warnings clean, every ornotes-desktop test passes, including tests/menu.rs (Refresh sends refresh with no payload; About, Open Reference, and Copy Link send menu {item}; IDs map to their items and quit to none; the log's new folder is mode 0700). Front end: menu.test.ts runs only the copy-link action for a Copy Link menu event; svelte-check, ESLint, and the svelte-autofixer on the root layout are clean. FR-020, FR-027, NFR-007. The window hiding on close and returning from the Dock is checked by hand in T3.6.",
+      "approval": "Orchestrator instruction of 2026-11-29 under standing rule 2; persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "on_window_event prevents CloseRequested and hides the window; RunEvent::Reopen shows and focuses it; the predefined Quit item exits.",
+          "A new `menu` event {item: about | open-reference | copy-link} joins the contract's events table, because menu accelerators take Cmd+L and Cmd+Shift+C before the webview's keydown handler; Refresh keeps the contract's `refresh` event.",
+          "The log is ornotes-desktop.log in the app-data folder (ORNOTES_DATA_DIR when set), moved aside past 1 MiB, holding start, deep-link, and skill-change lines only; a missing folder is created 0700 as the core does."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.6 manual verification against a copy of the real database in a temporary ORNOTES_DATA_DIR, then the real-database checks T4.8, T5.4, T6.4, T7.7, T8.5.",
+        "sources": []
+      }
+    },
+    "T3.6": {
+      "id": "T3.6",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "blocked",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": "Waits on the owner's hands-on pass in task app:dev against the real database, read-only.",
+      "handoff": {
+        "decisions": [
+          "Carried over from the superseded execution 2026-11-29T09-48-35-758Z."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record the owner's verification when the orchestrator relays it.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "94f11711a963db995d89e0b968eb41cb4b8130ee714b470871394ac8358bf108"
+          }
+        ]
+      }
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "design-foundation",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dc28719",
+      "mergeCommit": null,
+      "verification": "Front-end checks pass at dc28719: Prettier and ESLint clean, svelte-check 0 errors and 0 warnings, Vitest 58 tests (contrast of every used text and surface pair in light and dark, bundled fonts, no remote origin in any stylesheet), and the build copies static/fonts. svelte-autofixer reports no issues or suggestions for Icon, StatusGlyph, Sidebar, Toolbar, AppShell, +layout, and the stub pages. impeccable shot of the built app at 1200x800 shows the shell in the system's dark theme with Hanken Grotesk loaded from the bundle. Register: two entries dated 2026-11-29 and a Changed note on the log decision; overview updated; link checker 0 broken.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-16-14-382Z; owner's pick of treatment A relayed by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Tokens port treatment A's prototype CSS exactly; --sel normalised to #ecece8.",
+          "Fonts are committed woff2 files in static/fonts (Hanken Grotesk variable normal and italic, Fragment Mono 400, latin and latin-ext) with their OFL texts, loaded by our own @font-face; no fontsource dependency.",
+          "Vitest runs with css: true so ?raw stylesheet imports return their text.",
+          "The standard macOS title bar stays: an overlay title bar needs the window-dragging permission, which ADR 0007's pinned list lacks.",
+          "Stub pages exist for /waiting, /instructions, /about, and /w/[workspace] so typed resolve() links work; T4.3 to T4.5 replace them.",
+          "Icons are structured shape data rendered through svelte:element with the SVG namespace, never injected HTML.",
+          "The session-log icon (log) is new, drawn in the same stroke language."
+        ],
+        "failedApproaches": [
+          "Parsing icon markup with DOMParser at runtime; replaced with structured shape data."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.2, the typed API client.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/styles/tokens.css",
+            "sha256": "f5bd637d47d1ef909aaef3fc79643eafae6b2262f5e5f31467e97b26dc0aab05"
+          },
+          {
+            "path": "apps/desktop/src/lib/styles/fonts.css",
+            "sha256": "59401812b7d901a5c66386ab79d552e673e7cf908c2971d6f334fb3c9f1ced7b"
+          },
+          {
+            "path": "apps/desktop/src/lib/styles/tokens.test.ts",
+            "sha256": "3bbe44b298b92eed191aadaadc88cdb815f626790a44cbae43afe05c0261ac0e"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/shell/Sidebar.svelte",
+            "sha256": "4b141964aaa400e5ddc10e884c69fdb373170f3166dbd6800561a44b1c5866a4"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "f2477248bf984767ca203a4eeeb97bf72264e6b208bfd3a1764794c52b5de48b"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "004042b86c8513729a2501cd16c100777a6964e87cf4aaeb960cb8adac008733"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "commitGroup": "api-client",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6c43551",
+      "mergeCommit": null,
+      "verification": "At 6c43551: Prettier and ESLint clean, svelte-check 0 errors 0 warnings, Vitest 71 tests pass, including the pinned command list (21 commands), argument mapping for session_log, ApiError conversion keeping code and details, and the live query: first fetch, refetch on data-changed, refetch on refreshAll, live updates still applying after a manual refresh, error with the last good value kept, and a stopped query left out of a refresh. The design doc's contract gains session_log and the /w/<workspace>/session/<session>/log route.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-16-14-382Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Each live query listens for data-changed itself rather than one module-level listener, so tests that clear mocks between cases stay isolated.",
+          "The manual refresh is refreshAll() over a registry of active queries; the app menu's refresh event is wired by listenForMenuRefresh, used in T4.6.",
+          "Outside Tauri (a plain browser or tests without mocks) the live query skips event listening.",
+          "Test teardown stops the effect root and waits a tick before clearMocks, because unlistening is asynchronous."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The Rust command list pin in Phase 3 should read the same 21 names; Phase 2 T2.1 may adjust shapes once strict-cli lands."
+        ],
+        "nextAction": "T4.3 navigation.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/api/commands.ts",
+            "sha256": "8b486cade8bb98c2d429b2990180a2ad9e1a86cb548eb29e06bd1e3dca424651"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/live.svelte.ts",
+            "sha256": "ae444e90565fa58219de37806242c307c4afd21017e3d2baff408bd860bd7061"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/testing.ts",
+            "sha256": "2a69530ba610661e047bd1b23eb23b25324f807fd31abe72a2815bfcfad9661b"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "ece16d8538ca79191852a6568f95fe1e4b12f8bd9438b91065c560e2b8704c32"
+          }
+        ]
+      }
+    },
+    "T4.3": {
+      "commitGroup": "navigation",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.1",
+        "T4.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8a02ff3",
+      "mergeCommit": null,
+      "verification": "At 8a02ff3: Prettier and ESLint clean, svelte-check 0 errors 0 warnings, Vitest 91 tests pass, build succeeds. Tests cover the filter model (AC-014's filters to session=s1&group=waiting&needs-human=true&text=deploy and back, ADR 0003 order, unnamed parameters and invalid groups and flags left out), Copy link (the core builds the target's reference, the clipboard holds it, 'Link copied' is announced, a null target disables it), Open reference (a valid reference goes to its route; a malformed one shows the core's message and doesn't navigate; a focus request focuses the field), and the shortcuts (Cmd+L, Cmd+Shift+C, plain Cmd+C left alone). svelte-autofixer reports no issues or suggestions for every new or changed component and route.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-16-14-382Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Every ADR 0009 route exists as a stub page that sets the current view's reference target; Phases 5 to 8 replace the Placeholder content.",
+          "Deep links (onOpenReference) and the Open reference field share openReference(), which calls resolve_reference and goes to the returned app path.",
+          "Copy link goes through the core's build_reference and the clipboard plugin's writeText; announcements go through one polite live region.",
+          "testing-library cleanup runs through src/vitest-setup.ts; render a component with a prop named target via { props: { ... } }, because target is also a mount option.",
+          "Added @tauri-apps/plugin-clipboard-manager 2.5.0 (JS); Phase 3 registers the Rust plugin with only clipboard-manager:allow-write-text."
+        ],
+        "failedApproaches": [
+          "Passing { target } directly to render() mounted into a non-element."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.4, T4.5, and T4.6.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/filter.ts",
+            "sha256": "73366197b9b1eff0af96d8f5c7746664afc599285060458dfd37132f73529713"
+          },
+          {
+            "path": "apps/desktop/src/lib/nav/open.ts",
+            "sha256": "c3306b1a276d2ceba28256f0f6771438201be6548d1b8f8b621e31af207629b1"
+          },
+          {
+            "path": "apps/desktop/src/lib/nav/copy.ts",
+            "sha256": "d09295065447a9263237a156337b791815389488166e2d5cd9ef7b512e78258f"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/shell/OpenReference.svelte",
+            "sha256": "f0562f786f310e0672fecbaf375853c1d2b0ea5271fe796366095349e904347c"
+          },
+          {
+            "path": "apps/desktop/src/routes/+layout.svelte",
+            "sha256": "154109b139ef0c503a1c9ec9fe6d10fbfcd2373d0816547f5878f117d2ac4ff6"
+          }
+        ]
+      }
+    },
+    "T4.4": {
+      "commitGroup": "workspace-list",
+      "id": "T4.4",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "81d4cde",
+      "mergeCommit": null,
+      "verification": "At 81d4cde: Prettier and ESLint clean, svelte-check 0 errors 0 warnings, Vitest 115 tests pass, build succeeds and contains none of the dev fixtures. Tests cover AC-007 (cards keep the backend's most recently active first order; each shows its repository path or 'No repository', relative last activity with an exact time on hover, open sessions, entries waiting on you, and a copy link), the empty list's guidance, the three database-state screens (FR-002), and relative times. svelte-autofixer reports no issues or suggestions for DatabaseState, WorkspaceCard, Crumbs, RelativeTime, +page, and +layout. Screenshots of the list through the dev fixtures at 1440x900 in light and dark match treatment A, with the Workspaces title and the Waiting on you heading on one baseline.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-16-14-382Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The root layout holds the app-wide live queries (database_status, workspaces, waiting_on_you) for the sidebar and the database-state screens, which replace every screen while the database isn't ready.",
+          "The home page beside the cards shows the prototype's Waiting on you queue, newest first; the sidebar's per-workspace number is its waiting-on-you count.",
+          "Card padding is 16/24 on the spacing scale (the prototype's 20 isn't on it); metric columns are 112 px each so they line up across cards.",
+          "A dev-only fixture backend (src/lib/api/fixtures.ts) installs from +layout.ts when DEV and outside Tauri; ?theme=light forces the light tokens for screenshots on a dark Mac via data-theme, without duplicating the dark values.",
+          "Relative times re-render every 30 s through a createSubscriber clock.",
+          "Failed unlisten calls are caught: they fail only when the IPC is gone.",
+          "Copy link in the toolbar hides on screens with nothing to link to."
+        ],
+        "failedApproaches": [
+          "Headless Brave with --virtual-time-budget hung on Vite's socket, and without it wrote no screenshot; impeccable shot works."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.5, the workspace shell.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/+page.svelte",
+            "sha256": "3067f3da2f8b2ef71f47a3d31eec787a3a7716dfa3f3ddd979d46d9d4ab75901"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/WorkspaceCard.svelte",
+            "sha256": "82cee660fe2cd32be9c4cad54e2467ab22f0b3cbeb6cdf4ee167fe7d3d94a4e2"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/DatabaseState.svelte",
+            "sha256": "38caec08c16a6e230af1262c601d98190b48a262a6cd049c6bc59bbeb813e8f4"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/fixtures.ts",
+            "sha256": "7322bde6f053db89b9194f12092b045a31ba4d92d8eab6c263246e1016b48232"
+          },
+          {
+            "path": "apps/desktop/src/routes/+layout.svelte",
+            "sha256": "db4a2dd691035a09bc3e07f735bd43cbd1b769602f11ddd8d5ecae0147a6d78f"
+          },
+          {
+            "path": "apps/desktop/src/lib/styles/tokens.css",
+            "sha256": "16a2b507e44134cb21aea52b09a2213e72d9b8116ce6aa6a7d0181710cd3db68"
+          }
+        ]
+      }
+    },
+    "T4.5": {
+      "commitGroup": "workspace-shell",
+      "id": "T4.5",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "17e271a",
+      "mergeCommit": null,
+      "verification": "At 17e271a: Prettier and ESLint clean, svelte-check 0 errors 0 warnings, Vitest 134 tests pass. Tests cover AC-013 (a workspace last viewed as a map opens as a map, a second workspace opens as a list, an unknown stored view and failing storage fall back to the list without throwing), AC-016 (only open sessions listed by default with harness, last activity, unfinished and open fog counts; closed ones on request; selecting a session links the session filter; each session links its Log), and the tab model (the right tab per route, filters kept per tab). svelte-autofixer reports no issues or suggestions for SessionsMenu, WorkspaceHeader, and the workspace layout. A screenshot through the dev fixtures shows the header in treatment A with the Log tab for the chosen session.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-16-14-382Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The header shows on the tab routes only (list, map, kanban, activity, instructions, a session's log); entry detail and its versions have no header, as in the prototype.",
+          "Sessions live in a menu at the header's right instead of an inline row, so many sessions fit; it closes on Escape or when focus leaves it.",
+          "/w/[workspace] redirects in +page.ts to the remembered view; afterNavigate records list, map, or kanban as the last view.",
+          "Choosing a session from Instructions or a Log goes to the list with that session's filter.",
+          "dismissedFog is a shared preference (off by default) for Phases 6 and 7."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.7, the owner's first look.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/prefs/preferences.svelte.ts",
+            "sha256": "205ec274d0caec958671610c5d7f9feb197872ae88e09c8da264ebb51faa6f97"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/workspace/WorkspaceHeader.svelte",
+            "sha256": "4dadf83a11763c2d033ff0732341e05859e0b682e43a6524fcbdfc39179fb278"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/workspace/SessionsMenu.svelte",
+            "sha256": "a3fc2343ad79a34be19bee98ef4db59274064fd688efec35d68a0409a7eda3ba"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/workspace/views.ts",
+            "sha256": "fa79e0ce2804e1bd2e2a790a568c3efffec60887a4237c5d02f327e67a948390"
+          },
+          {
+            "path": "apps/desktop/src/routes/w/[workspace]/+layout.svelte",
+            "sha256": "03bd16bd8f719f6c0c61b2f48d63116cb3f25d5df479cbba7df78a989c50291c"
+          }
+        ]
+      }
+    },
+    "T4.6": {
+      "commitGroup": "manual-refresh",
+      "id": "T4.6",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.1",
+        "T4.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0401264",
+      "mergeCommit": null,
+      "verification": "At 0401264: Prettier and ESLint clean, svelte-check 0 errors 0 warnings, Vitest 98 tests pass, build succeeds. Tests cover AC-036: pressing Refresh re-reads both live queries on screen, announces 'Refreshed' politely, and finishes; the app menu's refresh event re-reads the view; Cmd+R maps to the refresh shortcut (the layout prevents its default, so the webview never reloads); the live-query tests already show filters' values kept during a refetch and live updates applying after a manual refresh. svelte-autofixer reports no issues or suggestions for RefreshControl and +layout.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-16-14-382Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The toolbar shows the prototype's quiet 'Live, updated HH:MM' status, stamped whenever any live query receives data.",
+          "The refresh icon turns once while a refresh runs; reduced motion turns it off through base.css.",
+          "freshness.updatedAt is a number, not a Date, to satisfy svelte/prefer-svelte-reactivity.",
+          "Tests that use runes are named *.svelte.test.ts."
+        ],
+        "failedApproaches": [
+          "$effect.root in a plain .test.ts file fails with rune_outside_svelte."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.4 and T4.5.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/refresh.svelte.ts",
+            "sha256": "5e015643b5bae58bed4bab833b21de6ebe61b7017d08a9dc476965bdc0cfb801"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/shell/RefreshControl.svelte",
+            "sha256": "a94dfbd9601ba0be1c29e640f4831035c66096a0efbbbdd59090aaa8903de0c3"
+          },
+          {
+            "path": "apps/desktop/src/lib/nav/shortcuts.ts",
+            "sha256": "780a906bf03c3dab5a5cd0041d7d93b61a2da195f073f97542f449c854a43e23"
+          },
+          {
+            "path": "apps/desktop/src/routes/+layout.svelte",
+            "sha256": "083d58e79de0ca781b06f0a4b5bbcf2ea8ef35fc0b876736090f98544473d006"
+          }
+        ]
+      }
+    },
+    "T4.7": {
+      "commitGroup": "design-first-look",
+      "id": "T4.7",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.4",
+        "T4.5",
+        "T4.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "89d49e3",
+      "mergeCommit": null,
+      "verification": "The owner approved the first look on 2026-11-29 with an approving review and no comments on https://glasspage.ai/p/2ya7qe4g43rzbgdh3s0q, which showed ten screenshots in light and dark: the workspace list, the workspace shell, the Sessions menu open, a session's Log tab (a mock in the approved prototype's style), and the design system. The approval covers the standard title bar, the sessions menu, and 16/24 card padding. docs/design/desktop-app.md records the date and those departures at 89d49e3; link checker 0 broken.",
+      "approval": "The owner's approval of the look, relayed by the orchestrator on 2026-11-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The approval date and the three approved departures are in docs/design/desktop-app.md's Visual design section.",
+          "T7.6's Log tab uses the built screens' time format (relative times, with the toolbar's locale clock), not the mock's 24-hour '23:34'."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.8 waits for Phase 3 to be integrated so task app:dev opens the real database read-only.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "39c7626fb37fa487732fa6c425ef500cef48f6394cff5fb0bbbc43ba21f98388"
+          }
+        ]
+      }
+    },
+    "T4.8": {
+      "id": "T4.8",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P1",
+        "T4.1",
+        "T4.2",
+        "T4.3",
+        "T4.4",
+        "T4.5",
+        "T4.6",
+        "T4.7"
+      ],
+      "status": "blocked",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": "Waits on the owner's hands-on pass in task app:dev against the real database, read-only.",
+      "handoff": {
+        "decisions": [
+          "Carried over from the superseded execution 2026-11-29T09-48-35-758Z."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record the owner's verification when the orchestrator relays it.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "94f11711a963db995d89e0b968eb41cb4b8130ee714b470871394ac8358bf108"
+          }
+        ]
+      }
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "filters",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a120754",
+      "mergeCommit": null,
+      "verification": "At a120754 (HEAD with Phase 5): Prettier and ESLint clean, svelte-check 0 errors 0 warnings, Vitest 159 tests pass. FilterBar tests: choosing a session writes ?session=s1; Needs you writes ?needs-human=true; Show done writes ?all=true; text writes ?text=deploy after the 200 ms pause; adding text to session, group, and needs-human keeps ADR 0003's order (session=s1&group=waiting&needs-human=true&text=deploy, AC-014); changing the workflow drops the status. svelte-autofixer reports no issues or suggestions for FilterBar and the workspace layout. Screenshots through the fixtures show the bar on one row, ending on the right gutter.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z; orchestrator's instruction to build Phases 5 to 8 (revision 6).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Selects are native, invisible over a control that shows the current value, so each control sizes to its value and keeps the select's keyboard and screen-reader behaviour.",
+          "Show deleted sits beside Show done; parent stays in the filter model, set by references only.",
+          "The fixture backend (src/lib/api/fixtures/) now answers all 21 commands with contract-shaped data, including human notes, versions, fog with resolutions, 130 log lines, and instructions; views in Phases 6 to 8 build on it.",
+          "body_diff is string | null in the types and the contract, matching the core.",
+          "This commit landed after the list (11c7fce) and Kanban (ac7096f) commits, which build on it: a failed staging step skipped it, and Cadre's workflow forbids rewriting history to reorder."
+        ],
+        "failedApproaches": [
+          "Native selects sized themselves to their longest option and overflowed the bar."
+        ],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/entries/FilterBar.svelte",
+            "sha256": "64a75a0eb7d2b0ef26f51d8253f29a4976f814024a8f81a3457395f0216b2ea5"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/fixtures/index.ts",
+            "sha256": "6e487438d6cc1064ba17cedb1e803ac3629c56dab3f5c945f73808eade9c9c61"
+          },
+          {
+            "path": "apps/desktop/src/lib/api/fixtures/data.ts",
+            "sha256": "a0c394baa4c421d4d641f615bdb09be84f746aeaaa322a14136caa426eb57820"
+          }
+        ]
+      }
+    },
+    "T5.2": {
+      "commitGroup": "list-view",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P1",
+        "T5.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "11c7fce",
+      "mergeCommit": null,
+      "verification": "Verified at a120754, the HEAD that includes the filter bar this commit builds on: Vitest 159 tests pass, including AC-008 (groups to do, in progress, then waiting with counts; done and deleted absent; the done group appears with all) and a row showing ID, title, status, workflow, session, and last change; the needing-you band shows the human note's lead; leadOf strips Markdown from a note's first line; shortTime gives 39m and 2d. svelte-autofixer reports no issues or suggestions for EntryRows and the list page. Screenshots match treatment A's list: one column template, the Waiting on you band, the Done note.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The list keeps the approved prototype's Waiting on you band above the groups; entries needing you also stay in their Waiting group, as the prototype shows.",
+          "Leads come from human_note calls for the band's entries only; an entry needing you without a note reads 'No human note yet.'",
+          "Each row has a hover-revealed copy link in a reserved 28 px column, so the columns never shift.",
+          "The Done note has no count, because the entries command leaves done entries out unless all is set.",
+          "This commit also carries the removal of the old single-file fixtures.ts; it builds only with a120754, which follows it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/w/[workspace]/list/+page.svelte",
+            "sha256": "5434be5d6e64e210872b4039ac39fe1740e2db43a637733857c72ebd151a18cf"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entries/EntryRows.svelte",
+            "sha256": "34bdadaa462d0f06d78d19dfb1beda22d2bf8b1d2c2781f464a46b940e711145"
+          }
+        ]
+      }
+    },
+    "T5.3": {
+      "commitGroup": "kanban-view",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P1",
+        "T5.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ac7096f",
+      "mergeCommit": null,
+      "verification": "Verified at a120754: Vitest passes AC-012 (one column per status group without a workflow filter; with workflow=work, work's statuses in order; every card has draggable=false), and kanbanColumns unit tests (a group's column holds every workflow's entries; a status column holds only that status). svelte-autofixer reports no issues or suggestions for the Kanban page. A screenshot shows the board on the canvas surface with needing-you cards marked.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A done column (or a done-group status column) says 'Hidden. Turn on Show done to list them.' with no count while done entries are left out.",
+          "Cards are links with draggable=false and -webkit-user-drag: none.",
+          "This commit builds only with a120754, which follows it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T5.4 waits for Phase 3.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/w/[workspace]/kanban/+page.svelte",
+            "sha256": "77ca7b0c906174adf1fc5b155f83e5049e0a4de6a9167c7f9a27c4fcdaa7f8e6"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entries/kanban.ts",
+            "sha256": "3138831808be7487d23474c25812a464c94e72689f410959bdb579db10479420"
+          }
+        ]
+      }
+    },
+    "T5.4": {
+      "id": "T5.4",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P1",
+        "T5.1",
+        "T5.2",
+        "T5.3"
+      ],
+      "status": "blocked",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": "Waits on the owner's hands-on pass in task app:dev against the real database, read-only.",
+      "handoff": {
+        "decisions": [
+          "Carried over from the superseded execution 2026-11-29T09-48-35-758Z."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record the owner's verification when the orchestrator relays it.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "94f11711a963db995d89e0b968eb41cb4b8130ee714b470871394ac8358bf108"
+          }
+        ]
+      }
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "map-layout",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "76bc64a",
+      "mergeCommit": null,
+      "verification": "At 76bc64a: Prettier and ESLint clean, svelte-check 0 errors, layout unit tests pass (27). AC-009: e1, e2, e3 in columns 0, 1, 2; e4 counts 2 children and 1 fog and opens its map; top-level f1 sits after the lane's last card; e4's fog sits beside e4; arrows e1→e2 and e2→e3; blocked cards line up with their blocker. AC-011: each FR-006 state (done, you, in_progress, waiting, ready, blocked) in order, with outside blockers counting as done only when known done. FR-026: open fog only by default, dismissed marked with its reason when asked, promoted never; card fog counts open fog only. Workspace maps get one lane per session with something to show, and depth crosses lanes; an entry's map lays out its children with its fog at the lane's end; e2's chain is e1, e2, e3.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The layout model computes pixel geometry (cards 336×56, done cards collapsed to 36, fog 240×56, 96 between columns, fog 40 beside its card), so arrows need no DOM measuring and placement is unit-tested.",
+          "Within a column, cards follow their blockers' order, then needing you, in progress, waiting, ready, blocked, done (a done card with dependents first), then by number, as in the approved prototype.",
+          "Blockers outside the map get their group from the workspace's entries (groupOf); an unknown group counts as not done."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.2: render cards, arrows, fog, chain highlighting, column-order focus, reduced motion, narrow list layout.",
+        "sources": []
+      }
+    },
+    "T6.2": {
+      "commitGroup": "map-render",
+      "id": "T6.2",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "T6.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5a91291",
+      "mergeCommit": null,
+      "verification": "At 5a91291: Prettier and ESLint clean, svelte-check 0 errors, Vitest 273 tests pass. AC-010 (first half): focusing e2's card lights e1, e2 and e3 and not e4; pointing at e3 lights its chain, and leaving clears it. Cards take focus in column order (e1, e4, e2, e3). Each card shows its state as text; e4 (children and fog) opens its own map and offers its detail; e3 opens its detail; one arrow per blocked-by link. svelte-autofixer reports no issues or suggestions for MapCard, MapView, MapKey, MapScreen, SessionsMenu, and the map page. Screenshots: light and dark workspace maps match the approved prototype's card, arrow, fog, and key styles; hovering e17 lights e20→e17 and fades the rest; at 820 px the map shows as a list. Motion is opacity and colour transitions only, which base.css's reduced-motion rule turns off.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Each card is a group whose title link covers it (opening the entry's own map when it has children or fog, else its detail); a detail link and copy link appear on hover and focus.",
+          "A column with fog beside one of its cards is widened by the fog's width, so fog never overlaps the next column.",
+          "The list layout for narrow windows starts below 640 px of map width and lists each lane's cards in column order with 'after <blockers>', then its fog.",
+          "jsdom gets a ResizeObserver stub in vitest-setup.ts, since bind:clientWidth needs one; the webview has its own.",
+          "The dev fixtures gain e17 blocked by e20 and e28 blocked by e31, so the workspace map shows arrows."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.3: session and entry map routes with breadcrumb, filter dimming, and the Show dismissed fog toggle.",
+        "sources": []
+      }
+    },
+    "T6.3": {
+      "commitGroup": "map-navigation",
+      "id": "T6.3",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "T6.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7ba6128",
+      "mergeCommit": null,
+      "verification": "At 7ba6128: Prettier and ESLint clean, svelte-check 0 errors, Vitest 287 tests pass. AC-010 (second half): e4's own map shows its children e5 and e6, with the breadcrumb Workspaces › ws › Map › s1 (/w/ws/map/session/s1) › e4. AC-015: a text filter matching e3 dims e1, e2 and e4, and every card keeps the left offset of the unfiltered layout. AC-035: with the toggle off, open f1 shows and dismissed f2 doesn't; turning on 'Show dismissed fog' shows f2 marked 'Dismissed fog' with 'Dismissed: answered', and the preference is stored for the next opening. narrows() ignores all, deleted, and an unset needs-you; dismissedFog() counts lane and card fog. svelte-autofixer reports no issues or suggestions for MapScreen, Toggle, FilterBar, the three map pages, and the workspace layout. Screenshots of the workspace, session, entry, filtered, and dismissed-fog maps match treatment A.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "On the workspace map the session filter dims other sessions' cards, as FR-009 says for every filter; each lane's header links to that session's own map (/map/session/<s>), which has one lane. The approved prototype showed 'Map: orchestrator' with the session filter set, so the orchestrator may prefer the session filter to open the session's map instead.",
+          "An entry's map breadcrumb is Workspaces › workspace › Map › its session › its parents › the entry, built from the workspace's entries, so it leads back whichever map the person came from.",
+          "FilterBar takes an `end` snippet that replaces Show done and Show deleted; the map puts Show dismissed fog there with its count, since done entries always show on the map and deleted ones never do.",
+          "A filtered workspace map's copy link copies the filtered-view reference; unfiltered, the workspace reference."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Should choosing a session in the sessions menu, while on the Map tab, open that session's map instead of dimming the others? FR-009 as written says dim; this build follows it."
+        ],
+        "nextAction": "Block T6.4 on Phase 3, run task check, checkpoint, and push.",
+        "sources": []
+      }
+    },
+    "T6.4": {
+      "commitGroup": "map-canvas",
+      "id": "T6.4",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "T6.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "3040791",
+      "mergeCommit": null,
+      "verification": "task check passed before push (347 Vitest tests, every Rust test, clippy -D warnings, svelte-check failing on warnings); camera.test.ts covers AC-044, MapView.canvas.svelte.test.ts covers AC-045 and AC-046; svelte autofixer clean; screenshots at 25%, 100%, fitted, remembered and ?focus=e4.",
+      "approval": "Orchestrator under standing rule 4, carrying out the owner's decision of 2026-11-29 (revision 7 approved).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A fitted whole map starts at the canvas's top left, not centred, so at 100% cards sit on the gutter as before; fitting one card for ?focus= still centres it.",
+          "The camera is a writable $derived that recomputes only when the canvas first has a size or ?focus= changes."
+        ],
+        "failedApproaches": [
+          "Centring a short fitted map left a large empty band above it and took the cards off the gutter."
+        ],
+        "openQuestions": [
+          "Trackpad feel, pinch delivery in WKWebView, and 60 fps with hundreds of cards need the owner's hands-on pass."
+        ],
+        "nextAction": "T6.5 builds the journey to and from places on this canvas.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/map/camera.ts",
+            "sha256": "662af95865a666088c689844a8733b80c67d2387be3e1f2b7965a4fd9a71941c"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/map/MapView.svelte",
+            "sha256": "bba36bb51549259ed756e50bdcfc5ddf7cc28aca8fb38e5930362cc0ea6158e4"
+          }
+        ]
+      }
+    },
+    "T6.5": {
+      "commitGroup": "map-places",
+      "id": "T6.5",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "T6.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b0ce377",
+      "mergeCommit": null,
+      "verification": "task check passed before push (378 Vitest tests, every Rust test, clippy -D warnings, svelte-check); places.test.ts and journey.svelte.test.ts cover AC-047 to AC-049, waiting and EntryDetail tests cover the link targets; svelte autofixer clean on ten components; the Waiting on you, map, entry, Back, Back journey was driven in headless Chromium with frames captured.",
+      "approval": "Orchestrator under standing rule 4, carrying out the owner's decisions of 2026-11-29 (revision 7 approved).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The transition clips a frozen copy of the screen with the Web Animations API instead of the View Transitions API, which needs Safari 18's WebKit and isn't on every Mac at the macOS 13 floor.",
+          "A place is found only in the live screen ([data-screen]), never in the frozen copy."
+        ],
+        "failedApproaches": [
+          "Looking a place up across the whole document found it in the frozen copy of the page left behind, so the return focused an inert copy.",
+          "Fading the growing page in let the old page's text show through it."
+        ],
+        "openQuestions": [
+          "Whether 220 ms and the clip reveal feel right in WKWebView, and the cost of copying a large map's screen, need the owner's hands-on pass."
+        ],
+        "nextAction": "T6.6, the owner's manual verification.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/journey.svelte.ts",
+            "sha256": "7a7e116a60c86a8621f9373050e3c51d2bea96576e1cd36504d8dc9bb03460b3"
+          },
+          {
+            "path": "apps/desktop/src/lib/nav/places.ts",
+            "sha256": "883e38a4a946dde4d61293005b073a45ac49b6afa3d44e85f8f87ccdfa24f3a8"
+          }
+        ]
+      }
+    },
+    "T6.6": {
+      "commitGroup": "toolbar-history",
+      "id": "T6.6",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "T6.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "affb02f",
+      "mergeCommit": null,
+      "verification": "task check passed before push (389 Vitest tests, every Rust test, clippy -D warnings, svelte-check); journey.svelte.test.ts covers AC-050 (Forward after Back, kept on a replace, dropped by a new link); svelte autofixer clean; screenshots show the breadcrumb on one line on the map and Settings.",
+      "approval": "Orchestrator under standing rule 4 (revision 8 approved).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Forward availability tracks the furthest SvelteKit history index reached; a push past the last index drops it, a replace keeps it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Revision 9 adds destination tooltips and lineage breadcrumbs on this toolbar.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/shell/HistoryControls.svelte",
+            "sha256": "a230ef610a7b6e76a0828e3b52e16078792a143cc7560da8fc4afbb4e1f82e01"
+          }
+        ]
+      }
+    },
+    "T6.7": {
+      "commitGroup": "map-key-focus-dots",
+      "id": "T6.7",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "T6.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ebc76bb",
+      "mergeCommit": null,
+      "verification": "task check passed before push (401 Vitest tests, 2003 Rust tests, clippy -D warnings, svelte-check, ESLint); MapView.canvas.svelte.test.ts covers AC-055 (Shift-Tab ring and pointer press clearing it, the dot grid's size and fade, the key's default, toggle, Esc, and outside click); autofixer clean; screenshots of dots at 25/100/200% in both themes, key closed and open, keyboard against mouse focus.",
+      "approval": "Orchestrator under standing rule 4 (revision 9 approved).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The canvas ring follows a tracked input modality, because WebKit keeps :focus-visible on a container focused by a click.",
+          "The dot grid is one radial-gradient on a ::before layer in --line-2, sized and positioned by the camera."
+        ],
+        "failedApproaches": [
+          "zoomTo through a factor landed at 0.99999 rather than 1; it now sets the zoom exactly."
+        ],
+        "openQuestions": [],
+        "nextAction": "T6.8, the lineage.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/map/MapView.svelte",
+            "sha256": "a5b0e922cda2ae6222e83271db4f56f0416dd475098c200ae225b31ea8fb1974"
+          }
+        ]
+      }
+    },
+    "T6.8": {
+      "commitGroup": "lineage",
+      "id": "T6.8",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "T6.7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9d8e632",
+      "mergeCommit": null,
+      "verification": "task check passed before push (419 Vitest tests, 2003 Rust tests, clippy, svelte-check, ESLint); lineage.test.ts, Crumbs.svelte.test.ts, scrolls.test.ts, journey.svelte.test.ts (tooltips, back stack), MapScreen and EntryDetail lineage tests, and MapView's Back restoring the camera cover AC-053 and AC-054; the folded breadcrumb, its menu, nested maps, and back and forward were driven in headless Chromium in both themes.",
+      "approval": "Orchestrator under standing rule 4 (revision 9 approved).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Each page is named for the tooltips as it's left, under the index the journey recorded at arrival, because SvelteKit moves history's index before onNavigate.",
+          "A map reached by Back or Forward opens at its remembered camera, over its ?focus=."
+        ],
+        "failedApproaches": [
+          "Naming pages under history's index at onNavigate shifted every tooltip by one."
+        ],
+        "openQuestions": [],
+        "nextAction": "T6.9, the owner's manual verification.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/lineage.ts",
+            "sha256": "658e248349737677e68d4d07dba25eb00ec4b5315a472f5b4afd69117aaf51c4"
+          }
+        ]
+      }
+    },
+    "T6.9": {
+      "commitGroup": "rollup",
+      "id": "T6.9",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "T6.8"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "72ec40a",
+      "mergeCommit": null,
+      "verification": "task check passed before push (431 Vitest tests, 2108 Rust tests, clippy, svelte-check, ESLint); crates/ornotes-core/tests/rollup.rs covers AC-056 (deep nesting, deleted entry and deleted session left out, fog, progress, blocked), apps/desktop/src-tauri/tests/rollup.rs the map and entries commands' field, and RollupMarks, MapView, Crumbs and lineage tests AC-057; autofixer clean; screenshots in light and dark.",
+      "approval": "Orchestrator under standing rule 4 (revision 10 approved).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The roll-up is computed once per workspace read in ornotes_core::rollup and attached to each entry as rollup, null when nothing is inside.",
+          "Waiting entries carry their parent, so a link opens through the map their card is on.",
+          "The folded crumb shows the largest waiting count of its levels, since an outer level's count holds the inner ones."
+        ],
+        "failedApproaches": [
+          "Opening the waiting list to the left clipped it against the canvas; it opens to the right from its mark."
+        ],
+        "openQuestions": [],
+        "nextAction": "T6.10, the owner's manual verification.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/rollup.rs",
+            "sha256": "d241d83d4309c0caff15b22308a70b6a4bf115a44bd65cbf96e0d3936b602364"
+          }
+        ]
+      }
+    },
+    "T6.10": {
+      "commitGroup": "list-rule",
+      "id": "T6.10",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "T6.9"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "4455c25",
+      "mergeCommit": null,
+      "verification": "task check passed before push (437 Vitest tests, 2108 Rust tests, clippy, svelte-check, ESLint); waiting, RollupMarks, lineage and list page tests cover AC-058 (links through the list, the filtered list's lineage, the row's step-in links); autofixer clean.",
+      "approval": "Orchestrator under standing rule 4 (revision 11 approved).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Where a link lands follows the workspace's remembered view through placeHref; the map keeps ?focus=, the list and Kanban need none since Back's trail finds the row.",
+          "A parent's children in the list are the ?parent= filter, a level with its own lineage."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.11, the owner's manual verification.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/map-place.ts",
+            "sha256": "0f4330422491f407d9ff872e2a14da7d0fc61b6e591f3f2b6e039c7368e8179b"
+          }
+        ]
+      }
+    },
+    "T6.11": {
+      "commitGroup": "filter-row",
+      "id": "T6.11",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "T6.10"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9a0c267",
+      "mergeCommit": null,
+      "verification": "task check passed before push (450 Vitest tests, 2108 Rust tests, clippy, svelte-check, ESLint); screenshots of the map, list, and Kanban at 1440, 1100, and 900 px show no filter-row scroll bar, the row wrapping at 1100 and 900 with its toggles at the right, and the list's titles readable at 900 without Workflow and Session (AC-060); base.css defines no scroll bar styles; autofixer clean apart from the eslint directive project ESLint needs.",
+      "approval": "Orchestrator under standing rule 4 (revision 12 approved).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The filter row wraps rather than scrolling or folding into a More menu: the text filter shrinks to 140 px first, then the row wraps, keeping the toggles together at the right.",
+          "The custom ::-webkit-scrollbar rules were the cause of the thick bars; removing them lets WebKit use macOS's overlay scroll bars, which follow color-scheme.",
+          "The list hides Workflow and Session through a container query below 760 px of list width."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None; the owner checks the narrow window in T6.12.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/entries/FilterBar.svelte",
+            "sha256": "ddc5b507a8fafaf159af3e490cb484bb734ccc3f23c843505879c736b5f1ef20"
+          },
+          {
+            "path": "apps/desktop/src/lib/styles/base.css",
+            "sha256": "adef2d3e8ce4eef8e5f93bcfc3afec9f80a8a11e89680ae321a36bdb2d086855"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entries/EntryRows.svelte",
+            "sha256": "c7b7f728c0f012e3a9502abb4d6c3fdbf0efe026245aff9980a689709f147e0e"
+          },
+          {
+            "path": "apps/desktop/src/routes/w/[workspace]/list/+page.svelte",
+            "sha256": "76afcb7c1a7be45ea1084b1de289c55ef075631788df65d03734ee5f31bb2ac7"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "eb248a882dff2e343e7037798a1685407778d578b1abd41f27c62dc398df45d8"
+          }
+        ]
+      }
+    },
+    "T6.12": {
+      "id": "T6.12",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "T6.1",
+        "T6.2",
+        "T6.3",
+        "T6.4",
+        "T6.5",
+        "T6.6",
+        "T6.7",
+        "T6.8",
+        "T6.9",
+        "T6.10",
+        "T6.11"
+      ],
+      "status": "blocked",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": "Waits on the owner's hands-on pass in task app:dev against the real database, read-only: the canvas, the journeys and lineage, the key, ring, and dots, the roll-up, the same getting around in the list, and a narrow window's filter row wrapping with no scroll bar, with reduced motion on and off.",
+      "handoff": {
+        "decisions": [
+          "Carried over from the superseded execution 2026-11-29T09-48-35-758Z."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record the owner's verification when the orchestrator relays it.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "94f11711a963db995d89e0b968eb41cb4b8130ee714b470871394ac8358bf108"
+          }
+        ]
+      }
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.1": {
+      "commitGroup": "markdown",
+      "id": "T7.1",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "598d138",
+      "mergeCommit": null,
+      "verification": "At 598d138: svelte-check 0 errors, Prettier and ESLint clean, Vitest passes the renderer's 12 tests against AC-018's hostile body: the heading, table, and task list render as elements with untickable boxes; <script>, <img onerror>, and <iframe> show as literal text and create no script, img, or iframe element; the image shows as a link with its alt text; the ornotes:// link routes through resolve_reference and goto; the https link calls the opener; the javascript: link is text; mailto is external and file: is text. svelte-autofixer reports no issues or suggestions for Markdown and MarkdownNode.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Headings inside a body render two levels down (an h1 in the body becomes an h3), so they never compete with the page's own headings.",
+          "Tight list items render their paragraphs inline; link and image references render their text without resolving definitions.",
+          "Pinned mdast-util-from-markdown 2.1.0, mdast-util-gfm 3.1.0, micromark-extension-gfm 3.0.0, @types/mdast 4.0.4, and @tauri-apps/plugin-opener 2.7.3; Phase 3 registers the opener with URL opening for http, https, and mailto only.",
+          "The test backend answers plugin:opener|open_url and records it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.2, entry detail.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/markdown/MarkdownNode.svelte",
+            "sha256": "c992ef6efd6c517c24757ca8e7a73431a2ab8467525aed968f2618d8bc87e493"
+          },
+          {
+            "path": "apps/desktop/src/lib/markdown/parse.ts",
+            "sha256": "3cc588d88c51cddc74507d7dedcac2ace1a60dda3f94ff2db30be4328cf29b95"
+          }
+        ]
+      }
+    },
+    "T7.2": {
+      "commitGroup": "entry-detail",
+      "id": "T7.2",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1",
+        "T7.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7acc51d",
+      "mergeCommit": null,
+      "verification": "At 7acc51d: Prettier and ESLint clean, svelte-check 0 errors, Vitest 210 tests pass. EntryDetail tests: AC-031 (the note renders first as Markdown; Agent notes collapsed with a note, expanded without, and expanding shows the body; no note says so); AC-034 (the human-note route without a note says a person asked and names ornotes entry human-note set; its ask link builds the human_note reference; with a note the note takes focus); AC-035's detail part (open f3 listed, dismissed f4 hidden until the toggle, then shown with 'Dismissed: answered'). svelte-autofixer reports no issues or suggestions for every new component and route. Screenshots match the prototype's entry detail in light and dark, with the breadcrumb ending at the entry.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The note's first paragraph is its lead (16/24); the rest renders at 14/22. The footer says where to answer: the session's agent chat, naming its harness.",
+          "Who wrote the note and when come from history: the latest version whose changed fields include human_note.",
+          "Link titles come from one entries(all) read per detail view; an ID without a known title shows alone.",
+          "EntryNotes (HumanNote plus AgentNotes) is shared with Waiting on you (T7.5).",
+          "setCrumbs accepts null, so the workspace layout sets the breadcrumb only on its tab routes and entry pages set their own.",
+          "This commit also carries the ESLint fix for 598d138's unused Snippet import, which was committed without a lint run."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.3 versions and comparisons; T7.4, T7.5, T7.6.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/entry/EntryDetail.svelte",
+            "sha256": "f111416fa540c24045ccd9bb592b54c8277b1f47abc31c26db49f34fbf29a3e0"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/HumanNote.svelte",
+            "sha256": "48dd246294ebc5925362aad5383c88cce1d54511dc09616ddcca856cd8019ea7"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/AgentNotes.svelte",
+            "sha256": "10444474c7136f8afb0b616295a53a943c0363d9ff2af96fa938c9272efc46ce"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/FogList.svelte",
+            "sha256": "c6898088ed7bbfbc78ac3123c3d574ca32ad7903fa2691eee0913a2ffe899200"
+          }
+        ]
+      }
+    },
+    "T7.3": {
+      "commitGroup": "versions",
+      "id": "T7.3",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1",
+        "T7.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f649420",
+      "mergeCommit": null,
+      "verification": "At f649420: Prettier and ESLint clean, svelte-check 0 errors, Vitest 220 tests pass. AC-019: versions 1 to 3 listed newest first, each with its session and changed fields; version 1 shows its original body; comparing 1 with 3 shows the changed fields and the body's removed and added lines. diff tests: the core's unified diff reads into lines without headers; field names and values read plainly. svelte-autofixer reports no issues or suggestions for DiffView, VersionList, EntryDetail, and both pages. Screenshots of a comparison and of entry detail's versions list match treatment A.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Diffs mark lines with a sign and a hidden 'Added:' or 'Removed:' for screen readers; added lines are tinted with --sel and removed lines are struck in --text-3, so the accent stays for needs-you.",
+          "A past version shows the human note as of that version (FR-024) beside its body.",
+          "The comparison's versions are changed with two selects that replace the URL; copy link copies the comparison's reference."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.4 activity, T7.5 Waiting on you, T7.6 session log.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/entry/VersionList.svelte",
+            "sha256": "b320a08e86b721398dc5b10cc34389ca30ce322719c5d25e978d6c22d6644b29"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/DiffView.svelte",
+            "sha256": "6f314067d4dcd7d552fbf268a94eb99d33689974eb9e4475ec867db53832b9d4"
+          },
+          {
+            "path": "apps/desktop/src/routes/w/[workspace]/entry/[entry]/compare/[range]/+page.svelte",
+            "sha256": "75dd47208afe8425fb8a99bddfb9239c22ceb527c200b67d97d3e3d43945732b"
+          }
+        ]
+      }
+    },
+    "T7.4": {
+      "commitGroup": "activity",
+      "id": "T7.4",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "3427b04",
+      "mergeCommit": null,
+      "verification": "At 3427b04: Prettier and ESLint clean, svelte-check 0 errors, Vitest 226 tests pass. AC-017: with 150 versions the newest 100 appear newest first; Load more appends the older 50, read with before set to the last version shown; ?session=s1 reads only s1; a version links to its comparison with the version before (49..50) and an entry's first version links to version 1. svelte-autofixer reports no issues or suggestions for LoadMore and the activity page. Light screenshot matches treatment A.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The session filter is the workspace header's sessions menu, which already sets ?session= on the Activity tab; the feed adds no second control.",
+          "pagedFeed (lib/components/feed/paged.svelte.ts) keeps the first page live and older pages until the filter key changes, de-duplicating by ID; T7.6's Log tab reuses it with LoadMore.",
+          "Older pages load when the end scrolls into view (IntersectionObserver) and from a Load more button for the keyboard."
+        ],
+        "failedApproaches": [
+          "A separate session select above the feed duplicated the sessions menu and was removed before commit."
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.5 Waiting on you, then T7.6 session Log tab.",
+        "sources": []
+      }
+    },
+    "T7.5": {
+      "commitGroup": "waiting",
+      "id": "T7.5",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1",
+        "T7.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0ec2e90",
+      "mergeCommit": null,
+      "verification": "At 0ec2e90: Prettier and ESLint clean, svelte-check 0 errors, Vitest 232 tests pass. AC-020: entries needing the human in or-notes and skills list under their workspaces, most recently changed first (Newer ask before Older ask), and the page shows the total of 3; the sidebar badge shows the same total from waiting_on_you. AC-032: the entry with a human note leads with it as Markdown and its Agent notes are collapsed; the entry without one says 'No human note yet.' and its Agent notes are expanded. announceCountChanges: nothing is announced on the first read, and a change from 2 to 3 announces '3 waiting on you'. svelte-autofixer reports no issues or suggestions for the page, HumanNote, EntryNotes, and the root layout. Light and dark screenshots match treatment A.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Each item fetches its entry (for the body) and, when has_human_note, its human note; each workspace's sessions give the harness for 'Answer in the agent's chat'.",
+          "The sidebar count is announced through the app's one polite live region when it changes, not on first read: '1 entry waiting on you' or 'N entries waiting on you'.",
+          "HumanNote takes a heading level (h4 on this page, under workspace h2 and entry h3) and its heading ID includes the workspace, since entry IDs repeat across workspaces.",
+          "The page sets the breadcrumb but no copy-link target: Waiting on you has no reference form."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.6 session Log tab with the built relative-time format.",
+        "sources": []
+      }
+    },
+    "T7.6": {
+      "commitGroup": "session-log",
+      "id": "T7.6",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "971ead7",
+      "mergeCommit": null,
+      "verification": "At 971ead7: Prettier and ESLint clean, svelte-check 0 errors, Vitest 237 tests pass. AC-042: s1's three lines show newest first, each with its text and relative time (30m ago, 40m ago, 50m ago), e2 links to /w/ws/entry/e2, and the tab holds no button or text field; after another connection adds a fourth line and data-changed arrives, it shows first without a refresh. svelte-autofixer reports no issues or suggestions for the Log page and the workspace layout. The light screenshot matches the owner-approved first look (session-log-light.png), using the built relative time ('23m ago') and the toolbar's 12-hour 'updated' time rather than the mock's 24-hour '23:34'.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The layout follows the approved first look: time, text, and named entry IDs in a right-hand column (80px / 1fr / 144px).",
+          "The header says 'N lines, newest first' only once every page is loaded; while more remain it says 'Newest first'.",
+          "The log reuses pagedFeed and LoadMore from T7.4; the breadcrumb ends '<session> log', with the workspace crumb linking back."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Block T7.7 on Phase 3, run task check, checkpoint, and push; then Phase 6.",
+        "sources": []
+      }
+    },
+    "T7.7": {
+      "id": "T7.7",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P1",
+        "T7.1",
+        "T7.2",
+        "T7.3",
+        "T7.4",
+        "T7.5",
+        "T7.6"
+      ],
+      "status": "blocked",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": "Waits on the owner's hands-on pass in task app:dev against the real database, read-only.",
+      "handoff": {
+        "decisions": [
+          "Carried over from the superseded execution 2026-11-29T09-48-35-758Z."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record the owner's verification when the orchestrator relays it.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "94f11711a963db995d89e0b968eb41cb4b8130ee714b470871394ac8358bf108"
+          }
+        ]
+      }
+    },
+    "P8": {
+      "id": "P8",
+      "kind": "phase",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "running",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T8.1": {
+      "commitGroup": "about",
+      "id": "T8.1",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "135012d",
+      "mergeCommit": null,
+      "verification": "Verified at 9903883 (Phase 8's HEAD): svelte-check 0 errors, Prettier and ESLint clean, Vitest 187 tests pass. mismatchMessage tests: matching versions say nothing; an older skill and a differing CLI are named with their versions; an uninstalled skill isn't a mismatch. About tests (AC-024): the CLI's version and path, the skill's path and version, the versions-differ note, and the no-CLI message. svelte-autofixer reports no issues or suggestions for Versions.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The mismatch note is computed in the front end from the versions, naming what differs, and spans the section's width.",
+          "The About page itself lands in the skill-management commit (f73402e), because it renders both sections."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/about/Versions.svelte",
+            "sha256": "845a5a20c23afaa853fc57d57889364c686a5d471b785923926bfd09ab229c56"
+          }
+        ]
+      }
+    },
+    "T8.2": {
+      "commitGroup": "skill-management",
+      "id": "T8.2",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "T8.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f73402e",
+      "mergeCommit": null,
+      "verification": "Verified at 9903883: About tests (AC-025's app side): Update calls skill_update for an older skill; Install calls skill_install when the skill is absent; Remove only after the confirmation (Keep it calls nothing); a refusal such as a symbolic-link skill folder shows the core's message in an alert. svelte-autofixer reports no issues or suggestions for SkillManager and the About page. Screenshots show the section and the confirmation dialog in light and dark.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Removal uses a native modal dialog, the one place a modal fits: it protects a destructive action.",
+          "The confirmation says the strict CLI refuses agents' writes until the skill is installed again (FR-022).",
+          "After any action the About query fetches again and the result is announced."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/about/SkillManager.svelte",
+            "sha256": "ceb45febc7922dd2e2ed71b6530b46013a00647eca09e7a69f515887137fed4e"
+          }
+        ]
+      }
+    },
+    "T8.3": {
+      "commitGroup": "instructions-screen",
+      "id": "T8.3",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5016393",
+      "mergeCommit": null,
+      "verification": "Verified at 9903883: Instructions screen tests (AC-037): i1 and i2 under Global, i3 under Claude Code, i4 under Codex, each with its cadence and a copy link; its only buttons are copy links; a ?focus=i3 reference focuses i3 (AC-039's app side). cadenceLabel tests for start, close, and every:10. svelte-autofixer reports no issues or suggestions for InstructionRows, ReadOnlyNote, and the page. A screenshot matches the prototype's Instructions screen.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Cadences show the core's code with a plain reading beneath, as the prototype does.",
+          "Contract corrections in this commit: cadence is the core's 'start', 'close', or 'every:<N>'; a transition's from is null for 'from any status'.",
+          "An instruction reference focuses its row through an attachment that scrolls it into view; jsdom gets a scrollIntoView stub in vitest-setup."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/instructions/+page.svelte",
+            "sha256": "06bb7e103bf421560e4c0e4ecf2031579246f1126cc585200512cc7186db974f"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/instructions/InstructionRows.svelte",
+            "sha256": "5f1a87995f0eabacb90ab26df1026ea02641ed0cbab3136d5d672c3fcc9ddd1f"
+          }
+        ]
+      }
+    },
+    "T8.4": {
+      "commitGroup": "instructions-tab",
+      "id": "T8.4",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "T8.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9903883",
+      "mergeCommit": null,
+      "verification": "At 9903883: workspace Instructions tab tests (AC-038): i6 with its text, cadence, and copy link; the workflow's statuses in order; a status's group and needs-you mark; a transition from any status reads 'Any status'. svelte-autofixer reports no issues or suggestions for WorkflowReference and the tab page. A screenshot matches the prototype's workspace instructions.",
+      "approval": "Persisted Autonomous mode (policy v2) for execution 2026-11-29T00-59-44-832Z.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The workflow reference is a three-column grid of workflows, each with a statuses table and a transitions list, as in the prototype.",
+          "Pending acknowledgements stay out of scope (a follow-up after strict-cli)."
+        ],
+        "failedApproaches": [
+          "A scripted edit of WorkflowReference missed after Prettier reflowed it; fixed and verified by the test."
+        ],
+        "openQuestions": [],
+        "nextAction": "T8.5 waits for Phase 3.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/instructions/WorkflowReference.svelte",
+            "sha256": "02982e6c3dddc154d2eaf094961802c544d7d465f7d0d0223a27d5dd64a2e5f9"
+          },
+          {
+            "path": "apps/desktop/src/routes/w/[workspace]/instructions/+page.svelte",
+            "sha256": "f60004f665709085b38ab7f3d706692fd19f7a0579a06a6d7a7ec36a8a04bbba"
+          }
+        ]
+      }
+    },
+    "T8.5": {
+      "commitGroup": "settings-updates",
+      "id": "T8.5",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "T8.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2117542",
+      "mergeCommit": null,
+      "verification": "task check passed before push (389 Vitest tests, 2003 Rust tests including the core updates module's and tests/updates.rs's no-request tests, clippy -D warnings, svelte-check); about.svelte.test.ts covers AC-051; the pinned command and capability tests list the four new commands; svelte autofixer clean; Settings screenshots in light and dark.",
+      "approval": "Orchestrator under standing rule 4 (revision 8 approved).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "updates::ENABLED is a const false in the core; the updater plugin is registered only behind it, with placeholders for the endpoint and key.",
+          "tauri-plugin-updater ~2.14.1 adds 48 crates, all with licences compatible with MIT (ADR 0010)."
+        ],
+        "failedApproaches": [
+          "assert!(!ENABLED) fails clippy's assertions_on_constants; the test asserts the status the switch produces instead."
+        ],
+        "openQuestions": [
+          "Whether to move the updater plugin behind a build feature for binary size is for the release track."
+        ],
+        "nextAction": "T8.6, the owner's manual verification.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/updates.rs",
+            "sha256": "64d10a2d85a8ac5ea7bda28d04f70197e50bdf70a1422598bdce2f9e04be0dbc"
+          },
+          {
+            "path": "docs/adr/0010-desktop-app-updater.md",
+            "sha256": "10860d8da9a1be0d2ba53205808a2f78c3f71015a0149212698907f5b8f8f893"
+          }
+        ]
+      }
+    },
+    "T8.6": {
+      "commitGroup": "settings-menu",
+      "id": "T8.6",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "T8.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "869e2f1",
+      "mergeCommit": null,
+      "verification": "task check passed before push; tests/menu.rs pins Settings among the items and their events; about.svelte.test.ts covers About opening Settings at its About section; clippy clean on macos.rs's swipe switch.",
+      "approval": "Orchestrator under standing rule 4 (revision 9 approved).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "WKWebView's allowsBackForwardNavigationGestures is set through msg_send in macos.rs, since neither Tauri nor wry exposes it on macOS.",
+          "About OR Notes passes page state, not a URL fragment, to name the About section."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Whether the swipe leaves the map canvas's horizontal pan alone needs a real trackpad."
+        ],
+        "nextAction": "T8.7, the owner's manual verification.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/menu.rs",
+            "sha256": "004576d2f0acbebb51375aea0c9290cd24dd770a2fac688b49ec7bd1911f6745"
+          }
+        ]
+      }
+    },
+    "T8.7": {
+      "commitGroup": "toasts",
+      "id": "T8.7",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "T8.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f9f737e",
+      "mergeCommit": null,
+      "verification": "task check passed before push (450 Vitest tests, 2108 Rust tests, clippy, svelte-check, ESLint); Toaster.svelte.test.ts covers the live region, the 2 s timeout, hover, dismiss, replace-not-stack, sticky errors and reduced motion; CopyLink, RefreshControl, OpenReference, copy and Settings tests cover each action's toast (AC-059); autofixer clean; screenshots in light and dark.",
+      "approval": "Orchestrator under standing rule 4 (revision 11 approved).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "One toast store announces each toast through the existing polite live region; at most two show and errors stay until dismissed."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T8.8, the owner's manual verification.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/toasts.svelte.ts",
+            "sha256": "38b3eb59ba922923a5f5849c7b370d7ef2e0f65430631f6260f35e59eb87d73b"
+          }
+        ]
+      }
+    },
+    "T8.8": {
+      "commitGroup": "bundle-metadata",
+      "id": "T8.8",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "T8.7"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a24377a",
+      "mergeCommit": null,
+      "verification": "Built with f349772 and a24377a. task check passed before push (560 Vitest, 2867 Rust tests); config.rs pins the name in productName with the window title equal to it, no config version or bundleVersion, the crate's version.workspace, the copyright equal to LICENSE's holder and year, the category, macOS 13.0, and the ornotes scheme; pnpm tauri build --bundles app produced an Info.plist with CFBundleName and CFBundleDisplayName OR Notes, CFBundleIdentifier com.exaby73.ornotes, CFBundleShortVersionString and CFBundleVersion 0.3.0, NSHumanReadableCopyright, LSApplicationCategoryType public.app-category.developer-tools, LSMinimumSystemVersion 13.0, and the ornotes URL type (AC-061).",
+      "approval": "Orchestrator under standing rule 4 (revision 13 approved).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The name and the copyright each live in one place (productName, bundle.copyright), held to the window title and LICENSE by tests, so the rename track and the copyright holder change one value.",
+          "No system About panel: About OR Notes opens Settings at its About section, which names the repository."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T8.9 after the owner picks an icon concept.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/tauri.conf.json",
+            "sha256": "b1d9437af73ca6563adff2b3cbceb81158ac8e6363f846614b3c3f7c52f0a0cc"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/config.rs",
+            "sha256": "00af1aaf067946c44cfb61548247c99fff0853861f316a910de8b2cab2edc5dc"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "94f11711a963db995d89e0b968eb41cb4b8130ee714b470871394ac8358bf108"
+          }
+        ]
+      }
+    },
+    "T8.9": {
+      "commitGroup": "app-icon",
+      "id": "T8.9",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "T8.8"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "0d3e4bd",
+      "mergeCommit": null,
+      "verification": "task check passed (560 Vitest, 2871 Rust tests); config.rs pins the icon list, that every listed icon exists, and Icon.icon's dark fill and dark mark. pnpm tauri build --bundles app: Info.plist has CFBundleIconFile icon.icns and CFBundleIconName Icon, Resources holds icon.icns and Assets.car; assetutil lists Aqua, DarkAqua, and tintable renditions with mark-light and mark-dark. icon.icns holds 16 to 1024 px, the 16 and 32 px images hand-tuned; Finder renders (NSWorkspace) at 16, 32, and 128 pt in light and dark, and .icns renders, in .scratch/app-icon/ (AC-062). Quick Look's qlmanage hung in this session, so no thumbnail.",
+      "approval": "Orchestrator under standing rule 4: the owner picked concept C, Lookout, on 2026-11-29.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Brand masters live in docs/design/brand/ beside the prototypes, with the Hanken Grotesk OFL notice and the wordmark outlined.",
+          "16 and 32 px icons are redrawn on their own pixel grids for the .icns; macOS 26 and later scale the one Icon Composer vector instead.",
+          "actool keeps a dark variant only when each specialization list carries the default as its first, appearance-less entry."
+        ],
+        "failedApproaches": [
+          "A separate fill and image-name beside their dark specializations: actool dropped the dark fill and mark."
+        ],
+        "openQuestions": [],
+        "nextAction": "The owner checks the icon in the built bundle in T8.10.",
+        "sources": [
+          {
+            "path": "docs/design/brand/README.md",
+            "sha256": "736ae4e3cca1e7548d0dbffe77504017f4b4c40ed5ad0606b6cba339ff70e9b4"
+          },
+          {
+            "path": "docs/design/brand/icon-light.svg",
+            "sha256": "56bce903d0cfa71d400c879d90c9af9f544f8180ca3344e7ab6aa849c4afa895"
+          },
+          {
+            "path": "apps/desktop/src-tauri/icons/Icon.icon/icon.json",
+            "sha256": "b392e7d0ad8e6f743f02cce348b5037823233232e6d53308e95e066bdb3750e7"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/config.rs",
+            "sha256": "25c03c5ed917abf9074d8c4fa1bc981cd2b99096b7dde13bc424644ceb747548"
+          }
+        ]
+      }
+    },
+    "T8.10": {
+      "id": "T8.10",
+      "kind": "manual-verification",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "T8.1",
+        "T8.2",
+        "T8.3",
+        "T8.4",
+        "T8.5",
+        "T8.6",
+        "T8.7",
+        "T8.8",
+        "T8.9"
+      ],
+      "status": "blocked",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": "Waits on the owner's hands-on pass in task app:dev: Settings, the update switch, the disabled release actions, Reveal in Finder, the skill actions with CLAUDE_CONFIG_DIR set to a temporary folder, the app menu, the toasts, and the built bundle's Info.plist and icon.",
+      "handoff": {
+        "decisions": [
+          "Carried over from the superseded execution 2026-11-29T09-48-35-758Z, with the bundle check added in revision 13."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Record the owner's verification when the orchestrator relays it.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "94f11711a963db995d89e0b968eb41cb4b8130ee714b470871394ac8358bf108"
+          }
+        ]
+      }
+    },
+    "P9": {
+      "id": "P9",
+      "kind": "phase",
+      "phaseId": "P9",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T9.1": {
+      "commitGroup": "accessibility",
+      "id": "T9.1",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T9.2": {
+      "commitGroup": "boundary-ui",
+      "id": "T9.2",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T9.3": {
+      "commitGroup": "performance",
+      "id": "T9.3",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T9.4": {
+      "commitGroup": "handoff",
+      "id": "T9.4",
+      "kind": "task",
+      "phaseId": "P9",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "T9.1",
+        "T9.2",
+        "T9.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T9.5": {
+      "id": "T9.5",
+      "kind": "manual-verification",
+      "phaseId": "P9",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "T9.1",
+        "T9.2",
+        "T9.3",
+        "T9.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P10": {
+      "id": "P10",
+      "kind": "phase",
+      "phaseId": "P10",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T10.1": {
+      "id": "T10.1",
+      "kind": "manual-verification",
+      "phaseId": "P10",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8",
+        "P9"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

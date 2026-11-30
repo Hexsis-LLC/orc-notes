@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+  <title>Orc Notes app icon, hand-tuned for 16 px</title>
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e8e7e1"/>
+    </linearGradient>
+  </defs>
+  <rect x="1.5" y="1.5" width="13" height="13" rx="3" fill="url(#g)" stroke="#c4c3bc" stroke-width="0.5"/>
+  <path d="M3 3.5 L5.5 5 L5 7 Z M13 3.5 L10.5 5 L11 7 Z" fill="#1b1b19"/><path d="M5 4.5 Q8 2.6 11 4.5 V8.5 H5 Z" fill="#1b1b19"/><rect x="6" y="5.5" width="1" height="1.5" fill="#fbfbf8"/><rect x="9" y="5.5" width="1" height="1.5" fill="#fbfbf8"/><rect x="3" y="8" width="10" height="5.5" rx="1.2" fill="#1b1b19"/><rect x="4" y="9" width="8" height="3.5" rx="0.5" fill="#fbfbf8"/><rect x="5" y="9.75" width="2" height="2" rx="1" fill="#c83c0c"/>
+</svg>

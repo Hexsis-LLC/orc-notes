@@ -14,14 +14,14 @@ name = "ornotes_core"
 dirs = "7.0.0"
 percent-encoding = "2.3.2"
 pulldown-cmark = { version = "0.13.6", default-features = false }
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "backup"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 similar = "3.2.1"
+tempfile = "3.27.0"
 time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
-tempfile = "3.27.0"

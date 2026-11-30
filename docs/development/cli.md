@@ -10,8 +10,8 @@ How to build, check, and try the `ornotes` CLI and its skill. Read this before y
 
 ## Check your work
 
-- `task check` runs `cargo fmt --check`, clippy with warnings denied, and every test. Run it before you push.
-- `task bench` builds a release binary and times reads and writes against a workspace of 1,000 entries and 5,000 log lines: `entry list` and `entry show`, `entry add` and `entry status`, a `log add` with two follow-ups, and a `log add` that opens a checkpoint. It seeds about 100,000 settled checkpoint items first, so a write's cost with a long checkpoint history shows. It fails when any read averages 50 ms or more, any write 100 ms or more, or a timed write didn't take effect. At 0.3.0, on an Apple silicon Mac, reads averaged about 9 ms and writes about 13 ms; the slowest, the write that opens a checkpoint, averaged about 22 ms.
+- `task check` checks and builds the desktop app's front end first, which needs pnpm, as [desktop-app.md](desktop-app.md#check-and-format) says; then it runs `cargo fmt --check`, clippy with warnings denied, and every test. Run it before you push.
+- `task bench` builds a release binary and times reads and writes against a workspace of 1,000 entries and 5,000 log lines: `entry list` and `entry show`, `entry add` and `entry status`, a `log add` with two follow-ups, and a `log add` that opens a checkpoint. It seeds about 100,000 settled checkpoint items first, so a write's cost with a long checkpoint history shows. It fails when any read averages 50 ms or more, any write 100 ms or more, or a timed write didn't take effect. At 0.3.0, on an Apple silicon Mac, reads averaged about 9 ms and writes about 13 ms; the slowest, the write that opens a checkpoint, averaged about 22 ms. It then benchmarks the desktop app's read commands, as [desktop-app.md](desktop-app.md#measure-performance) says.
 
 ## Try it without touching real data
 
@@ -134,3 +134,11 @@ A database that an earlier build of 0.2.0 already moved to version 3 migrates to
 ## Change the contract
 
 The commands, flags, JSON fields, and error codes are pinned by `crates/ornotes/src/contract.rs` and `crates/ornotes/tests/contract.rs`. A failing contract test means the change alters what agents depend on: update the pinned list only when that's intended, update the skill, and get the owner's approval for a breaking change. `crates/ornotes/tests/skill_text.rs` checks that the skill names every top-level command, the subcommands 0.3.0 added, no fixed instruction ID, every error code from `NOT_INSTALLED_CLI` to `STALE_SESSIONS` in `ErrorCode::ALL` (the strict CLI's and 0.3.0's), `ornotes checkpoint run` for checking that nothing slipped, and the command that removes the every-10 instruction.
+
+## References
+
+`ornotes link` builds `ornotes://` references and `ornotes show` opens them, both through `ornotes-core`'s `reference` module, which every adapter shares ([ADR 0003](../adr/0003-references-and-ids.md)). An instruction's reference takes the form of its layer ([ADR 0009](../adr/0009-desktop-app-deep-links-and-routes.md)): a workspace instruction names its workspace, `ornotes://<workspace>/instruction/i6`, and a global or harness instruction has an empty host, `ornotes:///instruction/i3`. So `ornotes link instruction <instruction>` and `ornotes show` of an instruction reference don't need a current workspace, and `show` refuses a reference whose form doesn't match the instruction's layer with `INSTRUCTION_NOT_FOUND`.
+
+## The skill
+
+The skill's rules live in `ornotes-core`'s `skill` module, which the CLI and the desktop app share: the embedded `skills/ornotes/SKILL.md`, its path, the marker with the version and content hash, the status of a copy, and installing, refreshing, and removing it. Install refuses to downgrade a newer copy, and install and remove refuse when the `skills` folder, the skill's folder, or the file is a symbolic link, the same way in both adapters. The CLI keeps its own write gate (`skills ack`, per-project copies, and the installed-CLI check). `ornotes skills remove` deletes the global copy and refuses with `NO_CHANGE` when there's none; after it, writes are refused until the skill is installed again.

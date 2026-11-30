@@ -1,0 +1,216 @@
+<!--
+	The app's sidebar: the Open reference field, the main navigation, the
+	workspaces, and Settings. 240 px wide on the side surface.
+-->
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
+	import Icon from '../Icon.svelte';
+	import type { IconName } from '../icons';
+
+	type SidebarWorkspace = { name: string; count?: number | null };
+
+	let {
+		children,
+		waitingCount = 0,
+		waitingError = null,
+		workspaces = [],
+		version = null
+	}: {
+		children?: Snippet;
+		waitingCount?: number;
+		/** Why Waiting on you couldn't be read, so no count isn't taken for none. */
+		waitingError?: string | null;
+		workspaces?: SidebarWorkspace[];
+		version?: string | null;
+	} = $props();
+
+	const main = [
+		{ route: '/', label: 'Workspaces', icon: 'workspaces' },
+		{ route: '/waiting', label: 'Waiting on you', icon: 'inbox' },
+		{ route: '/instructions', label: 'Instructions', icon: 'book' }
+	] as const satisfies readonly { route: string; label: string; icon: IconName }[];
+
+	function current(href: string): boolean {
+		const path = page.url.pathname;
+		return href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`);
+	}
+</script>
+
+<aside class="side" aria-label="App">
+	<!-- The traffic lights sit here, level with the toolbar; it drags the window. -->
+	<div class="lights" data-tauri-drag-region></div>
+	{#if children}{@render children()}{/if}
+
+	<nav class="nav" aria-label="Main">
+		{#each main as item (item.route)}
+			{@const href = resolve(item.route)}
+			<a
+				class={['item', { on: current(href) }]}
+				{href}
+				aria-current={current(href) ? 'page' : undefined}
+			>
+				<Icon name={item.icon} />
+				<span class="label">{item.label}</span>
+				{#if item.route === '/waiting' && waitingError}
+					<span class="unknown" title={`Couldn't read what's waiting on you: ${waitingError}`}>
+						?<span class="visually-hidden">&nbsp;couldn't read what's waiting on you</span>
+					</span>
+				{:else if item.route === '/waiting' && waitingCount > 0}
+					<span class="badge">
+						{waitingCount}<span class="visually-hidden">&nbsp;waiting on you</span>
+					</span>
+				{/if}
+			</a>
+		{/each}
+	</nav>
+
+	<div class="heading">
+		<h2>Workspaces</h2>
+		<!-- Opens the setup prompt for a new project (FR-046). -->
+		<a
+			class={['add', { on: current(resolve('/add-project')) }]}
+			href={resolve('/add-project')}
+			aria-label="Add a project"
+			title="Add a project"
+			aria-current={current(resolve('/add-project')) ? 'page' : undefined}
+		>
+			<Icon name="plus" />
+		</a>
+	</div>
+	{#if workspaces.length > 0}
+		<nav class="nav" aria-label="Workspaces">
+			{#each workspaces as workspace (workspace.name)}
+				{@const href = resolve('/w/[workspace]', { workspace: workspace.name })}
+				<a
+					class={['item', { on: current(href) }]}
+					{href}
+					aria-current={current(href) ? 'page' : undefined}
+				>
+					<Icon name="folder" />
+					<span class="label">{workspace.name}</span>
+					{#if workspace.count}<span class="count">{workspace.count}</span>{/if}
+				</a>
+			{/each}
+		</nav>
+	{/if}
+
+	<div class="foot">
+		<a
+			class={['item', { on: current(resolve('/about')) }]}
+			href={resolve('/about')}
+			aria-current={current(resolve('/about')) ? 'page' : undefined}
+		>
+			<Icon name="settings" />
+			<span class="label">Settings</span>
+			{#if version}<span class="count">v{version}</span>{/if}
+		</a>
+	</div>
+</aside>
+
+<style>
+	.side {
+		display: flex;
+		flex-direction: column;
+		min-height: 0;
+		padding: 0 var(--space-3) var(--space-3);
+		background: var(--side);
+		border-right: 1px solid var(--line);
+	}
+	/* The band macOS places the traffic lights in: the unified toolbar's height. */
+	.lights {
+		height: var(--titlebar);
+		flex: none;
+	}
+	.nav {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		margin-top: var(--space-3);
+	}
+	.heading {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin: var(--space-5) 0 0 var(--space-2);
+	}
+	.heading h2 {
+		margin: 0;
+		font: 500 12px/16px var(--font-ui);
+		color: var(--text-3);
+	}
+	/* Its glyph ends on the items' right padding, where their counts end. */
+	.add {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 20px;
+		height: 20px;
+		margin-right: 6px;
+		border-radius: 4px;
+		color: var(--text-3);
+	}
+	.add:hover,
+	.add.on {
+		background: var(--hover);
+		color: var(--text);
+	}
+	.add:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
+	}
+	.heading + .nav {
+		margin-top: var(--space-2);
+	}
+	.item {
+		height: var(--control);
+		display: flex;
+		align-items: center;
+		gap: var(--space-2);
+		padding: 0 var(--space-2);
+		border-radius: var(--radius-control);
+		color: var(--text-2);
+		text-decoration: none;
+	}
+	.item:hover {
+		background: var(--hover);
+		color: var(--text);
+	}
+	.item.on {
+		background: var(--sel);
+		color: var(--text);
+		font-weight: 500;
+	}
+	.label {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.count {
+		color: var(--text-3);
+		font: var(--type-meta);
+	}
+	/* Waiting on you couldn't be read: a quiet mark, not a count of none. */
+	.unknown {
+		margin-left: auto;
+		font: var(--type-meta);
+		color: var(--text-3);
+	}
+	.badge {
+		min-width: 20px;
+		height: 20px;
+		padding: 0 6px;
+		border-radius: 10px;
+		background: var(--accent);
+		color: var(--accent-ink);
+		font-weight: 600;
+		line-height: 20px;
+		text-align: center;
+	}
+	.foot {
+		margin-top: auto;
+	}
+</style>

@@ -1,0 +1,41 @@
+<!--
+	One group on the Settings screen (FR-036): a heading over a box of rows,
+	as a macOS settings pane groups them.
+-->
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+
+	let {
+		id,
+		title,
+		children,
+		footer
+	}: { id: string; title: string; children: Snippet; footer?: Snippet } = $props();
+</script>
+
+<section aria-labelledby={id}>
+	<h2 {id}>{title}</h2>
+	<div class="group">{@render children()}</div>
+	{#if footer}<div class="footer">{@render footer()}</div>{/if}
+</section>
+
+<style>
+	h2 {
+		margin: 0 0 var(--space-2);
+		padding: 0 var(--space-4);
+		font: 600 13px/20px var(--font-ui);
+		color: var(--text-2);
+	}
+	.group {
+		border: 1px solid var(--line);
+		border-radius: var(--radius-card);
+		background: var(--raise);
+	}
+	.footer {
+		margin-top: var(--space-2);
+		padding: 0 var(--space-4);
+		font: var(--type-meta);
+		color: var(--text-3);
+		text-wrap: pretty;
+	}
+</style>
