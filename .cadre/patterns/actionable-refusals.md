@@ -14,7 +14,8 @@ A CLI refusal tells the agent what to do next, especially when the way out passe
 - When the agent must act before it can acknowledge, the order the advice gives must work: a close refused over close instructions says to do what each asks, acknowledge each, then close again, and acknowledging a close instruction before a close stored it is refused with a pointer to `orcnotes session close`.
 - Prove the advice works without copying its wording: a test extracts the backticked commands from the refusal and runs them in order, then checks the original command now succeeds (`crates/orcnotes/tests/deleted_session_guards.rs`). Run it in temporary folders and a temporary `PATH`. Such tests also catch backticked words that aren't commands, such as a bare program name or a variable prefix.
 - When only the person can follow the advice, because it installs a system package or an app (`makepkg -si`, `pacman -S`, `brew install`), pin its exact text and `details.commands` instead, and say in the test's comment why it isn't run (`crates/orcnotes/tests/update_linux.rs`).
-- Scripts refuse the same way: a release or setup script names the file, package, or command that fixes it, such as the `sudo pacman -S --needed <packages>` that installs what is missing, and installs nothing itself.
+- Scripts refuse the same way: a release or setup script names the file, package, or command that fixes it, such as the `sudo pacman -S --needed <packages>` that installs what is missing, and installs nothing itself. The sync service's start-up refusals name the variable and a valid value, or the command that fixes the data folder, and change nothing themselves.
+- Advice for a person who uses Orc Notes names how they install it on their platform, not how a contributor does: on macOS `orcnotes update`, or the cask (`brew install --cask hexsis-llc/tap/orc-notes`) where it isn't installed; on Linux the `orc-notes-bin` package's commands. Keep `task install` to text about a build from a checkout. Build the advice from one place per delivery (`updates::install_advice` and `updates::newest_release_advice` in the core) so every refusal and the skill give the same commands, and give the skill's row the message's own advice rather than a summary of it.
 
 ## Tradeoffs and limits
 
@@ -33,3 +34,6 @@ A CLI refusal tells the agent what to do next, especially when the way out passe
   - Commands that aren't commands: track `rename-orc-notes` P3 (`b354dec`).
   - Advice only the person can follow, and scripts' refusals: tracks `release-homebrew` P2 and `release-arch-linux` P3 and P5 (`460a25a`, `f72c0cc`, `99876e9`).
   - The `orcnotes` names follow the rename to Orc Notes.
+- Refresh `20261201`:
+  - Install advice per platform: quick records `user-install-advice` and `user-install-advice-review` (PR #69; `ebf0598`, `11840e9`).
+  - The sync service's start-up refusals: track `sync-service` P1 (`b742024`, `3fcb630`).

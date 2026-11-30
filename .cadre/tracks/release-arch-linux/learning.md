@@ -6,7 +6,7 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":3,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"feb5822d3de44b109d7b6f96398a4bf84fdf75ccc7147cb5be92b90603842a1c"}]}
+{"schemaVersion":1,"specRevision":3,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
@@ -21,6 +21,8 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 The core-invariant and scope-guard patterns don't apply. This track adds no core rule over sessions, entries, fog, or workflows, and no bulk or derived-property guard: its changes are to platform behaviour, the update delivery's refusal, the installed-CLI check's advice, and the release scripts.
 
 Refresh `20261130d` reassessed this seed. It renamed the pattern's commands to `orcnotes` and added guidance on ties, advice only the person can follow, and scripts' refusals, which this track's phases 3, 5, and 6 already follow. The constraints above are unchanged, and the core-invariant and scope-guard patterns still don't apply.
+
+Refresh `20261201` reassessed this seed again. `actionable-refusals` gained the install-advice rule from PR #69, which this track's `UPDATES_FROM_PACKAGE_MANAGER` and `NOT_INSTALLED_CLI` advice already follow, and the sync service's start-up refusals, which don't apply here; its hash moves from `feb5822d…` to `4800e090…`. The constraints above are unchanged, and the core-invariant and scope-guard patterns still don't apply. The same refresh records the first Linux release, 0.3.1, in the project context.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decision and the ADR

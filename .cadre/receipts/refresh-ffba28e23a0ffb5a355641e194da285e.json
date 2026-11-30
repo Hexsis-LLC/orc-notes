@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-ffba28e23a0ffb5a355641e194da285e",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "422f61440b8da7a945f4936b2de5c4c5d7efab4eaf30ae5f5b3a04da1e807bcc",
+  "baseCommit": "de70ef7d30558f46aadfa899b608ff4af20d494e",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/archive/.quick/ci-github-hosted-runner.json",
+      "sha256": "35d4d9ce2cbada90ba8298d87da4fdd05f0394f8f0a5883c9f47e5a3e12297e9"
+    },
+    {
+      "path": ".cadre/archive/.quick/ci-task-check-review-1.json",
+      "sha256": "99c4695908b0f2b59f2abccda7c7e47acc7d7cbb602ac912e157dffed1c18699"
+    },
+    {
+      "path": ".cadre/archive/.quick/ci-task-check-workflow.json",
+      "sha256": "f5fae65817397fb820491e3157f3e403559713665142b47df0da4cbf3e3a691c"
+    },
+    {
+      "path": ".cadre/archive/.quick/user-install-advice-review.json",
+      "sha256": "44ebd8b246262015475a922ded7b02d744ff8b876011a16eb92819c771a85689"
+    },
+    {
+      "path": ".cadre/archive/.quick/user-install-advice.json",
+      "sha256": "850c0f48068dac89be3170bb239038f8b8665cf343b1fb067c975922012b7c87"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "5daa8fababdff625234950cb71df1febf9aa7e4bb87c345a83edddb6002685c7"
+    },
+    {
+      "path": ".cadre/quick/ci-github-hosted-runner.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/ci-task-check-review-1.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/ci-task-check-workflow.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/user-install-advice-review.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/user-install-advice.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261201.md",
+      "sha256": "7e6d876e4c116607cb876de3ca1a2556c71ad30d08c75a458df1960ab16f7a13"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "0ebd6d9881a508e0d24302e633777621575a6bc93b4ece132f7ba25ad2482c78"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/dependency-context.json",
+      "sha256": "90210e0e6af66296ccf8ca3a96aafe4751186119981200614cc13efdbb22000f"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/learning.md",
+      "sha256": "77ac159991164a03bb387eea6d0c530e57c157357a947768dc1aa4dc67cba1dd"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "6ea454743e5388d07860470bbbda478fa97b686d5c255d9abfc419add10861fc"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/dependency-context.json",
+      "sha256": "cea9b5469a9047af83965c6703599654b2051ca65ba843336a15b2b4207fa286"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/learning.md",
+      "sha256": "a3d39e506d7a885130bc5a7ce9aca6bb5ed9fa1cb5420dc1796905bf77017b5f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "40f7d8abc1b815d0f6bf9e5f7f90ef909869a4fcc1eaa825ea67c408b7fff39b"
+    }
+  ]
+}
