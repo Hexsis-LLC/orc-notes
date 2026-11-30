@@ -257,6 +257,10 @@ pub async fn connect(
             Ok(None) => return invalid(),
             Err(failure) => return store_failed(failure),
         };
+    // The machine's old token stopped working with the swap; streams opened
+    // with it end too, so a leaked token loses its live feed and the
+    // machine's stream slots are free for its new token.
+    state.live.close_machine(machine.id);
     state.live.notify();
     state.log(&format!("machine {} connected", machine.uid));
     let body = match (service_view(&state), machine_views(&state, &machine)) {

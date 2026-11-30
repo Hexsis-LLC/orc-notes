@@ -281,6 +281,63 @@ mod given_a_connected_machine {
         assert_eq!((hello.status, hello.code()), (401, "TOKEN_INVALID".into()));
     }
 
+    mod when_it_reconnects_with_a_new_connect_token_while_its_old_token_holds_a_stream {
+        use super::*;
+
+        async fn act() -> (TestService, String, support::Stream) {
+            let (service, session, id, old_token) = setup().await;
+            let mut old_stream = service.open_stream(&old_token).await;
+            old_stream
+                .next_event("hello", std::time::Duration::from_secs(5))
+                .await
+                .expect("the stream opens");
+            let reply = service
+                .post_form(
+                    &format!("/machines/{id}/token"),
+                    Some(&session.cookie),
+                    &[("csrf", &session.csrf)],
+                )
+                .await;
+            let connect = support::connect_token_in(&reply.body).expect("a token");
+            let new_token = service.connect(&connect).await.json()["token"]
+                .as_str()
+                .expect("a machine token")
+                .to_string();
+            (service, new_token, old_stream)
+        }
+
+        #[tokio::test]
+        async fn then_the_old_tokens_stream_ends() {
+            let (_service, _new_token, mut old_stream) = act().await;
+
+            assert!(
+                old_stream
+                    .ends_within(std::time::Duration::from_secs(5))
+                    .await
+            );
+        }
+
+        #[tokio::test]
+        async fn then_the_new_token_can_open_four_streams() {
+            let (service, new_token, mut old_stream) = act().await;
+            old_stream
+                .ends_within(std::time::Duration::from_secs(5))
+                .await;
+            let mut statuses = Vec::new();
+            let mut open = Vec::new();
+            for _ in 0..4 {
+                let mut stream = service.open_stream(&new_token).await;
+                statuses.push(stream.status);
+                stream
+                    .next_event("hello", std::time::Duration::from_secs(5))
+                    .await;
+                open.push(stream);
+            }
+
+            assert_eq!(statuses, [200, 200, 200, 200]);
+        }
+    }
+
     mod when_it_is_removed {
         use super::*;
 
