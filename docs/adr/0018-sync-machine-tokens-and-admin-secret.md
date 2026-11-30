@@ -19,7 +19,7 @@ The owner decided on per-machine tokens, and a small web UI protected by a secre
 
 ## The admin secret
 
-- `ORCNOTES_SYNC_ADMIN_SECRET` is required, and at least 32 characters; the service refuses to start without it. Coolify can generate one.
+- `ORCNOTES_SYNC_ADMIN_SECRET` is required, and at least 32 characters, with no spaces at its ends; the service refuses to start without it. The owner makes it with `openssl rand -hex 32`.
 - Sign-in compares the SHA-256 digests of the given and the configured secret in constant time, and never logs either.
 - A good sign-in sets the cookie `__Host-orcnotes-sync-session`: 32 random bytes in hex, `Secure`, `HttpOnly`, `SameSite=Strict`, and `Path=/`, lasting 12 hours. The service stores only its hash, with a fingerprint the service makes at random each time it starts, so nothing it stores is derived from the secret, and a copy of the database or a backup gives no way to test guesses at it offline. Restarting, which a changed secret needs, therefore signs every browser out.
 - Every form carries a CSRF token derived from the session's cookie, so it needs no storage of its own, and a form without the right one is refused. `SameSite=Strict` is the second layer.
