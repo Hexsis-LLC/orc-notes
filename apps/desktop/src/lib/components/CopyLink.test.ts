@@ -19,7 +19,9 @@ describe('Given a copy link for an entry', () => {
 		backend = mockBackend({
 			build_reference: () => ({ reference: 'orcnotes://orc-notes/entry/e12' })
 		});
-		render(CopyLink, { props: { target: { kind: 'entry', workspace: 'orc-notes', entry: 'e12' } } });
+		render(CopyLink, {
+			props: { target: { kind: 'entry', workspace: 'orc-notes', entry: 'e12' } }
+		});
 		await userEvent.click(screen.getByRole('button', { name: /copy link/i }));
 		await settle();
 	});
