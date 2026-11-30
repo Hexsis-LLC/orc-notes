@@ -45,7 +45,9 @@ mod given_a_release {
         }
 
         // The updater looks up both Apple silicon and Intel keys; a universal
-        // build must serve both, so this list is pinned.
+        // build must serve both, so this list is pinned. It holds no Linux
+        // key: on Linux the system package manager delivers updates, so no
+        // Linux copy may ever find one here (release-arch-linux FR-014).
         #[test]
         fn then_it_lists_apple_silicon_and_intel() {
             let manifest = act();

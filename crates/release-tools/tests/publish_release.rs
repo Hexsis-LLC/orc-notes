@@ -341,3 +341,136 @@ fn given_no_draft_when_publishing_with_publish_then_it_refuses_naming_the_upload
     );
     assert!(!published(&sandbox));
 }
+
+// The Linux files publish-linux.sh attaches to the draft: --publish accepts
+// exactly these two beside the Mac's four, when the tarball's digest is the
+// one its checksum file gives (release-arch-linux FR-014, AC-011).
+const LINUX_TARBALL: &str = "Orc.Notes_0.3.0_linux_x86_64.tar.gz";
+const LINUX_SUMS: &str = "SHA256SUMS-linux-x86_64";
+/// The Linux tarball's bytes in these tests, and their SHA-256 digest.
+const LINUX_BYTES: &str = "linux archive";
+const LINUX_SHA256: &str = "17654c6329451477f47d7282ae377c716cb7dff6641a53819dbaa1a7fa19470e";
+
+/// A real build, and its draft holding the Mac's four files and the Linux
+/// pair, with the tarball's digest in its checksum file.
+fn drafted_with_linux() -> Sandbox {
+    let sandbox = real_build();
+    sandbox.answer("release-state", "draft");
+    sandbox.answer("release-sums", "sums of this build\n");
+    sandbox.answer(
+        "release-assets",
+        &format!(
+            "{ARCHIVE}\n{ARCHIVE}.sig\nSHA256SUMS\nlatest.json\n{LINUX_TARBALL}\n{LINUX_SUMS}\n"
+        ),
+    );
+    sandbox.answer(&format!("release-files/{ARCHIVE}"), "archive");
+    sandbox.answer(&format!("release-files/{ARCHIVE}.sig"), "signature");
+    sandbox.answer("release-files/latest.json", "{}");
+    sandbox.answer(&format!("release-files/{LINUX_TARBALL}"), LINUX_BYTES);
+    sandbox.answer(
+        &format!("release-files/{LINUX_SUMS}"),
+        &format!("{LINUX_SHA256}  {LINUX_TARBALL}\n"),
+    );
+    sandbox
+}
+
+mod given_the_draft_with_the_linux_files {
+    use super::*;
+
+    #[test]
+    fn when_publishing_with_publish_then_it_makes_the_draft_the_latest_release() {
+        let sandbox = drafted_with_linux();
+        let result = publish(&sandbox, &["v0.3.0", "--publish"]);
+        assert!(result.success && published(&sandbox), "{}", result.stderr);
+    }
+
+    #[test]
+    fn when_the_linux_tarball_isnt_what_its_sums_give_then_publish_refuses_naming_them() {
+        let sandbox = drafted_with_linux();
+        sandbox.answer(
+            &format!("release-files/{LINUX_TARBALL}"),
+            "another linux archive",
+        );
+        let result = publish(&sandbox, &["v0.3.0", "--publish"]);
+        assert!(
+            !result.success && result.stderr.contains(LINUX_SUMS) && !published(&sandbox),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_the_draft_holds_the_tarball_without_its_sums_then_publish_refuses_naming_publish_linux()
+    {
+        let sandbox = drafted_with_linux();
+        sandbox.answer(
+            "release-assets",
+            &format!("{ARCHIVE}\n{ARCHIVE}.sig\nSHA256SUMS\nlatest.json\n{LINUX_TARBALL}\n"),
+        );
+        let result = publish(&sandbox, &["v0.3.0", "--publish"]);
+        assert!(
+            !result.success
+                && result.stderr.contains("`scripts/release/publish-linux.sh")
+                && !published(&sandbox),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_the_draft_also_holds_another_file_then_publish_refuses() {
+        let sandbox = drafted_with_linux();
+        sandbox.answer(
+            "release-assets",
+            &format!(
+                "{ARCHIVE}\n{ARCHIVE}.sig\nSHA256SUMS\nlatest.json\n{LINUX_TARBALL}\n{LINUX_SUMS}\nnotes.txt\n"
+            ),
+        );
+        let result = publish(&sandbox, &["v0.3.0", "--publish"]);
+        assert!(
+            !result.success && result.stderr.contains("beyond") && !published(&sandbox),
+            "{}",
+            result.stderr
+        );
+    }
+}
+
+#[test]
+fn given_a_draft_with_a_file_beyond_the_releases_when_publishing_with_publish_then_it_refuses() {
+    let sandbox = real_build();
+    sandbox.answer("release-state", "draft");
+    sandbox.answer("release-sums", "sums of this build\n");
+    sandbox.answer(
+        "release-assets",
+        &format!("{ARCHIVE}\n{ARCHIVE}.sig\nSHA256SUMS\nlatest.json\nnotes.txt\n"),
+    );
+    let result = publish(&sandbox, &["v0.3.0", "--publish"]);
+    assert!(
+        !result.success && result.stderr.contains("beyond") && !published(&sandbox),
+        "{}",
+        result.stderr
+    );
+}
+
+// A rerun on a published release still recognises it by the Mac's
+// SHA256SUMS alone, whatever Linux files it holds (release-arch-linux FR-014).
+#[test]
+fn given_the_release_published_with_the_linux_files_when_publishing_again_then_it_reads_only_sha256sums()
+ {
+    let sandbox = drafted_with_linux();
+    sandbox.answer("release-state", "published");
+    let result = publish(&sandbox, &["v0.3.0", "--publish"]);
+    assert!(result.success, "{}", result.stderr);
+    let downloads: Vec<String> = sandbox
+        .calls()
+        .lines()
+        .filter(|line| line.starts_with("gh release download"))
+        .map(str::to_owned)
+        .collect();
+    assert!(
+        downloads
+            .iter()
+            .all(|line| line.contains("--pattern SHA256SUMS ")),
+        "{downloads:?}"
+    );
+}
