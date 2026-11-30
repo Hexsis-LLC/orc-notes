@@ -247,3 +247,39 @@ mod given_ctrl_c_during_the_install {
         );
     }
 }
+
+#[test]
+fn given_no_archive_when_trying_then_it_refuses_saying_so() {
+    let sandbox = dry_run();
+    std::fs::remove_file(
+        sandbox
+            .path()
+            .join("out/Orc.Notes_0.3.0_universal.app.tar.gz"),
+    )
+    .unwrap();
+    let result = try_cask(&sandbox);
+    assert!(
+        !result.success && result.stderr.contains("no universal .app.tar.gz"),
+        "{}",
+        result.stderr
+    );
+}
+
+// The cask installs a copy of the archive, so nothing Homebrew does can
+// reach the dry run's own files.
+#[test]
+fn given_a_dry_run_when_installing_then_the_cask_points_at_a_copy_of_the_archive() {
+    let sandbox = dry_run();
+    try_cask(&sandbox);
+    let cask = std::fs::read_to_string(
+        sandbox
+            .path()
+            .join("repository/Library/Taps/orc-release/homebrew-dry-run/Casks/orc-notes.rb"),
+    )
+    .unwrap();
+    let out = sandbox.path().join("out");
+    assert!(
+        cask.contains("url \"file://") && !cask.contains(out.to_str().unwrap()),
+        "{cask}"
+    );
+}

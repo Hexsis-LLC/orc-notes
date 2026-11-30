@@ -97,9 +97,12 @@ brew style "$tapped"
 # this one cask, as `brew install --cask hexsis-llc/tap/orc-notes` does.
 brew trust --cask "$tap/$cask_token"
 brew audit --cask --strict "$tap/$cask_token"
-# Then install the dry run's archive from disk; a file:// URL can't pass the
-# audit, which reads it as unversioned.
-sed "s|^  url \".*\"$|  url \"file://$archive\"|" "$cask" >"$tapped"
+# Then install a copy of the dry run's archive, in this run's own folder, so
+# nothing Homebrew does can reach the dry run's files. The audit above can't
+# take a file:// URL, which it reads as unversioned.
+copy="$scratch/$(basename "$archive")"
+cp "$archive" "$copy"
+sed "s|^  url \".*\"$|  url \"file://$copy\"|" "$cask" >"$tapped"
 installed=true
 brew install --cask --appdir="$appdir" "$tap/$cask_token"
 
