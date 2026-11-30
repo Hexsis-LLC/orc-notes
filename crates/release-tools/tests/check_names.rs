@@ -216,6 +216,52 @@ mod given_an_old_name_joined_by_a_non_breaking_space {
     }
 }
 
+// Forms close to #51's that still got past (review 6108650818).
+mod given_an_old_name_in_forms_close_to_those_already_caught {
+    use super::*;
+
+    fn fails(path: &str, text: &str) {
+        let repo = Repo::new("");
+        repo.write(path, text);
+        assert_eq!(repo.check().0, 1, "{text:?} passed");
+    }
+
+    #[test]
+    fn when_nested_markdown_quotes_wrap_it_then_it_fails() {
+        fails("docs/adr.md", "> > the OR\n> > Notes app.\n");
+    }
+
+    #[test]
+    fn when_an_nbsp_entity_comes_before_the_wrap_then_it_fails() {
+        fails("src/Notice.svelte", "<p>the OR&nbsp;\nNotes app</p>\n");
+    }
+
+    #[test]
+    fn when_a_non_breaking_space_comes_before_the_wrap_then_it_fails() {
+        fails("src/notice.ts", "// the OR\u{a0}\n// Notes app\n");
+    }
+
+    #[test]
+    fn when_joined_by_a_decimal_entity_then_it_fails() {
+        fails("src/Notice.svelte", "<p>OR&#160;Notes</p>\n");
+    }
+
+    #[test]
+    fn when_joined_by_a_hexadecimal_entity_then_it_fails() {
+        fails("src/Notice.svelte", "<p>OR&#xa0;Notes</p>\n");
+    }
+
+    #[test]
+    fn when_joined_by_a_four_digit_escape_then_it_fails() {
+        fails("src/notice.ts", "const name = 'OR\\u00a0Notes';\n");
+    }
+
+    #[test]
+    fn when_joined_by_a_braced_escape_then_it_fails() {
+        fails("src/name.rs", "const NAME: &str = \"OR\\u{a0}Notes\";\n");
+    }
+}
+
 mod given_an_old_name_in_a_file_path {
     use super::*;
 

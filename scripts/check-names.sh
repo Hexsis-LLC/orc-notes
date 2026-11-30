@@ -23,9 +23,11 @@ root=${1:-$(git rev-parse --show-toplevel)}
 cd "$root"
 allow_file=scripts/check-names.allow
 # What may join "or" and "notes": nothing, a space, `_`, `-`, or a
-# non-breaking space, as the character or as `&nbsp;`.
+# non-breaking space, as the character, as an HTML entity (`&nbsp;`,
+# `&#160;`, `&#xa0;`), or as a JavaScript or Rust escape (`\u00a0`,
+# `\u{a0}`).
 nbsp=$'\xc2\xa0'
-joiner="([ _-]|&nbsp;|$nbsp)?"
+joiner="([ _-]|&nbsp;|$nbsp|&#160;|&#x[aA]0;|\\\\u00[aA]0|\\\\u\\{[aA]0\\})?"
 # Matched with case ignored.
 pattern="(^|[^a-z0-9])or${joiner}notes|com\\.exaby73"
 # Matched with case: a camelCase name, such as fromOrNotes, where a word
@@ -83,17 +85,23 @@ split_names() {
   done < <(git -c core.quotePath=false grep -Il '' -- "${pathspecs[@]}")
   [ "${#files[@]}" -gt 0 ] || return 0
   perl -0777 -ne '
-    while (/(?:^|[^a-z0-9])(or)[ \t]*\r?\n[ \t]*(?:(?:\/\/[\/!]?|#|\*|<!--|--|>)[ \t]*)?notes/gi) {
+    # Spaces, including non-breaking ones, that may end the first line, and
+    # the comment or quote prefixes, nested or not, that may start the next.
+    my $space = qr/(?:[ \t]|&nbsp;|\xc2\xa0|&#160;|&#x[aA]0;)/;
+    my $prefix = qr/(?:(?:\/\/[\/!]?|#|\*|<!--|--|>)[ \t]*)/;
+    while (/(?:^|[^a-z0-9])(or)$space*\r?\n[ \t]*$prefix*notes/gi) {
       my $at = $-[1];
       my $line = 1 + (substr($_, 0, $at) =~ tr/\n//);
       my $start = rindex($_, "\n", $at) + 1;
       my $break = index($_, "\n", $at);
       my $end = index($_, "\n", $break + 1);
       $end = length($_) if $end < 0;
-      my $joined = substr($_, $start, $break - $start) . " " . substr($_, $break + 1, $end - $break - 1);
-      $joined =~ s/^\s+//;
-      $joined =~ s/\s*(?:\/\/[\/!]?|#|\*|<!--|--|>)?\s+/ /g;
-      print "$ARGV:$line:$joined\n";
+      my $first = substr($_, $start, $break - $start);
+      my $second = substr($_, $break + 1, $end - $break - 1);
+      $first =~ s/^\s+//;
+      $first =~ s/(?:\r|$space)+$//i;
+      $second =~ s/^[ \t]*$prefix*//;
+      print "$ARGV:$line:$first $second\n";
     }
   ' "${files[@]}"
 }
