@@ -152,20 +152,6 @@ mod given_a_dry_run {
         assert!(result.success, "{}", result.stderr);
     }
 
-    // Even when the shell already sets the mark, a dry run is never marked:
-    // the script unsets it (review #61).
-    #[test]
-    fn then_the_app_is_built_without_the_release_mark_even_if_the_shell_sets_it() {
-        let (sandbox, repo) = repository();
-        build(
-            &sandbox,
-            &repo,
-            &[("RELEASE_DRY_RUN", "1"), ("ORCNOTES_RELEASE_BUILD", "1")],
-        );
-        let seen = std::fs::read_to_string(sandbox.path().join("tauri-build")).unwrap();
-        assert!(seen.contains("ORCNOTES_RELEASE_BUILD=unset"), "{seen}");
-    }
-
     // Pinned: the tarball holds exactly what the package installs (FR-011).
     #[test]
     fn then_the_tarball_holds_exactly_what_the_package_installs() {
@@ -238,6 +224,22 @@ mod given_a_dry_run {
             "{record}"
         );
     }
+}
+
+// Even when the shell already sets the mark, a dry run is never marked: the
+// script unsets it (review #61). A whole build runs on Linux only.
+#[cfg(target_os = "linux")]
+#[test]
+fn given_the_release_mark_set_in_the_shell_when_building_a_dry_run_then_the_app_is_built_without_it()
+ {
+    let (sandbox, repo) = repository();
+    build(
+        &sandbox,
+        &repo,
+        &[("RELEASE_DRY_RUN", "1"), ("ORCNOTES_RELEASE_BUILD", "1")],
+    );
+    let seen = std::fs::read_to_string(sandbox.path().join("tauri-build")).unwrap();
+    assert!(seen.contains("ORCNOTES_RELEASE_BUILD=unset"), "{seen}");
 }
 
 // The tarball is the same bytes whatever the umask, so the digest the
