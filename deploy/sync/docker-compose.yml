@@ -1,0 +1,32 @@
+# The Orc Notes sync service, for Docker Compose, Coolify, and Dokploy.
+# docs/operations/sync-service.md says how to deploy it.
+#
+# Required: ORCNOTES_SYNC_ADMIN_SECRET (at least 32 characters) and
+# ORCNOTES_SYNC_PUBLIC_URL (the https:// address your machines use). Compose
+# refuses to start without them.
+services:
+  orcnotes-sync:
+    build:
+      context: ../..
+      dockerfile: deploy/sync/Dockerfile
+    restart: unless-stopped
+    environment:
+      ORCNOTES_SYNC_ADMIN_SECRET: ${ORCNOTES_SYNC_ADMIN_SECRET:?set a secret of at least 32 characters}
+      ORCNOTES_SYNC_PUBLIC_URL: ${ORCNOTES_SYNC_PUBLIC_URL:?set the https address your machines use}
+      ORCNOTES_SYNC_TRUST_PROXY: "true"
+      ORCNOTES_SYNC_BACKUP_KEEP: ${ORCNOTES_SYNC_BACKUP_KEEP:-7}
+    # Only the reverse proxy reaches the service. To try it on this machine,
+    # add: ports: ["127.0.0.1:8080:8080"]
+    expose:
+      - "8080"
+    volumes:
+      - orcnotes-sync-data:/data
+    healthcheck:
+      test: ["CMD", "/orcnotes-sync", "healthcheck"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  orcnotes-sync-data:

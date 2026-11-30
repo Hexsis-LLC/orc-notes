@@ -1,0 +1,97 @@
+# Deploy the Sync Service
+
+How the owner deploys `orcnotes-sync`, the service their own machines sync through, on Coolify, on Dokploy, or with plain Docker Compose, and how to back it up, restore it, upgrade it, and change its secret. Read this before you deploy the service or change `deploy/sync/`. The owner's decisions are in [product-decisions.md](../product-decisions.md#self-host-the-sync-service-with-docker-and-docker-compose), and the design in [ADR 0017](../adr/0017-sync-service-stores-and-relays.md) and [ADR 0018](../adr/0018-sync-machine-tokens-and-admin-secret.md).
+
+The service so far is phase 1 of the `sync-service` track: the web UI, machines and their tokens, and the live stream. Orc Notes on your machines gains `orcnotes sync connect` and Settings › Sync in a later release; until then, no work leaves a machine.
+
+## What you deploy
+
+- One container, built from this repository by `deploy/sync/Dockerfile`: a static `orcnotes-sync` binary on a distroless image, running as user 65532, with no shell.
+- One named volume, `orcnotes-sync-data`, mounted on `/data`. It holds the database, `orcnotes-sync.db`, and the nightly backups in `/data/backups/`.
+- Your platform's reverse proxy in front of it, which holds the HTTPS certificate. The service listens on plain HTTP on port 8080 inside Docker's network only.
+
+`deploy/sync/docker-compose.yml` describes all of it. It builds the image from the repository; no image is published to a registry.
+
+## Settings
+
+The service reads its settings from environment variables only, and refuses to start, naming the variable, when one is missing or wrong.
+
+| Variable | Required | What it is |
+| --- | --- | --- |
+| `ORCNOTES_SYNC_ADMIN_SECRET` | Yes | The secret you sign in to the web UI with. At least 32 characters; make it random, such as with `openssl rand -hex 32`. Machines never see it. |
+| `ORCNOTES_SYNC_PUBLIC_URL` | Yes | The `https://` address your machines use, such as `https://sync.example.com`. The web UI puts it in every connect command. `http://` is accepted only for `localhost`. |
+| `ORCNOTES_SYNC_TRUST_PROXY` | No | `true` behind a reverse proxy, which the compose file sets: the service then reads the client's address from the proxy's `X-Forwarded-For`, for rate limits and sign-in lockouts. Leave it `false` when nothing sits in front of the service, or anyone could pick the address they're counted under. |
+| `ORCNOTES_SYNC_BACKUP_KEEP` | No | How many nightly backups to keep. 7 by default. |
+| `ORCNOTES_SYNC_DATA_DIR` | Set by the image | `/data`. |
+| `ORCNOTES_SYNC_PORT`, `ORCNOTES_SYNC_BIND` | No | 8080 and `0.0.0.0` by default. |
+
+## On Coolify
+
+1. Add a new resource from this Git repository, with the **Docker Compose** build pack, at a release tag. Set the base directory to `/` and the compose file to `/deploy/sync/docker-compose.yml`.
+2. Set the domain on the `orcnotes-sync` service with its internal port, such as `https://sync.example.com:8080`. Coolify's Traefik gets the certificate.
+3. Set the environment variables. For the secret, either paste one or set `ORCNOTES_SYNC_ADMIN_SECRET` to `${SERVICE_PASSWORD_64_ADMIN}` and read the generated value in Coolify's environment tab. Set `ORCNOTES_SYNC_PUBLIC_URL` to the domain, without the port.
+4. Deploy. Coolify uses the compose file's health check, and stops routing to the container while it's unhealthy.
+5. Open the address, sign in with the secret, and add your first machine.
+
+## On Dokploy
+
+1. Create a **Compose** service from this Git repository, at a release tag, with the compose path `./deploy/sync/docker-compose.yml`. Use the plain Compose type: Dokploy doesn't build images in Stack mode.
+2. In the service's **Domains** tab, add your domain for the service `orcnotes-sync`, container port 8080, with Let's Encrypt. Dokploy writes the Traefik labels and joins the service to its network. Use a domain of your own: sslip.io domains are HTTP only.
+3. In the **Environment** tab, set `ORCNOTES_SYNC_ADMIN_SECRET` and `ORCNOTES_SYNC_PUBLIC_URL`.
+4. Deploy, open the address, sign in, and add your first machine.
+
+## With plain Docker Compose
+
+To try the service on your own machine:
+
+```sh
+cd deploy/sync
+export ORCNOTES_SYNC_ADMIN_SECRET="$(openssl rand -hex 32)"
+export ORCNOTES_SYNC_PUBLIC_URL=http://localhost:8080
+echo "$ORCNOTES_SYNC_ADMIN_SECRET"   # you sign in with this
+```
+
+Add `ports: ["127.0.0.1:8080:8080"]` to the service, run `docker compose up --build`, and open `http://localhost:8080`. On a server, put a reverse proxy with HTTPS in front of it instead of publishing the port.
+
+## Check it
+
+- `https://<your address>/healthz` answers `ok`.
+- Sign in, add a machine on Machines, and copy its connect token from the page that shows it, once.
+- Until Orc Notes on your machines can connect, you can check a token with `curl`. This uses the token up, so make a new one for the machine afterwards:
+
+  ```sh
+  curl -X POST -H "Authorization: Bearer ocs_connect_…" https://<your address>/v1/connect
+  ```
+
+  The answer holds the machine token. With it, `curl -N -H "Authorization: Bearer ocs_machine_…" https://<your address>/v1/stream` holds the live stream open: the machine shows as Live in the web UI, and a keep-alive line, `:`, arrives every 15 seconds. If the keep-alives arrive in bursts or not at all, the proxy is buffering the stream.
+
+## Sign-in
+
+- Sign-in lasts 12 hours. The cookie works only over HTTPS, or on `localhost`.
+- Five wrong secrets from one address in 15 minutes lock sign-in from that address for 15 minutes. Twenty wrong secrets from anywhere in an hour lock sign-in for everyone for an hour. A locked sign-in is refused even with the right secret; the overview shows the lockouts after your next sign-in.
+
+## Machines and tokens
+
+- Each machine gets a slot from 1 to 9, so at most nine machines are added at once.
+- A connect token works once, within an hour. The machine swaps it for its own token. The service stores only hashes of tokens and shows each once.
+- **New connect token** on Machines replaces a machine's unused token. Using it replaces the machine's own token, so a machine that lost its token reconnects this way.
+- **Remove** stops the machine's token at once, closes its live connection, and frees its slot. A removed machine must be added again.
+
+## Change the secret
+
+Set a new `ORCNOTES_SYNC_ADMIN_SECRET` and redeploy. Every browser is signed out. Machines aren't affected: they use their own tokens.
+
+## Back up and restore
+
+- Every night at 03:00 UTC the service writes `/data/backups/orcnotes-sync-<date>.db` with SQLite's `VACUUM INTO`, while it keeps running, and keeps the newest `ORCNOTES_SYNC_BACKUP_KEEP`.
+- Before it upgrades its own database at start, it writes `/data/orcnotes-sync.db.backup-v<old version>-<time>` beside it.
+- Off the server: Dokploy's **Volume Backups** copy a named volume to S3 on a schedule and restore it from the same page. On Coolify, check that its storage backups cover the compose service's volume; if not, copy `/data/backups` off the server on a schedule of your own.
+- To restore, stop the service, replace `/data/orcnotes-sync.db` in the volume with a backup, delete `orcnotes-sync.db-wal` and `orcnotes-sync.db-shm` beside it, and start the service.
+
+## Upgrade
+
+Point Coolify or Dokploy at the new release tag and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines.
+
+## When it won't start
+
+The log, which Coolify and Dokploy show, says why, naming the variable or the fix. A data folder the service can't write, as when a volume was made by another user, needs `chown -R 65532:65532` on the volume's folder. The log names each request's route, status, and machine, never a token, a cookie, or the secret.
