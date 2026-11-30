@@ -10,5 +10,5 @@ Generated from track-local `state.json` files by the Cadre MCP server.
 | `release-homebrew` Release Orc Notes through Homebrew | feature | completed | 3 |
 | `rename-orc-notes` Rename OR Notes to Orc Notes | feature | completed | 5 |
 | `strict-cli` Strict CLI for agents | feature | archived | 4 |
-| `sync-service` Sync the owner's machines through a self-hosted service | feature | planned | 1 |
+| `sync-service` Sync the owner's machines through a self-hosted service | feature | in_progress | 1 |
 | `tracking-health` Tracking health | feature | completed | 3 |
