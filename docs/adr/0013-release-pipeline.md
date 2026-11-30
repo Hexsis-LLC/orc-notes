@@ -6,6 +6,8 @@ status: accepted
 
 > Amended on 2026-11-30: each release also carries the Linux build, made on the owner's Arch machine and attached to the Mac build's release as `Orc.Notes_<version>_linux_x86_64.tar.gz` and `SHA256SUMS-linux-x86_64`. The Mac's `SHA256SUMS` and `latest.json`'s four `darwin` keys don't change, and `publish-release.sh --publish` accepts exactly the two Linux files ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur), [ADR 0014](0014-linux-release.md)).
 
+> Amended on 2026-11-30: a GitHub Actions workflow now runs `task check` on every pull request on the owner's self-hosted runners. It builds and publishes nothing, so releases still don't use CI, and the note below still holds for them ([decision](../product-decisions.md#check-every-pull-request-on-our-own-runners)).
+
 > Amended on 2026-11-30: there is no CI; releases are built and published from the owner's Mac ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap), [operations/release.md](../operations/release.md)). This replaces, below:
 >
 > - **The build, "A release-only config overlay":** `createUpdaterArtifacts` is now false. `build-macos.sh` archives the app itself and signs the archive in a separate `tauri signer sign --app-version` step, so the signing key reaches only the signer, never the app's build.

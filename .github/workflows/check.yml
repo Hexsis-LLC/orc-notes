@@ -1,0 +1,114 @@
+# Runs `task check` on every pull request and on each push to main, on the
+# owner's self-hosted runners: Ubuntu 24.04 guests with GitHub-hosted runner
+# parity, 2 vCPUs, and 8 GB of RAM. It checks Linux only, so it doesn't
+# replace running `task check` on a Mac. Releases don't use CI; they're built
+# on the owner's machines (docs/operations/release.md).
+# docs/development/setup.md#continuous-integration says what runs here.
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its run still in progress. Each push to
+# main runs to the end.
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: task check
+    runs-on: egr-ubuntu-24.04
+    # A run with no cache builds every tool and crate on 2 vCPUs.
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+      # A run starts from a clean target folder or a cached one, so
+      # incremental state only takes disk.
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The libraries the desktop app's Rust crate builds and links against
+      # on Linux: WebKitGTK 4.1 and the GTK 3, libsoup 3, and JavaScriptCore
+      # it brings, and D-Bus for the tray (ADR 0014).
+      - name: Install the desktop app's Linux libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential \
+            pkg-config \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libsoup-3.0-dev \
+            libjavascriptcoregtk-4.1-dev \
+            libdbus-1-dev
+
+      # Installs asdf, with its shims first on PATH, ahead of the runner's own
+      # Rust and Node.js, as scripts/bootstrap.sh requires.
+      - uses: asdf-vm/actions/setup@b7bcd026f18772e44fe1026d729e1611cc435d47 # v4.0.1
+        with:
+          asdf_version: "0.20.2"
+
+      # asdf's plugins, installs, and shims together, so bootstrap.sh finds
+      # every pinned tool installed and on PATH. Cargo's downloads live in the
+      # Rust install's folder, and are cached on their own below.
+      - name: Cache the pinned tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.asdf/plugins
+            ~/.asdf/installs
+            ~/.asdf/shims
+            !~/.asdf/installs/rust/*/registry
+            !~/.asdf/installs/rust/*/git
+          key: asdf-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.tool-versions', 'scripts/bootstrap.sh') }}
+
+      - name: Install the pinned tools
+        run: ./scripts/bootstrap.sh
+
+      - name: Find the Cargo and pnpm caches
+        id: paths
+        run: |
+          echo "cargo-home=$(asdf where rust)" >>"$GITHUB_OUTPUT"
+          echo "pnpm-store=$(cd apps/desktop && pnpm store path)" >>"$GITHUB_OUTPUT"
+
+      - name: Cache Cargo's downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.paths.outputs.cargo-home }}/registry/index
+            ${{ steps.paths.outputs.cargo-home }}/registry/cache
+            ${{ steps.paths.outputs.cargo-home }}/git/db
+          key: cargo-home-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-home-${{ runner.os }}-
+
+      - name: Cache Cargo's build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target
+          key: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.tool-versions', 'Cargo.lock') }}
+          restore-keys: cargo-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.tool-versions') }}-
+
+      - name: Cache the pnpm store
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.paths.outputs.pnpm-store }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('apps/desktop/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+
+      # Installs the latest version of each skill in skills-lock.json, which
+      # may rewrite the lock. Nothing after it reads the lock or the work
+      # tree's state, so a rewritten lock doesn't fail the run.
+      - name: task setup
+        run: task setup
+
+      - name: task check
+        run: task check

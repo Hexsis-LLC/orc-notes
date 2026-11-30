@@ -1,6 +1,6 @@
 # Set Up a Machine
 
-How to go from a fresh machine to a passing `task check`, and how to change the tools Orc Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)), except GitHub CLI, which each machine installs itself ([decision](../product-decisions.md#install-github-cli-outside-asdf)). Read this before you set up a machine, or add, remove, or upgrade a tool.
+How to go from a fresh machine to a passing `task check`, what CI checks, and how to change the tools Orc Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)), except GitHub CLI, which each machine installs itself ([decision](../product-decisions.md#install-github-cli-outside-asdf)). Read this before you set up a machine, or add, remove, or upgrade a tool.
 
 ## What you need first
 
@@ -23,6 +23,20 @@ task check
 1. `scripts/bootstrap.sh` needs only asdf, Git, and GitHub CLI. It refuses when `gh` isn't on `PATH`, or when it resolves to asdf's shim. Then it adds each asdf plugin `.tool-versions` names from its pinned repository and commit, installs each pinned version, and adds Rust's rustfmt and clippy components. Then it checks that each tool's commands, such as `cargo`, `task`, and `node`, resolve to asdf's shims. It refuses, naming the problem, when a plugin comes from another repository, a version is missing, or another folder on `PATH` shadows a pinned tool. It's the only step before `task` exists, and it's safe to run again.
 2. `task setup` runs `scripts/bootstrap.sh` again, which finds everything installed, then installs the agent skills ([manage-agent-skills.md](manage-agent-skills.md)). Run it before you start work in any checkout.
 3. `task check` checks formatting, runs clippy with warnings denied, and runs every test.
+
+## Continuous integration
+
+`.github/workflows/check.yml` runs `task check` on every pull request and on each push to `main` ([decision](../product-decisions.md#check-every-pull-request-on-our-own-runners)). It runs on the owner's self-hosted runners, label `egr-ubuntu-24.04`: disposable Ubuntu 24.04 guests from `Hexsis-LLC/ephemeral-gh-runners` that match GitHub's hosted Ubuntu runners, each with 2 vCPUs and 8 GB of RAM. The job:
+
+1. installs, with apt, the libraries the desktop app builds against on Linux: WebKitGTK 4.1, with GTK 3, libsoup 3, and JavaScriptCore, and D-Bus;
+2. installs asdf, then runs `scripts/bootstrap.sh`, `task setup`, and `task check`, as a new machine does. `task setup` can rewrite `skills-lock.json` when a skill has a newer version, and the job doesn't fail for that;
+3. caches asdf's tools, Cargo's downloads and `target/`, and the pnpm store, keyed on `.tool-versions`, `Cargo.lock`, and `apps/desktop/pnpm-lock.yaml`.
+
+A new push to a pull request cancels the run still going for it. The job uses no secrets and can only read the repository, and its actions are pinned to commits.
+
+The run checks Linux only. A green run doesn't replace `task check` on a Mac: run it there before you push, as `AGENTS.md` says, since the Mac has code and tests of its own. Releases don't use CI; [operations/release.md](../operations/release.md) says how they're built.
+
+To add a step, change the workflow and this section together. When you add a system library the desktop app links, add its `-dev` package to the workflow's apt step.
 
 ## Install the CLI
 
