@@ -73,7 +73,22 @@ fn repository() -> (Sandbox, PathBuf) {
 }
 
 fn build(sandbox: &Sandbox, repo: &Path, env: &[(&str, &str)]) -> Run {
-    let mut command: Command = sandbox.command(&repo.join("scripts/release/build-linux.sh"), &[]);
+    let command = sandbox.command(&repo.join("scripts/release/build-linux.sh"), &[]);
+    build_with(command, repo, env)
+}
+
+/// Runs the build under `umask`, through a wrapper that sets it and then
+/// runs the script with bash.
+#[cfg(target_os = "linux")]
+fn build_under_umask(sandbox: &Sandbox, repo: &Path, umask: &str, env: &[(&str, &str)]) -> Run {
+    let wrapper = sandbox.path().join("with-umask");
+    std::fs::write(&wrapper, "umask \"$1\"\nshift\nexec bash \"$@\"\n").unwrap();
+    let script = repo.join("scripts/release/build-linux.sh");
+    let command = sandbox.command(&wrapper, &[umask, script.to_str().unwrap()]);
+    build_with(command, repo, env)
+}
+
+fn build_with(mut command: Command, repo: &Path, env: &[(&str, &str)]) -> Run {
     command
         .current_dir(repo)
         .env(
@@ -223,6 +238,22 @@ mod given_a_dry_run {
             "{record}"
         );
     }
+}
+
+// The tarball is the same bytes whatever the umask, so the digest the
+// PKGBUILD names doesn't depend on the shell it was built in (review #61).
+#[cfg(target_os = "linux")]
+#[test]
+fn given_one_commit_when_it_is_built_under_two_umasks_then_the_tarballs_digest_is_the_same() {
+    let (sandbox, repo) = repository();
+    let digest_under = |umask: &str| {
+        let result = build_under_umask(&sandbox, &repo, umask, DRY_RUN);
+        assert!(result.success, "{}", result.stderr);
+        sha256(&out(&repo).join(asset()))
+    };
+    let usual = digest_under("022");
+    let strict = digest_under("077");
+    assert_eq!(usual, strict);
 }
 
 #[cfg(target_os = "linux")]

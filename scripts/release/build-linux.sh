@@ -169,9 +169,11 @@ install -m644 "$icons/icon.png" "$stage/icons/512x512.png"
 install -m644 LICENSE "$stage/LICENSE"
 
 asset="Orc.Notes_${version}_linux_x86_64.tar.gz"
-# The same files in the same order, owned by root, at the commit's time.
+# The same files in the same order, owned by root, at the commit's time, and
+# with the same modes whatever the umask: folders and the binaries 0755, the
+# other files 0644.
 mtime=$(git log -1 --format=%ct)
-tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$mtime" \
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$mtime" --mode='u=rwX,go=rX' \
   -czf "$out/$asset" -C "$out/stage" "$top"
 
 listed=$(tar -tzf "$out/$asset" | grep -v '/$' | sort)
