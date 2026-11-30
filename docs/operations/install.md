@@ -1,10 +1,12 @@
-# Install Orc Notes on macOS
+# Install Orc Notes
 
-How people install, first open, update, and remove Orc Notes. Orc Notes installs only through Homebrew ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). Read this before you change the cask, the release, or anything a person sees while installing.
+How people install, first open, update, and remove Orc Notes, on macOS and on Arch Linux. On macOS Orc Notes installs through Homebrew ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). On Arch Linux it installs as the package `orc-notes-bin`, from the PKGBUILD in this repository until the package is on the AUR ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur)). Read this before you change the cask, the PKGBUILD, the release, or anything a person sees while installing.
 
-The first release, [0.3.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0), was published on 2026-11-30.
+The first release, [0.3.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0), was published for macOS on 2026-11-30. Linux ships from the next version, in the same release as the Mac build.
 
-## Install
+## macOS
+
+### Install
 
 You need macOS 13 (Ventura) or later, on Apple silicon or Intel, and [Homebrew](https://brew.sh).
 
@@ -16,11 +18,11 @@ brew install --cask hexsis-llc/tap/orc-notes
 - The app goes into `/Applications/Orc Notes.app`.
 - The `orcnotes` CLI stays inside the app, and Homebrew links it into its own `bin` folder, which is on your `PATH`: `$(brew --prefix)/bin/orcnotes` points at `/Applications/Orc Notes.app/Contents/MacOS/orcnotes`.
 
-## Open it the first time
+### Open it the first time
 
 Orc Notes isn't signed with an Apple Developer ID or notarised by Apple yet, so macOS blocks it the first time you open it, and blocks the `orcnotes` CLI inside it too. You allow it once, in either of two ways.
 
-### Allow it in System Settings
+#### Allow it in System Settings
 
 1. Open **Orc Notes** from `/Applications` or Spotlight. macOS says it couldn't verify that Orc Notes is free of malware, with **Done** and **Move to Trash**. Click **Done**.
 2. Straight away, open **System Settings > Privacy & Security** and scroll to **Security**. It says Orc Notes was blocked. Click **Open Anyway**.
@@ -30,7 +32,7 @@ From then on Orc Notes opens like any other app. If `orcnotes` is still blocked 
 
 **Open Anyway** appears only right after macOS blocked an open of the app, and only while that app is still in `/Applications`: if it isn't there, open the app again first. It stays for about an hour. On macOS 15 and later, Control-clicking the app and choosing Open no longer gets past the block.
 
-### Or clear the quarantine flag in Terminal
+#### Or clear the quarantine flag in Terminal
 
 This also unblocks `orcnotes` if it's still blocked after you allowed the app.
 
@@ -42,16 +44,83 @@ xattr -dr com.apple.quarantine "/Applications/Orc Notes.app"
 
 Do this only for a copy installed from the Hexsis tap.
 
-## Updates
+### Updates
 
 - The app checks for a newer release at most once a day and updates itself, with the CLI inside it, so both stay on one version. Settings has the switch that turns update checks off.
 - `orcnotes update` hands the update to the app.
 - `brew upgrade` leaves Orc Notes alone, because the cask is marked as updating itself. If the app ever can't update itself, `brew upgrade --cask --greedy orc-notes` reinstalls the newest release from the tap and keeps your data.
 
-## Remove
+### Remove
 
 ```sh
 brew uninstall --cask orc-notes
 ```
 
 This removes the app and the `orcnotes` link and keeps your data. `brew uninstall --zap --cask orc-notes` also deletes the data folder, `~/Library/Application Support/com.hexsis.orcnotes`, which holds every workspace's database, and the app's caches. Copies of the skill that the CLI installed into your coding agents' skill folders stay; remove them with `orcnotes skills remove` before you uninstall.
+
+## Arch Linux
+
+You need Arch Linux, or a distribution built on it such as Omarchy, on x86_64. `orc-notes-bin` installs the app and the CLI the release built; nothing is compiled on your machine.
+
+### Install
+
+Until `orc-notes-bin` is on the AUR, install it from the PKGBUILD in this repository. Run these from a new temporary folder:
+
+```sh
+cd "$(mktemp -d)"
+git clone --depth 1 https://github.com/Hexsis-LLC/orc-notes.git
+cd orc-notes/packaging/aur/orc-notes-bin
+makepkg -si
+```
+
+`makepkg -si` downloads the release's tarball from GitHub, checks its SHA-256 against the one in the PKGBUILD, installs the packages it depends on with pacman, asking for your password, and installs the package. Once the package is on the AUR, `yay -S orc-notes-bin` does the same.
+
+The package installs:
+
+- `/usr/bin/orc-notes`, the app, which your launcher lists as **Orc Notes**;
+- `/usr/bin/orcnotes`, the CLI;
+- `/usr/share/applications/com.hexsis.orcnotes.desktop`, which also opens `orcnotes://` links in the app;
+- the icon, in `/usr/share/icons/hicolor/`;
+- the licence, in `/usr/share/licenses/orc-notes-bin/`.
+
+The package writes nothing into your home folder. The app keeps its data in `~/.local/share/com.hexsis.orcnotes`.
+
+**If you installed the CLI from a checkout with `task install`, remove that copy.** It sits in `~/.local/bin`, which comes before `/usr/bin` on your `PATH`, so it hides the package's CLI. While it does, `orcnotes` refuses with `NOT_INSTALLED_CLI` and names the exact command that removes it, such as `rm ~/.local/bin/orcnotes`. Run that, and `command -v orcnotes` prints `/usr/bin/orcnotes`.
+
+### The window and the tray icon
+
+- Orc Notes shows its icon in your bar, if the bar shows tray icons over StatusNotifierItem, as Omarchy's does. Clicking the icon shows the window, and its menu has **Show Orc Notes** and **Quit Orc Notes**.
+- Closing the window hides it to the icon, and the app keeps watching for changes. Where no bar shows the icon, closing the window quits the app instead, so the window is never left where nothing can bring it back.
+- Launching Orc Notes again, or opening an `orcnotes://` link, shows the same window. There is only ever one.
+- Ctrl+Q quits. The window keeps your system's title bar, and every shortcut uses Ctrl where macOS uses ⌘: Ctrl+L opens a reference, Ctrl+Shift+C copies a link, Ctrl+R refreshes, and Ctrl+, opens Settings. Alt+Left and Alt+Right go back and forward.
+
+### If the window is blank or crashes as it opens
+
+On some machines, such as laptops where an NVIDIA card drives the display, WebKitGTK's DMABUF renderer leaves the window blank or closes it as soon as it opens ([tauri-apps/tauri#10702](https://github.com/tauri-apps/tauri/issues/10702)). Orc Notes sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` for itself, so it opens on those machines. If you set that variable yourself, to any value, Orc Notes keeps yours.
+
+### Updates
+
+On Linux the app doesn't update itself: it checks for nothing and reaches no network. Your package manager updates Orc Notes:
+
+- once `orc-notes-bin` is on the AUR, with your system's updates, or `yay -Syu orc-notes-bin`;
+- until then, by rebuilding from the newest PKGBUILD, with the same commands as the install.
+
+`orcnotes update` refuses with `UPDATES_FROM_PACKAGE_MANAGER` and gives the commands, and Settings shows them with **Copy commands**.
+
+### Remove
+
+```sh
+sudo pacman -R orc-notes-bin
+```
+
+This removes the app, the CLI, the desktop entry, and the icons, and keeps your data folder, `~/.local/share/com.hexsis.orcnotes`, which holds every workspace's database. Delete that folder yourself to remove your data too. Copies of the skill that the CLI installed into your coding agents' skill folders stay; remove them with `orcnotes skills remove` before you uninstall.
+
+## Install the skill
+
+On either system, once Orc Notes is installed, install its skill into Claude Code, so your agent knows how to use the CLI:
+
+```sh
+orcnotes skills install
+```
+
+It writes the skill to `$CLAUDE_CONFIG_DIR/skills/orcnotes/SKILL.md`, or to `~/.claude/skills/orcnotes/SKILL.md` when that variable isn't set. Settings' Versions group can install, update, and remove it too. Neither package installs the skill for you.

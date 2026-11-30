@@ -8,7 +8,7 @@ How to go from a fresh machine to a passing `task check`, and how to change the 
 - **Git.**
 - **GitHub CLI** (`gh`), which agents use for issues and pull requests ([issue-tracker.md](../agents/issue-tracker.md)). Install it outside asdf, from [cli.github.com](https://cli.github.com) or with your platform's package manager, such as `brew install gh`. asdf doesn't manage it, because asdf's `gh` shim comes first on `PATH` and, in every folder outside this repository, fails with "No version is set for command gh" instead of running the machine's own `gh` ([decision](../product-decisions.md#install-github-cli-outside-asdf)). A machine that ran an earlier `scripts/bootstrap.sh` has asdf's `github-cli` plugin; run `asdf plugin remove github-cli` to remove it and its shim.
 - **Basic Unix tools:** bash, curl, tar, unzip, awk, and sed. asdf's plugins download each tool with curl.
-- **A C compiler and linker.** Rust links through the system's `cc`, and rusqlite compiles SQLite from source. On macOS, install the Xcode Command Line Tools (`xcode-select --install`); on Linux, your distribution's build tools, such as `build-essential`. asdf doesn't provide them.
+- **A C compiler and linker.** Rust links through the system's `cc`, and rusqlite compiles SQLite from source. On macOS, install the Xcode Command Line Tools (`xcode-select --install`); on Arch Linux, `base-devel`, with the other packages in [Develop on Linux](#develop-on-linux). asdf doesn't provide them.
 
 ## Set up
 
@@ -24,9 +24,27 @@ task check
 2. `task setup` runs `scripts/bootstrap.sh` again, which finds everything installed, then installs the agent skills ([manage-agent-skills.md](manage-agent-skills.md)). Run it before you start work in any checkout.
 3. `task check` checks formatting, runs clippy with warnings denied, and runs every test.
 
+## Develop on Linux
+
+Orc Notes is developed and released on Arch Linux (x86_64) as well as macOS. The desktop app builds against the system's GTK and WebKitGTK, and the release scripts use a few system tools, none of which asdf provides. On Arch, install them once:
+
+```sh
+sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 libsoup3 librsvg openssl curl file desktop-file-utils xdg-utils hicolor-icon-theme
+```
+
+`base-devel` brings the compiler, `pkgconf`, `binutils`, and `fakeroot`, which the Linux release build and its dry run use. `scripts/release/build-linux.sh` and `dry-run-linux.sh` name any package still missing with the `sudo pacman -S --needed` command that installs it, and install nothing themselves.
+
+**Keep real data out of reach.** On Linux the app's data folder is `~/.local/share/com.hexsis.orcnotes`, which comes from `XDG_DATA_HOME`, and GTK and WebKit also read and write the other XDG folders. So a test, a build, or an app you start by hand to try something must not use your real ones:
+
+- `task check` runs the desktop app's tests through `scripts/test-desktop.sh`, which points `HOME`, every `XDG_*` folder, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and the session bus inside a file, and puts stand-ins that open nothing first on `PATH`.
+- When you run the app or the CLI by hand against other data, set `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` as [desktop-app.md](desktop-app.md#run-it) says, and `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` to temporary folders too.
+- Never set `ORCNOTES_RELEASE_BUILD` yourself, and never install a release build to try it: only a marked build running as `/usr/bin/orc-notes` may move real data ([ADR 0014](../adr/0014-linux-release.md#the-tarball)).
+
 ## Install the CLI
 
 `task install` builds the `orcnotes` CLI from the checkout with the pinned Rust and installs it into `~/.local/bin`, outside asdf's per-version folders, so `orcnotes` runs from any folder whatever Rust asdf selects there. Put `~/.local/bin` on your `PATH` ahead of any other `orcnotes`. `task install` refuses, naming the folder, when `~/.local/bin` isn't on `PATH` or another `orcnotes` comes first.
+
+On a machine where the Orc Notes package is installed, `/usr/bin/orcnotes` is the CLI to use: a `task install` copy ahead of it on `PATH` makes `orcnotes` refuse with `NOT_INSTALLED_CLI`, naming the command that removes the copy ([install.md](../operations/install.md#arch-linux)). Use `cargo run -p orcnotes --` with your own data folders to try a change instead ([cli.md](cli.md#try-it-without-touching-real-data)).
 
 A machine that installed the CLI from before the rename to Orc Notes, `ornotes`, under asdf's Rust (before `task install` existed, with `cargo install` and `asdf reshim rust`) has an `ornotes` shim in asdf's shims folder. Removing only the shim doesn't last: the next `task setup` runs `asdf reshim rust`, which makes it again from the binary still in asdf's install folder. `orcnotes` refuses writes while that shim is on `PATH` (`LEGACY_INSTALL_FOUND`), naming, for each asdf Rust whose `bin` holds an `ornotes`, the exact `asdf exec cargo uninstall --root <that folder> ornotes`, then `asdf reshim rust`. The binary sits in the install folder of the asdf Rust that was selected when it was installed, `$ASDF_DATA_DIR/installs/rust/<version>`, or `~/.asdf/installs/rust/<version>` by default, which can be a Rust other than the one this checkout pins, so the commands name the folder.
 

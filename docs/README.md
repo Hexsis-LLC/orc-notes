@@ -21,15 +21,15 @@ The root [README.md](../README.md) is for people who use Orc Notes: what it is, 
 
 ## Operations
 
-- [operations/install.md](operations/install.md): how people install Orc Notes with Homebrew, open it the first time while releases are unsigned, update it, and remove it. Read before you change the cask, the release, or anything a person sees while installing.
+- [operations/install.md](operations/install.md): how people install Orc Notes: on macOS with Homebrew, opening it the first time while releases are unsigned; on Arch Linux as `orc-notes-bin`, with the tray icon; and how each updates and is removed. Read before you change the cask, the PKGBUILD, the release, or anything a person sees while installing.
 - [operations/rename-from-or-notes.md](operations/rename-from-or-notes.md): how a machine that ran OR Notes moves to Orc Notes (the data folder's one-time move and its backup, removing old installs, renaming variables, updating stored instructions), and how to go back. Read before you upgrade such a machine.
-- [operations/release.md](operations/release.md): how a release is built on the owner's Mac, checked, and published, the updater's key it signs with, the local dry run, and what must be true before the first release. Read before you change `scripts/release/`, `crates/release-tools/`, or `packaging/`, or cut a release.
+- [operations/release.md](operations/release.md): how a release is built on the owner's Mac and Arch machine, checked, and published, the updater's key it signs with, both dry runs, the AUR account, and what must be true before the first release. Read before you change `scripts/release/`, `crates/release-tools/`, or `packaging/`, or cut a release.
 
 ## Development
 
-- [development/setup.md](development/setup.md): how to set up a fresh machine with asdf, and how to add, remove, or upgrade a pinned tool. Read before you set up a machine or change `.tool-versions`.
+- [development/setup.md](development/setup.md): how to set up a fresh machine with asdf, the Arch Linux packages and the rule that keeps real data out of reach on Linux, and how to add, remove, or upgrade a pinned tool. Read before you set up a machine or change `.tool-versions`.
 - [development/cli.md](development/cli.md): how to build, check, benchmark, and try the CLI and its skill without touching real data, upgrade an install, and run the 0.3.0 dogfood check. Read before you change `crates/` or `skills/orcnotes/`.
-- [development/desktop-app.md](development/desktop-app.md): how to run the desktop app with `task app:dev`, check it, build a bundle, and test deep links. Read before you change `apps/desktop`.
+- [development/desktop-app.md](development/desktop-app.md): how to run the desktop app with `task app:dev`, check it, build a bundle, and test deep links, on macOS and on Linux. Read before you change `apps/desktop`.
 - [development/writing-tests.md](development/writing-tests.md): what a test checks. Read before you write, change, or delete a test.
 - [development/manage-agent-skills.md](development/manage-agent-skills.md): how to install, update, add, and remove agent skills. Read before you change a skill, or when `skills-lock.json` conflicts.
 

@@ -1,6 +1,6 @@
 # Orc Notes
 
-Orc Notes is where your AI orchestrator agents keep track of everything they have committed to, so nothing slips. Agents write to it through the `orcnotes` CLI, and you watch what they track in a read-only desktop app. It runs on your Mac, with no account and no cloud.
+Orc Notes is where your AI orchestrator agents keep track of everything they have committed to, so nothing slips. Agents write to it through the `orcnotes` CLI, and you watch what they track in a read-only desktop app. It runs on your Mac or your Arch Linux machine, with no account and no cloud.
 
 It is for people who run an orchestrator: an agent, in a harness such as Claude Code, Codex, or T3 Code, that coordinates several pieces of work at once and hands parts of them to subagents. With that much going on, a piece of work, a question owed to you, or a check gets forgotten. Orc Notes makes the agent notice.
 
@@ -32,9 +32,18 @@ Releases aren't signed by Apple yet, so macOS blocks Orc Notes the first time yo
 
 [docs/operations/install.md](docs/operations/install.md) has the details, including what to do when **Open Anyway** doesn't appear.
 
-### Linux
+### Arch Linux
 
-An Arch Linux package is in progress.
+From the release after 0.3.0, Orc Notes installs on Arch Linux (x86_64) as the package `orc-notes-bin`. Until it's on the AUR, install it from the PKGBUILD in this repository:
+
+```sh
+cd "$(mktemp -d)"
+git clone --depth 1 https://github.com/Hexsis-LLC/orc-notes.git
+cd orc-notes/packaging/aur/orc-notes-bin
+makepkg -si
+```
+
+This puts **Orc Notes** in your launcher, its icon in your bar, and the `orcnotes` CLI at `/usr/bin/orcnotes`. [docs/operations/install.md](docs/operations/install.md#arch-linux) has the details: the tray icon, updates, and removing it.
 
 ## Get started with an agent
 
@@ -80,15 +89,17 @@ orcnotes update
 
 `brew upgrade` leaves Orc Notes alone, because the app updates itself. If the app ever can't, reinstall the newest release with `brew upgrade --cask --greedy orc-notes`, which keeps your data.
 
+On Linux the app doesn't update itself: your package manager does. `orcnotes update` and the app's Settings give the commands.
+
 ## Coming from OR Notes
 
 Orc Notes was called OR Notes before 0.3.0. The first `orcnotes` command, or the first start of the app, moves your data and keeps a backup of the old folder. [docs/operations/rename-from-or-notes.md](docs/operations/rename-from-or-notes.md) covers the rest: removing the old install, renaming environment variables, and going back.
 
 ## Privacy
 
-Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your Mac. Its only network use is the update check, at most once a day, which you can turn off in the app's Settings or with `orcnotes update checks off`.
+Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your machine. On macOS its only network use is the update check, at most once a day, which you can turn off in the app's Settings or with `orcnotes update checks off`. On Linux it uses no network at all.
 
-Your data stays in `~/Library/Application Support/com.hexsis.orcnotes`.
+Your data stays in `~/Library/Application Support/com.hexsis.orcnotes` on macOS, and in `~/.local/share/com.hexsis.orcnotes` on Linux.
 
 ## Uninstall
 
@@ -103,6 +114,8 @@ brew uninstall --cask orc-notes
 ```sh
 brew uninstall --zap --cask orc-notes
 ```
+
+On Arch Linux, `sudo pacman -R orc-notes-bin` removes the app and the CLI and keeps your data folder.
 
 To remove the skill from Claude Code too, run `orcnotes skills remove` before you uninstall.
 
