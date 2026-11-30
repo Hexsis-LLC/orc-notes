@@ -2,7 +2,7 @@
 
 - Track: `release-arch-linux`
 - Spec revision: 3
-- Plan revision: 3
+- Plan revision: 4
 - Status: proposed
 
 The phases run in this order:
@@ -122,21 +122,21 @@ On Linux the app has the system's window decorations and no menu bar, and a tray
 
 `scripts/release/build-linux.sh` builds and checks the tarball, `SHA256SUMS-linux-x86_64`, the PKGBUILD, and the `.SRCINFO`, and marks only a real release. `scripts/release/dry-run-linux.sh` builds the package with plain `makepkg` in a temporary folder, checks it, and leaves the machine as it was. Manual verification: run `scripts/release/dry-run-linux.sh` on this machine. Compare `pacman -Q` and the guarded paths before and after. Read the rendered PKGBUILD, its `depends`, and the package's file list. `task check` passes.
 
-- [ ] T5.1 Test first: `release-tools pkgbuild --template packaging/aur/PKGBUILD.in --version <v> --sha256 <d>` and `release-tools srcinfo` render the PKGBUILD and `.SRCINFO`, refusing an unknown or leftover placeholder. On Linux, a test checks that the `.SRCINFO` equals `makepkg --printsrcinfo` for the rendered PKGBUILD, run in a temporary folder, and a comment says why the test is Linux-only (FR-012, AC-012).
+- [x] T5.1 Test first: `release-tools pkgbuild --template packaging/aur/PKGBUILD.in --version <v> --sha256 <d>` and `release-tools srcinfo` render the PKGBUILD and `.SRCINFO`, refusing an unknown or leftover placeholder. On Linux, a test checks that the `.SRCINFO` equals `makepkg --printsrcinfo` for the rendered PKGBUILD, run in a temporary folder, and a comment says why the test is Linux-only (FR-012, AC-012). <!-- commit: df9616a02959a50fe9bb0b02998b4fbb1fbe9f6a -->
   - Task dependencies: none
   - Commit group: aur-tools
-- [ ] T5.2 Add `packaging/linux/com.hexsis.orcnotes.desktop` (FR-009's `Exec` and `MimeType`, `Icon=com.hexsis.orcnotes`, `Categories=Development;`). Add `packaging/aur/PKGBUILD.in` (FR-012: `orc-notes-bin`, `x86_64`, `provides`, `conflicts`, `depends`, `options=('!strip' '!debug')`, the reviewed extras `xdg-utils` and `hicolor-icon-theme`, no maintainer line, and `package()` installing exactly the listed files), and allow `ornotes` in `scripts/check-names.allow` for the desktop file's `MimeType` line, with its reason. `desktop-file-validate` passes (FR-009, FR-011, FR-012, AC-008).
+- [x] T5.2 Add `packaging/linux/com.hexsis.orcnotes.desktop` (FR-009's `Exec` and `MimeType`, `Icon=com.hexsis.orcnotes`, `Categories=Development;`). Add `packaging/aur/PKGBUILD.in` (FR-012: `orc-notes-bin`, `x86_64`, `provides`, `conflicts`, `depends`, `options=('!strip' '!debug')`, the reviewed extras `xdg-utils` and `hicolor-icon-theme`, no maintainer line, and `package()` installing exactly the listed files), and allow `ornotes` in `scripts/check-names.allow` for the desktop file's `MimeType` line, with its reason. `desktop-file-validate` passes (FR-009, FR-011, FR-012, AC-008). <!-- commit: df9616a02959a50fe9bb0b02998b4fbb1fbe9f6a -->
   - Task dependencies: T5.1
   - Commit group: aur-tools
-- [ ] T5.3 Test first, with stand-in `cargo`, `pnpm`, `uname`, `readelf`, `pacman`, and `desktop-file-validate`: `scripts/release/build-linux.sh` refuses off Linux x86_64, on a missing tool (naming the `pacman -S --needed` command), on a changed tree for a release, and on `RELEASE_OUT` outside `target/`. It marks the build with `ORCNOTES_RELEASE_BUILD=1` only for a real release. It checks the CLI's version, ELF x86-64, the desktop file, `depends` against the `NEEDED` owners (failing on a missing or extra package), and the tarball's exact file list. It writes the tarball, `SHA256SUMS-linux-x86_64`, the PKGBUILD, the `.SRCINFO`, and `build-info`. Then write the script (FR-010, FR-011, NFR-006, AC-009).
+- [x] T5.3 Test first, with stand-in `cargo`, `pnpm`, `uname`, `readelf`, `pacman`, and `desktop-file-validate`: `scripts/release/build-linux.sh` refuses off Linux x86_64, on a missing tool (naming the `pacman -S --needed` command), on a changed tree for a release, and on `RELEASE_OUT` outside `target/`. It marks the build with `ORCNOTES_RELEASE_BUILD=1` only for a real release. It checks the CLI's version, ELF x86-64, the desktop file, `depends` against the `NEEDED` owners (failing on a missing or extra package), and the tarball's exact file list. It writes the tarball, `SHA256SUMS-linux-x86_64`, the PKGBUILD, the `.SRCINFO`, and `build-info`. Then write the script (FR-010, FR-011, NFR-006, AC-009). <!-- commit: 99876e9630532b933d13a163e5c4e6409b3c7af9 -->
   - Task dependencies: T5.2
   - Commit group: linux-build-script
-- [ ] T5.4 Write `scripts/release/dry-run-linux.sh` (FR-013): an unmarked build into `target/release-dry-run-linux`, and a PKGBUILD whose source is the local tarball. It runs plain `makepkg` with `BUILDDIR`, `PKGDEST`, `SRCDEST`, `LOGDEST`, and `HOME` in one temporary folder, checks the package's file list and `.SRCINFO`, and runs the extracted `orcnotes --version` with temporary folders. Cleanup on exit keeps only the text files. Run it on this machine. Record `pacman -Q` before and after, the guarded paths unchanged, the real `depends` list, and any system package found missing (named for the owner, never installed) (FR-013, AC-010).
+- [x] T5.4 Write `scripts/release/dry-run-linux.sh` (FR-013): an unmarked build into `target/release-dry-run-linux`, and a PKGBUILD whose source is the local tarball. It runs plain `makepkg` with `BUILDDIR`, `PKGDEST`, `SRCDEST`, `LOGDEST`, and `HOME` in one temporary folder, checks the package's file list and `.SRCINFO`, and runs the extracted `orcnotes --version` with temporary folders. Cleanup on exit keeps only the text files. Run it on this machine. Record `pacman -Q` before and after, the guarded paths unchanged, the real `depends` list, and any system package found missing (named for the owner, never installed) (FR-013, AC-010). <!-- commit: 5320260b4f34b4741e59ec44cb34ee11a6f7555b -->
   - Task dependencies: T5.3
   - Commit group: linux-dry-run
-- [ ] T5.5 User Manual Verification
+- [x] T5.5 User Manual Verification <!-- commit: 5320260b4f34b4741e59ec44cb34ee11a6f7555b -->
 
-- Phase completion commit: pending
+- Phase completion commit: `5320260b4f34b4741e59ec44cb34ee11a6f7555b`
 
 ## Phase 6: Upload to the release, and the AUR
 
@@ -146,18 +146,18 @@ On Linux the app has the system's window decorations and no menu bar, and a tray
 
 `scripts/release/publish-linux.sh` attaches the Linux files to the tag's draft or published release, never replacing anything, and checks them byte for byte. `publish-release.sh --publish` accepts exactly those two files. `scripts/release/update-aur.sh` shows, writes, or pushes the PKGBUILD and `.SRCINFO` only for a published release with a matching digest. Manual verification: read the scripts and run `cargo test -p release-tools`; `task check` passes on Linux and macOS.
 
-- [ ] T6.1 Test first, with a stand-in `gh`: `scripts/release/publish-linux.sh <out> <tag>` covers each refusal in FR-014, uploads to a draft and to a published release, makes an idempotent rerun, compares each uploaded file byte for byte after uploading, and never runs `--clobber`, `delete-asset`, `release create`, or `release edit`. Then write the script (FR-014, NFR-005, AC-011).
+- [x] T6.1 Test first, with a stand-in `gh`: `scripts/release/publish-linux.sh <out> <tag>` covers each refusal in FR-014, uploads to a draft and to a published release, makes an idempotent rerun, compares each uploaded file byte for byte after uploading, and never runs `--clobber`, `delete-asset`, `release create`, or `release edit`. Then write the script (FR-014, NFR-005, AC-011). <!-- commit: 6044984 -->
   - Task dependencies: none
   - Commit group: publish-linux
-- [ ] T6.2 Test first: `publish-release.sh --publish` accepts a draft holding the four Mac files plus exactly `Orc.Notes_<v>_linux_x86_64.tar.gz` and `SHA256SUMS-linux-x86_64`, with the tarball's digest matching. It refuses any other extra file, or a Linux pair whose digests don't match. Its published rerun still compares only `SHA256SUMS`. Pin `latest.json`'s exactly four `darwin` keys. The Mac's existing tests are unchanged (FR-014, NFR-003, AC-011).
+- [x] T6.2 Test first: `publish-release.sh --publish` accepts a draft holding the four Mac files plus exactly `Orc.Notes_<v>_linux_x86_64.tar.gz` and `SHA256SUMS-linux-x86_64`, with the tarball's digest matching. It refuses any other extra file, or a Linux pair whose digests don't match. Its published rerun still compares only `SHA256SUMS`. Pin `latest.json`'s exactly four `darwin` keys. The Mac's existing tests are unchanged (FR-014, NFR-003, AC-011). <!-- commit: 6044984 -->
   - Task dependencies: T6.1
   - Commit group: publish-linux
-- [ ] T6.3 Test first, with a stand-in `gh` and `git`: `scripts/release/update-aur.sh <out>` shows the files by default, copies them into `packaging/aur/orc-notes-bin/` with `--write`, and with `--push` commits them in a temporary clone of `ssh://aur@aur.archlinux.org/orc-notes-bin.git` and pushes. Each mode refuses unless the tag's release is published and its `SHA256SUMS-linux-x86_64` lists the PKGBUILD's digest. `--push` refuses without SSH access to the AUR, naming the account setup. `--push` stays unused until the owner has an AUR account. Then write the script (FR-015, AC-012).
+- [x] T6.3 Test first, with a stand-in `gh` and `git`: `scripts/release/update-aur.sh <out>` shows the files by default, copies them into `packaging/aur/orc-notes-bin/` with `--write`, and with `--push` commits them in a temporary clone of `ssh://aur@aur.archlinux.org/orc-notes-bin.git` and pushes. Each mode refuses unless the tag's release is published and its `SHA256SUMS-linux-x86_64` lists the PKGBUILD's digest. `--push` refuses without SSH access to the AUR, naming the account setup. `--push` stays unused until the owner has an AUR account. Then write the script (FR-015, AC-012). <!-- commit: c29a561 -->
   - Task dependencies: none
   - Commit group: aur-push
-- [ ] T6.4 User Manual Verification
+- [x] T6.4 User Manual Verification <!-- commit: c29a561 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `c29a561`
 
 ## Phase 7: Docs and the final checks
 
@@ -167,18 +167,18 @@ On Linux the app has the system's window decorations and no menu bar, and a tray
 
 The docs say how to install Orc Notes on Arch, how a release adds the Linux build, and how to work on Orc Notes on Linux. The final dry run and `task check` pass on Linux, and `task check` passes on macOS. Manual verification: read `install.md`, `release.md`, `setup.md`, and the desktop-app docs against the spec. Check every link. Run the dry run and `task check` on Linux, and have the orchestrator run `task check` on the Mac.
 
-- [ ] T7.1 Rewrite `docs/operations/install.md` as "Install Orc Notes", with macOS and Arch Linux sections. The Arch section leads with `makepkg -si` from `packaging/aur/orc-notes-bin/`, says `yay -S orc-notes-bin` comes once the package is on the AUR, and covers the tray icon (FR-017). Extend `docs/operations/release.md` with the Linux parts, what a release publishes for Linux, each script's refusals, the Linux dry run, the AUR account setup, the Linux steps after the Mac draft, and recovery (FR-014, FR-015, FR-017).
+- [x] T7.1 Rewrite `docs/operations/install.md` as "Install Orc Notes", with macOS and Arch Linux sections. The Arch section leads with `makepkg -si` from `packaging/aur/orc-notes-bin/`, says `yay -S orc-notes-bin` comes once the package is on the AUR, and covers the tray icon (FR-017). Extend `docs/operations/release.md` with the Linux parts, what a release publishes for Linux, each script's refusals, the Linux dry run, the AUR account setup, the Linux steps after the Mac draft, and recovery (FR-014, FR-015, FR-017). <!-- commit: d74f10a -->
   - Task dependencies: none
   - Commit group: docs
-- [ ] T7.2 Extend `docs/development/setup.md` with Linux development: the exact `pacman -S --needed` packages and the `XDG_*` isolation rule. Extend `docs/development/desktop-app.md` with testing deep links on Linux without registering anything in the real home folder. Extend `docs/design/desktop-app.md` with the Linux window, keys, and Settings row. Update `docs/README.md`. Check every relative link and anchor touched (FR-017).
+- [x] T7.2 Extend `docs/development/setup.md` with Linux development: the exact `pacman -S --needed` packages and the `XDG_*` isolation rule. Extend `docs/development/desktop-app.md` with testing deep links on Linux without registering anything in the real home folder. Extend `docs/design/desktop-app.md` with the Linux window, keys, and Settings row. Update `docs/README.md`. Check every relative link and anchor touched (FR-017). <!-- commit: d74f10a -->
   - Task dependencies: none
   - Commit group: docs
-- [ ] T7.3 Run `scripts/release/dry-run-linux.sh` and `task check` on this machine in the isolated environment, and have the orchestrator run `task check` on the owner's Mac. Record each result in the phase learning (AC-002, AC-010).
+- [x] T7.3 Run `scripts/release/dry-run-linux.sh` and `task check` on this machine in the isolated environment, and have the orchestrator run `task check` on the owner's Mac. Record each result in the phase learning (AC-002, AC-010). <!-- commit: d74f10a -->
   - Task dependencies: T7.1, T7.2
   - Commit group: docs
-- [ ] T7.4 User Manual Verification
+- [x] T7.4 User Manual Verification <!-- commit: d74f10a -->
 
-- Phase completion commit: pending
+- Phase completion commit: `d74f10a`
 
 ## Phase 8: The first Linux release
 
@@ -205,7 +205,10 @@ The next release after 0.3.0, the first whose tag contains this track, holds the
 - [ ] T8.2 Once the orchestrator has run the build and upload with the owner's go, commit the rendered `packaging/aur/orc-notes-bin/PKGBUILD` and `.SRCINFO` from `update-aur.sh --write`. Record the release's assets, `latest.json`'s keys, and the PKGBUILD's digest against `SHA256SUMS-linux-x86_64` (FR-014, FR-015, AC-014).
   - Task dependencies: T8.1
   - Commit group: first-linux-release
-- [ ] T8.3 User Manual Verification
+- [ ] T8.3 Once T8.2's `packaging/aur/orc-notes-bin/` PKGBUILD and `.SRCINFO` are on `main`, prepare the root `README.md`'s Arch Linux text as a commit on top of `main`: the text recorded in `learning.md` under Phase 7, "The README's Arch Linux text for T8.3", with the release's real version in place of `<version>`. Run `task check` on that exact commit, and once the first Linux release is published, push it straight to `main` yourself, as the owner's rule for README changes allows, and give the orchestrator its SHA (review #67 round 1). The README never says Orc Notes runs on Arch before its commands work.
+  - Task dependencies: T8.2
+  - Commit group: readme-linux
+- [ ] T8.4 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -226,6 +229,8 @@ The owner approved the plan on 2026-11-30 ("Approve"), with the answers in the s
 Revision 2, 2026-11-30: T8.1 gains the ordering rule for the PKGBUILD on `main`, approved by the orchestrator under the owner's standing rule 2.
 
 Revision 3, 2026-11-30: T5.2's reviewed extras drop `libayatana-appindicator`, approved by the orchestrator under the owner's standing rule 4.
+
+Revision 4, 2026-11-30: phase 8 gains T8.3, which pushes the README's Arch Linux text straight to `main` after the first Linux release's PKGBUILD is there, so phase 7 changes no README (review #67 round 1), approved by the orchestrator under the owner's standing rule 2.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":3,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"feb5822d3de44b109d7b6f96398a4bf84fdf75ccc7147cb5be92b90603842a1c"}]}
+{"schemaVersion":1,"specRevision":3,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"feb5822d3de44b109d7b6f96398a4bf84fdf75ccc7147cb5be92b90603842a1c"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
 - Spec revision: 3
-- Plan revision: 3
+- Plan revision: 4
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -271,6 +271,59 @@ Refresh `20261130d` reassessed this seed. It renamed the pattern's commands to `
 
 - Correction: this machine has no `~/.local/share/com.hexsis.orcnotes`. Earlier reports that "the data folder's timestamp is unchanged" meant it was absent before and after each run; no run created it.
 - Review #62 round 2 (`013dbf6`, `b17c5b0`): a failed download after an upload now says the file was uploaded; the stand-in `gh` gained `upload-unreadable` and `upload-publishes`, and a test proves the advice reads the release's state again.
+
+### The README's Arch Linux text for T8.3
+
+Review #67 round 1 kept the root `README.md` out of phase 7: merged before phase 8, it would say Orc Notes runs on Arch while `packaging/aur/orc-notes-bin/` doesn't exist yet, and the owner's rule is that README changes go straight to `main`. Revision 4's T8.3 applies this text to `main`'s README after the first Linux release, replacing `<version>` with the release's version. It carries the reviewer's three changes: the real version, the tray icon only "if the bar shows tray icons", and "On macOS," before the two macOS update paragraphs. Each block replaces the README's matching text, or is added where it says.
+
+In the opening paragraph, the last sentence becomes:
+
+~~~markdown
+It runs on your Mac or your Arch Linux machine, with no account and no cloud.
+~~~
+
+The `### Linux` section ("An Arch Linux package is in progress.") becomes:
+
+~~~markdown
+### Arch Linux
+
+From <version>, Orc Notes installs on Arch Linux (x86_64) as the package `orc-notes-bin`. Until it's on the AUR, install it from the PKGBUILD in this repository:
+
+```sh
+cd "$(mktemp -d)"
+git clone --depth 1 https://github.com/Hexsis-LLC/orc-notes.git
+cd orc-notes/packaging/aur/orc-notes-bin
+makepkg -si
+```
+
+This puts **Orc Notes** in your launcher, its icon in your bar if the bar shows tray icons, and the `orcnotes` CLI at `/usr/bin/orcnotes`. [docs/operations/install.md](docs/operations/install.md#arch-linux) has the details: the tray icon, updates, and removing it.
+~~~
+
+Under `## Update`, the two macOS paragraphs begin "On macOS,", and a Linux paragraph follows them:
+
+~~~markdown
+On macOS, the app checks for a new release at most once a day, installs it, and asks you to restart. The CLI inside the app updates with it. To hand an update to the app from the terminal, run:
+
+On macOS, `brew upgrade` leaves Orc Notes alone, because the app updates itself. If the app ever can't, reinstall the newest release with `brew upgrade --cask --greedy orc-notes`, which keeps your data.
+
+On Linux the app doesn't update itself: your package manager does. `orcnotes update` and the app's Settings give the commands.
+~~~
+
+(The `orcnotes update` code block stays between the first two paragraphs.)
+
+`## Privacy` becomes:
+
+~~~markdown
+Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your machine. On macOS its only network use is the update check, at most once a day, which you can turn off in the app's Settings or with `orcnotes update checks off`. On Linux it uses no network at all.
+
+Your data stays in `~/Library/Application Support/com.hexsis.orcnotes` on macOS, and in `~/.local/share/com.hexsis.orcnotes` on Linux.
+~~~
+
+Under `## Uninstall`, before the line about `orcnotes skills remove`:
+
+~~~markdown
+On Arch Linux, `sudo pacman -R orc-notes-bin` removes the app and the CLI and keeps your data folder.
+~~~
 
 ### Reusable pattern candidates
 
