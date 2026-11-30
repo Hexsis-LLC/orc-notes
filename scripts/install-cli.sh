@@ -45,7 +45,10 @@ other_plugin_steps() {
 # The CLI was `ornotes` before the rename to Orc Notes, and `task install`
 # put it here. Remove it first: the new CLI refuses writes while it's left.
 if [ -e "$bin/ornotes" ]; then
-  fail "$bin/ornotes is the CLI from before the rename to Orc Notes; remove it with \`cargo uninstall --root $root ornotes\`, then run \`task install\` again"
+  # Single-quoted, so the command works pasted whatever the path holds.
+  closed_quote="'\\''"
+  quoted_root="'${root//\'/$closed_quote}'"
+  fail "$bin/ornotes is the CLI from before the rename to Orc Notes; remove it with \`cargo uninstall --root $quoted_root ornotes\`, then run \`task install\` again"
 fi
 
 # Walk PATH in order: ~/.local/bin must come before any other orcnotes.

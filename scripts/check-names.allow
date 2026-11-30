@@ -12,6 +12,7 @@ docs/design/prototypes/** # the prototypes the owner reviewed, kept as they were
 scripts/check-names.sh # the check names the patterns it looks for
 scripts/check-names.allow # this list names what it allows
 crates/release-tools/tests/check_names.rs # the check's tests write old names to see it fail
+crates/release-tools/tests/install_cli.rs # tests install-cli.sh refusing while the old CLI is left
 docs/operations/rename-from-or-notes.md # the runbook for leaving OR Notes
 crates/orcnotes-core/src/names.rs # names::legacy holds every old name the code still recognises
 crates/orcnotes-core/src/data_move.rs # moves the old data folder, which its docs and marker text name
