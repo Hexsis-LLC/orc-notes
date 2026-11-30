@@ -92,6 +92,23 @@
 			: null
 	);
 	let installed = $derived(install.state === 'installed' ? install.version : null);
+	/** Why this page's last install failed, until another starts. */
+	let failed = $state<string | null>(null);
+	let downloaded = $derived(
+		installing !== null && installing.total !== null && installing.downloaded >= installing.total
+	);
+	/** The install's stage, which the live region announces as it changes. */
+	let stage = $derived(
+		installed
+			? `Orc Notes ${installed} is installed. Restart to use it.`
+			: installing
+				? downloaded
+					? 'Installing…'
+					: 'Downloading the update…'
+				: failed
+					? `The update failed: ${failed}`
+					: ''
+	);
 	onMount(() => {
 		const stops = [
 			onUpdateProgress((reported) => (progress = reported)),
@@ -145,6 +162,7 @@
 
 	async function installUpdate() {
 		updateError = null;
+		failed = null;
 		asked = true;
 		progress = null;
 		try {
@@ -156,6 +174,7 @@
 			);
 		} catch (reason) {
 			updateError = ApiError.from(reason).message;
+			failed = updateError;
 			toasts.error(`Couldn't update Orc Notes: ${updateError}`);
 		} finally {
 			await updates.refetch();
@@ -237,24 +256,18 @@
 			</SettingsRow>
 			<SettingsRow label="Update">
 				{#snippet value()}
-					{#if installed}
-						<span role="status">Orc Notes {installed} is installed. Restart to use it.</span>
-					{:else if installing}
-						<span class="installing" role="status">
+					<!-- Only the stage is announced, never each percent. -->
+					<span id="update-stage" class="stage" role="status">{stage}</span>
+					{#if installing && !downloaded}
+						<span class="installing">
 							<progress
 								aria-label="Update download"
 								max={installing.total ?? undefined}
 								value={installing.total ? installing.downloaded : undefined}
 							></progress>
-							{#if installing.total && installing.downloaded >= installing.total}
-								Installing…
-							{:else}
-								{percent === null
-									? 'Downloading the update…'
-									: `Downloading the update: ${percent}%`}
-							{/if}
+							{#if percent !== null}<span>{percent}%</span>{/if}
 						</span>
-					{:else}
+					{:else if !installed && !installing && !failed}
 						<span>
 							Downloads, verifies, and installs the newest release, with the CLI inside it.
 						</span>

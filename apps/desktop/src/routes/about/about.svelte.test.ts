@@ -477,7 +477,14 @@ describe('Given Settings opened again while an update downloads', () => {
 	afterEach(() => clearMocks());
 
 	it('Then it shows the download so far', () => {
-		expect(screen.queryByText('Downloading the update: 40%')).not.toBeNull();
+		expect(screen.queryByText('40%')).not.toBeNull();
+	});
+
+	// A screen reader hears each stage once, not every percent.
+	it('Then the live region names the stage, not the percentage', () => {
+		const stage = updateStage();
+
+		expect([stage.includes('Downloading the update'), stage.includes('%')]).toEqual([true, false]);
 	});
 
 	it('Then Update app is disabled', () => {
@@ -629,3 +636,28 @@ describe('Given Settings reopened while another window installs an update', () =
 		});
 	});
 });
+
+describe('Given an update whose install fails', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			install_update: () => {
+				throw { code: 'IO', message: 'the download failed' };
+			}
+		});
+		await show();
+		await userEvent.click(screen.getByRole('button', { name: 'Update app' }));
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the live region says the update failed', () => {
+		expect(updateStage()).toContain('failed');
+	});
+});
+
+/** The Update row's live region: the install's stage. */
+function updateStage(): string {
+	return document.getElementById('update-stage')?.textContent ?? '';
+}
