@@ -239,6 +239,14 @@ You declare when work goes stale: Orc Notes has no built-in threshold for overdu
 
 Setting an idle-after rule makes every open session already idle past it stale at once, which holds every start and resume. Before you set one on a workspace with old sessions, check `orcnotes session list`, then close or keep each old session with the user's agreement. A new check-within rule likewise makes old entries in that status overdue at once.
 
+## Moving from OR Notes
+
+Orc Notes was called OR Notes, its CLI `ornotes`, and its references started `ornotes://`. Your work moves with you:
+
+- The first `orcnotes` command moves the old data folder into the new one, once, and keeps the old folder, untouched, as a backup. That command prints a `notice:` line naming the new folder and the backup (`data_moved` in JSON, `null` on every other command). Tell the user it moved. If it is refused with `DATA_MOVE_FAILED`, nothing changed; with `DATA_FOLDERS_CONFLICT`, both folders hold a database: ask the user which to keep before you run either command the message gives.
+- An environment variable that still starts `ORNOTES_` refuses every command with `ENV_VAR_RENAMED`, and an `ornotes://` reference given to `orcnotes show` with `REFERENCE_SCHEME_RENAMED`; each message gives the exact commands that fix it. Text you stored, such as entry bodies, log lines, and instructions, keeps the old names; update instructions that name `ornotes` commands with `orcnotes instructions edit`.
+- An `ornotes` binary on PATH or an `ornotes` skill copy that OR Notes wrote refuses writes with `LEGACY_INSTALL_FOUND`; run the removal command for each item, then retry.
+
 ## Workspaces from before 0.3.0
 
 CLI updates never change an existing workspace's workflows or instructions, though the new rules and default thresholds apply to it at once, and the migration invents no next step. So a workspace from before 0.3.0 has unfinished entries with no next step and may still have the baseline's every-10 instruction ("List the unfinished entries and the open fog, and pick up anything that has slipped."), which the checkpoint replaces.
@@ -310,7 +318,7 @@ A refusal never blocks the only command that clears it:
 
 ## JSON output and notices
 
-Add `--json` to any command to get exactly one JSON object on standard output: `{"ok": true, "data": {...}, "instructions": [...], "friction_due": [...], "checkpoint": {...} | null, "notices": [...], "session": "<name>"}`, or `{"ok": false, "error": {"code": "...", "message": "...", "details": ...}, "instructions": [...], "friction_due": [], "checkpoint": null, "notices": [...], "session": ...}` on failure. `session` names the acting session, or is `null`. `friction_due` lists the keys the command made pending, each `{key, kind, count, threshold, notes, policy: {mode, source}, settle}`. `checkpoint` is the checkpoint the command's write opened, `{id, opened_reason, items}`, each item `{id, kind, subject, text, settle, alternatives}`, or null. Exit codes: 0 for success, 1 when a rule refuses the command or what it names doesn't exist, and 2 for a usage error, such as a missing required flag.
+Add `--json` to any command to get exactly one JSON object on standard output: `{"ok": true, "data": {...}, "instructions": [...], "friction_due": [...], "checkpoint": {...} | null, "notices": [...], "session": "<name>", "data_moved": {...} | null}`, or `{"ok": false, "error": {"code": "...", "message": "...", "details": ...}, "instructions": [...], "friction_due": [], "checkpoint": null, "notices": [...], "session": ..., "data_moved": ...}` on failure. `session` names the acting session, or is `null`. `data_moved` is `{from, to, backup}` on the one command that moved the data folder from before the rename, and `null` otherwise. `friction_due` lists the keys the command made pending, each `{key, kind, count, threshold, notes, policy: {mode, source}, settle}`. `checkpoint` is the checkpoint the command's write opened, `{id, opened_reason, items}`, each item `{id, kind, subject, text, settle, alternatives}`, or null. Exit codes: 0 for success, 1 when a rule refuses the command or what it names doesn't exist, and 2 for a usage error, such as a missing required flag.
 
 In text, a write's output is followed, in this order, by `Instructions due:`, `Friction due:`, and `Checkpoint c<N> due:`, each with the commands that settle what it lists. Act on each.
 
