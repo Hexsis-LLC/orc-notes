@@ -26,11 +26,13 @@ Orc Notes isn't signed with an Apple Developer ID or notarised by Apple yet, so 
 2. Straight away, open **System Settings > Privacy & Security** and scroll to **Security**. It says Orc Notes was blocked. Click **Open Anyway**.
 3. Enter your password, then click **Open** in the message that follows.
 
-From then on Orc Notes, and `orcnotes` in Terminal, run like any other app.
+From then on Orc Notes opens like any other app. If `orcnotes` is still blocked in Terminal after that, which nothing has confirmed yet, clear the quarantine flag as the next section says.
 
 **Open Anyway** appears only right after macOS blocked an open of the app, and only while that app is still in `/Applications`: if it isn't there, open the app again first. It stays for about an hour. On macOS 15 and later, Control-clicking the app and choosing Open no longer gets past the block.
 
 ### Or clear the quarantine flag in Terminal
+
+This also unblocks `orcnotes` if it's still blocked after you allowed the app.
 
 Homebrew marks everything it downloads as downloaded from the internet (the quarantine flag), and macOS checks quarantined apps and command-line tools before they first run. Until the app is allowed, running `orcnotes` stops with `Killed: 9`, or waits with no output while macOS shows its message. Clearing the flag from the app and the CLI inside it allows both at once:
 
