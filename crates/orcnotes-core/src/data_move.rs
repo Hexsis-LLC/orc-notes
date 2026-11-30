@@ -456,7 +456,7 @@ fn finish(paths: &Paths, journal: &Journal, old: Old, hooks: Hooks) -> Result<Da
             if backup.exists() || Fingerprint::of(&paths.old_database())? != journal.fingerprint {
                 return Err(conflict(paths, Some(backup)));
             }
-            copy_files(paths, hooks)
+            copy_files(&paths.old, paths, hooks)
                 .and_then(|()| inject(hooks, Step::CopyFiles))
                 .map_err(|error| fail(Step::CopyFiles, error))?;
             stop(hooks, Stop::AfterFiles);
@@ -484,8 +484,14 @@ fn finish(paths: &Paths, journal: &Journal, old: Old, hooks: Hooks) -> Result<Da
                 .map_err(|error| fail(Step::Marker, error))?;
             stop(hooks, Stop::AfterMarker);
         }
-        // Killed after the rename: the files and record are in place.
+        // Killed after the rename, or the old folder moved to the backup's
+        // name by the conflict's advice to keep the new database, perhaps
+        // before step 7 ran: copy the other files from the backup, which
+        // keeps those already in place.
         Old::Missing => {
+            if backup.is_dir() {
+                copy_files(backup, paths, hooks).map_err(|error| fail(Step::CopyFiles, error))?;
+            }
             write_record(paths, &moved).map_err(|error| fail(Step::Record, error))?;
             write_marker(&moved).map_err(|error| fail(Step::Marker, error))?;
         }
@@ -582,9 +588,9 @@ fn check_copy(copy: &Path) -> Result<()> {
     }
 }
 
-/// Copies every file in the old folder except the database and its journal
-/// files into the new one.
-fn copy_files(paths: &Paths, hooks: Hooks) -> Result<()> {
+/// Copies every file in `from`, the old folder or its backup, except the
+/// database and its journal files, into the new one.
+fn copy_files(from: &Path, paths: &Paths, hooks: Hooks) -> Result<()> {
     let skip = [
         legacy::DATABASE_FILE.to_owned(),
         format!("{}-wal", legacy::DATABASE_FILE),
@@ -592,7 +598,7 @@ fn copy_files(paths: &Paths, hooks: Hooks) -> Result<()> {
         format!("{}-journal", legacy::DATABASE_FILE),
     ];
     let mut placed = 0;
-    copy_tree(&paths.old, &paths.new, &skip, hooks, &mut placed)
+    copy_tree(from, &paths.new, &skip, hooks, &mut placed)
 }
 
 /// Copies each file under a temporary name, fsyncs it, and renames it in, so

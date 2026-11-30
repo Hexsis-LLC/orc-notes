@@ -1092,3 +1092,47 @@ mod given_a_build_that_only_checks {
         assert!(!data_move::waiting(base.path()).unwrap());
     }
 }
+
+// The conflict's advice to keep the new database, after a run killed before
+// it copied the other files, still carries them over (#51).
+mod given_the_new_database_kept_after_a_kill_before_the_files_were_copied {
+    use super::*;
+
+    #[test]
+    fn when_the_next_run_finishes_the_move_then_every_other_file_arrives() {
+        let base = Base::new();
+        let conn = base.with_old_folder();
+        let old_before = snapshot(&base.old());
+        base.kill_at(Stop::AfterCommit);
+        // An old process writes once, so the next run sees the conflict.
+        conn.execute("INSERT INTO kept (title) VALUES ('late')", [])
+            .unwrap();
+        drop(conn);
+        let error = data_move::resolve(base.path()).unwrap_err();
+        let keep_new = error.details.unwrap()["keep_new"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            std::process::Command::new("sh")
+                .args(["-c", &keep_new])
+                .status()
+                .unwrap()
+                .success()
+        );
+        data_move::resolve(base.path()).unwrap();
+        let new = snapshot(&base.new_folder());
+        for name in [
+            "settings.json",
+            "ornotes.db.backup-v4-20261129",
+            "logs/one.log",
+            "logs/two.log",
+        ] {
+            assert_eq!(
+                new.get(Path::new(name)),
+                old_before.get(Path::new(name)),
+                "{name}"
+            );
+        }
+    }
+}
