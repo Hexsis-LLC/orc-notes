@@ -1,0 +1,24 @@
+<table>
+  <thead>
+    <tr><th scope="col">Machine</th><th scope="col" class="num">Slot</th><th scope="col">Status</th><th scope="col">Version</th>{% if actions %}<th scope="col"><span class="visually-hidden">Actions</span></th>{% endif %}</tr>
+  </thead>
+  <tbody>
+  {% for machine in machines %}
+    <tr>
+      <td>{{ machine.name }}</td>
+      <td class="num">{{ machine.slot }}</td>
+      <td><span class="status {{ machine.status_class }}">{{ machine.status }}</span></td>
+      <td>{% if let Some(version) = machine.version %}{{ version }}{% else %}<span class="muted">Not reported</span>{% endif %}</td>
+      {% if actions %}
+      <td class="actions">
+        <form method="post" action="/machines/{{ machine.id }}/token">
+          <input type="hidden" name="csrf" value="{{ csrf_value }}">
+          <button type="submit" class="quiet">New connect token</button>
+        </form>
+        <a href="/machines/{{ machine.id }}/remove">Remove…</a>
+      </td>
+      {% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>

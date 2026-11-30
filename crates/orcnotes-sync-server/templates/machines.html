@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Machines</h1>
+<p>Add each computer you run Orc Notes on. Each gets its own token and one of nine slots, which keeps short IDs such as e71 from clashing between machines.</p>
+{% if let Some(message) = message %}
+<p class="notice error" role="alert">{{ message }}</p>
+{% endif %}
+{% if machines.is_empty() %}
+<p>No machines yet.</p>
+{% else %}
+{% include "machine_table.html" %}
+{% endif %}
+<h2>Add a machine</h2>
+<form method="post" action="/machines" class="stack">
+  <input type="hidden" name="csrf" value="{{ csrf_value }}">
+  <label for="name">Name</label>
+  <input id="name" name="name" maxlength="40" required placeholder="MacBook" value="{{ name }}">
+  <p class="hint">Up to 40 characters, unique among your machines, such as MacBook or omarchy.</p>
+  <button type="submit">Add machine</button>
+</form>
+{% endblock %}
