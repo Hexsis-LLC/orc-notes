@@ -27,7 +27,7 @@ The service reads its settings from environment variables only, and refuses to s
 
 ## On Coolify
 
-1. Add a new resource from this Git repository, with the **Docker Compose** build pack, at a release tag. Set the base directory to `/` and the compose file to `/deploy/sync/docker-compose.yml`.
+1. Add a new resource from this Git repository, with the **Docker Compose** build pack, at a release tag. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`. Coolify runs Compose in the base directory, so the compose file's `build.context: ../..` resolves from there, to the repository's root; with the base directory left at `/`, it would point outside the checkout and Coolify would stop the deployment. This is the setup [Coolify's Docker Compose docs](https://coolify.io/docs/applications/build-packs/docker-compose) give for a compose file in a subfolder with a `..` context. From any other folder, plain `docker compose -f deploy/sync/docker-compose.yml` resolves the context from the compose file's own folder, which is also the repository's root.
 2. Set the domain on the `orcnotes-sync` service with its internal port, such as `https://sync.example.com:8080`. Coolify's Traefik gets the certificate.
 3. Set the environment variables. For the secret, either paste one or set `ORCNOTES_SYNC_ADMIN_SECRET` to `${SERVICE_PASSWORD_64_ADMIN}` and read the generated value in Coolify's environment tab. Set `ORCNOTES_SYNC_PUBLIC_URL` to the domain, without the port.
 4. Deploy. Coolify uses the compose file's health check, and stops routing to the container while it's unhealthy.

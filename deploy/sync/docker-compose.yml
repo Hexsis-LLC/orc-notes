@@ -4,6 +4,10 @@
 # Required: ORCNOTES_SYNC_ADMIN_SECRET (at least 32 characters) and
 # ORCNOTES_SYNC_PUBLIC_URL (the https:// address your machines use). Compose
 # refuses to start without them.
+#
+# The build context is the repository's root, two folders up. On Coolify, set
+# Base Directory to /deploy/sync and Docker Compose Location to
+# /docker-compose.yml, so ../.. resolves from this folder there too.
 services:
   orcnotes-sync:
     build:

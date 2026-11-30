@@ -25,3 +25,35 @@ mod given_the_image_builds_dockerignore {
         assert!(rules().contains(&"**/.env.*"));
     }
 }
+
+mod given_the_compose_file {
+    use std::path::Path;
+
+    const COMPOSE: &str = include_str!("../../../deploy/sync/docker-compose.yml");
+
+    fn build_context() -> &'static str {
+        COMPOSE
+            .lines()
+            .find_map(|line| line.trim().strip_prefix("context:"))
+            .map(str::trim)
+            .expect("the compose file names a build context")
+    }
+
+    #[test]
+    fn then_its_build_context_from_its_own_folder_is_the_repository_root() {
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/sync");
+
+        let context = folder
+            .join(build_context())
+            .canonicalize()
+            .expect("the context exists");
+
+        assert_eq!(
+            context,
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .canonicalize()
+                .expect("the repository root")
+        );
+    }
+}
