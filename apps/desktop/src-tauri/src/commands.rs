@@ -549,8 +549,13 @@ pub fn update_status(state: &AppState) -> CommandResult {
 
 /// Turns the update-check switch the CLI and the app share on or off. It
 /// writes only the settings file in the data folder, Orc Notes' own
-/// management (ADR 0007).
+/// management (ADR 0007). Where the system package manager updates the app,
+/// nothing checks for updates, so it refuses and writes nothing, as `orcnotes
+/// update checks` does (release-arch-linux FR-006).
 pub fn set_update_check(state: &AppState, enabled: bool) -> CommandResult {
+    if updates::DELIVERY == updates::Delivery::PackageManager {
+        return Err(crate::updater::from_package_manager());
+    }
     updates::set_check_for_updates(&settings_path(state), enabled)?;
     update_status(state)
 }
