@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install every tool .tool-versions pins, through asdf, so a machine with only
-# asdf, Git, GitHub CLI, and basic Unix tools can set up, build, and test OR
+# asdf, Git, GitHub CLI, and basic Unix tools can set up, build, and test Orc
 # Notes. Checks that GitHub CLI, which asdf doesn't manage, is on PATH. Adds
 # each missing asdf plugin at its pinned commit, installs each pinned version,
 # adds the Rust components, and checks that every pinned tool's commands
