@@ -4,7 +4,8 @@
 # entries, 5,000 log lines, and about 100,000 settled checkpoint items,
 # reads average under 50 ms and writes under 100 ms, including a write that
 # opens a checkpoint and a `log add` with two follow-ups. Uses a temporary data folder, Claude Code folder, and
-# repository, so it never touches real Orc Notes data or the installed skill.
+# repository, so it never touches real Orc Notes data or the installed skill,
+# and its own HOME and PATH, so nothing installed on the machine affects it.
 # Builds into CARGO_TARGET_DIR when set. The project's `bench` task runs
 # this. Exits 1 when a target is missed or a timed write didn't take effect.
 set -euo pipefail
@@ -22,6 +23,11 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 export ORCNOTES_DATA_DIR="$WORK/data"
 export CLAUDE_CONFIG_DIR="$WORK/claude"
+# The machine's own PATH and home can hold the CLI from before the
+# rename, which refuses writes; the bench measures the CLI, not the machine.
+export HOME="$WORK/home"
+export PATH="/usr/bin:/bin"
+mkdir -p "$HOME"
 mkdir -p "$WORK/repo/.git"
 cd "$WORK/repo"
 
