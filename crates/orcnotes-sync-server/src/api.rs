@@ -368,6 +368,19 @@ pub async fn stream(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
         shutdown: tokio::sync::watch::Receiver<bool>,
         first: Option<Event>,
     }
+    // A machine was last seen when its stream ended, not when it opened, so
+    // an app that held its stream for days and dropped a minute ago shows
+    // Seen a minute ago. This runs before the guard drops, so the `machines`
+    // event the drop sends already carries the new time.
+    impl Drop for Feed {
+        fn drop(&mut self) {
+            let now = self.state.clock.now();
+            if let Err(error) = self.state.store.touch(self.machine.id, None, now) {
+                self.state
+                    .log(&format!("couldn't record when a stream ended: {error}"));
+            }
+        }
+    }
     let feed = Feed {
         shutdown: state.shutdown.clone(),
         state: Arc::clone(&state),

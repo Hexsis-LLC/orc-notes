@@ -3,6 +3,7 @@
 
 mod support;
 
+use orcnotes_sync_server::clock::Clock;
 use serde_json::Value;
 use std::time::Duration;
 use support::{Session, TestService};
@@ -81,6 +82,26 @@ mod given_two_connected_machines {
         let seen = wait_for_status(&m.service, &m.mac_token, &m.arch_id, "seen").await;
 
         assert_eq!(seen["status"], "seen");
+    }
+
+    #[tokio::test]
+    async fn when_its_stream_closes_three_days_after_it_opened_then_it_was_last_seen_at_the_close()
+    {
+        let m = setup().await;
+        let mut stream = m.service.open_stream(&m.arch_token).await;
+        stream.next_event("hello", WAIT).await;
+        let opened = m.service.clock.now();
+        m.service.clock.advance(time::Duration::days(3));
+        drop(stream);
+
+        let seen = wait_for_status(&m.service, &m.mac_token, &m.arch_id, "seen").await;
+        let last_seen = seen["last_seen"]
+            .as_str()
+            .and_then(orcnotes_sync_server::clock::parse)
+            .expect("a last-seen time");
+
+        // Stored times keep milliseconds, so allow the open's own fraction.
+        assert!(last_seen >= opened + time::Duration::days(3) - time::Duration::milliseconds(1));
     }
 
     #[tokio::test]
