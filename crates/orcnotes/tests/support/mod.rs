@@ -121,14 +121,9 @@ impl Env {
             .env("XDG_DATA_HOME", self.app_data())
             .env("CLAUDE_CONFIG_DIR", &self.claude)
             .env("PATH", &self.bin)
-            .env_remove("ORCNOTES_DATA_DIR")
-            .env_remove("ORCNOTES_SESSION");
-        // A variable left in the developer's shell from before the rename
-        // would refuse every run with ENV_VAR_RENAMED.
-        for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().starts_with("ORNOTES_") {
-                command.env_remove(name);
-            }
+            .env_remove("ORCNOTES_DATA_DIR");
+        for name in inherited_variables() {
+            command.env_remove(name);
         }
         command
     }
@@ -377,6 +372,19 @@ impl Env {
 
 /// The next step [`Env`] gives a command that needs one and leaves it out.
 pub const NEXT_STEP: &str = "Carry on.";
+
+/// The variables a run must not inherit from the developer's shell:
+/// `ORCNOTES_SESSION`, and any variable from before the rename, which would
+/// refuse every run with ENV_VAR_RENAMED.
+pub fn inherited_variables() -> Vec<std::ffi::OsString> {
+    let mut names = vec![std::ffi::OsString::from("ORCNOTES_SESSION")];
+    names.extend(
+        std::env::vars_os()
+            .map(|(name, _)| name)
+            .filter(|name| name.to_string_lossy().starts_with("ORNOTES_")),
+    );
+    names
+}
 
 /// The built `orcnotes` binary the tests run.
 pub fn built_binary() -> PathBuf {

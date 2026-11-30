@@ -12,7 +12,7 @@ mod support;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use support::{Env, Run, built_binary, link_file};
+use support::{Env, Run, built_binary, inherited_variables, link_file};
 
 /// A machine with the package's CLI in one folder and another `orcnotes`
 /// in a folder before it on PATH.
@@ -75,17 +75,16 @@ mod given_another_orcnotes_before_the_packaged_one_on_path {
                 .to_owned();
             assert!(!message.contains("task install"), "{message}");
         }
-    }
 
-    #[test]
-    fn when_the_packaged_cli_runs_then_the_details_list_the_removal_commands_in_order() {
-        let machine = setup();
-        let refused = run_packaged(&machine, &["--json", "skills", "status"]);
-        let quoted = format!("'{}'", machine.shadowing.display());
-        assert_eq!(
-            refused.json()["error"]["details"]["commands"],
-            serde_json::json!([format!("rm {quoted}")])
-        );
+        #[test]
+        fn then_the_details_list_the_removal_commands_in_order() {
+            let (machine, run) = act();
+            let quoted = format!("'{}'", machine.shadowing.display());
+            assert_eq!(
+                run.json()["error"]["details"]["commands"],
+                serde_json::json!([format!("rm {quoted}")])
+            );
+        }
     }
 
     #[test]
@@ -131,7 +130,7 @@ mod given_an_orcnotes_in_the_current_folder_and_an_empty_path_entry_first {
     #[test]
     fn when_the_packaged_cli_runs_then_the_message_names_it_by_its_full_path() {
         let (machine, envelope) = act();
-        let full = machine.env.repo.join("orcnotes").display().to_string();
+        let full = in_the_current_folder(&machine);
         assert_eq!(envelope["error"]["details"]["shadowing"], full.as_str());
     }
 
@@ -139,7 +138,7 @@ mod given_an_orcnotes_in_the_current_folder_and_an_empty_path_entry_first {
     fn when_the_packaged_cli_runs_then_the_advice_removes_it_by_its_full_path_without_sudo() {
         let (machine, envelope) = act();
         let message = envelope["error"]["message"].as_str().unwrap().to_owned();
-        let full = machine.env.repo.join("orcnotes").display().to_string();
+        let full = in_the_current_folder(&machine);
         assert_eq!(
             (
                 message.contains(&format!("`rm '{full}'`")),
@@ -204,6 +203,20 @@ fn given_an_asdf_shim_first_when_the_packaged_cli_runs_then_the_advice_uninstall
     );
 }
 
+/// The `orcnotes` in the folder the CLI runs in, as the CLI names it: the
+/// current folder comes from `getcwd`, which resolves symbolic links, such as
+/// macOS's `/var`, a link to `/private/var`, where temporary folders are.
+fn in_the_current_folder(machine: &Machine) -> String {
+    machine
+        .env
+        .repo
+        .canonicalize()
+        .unwrap()
+        .join("orcnotes")
+        .display()
+        .to_string()
+}
+
 /// Runs the package's CLI, as PATH reaches it after the other folder, with
 /// neither isolating variable set, so the installed-CLI check applies.
 fn run_packaged(machine: &Machine, args: &[&str]) -> Run {
@@ -220,7 +233,8 @@ fn run_packaged(machine: &Machine, args: &[&str]) -> Run {
 /// Runs the package's CLI with `path` as PATH, with neither isolating
 /// variable set.
 fn run_packaged_with_path(machine: &Machine, path: &std::ffi::OsStr, args: &[&str]) -> Run {
-    let output = Command::new(&machine.packaged)
+    let mut command = Command::new(&machine.packaged);
+    command
         .args(args)
         .current_dir(&machine.env.repo)
         .env("HOME", machine.env.home())
@@ -229,9 +243,11 @@ fn run_packaged_with_path(machine: &Machine, path: &std::ffi::OsStr, args: &[&st
         .env("ORCNOTES_TEST_PACKAGED_CLI", &machine.packaged)
         .env("ASDF_DATA_DIR", machine.env.home().join(".asdf"))
         .env_remove("ORCNOTES_DATA_DIR")
-        .env_remove("CLAUDE_CONFIG_DIR")
-        .output()
-        .unwrap();
+        .env_remove("CLAUDE_CONFIG_DIR");
+    for name in inherited_variables() {
+        command.env_remove(name);
+    }
+    let output = command.output().unwrap();
     Run {
         code: output.status.code().unwrap_or(-1),
         stdout: String::from_utf8(output.stdout).unwrap(),

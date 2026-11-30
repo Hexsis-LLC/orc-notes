@@ -140,6 +140,9 @@ mod given_update_checks_off {
     }
 }
 
+// The update-check switch exists only where the app checks for updates, on
+// macOS; Linux refuses it (release-arch-linux FR-006).
+#[cfg(target_os = "macos")]
 mod given_update_checks_on {
     use super::*;
 
@@ -365,6 +368,29 @@ mod given_linux {
         commands::automatic_check_with(&seeded.state, &source, time::OffsetDateTime::now_utc())
             .unwrap();
         assert_eq!(source.asked.get(), 0);
+    }
+
+    // There are no update checks to switch on Linux, as `orcnotes update
+    // checks` refuses there too.
+    mod when_the_update_check_switch_is_set {
+        use super::*;
+
+        fn act() -> (support::Seeded, orcnotes_desktop::error::CommandError) {
+            let seeded = support::seeded();
+            let error = commands::set_update_check(&seeded.state, false).unwrap_err();
+            (seeded, error)
+        }
+
+        #[test]
+        fn then_it_is_refused_with_updates_from_package_manager() {
+            assert_eq!(act().1.code, "UPDATES_FROM_PACKAGE_MANAGER");
+        }
+
+        #[test]
+        fn then_no_settings_file_is_written() {
+            let (seeded, _error) = act();
+            assert!(!updates::settings_path(seeded.state.dir()).exists());
+        }
     }
 
     mod when_the_update_status_is_read {
