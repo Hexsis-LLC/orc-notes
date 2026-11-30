@@ -122,3 +122,32 @@ The core-invariant and scope-guard patterns don't apply. This track adds no core
 
 - Commit: `f72c0cc`
 - Human verification: track approval mode; `task check` passes on Linux; macOS is checked by the orchestrator.
+
+## Phase 4: The app on Linux
+
+### Inputs read
+
+- Phase 3's learning above; `apps/desktop/src-tauri/src/{lib,menu,state,commands,ipc,deep_link}.rs`, `tauri.conf.json`, `capabilities/default.json`, `build.rs`, `tests/{boundary,ipc,data_folder,deep_link,isolation}.rs`; the front end's `src/lib/nav/shortcuts.ts`, `src/lib/components/{shortcut.ts,Shortcut.svelte}`, `src/routes/+layout.{ts,svelte}`, and `src/routes/about/+page.svelte`; Tauri 2.12.7's window config and `manager/webview.rs`; tauri-plugin-single-instance 2.5.5's Linux implementation; Tauri's tray docs.
+
+### Task observations
+
+- T4.1 and T4.2 (`565a487`): two new commands, `platform` and `quit_app` (31 in all, ADR 0007 note). On Linux there is no app menu, Ctrl shortcuts apply, and hints read as text. The main window is built in `setup` from its config entry (`create: false`), because a config `dataDirectory` resolves under `~/.local/share/<label>`, outside the data folder. On Linux WebKit's data goes in `<data folder>/webview`.
+- T4.3 (`3807734`): Settings' Linux Updates row with the package commands and Copy commands, and "Show in Files".
+- T4.4 (`5cdda8a`): `tauri-plugin-single-instance` ~2.5.5 (Apache-2.0 OR MIT, one new crate), Linux-only with `deep-link`, registered first. Its callback shows the window. Tauri's `MockRuntime` doesn't track window visibility, so tests pin the wiring.
+- T4.5 (`eef2fc9`): the tray (Tauri's `tray-icon` feature, Linux only) and the close action from `org.kde.StatusNotifierWatcher`'s `IsStatusNotifierHostRegistered`, read with zbus each time the window closes. Tauri sends no tray click events on Linux, so a click opens the icon's menu, which differs from FR-019's "Clicking it shows the window".
+- After the restacks and the revise, the new execution is `2026-11-30T12-59-10-940Z`.
+
+### Decisions and corrections
+
+- **Render check, 2026-11-30, debug build from `tauri build --debug --no-bundle` (unmarked):** each run had temporary `HOME`, `XDG_*`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`, logging stand-in openers first on `PATH`, and an unreachable session bus.
+  - With the session's environment, the window maps, then the process exits with code 1 within 0.5 s: GDK "Error 71 (Protocol error) dispatching to Wayland display".
+  - Removing `GDK_BACKEND`, `__GLX_VENDOR_LIBRARY_NAME`, `LIBVA_DRIVER_NAME`, or `NVD_BACKEND`, alone or all together, changes nothing.
+  - With `WEBKIT_DISABLE_DMABUF_RENDERER=1` (a diagnostic run only), it stays up.
+
+  So this machine (NVIDIA driving the display, open module 615.78.08) has WebKitGTK's DMABUF renderer problem, as a crash rather than a blank window. Following the orchestrator, nothing works around it in code; it is reported for a decision. Nothing was opened on any run, and the data folder held only `orcnotes-desktop.log` and `webview`.
+- **For Phase 5:** Hyprland reports the window's class (Wayland app ID) as `orcnotes-desktop`, the binary's name, not `com.hexsis.orcnotes`. Installed as `/usr/bin/orc-notes` it would be `orc-notes`. The desktop file needs a matching `StartupWMClass`, or the app sets its program name to `com.hexsis.orcnotes` before GTK starts.
+- A screenshot of the window's region caught another app behind it, because Orc Notes had already exited, with the owner's account details. It was deleted at once. Render checks now record liveness and the window list only, never a screenshot of the screen.
+
+### Phase completion
+
+- Pending: the WebKit decision, then T4.6.
