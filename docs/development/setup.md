@@ -38,7 +38,7 @@ sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 libsoup3 librsvg openssl 
 
 - `task check` runs the desktop app's tests through `scripts/test-desktop.sh`, which points `HOME`, every `XDG_*` folder, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and the session bus inside a file, and puts stand-ins that open nothing first on `PATH`.
 - When you run the app or the CLI by hand against other data, set `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` as [desktop-app.md](desktop-app.md#run-it) says, and `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` to temporary folders too.
-- Never set `ORCNOTES_RELEASE_BUILD` yourself, and never install a release build to try it: only a marked build running as `/usr/bin/orc-notes` may move real data ([ADR 0014](../adr/0014-linux-release.md#the-tarball)).
+- While you develop, never set `ORCNOTES_RELEASE_BUILD` yourself, and never install a build of your own, or a release build, to try a change: only a marked build running as `/usr/bin/orc-notes` may move real data ([ADR 0014](../adr/0014-linux-release.md#the-tarball)). Installing a published release is the owner's check after a release ([release.md](../operations/release.md#cut-a-release)), not part of development.
 
 ## Install the CLI
 

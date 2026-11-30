@@ -228,7 +228,7 @@ The orchestrator runs these with the owner's go: the Mac's steps on the owner's 
    ```
 
    They must be on `main` before anyone installs or updates the Linux release, because `makepkg -si`, and `orcnotes update`'s advice, build from `main`'s PKGBUILD. Once the package is on the AUR, also run `scripts/release/update-aur.sh target/release-bundle-linux --push`.
-7. Check each install. On a Mac without Orc Notes, or a fresh user account, run `brew install --cask hexsis-llc/tap/orc-notes`, open the app as [install.md](install.md) says, and run `orcnotes --version`. On the Arch machine, install with `makepkg -si` as [install.md](install.md#arch-linux) says, and run `orcnotes --version`.
+7. Check each install. On a Mac without Orc Notes, or a fresh user account, run `brew install --cask hexsis-llc/tap/orc-notes`, open the app as [install.md](install.md) says, and run `orcnotes --version`. On the Arch machine, the owner installs with `makepkg -si` as [install.md](install.md#arch-linux) says, and runs `orcnotes --version`: the install needs their password for pacman, and it installs on their own machine, so the orchestrator doesn't run it.
 
 ### If a step fails
 
