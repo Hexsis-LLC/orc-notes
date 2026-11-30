@@ -1,0 +1,149 @@
+//! scripts/release/try-cask.sh installs a dry run's cask from a throwaway
+//! tap into a temporary app folder, never /Applications, refuses when Orc
+//! Notes is already installed, and always uninstalls, untrusts, and untaps
+//! (release-homebrew FR-006, NFR-005). A stand-in `brew` answers; nothing
+//! touches the real Homebrew.
+
+mod support;
+
+use support::{Run, Sandbox, run, script};
+
+/// A sandbox with a dry run's release in `out/` and nothing installed.
+fn dry_run() -> Sandbox {
+    let sandbox = Sandbox::new();
+    sandbox.answer(
+        "out/orc-notes.rb",
+        "cask \"orc-notes\" do\n  version \"0.3.0\"\n  url \"https://example.com/a.tar.gz\"\nend\n",
+    );
+    sandbox.answer("out/Orc.Notes_0.3.0_universal.app.tar.gz", "archive");
+    std::fs::create_dir_all(sandbox.path().join("prefix/bin")).unwrap();
+    sandbox
+}
+
+fn try_cask(sandbox: &Sandbox) -> Run {
+    let out = sandbox.path().join("out");
+    run(sandbox.command(&script("try-cask.sh"), &[out.to_str().unwrap()]))
+}
+
+fn called(sandbox: &Sandbox, start: &str) -> bool {
+    sandbox.calls().lines().any(|line| line.starts_with(start))
+}
+
+#[test]
+fn given_orc_notes_installed_through_homebrew_when_trying_then_it_refuses_before_installing() {
+    let sandbox = dry_run();
+    sandbox.answer("installed", "");
+    let result = try_cask(&sandbox);
+    assert!(
+        !result.success && result.stderr.contains("already installed"),
+        "{}",
+        result.stderr
+    );
+    assert!(!called(&sandbox, "brew install"));
+}
+
+#[test]
+fn given_an_orcnotes_in_homebrews_bin_when_trying_then_it_refuses_naming_it() {
+    let sandbox = dry_run();
+    sandbox.answer("prefix/bin/orcnotes", "another orcnotes");
+    let result = try_cask(&sandbox);
+    let link = sandbox.path().join("prefix/bin/orcnotes");
+    assert!(
+        !result.success && result.stderr.contains(link.to_str().unwrap()),
+        "{}",
+        result.stderr
+    );
+    assert!(!called(&sandbox, "brew install"));
+}
+
+#[test]
+fn given_the_throwaway_tap_left_from_before_when_trying_then_it_refuses_naming_the_untap() {
+    let sandbox = dry_run();
+    sandbox.answer("taps", "homebrew/core\norc-release/dry-run\n");
+    let result = try_cask(&sandbox);
+    assert!(
+        !result.success && result.stderr.contains("`brew untap orc-release/dry-run`"),
+        "{}",
+        result.stderr
+    );
+    assert!(!called(&sandbox, "brew tap-new"));
+}
+
+mod given_an_install_that_fails {
+    use super::*;
+
+    fn act() -> (Sandbox, Run) {
+        let sandbox = dry_run();
+        sandbox.answer("install-fails", "");
+        let result = try_cask(&sandbox);
+        (sandbox, result)
+    }
+
+    #[test]
+    fn when_trying_then_it_fails() {
+        let (_, result) = act();
+        assert!(!result.success);
+    }
+
+    #[test]
+    fn when_trying_then_it_still_untaps_the_throwaway_tap() {
+        let (sandbox, _) = act();
+        assert!(called(&sandbox, "brew untap"), "{}", sandbox.calls());
+    }
+
+    #[test]
+    fn when_trying_then_it_still_untrusts_the_cask() {
+        let (sandbox, _) = act();
+        assert!(called(&sandbox, "brew untrust"), "{}", sandbox.calls());
+    }
+}
+
+mod given_a_dry_run_that_installs {
+    use super::*;
+
+    fn act() -> (Sandbox, Run) {
+        let sandbox = dry_run();
+        let result = try_cask(&sandbox);
+        (sandbox, result)
+    }
+
+    #[test]
+    fn then_it_succeeds() {
+        let (_, result) = act();
+        assert!(result.success, "{}\n{}", result.stdout, result.stderr);
+    }
+
+    #[test]
+    fn then_it_installs_into_a_temporary_app_folder_never_applications() {
+        let (sandbox, _) = act();
+        let install = sandbox
+            .calls()
+            .lines()
+            .find(|line| line.starts_with("brew install"))
+            .unwrap_or_default()
+            .to_owned();
+        assert!(
+            install.contains("--appdir=") && !install.contains("/Applications"),
+            "{install}"
+        );
+    }
+
+    #[test]
+    fn then_it_runs_the_cli_with_a_temporary_home() {
+        let (sandbox, _) = act();
+        let home = std::fs::read_to_string(sandbox.path().join("cli-home")).unwrap();
+        assert_ne!(home.trim(), sandbox.home().to_str().unwrap());
+    }
+
+    #[test]
+    fn then_nothing_is_left_in_homebrews_bin() {
+        let (sandbox, _) = act();
+        assert!(!sandbox.path().join("prefix/bin/orcnotes").exists());
+    }
+
+    #[test]
+    fn then_it_untaps_the_throwaway_tap() {
+        let (sandbox, _) = act();
+        assert!(called(&sandbox, "brew untap"), "{}", sandbox.calls());
+    }
+}

@@ -1,20 +1,27 @@
 #!/usr/bin/env bash
-# Build the universal macOS release bundle: the desktop app with the CLI
-# inside it, ad-hoc signed, with the updater archive, its signature, the
-# updater manifest, and the Homebrew cask (docs/operations/release.md).
+# Build the universal macOS release bundle on the owner's Mac: the desktop
+# app with the CLI inside it, ad-hoc signed, with the updater archive, its
+# signature, the updater manifest, the Homebrew cask, and a build record
+# (docs/operations/release.md).
 #
-# Needs macOS, the tools .tool-versions pins (scripts/bootstrap.sh), both
-# Rust targets (aarch64-apple-darwin and x86_64-apple-darwin), and the update
-# signing key in TAURI_SIGNING_PRIVATE_KEY (the key's text or a path to it),
-# with TAURI_SIGNING_PRIVATE_KEY_PASSWORD when the key has one.
+# Needs macOS, the tools .tool-versions pins (scripts/bootstrap.sh), and both
+# Rust targets (aarch64-apple-darwin and x86_64-apple-darwin). It signs the
+# update with the owner's updater key: the private key from
+# ORCNOTES_UPDATER_KEY_FILE (default ~/.orcnotes-release/updater.key) and its
+# password from ORCNOTES_UPDATER_KEY_PASSWORD_FILE (default
+# ~/.orcnotes-release/updater.key.password). It hands both to Tauri through
+# the build's environment only, and never prints them. A
+# TAURI_SIGNING_PRIVATE_KEY already in the shell is refused, so a stray key
+# can't sign a release.
+#
+# A real release needs a clean tree and the public key the app embeds,
+# packaging/updater/update-key.pub. RELEASE_DRY_RUN=1 builds a dry run
+# instead (scripts/release/dry-run.sh), which may use a throwaway key and a
+# changed tree, and which publish-release.sh refuses.
 #
 # It reads the network only to install the front end's locked packages, and
-# publishes nothing: the release workflow publishes what it writes to
-# RELEASE_OUT.
-#
-# The names default to Orc Notes's. The rename track sets them in the code;
-# until then a dry run of the pre-rename app overrides them, which the
-# release workflow's dry-run branch documents.
+# publishes nothing: publish-release.sh and update-tap.sh publish what it
+# writes to RELEASE_OUT.
 set -euo pipefail
 
 : "${RELEASE_APP_NAME:=Orc Notes}"
@@ -23,6 +30,10 @@ set -euo pipefail
 : "${RELEASE_REPOSITORY:=Hexsis-LLC/orc-notes}"
 : "${RELEASE_PUBLIC_KEY_FILE:=packaging/updater/update-key.pub}"
 : "${RELEASE_OUT:=target/release-bundle}"
+: "${ORCNOTES_UPDATER_KEY_FILE:=$HOME/.orcnotes-release/updater.key}"
+: "${ORCNOTES_UPDATER_KEY_PASSWORD_FILE:=$HOME/.orcnotes-release/updater.key.password}"
+: "${RELEASE_DRY_RUN:=}"
+committed_public_key=packaging/updater/update-key.pub
 
 fail() {
   echo "build-macos: $*" >&2
@@ -42,6 +53,35 @@ case "$RELEASE_OUT" in
   *..*) fail "RELEASE_OUT is \"$RELEASE_OUT\"; it must not contain .." ;;
 esac
 
+# --- The updater's key: the owner's files, never a key in the shell. ---
+
+[ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ] && [ -z "${TAURI_SIGNING_PRIVATE_KEY_PASSWORD:-}" ] \
+  || fail "TAURI_SIGNING_PRIVATE_KEY or its password is set in this shell; unset both (\`unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD\`) and name the key's file with ORCNOTES_UPDATER_KEY_FILE and ORCNOTES_UPDATER_KEY_PASSWORD_FILE instead"
+[ -f "$ORCNOTES_UPDATER_KEY_FILE" ] && [ -r "$ORCNOTES_UPDATER_KEY_FILE" ] \
+  || fail "the updater's private key $ORCNOTES_UPDATER_KEY_FILE doesn't exist or can't be read; restore it from the owner's backup, or set ORCNOTES_UPDATER_KEY_FILE to where it is (docs/operations/release.md#the-updaters-key)"
+[ -f "$ORCNOTES_UPDATER_KEY_PASSWORD_FILE" ] && [ -r "$ORCNOTES_UPDATER_KEY_PASSWORD_FILE" ] \
+  || fail "the updater key's password file $ORCNOTES_UPDATER_KEY_PASSWORD_FILE doesn't exist or can't be read; restore it from the owner's backup, or set ORCNOTES_UPDATER_KEY_PASSWORD_FILE to where it is (docs/operations/release.md#the-updaters-key)"
+
+# Tauri builds from the app's folder, so the files' paths are made absolute.
+absolute() {
+  echo "$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+}
+key_file=$(absolute "$ORCNOTES_UPDATER_KEY_FILE")
+password_file=$(absolute "$ORCNOTES_UPDATER_KEY_PASSWORD_FILE")
+
+dry_run=false
+[ "$RELEASE_DRY_RUN" = 1 ] && dry_run=true
+if ! $dry_run; then
+  # A real release signs with the key whose public half the app embeds, from
+  # the committed tree only.
+  [ -f "$committed_public_key" ] \
+    || fail "$committed_public_key doesn't exist; the app embeds it, so a release can't be built without it"
+  cmp -s "$RELEASE_PUBLIC_KEY_FILE" "$committed_public_key" \
+    || fail "RELEASE_PUBLIC_KEY_FILE is $RELEASE_PUBLIC_KEY_FILE, not the key the app embeds, $committed_public_key; unset it for a release, or set RELEASE_DRY_RUN=1 for a dry run"
+  [ -z "$(git status --porcelain)" ] \
+    || fail "the working tree has uncommitted changes; a release is built only from a commit (\`git status\` lists them), or set RELEASE_DRY_RUN=1 for a dry run"
+fi
+
 # --- Preflight: refuse before building anything that couldn't ship. ---
 
 [ "$(uname -s)" = Darwin ] || fail "the release builds only on macOS"
@@ -53,8 +93,6 @@ for target in aarch64-apple-darwin x86_64-apple-darwin; do
   grep -qx "$target" <<<"$installed_targets" \
     || fail "the Rust target $target isn't installed; run \`rustup target add aarch64-apple-darwin x86_64-apple-darwin\`"
 done
-[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] \
-  || fail "TAURI_SIGNING_PRIVATE_KEY isn't set; the updater archive must be signed (docs/operations/release.md#secrets)"
 [ -f "$RELEASE_PUBLIC_KEY_FILE" ] \
   || fail "the update public key $RELEASE_PUBLIC_KEY_FILE doesn't exist; the release checks the archive's signature against the key the app embeds"
 
@@ -130,7 +168,14 @@ node -e '
 # folder from before the rename (apps/desktop/src-tauri/src/state.rs), so a
 # bundle built from a checkout never moves real data.
 export ORCNOTES_RELEASE_BUILD=1
-(cd "$app_dir" && pnpm tauri build --ci --target universal-apple-darwin --bundles app --config "$out/tauri.release.conf.json")
+# Tauri reads the key from its file's path; the password goes only into the
+# build's environment, never onto a command line or into output.
+(
+  cd "$app_dir"
+  TAURI_SIGNING_PRIVATE_KEY=$key_file \
+    TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$(cat "$password_file") \
+    pnpm tauri build --ci --target universal-apple-darwin --bundles app --config "$out/tauri.release.conf.json"
+)
 
 bundle_dir=target/universal-apple-darwin/release/bundle/macos
 app="$bundle_dir/$RELEASE_APP_NAME.app"
@@ -175,6 +220,12 @@ cargo run --quiet --locked -p release-tools -- manifest \
   --pub-date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$out/latest.json"
 cargo run --quiet --locked -p release-tools -- cask \
   --template packaging/homebrew/orc-notes.rb.in --sha256 "$sha256" >"$out/orc-notes.rb"
+
+# The build record publish-release.sh reads, and never uploads.
+commit=$(git rev-parse HEAD)
+clean=true
+[ -z "$(git status --porcelain)" ] || clean=false
+printf 'version=%s\ncommit=%s\nclean=%s\ndry_run=%s\n' "$version" "$commit" "$clean" "$dry_run" >"$out/build-info"
 
 rm -rf "$out/sidecar" "$out/tauri.release.conf.json"
 echo "Built $RELEASE_APP_NAME $version into ${out#"$root"/}:"

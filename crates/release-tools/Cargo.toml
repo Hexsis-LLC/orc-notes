@@ -1,6 +1,6 @@
 [package]
 name = "release-tools"
-description = "Release and repository helpers: the macOS bundle's version check, updater manifest, Homebrew cask, and update-signature check, and the tests of scripts/check-names.sh."
+description = "Release and repository helpers: the macOS bundle's version check, updater manifest, Homebrew cask, and update-signature check, and the tests of scripts/check-names.sh and the release scripts."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

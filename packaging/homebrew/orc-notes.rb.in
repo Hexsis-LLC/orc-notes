@@ -1,4 +1,4 @@
-# Rendered by the Orc Notes release workflow from packaging/homebrew/orc-notes.rb.in
+# Rendered by the Orc Notes release scripts from packaging/homebrew/orc-notes.rb.in
 # in github.com/Hexsis-LLC/orc-notes. Don't edit it in the tap: change the template.
 cask "orc-notes" do
   version "{{version}}"

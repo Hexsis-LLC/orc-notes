@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# A stand-in for GitHub CLI in the release scripts' tests. It never reaches
+# GitHub: it answers from files in $STAND_IN_DIR and logs each call to
+# $STAND_IN_DIR/calls.
+#
+#   logged-out       exists: `gh auth status` fails
+#   repos/<owner>__<name>   holds the repository's visibility (PUBLIC or PRIVATE); missing: no such repository
+#   tag-commit       the commit the release tag points at; missing: no tag
+#   release-state    none, draft, or published; missing: none
+#   release-assets   the release's file names, one per line
+#   release-sums     the release's SHA256SUMS
+set -euo pipefail
+dir=${STAND_IN_DIR:?}
+printf 'gh %s\n' "$*" >>"$dir/calls"
+
+args=" $* "
+case "$1 $2" in
+  "auth status")
+    [ ! -e "$dir/logged-out" ] || { echo "You are not logged into any GitHub hosts." >&2; exit 1; }
+    ;;
+  "auth git-credential")
+    exit 0
+    ;;
+  "repo view")
+    file="$dir/repos/${3/\//__}"
+    [ -f "$file" ] || { echo "GraphQL: Could not resolve to a Repository with the name '$3'." >&2; exit 1; }
+    cat "$file"
+    ;;
+  "api "*)
+    case "$2" in
+      repos/*/commits/*)
+        [ -f "$dir/tag-commit" ] || { echo "No commit found for SHA" >&2; exit 1; }
+        cat "$dir/tag-commit"
+        ;;
+      *) echo "stand-in gh: unexpected api call: $*" >&2; exit 2 ;;
+    esac
+    ;;
+  "release view")
+    state=$(cat "$dir/release-state" 2>/dev/null || echo none)
+    [ "$state" != none ] || { echo "release not found" >&2; exit 1; }
+    case "$args" in
+      *" isDraft "*) [ "$state" = draft ] && echo true || echo false ;;
+      *" assets "*) cat "$dir/release-assets" ;;
+      *) echo "stand-in gh: unexpected release view: $*" >&2; exit 2 ;;
+    esac
+    ;;
+  "release download")
+    out=.
+    while [ $# -gt 0 ]; do
+      [ "$1" = --dir ] && out=$2
+      shift
+    done
+    [ -f "$dir/release-sums" ] || { echo "no assets match" >&2; exit 1; }
+    cp "$dir/release-sums" "$out/SHA256SUMS"
+    ;;
+  "release create" | "release edit")
+    ;;
+  *)
+    echo "stand-in gh: unexpected call: $*" >&2
+    exit 2
+    ;;
+esac

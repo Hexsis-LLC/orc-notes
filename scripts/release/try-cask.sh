@@ -1,17 +1,26 @@
 #!/usr/bin/env bash
-# Install a dry run's cask from a throwaway local tap, check what Homebrew put
-# where, then uninstall it (docs/operations/release.md#dry-runs).
+# Install a dry run's cask from a throwaway local tap into a temporary app
+# folder, check what Homebrew put where, then uninstall it
+# (docs/operations/release.md#the-local-dry-run).
 #
 #   scripts/release/try-cask.sh <release out dir>
 #
-# It points the cask at the dry run's archive on disk, so it reads no release.
-# Run it only on a disposable machine, such as a CI runner: it installs into
-# /Applications and links the CLI into Homebrew's bin folder.
+# It points the cask at the dry run's archive on disk, so it reads no
+# release. It installs into a temporary --appdir, never /Applications, and
+# never opens the app. Homebrew has no folder option for a cask's `binary`
+# link, so the CLI's link sits in $(brew --prefix)/bin until the uninstall;
+# it refuses to start when Orc Notes is already installed through Homebrew,
+# that link already exists, or the throwaway tap is left from before.
+# Whatever happens, including a failure or Ctrl-C, it uninstalls, untrusts,
+# and untaps on the way out.
 set -euo pipefail
 
 : "${RELEASE_APP_NAME:=Orc Notes}"
 : "${RELEASE_CLI_BIN:=orcnotes}"
 tap=orc-release/dry-run
+cask_token=orc-notes
+
+export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1
 
 fail() {
   echo "try-cask: $*" >&2
@@ -20,25 +29,59 @@ fail() {
 
 [ $# -eq 1 ] || fail "usage: try-cask.sh <release out dir>"
 out=$(cd "$1" && pwd)
-cask="$out/orc-notes.rb"
-[ -f "$cask" ] || fail "$cask doesn't exist; run scripts/release/build-macos.sh first"
-archive=$(ls "$out"/*_universal.app.tar.gz)
+cask="$out/$cask_token.rb"
+[ -f "$cask" ] || fail "$cask doesn't exist; run scripts/release/dry-run.sh"
+archive=$(ls "$out"/*_universal.app.tar.gz 2>/dev/null | head -n 1)
+[ -n "$archive" ] || fail "$out has no universal .app.tar.gz; run scripts/release/dry-run.sh"
+
+# --- Refuse before touching Homebrew. ---
+
+if brew list --cask "$cask_token" >/dev/null 2>&1; then
+  fail "Orc Notes is already installed through Homebrew; a dry run would replace it, so run it on a Mac without Orc Notes, or \`brew uninstall --cask $cask_token\` first"
+fi
+link="$(brew --prefix)/bin/$RELEASE_CLI_BIN"
+if [ -e "$link" ] || [ -L "$link" ]; then
+  fail "$link already exists; a dry run would link its own CLI there, so remove that one first or run on another Mac"
+fi
+if brew tap | grep -qx "$tap"; then
+  fail "the throwaway tap $tap is left from an earlier dry run; remove it with \`brew untap $tap\`, then run this again"
+fi
+
+# --- From here on, clean up whatever happens. ---
+
+scratch=$(mktemp -d)
+appdir="$scratch/apps"
+mkdir -p "$appdir"
+installed=false
+cleanup() {
+  local status=$?
+  trap - EXIT INT TERM
+  if $installed || brew list --cask "$tap/$cask_token" >/dev/null 2>&1; then
+    brew uninstall --cask --force "$tap/$cask_token" >/dev/null 2>&1 || true
+  fi
+  brew untrust --cask "$tap/$cask_token" >/dev/null 2>&1 || true
+  brew untap --force "$tap" >/dev/null 2>&1 || true
+  rm -rf "$scratch"
+  exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 brew tap-new --no-git "$tap" >/dev/null
 tap_dir="$(brew --repository)/Library/Taps/${tap%/*}/homebrew-${tap#*/}"
-trap 'brew untap --force "$tap" >/dev/null 2>&1 || true; brew untrust "$tap" >/dev/null 2>&1 || true' EXIT
 mkdir -p "$tap_dir/Casks"
-sed "s|^  url \".*\"$|  url \"file://$archive\"|" "$cask" >"$tap_dir/Casks/orc-notes.rb"
+sed "s|^  url \".*\"$|  url \"file://$archive\"|" "$cask" >"$tap_dir/Casks/$cask_token.rb"
 
-brew style "$tap_dir/Casks/orc-notes.rb"
+brew style "$tap_dir/Casks/$cask_token.rb"
 # Homebrew 6 loads casks only from trusted taps; the tap is trusted only for
 # this one cask, as `brew install --cask hexsis-llc/tap/orc-notes` does.
-brew trust --cask "$tap/orc-notes"
-brew audit --cask --strict "$tap/orc-notes"
-brew install --cask "$tap/orc-notes"
+brew trust --cask "$tap/$cask_token"
+brew audit --cask --strict "$tap/$cask_token"
+installed=true
+brew install --cask --appdir="$appdir" "$tap/$cask_token"
 
-app="/Applications/$RELEASE_APP_NAME.app"
-link="$(brew --prefix)/bin/$RELEASE_CLI_BIN"
+app="$appdir/$RELEASE_APP_NAME.app"
 [ -d "$app" ] || fail "the cask didn't install $app"
 [ -L "$link" ] || fail "the cask didn't link $link"
 target=$(readlink "$link")
@@ -46,14 +89,18 @@ target=$(readlink "$link")
   || fail "$link points at $target, not into the app bundle"
 
 # Report, without failing, what Gatekeeper says about the quarantined app and
-# whether the quarantined CLI runs, for docs/operations/install.md.
+# whether the quarantined CLI runs, for docs/operations/install.md. The CLI
+# runs with a temporary home and data folder, so it can't read real data.
 echo "Gatekeeper's assessment of the installed app (an unsigned app is expected to be rejected):"
 spctl --assess --type execute -vv "$app" 2>&1 || true
 echo "Quarantine on the CLI: $(xattr -p com.apple.quarantine "$app/Contents/MacOS/$RELEASE_CLI_BIN" 2>&1 || true)"
 echo "Running the quarantined CLI from Homebrew's link:"
-perl -e 'alarm 30; exec @ARGV' "$link" --version 2>&1 || echo "(it didn't run: exit $?)"
+mkdir -p "$scratch/home" "$scratch/data" "$scratch/claude"
+env HOME="$scratch/home" ORCNOTES_DATA_DIR="$scratch/data" CLAUDE_CONFIG_DIR="$scratch/claude" \
+  perl -e 'alarm 30; exec @ARGV' "$link" --version 2>&1 || echo "(it didn't run: exit $?)"
 
-brew uninstall --cask "$tap/orc-notes"
+brew uninstall --cask "$tap/$cask_token"
+installed=false
 [ ! -e "$app" ] || fail "uninstalling left $app"
-[ ! -e "$link" ] || fail "uninstalling left $link"
-echo "The cask installed the app and linked the CLI from inside it, and uninstalled cleanly."
+[ ! -e "$link" ] && [ ! -L "$link" ] || fail "uninstalling left $link"
+echo "The cask installed the app into a temporary folder and linked the CLI from inside it, and uninstalled cleanly."
