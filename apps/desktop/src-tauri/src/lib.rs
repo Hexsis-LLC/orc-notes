@@ -37,8 +37,9 @@ pub fn run() {
             state.dir().display()
         ));
     }
-    // Why the folder can't be used yet goes to the log too; the window says it.
-    if let Some(blocked) = state.blocked() {
+    // Why the folder can't be used yet goes to the log too; the window says
+    // it. `from_env` has just resolved it, so this doesn't again.
+    if let Some(blocked) = state.blocked_now() {
         eprintln!("[orcnotes] {}: {}", blocked.code, blocked.message);
         applog::line(format!(
             "data folder blocked: {}: {}",

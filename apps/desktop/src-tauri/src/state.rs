@@ -143,6 +143,15 @@ impl AppState {
         }
     }
 
+    /// Why the data folder couldn't be used when last resolved, without
+    /// resolving it again: for startup, which has just resolved it.
+    pub fn blocked_now(&self) -> Option<Blocked> {
+        self.blocked
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
     /// Why the data folder can't be used yet, after resolving it again.
     pub fn blocked(&self) -> Option<Blocked> {
         let mut guard = self

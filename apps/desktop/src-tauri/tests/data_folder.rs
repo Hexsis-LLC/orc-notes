@@ -212,3 +212,21 @@ mod given_a_refusal_while_finding_the_folder {
         assert_eq!(commands::database_status(&app).unwrap()["state"], "ready");
     }
 }
+
+// Startup reads why the folder is blocked without resolving it again, so a
+// wait on the move's lock happens once, not twice (review A, round 2).
+mod given_an_app_started_while_blocked {
+    use super::*;
+
+    #[test]
+    fn when_the_cause_clears_then_the_stored_block_is_still_what_startup_found() {
+        let (dir, base) = with_old_folder();
+        Store::open(&base.join(names::IDENTIFIER)).unwrap();
+        let app = state(dir.path(), &base, true);
+        std::fs::rename(base.join(legacy::IDENTIFIER), base.join("set-aside")).unwrap();
+        assert_eq!(
+            app.blocked_now().map(|blocked| blocked.code),
+            Some("DATA_FOLDERS_CONFLICT".to_owned())
+        );
+    }
+}
