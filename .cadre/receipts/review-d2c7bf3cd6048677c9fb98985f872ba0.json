@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-d2c7bf3cd6048677c9fb98985f872ba0",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "541798bd0282cece4e5b42a9e2fbf34508b4abf808d1e68317109c47a333e051",
+  "baseCommit": "9548c091fc2d9eb151288192be88c13ff7b29a7a",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "adcfabb942fe1c74113d5baa34a86660dd462d847be8ee40a7303413a06a3710"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/state.json",
+      "sha256": "104aa70e2fcf5df751a5ab8adca7db177ad980063720a331a84aa059d138b289"
+    }
+  ]
+}
