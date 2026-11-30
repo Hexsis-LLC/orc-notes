@@ -62,8 +62,8 @@ pub struct AppState {
     pub live: Arc<Live>,
     /// The SHA-256 of the admin secret; the secret itself isn't kept.
     pub secret_digest: [u8; 32],
-    /// Marks the sessions made under this secret, so changing the secret
-    /// signs every browser out.
+    /// Marks the sessions made since this start: random at each start, so
+    /// restarting, as a changed secret needs, signs every browser out.
     pub secret_fingerprint: String,
     pub public_url: String,
     pub trust_proxy: bool,
@@ -156,10 +156,10 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
     let store = Store::open(&config.data_dir, now).map_err(|error| StartError(error.0))?;
 
     let secret_digest = secrets::digest(config.admin_secret.expose());
-    let secret_fingerprint = secrets::hash(&format!(
-        "orcnotes-sync session {}",
-        secrets::hash(config.admin_secret.expose())
-    ));
+    // Random at each start, so nothing stored is derived from the secret: a
+    // copy of the database or a backup gives no way to test guesses at it.
+    // Restarting, as a changed secret needs, signs every browser out.
+    let secret_fingerprint = secrets::random_hex();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let state = Arc::new(AppState {
         store,

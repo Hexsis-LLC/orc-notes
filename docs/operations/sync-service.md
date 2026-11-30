@@ -67,7 +67,7 @@ Add `ports: ["127.0.0.1:8080:8080"]` to the service, run `docker compose up --bu
 
 ## Sign-in
 
-- Sign-in lasts 12 hours. The cookie works only over HTTPS, or on `localhost`.
+- Sign-in lasts 12 hours, or until the service restarts. The cookie works only over HTTPS, or on `localhost`.
 - Five wrong secrets from one address in 15 minutes lock sign-in from that address for 15 minutes. Twenty wrong secrets from anywhere in an hour lock sign-in for everyone for an hour. A locked sign-in is refused even with the right secret; the overview shows the lockouts after your next sign-in.
 
 ## Machines and tokens

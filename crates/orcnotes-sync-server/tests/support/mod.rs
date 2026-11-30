@@ -67,6 +67,13 @@ impl TestService {
     }
 
     /// Stops the service and starts it again on the same data folder with
+    /// the same secret.
+    pub async fn restart(&mut self) {
+        let secret = self.secret.clone();
+        self.restart_with_secret(secret).await;
+    }
+
+    /// Stops the service and starts it again on the same data folder with
     /// another secret.
     pub async fn restart_with_secret(&mut self, secret: String) {
         if let Some(running) = self.running.take() {

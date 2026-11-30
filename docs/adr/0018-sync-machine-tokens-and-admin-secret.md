@@ -21,7 +21,7 @@ The owner decided on per-machine tokens, and a small web UI protected by a secre
 
 - `ORCNOTES_SYNC_ADMIN_SECRET` is required, and at least 32 characters; the service refuses to start without it. Coolify can generate one.
 - Sign-in compares the SHA-256 digests of the given and the configured secret in constant time, and never logs either.
-- A good sign-in sets the cookie `__Host-orcnotes-sync-session`: 32 random bytes in hex, `Secure`, `HttpOnly`, `SameSite=Strict`, and `Path=/`, lasting 12 hours. The service stores only its hash, with the digest of the secret it was made under, so changing the secret signs every browser out.
+- A good sign-in sets the cookie `__Host-orcnotes-sync-session`: 32 random bytes in hex, `Secure`, `HttpOnly`, `SameSite=Strict`, and `Path=/`, lasting 12 hours. The service stores only its hash, with a fingerprint the service makes at random each time it starts, so nothing it stores is derived from the secret, and a copy of the database or a backup gives no way to test guesses at it offline. Restarting, which a changed secret needs, therefore signs every browser out.
 - Every form carries a CSRF token derived from the session's cookie, so it needs no storage of its own, and a form without the right one is refused. `SameSite=Strict` is the second layer.
 - Five wrong tries from one address in 15 minutes lock sign-in from that address for 15 minutes; twenty wrong tries from anywhere in an hour lock it for everyone for an hour. A locked sign-in is refused even with the right secret, so guessing can't continue through the lock, and the next good sign-in shows the lockouts since the last one.
 - Pages run no script. Every response carries the content security policy `default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'`.
@@ -32,6 +32,7 @@ The owner decided on per-machine tokens, and a small web UI protected by a secre
 - **The admin secret as the machines' credential.** Rejected: it would sit on every machine, and rotating it would disconnect them all.
 - **Signed tokens (JWT) instead of stored hashes.** Rejected: revoking one needs a stored list anyway, and a lookup by hash is simpler and revokes at once.
 - **A slow password hash (Argon2) for tokens.** Rejected: tokens carry 256 random bits, so brute force is already out of reach. The admin secret is at least 32 characters and its sign-in is rate limited and locked out.
+- **A session fingerprint derived from the secret.** Rejected in round 1 of [PR #68](https://github.com/Hexsis-LLC/orc-notes/pull/68)'s review: an unsalted SHA-256 of the secret in every session row and backup would let anyone holding a backup test guesses at full speed. A slow KDF with a stored salt would keep sessions across restarts, but restarts are rare, and a random fingerprint stores nothing to attack.
 - **The OS keychain for the machine token.** Rejected for now, as above; revisit once releases are signed.
 
 Accepted on 2026-11-30 ([decision](../product-decisions.md#give-each-machine-its-own-sync-token)).

@@ -203,6 +203,32 @@ mod given_a_signed_in_admin {
     }
 
     #[tokio::test]
+    async fn when_the_service_restarts_with_the_same_secret_then_the_session_has_ended() {
+        let (mut service, session) = setup().await;
+        service.restart().await;
+
+        let reply = service.get("/", Some(&session.cookie)).await;
+
+        assert_eq!(reply.header("location").as_deref(), Some("/sign-in"));
+    }
+
+    #[tokio::test]
+    async fn then_the_database_holds_nothing_derived_from_the_secret() {
+        let (service, _session) = setup().await;
+        let hashed = orcnotes_sync_server::secrets::hash(&service.secret);
+        let fingerprint_from_the_secret =
+            orcnotes_sync_server::secrets::hash(&format!("orcnotes-sync session {hashed}"));
+
+        let stored = service.running().state.store.all_text().expect("reads");
+
+        assert!(
+            !stored.contains(&hashed)
+                && !stored.contains(&fingerprint_from_the_secret)
+                && !stored.contains(&service.secret)
+        );
+    }
+
+    #[tokio::test]
     async fn then_every_page_carries_the_security_headers() {
         let (service, session) = setup().await;
         let mut pages = Vec::new();
