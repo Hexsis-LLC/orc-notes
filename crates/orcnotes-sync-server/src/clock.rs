@@ -18,13 +18,22 @@ impl Clock for SystemClock {
     }
 }
 
-/// A clock that runs with the system's, plus an offset a test can add to.
+/// A clock that runs with the system's, plus an offset a test can add to,
+/// and that a test can stop.
 #[derive(Default)]
 pub struct ShiftedClock {
     offset: Mutex<Duration>,
+    stopped: Mutex<Option<OffsetDateTime>>,
 }
 
 impl ShiftedClock {
+    /// Stops the clock at the current time; [`ShiftedClock::advance`] still
+    /// moves it.
+    pub fn stop(&self) {
+        let mut stopped = self.stopped.lock().expect("clock lock");
+        stopped.get_or_insert_with(OffsetDateTime::now_utc);
+    }
+
     /// Moves the clock forward by `by`.
     pub fn advance(&self, by: Duration) {
         let mut offset = self.offset.lock().expect("clock lock");
@@ -34,7 +43,11 @@ impl ShiftedClock {
 
 impl Clock for ShiftedClock {
     fn now(&self) -> OffsetDateTime {
-        OffsetDateTime::now_utc() + *self.offset.lock().expect("clock lock")
+        let offset = *self.offset.lock().expect("clock lock");
+        match *self.stopped.lock().expect("clock lock") {
+            Some(at) => at + offset,
+            None => OffsetDateTime::now_utc() + offset,
+        }
     }
 }
 

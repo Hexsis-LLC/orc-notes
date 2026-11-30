@@ -12,6 +12,7 @@ mod given_one_address {
     #[tokio::test]
     async fn when_it_connects_an_eleventh_time_in_a_minute_then_it_is_rate_limited() {
         let service = TestService::start().await;
+        service.clock.stop();
         for _ in 0..10 {
             service
                 .connect(&orcnotes_sync_server::secrets::connect_token())
@@ -45,6 +46,7 @@ mod given_a_connected_machine {
     #[tokio::test]
     async fn when_it_sends_more_than_its_burst_then_it_is_rate_limited() {
         let (service, _session, token) = setup().await;
+        service.clock.stop();
         let mut statuses = Vec::new();
         for _ in 0..101 {
             statuses.push(service.machine_get("/v1/hello", &token, None).await.status);

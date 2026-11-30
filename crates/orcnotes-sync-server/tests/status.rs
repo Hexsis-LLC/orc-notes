@@ -194,7 +194,7 @@ mod given_an_open_stream {
         let (_service, _session, mut stream) = setup().await;
         stream.next_event("hello", WAIT).await;
 
-        let received = stream.read_for(Duration::from_millis(700)).await;
+        let received = stream.read_for(Duration::from_millis(1500)).await;
 
         assert!(
             received
