@@ -77,3 +77,26 @@ The core-invariant and scope-guard patterns don't apply: this track adds no core
 
 - Commit: 201f7c9
 - Human verification: not claimed; Track mode, agent-verified
+
+## Phase 3: Switch the updater on and add `orcnotes update`
+
+### Inputs read
+
+- Phase 2's learning; ADR 0011; `orcnotes_core::updates`; the app's `updater.rs`, `commands.rs`, `ipc.rs`, `lib.rs`, and Settings; `tauri-plugin-updater` 2.14.1's source (`Builder`, `Config`, `UpdaterExt`).
+
+### Task observations
+
+- T3.1 and T3.2 (`c9af41a`): the plugin deserialises `plugins.updater` from `tauri.conf.json` when it loads, and `pubkey` is required there, so the committed key and the endpoint live in the config as well as in the core; `config.rs` tests that they agree. `AppReleaseSource` blocks on the plugin's async check, so `check_for_updates` runs it with `spawn_blocking`, and the automatic check runs on its own thread once an hour, which `is_due` limits to once a day. A mock app has no plugin, so the app manages `updater::Loaded` beside the plugin and the update commands refuse without it instead of panicking. The IPC test skips `restart_app`, which would restart the test process. `check_for_updates` left the read-only boundary test: it writes `settings.json` and may reach the network.
+- T3.3 and T3.4 (`bf17d18`, formatted in `4893c08` and `753d83a`): the front end routes `orcnotes://update` to Settings at Updates with `{update: true}`, and Settings starts the install from `onMount`, not an `$effect` (the autofixer's advice). `orcnotes update` reuses `NO_CHANGE` and adds `UPDATES_OFF` and `NOT_BUNDLED_CLI`; `orcnotes update checks on|off` is the runnable advice for `UPDATES_OFF`. Its tests hard-link the built CLI into a temporary `Orc Notes.app` and stand in `open` on `PATH`.
+- T3.5 (`2b10456`): the register's note on "Show every update setting", and notes on ADRs 0004, 0007, and 0011; the desktop design's Settings and command table.
+
+### Decisions and corrections
+
+- A real update is verified only at the release after the first (AC-009); until then `brew upgrade --cask --greedy orc-notes` is the fallback, in `install.md` (the orchestrator's ruling 4 of 2026-11-30, recorded here because the plan can change only through a revise).
+- The overview still says the agent acknowledges each newer release once; the CLI doesn't do that yet, and revision 2's FR-011 no longer asks for it. Raised with the orchestrator.
+- A workspace named `update` would have the reference `orcnotes://update`, which the app now reads as the update hand-off. Raised with the orchestrator.
+
+### Phase completion
+
+- Commit: 753d83a
+- Human verification: not claimed; Track mode, agent-verified

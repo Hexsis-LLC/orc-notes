@@ -4,7 +4,7 @@
   "executionId": "2026-11-30T07-09-31-964Z",
   "trackId": "release-homebrew",
   "status": "in_progress",
-  "checkpoint": "P2:completed",
+  "checkpoint": "P3:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -453,15 +453,15 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "753d83a",
+      "mergeCommit": "753d83a",
+      "verification": "All Phase 3 tasks complete at 753d83a; task check passed (Vitest 633, Rust 3,327, 0 failed).",
+      "approval": "Track approval mode (persisted, policy v2).",
       "blocker": null
     },
     "T3.1": {
@@ -472,16 +472,34 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c9af41a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "packaging/updater/update-key.pub is a copy of ~/.orcnotes-release/updater.key.pub (152 bytes, minisign key F564685F5516E2CE); only the .pub file was read. updates::UPDATER_PUBLIC_KEY include_str!s it; UPDATER_ENDPOINT is the latest release's latest.json. Tests: the core's key equals the committed file; tauri.conf.json's plugins.updater pubkey and endpoints equal the core's.",
+      "approval": "Track approval mode (persisted, policy v2); revision 2, owner's decision 3 of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The key and endpoint are in tauri.conf.json too, because the plugin requires pubkey in its config when it loads."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2",
+        "sources": [
+          {
+            "path": "packaging/updater/update-key.pub",
+            "sha256": "b380b7f9bf6607fae32fdf0510e5767f2fddeb15023ddf0984d327dfa27cef1d"
+          },
+          {
+            "path": "crates/orcnotes-core/src/updates.rs",
+            "sha256": "9b22ebde614bfa7a266207fc8b1a9e915595b8521fe5a73a538e0d16bcab9bc6"
+          }
+        ]
+      }
     },
     "T3.2": {
       "commitGroup": "updater",
@@ -492,16 +510,40 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c9af41a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "ENABLED is true; status.reason only when checks are off (CHECKS_OFF_REASON). AppReleaseSource asks the plugin's check on a blocking thread; automatic_check_with runs hourly and asks at most once a day (test: twice in a day asks once; off asks none). install_update downloads, verifies, installs with update-progress events, refuses UPDATES_OFF; restart_app restarts on request. The app manages updater::Loaded with the plugin; without it the commands refuse. Boundary, capability, and IPC pins updated (29 commands). Settings: Update app enabled for a newer release, progress, Restart Orc Notes; autofixer clean. CSP unchanged, no remote origin in the webview. task check passed at 753d83a: Vitest 633, Rust 3,327, 0 failed.",
+      "approval": "Track approval mode (persisted, policy v2); revision 2 and the orchestrator's ruling 4 (no launch-based AC-005 check).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "check_for_updates left the read-only boundary test: it writes settings.json and may reach the network."
+        ],
+        "failedApproaches": [
+          "Starting the install from an $effect; the autofixer advised against state writes there, so it starts from onMount."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.3, T3.4",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/updater.rs",
+            "sha256": "ed7124380e6bd15eab0538ff726230493f0272c6556c0dbf4ae26bccbfe15812"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/ipc.rs",
+            "sha256": "2832a05b336db6be9a37fe1c80bb20d7807506466640247adb2c62c4e6e42bb9"
+          },
+          {
+            "path": "apps/desktop/src/routes/about/+page.svelte",
+            "sha256": "f0cfff66de91a504cf62eeabffe0e0f7e65950e29dcc152a17feb20907ef8f8a"
+          }
+        ]
+      }
     },
     "T3.3": {
       "commitGroup": "update-handoff",
@@ -512,16 +554,32 @@
         "P2",
         "T3.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "bf17d18",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "The front end routes orcnotes://update (launch URL and while running) to Settings at Updates with {update: true}, never to resolve_reference; Settings starts install_update once on open and offers Restart Orc Notes. Tests: deep-links.test.ts (routes to /about with the state, not resolved as a reference); about.svelte.test.ts (installs without a press, then asks to restart, never restarts by itself). Nothing touches a session or entry: install_update and restart_app manage the app only. Formatted in 4893c08 and 753d83a; task check passed at 753d83a.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The hand-off link is handled in the front end's deep-link router, before references."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "A workspace named update has the reference orcnotes://update, which the app now reads as the hand-off; raised with the orchestrator."
+        ],
+        "nextAction": "T3.5",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/deep-links.ts",
+            "sha256": "ca05611da90ee1141be310e8bc37c986b5299a8764bdfa4f1465590532f4d35a"
+          }
+        ]
+      }
     },
     "T3.4": {
       "commitGroup": "update-handoff",
@@ -532,16 +590,32 @@
         "P2",
         "T3.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "bf17d18",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "orcnotes update (Kind::Skills, no workspace, no network) opens orcnotes://update with `open -a <the app the CLI is inside>` and returns {handed_off, from, to}; orcnotes update checks on|off sets the shared switch. Refusals: NOT_BUNDLED_CLI (names brew install --cask hexsis-llc/tap/orc-notes), UPDATES_OFF (advice orcnotes update checks on, proven by a test that runs it and retries), NO_CHANGE (names the version found). 11 tests in crates/orcnotes/tests/update.rs with the CLI hard-linked into a temporary Orc Notes.app and a stand-in open. Codes added before STALE_SESSIONS; contract pins, skill (Updates section, error rows, refusal order), docs/development/cli.md, and ADR 0004 updated. task check passed at 753d83a.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "orcnotes update checks on|off was added as the runnable advice FR-011 allows for UPDATES_OFF."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The overview says the agent acknowledges each newer release once; the CLI doesn't, and revision 2's FR-011 dropped it; raised with the orchestrator."
+        ],
+        "nextAction": "T3.5",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/update.rs",
+            "sha256": "8148749b91dcf40bcd1f2a3278fbd9cfab2bcfe316691d6722cf80da3f400cf1"
+          }
+        ]
+      }
     },
     "T3.5": {
       "commitGroup": "update-docs",
@@ -553,16 +627,32 @@
         "T3.3",
         "T3.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "2b10456",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Changed note on 'Show every update setting, built and switched off' (switched on); dated notes on ADR 0011 and ADR 0007; docs/design/desktop-app.md Settings, command table (install_update, restart_app), and events (update-progress, orcnotes://update). The overview's CLI line already names orcnotes update. Agreement search (switched off, isn't published, RELEASE_TRACK_SETS, DISABLED_REASON, orcnotes update) over docs, skill, and the app: every current doc amended or agrees; ADR 0011's title keeps its text under the note. Link and anchor check: 0 bad.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 4: the dry run.",
+        "sources": [
+          {
+            "path": "docs/adr/0011-desktop-app-updater.md",
+            "sha256": "c5caa41553ea65931c40599f6cac5fa92f812983db372c6d8e661c0bd7b7713b"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "42e8eaabf5b651be8815af690c5752e5985c527b76de1916135a254fb811dc04"
+          }
+        ]
+      }
     },
     "T3.6": {
       "id": "T3.6",
@@ -576,15 +666,15 @@
         "T3.4",
         "T3.5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "753d83a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Agent-verified in track mode: the counting-source and once-a-day tests read; orcnotes update run from a CLI inside a temporary Orc Notes.app and from a plain build, with temporary HOME, ORCNOTES_DATA_DIR, and CLAUDE_CONFIG_DIR, through every refusal (crates/orcnotes/tests/update.rs); no built app launched. task check passed at 753d83a: Vitest 633, Rust 3,327, 0 failed. Human verification not claimed.",
+      "approval": "Track approval mode (persisted, policy v2).",
       "blocker": null
     },
     "P4": {
