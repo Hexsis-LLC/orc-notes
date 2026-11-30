@@ -153,3 +153,15 @@ fn given_both_templates_rendered_when_makepkg_prints_the_pkgbuild_s_srcinfo_then
         render_srcinfo(&template("SRCINFO.in"), "0.4.0", SHA256).unwrap()
     );
 }
+
+// Arch's package guidelines ask for a pkgdesc of 80 characters or fewer
+// (review #61).
+#[test]
+fn given_the_pkgbuild_template_then_its_pkgdesc_is_80_characters_or_fewer() {
+    let pkgdesc = template("PKGBUILD.in")
+        .lines()
+        .find_map(|line| line.strip_prefix("pkgdesc='")?.strip_suffix('\''))
+        .map(str::to_owned)
+        .unwrap();
+    assert!(pkgdesc.chars().count() <= 80, "{pkgdesc}");
+}

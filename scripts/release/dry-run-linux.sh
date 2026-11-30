@@ -13,7 +13,7 @@
 # sudo), so `pacman -Q` is the same before and after, and it checks that.
 # makepkg's folders and HOME are all in one temporary folder. It never opens
 # the app. On the way out, even after a failure or Ctrl-C, it deletes:
-# - the binaries;
+# - the binaries, including the copies build-linux.sh stages for the tarball;
 # - the archive;
 # - the package;
 # - the temporary folder.
@@ -30,11 +30,20 @@ fail() {
 cd "$(git rev-parse --show-toplevel)"
 command -v makepkg >/dev/null || fail "\`makepkg\` isn't on PATH; the dry run builds the AUR package with it (pacman's own package has it)"
 command -v bsdtar >/dev/null || fail "\`bsdtar\` isn't on PATH; ask the owner to run \`sudo pacman -S --needed libarchive\`"
+# makepkg checks that the package's runtime dependencies are installed, and
+# packages under fakeroot. The dry run installs nothing, so each must already
+# be there (`pacman -T` only asks).
+depends=$(sed -n '/^depends=(/,/^)/p' packaging/aur/PKGBUILD.in | sed -n "s/^[[:space:]]*'\([^']*\)'.*/\1/p" | paste -sd ' ' -)
+[ -n "$depends" ] || fail "packaging/aur/PKGBUILD.in lists no depends; the dry run checks them"
+# shellcheck disable=SC2086
+missing=$(pacman -T $depends fakeroot | paste -sd ' ' - || true)
+[ -z "$missing" ] \
+  || fail "makepkg needs $missing installed; ask the owner to run \`sudo pacman -S --needed $missing\`, then run this again"
 
 out=target/release-dry-run-linux
 scratch=$(mktemp -d)
 cleanup() {
-  rm -rf "$scratch"
+  rm -rf "$scratch" "$out/stage"
   rm -f "$out"/*.tar.gz target/release/orcnotes-desktop target/release/orcnotes
 }
 trap cleanup EXIT

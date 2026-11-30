@@ -3,7 +3,7 @@
 pkgname=orc-notes-bin
 pkgver={{version}}
 pkgrel=1
-pkgdesc='Local tracker where orchestrator agents keep their commitments: the desktop app and the orcnotes CLI'
+pkgdesc='Local tracker where orchestrator agents keep their commitments: app and CLI'
 arch=('x86_64')
 url='https://github.com/Hexsis-LLC/orc-notes'
 license=('MIT')

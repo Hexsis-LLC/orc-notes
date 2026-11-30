@@ -47,8 +47,13 @@ case "$RELEASE_OUT" in
   *..*) fail "RELEASE_OUT is \"$RELEASE_OUT\"; it must not contain .." ;;
 esac
 
-dry_run=false
-[ "$RELEASE_DRY_RUN" = 1 ] && dry_run=true
+# Only 1 asks for a dry run and only empty for a release: any other value
+# would otherwise give a marked build.
+case "$RELEASE_DRY_RUN" in
+  "") dry_run=false ;;
+  1) dry_run=true ;;
+  *) fail "RELEASE_DRY_RUN is \"$RELEASE_DRY_RUN\"; set it to 1 for a dry run, or unset it (\`unset RELEASE_DRY_RUN\`) for a release" ;;
+esac
 if ! $dry_run; then
   [ -z "$(git status --porcelain)" ] \
     || fail "the working tree has uncommitted changes; a release is built only from a commit (\`git status\` lists them), or set RELEASE_DRY_RUN=1 for a dry run"
@@ -164,9 +169,11 @@ install -m644 "$icons/icon.png" "$stage/icons/512x512.png"
 install -m644 LICENSE "$stage/LICENSE"
 
 asset="Orc.Notes_${version}_linux_x86_64.tar.gz"
-# The same files in the same order, owned by root, at the commit's time.
+# The same files in the same order, owned by root, at the commit's time, and
+# with the same modes whatever the umask: folders and the binaries 0755, the
+# other files 0644.
 mtime=$(git log -1 --format=%ct)
-tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$mtime" \
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$mtime" --mode='u=rwX,go=rX' \
   -czf "$out/$asset" -C "$out/stage" "$top"
 
 listed=$(tar -tzf "$out/$asset" | grep -v '/$' | sort)
