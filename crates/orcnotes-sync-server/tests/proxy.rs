@@ -99,3 +99,28 @@ mod given_a_limiter_that_remembers_three_keys {
         assert!(limiter.keys() <= 3);
     }
 }
+
+mod given_a_limiter_at_its_cap_holding_one_spent_address {
+    use orcnotes_sync_server::limits::{Limiter, SIGN_INS};
+    use time::OffsetDateTime;
+
+    const SPENT: &str = "192.0.2.1";
+
+    fn setup() -> (Limiter, OffsetDateTime) {
+        let limiter = Limiter::with_max_keys(SIGN_INS, 4);
+        let now = OffsetDateTime::now_utc();
+        while limiter.check(SPENT, now).is_ok() {}
+        for n in 2..=4 {
+            let _ = limiter.check(&format!("192.0.2.{n}"), now);
+        }
+        (limiter, now)
+    }
+
+    #[test]
+    fn when_a_new_address_makes_it_evict_then_the_spent_address_stays_spent() {
+        let (limiter, now) = setup();
+        let _ = limiter.check("192.0.2.5", now);
+
+        assert!(limiter.check(SPENT, now).is_err());
+    }
+}

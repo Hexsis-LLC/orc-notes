@@ -37,8 +37,8 @@ struct Bucket {
 }
 
 /// The most keys a limiter remembers. Rotating addresses can't grow its
-/// memory past this: full buckets are forgotten first, and when every key is
-/// still spending, the limiter starts over.
+/// memory past this: full buckets are forgotten first, then the fuller half,
+/// so spent buckets are kept.
 pub const MAX_KEYS: usize = 10_000;
 
 /// A limiter for one rate, keyed by address or machine.
@@ -72,11 +72,7 @@ impl Limiter {
     pub fn check(&self, key: &str, now: OffsetDateTime) -> Result<(), u64> {
         let mut buckets = self.buckets.lock().expect("limiter lock");
         if !buckets.contains_key(key) && buckets.len() >= self.max_keys {
-            let rate = self.rate;
-            buckets.retain(|_, bucket| refill(rate, bucket, now) < rate.burst);
-            if buckets.len() >= self.max_keys {
-                buckets.clear();
-            }
+            self.evict(&mut buckets, now);
         }
         let bucket = buckets.entry(key.to_string()).or_insert(Bucket {
             tokens: self.rate.burst,
@@ -90,6 +86,29 @@ impl Limiter {
         } else {
             let wait = (1.0 - tokens) / self.rate.per_second;
             Err(wait.ceil().max(1.0) as u64)
+        }
+    }
+}
+
+impl Limiter {
+    /// Makes room for new keys by forgetting the fullest buckets: every full
+    /// one, which remembers nothing a fresh bucket wouldn't, then, while it's
+    /// still at its cap, the fuller half. Spent buckets are forgotten last, so
+    /// rotating through new addresses can't refill one that's spent.
+    fn evict(&self, buckets: &mut HashMap<String, Bucket>, now: OffsetDateTime) {
+        let rate = self.rate;
+        buckets.retain(|_, bucket| refill(rate, bucket, now) < rate.burst);
+        if buckets.len() < self.max_keys {
+            return;
+        }
+        let mut by_tokens: Vec<(String, f64)> = buckets
+            .iter()
+            .map(|(key, bucket)| (key.clone(), refill(rate, bucket, now)))
+            .collect();
+        by_tokens.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let forget = buckets.len() - self.max_keys / 2;
+        for (key, _) in by_tokens.into_iter().take(forget) {
+            buckets.remove(&key);
         }
     }
 }

@@ -407,3 +407,41 @@ mod given_one_address_signing_in_quickly {
         );
     }
 }
+
+mod given_a_wrong_sign_in_try {
+    use super::*;
+
+    async fn setup() -> TestService {
+        let service = TestService::start().await;
+        service.try_sign_in(&support::wrong_secret(), None).await;
+        service
+    }
+
+    #[tokio::test]
+    async fn when_six_days_pass_then_the_overview_still_counts_it() {
+        let service = setup().await;
+        service.clock.advance(time::Duration::days(6));
+        let session = service.sign_in().await;
+
+        let page = service.get("/", Some(&session.cookie)).await;
+
+        assert!(
+            page.body
+                .contains("Wrong sign-in tries in the last 7 days: 1.")
+        );
+    }
+
+    #[tokio::test]
+    async fn when_seven_days_pass_then_the_overview_no_longer_counts_it() {
+        let service = setup().await;
+        service.clock.advance(time::Duration::days(7));
+        let session = service.sign_in().await;
+
+        let page = service.get("/", Some(&session.cookie)).await;
+
+        assert!(
+            page.body
+                .contains("Wrong sign-in tries in the last 7 days: 0.")
+        );
+    }
+}

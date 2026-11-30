@@ -54,8 +54,7 @@ CREATE TABLE admin_sessions (
     hash TEXT PRIMARY KEY,
     secret_fingerprint TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    previous_sign_in_at TEXT
+    expires_at TEXT NOT NULL
 );
 CREATE TABLE wrong_sign_ins (
     day TEXT PRIMARY KEY,
@@ -113,7 +112,6 @@ pub struct Machine {
 pub struct AdminSession {
     pub secret_fingerprint: String,
     pub expires_at: String,
-    pub previous_sign_in_at: Option<String>,
 }
 
 /// Why a machine couldn't be added.
@@ -405,26 +403,18 @@ impl Store {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
         let at = clock::format(now);
-        let previous: Option<String> = tx
-            .query_row(
-                "SELECT at FROM events WHERE kind = 'sign_in' ORDER BY id DESC LIMIT 1",
-                [],
-                |row| row.get(0),
-            )
-            .optional()?;
         tx.execute(
             "DELETE FROM admin_sessions WHERE expires_at <= ?1",
             params![at],
         )?;
         tx.execute(
-            "INSERT INTO admin_sessions (hash, secret_fingerprint, created_at, expires_at, previous_sign_in_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
+            "INSERT INTO admin_sessions (hash, secret_fingerprint, created_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4)",
             params![
                 cookie_hash,
                 secret_fingerprint,
                 at,
-                clock::format(now + lifetime),
-                previous
+                clock::format(now + lifetime)
             ],
         )?;
         insert_event(&tx, &at, "sign_in", None, Some(address), None)?;
@@ -437,14 +427,13 @@ impl Store {
         Ok(self
             .conn()
             .query_row(
-                "SELECT secret_fingerprint, expires_at, previous_sign_in_at FROM admin_sessions
+                "SELECT secret_fingerprint, expires_at FROM admin_sessions
                  WHERE hash = ?1 AND expires_at > ?2",
                 params![cookie_hash, clock::format(now)],
                 |row| {
                     Ok(AdminSession {
                         secret_fingerprint: row.get(0)?,
                         expires_at: row.get(1)?,
-                        previous_sign_in_at: row.get(2)?,
                     })
                 },
             )
