@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "operationId": "revise-5a148cf89092b5d4a787728bb2195aff",
+  "kind": "revise",
+  "status": "completed",
+  "approvalDigest": "de82ad953a04b2ad159175f1a74f1f71ba4bdda39e4e66ab7c6c672dd60a71c2",
+  "baseCommit": "30b03c75fb4724dbdfa96da64dea3f4354b64766",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "8ef083c4c71d7e33e9c8477add5083daad2bc03cb617299ee8fb91c87c0dd1c6"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/dependency-context.json",
+      "sha256": "90210e0e6af66296ccf8ca3a96aafe4751186119981200614cc13efdbb22000f"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/executions/execution-2026-11-30T07-14-06-004Z.json",
+      "sha256": "e81067751aa6e0d5ba28cd8476f4f9bb93d69be5956f7304654ff27166eaee33"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/learning.md",
+      "sha256": "f433d709f66cae7b996904f2a007dff5ade50f41c3bbbb76828fa9ccefa2eff7"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/plan.md",
+      "sha256": "bd3c5aa78f235e7b2caf078bbf99a55eeecb7bddb04644db3b1e299067c008d8"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/revisions/revision-4.md",
+      "sha256": "7f57540ae7b876034be39e9c6a936e949a0acf09bd082765d78e96f5db6eddbc"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/state.json",
+      "sha256": "2ebc7d98d1527c4c1e291f4411db0020f747853d88fa0a71ea0d4932f0ecfa82"
+    }
+  ]
+}

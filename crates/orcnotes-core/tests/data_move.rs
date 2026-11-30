@@ -1092,3 +1092,263 @@ mod given_a_build_that_only_checks {
         assert!(!data_move::waiting(base.path()).unwrap());
     }
 }
+
+// The conflict's advice to keep the new database, after a run killed before
+// it copied the other files, still carries them over (#51).
+mod given_the_new_database_kept_after_a_kill_before_the_files_were_copied {
+    use super::*;
+
+    #[test]
+    fn when_the_next_run_finishes_the_move_then_every_other_file_arrives() {
+        let base = Base::new();
+        let conn = base.with_old_folder();
+        let old_before = snapshot(&base.old());
+        base.kill_at(Stop::AfterCommit);
+        // An old process writes once, so the next run sees the conflict.
+        conn.execute("INSERT INTO kept (title) VALUES ('late')", [])
+            .unwrap();
+        drop(conn);
+        let error = data_move::resolve(base.path()).unwrap_err();
+        let keep_new = error.details.unwrap()["keep_new"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            std::process::Command::new("sh")
+                .args(["-c", &keep_new])
+                .status()
+                .unwrap()
+                .success()
+        );
+        data_move::resolve(base.path()).unwrap();
+        let new = snapshot(&base.new_folder());
+        for name in [
+            "settings.json",
+            "ornotes.db.backup-v4-20261129",
+            "logs/one.log",
+            "logs/two.log",
+        ] {
+            assert_eq!(
+                new.get(Path::new(name)),
+                old_before.get(Path::new(name)),
+                "{name}"
+            );
+        }
+    }
+}
+
+// A file in the old folder the user can't read stops the move after its
+// commit; the refusal names that file and how to make it readable, not the
+// disk (#51).
+#[cfg(unix)]
+mod given_a_file_in_the_old_folder_the_user_cant_read {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn unreadable(base: &Base) -> PathBuf {
+        let path = base.old().join("ornotes.db.backup-v4-20261129");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        path
+    }
+
+    #[test]
+    fn when_the_move_runs_then_the_refusal_names_the_file() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        let path = unreadable(&base);
+        let error = data_move::resolve(base.path()).unwrap_err();
+        assert_eq!(
+            error.details.unwrap()["path"],
+            path.to_string_lossy().as_ref()
+        );
+    }
+
+    #[test]
+    fn when_the_move_runs_then_the_advice_makes_the_old_folder_readable() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        unreadable(&base);
+        let error = data_move::resolve(base.path()).unwrap_err();
+        assert!(
+            error
+                .message
+                .contains(&format!("`chmod -R u+rX '{}'`", base.old().display())),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn when_its_advice_is_followed_then_the_next_run_finishes_the_move() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        unreadable(&base);
+        let error = data_move::resolve(base.path()).unwrap_err();
+        for command in error.message.split('`').skip(1).step_by(2) {
+            if command.starts_with("chmod") {
+                let status = std::process::Command::new("sh")
+                    .args(["-c", command])
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "`{command}` failed");
+            }
+        }
+        assert!(data_move::resolve(base.path()).unwrap().is_some());
+    }
+}
+
+// The new folder is the user's alone from the moment it exists, so a kill
+// right after it's made leaves no folder others can read (#51).
+#[cfg(unix)]
+mod given_a_move_killed_right_after_making_the_new_folder {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn then_the_new_folder_is_readable_only_by_the_user() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        base.kill_at(Stop::AfterClaim);
+        let mode = std::fs::metadata(base.new_folder())
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+}
+
+// A file appears at its own name only whole: killed after a file is copied
+// and before it is renamed in, the copy exists only under its temporary
+// name (#51, which found the torn-file test passing with a direct copy).
+mod given_a_move_killed_before_a_copied_file_is_renamed_in {
+    use super::*;
+
+    #[test]
+    fn then_no_other_file_is_at_its_own_name_yet() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        base.kill_at(Stop::BeforeFileRename);
+        let placed: Vec<PathBuf> = snapshot(&base.new_folder())
+            .into_keys()
+            .filter(|path| {
+                let text = path.to_string_lossy();
+                !text.contains("move-from-ornotes") && text != names::DATABASE_FILE
+            })
+            .collect();
+        assert_eq!(placed, Vec::<PathBuf>::new());
+    }
+}
+
+// The conflict's advice to keep the old database, followed exactly, moves
+// it in on the next run (NFR-004, #51).
+mod given_both_folders_hold_a_database_and_the_old_one_is_kept {
+    use super::*;
+
+    #[test]
+    fn when_the_next_run_resolves_then_the_old_data_moves_in() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        base.with_new_database();
+        let error = data_move::resolve(base.path()).unwrap_err();
+        let keep_old = error.details.unwrap()["keep_old"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            std::process::Command::new("sh")
+                .args(["-c", &keep_old])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(data_move::resolve(base.path()).unwrap().is_some());
+        assert_eq!(
+            titles(&base.new_folder().join(names::DATABASE_FILE)),
+            vec!["first", "second", "third"]
+        );
+    }
+}
+
+// Advice that works whatever the unreadable layout (review 6108650818): one
+// recursive `chmod` on the folder being copied from, and never moving the
+// old folder itself away.
+#[cfg(unix)]
+mod given_an_old_folder_with_parts_the_user_cant_read {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn refused(base: &Base) -> orcnotes_core::Error {
+        data_move::resolve(base.path()).unwrap_err()
+    }
+
+    /// Runs the advice's fix; the `orcnotes` it then names is the next
+    /// resolve.
+    fn follow(error: &orcnotes_core::Error) {
+        let fixes = error
+            .message
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|command| command.starts_with("chmod"));
+        for command in fixes {
+            let status = std::process::Command::new("sh")
+                .args(["-c", command])
+                .status()
+                .unwrap();
+            assert!(status.success(), "`{command}` failed");
+        }
+    }
+
+    // A folder that can be listed but not entered.
+    fn with_logs_at_0600(base: &Base) {
+        std::fs::set_permissions(
+            base.old().join("logs"),
+            std::fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn when_a_folder_inside_is_at_0600_then_the_advice_makes_the_whole_folder_readable() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        with_logs_at_0600(&base);
+        let error = refused(&base);
+        assert!(
+            error
+                .message
+                .contains(&format!("`chmod -R u+rX '{}'`", base.old().display())),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn when_a_folder_inside_is_at_0600_and_the_advice_is_followed_then_the_move_finishes() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        with_logs_at_0600(&base);
+        follow(&refused(&base));
+        assert!(data_move::resolve(base.path()).unwrap().is_some());
+    }
+
+    #[test]
+    fn when_the_old_folder_itself_is_unreadable_then_the_advice_never_moves_it_away() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        std::fs::set_permissions(base.old(), std::fs::Permissions::from_mode(0o300)).unwrap();
+        let error = refused(&base);
+        std::fs::set_permissions(base.old(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(!error.message.contains("move it out"), "{}", error.message);
+    }
+
+    #[test]
+    fn when_the_old_folder_itself_is_unreadable_and_the_advice_is_followed_then_the_move_finishes()
+    {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        std::fs::set_permissions(base.old(), std::fs::Permissions::from_mode(0o300)).unwrap();
+        follow(&refused(&base));
+        assert!(data_move::resolve(base.path()).unwrap().is_some());
+    }
+}
