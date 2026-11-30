@@ -4,6 +4,17 @@ import { toasts } from './toasts.svelte';
 import { api, ApiError } from '$lib/api';
 
 /**
+ * Whether this run has explained an old link. Stored text keeps old links
+ * for good, so the toast shows for the first one only.
+ */
+let oldLinkExplained = false;
+
+/** Lets the next old link explain itself again, for tests. */
+export function forgetOldLinkExplained(): void {
+	oldLinkExplained = false;
+}
+
+/**
  * The one router every reference goes through: the Open reference field,
  * a deep link, and an orcnotes:// link in Markdown (ADR 0009). The core
  * parses and resolves the reference, then the app goes to its route. On
@@ -20,14 +31,15 @@ export async function openReference(
 		};
 	}
 	// A link from before the rename to Orc Notes opens the same place, and
-	// the person learns the new form once, with the new link to copy.
+	// the person learns the new form once a run, with the new link to copy.
 	const rewritten = rewriteOldReference(reference);
 	try {
 		const { route } = await api.resolveReference(rewritten ?? reference);
 		// The route is an app path the backend built from a parsed reference.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		await goto(route);
-		if (rewritten) {
+		if (rewritten && !oldLinkExplained) {
+			oldLinkExplained = true;
 			toasts.show('That was an old OR Notes link. Links now start orcnotes://.', {
 				glyph: 'link',
 				action: {

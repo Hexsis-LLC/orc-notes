@@ -43,6 +43,7 @@ apps/desktop/src-tauri/tests/config.rs # pins the old scheme the app registers
 apps/desktop/src-tauri/tests/data_move_record.rs # the record names the old folder
 apps/desktop/src-tauri/tests/deep_link.rs # tests of old links
 apps/desktop/src/lib/nav/deep-links.test.ts # tests of old links
+apps/desktop/src/lib/nav/open.test.ts # tests of old links
 apps/desktop/src/lib/markdown/Markdown.test.ts # tests of old links in Markdown
 apps/desktop/src/lib/components/shell/Toaster.svelte.test.ts # tests the old-link toast
 apps/desktop/src/routes/workspaces.svelte.test.ts # tests the moved-data notice

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { goto } from '$app/navigation';
 import { settle } from '$lib/testing/entries';
 import { listenForDeepLinks } from './deep-links';
+import { forgetOldLinkExplained } from './open';
 import { toasts } from './toasts.svelte';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
@@ -45,6 +46,7 @@ describe('Given the app launched from an old OR Notes link, ornotes://ws/entry/e
 
 	beforeEach(async () => {
 		toasts.clear();
+		forgetOldLinkExplained();
 		mockIPC(
 			(command, args) => {
 				if (command === 'plugin:deep-link|get_current') return ['ornotes://ws/entry/e1'];
