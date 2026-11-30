@@ -282,6 +282,8 @@ mod given_twenty_wrong_tries_from_one_address {
         let service = TestService::start().await;
         for _ in 0..20 {
             service.try_sign_in(&support::wrong_secret(), None).await;
+            // Past the sign-in rate limit's refill, which isn't under test here.
+            service.clock.advance(time::Duration::seconds(2));
         }
         service
     }
@@ -358,5 +360,37 @@ mod given_wrong_tries_every_day_for_forty_days {
             .expect("counts");
 
         assert!(days <= orcnotes_sync_server::store::WRONG_SIGN_IN_DAYS);
+    }
+}
+
+mod given_one_address_signing_in_quickly {
+    use super::*;
+
+    async fn setup() -> TestService {
+        let service = TestService::start().await;
+        service.clock.stop();
+        for _ in 0..10 {
+            service.try_sign_in(&support::wrong_secret(), None).await;
+        }
+        service
+    }
+
+    #[tokio::test]
+    async fn when_it_tries_an_eleventh_time_at_once_then_it_is_asked_to_wait() {
+        let service = setup().await;
+
+        let reply = service.try_sign_in(&service.secret.clone(), None).await;
+
+        assert!(reply.status == 429 && reply.header("retry-after").is_some());
+    }
+
+    #[tokio::test]
+    async fn when_it_waits_two_seconds_then_the_right_secret_signs_in() {
+        let service = setup().await;
+        service.clock.advance(time::Duration::seconds(2));
+
+        let reply = service.try_sign_in(&service.secret.clone(), None).await;
+
+        assert_eq!(reply.status, 303);
     }
 }

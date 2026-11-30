@@ -70,6 +70,7 @@ pub struct AppState {
     pub public_url: String,
     pub trust_proxy: bool,
     pub connects: Limiter,
+    pub sign_ins: Limiter,
     pub machine_requests: Limiter,
     pub log: LogSink,
     pub shutdown: watch::Receiver<bool>,
@@ -168,6 +169,7 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
         public_url: config.public_url.clone(),
         trust_proxy: config.trust_proxy,
         connects: Limiter::new(limits::CONNECTS),
+        sign_ins: Limiter::new(limits::SIGN_INS),
         machine_requests: Limiter::new(limits::MACHINE_REQUESTS),
         log: options.log,
         shutdown: shutdown_rx.clone(),
@@ -357,15 +359,15 @@ async fn log_requests(
     response
 }
 
-/// The client's address: the connection's, or with `trust_proxy`, the last
-/// address in `X-Forwarded-For`, the one the proxy in front of the service
-/// added.
-pub fn client_address(
-    state: &AppState,
-    headers: &axum::http::HeaderMap,
-    peer: SocketAddr,
-) -> String {
-    if state.trust_proxy
+/// The client's address: the connection's, or, with `trust_proxy` and only
+/// when the connection comes from a private or loopback address, as a reverse
+/// proxy on Docker's network does, the last address in `X-Forwarded-For`,
+/// the one that proxy added. A client reaching the service from a public
+/// address can't choose the address it's counted under.
+pub fn client_ip(trust_proxy: bool, headers: &axum::http::HeaderMap, peer: SocketAddr) -> IpAddr {
+    let peer_ip = peer.ip().to_canonical();
+    if trust_proxy
+        && is_private(peer_ip)
         && let Some(forwarded) = headers
             .get_all("x-forwarded-for")
             .iter()
@@ -375,9 +377,28 @@ pub fn client_address(
             .rfind(|value| !value.is_empty())
         && let Ok(ip) = forwarded.parse::<IpAddr>()
     {
-        return ip.to_string();
+        return ip.to_canonical();
     }
-    peer.ip().to_string()
+    peer_ip
+}
+
+/// The key a client's rate limits count under: its IPv4 address, or its
+/// IPv6 address's /64, since one client usually holds a whole /64.
+pub fn rate_key(ip: IpAddr) -> String {
+    match ip {
+        IpAddr::V4(ip) => ip.to_string(),
+        IpAddr::V6(ip) => {
+            let s = ip.segments();
+            format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3])
+        }
+    }
+}
+
+fn is_private(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
+        IpAddr::V6(ip) => ip.is_loopback() || ip.is_unique_local() || ip.is_unicast_link_local(),
+    }
 }
 
 /// Refuses a data folder the service can't write, with the fix.

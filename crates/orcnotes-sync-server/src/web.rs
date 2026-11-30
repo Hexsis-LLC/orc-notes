@@ -173,8 +173,20 @@ pub async fn sign_in(
     headers: HeaderMap,
     Form(form): Form<SignInForm>,
 ) -> Response {
-    let address = crate::client_address(&state, &headers, peer);
+    let ip = crate::client_ip(state.trust_proxy, &headers, peer);
+    let address = ip.to_string();
     let now = state.clock.now();
+    if let Err(wait) = state.sign_ins.check(&crate::rate_key(ip), now) {
+        let mut response = sign_in_refused(
+            StatusCode::TOO_MANY_REQUESTS,
+            format!("Too many sign-in tries from this address. Try again in {wait} seconds."),
+        );
+        response.headers_mut().insert(
+            header::RETRY_AFTER,
+            HeaderValue::from_str(&wait.to_string()).expect("a number is a header value"),
+        );
+        return response;
+    }
     let given = secrets::digest(&form.secret);
     if !secrets::digests_equal(&given, &state.secret_digest) {
         if let Err(error) = state.store.record_wrong_sign_in(now) {

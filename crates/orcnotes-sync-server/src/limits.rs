@@ -16,6 +16,13 @@ pub const CONNECTS: Rate = Rate {
     per_second: 10.0 / 60.0,
     burst: 10.0,
 };
+/// Sign-in tries: 30 a minute per address, in bursts of 10. Not a lockout:
+/// it protects the service's resources, and a client waits seconds, not
+/// minutes, so it can't keep the owner out.
+pub const SIGN_INS: Rate = Rate {
+    per_second: 0.5,
+    burst: 10.0,
+};
 /// Machine requests: 20 a second per machine, in bursts of 100.
 pub const MACHINE_REQUESTS: Rate = Rate {
     per_second: 20.0,
@@ -27,27 +34,47 @@ struct Bucket {
     at: OffsetDateTime,
 }
 
+/// The most keys a limiter remembers. Rotating addresses can't grow its
+/// memory past this: full buckets are forgotten first, and when every key is
+/// still spending, the limiter starts over.
+pub const MAX_KEYS: usize = 10_000;
+
 /// A limiter for one rate, keyed by address or machine.
 pub struct Limiter {
     rate: Rate,
+    max_keys: usize,
     buckets: Mutex<HashMap<String, Bucket>>,
 }
 
 impl Limiter {
     pub fn new(rate: Rate) -> Limiter {
+        Limiter::with_max_keys(rate, MAX_KEYS)
+    }
+
+    /// A limiter that remembers at most `max_keys` keys.
+    pub fn with_max_keys(rate: Rate, max_keys: usize) -> Limiter {
         Limiter {
             rate,
+            max_keys,
             buckets: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// How many keys it remembers now.
+    pub fn keys(&self) -> usize {
+        self.buckets.lock().expect("limiter lock").len()
     }
 
     /// Takes one token for `key`. `Err` holds how many whole seconds to wait
     /// before the next one, for `Retry-After`.
     pub fn check(&self, key: &str, now: OffsetDateTime) -> Result<(), u64> {
         let mut buckets = self.buckets.lock().expect("limiter lock");
-        if buckets.len() > 10_000 {
+        if !buckets.contains_key(key) && buckets.len() >= self.max_keys {
             let rate = self.rate;
             buckets.retain(|_, bucket| refill(rate, bucket, now) < rate.burst);
+            if buckets.len() >= self.max_keys {
+                buckets.clear();
+            }
         }
         let bucket = buckets.entry(key.to_string()).or_insert(Bucket {
             tokens: self.rate.burst,

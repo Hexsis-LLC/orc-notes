@@ -236,9 +236,10 @@ pub async fn connect(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
 ) -> Response {
-    let address = crate::client_address(&state, &headers, peer);
+    let ip = crate::client_ip(state.trust_proxy, &headers, peer);
+    let address = ip.to_string();
     let now = state.clock.now();
-    if let Err(wait) = state.connects.check(&address, now) {
+    if let Err(wait) = state.connects.check(&crate::rate_key(ip), now) {
         return rate_limited(
             "RATE_LIMITED",
             "Too many connects from this address. Wait and try again.",
