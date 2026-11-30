@@ -121,6 +121,9 @@
 				void updates.refetch();
 			})
 		].map((pending) => pending.catch(() => null));
+		// An install that ended while these were being registered sent its
+		// event to nobody, so read the status again once both listen.
+		void Promise.all(stops).then(() => updates.refetch());
 		// Stopping fails only when the IPC behind it is already gone.
 		return () => {
 			for (const stop of stops) void stop.then((unlisten) => unlisten?.()).catch(() => {});

@@ -702,3 +702,30 @@ describe('Given Update app pressed, and the download done before the install end
 		]).toEqual([true, false]);
 	});
 });
+
+describe('Given an install that ends while Settings opens, before it listens', () => {
+	beforeEach(async () => {
+		// The first read sees the install under way; it ends straight after,
+		// and its event goes to nobody.
+		let reads = 0;
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () =>
+				updateStatus(
+					true,
+					undefined,
+					reads++ === 0
+						? { state: 'installing', downloaded: 100, total: 100 }
+						: { state: 'installed', version: '0.3.1' }
+				)
+		});
+		await show();
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it reads the status again once it listens, and asks the person to restart', () => {
+		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
+	});
+});
