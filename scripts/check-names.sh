@@ -22,11 +22,15 @@ set -euo pipefail
 root=${1:-$(git rev-parse --show-toplevel)}
 cd "$root"
 allow_file=scripts/check-names.allow
+# What may join "or" and "notes": nothing, a space, `_`, `-`, or a
+# non-breaking space, as the character or as `&nbsp;`.
+nbsp=$'\xc2\xa0'
+joiner="([ _-]|&nbsp;|$nbsp)?"
 # Matched with case ignored.
-pattern='(^|[^a-z0-9])or[ _-]?notes|com\.exaby73'
+pattern="(^|[^a-z0-9])or${joiner}notes|com\\.exaby73"
 # Matched with case: a camelCase name, such as fromOrNotes, where a word
 # ends just before "Or", which the pattern above lets pass for "major notes".
-camel='[a-z0-9](Or|OR)[ _-]?(Notes|NOTES)'
+camel="[a-z0-9](Or|OR)${joiner}(Notes|NOTES)"
 
 fail() {
   echo "check-names: $*" >&2
@@ -79,7 +83,7 @@ split_names() {
   done < <(git -c core.quotePath=false grep -Il '' -- "${pathspecs[@]}")
   [ "${#files[@]}" -gt 0 ] || return 0
   perl -0777 -ne '
-    while (/(?:^|[^a-z0-9])(or)[ \t]*\r?\n[ \t]*(?:(?:\/\/|#|\*|<!--|--)[ \t]*)?notes/gi) {
+    while (/(?:^|[^a-z0-9])(or)[ \t]*\r?\n[ \t]*(?:(?:\/\/[\/!]?|#|\*|<!--|--|>)[ \t]*)?notes/gi) {
       my $at = $-[1];
       my $line = 1 + (substr($_, 0, $at) =~ tr/\n//);
       my $start = rindex($_, "\n", $at) + 1;
@@ -88,7 +92,7 @@ split_names() {
       $end = length($_) if $end < 0;
       my $joined = substr($_, $start, $break - $start) . " " . substr($_, $break + 1, $end - $break - 1);
       $joined =~ s/^\s+//;
-      $joined =~ s/\s*(?:\/\/|#|\*|<!--|--)?\s+/ /g;
+      $joined =~ s/\s*(?:\/\/[\/!]?|#|\*|<!--|--|>)?\s+/ /g;
       print "$ARGV:$line:$joined\n";
     }
   ' "${files[@]}"

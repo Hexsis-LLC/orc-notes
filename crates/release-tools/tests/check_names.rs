@@ -167,6 +167,55 @@ mod given_an_old_name_split_across_lines {
     }
 }
 
+// More ways a name gets split or joined (#51).
+mod given_an_old_name_split_across_doc_comments_or_quotes {
+    use super::*;
+
+    #[test]
+    fn when_rust_doc_comments_wrap_it_then_it_fails() {
+        for text in [
+            "/// Opens the database the OR\n/// Notes CLI wrote.\n",
+            "//! The OR\n//! Notes core.\n",
+        ] {
+            let repo = Repo::new("");
+            repo.write("src/lib.rs", text);
+            assert_eq!(repo.check().0, 1, "{text:?} passed");
+        }
+    }
+
+    #[test]
+    fn when_a_markdown_quote_wraps_it_then_it_fails() {
+        let repo = Repo::new("");
+        repo.write("docs/adr.md", "> Amended: the OR\n> Notes app.\n");
+        assert_eq!(repo.check().0, 1);
+    }
+}
+
+mod given_an_old_name_joined_by_a_non_breaking_space {
+    use super::*;
+
+    #[test]
+    fn when_written_as_an_html_entity_then_it_fails() {
+        let repo = Repo::new("");
+        repo.write("src/Notice.svelte", "<p>Your OR&nbsp;Notes data</p>\n");
+        assert_eq!(repo.check().0, 1);
+    }
+
+    #[test]
+    fn when_written_as_the_character_then_it_fails() {
+        let repo = Repo::new("");
+        repo.write("src/notice.ts", "const name = 'OR\u{a0}Notes';\n");
+        assert_eq!(repo.check().0, 1);
+    }
+
+    #[test]
+    fn when_camel_case_is_joined_by_one_then_it_fails() {
+        let repo = Repo::new("");
+        repo.write("src/notice.ts", "const fromOr\u{a0}Notes = 1;\n");
+        assert_eq!(repo.check().0, 1);
+    }
+}
+
 mod given_an_old_name_in_a_file_path {
     use super::*;
 
