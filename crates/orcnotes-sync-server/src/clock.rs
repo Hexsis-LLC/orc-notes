@@ -1,5 +1,6 @@
-//! The service's clock. Token expiry, lockouts, sessions, and rate limits read
-//! the time through it, so tests can move it forward.
+//! The service's clock. Token expiry, sessions, rate limits, and the daily
+//! counts of wrong sign-ins read the time through it, so tests can move it
+//! forward.
 
 use std::sync::Mutex;
 use time::{Duration, OffsetDateTime};
