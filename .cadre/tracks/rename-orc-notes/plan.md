@@ -143,9 +143,9 @@ The repository is `Hexsis-LLC/orc-notes`, the owner's machine runs Orc Notes on 
 - [x] T6.2 Run `task bench` and record the numbers against NFR-003; record in the phase's learning how PR #41 was handled (merged first and covered, or to be revised) (NFR-003, FR-011, AC-010). <!-- commit: bace875f786b8c9906393d560a7796fa7213d56e -->
   - Task dependencies: T6.1
   - Commit group: repository
-- [ ] T6.3 User Manual Verification
+- [x] T6.3 User Manual Verification <!-- commit: 74ae0df1ddced7bf8d5976896193ec73fe0b940f -->
 
-- Phase completion commit: pending
+- Phase completion commit: `bace875f786b8c9906393d560a7796fa7213d56e`
 
 ## Phase 7: Review round 3 remediation (#51)
 
@@ -182,15 +182,15 @@ The nine findings of PR #44's review round 3 (reviews 6108336800 and 6108272287)
 - [x] T7.9 Name Orc Notes in `scripts/bootstrap.sh`'s header and drop its names-check allowlist rule (#51; FR-012). <!-- commit: 30b03c75fb4724dbdfa96da64dea3f4354b64766 -->
   - Task dependencies: none
   - Commit group: bootstrap-name
-- [ ] T7.10 Advise one recursive `chmod -R u+rX` on the folder being copied from, the old folder or its backup, for an unreadable file or folder after the commit, and never moving the old folder itself away; test a folder inside at `0600` and the old folder unreadable, each running the advice (review 6108650818; FR-004, NFR-004).
+- [x] T7.10 Advise one recursive `chmod -R u+rX` on the folder being copied from, the old folder or its backup, for an unreadable file or folder after the commit, and never moving the old folder itself away; test a folder inside at `0600` and the old folder unreadable, each running the advice (review 6108650818; FR-004, NFR-004). <!-- commit: 0c19caf4057748ec972f091834074dad3b3a3d10 -->
   - Task dependencies: none
   - Commit group: unreadable-layouts
-- [ ] T7.11 Catch names wrapped in nested Markdown quotes or after a non-breaking space, and joined by `&#160;`, `&#xa0;`, `\u00a0`, or `\u{a0}`, with a test for each (review 6108650818; FR-012).
+- [x] T7.11 Catch names wrapped in nested Markdown quotes or after a non-breaking space, and joined by `&#160;`, `&#xa0;`, `\u00a0`, or `\u{a0}`, with a test for each (review 6108650818; FR-012). <!-- commit: c84643b7697cd95a4cfe0244b0cb03d1cb0ca0f3 -->
   - Task dependencies: none
   - Commit group: names-check-forms
-- [ ] T7.12 User Manual Verification
+- [x] T7.12 User Manual Verification <!-- commit: 2ca18465ed40ddbc3280e831e1666c090bbe1b86 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `2ca18465ed40ddbc3280e831e1666c090bbe1b86`
 
 ## Phase 8: Track-level User Manual Verification
 
@@ -198,9 +198,9 @@ The nine findings of PR #44's review round 3 (reviews 6108336800 and 6108272287)
 
 The human verifies the complete track against the approved specification and acceptance criteria, including AC-012 on the owner's machine and AC-013 after the Cadre refresh.
 
-- [ ] T8.1 User Manual Verification
+- [x] T8.1 User Manual Verification <!-- commit: 74ae0df1ddced7bf8d5976896193ec73fe0b940f -->
 
-- Phase completion commit: pending
+- Phase completion commit: `74ae0df1ddced7bf8d5976896193ec73fe0b940f`
 
 ## Approval
 

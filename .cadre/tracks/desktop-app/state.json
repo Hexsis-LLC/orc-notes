@@ -3,8 +3,8 @@
   "trackId": "desktop-app",
   "title": "Desktop app (read-only)",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 17,
   "dependencies": [],
   "commits": {
@@ -13,34 +13,36 @@
     "dependencyContext": "op:revise-c2b3fabd134bb9733912266705cbc357"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "2aa0c25ade00e5d6d7a7201f666661ddb28a504b",
-    "expectedCommit": "cadre(implement): start desktop-app",
-    "approvedArtifacts": [
-      "executions/execution-2026-11-29T18-32-13-212Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-11-29T18:32:13.212Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-11-29T18-32-13-212Z",
     "journal": "executions/execution-2026-11-29T18-32-13-212Z.json",
-    "mode": "parallel",
     "approvalMode": "autonomous",
     "approvalPolicyVersion": 2,
+    "planRevision": 17,
     "graphDigest": "41a51fb00ed714857c99836f3fa96a4010b82effdcd23d11d9f87b740083111f",
-    "planRevision": 17
+    "headCommit": "d06c566c3899fa51eafc396b0fad9c2a2e222eaf",
+    "completedAt": "2026-11-30T12:25:04.404Z"
   },
-  "lastExecution": {
-    "executionId": "2026-11-29T18-07-41-758Z",
-    "journal": "executions/execution-2026-11-29T18-07-41-758Z.json",
-    "approvalMode": "autonomous",
-    "approvalPolicyVersion": 2,
-    "planRevision": 16,
-    "graphDigest": "9baa4a37f2c5c1f6778d46ae8e2283e1e074e33fc208e054b60346fa95e121ff"
-  },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-11-30T12:45:02.938Z",
+      "outcome": "clean",
+      "executionId": "2026-11-29T18-32-13-212Z",
+      "planRevision": 17,
+      "graphDigest": "41a51fb00ed714857c99836f3fa96a4010b82effdcd23d11d9f87b740083111f",
+      "reviewedHead": "d06c566c3899fa51eafc396b0fad9c2a2e222eaf",
+      "commitRange": "1e9a4273e14d9061ee639efb2148a650232dede2..d06c566c3899fa51eafc396b0fad9c2a2e222eaf",
+      "reviewEvidence": "Clean Autonomous review of desktop-app (spec revision 14, plan revision 17), cumulative range 1e9a427..d06c566 (execution 2026-11-29T18-32-13-212Z, head d06c566). The final execution changed no product file: it only recorded T10.1, the owner's acceptance of the installed Homebrew release 0.3.0 (built from 74ae0df) against AC-030, with NFR-005's three interaction targets accepted without hand timings (issue #46); d06c566 differs from 74ae0df only in README.md, docs and a quick record. This review pass checked the acceptance evidence and verification, not the 623-file cumulative diff line by line: that code was reviewed in PR #22's three rounds (the round-3 Medium and Low fixed in 03f3a2e and 4f4cfaf before merge as c577992), and its later renamed and release paths in PR #44's, #52's and #50's rounds, all findings fixed. No Autonomous finding is open. Verification: task check passed on main at 2888104, whose product is d06c566 plus PR #57 (Vitest 650, Rust 3,401, 0 failed); task check at d06c566 itself stopped only at the names check on two README.md lines, which PR #57's allowlist line fixes. The clean-review checkpoint in state.json was written by hand, as the review skill describes. Open issues left for later, outside this review: #40 (the tracking-health read contract), #18 and #54 (dogfood reports), #47 (licence notices).",
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "30ef876af968fdea21f1472cf599e6082ddad84c1ec8d5466d240d927098d01e",
+        "confirmedAt": "2026-11-30T12:51:23.839Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -653,6 +655,14 @@
     {
       "action": "refresh",
       "commit": "op:refresh-8fabf35acb4a35826b020d196c6fceff"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-61d2953a0e4dc654bf8e798928ff5b30"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-9cbc536163c60c619ec3f3555861961f"
     }
   ],
   "autonomousReview": {
@@ -661,7 +671,9 @@
     "authorizedAt": "2026-11-28T23:43:24.319Z",
     "initialBaseCommit": "1e9a4273e14d9061ee639efb2148a650232dede2",
     "specCommit": "op:revise-e253932a9e3620330cb2d338a44883ee",
-    "checkpoint": "implementing",
-    "findings": []
+    "checkpoint": "completed",
+    "findings": [],
+    "reviewedExecutionId": "2026-11-29T18-32-13-212Z",
+    "reviewedHead": "d06c566c3899fa51eafc396b0fad9c2a2e222eaf"
   }
 }

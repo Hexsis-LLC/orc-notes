@@ -3,8 +3,8 @@
   "schemaVersion": 1,
   "executionId": "2026-11-30T08-10-49-670Z",
   "trackId": "rename-orc-notes",
-  "status": "in_progress",
-  "checkpoint": "P7:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -16,8 +16,8 @@
   "graphDigest": "813fcaca485885ee923c823c824f92286b7dbeed7a3c4de4346a44bc884ef697",
   "baseCommit": "fab2b17068ed4cc27e9503dd9f912933806ff5de",
   "startedAt": "2026-11-30T08:10:49.670Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-11-30T12:40:10.928Z",
+  "headCommit": "8ba7247eb0799b475f0a4451ecd4d9aaccf2c3ea",
   "nodes": {
     "P1": {
       "id": "P1",
@@ -1003,15 +1003,15 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "bace875f786b8c9906393d560a7796fa7213d56e",
+      "mergeCommit": "bace875f786b8c9906393d560a7796fa7213d56e",
+      "verification": "All Phase 6 tasks complete at bace875 (T6.1, T6.2); T6.3 verified on the owner's install of 0.3.0 (built from 74ae0df, which contains bace875); task check passed on main at 2888104.",
+      "approval": "Owner's acceptance relayed by the orchestrator on 2026-11-30; track approval mode, policy v2.",
       "blocker": null
     },
     "T6.1": {
@@ -1112,15 +1112,15 @@
         "T6.1",
         "T6.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Phase 6 cutover verified on 2026-11-30. Repository: `gh repo view Hexsis-LLC/or-notes` resolves to Hexsis-LLC/orc-notes (public), so the rename and redirect hold (AC-011, T6.1 at bace875). Owner's machine (AC-012): the owner installed Orc Notes 0.3.0 (built from 74ae0df) with `brew install --cask hexsis-llc/tap/orc-notes`; their data moved from com.exaby73.ornotes to com.hexsis.orcnotes, and the old `ornotes` CLI and skill were removed after the CLI refused them. The orchestrator checked, read-only: both workspaces (or-notes, kerrigan-platform) are in the new data folder, `orcnotes --version` prints 0.3.0, the orcnotes skill is installed and acknowledged, and `ornotes` is no longer on PATH. No agent read the backup folder; the owner accepted the install. Refresh: refresh 20261130 (e71c0fb, approved by the orchestrator) renamed product.md, guidelines.md, tech-stack.md and the project name, changing no archived file; its diff was read. Checks: task bench passed at bace875 (T6.2; CLI reads 9.4 ms, writes 10.9 ms, desktop reads under 6 ms); task check passed on main at 2888104 (Vitest 650, Rust 3,401, 0 failed), whose product includes 74ae0df.",
+      "approval": "Owner's explicit acceptance relayed by the orchestrator on 2026-11-30: \"You can resolve orcnotes://or-notes/entry/e83 now as well.\" Track approval mode, policy v2.",
       "blocker": null
     },
     "P7": {
@@ -1574,15 +1574,15 @@
         "P6",
         "P7"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
+      "mergeCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
+      "verification": "T8.1 recorded: AC-012 verified on the owner's machine; AC-013 met as worded by refresh 20261130, with the two patterns and three track folders left for the next refresh; task check passed on main at 2888104.",
+      "approval": "Owner's acceptance relayed by the orchestrator on 2026-11-30; track approval mode, policy v2.",
       "blocker": null
     },
     "T8.1": {
@@ -1598,15 +1598,15 @@
         "P6",
         "P7"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Track verified against the spec on the first Homebrew release, 0.3.0 (built from 74ae0df), which carries the whole rename (PR #44 as 298084d, PR #52 as 0aa66cd). AC-012: verified on the owner's machine on 2026-11-30 (data moved to com.hexsis.orcnotes with both workspaces; old `ornotes` CLI and skill removed after being refused; new skill installed and acknowledged; `orcnotes --version` prints 0.3.0; `ornotes` off PATH), as recorded in T6.3; the backup folder and the orchestrator's resumed session were not checked separately and rest on the owner's acceptance. AC-013: met as the spec words it. Approved refresh 20261130 (e71c0fb) made product.md, guidelines.md, tech-stack.md and the project's name say Orc Notes, and changed no archived Cadre file (it only moved two quick records, byte-for-byte, into archive/.quick/); issue #49 is closed. Still to rename, outside AC-013's wording but on T2.1's list: patterns/actionable-refusals.md and patterns/core-invariant-guards.md, and the desktop-app, tracking-health and release-homebrew track folders; refresh 20261130 deferred them until after PR #50 because active seeds pin those pattern hashes, and scripts/check-names.allow keeps their lines. They need one more refresh, the one that archives the completed tracks. AC-001 to AC-011 were verified in Phases 1 to 7. task check passed on main at 2888104 (Vitest 650, Rust 3,401, 0 failed).",
+      "approval": "Owner's explicit acceptance of the installed 0.3.0, relayed by the orchestrator on 2026-11-30: \"You can resolve orcnotes://or-notes/entry/e83 now as well.\" Track approval mode, policy v2.",
       "blocker": null
     }
   }
