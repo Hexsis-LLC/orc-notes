@@ -84,10 +84,8 @@ tag_commit=$(gh api "repos/$RELEASE_REPOSITORY/commits/$tag" --jq .sha 2>/dev/nu
 
 # --- The release: the Mac flow's, draft or published. ---
 
-state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) \
+gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft >/dev/null 2>&1 \
   || fail "$RELEASE_REPOSITORY has no release $tag; the Mac flow makes it first: run \`scripts/release/publish-release.sh <release out dir> $tag\` on the Mac, then run this again"
-draft=false
-[ "$state" = true ] && draft=true
 assets=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name') \
   || fail "can't list the release $tag's files with \`gh\`; check \`gh auth status\` can reach $RELEASE_REPOSITORY"
 
@@ -119,14 +117,20 @@ other_bytes() {
 }
 
 # Stops unless the release's file `name` is this build's, with advice for
-# what it found.
+# what it found. `stage` is before or after this run's upload, which says
+# what a failed download has changed.
 require_same() {
-  local name=$1 status=0
+  local name=$1 stage=$2 status=0
   same_as_build "$name" || status=$?
   case $status in
     0) ;;
     1) other_bytes "$name" ;;
-    *) fail "can't download $name from the release $tag to compare it with this build's, so nothing was changed; check \`gh auth status\` and the release on GitHub, then run this again" ;;
+    *)
+      if [ "$stage" = before ]; then
+        fail "can't download $name from the release $tag to compare it with this build's, so nothing was changed; check \`gh auth status\` and the release on GitHub, then run this again"
+      fi
+      fail "uploaded $name to the release $tag, but can't download it back to compare it with this build's; check \`gh auth status\` and the release on GitHub, then run this again, which compares the files already there"
+      ;;
   esac
 }
 
@@ -134,7 +138,7 @@ require_same() {
 missing=()
 for name in "${names[@]}"; do
   if grep -qxF "$name" <<<"$assets"; then
-    require_same "$name"
+    require_same "$name" before
   else
     missing+=("$name")
   fi
@@ -153,9 +157,7 @@ gh release upload "$tag" --repo "$RELEASE_REPOSITORY" "${uploads[@]}" \
 
 # Each uploaded file, downloaded back, must be this build's byte for byte.
 for name in "${missing[@]}"; do
-  require_same "$name"
+  require_same "$name" after
 done
 
-kind=published
-$draft && kind=draft
-echo "Attached $tarball_name and $sums_name to the $kind release $tag."
+echo "Attached $tarball_name and $sums_name to the release $tag."

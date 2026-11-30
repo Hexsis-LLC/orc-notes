@@ -442,6 +442,22 @@ mod given_a_release_whose_tarball_cant_be_downloaded {
     }
 }
 
+// After an upload, both files are on the release, so a download back that
+// fails mustn't say nothing changed (review #62).
+#[test]
+fn given_uploads_that_cant_be_downloaded_back_when_publishing_then_it_says_they_were_uploaded() {
+    let sandbox = released("draft");
+    sandbox.answer("upload-unreadable", "");
+    let result = publish(&sandbox, "v0.3.0");
+    assert!(
+        !result.success
+            && result.stderr.contains(&format!("uploaded {TARBALL}"))
+            && !result.stderr.contains("nothing was changed"),
+        "{}",
+        result.stderr
+    );
+}
+
 mod given_the_published_release {
     use super::*;
 

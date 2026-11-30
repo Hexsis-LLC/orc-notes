@@ -11,6 +11,7 @@
 #   release-sums     the release's SHA256SUMS
 #   release-files/   the release's other files, by name, for `gh release download --pattern`
 #   upload-corrupts  exists: `gh release upload` stores other bytes than it was given
+#   upload-unreadable  exists: `gh release upload` lists each file but stores none, so downloading it fails
 #
 # `gh release upload` adds each file to release-files/ and its name to
 # release-assets, as GitHub would.
@@ -77,7 +78,9 @@ case "$1 $2" in
         --*) ;;
         *)
           name=$(basename "$1")
-          if [ -e "$dir/upload-corrupts" ]; then
+          if [ -e "$dir/upload-unreadable" ]; then
+            :
+          elif [ -e "$dir/upload-corrupts" ]; then
             echo "corrupted in transit" >"$dir/release-files/$name"
           else
             cp "$1" "$dir/release-files/$name"
