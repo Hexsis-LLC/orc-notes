@@ -331,6 +331,82 @@ mod given_the_files_of_the_published_release {
     }
 }
 
+// A newer version already in place is never replaced by an older one
+// (review #62).
+mod given_a_newer_version_already_in_place {
+    use super::*;
+
+    fn newer_pkgbuild() -> String {
+        render_pkgbuild(&template("PKGBUILD.in"), "0.4.0", OTHER_SHA256).unwrap()
+    }
+
+    mod when_writing {
+        use super::*;
+
+        fn act() -> (Sandbox, Run) {
+            let sandbox = rendered();
+            std::fs::create_dir_all(package_dir(&sandbox)).unwrap();
+            std::fs::write(package_dir(&sandbox).join("PKGBUILD"), newer_pkgbuild()).unwrap();
+            let result = update(&sandbox, &["--write"]);
+            (sandbox, result)
+        }
+
+        #[test]
+        fn then_it_refuses_naming_the_newer_version() {
+            let (_, result) = act();
+            assert!(
+                !result.success && result.stderr.contains("0.4.0"),
+                "{}",
+                result.stderr
+            );
+        }
+
+        #[test]
+        fn then_the_newer_pkgbuild_stays() {
+            let (sandbox, _) = act();
+            assert_eq!(
+                std::fs::read_to_string(package_dir(&sandbox).join("PKGBUILD")).unwrap(),
+                newer_pkgbuild()
+            );
+        }
+    }
+
+    mod when_pushing {
+        use super::*;
+
+        fn act() -> (Sandbox, Run) {
+            let sandbox = rendered();
+            let clone = sandbox.path().join("seed");
+            git(
+                sandbox.path(),
+                &["clone", "--quiet", "aur.git", clone.to_str().unwrap()],
+            );
+            std::fs::write(clone.join("PKGBUILD"), newer_pkgbuild()).unwrap();
+            git(&clone, &["add", "PKGBUILD"]);
+            git(&clone, &["commit", "--quiet", "-m", "orc-notes-bin 0.4.0"]);
+            git(&clone, &["push", "--quiet", "origin", "HEAD:master"]);
+            let result = update(&sandbox, &["--push"]);
+            (sandbox, result)
+        }
+
+        #[test]
+        fn then_it_refuses_naming_the_newer_version() {
+            let (_, result) = act();
+            assert!(
+                !result.success && result.stderr.contains("0.4.0"),
+                "{}",
+                result.stderr
+            );
+        }
+
+        #[test]
+        fn then_it_adds_no_commit() {
+            let (sandbox, _) = act();
+            assert_eq!(aur_commits(&sandbox), 1);
+        }
+    }
+}
+
 mod given_no_release_for_the_tag {
     use super::*;
 

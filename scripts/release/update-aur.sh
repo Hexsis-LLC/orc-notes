@@ -90,6 +90,28 @@ published=$(awk -v name="$tarball" '$2 == name { print $1 }' "$work/$sums_name")
 
 # --- Show, write, or push. ---
 
+# Whether version $1 is newer than $2, as pacman orders versions: with
+# vercmp where pacman is, or with `sort -V`.
+newer() {
+  if command -v vercmp >/dev/null; then
+    [ "$(vercmp "$1" "$2")" -gt 0 ]
+  else
+    [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]
+  fi
+}
+
+# Stops when the PKGBUILD at $1, in the place $2 names, is for a newer
+# version than this one: an older release never replaces a newer one.
+refuse_downgrade() {
+  local existing
+  [ -f "$1" ] || return 0
+  existing=$(sed -n 's/^pkgver=//p' "$1")
+  [ -n "$existing" ] || return 0
+  if newer "$existing" "$version"; then
+    fail "$2 already holds orc-notes-bin $existing, newer than $version, and an older release never replaces a newer one; run this with v$existing's build instead"
+  fi
+}
+
 case $mode in
   show)
     echo "==> PKGBUILD"
@@ -102,6 +124,7 @@ case $mode in
     root=$(git rev-parse --show-toplevel 2>/dev/null) \
       || fail "this isn't a checkout of Orc Notes; run it from the repository, where --write copies the files into packaging/aur/orc-notes-bin/"
     dest="$root/packaging/aur/orc-notes-bin"
+    refuse_downgrade "$dest/PKGBUILD" packaging/aur/orc-notes-bin/
     if cmp -s "$pkgbuild" "$dest/PKGBUILD" && cmp -s "$srcinfo" "$dest/.SRCINFO"; then
       echo "packaging/aur/orc-notes-bin/ already holds orc-notes-bin $version's files; nothing to do."
       exit 0
@@ -120,6 +143,7 @@ case $mode in
       || fail "can't reach $AUR_REMOTE over SSH: --push needs an AUR account holding your SSH key, set up as \`docs/operations/release.md\` says under \"Set up the AUR account\". Until then, install with \`makepkg -si\` in packaging/aur/orc-notes-bin/"
     aur_git clone --quiet "$AUR_REMOTE" "$work/aur" 2>/dev/null \
       || fail "can't clone $AUR_REMOTE; check \`ssh aur@aur.archlinux.org help\` answers, then run this again"
+    refuse_downgrade "$work/aur/PKGBUILD" "the AUR's orc-notes-bin"
     cp "$pkgbuild" "$work/aur/PKGBUILD"
     cp "$srcinfo" "$work/aur/.SRCINFO"
     cd "$work/aur"
