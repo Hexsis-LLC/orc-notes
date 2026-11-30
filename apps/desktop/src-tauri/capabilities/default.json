@@ -1,7 +1,7 @@
 {
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "default",
-	"description": "The main window's only permissions (ADR 0007): the app's read commands, its skill commands, update-check switch, update install and restart, and quitting (Orc Notes' own management), the platform it runs on, revealing the data folder, listening to the app's events, dragging and zooming the window from its toolbar, reading the deep link that launched the app, writing to the clipboard, and opening http, https, and mailto links.",
+	"description": "The main window's only permissions (ADR 0007): the app's read commands, its skill commands, update-check switch, update install and restart, and quitting (Orc Notes' own management), the platform it runs on, revealing the data folder, listening to the app's events, dragging and zooming the window from its toolbar, closing it for Ctrl+W where there's no app menu, reading the deep link that launched the app, writing to the clipboard, and opening http, https, and mailto links.",
 	"windows": [
 		"main"
 	],
@@ -10,6 +10,7 @@
 		"core:event:allow-unlisten",
 		"core:window:allow-start-dragging",
 		"core:window:allow-internal-toggle-maximize",
+		"core:window:allow-close",
 		"deep-link:allow-get-current",
 		"clipboard-manager:allow-write-text",
 		{

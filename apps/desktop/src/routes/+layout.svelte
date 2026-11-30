@@ -2,6 +2,7 @@
 	import '$lib/styles/fonts.css';
 	import '$lib/styles/tokens.css';
 	import '$lib/styles/base.css';
+	import { getCurrentWindow } from '@tauri-apps/api/window';
 	import { onMount } from 'svelte';
 	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -95,6 +96,13 @@
 			// Where there's no app menu, as on Linux, Ctrl+, opens Settings.
 			event.preventDefault();
 			void goto(resolve('/about'));
+		} else if (shortcut === 'close') {
+			// Where there's no app menu, as on Linux, Ctrl+W closes the window;
+			// the app then hides it to the tray or quits (release-arch-linux FR-019).
+			event.preventDefault();
+			void getCurrentWindow()
+				.close()
+				.catch(() => {});
 		} else if (shortcut === 'quit') {
 			// Where there's no app menu, as on Linux, Ctrl+Q quits.
 			event.preventDefault();

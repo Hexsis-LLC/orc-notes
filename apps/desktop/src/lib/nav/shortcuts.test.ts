@@ -67,6 +67,10 @@ describe('Given the app shortcuts on Linux', () => {
 		expect(linux('q', { ctrlKey: true })).toBe('quit');
 	});
 
+	it('When Ctrl+W is pressed, then it closes the window', () => {
+		expect(linux('w', { ctrlKey: true })).toBe('close');
+	});
+
 	it('When Alt+Left is pressed, then it goes back', () => {
 		expect(linux('ArrowLeft', { altKey: true })).toBe('back');
 	});
@@ -99,5 +103,9 @@ describe('Given the app shortcuts on macOS', () => {
 
 	it('When Cmd+, is pressed, then it is left to the app menu', () => {
 		expect(shortcutFor(press(',', { metaKey: true }), 'macos')).toBeNull();
+	});
+
+	it('When Cmd+W is pressed, then it is left to the app menu', () => {
+		expect(shortcutFor(press('w', { metaKey: true }), 'macos')).toBeNull();
 	});
 });

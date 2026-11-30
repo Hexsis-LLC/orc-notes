@@ -5,11 +5,11 @@ import type { Platform } from '$lib/api/types';
  * The app-wide shortcuts. On macOS: Cmd+L, Cmd+Shift+C, Cmd+R, and Cmd+[ and
  * Cmd+] for back and forward; the app menu takes Settings and Quit. On
  * Linux, which has no app menu, Ctrl takes Cmd's place, Ctrl+, opens
- * Settings, Ctrl+Q quits, and Alt+Left and Alt+Right go back and forward too
- * (release-arch-linux FR-008).
+ * Settings, Ctrl+W closes the window, Ctrl+Q quits, and Alt+Left and
+ * Alt+Right go back and forward too (release-arch-linux FR-008).
  */
 export type Shortcut =
-	'open-reference' | 'copy-link' | 'refresh' | 'back' | 'forward' | 'settings' | 'quit';
+	'open-reference' | 'copy-link' | 'refresh' | 'back' | 'forward' | 'settings' | 'close' | 'quit';
 
 type Press = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>;
 
@@ -32,6 +32,7 @@ function linuxShortcut(event: Press): Shortcut | null {
 	if (!event.ctrlKey || event.metaKey || event.altKey) return null;
 	const key = event.key.toLowerCase();
 	if (key === ',' && !event.shiftKey) return 'settings';
+	if (key === 'w' && !event.shiftKey) return 'close';
 	if (key === 'q' && !event.shiftKey) return 'quit';
 	return commandKey(event);
 }
