@@ -2,13 +2,19 @@
 	Says once, on the workspace list, that the data moved from OR Notes into
 	Orc Notes' folder, and where the untouched original is kept (rename track
 	FR-005). Dismissing it hides it on this machine; Settings, About, keeps
-	saying it.
+	saying it. The focused Dismiss button goes with it, so `ondismiss` runs
+	first, for the page to move focus somewhere that stays.
 -->
 <script lang="ts">
 	import type { DataMoveRecord } from '$lib/api';
 	import { movedNotice } from '$lib/prefs/preferences.svelte';
 
-	let { record }: { record: DataMoveRecord } = $props();
+	let { record, ondismiss }: { record: DataMoveRecord; ondismiss: () => void } = $props();
+
+	function dismiss() {
+		ondismiss();
+		movedNotice.dismiss(record.moved_at);
+	}
 </script>
 
 {#if movedNotice.shows(record.moved_at)}
@@ -21,9 +27,7 @@
 				shows this too.
 			</p>
 		</div>
-		<button class="dismiss" type="button" onclick={() => movedNotice.dismiss(record.moved_at)}>
-			Dismiss
-		</button>
+		<button class="dismiss" type="button" onclick={dismiss}> Dismiss </button>
 	</section>
 {/if}
 

@@ -9,6 +9,7 @@
 	import { setCrumbs } from '$lib/nav/current.svelte';
 	import { placeHref } from '$lib/nav/map-place';
 	import { placeKey } from '$lib/nav/places';
+	import type { Attachment } from 'svelte/attachments';
 
 	setCrumbs(() => [{ label: 'Workspaces' }]);
 
@@ -16,6 +17,15 @@
 	const waiting = live(() => api.waitingOnYou());
 	// The move from OR Notes, said once (rename track FR-005); nothing shows when it can't be read.
 	const moved = live(() => api.dataMoveRecord());
+
+	// Where focus goes when the moved-data notice is dismissed.
+	let heading: HTMLElement | undefined;
+	const keepHeading: Attachment<HTMLElement> = (node) => {
+		heading = node;
+		return () => {
+			heading = undefined;
+		};
+	};
 
 	let count = $derived(cards.value?.workspaces.length ?? 0);
 	let queue = $derived(
@@ -27,7 +37,7 @@
 
 <div class="home">
 	<header class="head">
-		<h1>Workspaces</h1>
+		<h1 tabindex="-1" {@attach keepHeading}>Workspaces</h1>
 		{#if cards.value}
 			<p class="sub">
 				{count}
@@ -38,7 +48,7 @@
 	</header>
 
 	{#if moved.value}
-		<DataMovedNotice record={moved.value} />
+		<DataMovedNotice record={moved.value} ondismiss={() => heading?.focus()} />
 	{/if}
 
 	<section class="cards" aria-label="Workspaces">
@@ -128,6 +138,13 @@
 		margin: 0;
 		font: var(--type-title);
 		letter-spacing: -0.01em;
+	}
+	h1:focus {
+		outline: none;
+	}
+	h1:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 2px;
 	}
 	.sub {
 		margin: 0;

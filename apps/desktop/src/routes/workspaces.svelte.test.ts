@@ -156,6 +156,13 @@ describe('Given data the move from OR Notes brought into a new folder', () => {
 			expect(screen.queryByRole('region', { name: /OR Notes data/ })).toBeNull();
 		});
 
+		// Its button goes with it, so focus moves first (review A).
+		it('Then focus is on the Workspaces heading', () => {
+			expect(document.activeElement).toBe(
+				screen.getByRole('heading', { level: 1, name: 'Workspaces' })
+			);
+		});
+
 		it('Then it stays gone the next time the list renders', async () => {
 			render(Page);
 			await settle();
