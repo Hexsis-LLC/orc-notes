@@ -5,18 +5,19 @@ A dated record of the scan of `Hexsis-LLC/orc-notes`'s history for secrets, befo
 ## How it ran
 
 - **Tool:** gitleaks 8.30.1, through asdf as `.tool-versions` pins, with its default rules and `--redact`.
-- **What it read:** a mirror clone of `git@github.com:Hexsis-LLC/orc-notes.git` (`git clone --mirror`, brought up to date with `git remote update --prune`), which holds every branch, tag, and pull-request ref: 9 branches (`main`, `chore/cadre-refresh`, `chore/remove-gh-from-asdf`, `feat/desktop-app`, `feat/release-local`, `feat/rename-and-release`, `feat/skills-install-project`, `fix/data-move-round3`, `release-dry-run/desktop-app`), 26 pull-request refs, and no tags.
+- **What it read:** a mirror clone of `git@github.com:Hexsis-LLC/orc-notes.git` (`git clone --mirror`, brought up to date with `git remote update --prune`), which holds every branch, tag, and pull-request ref: 9 branches (`main`, `chore/cadre-refresh`, `chore/remove-gh-from-asdf`, `feat/desktop-app`, `feat/release-local`, `feat/rename-and-release`, `feat/skills-install-project`, `fix/data-move-round3`, `release-dry-run/desktop-app`), 25 pull-request refs, and no tags.
 - **Command:** `gitleaks git <mirror> --log-opts="--all --diff-merges=first-parent" --redact --report-format json --report-path <scratch>/report.json`. `--diff-merges=first-parent` makes each merge commit's changes part of the scan, which plain `--all` leaves out.
-- **Coverage:** gitleaks reported 612 commits scanned, about 36.7 MB, of the 613 commits the refs reach, 68 of them merges. Every one of the 613 has changes against its first parent.
+- **Coverage:** gitleaks reported 645 commits scanned, about 37.2 MB, of the 646 commits the refs reach, 70 of them merges. The one it didn't count, `9b1db7d41b0241c410623f1b5334d1acef14e3b6` ("Merge remote-tracking branch 'origin/main' into feat/release-local"), changes nothing: its tree is its first parent's, `b907a0b971387355b4b56174384cb45a2f1bf95e`, so it holds no content that isn't in a scanned commit.
+- Also scanned: the 7 commits of `feat/release-local` not yet pushed at the time, with `gitleaks git . --log-opts="origin/feat/release-local..HEAD"`.
 
 ## Result
 
-- **Findings: 0.** gitleaks reported no leaks.
+- **Findings: 0.** gitleaks reported no leaks in either scan.
 - Nothing needs rotating.
 
 ## Correction
 
-A first scan earlier the same day used `--log-opts="--all"`, which skips merge commits' changes, and reported 516 commits and 0 findings. This record replaces it.
+Two scans earlier the same day were replaced by this one: the first used `--log-opts="--all"`, which skips merge commits' changes, and reported 516 commits and 0 findings; the second reported 612 of 613 commits and 0 findings without naming the one it didn't count.
 
 ## Before the repository goes public
 
