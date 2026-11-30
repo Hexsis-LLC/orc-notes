@@ -83,8 +83,9 @@ macro_rules! release_mark {
 pub const RELEASE_MARK: &str = release_mark!();
 
 /// Whether this build may move the data folder from before the rename: only
-/// a release build marked by `scripts/release/build-macos.sh`, wherever that
-/// script runs, running from an app bundle. A debug or development build
+/// a release build marked by the release script, wherever that script runs,
+/// running as the installed app: from an app bundle on macOS, as
+/// [`LINUX_INSTALLED_APP`] on Linux. A debug or development build
 /// (`task app:dev`), or a bundle from a plain `tauri build` copied into
 /// `/Applications` to test deep links, never moves
 /// the real folder under an old CLI still in use (rename track, reviews
@@ -102,9 +103,23 @@ pub fn may_move_data() -> bool {
 /// marked the build, whether it is a debug build, and where the
 /// running executable is.
 pub fn may_move(release_mark: bool, debug: bool, exe: Option<&Path>) -> bool {
-    release_mark
-        && !debug
-        && exe.is_some_and(|exe| exe.to_string_lossy().contains(".app/Contents/MacOS/"))
+    release_mark && !debug && exe.is_some_and(is_installed_app)
+}
+
+/// Where the Linux package installs the app (release-arch-linux FR-004).
+pub const LINUX_INSTALLED_APP: &str = "/usr/bin/orc-notes";
+
+/// Whether the running executable is the installed app: on macOS, inside an
+/// app bundle; on Linux, the package's `/usr/bin/orc-notes`, which
+/// `current_exe` gives with every link resolved.
+fn is_installed_app(exe: &Path) -> bool {
+    if cfg!(target_os = "macos") {
+        exe.to_string_lossy().contains(".app/Contents/MacOS/")
+    } else if cfg!(target_os = "linux") {
+        exe == Path::new(LINUX_INSTALLED_APP)
+    } else {
+        false
+    }
 }
 
 /// The data folder, the store the commands read, and the host.

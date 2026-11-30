@@ -184,3 +184,34 @@ mod given_both_folders_hold_a_database {
         assert!(old_folder(&env).is_file());
     }
 }
+
+// A machine that never had OR Notes, such as a new Linux install, has no old
+// folder: the first command moves nothing and leaves only the new data
+// folder in the app-data folder (release-arch-linux FR-004, AC-004).
+mod given_no_old_data_folder {
+    use super::*;
+
+    fn act() -> (Env, Run) {
+        let env = Env::new();
+        let run = run(&env, &["--json", "init"]);
+        (env, run)
+    }
+
+    #[test]
+    fn when_the_first_command_runs_then_the_envelope_reports_no_move() {
+        let (_env, run) = act();
+        let envelope: Value = serde_json::from_str(&run.stdout).unwrap();
+        assert_eq!(envelope["data_moved"], Value::Null);
+    }
+
+    #[test]
+    fn when_the_first_command_runs_then_the_app_data_folder_holds_only_the_new_data_folder() {
+        let (env, _run) = act();
+        assert_inside_root(&env, &env.app_data());
+        let names: Vec<_> = std::fs::read_dir(env.app_data())
+            .unwrap()
+            .map(|item| item.unwrap().file_name())
+            .collect();
+        assert_eq!(names, vec![std::ffi::OsString::from(names::IDENTIFIER)]);
+    }
+}

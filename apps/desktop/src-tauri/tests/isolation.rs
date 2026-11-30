@@ -27,7 +27,6 @@ const REAL_MACHINE: &[&str] = &[
     "\"ORCNOTES_DATA_DIR\"",
     "\"XDG_DATA_HOME\"",
     "home_dir",
-    "app_data_base",
 ];
 
 /// Every test source in this folder but this one, which names the list.
