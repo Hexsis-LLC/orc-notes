@@ -36,12 +36,18 @@ fn rate_limited(code: &str, message: &str, retry_after: u64) -> Response {
     response
 }
 
+/// A failure inside the service. The caller gets a fixed message; the
+/// details go only to the service's log.
 fn store_failed(error: impl std::fmt::Display) -> Response {
-    self::error(
+    let mut response = self::error(
         StatusCode::INTERNAL_SERVER_ERROR,
         "SERVICE_ERROR",
-        &format!("The service couldn't read or write its database: {error}"),
-    )
+        crate::FAILED_MESSAGE,
+    );
+    response
+        .extensions_mut()
+        .insert(crate::LoggedError(error.to_string()));
+    response
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {

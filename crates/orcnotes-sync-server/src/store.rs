@@ -573,6 +573,13 @@ impl Store {
         Ok(rows)
     }
 
+    /// Runs SQL on the database, so a test can break it.
+    #[doc(hidden)]
+    pub fn execute_for_tests(&self, sql: &str) -> Result<()> {
+        self.conn().execute_batch(sql)?;
+        Ok(())
+    }
+
     /// Every stored text value in every table, for tests that check no token
     /// or secret is stored.
     #[doc(hidden)]

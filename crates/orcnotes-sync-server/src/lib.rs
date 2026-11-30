@@ -296,6 +296,15 @@ async fn security_headers(request: Request, next: Next) -> Response {
 #[derive(Clone)]
 pub struct LoggedMachine(pub String);
 
+/// What failed inside the service, for the request log only: callers, who may
+/// not be signed in, get [`FAILED_MESSAGE`].
+#[derive(Clone)]
+pub struct LoggedError(pub String);
+
+/// What a caller sees when something fails inside the service.
+pub const FAILED_MESSAGE: &str =
+    "Something failed inside the sync service. Its log, which your platform shows, says what.";
+
 /// Logs each request's method, route, status, machine, and time: never a
 /// body, a query, a header, a token, a cookie, or the secret.
 async fn log_requests(
@@ -316,8 +325,13 @@ async fn log_requests(
         .get::<LoggedMachine>()
         .map(|machine| format!(" machine={}", machine.0))
         .unwrap_or_default();
+    let failure = response
+        .extensions()
+        .get::<LoggedError>()
+        .map(|error| format!(" error={:?}", error.0))
+        .unwrap_or_default();
     state.log(&format!(
-        "{method} {route} {}{machine} {}ms",
+        "{method} {route} {}{machine} {}ms{failure}",
         response.status().as_u16(),
         started.elapsed().as_millis()
     ));

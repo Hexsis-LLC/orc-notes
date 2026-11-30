@@ -85,22 +85,20 @@ fn admin_form(state: &AppState, headers: &HeaderMap, csrf: &str) -> Result<Admin
     }
 }
 
+/// A failure inside the service. The browser gets a fixed message; the
+/// details go only to the service's log.
 fn failed(error: impl std::fmt::Display) -> Response {
-    (
-        StatusCode::INTERNAL_SERVER_ERROR,
-        format!("The service couldn't read or write its database: {error}"),
-    )
-        .into_response()
+    let mut response = (StatusCode::INTERNAL_SERVER_ERROR, crate::FAILED_MESSAGE).into_response();
+    response
+        .extensions_mut()
+        .insert(crate::LoggedError(error.to_string()));
+    response
 }
 
 fn render(template: impl Template) -> Response {
     match template.render() {
         Ok(html) => Html(html).into_response(),
-        Err(error) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            format!("The page couldn't be rendered: {error}"),
-        )
-            .into_response(),
+        Err(error) => failed(format!("the page couldn't be rendered: {error}")),
     }
 }
 
