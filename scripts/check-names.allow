@@ -64,6 +64,7 @@ skills/orcnotes/SKILL.md :: ^## Moving from OR Notes$|was (called )?OR Notes|its
 docs/development/cli.md :: was OR Notes|from OR Notes|removed `ORNOTES_SESSION` # the upgrade from 0.2.x says what OR Notes was
 docs/development/setup.md :: the rename to Orc Notes, `ornotes`|an `ornotes`|<that folder> ornotes # removing the old CLI under asdf
 docs/README.md :: ran OR Notes # indexes the runbook for leaving OR Notes
+README.md :: ^## Coming from OR Notes$|was called OR Notes # the README tells people what the rename from OR Notes means for them
 apps/desktop/src-tauri/src/commands.rs :: from OR Notes # the command that reads the move's record
 apps/desktop/src/lib/api/types.ts :: from OR Notes # the move's record type
 apps/desktop/src/lib/prefs/preferences.svelte.ts :: from OR Notes # the moved-data notice's preference

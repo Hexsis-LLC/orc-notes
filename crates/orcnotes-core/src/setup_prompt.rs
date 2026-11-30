@@ -8,9 +8,11 @@ use crate::Result;
 use crate::names::{CLI, PRODUCT, SCHEME, VERSION};
 use crate::types::{validate_harness, validate_name};
 
-/// How to install the CLI today, from a checkout. The release track
-/// replaces this one value with the Homebrew command.
-pub const INSTALL_CLI: &str = "clone the Orc Notes repository (`git clone https://github.com/Hexsis-LLC/orc-notes`), and from the checkout run `task install`. It installs the CLI into `~/.local/bin` and refuses unless that folder is on your PATH ahead of any other copy";
+/// How to install the CLI: the Homebrew cask, as `README.md` and
+/// `docs/operations/install.md` say, with what to do while macOS blocks the
+/// unsigned app the first time. A build from a checkout comes last, for
+/// contributors.
+pub const INSTALL_CLI: &str = "With Homebrew, on macOS 13 Ventura or later, run `brew install --cask hexsis-llc/tap/orc-notes`. It puts the Orc Notes app in `/Applications` and the `orcnotes` CLI on your PATH. Releases aren't signed by Apple yet, so macOS blocks the app, and the CLI inside it, until the user allows it once; until then `orcnotes` stops with `Killed: 9` or waits with no output. Ask the user to allow it in either of two ways, as https://github.com/Hexsis-LLC/orc-notes#open-it-the-first-time says: open Orc Notes and click Done, then straight away open System Settings > Privacy & Security, click Open Anyway, enter their password, and click Open; or run `xattr -dr com.apple.quarantine \"/Applications/Orc Notes.app\"` in Terminal, which also unblocks the CLI. To build the CLI from a checkout of the repository instead, run `task install` there";
 
 /// The session name used when none is given.
 pub const DEFAULT_SESSION: &str = "orchestrator";
@@ -51,7 +53,8 @@ pub fn setup_prompt(options: &SetupOptions) -> Result<String> {
     steps.push(format!(
         "## 1. Check the CLI\n\n\
          Run `{CLI} --version`. Success: it prints `{CLI} {VERSION}`, the version of the {PRODUCT} app this prompt came from.\n\n\
-         If the command isn't found or prints another version, install it: {INSTALL_CLI}. Then run `{CLI} --version` again."
+         If the command isn't found, {PRODUCT} isn't installed. {INSTALL_CLI}. Then run `{CLI} --version` again.\n\n\
+         If it's found but prints another version, list every copy on your PATH with `which -a {CLI}`, and ask the user before you remove any."
     ));
     steps.push(format!(
         "## 2. Install and read the skill\n\n\

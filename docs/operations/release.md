@@ -2,7 +2,7 @@
 
 How a release is built, checked, and published from the owner's Mac, the updater's key it signs with, and what must be true before the first one. Read this before you change `scripts/release/`, `crates/release-tools/`, or `packaging/`, and before you cut a release.
 
-Each release is one bundle at one version (the desktop app, the `orcnotes` CLI inside it, and the skill) for macOS, published as a GitHub Release and installed through the Homebrew cask `orc-notes` in `Hexsis-LLC/homebrew-tap` ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). There is no CI: the owner's Mac builds every release, and the owner's own `gh` login uploads it and pushes the cask. Releases are unsigned for now: [install.md](install.md) says what people see. Nothing has been released yet; the first release is 0.3.0.
+Each release is one bundle at one version (the desktop app, the `orcnotes` CLI inside it, and the skill) for macOS, published as a GitHub Release and installed through the Homebrew cask `orc-notes` in `Hexsis-LLC/homebrew-tap` ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). There is no CI: the owner's Mac builds every release, and the owner's own `gh` login uploads it and pushes the cask. Releases are unsigned for now: [install.md](install.md) says what people see. The first release, [0.3.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0), was published on 2026-11-30.
 
 ## The parts
 
@@ -79,7 +79,7 @@ There is none. Revision 2 of the release track removed the GitHub Actions workfl
 
 ## Before the first release
 
-In order:
+Done for 0.3.0, the first release, on 2026-11-30. What had to be true before it, in order:
 
 1. The rename (`rename-orc-notes`, pull request #44) and the release track's pull request have merged into `main`.
 2. The public key is in `packaging/updater/update-key.pub`, the updater is switched on, and a [local dry run](#the-local-dry-run) has passed on `main`.
