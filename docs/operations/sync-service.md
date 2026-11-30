@@ -86,8 +86,44 @@ Set a new `ORCNOTES_SYNC_ADMIN_SECRET` and redeploy. Every browser is signed out
 
 - Every night at 03:00 UTC the service writes `/data/backups/orcnotes-sync-<date>.db` with SQLite's `VACUUM INTO`, while it keeps running, and keeps the newest `ORCNOTES_SYNC_BACKUP_KEEP`.
 - Before it upgrades its own database at start, it writes `/data/orcnotes-sync.db.backup-v<old version>-<time>` beside it.
-- Off the server: Dokploy's **Volume Backups** copy a named volume to S3 on a schedule and restore it from the same page. On Coolify, check that its storage backups cover the compose service's volume; if not, copy `/data/backups` off the server on a schedule of your own.
-- To restore, stop the service, replace `/data/orcnotes-sync.db` in the volume with a backup, delete `orcnotes-sync.db-wal` and `orcnotes-sync.db-shm` beside it, and start the service.
+- The image has no shell, so you reach the volume from the server with a throwaway container. Run these on the server, as a user who may run `docker`.
+
+### Find the volume
+
+Coolify and Dokploy put their own prefix on the volume's name, so look it up:
+
+```sh
+docker volume ls --format '{{.Name}}' | grep orcnotes-sync-data
+```
+
+Use that name as `<volume>` below. `docker ps` shows the service's container, `<container>`.
+
+### Copy the backups off the server
+
+Dokploy's **Volume Backups** can copy the named volume to S3 on a schedule and restore it from the same page. Coolify's scheduled backups cover its databases, not a compose service's volume, so on Coolify, or anywhere, copy the backups out yourself, by hand or from cron:
+
+```sh
+mkdir -p ~/orcnotes-sync-backups
+docker run --rm -v <volume>:/data:ro -v ~/orcnotes-sync-backups:/backup alpine \
+  sh -c 'cp /data/backups/*.db /backup/'
+```
+
+Then copy `~/orcnotes-sync-backups` to another machine or to storage of your own.
+
+### Restore a backup
+
+1. Stop the service from Coolify or Dokploy, or with `docker stop <container>`.
+2. Put the backup to restore, such as `orcnotes-sync-2026-11-30.db`, in a folder on the server, and run this from that folder:
+
+   ```sh
+   docker run --rm -v <volume>:/data -v "$PWD":/backup alpine sh -c '
+     cp /backup/orcnotes-sync-2026-11-30.db /data/orcnotes-sync.db &&
+     rm -f /data/orcnotes-sync.db-wal /data/orcnotes-sync.db-shm &&
+     chown 65532:65532 /data/orcnotes-sync.db'
+   ```
+
+   A backup still in the volume can be restored the same way, from `/data/backups/`. The `chown` keeps the file owned by the service's user, 65532, or the service can't write it.
+3. Start the service. Machines connected after the backup was taken must be added again.
 
 ## Upgrade
 
