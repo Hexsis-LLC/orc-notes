@@ -16,6 +16,8 @@ Changed on 2026-11-29: the source isn't public yet. The repository stays private
 
 Changed on 2026-11-29: an HTTP library among OR Notes's dependencies is allowed; what's forbidden is a network request, apart from the update checks and downloads above. Tauri depends on an HTTP client for its Android and iOS builds, which put one into `Cargo.lock` and failed the CLI's test that no HTTP client crate appears there. The owner decided: "The offline check doesn't need to exist as long as we are just not doing any network requests, which we aren't. That's fine. We don't have to have strict rules that an HTTP library can't be in the dependencies." The test is removed; the desktop app's content security policy, capabilities, and ESLint ban on network APIs still guard against requests ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [issue #17](https://github.com/exaby73/or-notes/issues/17)).
 
+Changed on 2026-11-30: the source is public. The owner made the repository public on 2026-11-30, before the 0.3.0 release ([decision](#host-or-notes-on-github)).
+
 ## Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite
 
 Accepted on 2026-11-26. One Rust core library owns the domain and storage, a local SQLite database. A Rust CLI, the interface agents call, and a Tauri 2 desktop app with a React and TypeScript front end, the board people and agents watch, both build on that core. exaby73 asked for the recommended stack and approved this one with the setup plan: it gives agents a single fast-starting CLI binary, keeps the desktop app small, and lets the CLI and the app share one implementation of every rule.
@@ -151,8 +153,10 @@ Changed on 2026-11-29: the repository moved to the Hexsis-LLC organisation, at [
 
 Changed on 2026-11-29: the repository becomes `Hexsis-LLC/orc-notes` with the rename ([decision](#rename-or-notes-to-orc-notes)), and the owner makes it public before the first release, after checking its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 
-
 Changed on 2026-11-30: the owner renamed the repository to [Hexsis-LLC/orc-notes](https://github.com/Hexsis-LLC/orc-notes); GitHub redirects the old address ([decision](#rename-or-notes-to-orc-notes)).
+
+Changed on 2026-11-30: the owner made the repository public on 2026-11-30, before the [0.3.0 release](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0) the same day. This settles when it goes public, the last question this decision left [open](#open).
+
 ## Track issues in GitHub Issues
 
 Accepted on 2026-11-29. Issues live in GitHub Issues at [exaby73/or-notes](https://github.com/exaby73/or-notes/issues), not in local markdown under `.scratch/`. Agents file, triage, and close them with the `gh` CLI, using the triage labels in [triage-labels.md](agents/triage-labels.md). [issue-tracker.md](agents/issue-tracker.md) says how.
@@ -418,6 +422,10 @@ Changed on 2026-11-30: "installs only through Homebrew" now holds for macOS. Lin
 
 Accepted on 2026-11-30. The owner said: "Remove GitHub CLI from the tool versions. I think that's something that we can keep as a machine dependency, and remove it from ASDF, please. Right now, my global GH CLI does not work because ASDF is picking it up." asdf's `gh` shim, which `scripts/bootstrap.sh` put first on `PATH` through the `github-cli` plugin, shadowed the owner's own `gh` in every folder outside this repository, where it failed with "No version is set for command gh". So GitHub CLI is a machine prerequisite beside asdf and Git: `.tool-versions` no longer pins it, and each machine installs it outside asdf, from [cli.github.com](https://cli.github.com) or with its package manager. `scripts/bootstrap.sh` checks no `gh` version, and refuses when `gh` isn't on `PATH`, or when it still resolves to asdf's shim. This makes an exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf); [setup.md](development/setup.md) says how.
 
+## Push README changes straight to main
+
+Accepted on 2026-11-30. The owner said: "Push direct to main on README stuff." So changes to the root `README.md` are pushed straight to `main` on `Hexsis-LLC/orc-notes`, which has no branch protection, with no pull request; every other change still goes through a pull request and its review ([decision](#review-every-pull-request-with-a-separate-agent)).
+
 ## Release Orc Notes for Arch Linux through the AUR
 
 Accepted on 2026-11-30. The owner said: "Also start on a Linux release as well. Specifically, I want to run this on my Omarchy (Arch) machine." Omarchy is Arch Linux with Hyprland. Asked how it should install, what it should hold, and how it is built, the owner chose, relayed by the orchestrator:
@@ -432,5 +440,5 @@ The orchestrator decided the rest under the owner's standing rules: the package 
 
 ## Open
 
-- **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)), and the owner makes it public after a check of its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)); the date isn't set.
+Nothing is open.
 
