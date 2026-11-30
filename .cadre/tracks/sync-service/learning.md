@@ -22,3 +22,81 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 
 The patterns came from the CLI's tracks. Phase 1 builds a separate service with no core rules, so only `actionable-refusals` applies there, to the service's own start-up refusals and error codes.
 <!-- cadre:pattern-seed:end -->
+
+## Phase 1: The decisions and the sync service
+
+### Inputs read
+
+- The Pattern Seed above; `.cadre/workflow.md`, `product.md`, `guidelines.md`, `tech-stack.md`, and the HTML/CSS and general styleguides through `context_read` for `P1`.
+- The approved plan, version 4 (`plan-v4.md` in the main checkout's `.scratch/research/sync/`, and its page's protocol, security, web UI, and deployment sections), the register, ADRs 0001 to 0014, `docs/development/setup.md` and `writing-tests.md`, `AGENTS.md`, and `GLOSSARY.md`.
+
+### Task observations
+
+- T1.1: the register gains six entries dated 2026-11-30, quoting the owner exactly as the brief gave them, and dated Changed notes on eleven decisions: the eight the plan names, plus "Organise work into resumable orchestration sessions", "Version every change to an entry", and "Enforce the staleness rules agents declare", which the agreement search found (sessions move only with `session resume --reason`; versions rebuilt in service order and possibly not final; another machine's stale sessions don't hold this one). `GLOSSARY.md` gains a Sync section: Machine, Sync service, Operation, Sync conflict.
+- T1.2: the next free ADR numbers on `origin/main` (`6c7306b`) were 0015 to 0018; no other branch on `origin` had taken them. ADRs 0007 and 0011 got dated notes.
+- T1.3 to T1.6: `crates/orcnotes-sync-server`, binary `orcnotes-sync`, on axum 0.8.9 (no default features: `form`, `http1`, `json`, `matched-path`, `query`, `tokio`), tokio, askama 0.16.1, futures-util, rusqlite 0.43.0 (bundled), sha2, subtle, getrandom 0.4.3, uuid (`v7`), time, serde, serde_json. Rate limits, cookies, logging, timeouts, and security headers are the crate's own small code rather than governor, axum-extra, tower-http, and tracing, which kept `Cargo.lock`'s additions to 13 packages. Tests use reqwest 0.13.5, already in `Cargo.lock` through the app's updater, as a dev-dependency with no default features.
+- T1.7: `deploy/sync/Dockerfile`, `Dockerfile.dockerignore`, and `docker-compose.yml`; `docs/operations/sync-service.md`, listed in `docs/README.md`. `docker compose config` refuses without `ORCNOTES_SYNC_ADMIN_SECRET` and `ORCNOTES_SYNC_PUBLIC_URL`. Docker 29.7.2 was installed, so the image was built once from the repository root with the throwaway tag `orcnotes-sync-check:phase1`: 13.5 MB, user `65532:65532`. Without settings it exits 1 naming `ORCNOTES_SYNC_ADMIN_SECRET`; with a secret made at runtime it started on a fresh volume (so the volume's `/data` is writable by 65532), answered `/healthz` with `ok`, `orcnotes-sync healthcheck` exited 0 inside it, and Docker reported it healthy. The container was stopped (`--rm`, so its anonymous volume went with it) and the image removed; nothing was pushed. Not checked here: Coolify's and Dokploy's builds, Traefik's flushing of the stream, and named-volume ownership on those platforms, which are the manual gate's.
+
+### Licences of the new crates (NFR-006)
+
+Read from each crate's `Cargo.toml` in the registry on 2026-11-30; all are MIT-compatible.
+
+| Crate | Version | Licence |
+| --- | --- | --- |
+| askama, askama_derive, askama_macros, askama_parser | 0.16.1 | MIT OR Apache-2.0 |
+| axum | 0.8.9 | MIT |
+| axum-core | 0.5.6 | MIT |
+| basic-toml | 0.1.10 | MIT OR Apache-2.0 |
+| httpdate | 1.0.3 | MIT OR Apache-2.0 |
+| matchit | 0.8.4 | MIT AND BSD-3-Clause |
+| ryu | 1.0.23 | Apache-2.0 OR BSL-1.0 |
+| serde_path_to_error | 0.1.20 | MIT OR Apache-2.0 |
+| serde_urlencoded | 0.7.1 | MIT/Apache-2.0 |
+| tokio-macros | 2.7.2 | MIT |
+
+Already in `Cargo.lock` and newly used by the service: tokio 1.54.1 (MIT), futures-util 0.3.34, getrandom 0.4.3, sha2 0.11.2, uuid 1.29.3 (each MIT OR Apache-2.0), subtle 2.6.1 (BSD-3-Clause). The image's bases: `rust:1.100-alpine3.24` (build stage only) and `gcr.io/distroless/static-debian13:nonroot` (Apache-2.0).
+
+### The agreement search
+
+Searched every doc, ADR, dated record, the skill, `README.md`, `AGENTS.md`, and `.cadre/` for the network, offline use, servers, sync, telemetry, hosting, accounts, and the app's read-only boundary.
+
+| Where | Outcome |
+| --- | --- |
+| `docs/product-decisions.md` | Six new entries; Changed notes on the eleven decisions above. Agreeing with no note: "Show every update setting, built and switched off", "Release Orc Notes for Arch Linux through the AUR" (both about the updater), "Gate writes on a current, acknowledged skill" and "Give every unfinished entry a next step" (offline use still never blocked; an unreachable service never refuses), "Give each session harness-aware instructions" (decision 4 keeps them per machine), "Track an orchestrator's commitments, not documentation", "Make every write explicit". |
+| `docs/product/overview.md` | Amended: the network line in Purpose, a new Sync section, and the out-of-scope list. |
+| `docs/development/writing-tests.md` | Amended: the network origins Orc Notes may reach include the connected sync service. |
+| `GLOSSARY.md` | Amended: the Sync terms. |
+| ADR 0007, ADR 0011 | Dated notes. |
+| ADR 0006 ("No check reads the network") | Agrees: holds are judged by the writer, and an unreachable service never refuses. |
+| ADR 0014 (Linux reaches no network) | Agrees: it's about the updater. |
+| ADRs 0002, 0003, 0004, 0005, 0008, 0010 | Agree today; amended in the phase that changes them (2, 2, 2 and 3, 2, 3, 2). |
+| `docs/design/desktop-app.md` (only update actions reach the network) | Agrees until phase 2 adds Settings › Sync; phase 2 amends it. |
+| `docs/development/cli.md`, `skills/orcnotes/SKILL.md` ("the CLI never reaches the network") | Agree until phase 2 connects the CLI; phase 2 amends both. |
+| `README.md` ("nothing about your work leaves your Mac") | Agrees until a release ships sync; amended, straight to `main` as the owner decided for README changes, when phase 2's release ships. |
+| `AGENTS.md` (ask before a hosting provider) | Agrees: none is added. |
+| `docs/design/prototypes/quiet-neutral/README.md`, `docs/operations/install.md`, `release.md`, ADRs 0012 and 0013 | Agree. |
+| `.cadre/product.md`, `tech-stack.md`, `guidelines.md` | Need the refresh below. |
+
+### What the Cadre refresh must change before phase 2
+
+- `.cadre/product.md`: Project context lists `crates/orcnotes-sync-server` and `deploy/sync/`. Outcomes: "its only network traffic is checking for and downloading updates" gains "and, on a machine the owner connects, syncing with the owner's own sync service". Scope: add sync between the owner's own machines through a self-hosted service (track `sync-service`) in scope, and change the out-of-scope line to "Network features beyond updates and opt-in sync between the owner's own machines: accounts, a hosted service, team sharing, telemetry".
+- `.cadre/tech-stack.md`: Runtime gains the sync service, a Rust crate run with Docker and Docker Compose. Frameworks and libraries gain axum on tokio, askama, sha2, subtle, getrandom, uuid, and futures-util for the service (and, from phase 2, ureq over rustls for the client). "Only the update check and download may use the network" gains the opt-in sync client. Data and infrastructure: "No servers or cloud services" becomes the owner's self-hosted sync service with its own SQLite database in a Docker volume, deployed from `deploy/sync/docker-compose.yml` on Coolify or Dokploy, built from the repository with no registry, and no hosted service. Tooling: Docker runs and builds the service on the server; it isn't needed for `task check`, so it isn't pinned through asdf.
+- `.cadre/guidelines.md`: Architecture: the only network traffic gains opt-in sync; the service stores and relays and never runs the rules (ADR 0017), and stays out of the CLI's and the app's dependency graphs, which `crates/orcnotes-sync-server/tests/dependency_graph.rs` checks. Testing strategy: service tests start it in process on a random port with a temporary database and secrets made at runtime. Security and privacy: workspace data stays on the machine except for opt-in sync to the owner's service; "Orc Notes stores no secrets and asks for none" changes, because the service takes its admin secret from an environment variable and stores only hashes of tokens and cookies, and from phase 2 a machine keeps its token in a 0600 file. Reliability: an unreachable sync service never fails a command. Repository commands: `task check` covers the service crate as a workspace member; building the image with `docker build -f deploy/sync/Dockerfile .` is an optional check.
+
+### Decisions and corrections
+
+- The service doesn't depend on `orcnotes-core` in phase 1: it has no operations yet. Phase 3 adds the dependency for the envelope types (ADR 0017).
+- The ops endpoints (`POST`/`GET /v1/ops`, `/v1/cursor`) and `Last-Event-ID` are phase 3's (FR-016), so the stream now sends `hello`, `machines`, and keep-alives only.
+- `Option<ConnectInfo<_>>` isn't an extractor in axum 0.8; handlers take `ConnectInfo<SocketAddr>`, and the service always serves with connect info.
+- The CSRF token is derived from the session cookie (a SHA-256), so it needs no column of its own.
+- `scripts/check-names.allow` gains `.cadre/tracks/sync-service/**`, because the track quotes register titles that keep their old names; `task check` failed on the plan commit without it.
+- `Dockerfile.dockerignore` leaves out `rust-toolchain.toml`, so the image's Rust 1.100 builds the binary instead of rustup downloading the pinned 1.100.1 on every build. Docker Hub has no `1.100.1-alpine` tag.
+
+### Reusable pattern candidates
+
+- Start an HTTP service in process on port 0 with a temporary data folder, a shifted clock, and a captured log, and drive it with a real HTTP client (`tests/support/mod.rs`): it tests routing, headers, cookies, streams, and limits together.
+
+### Phase completion
+
+- Commit: pending. Product commits `b742024` (service-core), `775fb2e` (machine-api), `7659230` (web-ui), `2f1b319` (limits), `7ee5456` (deploy), and `1c2e481` (decisions); `task check` passed on that tree.
+- Human verification: pending. T1.8 waits for the owner's AC-011 checks on Coolify or Dokploy.
