@@ -111,3 +111,39 @@ fn given_the_app_s_setup_then_a_tray_that_fails_to_build_doesnt_stop_it() {
         "the tray's build error must be logged, not returned from setup"
     );
 }
+
+// Closing the window asks the session bus for a tray host on the main thread,
+// so a bar that never answers must not freeze the window: past a time limit,
+// the answer counts as no host, and closing quits (review #60 round 1).
+mod given_a_time_limit_on_the_host_check {
+    use orcnotes_desktop::tray::answer_within;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn when_the_bus_answers_in_time_then_its_answer_counts() {
+        assert!(answer_within(Duration::from_millis(500), || true));
+    }
+
+    mod when_the_bus_never_answers {
+        use super::*;
+
+        fn act() -> (bool, Duration) {
+            let started = Instant::now();
+            let answer = answer_within(Duration::from_millis(100), || {
+                std::thread::sleep(Duration::from_secs(5));
+                true
+            });
+            (answer, started.elapsed())
+        }
+
+        #[test]
+        fn then_it_counts_as_no_host() {
+            assert!(!act().0);
+        }
+
+        #[test]
+        fn then_it_gives_up_at_the_limit() {
+            assert!(act().1 < Duration::from_secs(2));
+        }
+    }
+}
