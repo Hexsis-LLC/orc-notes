@@ -74,6 +74,16 @@ mod given_claude_code_and_no_other_choice {
     }
 
     #[test]
+    fn then_for_another_version_it_lists_every_copy_of_the_cli_on_the_path() {
+        assert!(prompt("claude-code").contains(&format!("`which -a {CLI}`")));
+    }
+
+    #[test]
+    fn then_for_another_version_it_asks_the_user_before_removing_a_copy() {
+        assert!(prompt("claude-code").contains("ask the user before you remove any"));
+    }
+
+    #[test]
     fn then_it_uses_the_repository_the_agent_works_in() {
         assert!(prompt("claude-code").contains("Use the repository you're working in"));
     }
