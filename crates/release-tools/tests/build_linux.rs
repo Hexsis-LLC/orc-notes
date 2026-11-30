@@ -152,20 +152,6 @@ mod given_a_dry_run {
         assert!(result.success, "{}", result.stderr);
     }
 
-    // Even when the shell already sets the mark, a dry run is never marked:
-    // the script unsets it (review #61).
-    #[test]
-    fn then_the_app_is_built_without_the_release_mark_even_if_the_shell_sets_it() {
-        let (sandbox, repo) = repository();
-        build(
-            &sandbox,
-            &repo,
-            &[("RELEASE_DRY_RUN", "1"), ("ORCNOTES_RELEASE_BUILD", "1")],
-        );
-        let seen = std::fs::read_to_string(sandbox.path().join("tauri-build")).unwrap();
-        assert!(seen.contains("ORCNOTES_RELEASE_BUILD=unset"), "{seen}");
-    }
-
     // Pinned: the tarball holds exactly what the package installs (FR-011).
     #[test]
     fn then_the_tarball_holds_exactly_what_the_package_installs() {
@@ -238,6 +224,22 @@ mod given_a_dry_run {
             "{record}"
         );
     }
+}
+
+// Even when the shell already sets the mark, a dry run is never marked: the
+// script unsets it (review #61). A whole build runs on Linux only.
+#[cfg(target_os = "linux")]
+#[test]
+fn given_the_release_mark_set_in_the_shell_when_building_a_dry_run_then_the_app_is_built_without_it()
+ {
+    let (sandbox, repo) = repository();
+    build(
+        &sandbox,
+        &repo,
+        &[("RELEASE_DRY_RUN", "1"), ("ORCNOTES_RELEASE_BUILD", "1")],
+    );
+    let seen = std::fs::read_to_string(sandbox.path().join("tauri-build")).unwrap();
+    assert!(seen.contains("ORCNOTES_RELEASE_BUILD=unset"), "{seen}");
 }
 
 // The tarball is the same bytes whatever the umask, so the digest the
@@ -413,11 +415,26 @@ fn given_arm64_linux_when_building_then_it_refuses_naming_linux_x86_64() {
     );
 }
 
-// It gets past the tool check, which needs sha256sum, as the Linux release
-// does; macOS has shasum instead, so it runs on Linux only.
-#[cfg(target_os = "linux")]
+/// Whether the build's tool check can pass here: it needs sha256sum, which
+/// Linux and macOS 14 and later have. Without it, the tests of refusals past
+/// that check skip, saying so.
+fn sha256sum_on_path() -> bool {
+    let found = std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|dir| dir.join("sha256sum").is_file())
+    });
+    if !found {
+        eprintln!(
+            "sha256sum isn't on PATH, so the build stops at its tool check and this refusal isn't reached"
+        );
+    }
+    found
+}
+
 #[test]
 fn given_webkitgtk_missing_when_building_then_it_names_the_pacman_command_and_builds_nothing() {
+    if !sha256sum_on_path() {
+        return;
+    }
     let (sandbox, repo) = repository();
     let result = build(
         &sandbox,
@@ -441,10 +458,11 @@ fn given_webkitgtk_missing_when_building_then_it_names_the_pacman_command_and_bu
     );
 }
 
-// Past the tool check too, so Linux only.
-#[cfg(target_os = "linux")]
 #[test]
 fn given_an_invalid_desktop_file_when_building_then_it_refuses_before_building() {
+    if !sha256sum_on_path() {
+        return;
+    }
     let (sandbox, repo) = repository();
     let result = build(
         &sandbox,
