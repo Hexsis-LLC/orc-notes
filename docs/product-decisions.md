@@ -289,6 +289,8 @@ So the sidebar item is Settings. Settings shows updates, with the update-check s
 
 
 Changed on 2026-11-30: the CLI this decision names is now `orcnotes`, and the repository the updates read follows the rename to `Hexsis-LLC/orc-notes` ([decision](#rename-or-notes-to-orc-notes)).
+
+Changed on 2026-11-30: the updates are switched on, with the updater key the owner made: the app checks at most once a day while update checks are on, Update app installs the newest release and asks the person to restart, the CLI inside the app updates with it, and `orcnotes update` hands the update to the app. Settings gives a reason only while update checks are turned off ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap), [ADR 0011](adr/0011-desktop-app-updater.md)).
 ## Hide the map's key, ring the canvas only for the keyboard, and dot its background
 
 Accepted on 2026-11-29. Using the live app, the owner said: "The key should be hideable, collapsible, and shouldn't show by default." And: "When I press Shift-Tab … the entire map view has a border, and then it never goes away. If I click inside the canvas map, then it doesn't go away. If I click on the sidebar, it does go away until I click back onto the map, and then it comes back again. The focus never is removed." And: "For the background of the map, can you add a dotted kind of view so that there's a bit of texture there, and we kind of understand where we are in space?"
