@@ -458,6 +458,40 @@ fn given_uploads_that_cant_be_downloaded_back_when_publishing_then_it_says_they_
     );
 }
 
+// The draft is published while this run uploads, and an upload arrives with
+// other bytes: the advice reads the release's state again, so it never says
+// to delete a published file (review #62).
+mod given_a_draft_published_during_a_corrupted_upload {
+    use super::*;
+
+    fn act() -> Run {
+        let sandbox = released("draft");
+        sandbox.answer("upload-corrupts", "");
+        sandbox.answer("upload-publishes", "");
+        publish(&sandbox, "v0.3.0")
+    }
+
+    #[test]
+    fn when_publishing_then_it_advises_no_delete() {
+        let result = act();
+        assert!(
+            !result.success && !result.stderr.contains("delete-asset"),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_publishing_then_it_says_to_release_a_new_version() {
+        let result = act();
+        assert!(
+            result.stderr.contains("release a new version"),
+            "{}",
+            result.stderr
+        );
+    }
+}
+
 mod given_the_published_release {
     use super::*;
 

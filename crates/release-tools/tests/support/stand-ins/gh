@@ -12,6 +12,7 @@
 #   release-files/   the release's other files, by name, for `gh release download --pattern`
 #   upload-corrupts  exists: `gh release upload` stores other bytes than it was given
 #   upload-unreadable  exists: `gh release upload` lists each file but stores none, so downloading it fails
+#   upload-publishes exists: `gh release upload` also publishes the release, as if the Mac flow did meanwhile
 #
 # `gh release upload` adds each file to release-files/ and its name to
 # release-assets, as GitHub would.
@@ -70,6 +71,7 @@ case "$1 $2" in
   "release create" | "release edit")
     ;;
   "release upload")
+    [ ! -e "$dir/upload-publishes" ] || echo published >"$dir/release-state"
     shift 3
     mkdir -p "$dir/release-files"
     while [ $# -gt 0 ]; do
