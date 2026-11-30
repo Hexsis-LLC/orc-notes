@@ -3,8 +3,8 @@
   "trackId": "desktop-app",
   "title": "Desktop app (read-only)",
   "type": "feature",
-  "status": "completed",
-  "checkpoint": "completed",
+  "status": "archived",
+  "checkpoint": "archived",
   "revision": 17,
   "dependencies": [],
   "commits": {
@@ -663,6 +663,10 @@
     {
       "action": "review",
       "commit": "op:review-9cbc536163c60c619ec3f3555861961f"
+    },
+    {
+      "action": "archive",
+      "commit": "op:refresh-9e3ecdb3b59470aa6edad986b1b71e00"
     }
   ],
   "autonomousReview": {
