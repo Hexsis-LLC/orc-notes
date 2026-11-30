@@ -186,3 +186,24 @@ mod given_a_harness_or_session_name_the_cli_refuses {
         assert_eq!(error.code, ErrorCode::InvalidName);
     }
 }
+
+// A person pastes the prompt into an agent, which follows it literally; a
+// name from before the rename would install or run the old CLI (rename track
+// FR-010).
+mod given_every_harness {
+    use super::*;
+    use orcnotes_core::names::legacy;
+
+    #[test]
+    fn then_no_prompt_names_the_cli_or_skill_from_before_the_rename() {
+        for harness in ["claude-code", "codex", "t3-code"] {
+            let text = prompt(harness);
+            assert!(
+                !text.contains(&format!("{} ", legacy::CLI))
+                    && !text.contains(&format!("skills/{}/", legacy::SKILL))
+                    && !text.contains(legacy::PRODUCT),
+                "{harness}: {text}"
+            );
+        }
+    }
+}
