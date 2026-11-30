@@ -4,7 +4,7 @@
   "executionId": "2026-11-29T16-47-40-074Z",
   "trackId": "rename-orc-notes",
   "status": "in_progress",
-  "checkpoint": "T6.1:blocked",
+  "checkpoint": "T6.2:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -1022,29 +1022,36 @@
       "dependencies": [
         "P5"
       ],
-      "status": "blocked",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "bace875f786b8c9906393d560a7796fa7213d56e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": "Owner action: rename the GitHub repository Hexsis-LLC/or-notes to Hexsis-LLC/orc-notes (T6.1, FR-013). No agent renames it.",
+      "verification": "The owner renamed the repository to Hexsis-LLC/orc-notes. Commit cc9415e points every repository address at it: names::REPOSITORY, updates::REPOSITORY_URL, AGENTS.md, Cargo.toml, setup_prompt.rs and its fixtures and tests, issue-tracker.md, setup.md's clone URL and cd, desktop-app.md, and runbook step 9 (git remote set-url). The two temporary allowlist lines are gone, and the register has a Changed note on 'Host OR Notes on GitHub'. This checkout's origin is Hexsis-LLC/orc-notes. `gh repo view Hexsis-LLC/or-notes` resolves to Hexsis-LLC/orc-notes, and `git ls-remote` over the old address works, so the redirect holds. The names check passes, and task check passes at bace875.",
+      "approval": "Owner renamed the repository; orchestrator (thread 1eba98bb) directed Phase 6 T6.1 to T6.3. Track approval mode (persisted, policy v2).",
+      "blocker": null,
       "handoff": {
         "decisions": [
-          "Phases 2 to 5 are complete at d3918f4; the code is ready for the repository rename.",
-          "Bench (NFR-003), same machine and day: main c577992 reads 8.4-8.9 ms, writes 12.0-12.7 ms; this branch reads 8.8-9.4 ms, writes 11.8-12.4 ms: about +6% and -2%, within 10%.",
-          "PR #41 is still open: FR-011's revision path applies; its track is revised to the new names before it is implemented."
+          "Every repository address now names Hexsis-LLC/orc-notes; no temporary allowlist line for the old repository name remains.",
+          "The Cadre context files are listed one per line in scripts/check-names.allow, to be removed after the orchestrator's AC-013 refresh."
         ],
         "failedApproaches": [],
         "openQuestions": [],
-        "nextAction": "Once the owner confirms the rename: point Cargo.toml's repository, names::REPOSITORY (updates follows), AGENTS.md, docs/agents/issue-tracker.md, docs/development/setup.md (clone URL and `cd orc-notes`), docs/design/desktop-app.md, setup_prompt.rs, and the fixtures and tests that name the repository at Hexsis-LLC/orc-notes; remove the two T6.1 lines from scripts/check-names.allow; `git remote set-url origin git@github.com:Hexsis-LLC/orc-notes.git`; confirm `gh repo view Hexsis-LLC/or-notes` redirects; then T6.2 records the bench above and #41's handling.",
+        "nextAction": "T6.2 records the bench and PR #41's handling.",
         "sources": [
           {
+            "path": "crates/orcnotes-core/src/names.rs",
+            "sha256": "2fb74ede8d665de57e5af7fd7b8497408eeb04b1ff45747e32f84855ed9f4dcd"
+          },
+          {
+            "path": "docs/operations/rename-from-or-notes.md",
+            "sha256": "d4332808bada33ead1d0ebe3671f1288d4d0cecbd61cd4e3384253d765afa7a8"
+          },
+          {
             "path": "scripts/check-names.allow",
-            "sha256": "3621b362e343369bcb4a9b254aab15dc6f82a6ebb6a882a6f6c5a89e33c96e6a"
+            "sha256": "aebc2288ed8ad1ae31ec5bd339e82f7372fdb5daf7f98550246b4814d69d904d"
           }
         ]
       }
@@ -1058,16 +1065,43 @@
         "P5",
         "T6.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "bace875f786b8c9906393d560a7796fa7213d56e",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "`task bench` passed at bace875 (exit 0), with an isolated HOME, PATH and data folder. CLI reads average 9.4 ms against a 50 ms target, and writes 10.9 ms against 100 ms. The desktop read commands all average under 6 ms (entries 5.3 ms, activity 4.7 ms, map 4.0 ms), against 50 ms. Against main c577992 on the same machine (reads 8.4 to 8.9 ms, writes 12.0 to 12.7 ms): reads are 6 to 9% slower, within NFR-003's 10%; writes are about 10% faster. PR #41 (feat/skills-install-project, the agent-skills track) is still an open draft, so it wasn't merged first and covered here: its track is revised for the new names after this merges (FR-011, AC-010).",
+      "approval": "Orchestrator (thread 1eba98bb) directed Phase 6; track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "NFR-003 holds at bace875: reads 9.4 ms against main's 8.4 to 8.9 ms, within 10%; writes 10.9 ms against main's 12.0 to 12.7 ms.",
+          "PR #41 is handled by revision, not by merging first: when it resumes after this track merges, its track and branch rename ornotes to orcnotes (FR-011).",
+          "Reviews A (6107259065) and B (6107274513) are fixed on this branch, one commit each, between cc9415e and bace875. Review A: 1b967ad, a7c0a7b, 71fd0c7, c79c9ef, 99d8d37, bea088c, 8b5b250, 7ee97c8, 8103fdd, 1c62596, e1e7679. Review B: 9621704, c2d306a, 30bef82, f4e52d2, a7831ed, 761763a. Follow-ups: 8e48164 (allowlist) and bace875 (ADR 0012 and the move's module header). Spec revise 2 records what they change in FR-004, FR-005, FR-007, FR-008, FR-009 and FR-012."
+        ],
+        "failedApproaches": [
+          "The first two-runs-at-once tests passed vacuously; they were replaced with contract tests (the lock stays in the parent; a waiter that gives up leaves the other run's folder alone).",
+          "A names check run before `git add` misses new files; run it after staging."
+        ],
+        "openQuestions": [],
+        "nextAction": "Apply spec revise 2 once the orchestrator approves under rule 2, then T6.3, the manual verification, which the orchestrator words to fit the owner testing only Brew releases.",
+        "sources": [
+          {
+            "path": "scripts/bench-cli.sh",
+            "sha256": "65fb0ee07db6bc957e2c8b10d1c3486011478202375704d7b2b69400347066e9"
+          },
+          {
+            "path": "docs/adr/0012-rename-to-orc-notes.md",
+            "sha256": "93e62fabbed8cf8ad2789082d9e512d5a435160ceb8794731bb13f10bfcdef25"
+          },
+          {
+            "path": "crates/orcnotes-core/src/data_move.rs",
+            "sha256": "913ec8f8761b7eadaabebf848bfa7a16d2380ebc9cc986757ff674428bc74f6c"
+          }
+        ]
+      }
     },
     "T6.3": {
       "id": "T6.3",
