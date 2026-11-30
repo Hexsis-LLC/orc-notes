@@ -2,7 +2,7 @@
 
 - Track: `release-arch-linux`
 - Type: `feature`
-- Revision: 2
+- Revision: 3
 - Status: proposed
 
 ## Goal and scope
@@ -69,7 +69,7 @@ Out of scope: other distributions and package formats (`.deb`, `.rpm`, AppImage,
 - FR-012: **The PKGBUILD and `.SRCINFO`.** `packaging/aur/PKGBUILD.in` is the template. It sets:
   - `pkgname=orc-notes-bin`, `arch=('x86_64')`, `license=('MIT')`, and the repository as `url`;
   - `provides=('orc-notes' 'orcnotes')` and `conflicts=('orc-notes' 'orcnotes')`;
-  - `depends` per FR-010, which must include `webkit2gtk-4.1` and `gtk3`, with the reviewed extras `xdg-utils`, `hicolor-icon-theme`, and `libayatana-appindicator`, which Tauri's tray loads at runtime rather than linking;
+  - `depends` per FR-010, which must include `webkit2gtk-4.1` and `gtk3`, with the reviewed extras `xdg-utils` and `hicolor-icon-theme`;
   - `source_x86_64` as the release's tarball URL and `sha256sums_x86_64` as its digest;
   - `options=('!strip' '!debug')`, so the binaries install byte for byte as built.
 
@@ -172,7 +172,7 @@ No Cadre track dependency, following `release-homebrew`: a declared dependency w
   - the updater plugin as a macOS-only dependency;
   - the Linux rule for the release mark;
   - `depends` proved from the binaries' `NEEDED` entries and `pacman -Qo`.
-- **Risks.** GTK and WebKitGTK on Hyprland may render the window chrome or focus differently than expected; AC-013 checks this on the real machine. The `-bin` package depends on Arch's current `webkit2gtk-4.1` ABI, so a soname bump in Arch needs a rebuild and a `pkgrel` bump. Tauri's tray on Linux loads `libayatana-appindicator` at runtime, so the `depends` check from `NEEDED` can't find it, and it is a reviewed extra. A bar that hosts no StatusNotifierItem falls back to quitting on close.
+- **Risks.** GTK and WebKitGTK on Hyprland may render the window chrome or focus differently than expected; AC-013 checks this on the real machine. The `-bin` package depends on Arch's current `webkit2gtk-4.1` ABI, so a soname bump in Arch needs a rebuild and a `pkgrel` bump. A bar that hosts no StatusNotifierItem falls back to quitting on close.
 - **The owner's answers, 2026-11-30, relayed by the orchestrator:**
   1. Closing the window: "It has a status bar (via Dbus)". Omarchy's bar shows tray icons over StatusNotifierItem, so closing hides the window to a tray icon, and quits when no host is available (FR-019).
   2. The AUR account: "I don't have an AUR account yet". The owner installs with `makepkg -si` from the repository's PKGBUILD. The PKGBUILD has no maintainer line, and `update-aur.sh --push` stays unused.
@@ -192,3 +192,5 @@ No Cadre track dependency, following `release-homebrew`: a declared dependency w
 The owner approved the plan on 2026-11-30 ("Approve"), with the answers above, relayed by the orchestrator, who decided the rest under the owner's standing rules.
 
 Revision 2, 2026-11-30: FR-006's commands are the code's, after review round 1 of #56, and phase 8 gains the ordering rule that the PKGBUILD is on `main` before any refusal sends someone to update from it. The orchestrator approved it under the owner's standing rule 2 (review remediation within spec).
+
+Revision 3, 2026-11-30: FR-012's reviewed extra dependencies drop `libayatana-appindicator`, because since Tauri 2.13 the tray speaks StatusNotifierItem itself (`linux-ksni`) and loads no tray library. The orchestrator approved it under the owner's standing rule 4.

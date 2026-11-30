@@ -1,8 +1,8 @@
 # Plan: Release Orc Notes for Arch Linux
 
 - Track: `release-arch-linux`
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 - Status: proposed
 
 The phases run in this order:
@@ -95,24 +95,24 @@ On Linux nothing checks for updates or reaches the network. `orcnotes update` re
 
 On Linux the app has the system's window decorations and no menu bar, and a tray icon with Show and Quit. Closing the window hides it to the icon while a StatusNotifierItem host is registered, and quits when none is. Its shortcuts use Ctrl, and back and forward use Alt+Left and Alt+Right. Settings says updates come from the system, with the commands and Copy. A second launch or a link reaches the one running window. Manual verification: read the component and Rust tests. Optionally, launch a debug build to see the window and the tray icon, only with a temporary `HOME`, `XDG_*`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`, with deep links tested as `docs/development/desktop-app.md` will say, never registering a scheme in the real home folder. `svelte-autofixer` is clean, and `task check` passes on Linux and macOS.
 
-- [ ] T4.1 Test first: a backend command gives the front end its platform once. On Linux the app builds no menu bar and keeps the system's decorations. On macOS the menu, the overlay title bar, and hiding on close are unchanged (FR-008).
+- [x] T4.1 Test first: a backend command gives the front end its platform once. On Linux the app builds no menu bar and keeps the system's decorations. On macOS the menu, the overlay title bar, and hiding on close are unchanged (FR-008). <!-- commit: 565a487b723c8ca7a80ec50ca85f56fc98d58659 -->
   - Task dependencies: none
   - Commit group: window
-- [ ] T4.2 Test first: `shortcutFor` takes the platform. On macOS it keeps ⌘ as today. On Linux, Ctrl+L, Ctrl+Shift+C, Ctrl+R (preventing the webview's reload), Ctrl+, and Ctrl+Q work, back and forward are Alt+Left and Alt+Right and Ctrl+[ and Ctrl+], and ⌘ does nothing. Wire it through the shell and run `svelte-autofixer` on each changed component (FR-008, AC-007).
+- [x] T4.2 Test first: `shortcutFor` takes the platform. On macOS it keeps ⌘ as today. On Linux, Ctrl+L, Ctrl+Shift+C, Ctrl+R (preventing the webview's reload), Ctrl+, and Ctrl+Q work, back and forward are Alt+Left and Alt+Right and Ctrl+[ and Ctrl+], and ⌘ does nothing. Wire it through the shell and run `svelte-autofixer` on each changed component (FR-008, AC-007). <!-- commit: 565a487b723c8ca7a80ec50ca85f56fc98d58659 -->
   - Task dependencies: T4.1
   - Commit group: window
-- [ ] T4.3 Test first: on Linux, Settings' Updates group shows only the row "Orc Notes updates with your system", with the update commands from T3.1's core constant, Copy with its toast, and the app's version. The data folder's action reads "Show in Files". macOS's Settings is unchanged. Use the `svelte` MCP server and run `svelte-autofixer` until it's clean (FR-007, AC-007).
+- [x] T4.3 Test first: on Linux, Settings' Updates group shows only the row "Orc Notes updates with your system", with the update commands from T3.1's core constant, Copy with its toast, and the app's version. The data folder's action reads "Show in Files". macOS's Settings is unchanged. Use the `svelte` MCP server and run `svelte-autofixer` until it's clean (FR-007, AC-007). <!-- commit: 3807734 -->
   - Task dependencies: T4.1
   - Commit group: settings
-- [ ] T4.4 Test first: add `tauri-plugin-single-instance` with its `deep-link` feature as a Linux-only dependency, after checking its licence and the crates it adds to `Cargo.lock`, which go in the phase learning. A second launch's arguments bring the window forward and route each `orcnotes://` or `ornotes://` link through `deep_link::open`. The app never calls the deep-link plugin's runtime `register` (FR-009, AC-008).
+- [x] T4.4 Test first: add `tauri-plugin-single-instance` with its `deep-link` feature as a Linux-only dependency, after checking its licence and the crates it adds to `Cargo.lock`, which go in the phase learning. A second launch's arguments bring the window forward and route each `orcnotes://` or `ornotes://` link through `deep_link::open`. The app never calls the deep-link plugin's runtime `register` (FR-009, AC-008). <!-- commit: 5cdda8a -->
   - Task dependencies: T4.1
   - Commit group: deep-links
-- [ ] T4.5 Test first: on Linux the app shows a tray icon through Tauri's tray support, with the app's icon. Clicking it, or its menu's Show, shows the window, and Quit exits. Closing the window hides it while a StatusNotifierItem host is registered on the session bus (`org.kde.StatusNotifierWatcher` with a registered host), and quits when none is, checked when the window closes. A relaunch or a link shows the hidden window through T4.4's path. The host check is injectable, so the tests need no session bus. macOS gets no tray (FR-019, AC-015).
+- [x] T4.5 Test first: on Linux the app shows a tray icon through Tauri's tray support, with the app's icon. Clicking it, or its menu's Show, shows the window, and Quit exits. Closing the window hides it while a StatusNotifierItem host is registered on the session bus (`org.kde.StatusNotifierWatcher` with a registered host), and quits when none is, checked when the window closes. A relaunch or a link shows the hidden window through T4.4's path. The host check is injectable, so the tests need no session bus. macOS gets no tray (FR-019, AC-015). <!-- commit: eef2fc9 -->
   - Task dependencies: T4.1, T4.4
   - Commit group: tray
-- [ ] T4.6 User Manual Verification
+- [x] T4.6 User Manual Verification <!-- commit: df2c94493aaeff1c64b05211cc97a88c3856f8ca -->
 
-- Phase completion commit: pending
+- Phase completion commit: `df2c94493aaeff1c64b05211cc97a88c3856f8ca`
 
 ## Phase 5: The Linux release build and the dry run
 
@@ -125,7 +125,7 @@ On Linux the app has the system's window decorations and no menu bar, and a tray
 - [ ] T5.1 Test first: `release-tools pkgbuild --template packaging/aur/PKGBUILD.in --version <v> --sha256 <d>` and `release-tools srcinfo` render the PKGBUILD and `.SRCINFO`, refusing an unknown or leftover placeholder. On Linux, a test checks that the `.SRCINFO` equals `makepkg --printsrcinfo` for the rendered PKGBUILD, run in a temporary folder, and a comment says why the test is Linux-only (FR-012, AC-012).
   - Task dependencies: none
   - Commit group: aur-tools
-- [ ] T5.2 Add `packaging/linux/com.hexsis.orcnotes.desktop` (FR-009's `Exec` and `MimeType`, `Icon=com.hexsis.orcnotes`, `Categories=Development;`). Add `packaging/aur/PKGBUILD.in` (FR-012: `orc-notes-bin`, `x86_64`, `provides`, `conflicts`, `depends`, `options=('!strip' '!debug')`, the reviewed extras including `libayatana-appindicator`, no maintainer line, and `package()` installing exactly the listed files), and allow `ornotes` in `scripts/check-names.allow` for the desktop file's `MimeType` line, with its reason. `desktop-file-validate` passes (FR-009, FR-011, FR-012, AC-008).
+- [ ] T5.2 Add `packaging/linux/com.hexsis.orcnotes.desktop` (FR-009's `Exec` and `MimeType`, `Icon=com.hexsis.orcnotes`, `Categories=Development;`). Add `packaging/aur/PKGBUILD.in` (FR-012: `orc-notes-bin`, `x86_64`, `provides`, `conflicts`, `depends`, `options=('!strip' '!debug')`, the reviewed extras `xdg-utils` and `hicolor-icon-theme`, no maintainer line, and `package()` installing exactly the listed files), and allow `ornotes` in `scripts/check-names.allow` for the desktop file's `MimeType` line, with its reason. `desktop-file-validate` passes (FR-009, FR-011, FR-012, AC-008).
   - Task dependencies: T5.1
   - Commit group: aur-tools
 - [ ] T5.3 Test first, with stand-in `cargo`, `pnpm`, `uname`, `readelf`, `pacman`, and `desktop-file-validate`: `scripts/release/build-linux.sh` refuses off Linux x86_64, on a missing tool (naming the `pacman -S --needed` command), on a changed tree for a release, and on `RELEASE_OUT` outside `target/`. It marks the build with `ORCNOTES_RELEASE_BUILD=1` only for a real release. It checks the CLI's version, ELF x86-64, the desktop file, `depends` against the `NEEDED` owners (failing on a missing or extra package), and the tarball's exact file list. It writes the tarball, `SHA256SUMS-linux-x86_64`, the PKGBUILD, the `.SRCINFO`, and `build-info`. Then write the script (FR-010, FR-011, NFR-006, AC-009).
@@ -224,6 +224,8 @@ The human verifies the complete track against the approved specification and acc
 The owner approved the plan on 2026-11-30 ("Approve"), with the answers in the spec's Additional Information, relayed by the orchestrator, who decided the rest under the owner's standing rules.
 
 Revision 2, 2026-11-30: T8.1 gains the ordering rule for the PKGBUILD on `main`, approved by the orchestrator under the owner's standing rule 2.
+
+Revision 3, 2026-11-30: T5.2's reviewed extras drop `libayatana-appindicator`, approved by the orchestrator under the owner's standing rule 4.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->
