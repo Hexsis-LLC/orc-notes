@@ -1,11 +1,12 @@
 # Set Up a Machine
 
-How to go from a fresh machine to a passing `task check`, and how to change the tools OR Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)). Read this before you set up a machine, or add, remove, or upgrade a tool.
+How to go from a fresh machine to a passing `task check`, and how to change the tools OR Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)), except GitHub CLI, which each machine installs itself ([decision](../product-decisions.md#install-github-cli-outside-asdf)). Read this before you set up a machine, or add, remove, or upgrade a tool.
 
 ## What you need first
 
 - **asdf** 0.16 or later (tested with 0.20.2), with its shims folder **first** on your `PATH`, ahead of Homebrew, `~/.cargo/bin`, and any other folder that holds a pinned tool. [asdf's getting-started guide](https://asdf-vm.com/guide/getting-started.html) shows how to add it. The shims folder is `$ASDF_DATA_DIR/shims`, or `~/.asdf/shims` by default.
 - **Git.**
+- **GitHub CLI** (`gh`), which agents use for issues and pull requests ([issue-tracker.md](../agents/issue-tracker.md)). Install it outside asdf, from [cli.github.com](https://cli.github.com) or with your platform's package manager, such as `brew install gh`. asdf doesn't manage it, because asdf's `gh` shim comes first on `PATH` and, in every folder outside this repository, fails with "No version is set for command gh" instead of running the machine's own `gh` ([decision](../product-decisions.md#install-github-cli-outside-asdf)). A machine that ran an earlier `scripts/bootstrap.sh` has asdf's `github-cli` plugin; run `asdf plugin remove github-cli` to remove it and its shim.
 - **Basic Unix tools:** bash, curl, tar, unzip, awk, and sed. asdf's plugins download each tool with curl.
 - **A C compiler and linker.** Rust links through the system's `cc`, and rusqlite compiles SQLite from source. On macOS, install the Xcode Command Line Tools (`xcode-select --install`); on Linux, your distribution's build tools, such as `build-essential`. asdf doesn't provide them.
 
@@ -19,7 +20,7 @@ task setup
 task check
 ```
 
-1. `scripts/bootstrap.sh` needs only asdf and Git. It adds each asdf plugin `.tool-versions` names from its pinned repository and commit, installs each pinned version, and adds Rust's rustfmt and clippy components. Then it checks that each tool's commands, such as `cargo`, `task`, `node`, and `gh`, resolve to asdf's shims. It refuses, naming the problem, when a plugin comes from another repository, a version is missing, or another folder on `PATH` shadows a pinned tool. It's the only step before `task` exists, and it's safe to run again.
+1. `scripts/bootstrap.sh` needs only asdf, Git, and GitHub CLI. It refuses when `gh` isn't on `PATH`, or when it resolves to asdf's shim. Then it adds each asdf plugin `.tool-versions` names from its pinned repository and commit, installs each pinned version, and adds Rust's rustfmt and clippy components. Then it checks that each tool's commands, such as `cargo`, `task`, and `node`, resolve to asdf's shims. It refuses, naming the problem, when a plugin comes from another repository, a version is missing, or another folder on `PATH` shadows a pinned tool. It's the only step before `task` exists, and it's safe to run again.
 2. `task setup` runs `scripts/bootstrap.sh` again, which finds everything installed, then installs the agent skills ([manage-agent-skills.md](manage-agent-skills.md)). Run it before you start work in any checkout.
 3. `task check` checks formatting, runs clippy with warnings denied, and runs every test.
 
@@ -39,7 +40,6 @@ A machine that installed `ornotes` under asdf's Rust before `task install` exist
 | `task` | Runs the tasks in `Taskfile.yml`. |
 | `nodejs` | Runs `npx` for the `skills` CLI in `scripts/install-skills.sh` and for the Svelte MCP server, and the desktop app's front-end tooling. Pin an LTS release. |
 | `pnpm` | Installs the desktop app's front-end packages. |
-| `github-cli` | Gives agents `gh`, for issues and pull requests ([issue-tracker.md](../agents/issue-tracker.md)). |
 
 `.tool-versions` is the source of truth for the Rust version. `rust-toolchain.toml` names the same version, because rustup reads it to pick the toolchain and its rustfmt and clippy components. `scripts/bootstrap.sh` stops when the two differ.
 

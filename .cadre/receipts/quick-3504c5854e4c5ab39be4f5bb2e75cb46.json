@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-3504c5854e4c5ab39be4f5bb2e75cb46",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "be32a75149216b8fd4356ab1df7d1e6791269ad167ad3300ca04e0cd7acbf3c3",
+  "baseCommit": "c5779921e814f24f95bffcf93716826114ad3f79",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/gh-machine-dependency.json",
+      "sha256": "9a9ad442e6faf919b2e604abe1c33f9864fdbbbdd40cf30387158f5015bb1d08"
+    }
+  ]
+}

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install every tool .tool-versions pins, through asdf, so a machine with only
-# asdf, Git, and basic Unix tools can set up, build, and test OR Notes. Adds
+# asdf, Git, GitHub CLI, and basic Unix tools can set up, build, and test OR
+# Notes. Checks that GitHub CLI, which asdf doesn't manage, is on PATH. Adds
 # each missing asdf plugin at its pinned commit, installs each pinned version,
 # adds the Rust components, and checks that every pinned tool's commands
 # resolve to asdf's shims. It refuses, and exits 1, whenever something doesn't
@@ -26,7 +27,6 @@ plugin_url() {
     task) echo https://github.com/particledecay/asdf-task.git ;;
     nodejs) echo https://github.com/asdf-vm/asdf-nodejs.git ;;
     pnpm) echo https://github.com/jonathanmorley/asdf-pnpm.git ;;
-    github-cli) echo https://github.com/bartlomiejdanek/asdf-github-cli.git ;;
     *) fail "No plugin repository for $1; add it to plugin_url in scripts/bootstrap.sh" ;;
   esac
 }
@@ -38,7 +38,6 @@ plugin_ref() {
     task) echo 0831b3c2a6383b46a99c225aa8ae76db03cbbd1a ;;
     nodejs) echo 779c8dc84b3bdab38c2c80622d315c2c3267f74b ;;
     pnpm) echo 34bb74c0b9bb66f5d14f8ae7ad38777c81bb3da5 ;;
-    github-cli) echo e0605b704ef3829e10a9353b91b4c0bafa5e5582 ;;
     *) fail "No plugin commit for $1; add it to plugin_ref in scripts/bootstrap.sh" ;;
   esac
 }
@@ -50,7 +49,6 @@ tool_commands() {
     task) echo task ;;
     nodejs) echo node npm npx ;;
     pnpm) echo pnpm ;;
-    github-cli) echo gh ;;
     *) fail "No commands listed for $1; add them to tool_commands in scripts/bootstrap.sh" ;;
   esac
 }
@@ -60,6 +58,15 @@ shims="$data/shims"
 case ":$PATH:" in
   *":$shims:"*) ;;
   *) fail "$shims isn't on your PATH; put it first on PATH (see docs/development/setup.md)" ;;
+esac
+
+# GitHub CLI is a machine prerequisite, installed outside asdf, so its asdf
+# shim, left by the github-cli plugin this script used to add, must not shadow it.
+gh_path=$(command -v gh || true)
+gh_fix="install GitHub CLI from https://cli.github.com or with your platform's package manager (see docs/development/setup.md)"
+case "$gh_path" in
+  '') fail "gh isn't on your PATH; $gh_fix" ;;
+  "$shims/gh") fail "gh resolves to asdf's shim $shims/gh, but asdf no longer manages GitHub CLI; run \`asdf plugin remove github-cli\`, then $gh_fix" ;;
 esac
 
 # .tool-versions is the source of truth for the Rust version; rustup reads
