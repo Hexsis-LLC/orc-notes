@@ -138,6 +138,7 @@ pub enum Stop {
     DuringDatabaseCopy,
     BeforeCommit,
     AfterCommit,
+    BeforeFileRename,
     DuringFiles,
     AfterFiles,
     AfterRecord,
@@ -147,12 +148,13 @@ pub enum Stop {
 
 impl Stop {
     /// Every point, in the order the move reaches them.
-    pub const ALL: [Stop; 10] = [
+    pub const ALL: [Stop; 11] = [
         Stop::AfterClaim,
         Stop::AfterJournal,
         Stop::DuringDatabaseCopy,
         Stop::BeforeCommit,
         Stop::AfterCommit,
+        Stop::BeforeFileRename,
         Stop::DuringFiles,
         Stop::AfterFiles,
         Stop::AfterRecord,
@@ -648,6 +650,9 @@ fn copy_tree(
             File::open(entry.path()).map_err(|error| unreadable(&entry.path(), error))?;
             fs::copy(entry.path(), &temporary)?;
             File::open(&temporary)?.sync_all()?;
+            if *placed == 0 {
+                stop(hooks, Stop::BeforeFileRename);
+            }
             fs::rename(&temporary, &target)?;
             *placed += 1;
             if *placed == 1 {

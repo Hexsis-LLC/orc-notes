@@ -1216,3 +1216,55 @@ mod given_a_move_killed_right_after_making_the_new_folder {
         assert_eq!(mode & 0o777, 0o700);
     }
 }
+
+// A file appears at its own name only whole: killed after a file is copied
+// and before it is renamed in, the copy exists only under its temporary
+// name (#51, which found the torn-file test passing with a direct copy).
+mod given_a_move_killed_before_a_copied_file_is_renamed_in {
+    use super::*;
+
+    #[test]
+    fn then_no_other_file_is_at_its_own_name_yet() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        base.kill_at(Stop::BeforeFileRename);
+        let placed: Vec<PathBuf> = snapshot(&base.new_folder())
+            .into_keys()
+            .filter(|path| {
+                let text = path.to_string_lossy();
+                !text.contains("move-from-ornotes") && text != names::DATABASE_FILE
+            })
+            .collect();
+        assert_eq!(placed, Vec::<PathBuf>::new());
+    }
+}
+
+// The conflict's advice to keep the old database, followed exactly, moves
+// it in on the next run (NFR-004, #51).
+mod given_both_folders_hold_a_database_and_the_old_one_is_kept {
+    use super::*;
+
+    #[test]
+    fn when_the_next_run_resolves_then_the_old_data_moves_in() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        base.with_new_database();
+        let error = data_move::resolve(base.path()).unwrap_err();
+        let keep_old = error.details.unwrap()["keep_old"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            std::process::Command::new("sh")
+                .args(["-c", &keep_old])
+                .status()
+                .unwrap()
+                .success()
+        );
+        assert!(data_move::resolve(base.path()).unwrap().is_some());
+        assert_eq!(
+            titles(&base.new_folder().join(names::DATABASE_FILE)),
+            vec!["first", "second", "third"]
+        );
+    }
+}
