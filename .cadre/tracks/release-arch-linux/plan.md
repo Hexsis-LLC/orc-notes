@@ -1,8 +1,8 @@
 # Plan: Release Orc Notes for Arch Linux
 
 - Track: `release-arch-linux`
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 - Status: proposed
 
 The phases run in this order:
@@ -35,15 +35,15 @@ Guardrails for every phase:
 
 The register records the owner's Linux decision with its Changed notes. ADR 0014 records the Linux release's hard-to-reverse choices, and ADRs 0011 to 0013 carry dated amendments. Manual verification: read the new entry and the notes against the owner's words in the spec, the agreement search's list of outcomes, ADR 0014, and the amendments.
 
-- [ ] T1.1 Load the `docs-governance` skill. Add the register entry "Release Orc Notes for Arch Linux through the AUR", accepted on 2026-11-30, quoting the owner's words and three choices. Add dated Changed notes, linking it, to "Ship one bundle from GitHub Releases, macOS first", "Release Orc Notes unsigned through our own Homebrew tap", and "Test the desktop app only through a Homebrew release". Run the agreement search over every doc, ADR, dated record, and `.cadre/` file, and record each outcome in the phase learning. Amend `docs/product/overview.md`'s Distribution section to agree. List the `.cadre/` files the Cadre refresh must change (FR-001, AC-001).
+- [x] T1.1 Load the `docs-governance` skill. Add the register entry "Release Orc Notes for Arch Linux through the AUR", accepted on 2026-11-30, quoting the owner's words and three choices. Add dated Changed notes, linking it, to "Ship one bundle from GitHub Releases, macOS first", "Release Orc Notes unsigned through our own Homebrew tap", and "Test the desktop app only through a Homebrew release". Run the agreement search over every doc, ADR, dated record, and `.cadre/` file, and record each outcome in the phase learning. Amend `docs/product/overview.md`'s Distribution section to agree. List the `.cadre/` files the Cadre refresh must change (FR-001, AC-001). <!-- commit: 8d20996769f20156312ff4730501562ad520d4ff -->
   - Task dependencies: none
   - Commit group: decision
-- [ ] T1.2 Write ADR 0014, "Release Orc Notes for Linux as a tarball and an AUR `-bin` package". It covers the hand-made tarball from `tauri build --no-bundle`, `SHA256SUMS-linux-x86_64` beside an unchanged `SHA256SUMS`, the reverse-DNS desktop file and icon, the single-instance plugin on Linux, the tray icon on Linux with close hiding to it only while a StatusNotifierItem host is registered, the updater plugin as a macOS-only dependency with no update check on Linux, the release mark's Linux rule (`/usr/bin/orc-notes`), and `depends` proved from `NEEDED` and `pacman -Qo`, each with the options considered. List it in `docs/adr/README.md`, and add dated amendment notes to ADRs 0011, 0012, and 0013 (FR-017).
+- [x] T1.2 Write ADR 0014, "Release Orc Notes for Linux as a tarball and an AUR `-bin` package". It covers the hand-made tarball from `tauri build --no-bundle`, `SHA256SUMS-linux-x86_64` beside an unchanged `SHA256SUMS`, the reverse-DNS desktop file and icon, the single-instance plugin on Linux, the tray icon on Linux with close hiding to it only while a StatusNotifierItem host is registered, the updater plugin as a macOS-only dependency with no update check on Linux, the release mark's Linux rule (`/usr/bin/orc-notes`), and `depends` proved from `NEEDED` and `pacman -Qo`, each with the options considered. List it in `docs/adr/README.md`, and add dated amendment notes to ADRs 0011, 0012, and 0013 (FR-017). <!-- commit: 8d20996769f20156312ff4730501562ad520d4ff -->
   - Task dependencies: T1.1
   - Commit group: decision
-- [ ] T1.3 User Manual Verification
+- [x] T1.3 User Manual Verification <!-- commit: 8d20996769f20156312ff4730501562ad520d4ff -->
 
-- Phase completion commit: pending
+- Phase completion commit: `8d20996769f20156312ff4730501562ad520d4ff`
 
 ## Phase 2: Build and test on Linux
 
@@ -53,18 +53,18 @@ The register records the owner's Linux decision with its Changed notes. ADR 0014
 
 `task check` passes on this Arch machine from a clean checkout. The desktop tests can't reach `~/.local/share` through `XDG_DATA_HOME`. macOS-only code is compiled only for macOS. The data folder and the rename's move have Linux rules and tests. Manual verification: run `task check` on Linux in the isolated environment and read its result; the orchestrator runs `task check` on the owner's Mac; read the isolation test and the Linux data-folder tests.
 
-- [ ] T2.1 Test first: add a test that the desktop tests' app-data base resolves inside the missing folder when `XDG_DATA_HOME` is set, and watch it fail. Then make `scripts/test-desktop.sh` point `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` inside its missing folder, and make the CLI's and the core's test harnesses set them to each test's temporary folders (FR-003, AC-003).
+- [x] T2.1 Test first: add a test that the desktop tests' app-data base resolves inside the missing folder when `XDG_DATA_HOME` is set, and watch it fail. Then make `scripts/test-desktop.sh` point `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` inside its missing folder, and make the CLI's and the core's test harnesses set them to each test's temporary folders (FR-003, AC-003). <!-- commit: 20cd437 -->
   - Task dependencies: none
   - Commit group: isolation
-- [ ] T2.2 Compile macOS-only code only for macOS: `RunEvent::Reopen` and the `macos` module, and `tauri-plugin-updater` as a `cfg(target_os = "macos")` dependency, with `updater.rs` and its commands gated to macOS. Give `build-macos.sh`'s tests a stand-in `uname`. Gate the `orcnotes update` hand-off tests that run `open` to macOS, with a comment naming the Linux `ETXTBSY` race. Run every desktop test on Linux, and fix or gate each failure, saying why. `task check` passes on Linux (FR-002, AC-002).
+- [x] T2.2 Compile macOS-only code only for macOS: `RunEvent::Reopen` and the `macos` module, and `tauri-plugin-updater` as a `cfg(target_os = "macos")` dependency, with `updater.rs` and its commands gated to macOS. Give `build-macos.sh`'s tests a stand-in `uname`. Gate the `orcnotes update` hand-off tests that run `open` to macOS, with a comment naming the Linux `ETXTBSY` race. Run every desktop test on Linux, and fix or gate each failure, saying why. `task check` passes on Linux (FR-002, AC-002). <!-- commit: ff8e4af -->
   - Task dependencies: T2.1
   - Commit group: linux-build
-- [ ] T2.3 Test first: on Linux, the core's `app_data_base()` joined with `com.hexsis.orcnotes` equals Tauri's `app_data_dir()`. `state::may_move` allows the move on Linux only when the build is marked, isn't a debug build, and the canonical executable is `/usr/bin/orc-notes`, with Given/When/Then cases for each input. Resolving the folder with no `com.exaby73.ornotes` folder creates nothing beyond a fresh install's files, in the CLI and the app's state. Then make the change, keeping the macOS rule byte for byte (FR-004, AC-003, AC-004).
+- [x] T2.3 Test first: on Linux, the core's `app_data_base()` joined with `com.hexsis.orcnotes` equals Tauri's `app_data_dir()`. `state::may_move` allows the move on Linux only when the build is marked, isn't a debug build, and the canonical executable is `/usr/bin/orc-notes`, with Given/When/Then cases for each input. Resolving the folder with no `com.exaby73.ornotes` folder creates nothing beyond a fresh install's files, in the CLI and the app's state. Then make the change, keeping the macOS rule byte for byte (FR-004, AC-003, AC-004). <!-- commit: 279609b -->
   - Task dependencies: T2.2
   - Commit group: data-folder
-- [ ] T2.4 User Manual Verification
+- [x] T2.4 User Manual Verification <!-- commit: 279609b -->
 
-- Phase completion commit: pending
+- Phase completion commit: `279609b`
 
 ## Phase 3: Updates and the installed CLI on Linux
 
@@ -74,18 +74,18 @@ The register records the owner's Linux decision with its Changed notes. ADR 0014
 
 On Linux nothing checks for updates or reaches the network. `orcnotes update` refuses with `UPDATES_FROM_PACKAGE_MANAGER` and the package-manager command, and the skill says so. A packaged CLI shadowed on `PATH` gets removal advice that works. Manual verification: run the built CLI against temporary folders on Linux and read each refusal; read the skill's change; `task check` passes on Linux and macOS.
 
-- [ ] T3.1 Test first: the core states each platform's update delivery (macOS: the app's updater; Linux: the system package manager). On Linux, `orcnotes update` and `orcnotes update checks on|off` refuse with the new `UPDATES_FROM_PACKAGE_MANAGER`, placed between `NOT_INSTALLED_CLI` and `STALE_SESSIONS`, and read or write no `settings.json`. The message and `details.commands` come from one core constant saying whether `orc-notes-bin` is on the AUR: while it isn't (now), the PKGBUILD rebuild commands, and once it is, `yay -Syu orc-notes-bin`. Tests cover both values. Update `skills/orcnotes/SKILL.md` for the code and the Linux behaviour. The skill text test passes. Record the advice-running limit in the test's comment (FR-006, AC-006).
+- [x] T3.1 Test first: the core states each platform's update delivery (macOS: the app's updater; Linux: the system package manager). On Linux, `orcnotes update` and `orcnotes update checks on|off` refuse with the new `UPDATES_FROM_PACKAGE_MANAGER`, placed between `NOT_INSTALLED_CLI` and `STALE_SESSIONS`, and read or write no `settings.json`. The message and `details.commands` come from one core constant saying whether `orc-notes-bin` is on the AUR: while it isn't (now), the PKGBUILD rebuild commands, and once it is, `yay -Syu orc-notes-bin`. Tests cover both values. Update `skills/orcnotes/SKILL.md` for the code and the Linux behaviour. The skill text test passes. Record the advice-running limit in the test's comment (FR-006, AC-006). <!-- commit: 503ffd5 -->
   - Task dependencies: none
   - Commit group: updates
-- [ ] T3.2 Test first: on Linux the app registers no updater and starts no automatic check, and its manual check command refuses with the same code. A test with a source that counts its calls finds zero. The network test still passes on both platforms (FR-006, NFR-002, AC-006).
+- [x] T3.2 Test first: on Linux the app registers no updater and starts no automatic check, and its manual check command refuses with the same code. A test with a source that counts its calls finds zero. The network test still passes on both platforms (FR-006, NFR-002, AC-006). <!-- commit: 503ffd5 -->
   - Task dependencies: T3.1
   - Commit group: updates
-- [ ] T3.3 Test first: a CLI whose canonical path is `/usr/bin/orcnotes`, shadowed by another `orcnotes` earlier on `PATH`, refuses with `NOT_INSTALLED_CLI`. The refusal names the shadowing one and its removal command (`cargo uninstall --root …`, the asdf steps, or `rm <path>`) and doesn't advise `task install`. A test runs the advice in a temporary `PATH`, then the command succeeds. Make the path that counts as packaged injectable, so the test needs no `/usr/bin` (FR-005, AC-005).
+- [x] T3.3 Test first: a CLI whose canonical path is `/usr/bin/orcnotes`, shadowed by another `orcnotes` earlier on `PATH`, refuses with `NOT_INSTALLED_CLI`. The refusal names the shadowing one and its removal command (`cargo uninstall --root …`, the asdf steps, or `rm <path>`) and doesn't advise `task install`. A test runs the advice in a temporary `PATH`, then the command succeeds. Make the path that counts as packaged injectable, so the test needs no `/usr/bin` (FR-005, AC-005). <!-- commit: f72c0cc -->
   - Task dependencies: none
   - Commit group: installed-cli
-- [ ] T3.4 User Manual Verification
+- [x] T3.4 User Manual Verification <!-- commit: f72c0cc -->
 
-- Phase completion commit: pending
+- Phase completion commit: `f72c0cc`
 
 ## Phase 4: The app on Linux
 
@@ -199,7 +199,7 @@ The next release after 0.3.0, the first whose tag contains this track, holds the
 9. the tray icon appearing in the bar, closing the window hiding it to the icon, clicking the icon restoring it, and the icon's Quit quitting the app;
 10. `sudo pacman -R orc-notes-bin` keeping the data folder.
 
-- [ ] T8.1 In a reviewed pull request, set the workspace version to the next version after 0.3.0 and update the lock file with `cargo update --workspace`. Check the preconditions, and write the exact commands for the orchestrator: this track has merged into `main`; the Cadre refresh from FR-001 has run; the owner gave the go; the tag for the new version is on GitHub at a commit that contains this track; and the Mac flow's draft exists for the tag. The commands are `scripts/release/build-linux.sh` at the tag on this machine, `scripts/release/publish-linux.sh target/release-bundle-linux v<version>`, and `scripts/release/update-aur.sh target/release-bundle-linux --write` in a pull request. Publishing to the AUR isn't part of this phase (FR-018).
+- [ ] T8.1 In a reviewed pull request, set the workspace version to the next version after 0.3.0 and update the lock file with `cargo update --workspace`. Check the preconditions, and write the exact commands for the orchestrator: this track has merged into `main`; the Cadre refresh from FR-001 has run; the owner gave the go; the tag for the new version is on GitHub at a commit that contains this track; and the Mac flow's draft exists for the tag. The commands are `scripts/release/build-linux.sh` at the tag on this machine, `scripts/release/publish-linux.sh target/release-bundle-linux v<version>`, and `scripts/release/update-aur.sh target/release-bundle-linux --write` in a pull request. Publishing to the AUR isn't part of this phase (FR-018). Ordering rule: the release's `packaging/aur/orc-notes-bin/` PKGBUILD and `.SRCINFO` are on `main` before any build whose `UPDATES_FROM_PACKAGE_MANAGER` refusal sends someone to update from there is released or installed.
   - Task dependencies: none
   - Commit group: first-linux-release
 - [ ] T8.2 Once the orchestrator has run the build and upload with the owner's go, commit the rendered `packaging/aur/orc-notes-bin/PKGBUILD` and `.SRCINFO` from `update-aur.sh --write`. Record the release's assets, `latest.json`'s keys, and the PKGBUILD's digest against `SHA256SUMS-linux-x86_64` (FR-014, FR-015, AC-014).
@@ -222,6 +222,8 @@ The human verifies the complete track against the approved specification and acc
 ## Approval
 
 The owner approved the plan on 2026-11-30 ("Approve"), with the answers in the spec's Additional Information, relayed by the orchestrator, who decided the rest under the owner's standing rules.
+
+Revision 2, 2026-11-30: T8.1 gains the ordering rule for the PKGBUILD on `main`, approved by the orchestrator under the owner's standing rule 2.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

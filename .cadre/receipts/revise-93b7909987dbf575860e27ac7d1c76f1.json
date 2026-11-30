@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "operationId": "revise-93b7909987dbf575860e27ac7d1c76f1",
+  "kind": "revise",
+  "status": "completed",
+  "approvalDigest": "67b5c2081311b856c7bf6a519e4e0f0cd0ee5c0deb998947b812afffe43588df",
+  "baseCommit": "31491ded02d605d5a5a2c1069b4d30efefdef511",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "cac26be0671fe8085dbe968d65e20c58a43772421c50052cc1c7eeaa1386fad8"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/dependency-context.json",
+      "sha256": "968903ff410c44be9af2ea044d68d4d183cb5577000f4c9db6cf9d84c07db854"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T11-30-53-940Z.json",
+      "sha256": "7770cae025f2c15a8e3dd26e2c0a917c0b87f15a4dc23dc9749b513c63298470"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/learning.md",
+      "sha256": "3114d8a47e30982917105ca2e0e98bf5a575cdd9335b32f70aec31daf6c5a4ba"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/plan.md",
+      "sha256": "4549c0614d709f38e572929a98ad2145af48e45894829ade3036bc8ee5527dc9"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/revisions/revision-2.md",
+      "sha256": "50b6f857ca69761350abdd42246f6b4eb787dc200805524cd62fe9fa9ad3d998"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/spec.md",
+      "sha256": "67b1ae9f8389aedc5014f87327c84d64935f29f032bbe5256f59414884af09d3"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "9cfaed955d0cc201e8bcab29f59ecd2c49a072bb24f33d948d84ea5b06269535"
+    }
+  ]
+}

@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"}]}
+{"schemaVersion":1,"specRevision":2,"planRevision":2,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -89,3 +89,36 @@ The core-invariant and scope-guard patterns don't apply. This track adds no core
 
 - Commit: `279609b`
 - Human verification: track approval mode; `task check` passes on Linux; macOS is checked by the orchestrator on the Mac.
+
+## Phase 3: Updates and the installed CLI on Linux
+
+### Inputs read
+
+- Phase 2's learning above; `crates/orcnotes-core/src/{updates,error}.rs`, `crates/orcnotes/src/{main,skill}.rs`, `crates/orcnotes/src/commands/update.rs`, `crates/orcnotes/tests/{contract,skill_text,skills,support/mod}.rs`, `apps/desktop/src-tauri/src/{lib,updater,ipc,commands}.rs`, `apps/desktop/src-tauri/tests/{updates,ipc}.rs`, `skills/orcnotes/SKILL.md`, and ADR 0004.
+
+### Task observations
+
+- T3.1 and T3.2 (`503ffd5`): the core holds `Delivery` (`AppUpdater`, `PackageManager`), `DELIVERY` per platform, `ON_AUR` (false), `package_update_commands(on_aur)`, and `PACKAGE_MANAGER_REASON`. `check()` goes through `check_delivered`, which on `PackageManager` returns `Disabled` before it reads anything. `Status` gains `delivery` and `package_update_commands`, and `enabled` is false on Linux, with that reason. The CLI refuses `update` and `update checks` with `UPDATES_FROM_PACKAGE_MANAGER` before it reads `settings.json`. `tauri-plugin-updater` is a macOS-only dependency, and `Cargo.lock` didn't change. `updater.rs` has `with_plugin` (macOS) and `without_plugin` (`NoReleaseSource`, and an install that refuses).
+- T3.2: two core tests and six desktop tests described the macOS app updater as "this build". They now name the delivery (`status_delivered(Delivery::AppUpdater, …)`) or are gated to macOS, and Linux tests cover the refusal.
+- T3.3 (`f72c0cc`): a packaged CLI (canonical `/usr/bin/orcnotes`; tests use `ORCNOTES_TEST_PACKAGED_CLI`, read only in debug builds) that another `orcnotes` shadows gets removal advice from the generalised `LEGACY_INSTALL_FOUND` helpers. The old code failed 2 of the 4 new tests.
+- Manual check: the built CLI's `update` and `update checks off` print the refusal with the four rebuild commands, exit 1, and leave the data folder empty.
+
+### Decisions and corrections
+
+- **For Phase 4, the WebKitGTK blank-window question, found read-only on 2026-11-30:**
+  - this is a hybrid ASUS laptop: Intel Raptor Lake UHD (`i915`, card0) and an NVIDIA RTX 4060 Max-Q (open module 615.78.08, card1);
+  - the internal panel `eDP-1` is on card1, and Omarchy's `omarchy-hw-nvidia-display` says NVIDIA drives the display (dGPU-only mode);
+  - no `WEBKIT_DISABLE_*` or `DMABUF` setting exists in `~/.config/hypr`, `~/.config/uwsm`, `~/.config/environment.d`, `/etc/environment`, or the shell profiles, nor in any launcher or wrapper (EasyCLIProxyAPI's `/usr/bin/easycliproxyapi` sets none);
+  - the session sets Omarchy's defaults: `GDK_BACKEND=wayland,x11,*` (`default/hypr/envs.lua`), and, because NVIDIA drives the display, `__GLX_VENDOR_LIBRARY_NAME=nvidia`, `LIBVA_DRIVER_NAME=nvidia`, and `NVD_BACKEND` (`default/hypr/nvidia.lua`);
+  - the builder's isolated runner (`env -i`) drops all of them.
+
+  Phase 4 launches a debug build once with the session's environment, and once each with `GDK_BACKEND`, `__GLX_VENDOR_LIBRARY_NAME`, and `LIBVA_DRIVER_NAME` removed, and records whether the window renders. No WebKit workaround goes in code, and `install.md` gets one troubleshooting line (T7.1).
+
+### Reusable pattern candidates
+
+- None.
+
+### Phase completion
+
+- Commit: `f72c0cc`
+- Human verification: track approval mode; `task check` passes on Linux; macOS is checked by the orchestrator.

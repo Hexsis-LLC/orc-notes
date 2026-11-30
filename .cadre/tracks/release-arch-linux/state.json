@@ -4,40 +4,52 @@
   "title": "Release Orc Notes for Arch Linux",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 1,
+  "checkpoint": "ready",
+  "revision": 2,
   "dependencies": [],
   "commits": {
-    "spec": "op:track-ff049cb31a0fb5f6d4d61431858599b4",
-    "plan": "op:track-ff049cb31a0fb5f6d4d61431858599b4",
-    "dependencyContext": "op:track-ff049cb31a0fb5f6d4d61431858599b4"
+    "spec": "op:revise-93b7909987dbf575860e27ac7d1c76f1",
+    "plan": "op:revise-93b7909987dbf575860e27ac7d1c76f1",
+    "dependencyContext": "op:revise-93b7909987dbf575860e27ac7d1c76f1"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "1a08dc09ecaedaaa26febc2a631a285caf8fb4a2",
-    "expectedCommit": "cadre(implement): start release-arch-linux",
-    "approvedArtifacts": [
-      "executions/execution-2026-11-30T11-30-53-940Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-11-30T11:30:53.940Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-11-30T11-30-53-940Z",
     "journal": "executions/execution-2026-11-30T11-30-53-940Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "graphDigest": "b563711c216ab24b6aae1dc724c8c45b628b67eba5cac544a717f83984be0008",
-    "planRevision": 1
+    "planRevision": 1,
+    "graphDigest": "b563711c216ab24b6aae1dc724c8c45b628b67eba5cac544a717f83984be0008"
   },
-  "lastExecution": null,
   "reviewCycles": [],
   "history": [
     {
       "action": "track",
       "commit": "op:track-ff049cb31a0fb5f6d4d61431858599b4"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-93b7909987dbf575860e27ac7d1c76f1",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "1a08dc09ecaedaaa26febc2a631a285caf8fb4a2",
+        "expectedCommit": "cadre(implement): start release-arch-linux",
+        "approvedArtifacts": [
+          "executions/execution-2026-11-30T11-30-53-940Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-11-30T11:30:53.940Z",
+        "executionId": "2026-11-30T11-30-53-940Z",
+        "journal": "executions/execution-2026-11-30T11-30-53-940Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "b563711c216ab24b6aae1dc724c8c45b628b67eba5cac544a717f83984be0008",
+        "planRevision": 1
+      }
     }
   ]
 }
