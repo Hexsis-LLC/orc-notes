@@ -112,7 +112,7 @@ Use that name as `<volume>` below. `docker ps` shows the service's container, `<
 
 ### Copy the backups off the server
 
-Dokploy's **Volume Backups** can copy the named volume to S3 on a schedule and restore it from the same page. Coolify's scheduled backups cover its databases, not a compose service's volume, so on Coolify, or anywhere, copy the backups out yourself, by hand or from cron:
+Dokploy's **Volume Backups** can copy the named volume to S3 on a schedule and restore it from the same page. Turn on its **Turn off Container** option, which stops the service for the seconds a backup takes: a copy taken while it runs can catch the database and its write-ahead log at different moments ([Dokploy: Volume Backups](https://docs.dokploy.com/docs/core/volume-backups)). If a backup was taken without it, don't trust the copied live database after restoring the volume: restore the newest `/data/backups/orcnotes-sync-<date>.db` from the restored volume instead, with the steps below, since those copies are consistent. Coolify's scheduled backups cover its databases, not a compose service's volume, so on Coolify, or anywhere, copy the backups out yourself, by hand or from cron:
 
 ```sh
 mkdir -p ~/orcnotes-sync-backups
