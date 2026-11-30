@@ -326,3 +326,16 @@ fn given_no_old_folder_when_an_app_that_may_move_reads_its_status_then_the_app_d
         .collect();
     assert_eq!(others, Vec::<std::ffi::OsString>::new());
 }
+
+// On Linux the app keeps WebKit's data in the data folder's `webview`
+// folder, which an app that may not move the data makes before the CLI
+// moves it. The move still goes ahead into that folder (release-arch-linux
+// FR-004).
+#[test]
+fn given_an_old_folder_and_a_new_one_holding_only_webkit_s_data_when_an_installed_release_build_starts_then_it_moves_the_data()
+ {
+    let (dir, base) = with_old_folder();
+    std::fs::create_dir_all(base.join(names::IDENTIFIER).join("webview")).unwrap();
+    let app = state(dir.path(), &base, true);
+    assert_eq!(commands::database_status(&app).unwrap()["state"], "ready");
+}

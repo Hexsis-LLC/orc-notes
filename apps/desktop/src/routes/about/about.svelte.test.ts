@@ -45,6 +45,8 @@ const updateStatus = (
 	install: Install = { state: 'idle' }
 ) => ({
 	enabled: true,
+	delivery: 'app_updater' as const,
+	package_update_commands: [] as string[],
 	reason: checkForUpdates ? null : checksOffReason,
 	settings: {
 		check_for_updates: checkForUpdates,

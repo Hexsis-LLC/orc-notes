@@ -61,8 +61,13 @@ pub fn run() {
     } else {
         builder
     };
+    // The app menu is macOS's; Linux would show it as a bar in the window.
+    let builder = if menu::APP_MENU {
+        builder.menu(menu::build)
+    } else {
+        builder
+    };
     let app = builder
-        .menu(menu::build)
         .on_menu_event(|handle, event| menu::handle(handle, event.id().as_ref()))
         .on_window_event(|window, event| {
             // Closing the window hides it; the app keeps running (FR-020).
@@ -72,6 +77,22 @@ pub fn run() {
             }
         })
         .setup(|app| {
+            // The app builds its main window from its config, so it can give
+            // WebKit's data a folder of its own on Linux (ADR 0014).
+            let config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|window| window.label == "main")
+                .cloned()
+                .ok_or("the app's config has no main window")?;
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+            let window = match state::webview_data_dir(app.state::<AppState>().dir()) {
+                Some(dir) => window.data_directory(dir),
+                None => window,
+            };
+            window.build()?;
             // macOS places the window controls in a unified toolbar band.
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {

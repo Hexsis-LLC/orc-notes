@@ -8,6 +8,11 @@ use serde::Serialize;
 use tauri::menu::{Menu, MenuBuilder, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Runtime};
 
+/// Whether the app builds its menu: on macOS, its app menu in the menu bar.
+/// Linux shows a window's menu as a bar inside the window, so it builds none,
+/// and the front end takes each item's shortcut (release-arch-linux FR-008).
+pub const APP_MENU: bool = cfg!(target_os = "macos");
+
 /// The menu items the front end acts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]

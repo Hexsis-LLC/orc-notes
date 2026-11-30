@@ -33,6 +33,8 @@ const COMMANDS: &[&str] = &[
     "restart_app",
     "reveal_data_folder",
     "data_move_record",
+    "platform",
+    "quit_app",
 ];
 
 fn main() {

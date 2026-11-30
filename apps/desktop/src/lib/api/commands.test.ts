@@ -37,7 +37,9 @@ describe('Given the command list', () => {
 			'install_update',
 			'restart_app',
 			'reveal_data_folder',
-			'data_move_record'
+			'data_move_record',
+			'platform',
+			'quit_app'
 		]);
 	});
 });

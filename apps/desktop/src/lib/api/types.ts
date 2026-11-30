@@ -224,8 +224,18 @@ export type Install =
 	| { state: 'installed'; version: string };
 
 /** Whether this build can update, and what the last check found (FR-037). */
+/** The platform the app runs on (release-arch-linux FR-007, FR-008). */
+export type Platform = 'macos' | 'linux' | 'other';
+
+/** How this platform gets each release: the app's updater, or the system's package manager. */
+export type UpdateDelivery = 'app_updater' | 'package_manager';
+
 export type UpdateStatus = {
 	enabled: boolean;
+	/** How this platform gets each release. */
+	delivery: UpdateDelivery;
+	/** The commands that update the package, where the system's package manager does; empty otherwise. */
+	package_update_commands: string[];
 	reason: string | null;
 	settings: UpdateSettings;
 	settings_path: string;

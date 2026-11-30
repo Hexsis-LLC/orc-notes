@@ -52,6 +52,8 @@ const updateSettings = {
 };
 const updateStatus = () => ({
 	enabled: true,
+	delivery: 'app_updater' as const,
+	package_update_commands: [] as string[],
 	reason: updateSettings.check_for_updates
 		? null
 		: 'Update checks are off. Turn on Check for updates automatically, or run `orcnotes update checks on`.',
@@ -605,6 +607,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	restart_app: () => null,
 	reveal_data_folder: () => null,
 	data_move_record: () => null,
+	platform: () => ({ platform: 'macos' }),
+	quit_app: () => null,
 	'plugin:clipboard-manager|write_text': () => null
 };
 

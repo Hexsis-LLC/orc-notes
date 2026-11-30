@@ -17,6 +17,7 @@ import type {
 	SetupOptions,
 	AppVersions,
 	DataMoveRecord,
+	Platform,
 	SkillStatus,
 	UpdateCheck,
 	UpdateStatus,
@@ -60,7 +61,9 @@ export const commandNames = [
 	'install_update',
 	'restart_app',
 	'reveal_data_folder',
-	'data_move_record'
+	'data_move_record',
+	'platform',
+	'quit_app'
 ] as const;
 
 export type CommandName = (typeof commandNames)[number];
@@ -151,5 +154,7 @@ export const api = {
 	installUpdate: () => call<{ installed: string | null }>('install_update'),
 	restartApp: () => call<null>('restart_app'),
 	revealDataFolder: () => call<null>('reveal_data_folder'),
-	dataMoveRecord: () => call<DataMoveRecord | null>('data_move_record')
+	dataMoveRecord: () => call<DataMoveRecord | null>('data_move_record'),
+	platform: () => call<{ platform: Platform }>('platform'),
+	quitApp: () => call<null>('quit_app')
 };

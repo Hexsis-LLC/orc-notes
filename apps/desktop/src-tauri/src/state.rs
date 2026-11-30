@@ -106,6 +106,15 @@ pub fn may_move(release_mark: bool, debug: bool, exe: Option<&Path>) -> bool {
     release_mark && !debug && exe.is_some_and(is_installed_app)
 }
 
+/// Where the window's WebKit data (local storage, caches) goes: on Linux, the
+/// data folder's `webview` folder, so the data folder holds only Orc Notes'
+/// own files beside the database. Tauri would otherwise put WebKit's files
+/// in the data folder itself, which is its app-data folder there. macOS's
+/// WKWebView keeps its own data store and takes no folder (ADR 0014).
+pub fn webview_data_dir(data: &Path) -> Option<PathBuf> {
+    cfg!(target_os = "linux").then(|| data.join("webview"))
+}
+
 /// Where the Linux package installs the app (release-arch-linux FR-004).
 pub const LINUX_INSTALLED_APP: &str = "/usr/bin/orc-notes";
 

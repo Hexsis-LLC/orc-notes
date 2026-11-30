@@ -601,6 +601,21 @@ pub fn data_move_record(state: &AppState) -> CommandResult {
     }
 }
 
+/// The platform the app runs on: `macos`, `linux`, or `other`.
+pub const PLATFORM: &str = if cfg!(target_os = "macos") {
+    "macos"
+} else if cfg!(target_os = "linux") {
+    "linux"
+} else {
+    "other"
+};
+
+/// The platform, for the front end's shortcuts and Settings
+/// (release-arch-linux FR-007, FR-008).
+pub fn platform() -> Value {
+    json!({ "platform": PLATFORM })
+}
+
 /// Shows the data folder in Finder (FR-036).
 pub fn reveal_data_folder(state: &AppState) -> CommandResult {
     tauri_plugin_opener::reveal_item_in_dir(state.dir())

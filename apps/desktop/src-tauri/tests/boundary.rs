@@ -42,7 +42,7 @@ mod given_the_registered_commands {
 
     // Pinned: every command is a door through the read-only boundary.
     #[test]
-    fn then_they_are_exactly_the_contracts_29() {
+    fn then_they_are_exactly_the_contracts_31() {
         assert_eq!(
             COMMANDS,
             [
@@ -75,6 +75,8 @@ mod given_the_registered_commands {
                 "restart_app",
                 "reveal_data_folder",
                 "data_move_record",
+                "platform",
+                "quit_app",
             ]
         );
     }
