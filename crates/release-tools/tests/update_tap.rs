@@ -1,7 +1,8 @@
 //! scripts/release/update-tap.sh shows, or with --push commits and pushes,
 //! the rendered cask to the tap with the owner's own `gh` login, and refuses
-//! with the command that fixes a missing tap or a logged-out `gh`
-//! (release-homebrew FR-008). A stand-in `gh` answers, and a local bare
+//! with the command that fixes a missing tap or a logged-out `gh`, or
+//! unless the cask names the published release's archive (release-homebrew
+//! FR-008). A stand-in `gh` answers, and a local bare
 //! repository stands in for the tap.
 
 mod support;
@@ -11,12 +12,18 @@ use support::{Run, Sandbox, git, run, script};
 
 const CASK: &str = "cask \"orc-notes\" do\n  version \"0.3.0\"\n  sha256 \"abc\"\nend\n";
 
-/// A sandbox with a rendered cask, `gh` logged in, and the tap on GitHub,
-/// stood in for by a bare repository holding a README.
+/// A sandbox with a rendered cask, `gh` logged in, release v0.3.0 published
+/// with the cask's archive in its `SHA256SUMS`, and the tap on GitHub, stood
+/// in for by a bare repository holding a README.
 fn with_tap() -> Sandbox {
     let sandbox = Sandbox::new();
     sandbox.answer("orc-notes.rb", CASK);
     sandbox.answer("repos/Hexsis-LLC__homebrew-tap", "PUBLIC\n");
+    sandbox.answer("release-state", "published");
+    sandbox.answer(
+        "release-sums",
+        "abc  Orc.Notes_0.3.0_universal.app.tar.gz\ndef  Orc.Notes_0.3.0_universal.app.tar.gz.sig\n",
+    );
     let seed = sandbox.path().join("seed");
     std::fs::create_dir_all(&seed).unwrap();
     git(&seed, &["init", "-q", "-b", "main"]);
@@ -139,4 +146,47 @@ mod given_the_tap {
         assert!(result.success, "{}", result.stderr);
         assert_eq!(tap_log(&sandbox).lines().count(), 2);
     }
+}
+
+mod given_the_release_not_yet_published {
+    use super::*;
+
+    #[test]
+    fn when_pushing_without_the_release_then_it_refuses_naming_the_publish() {
+        let sandbox = with_tap();
+        std::fs::remove_file(sandbox.path().join("release-state")).unwrap();
+        let result = update(&sandbox, &["--push"]);
+        assert!(
+            !result.success && result.stderr.contains("publish-release.sh"),
+            "{}",
+            result.stderr
+        );
+        assert_eq!(tap_log(&sandbox).lines().count(), 1);
+    }
+
+    #[test]
+    fn when_pushing_while_the_release_is_a_draft_then_it_refuses_naming_publish() {
+        let sandbox = with_tap();
+        sandbox.answer("release-state", "draft");
+        let result = update(&sandbox, &["--push"]);
+        assert!(
+            !result.success && result.stderr.contains("--publish"),
+            "{}",
+            result.stderr
+        );
+        assert_eq!(tap_log(&sandbox).lines().count(), 1);
+    }
+}
+
+#[test]
+fn given_a_cask_whose_digest_the_release_doesnt_list_when_pushing_then_it_refuses() {
+    let sandbox = with_tap();
+    sandbox.answer("orc-notes.rb", &CASK.replace("\"abc\"", "\"fff\""));
+    let result = update(&sandbox, &["--push"]);
+    assert!(
+        !result.success && result.stderr.contains("SHA256SUMS"),
+        "{}",
+        result.stderr
+    );
+    assert_eq!(tap_log(&sandbox).lines().count(), 1);
 }

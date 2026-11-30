@@ -15,6 +15,7 @@ set -euo pipefail
 
 : "${TAP_REPOSITORY:=Hexsis-LLC/homebrew-tap}"
 : "${TAP_REMOTE:=https://github.com/$TAP_REPOSITORY.git}"
+: "${RELEASE_REPOSITORY:=Hexsis-LLC/orc-notes}"
 
 fail() {
   echo "update-tap: $*" >&2
@@ -40,6 +41,24 @@ fi
 
 gh auth status >/dev/null 2>&1 \
   || fail "\`gh\` isn't logged in to GitHub; run \`gh auth login\`, then run this again"
+# The cask must name an archive people can download: the release for its
+# version is published, and its SHA256SUMS lists the cask's digest.
+sha256=$(sed -n 's/^  sha256 "\(.*\)"$/\1/p' "$cask_file")
+[ -n "$sha256" ] || fail "$cask_file has no \`sha256 \"…\"\` line; render it with \`release-tools cask\`"
+tag="v$version"
+state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) \
+  || fail "$RELEASE_REPOSITORY has no release $tag; publish it first with \`scripts/release/publish-release.sh <release out dir> $tag\` and then with --publish"
+[ "$state" = false ] \
+  || fail "the release $tag is still a draft; publish it first with \`scripts/release/publish-release.sh <release out dir> $tag --publish\`"
+sums=$(mktemp -d)
+gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern SHA256SUMS --dir "$sums" >/dev/null 2>&1 \
+  || { rm -rf "$sums"; fail "can't download the release $tag's SHA256SUMS; check it on GitHub"; }
+listed=false
+grep -q "^$sha256  " "$sums/SHA256SUMS" && listed=true
+rm -rf "$sums"
+$listed \
+  || fail "the release $tag's SHA256SUMS doesn't list the cask's sha256 $sha256; render the cask from the build that was published (its orc-notes.rb)"
+
 gh repo view "$TAP_REPOSITORY" --json name >/dev/null 2>&1 \
   || fail "the tap $TAP_REPOSITORY doesn't exist, or \`gh\` can't see it; create it with \`gh repo create $TAP_REPOSITORY --public --add-readme --description \"Homebrew tap for Hexsis software\"\`, then run this again"
 
