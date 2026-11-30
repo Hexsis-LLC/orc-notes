@@ -1,0 +1,44 @@
+# Rendered by the Orc Notes release scripts from packaging/aur/PKGBUILD.in in
+# github.com/Hexsis-LLC/orc-notes. Change the template, not a rendered copy.
+pkgname=orc-notes-bin
+pkgver=0.3.1
+pkgrel=1
+pkgdesc='Local tracker where orchestrator agents keep their commitments: app and CLI'
+arch=('x86_64')
+url='https://github.com/Hexsis-LLC/orc-notes'
+license=('MIT')
+# The packages that own every library orc-notes and orcnotes link, which
+# scripts/release/build-linux.sh checks against the binaries, then what they
+# use at runtime without linking: xdg-utils opens links and folders, and
+# hicolor-icon-theme holds the icon folders.
+depends=(
+  'cairo'
+  'dbus'
+  'gdk-pixbuf2'
+  'glib2'
+  'glibc'
+  'gtk3'
+  'libgcc'
+  'libsoup3'
+  'webkit2gtk-4.1'
+  'xdg-utils'
+  'hicolor-icon-theme'
+)
+provides=('orc-notes' 'orcnotes')
+conflicts=('orc-notes' 'orcnotes')
+# Installed byte for byte as the release built and checked them.
+options=('!strip' '!debug')
+source_x86_64=("Orc.Notes_${pkgver}_linux_x86_64.tar.gz::https://github.com/Hexsis-LLC/orc-notes/releases/download/v${pkgver}/Orc.Notes_${pkgver}_linux_x86_64.tar.gz")
+sha256sums_x86_64=('dfa215d25cec377d20471ebe98dae09858f9285c4eba3fab7aee0a1dbae09652')
+
+package() {
+  cd "orc-notes-${pkgver}"
+  install -Dm755 orc-notes "${pkgdir}/usr/bin/orc-notes"
+  install -Dm755 orcnotes "${pkgdir}/usr/bin/orcnotes"
+  install -Dm644 com.hexsis.orcnotes.desktop "${pkgdir}/usr/share/applications/com.hexsis.orcnotes.desktop"
+  local size
+  for size in 32x32 128x128 256x256 512x512; do
+    install -Dm644 "icons/${size}.png" "${pkgdir}/usr/share/icons/hicolor/${size}/apps/com.hexsis.orcnotes.png"
+  done
+  install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

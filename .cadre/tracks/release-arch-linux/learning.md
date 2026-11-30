@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":3,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"feb5822d3de44b109d7b6f96398a4bf84fdf75ccc7147cb5be92b90603842a1c"}]}
+{"schemaVersion":1,"specRevision":3,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"feb5822d3de44b109d7b6f96398a4bf84fdf75ccc7147cb5be92b90603842a1c"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
 - Spec revision: 3
-- Plan revision: 3
+- Plan revision: 4
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -272,6 +272,59 @@ Refresh `20261130d` reassessed this seed. It renamed the pattern's commands to `
 - Correction: this machine has no `~/.local/share/com.hexsis.orcnotes`. Earlier reports that "the data folder's timestamp is unchanged" meant it was absent before and after each run; no run created it.
 - Review #62 round 2 (`013dbf6`, `b17c5b0`): a failed download after an upload now says the file was uploaded; the stand-in `gh` gained `upload-unreadable` and `upload-publishes`, and a test proves the advice reads the release's state again.
 
+### The README's Arch Linux text for T8.3
+
+Review #67 round 1 kept the root `README.md` out of phase 7: merged before phase 8, it would say Orc Notes runs on Arch while `packaging/aur/orc-notes-bin/` doesn't exist yet, and the owner's rule is that README changes go straight to `main`. Revision 4's T8.3 applies this text to `main`'s README after the first Linux release, replacing `<version>` with the release's version. It carries the reviewer's three changes: the real version, the tray icon only "if the bar shows tray icons", and "On macOS," before the two macOS update paragraphs. Each block replaces the README's matching text, or is added where it says.
+
+In the opening paragraph, the last sentence becomes:
+
+~~~markdown
+It runs on your Mac or your Arch Linux machine, with no account and no cloud.
+~~~
+
+The `### Linux` section ("An Arch Linux package is in progress.") becomes:
+
+~~~markdown
+### Arch Linux
+
+From <version>, Orc Notes installs on Arch Linux (x86_64) as the package `orc-notes-bin`. Until it's on the AUR, install it from the PKGBUILD in this repository:
+
+```sh
+cd "$(mktemp -d)"
+git clone --depth 1 https://github.com/Hexsis-LLC/orc-notes.git
+cd orc-notes/packaging/aur/orc-notes-bin
+makepkg -si
+```
+
+This puts **Orc Notes** in your launcher, its icon in your bar if the bar shows tray icons, and the `orcnotes` CLI at `/usr/bin/orcnotes`. [docs/operations/install.md](docs/operations/install.md#arch-linux) has the details: the tray icon, updates, and removing it.
+~~~
+
+Under `## Update`, the two macOS paragraphs begin "On macOS,", and a Linux paragraph follows them:
+
+~~~markdown
+On macOS, the app checks for a new release at most once a day, installs it, and asks you to restart. The CLI inside the app updates with it. To hand an update to the app from the terminal, run:
+
+On macOS, `brew upgrade` leaves Orc Notes alone, because the app updates itself. If the app ever can't, reinstall the newest release with `brew upgrade --cask --greedy orc-notes`, which keeps your data.
+
+On Linux the app doesn't update itself: your package manager does. `orcnotes update` and the app's Settings give the commands.
+~~~
+
+(The `orcnotes update` code block stays between the first two paragraphs.)
+
+`## Privacy` becomes:
+
+~~~markdown
+Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your machine. On macOS its only network use is the update check, at most once a day, which you can turn off in the app's Settings or with `orcnotes update checks off`. On Linux it uses no network at all.
+
+Your data stays in `~/Library/Application Support/com.hexsis.orcnotes` on macOS, and in `~/.local/share/com.hexsis.orcnotes` on Linux.
+~~~
+
+Under `## Uninstall`, before the line about `orcnotes skills remove`:
+
+~~~markdown
+On Arch Linux, `sudo pacman -R orc-notes-bin` removes the app and the CLI and keeps your data folder.
+~~~
+
 ### Reusable pattern candidates
 
 - None.
@@ -280,3 +333,25 @@ Refresh `20261130d` reassessed this seed. It renamed the pattern's commands to `
 
 - Commit: `d74f10a`
 - Human verification: track approval mode; the docs read against the spec; the dry run and `task check` pass on Linux; the macOS `task check` runs on the pull request.
+
+## Phase 8: The first Linux release
+
+### Inputs read
+
+- Phase 7's learning (this phase's declared dependency) and revision 4; `docs/operations/release.md`'s Cut a release; the root `Cargo.toml` and `Cargo.lock`; `apps/desktop/src-tauri/tests/setup_prompt.rs` and its fixture.
+
+### Task observations
+
+- Revision 4 (`53609b6`) was re-prepared from `main` after #67 merged: the staged files and `.scratch/` had been deleted from this worktree in the meantime, so it was rebuilt from the same edits on the refresh's track files. The new execution is `2026-11-30T17-14-44-384Z` (`16af23d`).
+- T8.1 (`b3232ea`, #72, merged as `937073a`): the version is 0.3.1, set only in the root `Cargo.toml`. `cargo update --workspace` changed only the workspace's four crates. The desktop setup-prompt fixture names the version, because a test keeps it equal to the core's prompts.
+- T8.2 (`b6e3230`): at `v0.3.1` (`937073a`), `build-linux.sh` built a clean, marked release (`dry_run=false`), and `publish-linux.sh` attached `Orc.Notes_0.3.1_linux_x86_64.tar.gz` (10,594,808 bytes) and `SHA256SUMS-linux-x86_64` to the Mac's draft, checking both byte for byte; a separate `cmp` and `sha256sum -c` agreed. The orchestrator published v0.3.1 at 2026-11-30T17:50:24Z and pushed the cask.
+  - The release holds `latest.json`, the Mac's archive, its `.sig`, `SHA256SUMS`, the Linux tarball, and `SHA256SUMS-linux-x86_64`.
+  - `latest.json`'s platform keys are exactly `darwin-aarch64`, `darwin-aarch64-app`, `darwin-x86_64`, and `darwin-x86_64-app`.
+  - The PKGBUILD's sha256, `dfa215d25cec377d20471ebe98dae09858f9285c4eba3fab7aee0a1dbae09652`, is the release's `SHA256SUMS-linux-x86_64` entry, and `makepkg --printsrcinfo` matches the committed `.SRCINFO`.
+  - Nothing was installed or pushed to the AUR, and `pacman -Q` was unchanged.
+
+### Decisions and corrections
+
+- Correction: the `complete_group` record for T8.1 and T8.2 lists two hand-off source digests that were sent before they were computed. The right ones are `Cargo.toml` `a92bf2a232aba96f3e6a9a6419cf0e3bdbbb2bc4adcbc0091c1d255266afdb2c` (recorded as `f3c79d44…`) and `packaging/aur/orc-notes-bin/PKGBUILD` `e06ce81c4d3841ae3a6c4ec554d304b40f0aba7f78a4b7463bdfa43d71f9af06` (recorded as `4c2b3f8d…`); the `.SRCINFO` is `08b6baccfcf275fa726ad5a1a1e35ae75b55755190eca42aa2eec6bd37ac8b42`. Compute every digest a Cadre record cites before the call, never in the same batch.
+- Record no branch on a phase's start: a recorded branch that still exists keeps Cadre from applying a revision.
+
