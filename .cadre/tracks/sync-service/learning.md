@@ -97,9 +97,22 @@ Searched every doc, ADR, dated record, the skill, `README.md`, `AGENTS.md`, and 
   - internal errors reach callers as a fixed message and only the log names them (`LoggedError`);
   - the session fingerprint is random at each start, so nothing stored derives from the secret, and restarting signs browsers out (ADR 0018);
   - a blank or whitespace-padded secret is refused; graceful shutdown has a 5-second deadline (`serve_with_grace`); `healthcheck` dials `ORCNOTES_SYNC_BIND`, mapping `0.0.0.0` and `::` to loopback;
-  - sign-in lockouts are per address only, and starting the service or `orcnotes-sync unlock` lifts them (ADR 0018 records the trade-off). **This departs from the approved spec:** FR-005 and AC-004 still say twenty wrong tries in an hour lock everyone. The orchestrator asked for the change; the spec needs a Cadre revise to match, which the orchestrator can run with the refresh before phase 2;
+  - *Superseded by round 2 (`07cba87`) and spec revision 2: there is no lockout and no `orcnotes-sync unlock`.* sign-in lockouts are per address only, and starting the service or `orcnotes-sync unlock` lifts them (ADR 0018 records the trade-off). **This departs from the approved spec:** FR-005 and AC-004 still say twenty wrong tries in an hour lock everyone. The orchestrator asked for the change; the spec needs a Cadre revise to match, which the orchestrator can run with the refresh before phase 2;
   - deploy: `.env` files left out of the build context; Coolify's Base Directory is `/deploy/sync` with Compose Location `/docker-compose.yml`, per Coolify's Docker Compose docs ("Coolify runs Docker Compose in the base directory"); `ORCNOTES_SYNC_TRUST_PROXY` defaults to true but can be set; the deploy doc gives backup and restore steps that need no shell in the image, the fixes for a buffered stream, and Dokploy's `traefik.me` domains.
-  - The image was built once more through Compose with `--project-directory deploy/sync`, as Coolify runs it: healthy with the default bind and with `ORCNOTES_SYNC_BIND=127.0.0.1`, `healthcheck` and `unlock` exit 0 inside it; containers stopped and the image removed.
+  - The image was built once more through Compose with `--project-directory deploy/sync`, as Coolify runs it: healthy with the default bind and with `ORCNOTES_SYNC_BIND=127.0.0.1`, `healthcheck` and `unlock` exit 0 inside it; containers stopped and the image removed. (*`unlock` was removed in round 2.*)
+
+- Review rounds 2 and 3 of PR #68, and the extra round for access control, fixed one commit each, each after `task check` passed:
+  - **No lockout.** The owner answered "No lock" (register note on "Give each machine its own sync token"; ADR 0018). Round 2 removed the lockouts and `orcnotes-sync unlock` (`07cba87`). Sign-in never locks for one address or for everyone.
+  - **The secret is the defence:** at least 64 characters after trimming, what `openssl rand -hex 32` makes, 256 bits (`3fcb630`).
+  - **Wrong tries leave bounded records:** a count per day in `wrong_sign_ins`, kept 30 days, and no event row; the overview shows the last 7 days (`33b8616`, `cf6e572`).
+  - **Rate limits, not locks:** wrong sign-in tries 30 a minute per address in bursts of 10; IPv6 keyed by /64; `X-Forwarded-For` only from a private or loopback peer with `ORCNOTES_SYNC_TRUST_PROXY` on; at most 10,000 keys per limiter, evicting full buckets first, then the fuller half, so spent buckets stay (`fae6aca`, `cf6e572`).
+  - **The secret is compared before the limit,** so the right secret always signs in, whoever shares the address; only wrong tries spend it (`7dfff5a`, spec revision 3).
+  - **Docker's userland proxy** makes every connection look private, so `ORCNOTES_SYNC_TRUST_PROXY` must be `false` without a reverse proxy in front; documented, not fixed (`8f82ca5`).
+  - **Connections:** served with hyper's HTTP/1 and a 30-second header-read timeout, at most 512 at once, through direct `hyper` and `hyper-util` dependencies (both MIT, already in `Cargo.lock`) (`5c9c8a5`).
+  - **The image** pins `rust:1.100-alpine3.24` (Rust 1.100.0) and `distroless/static-debian13:nonroot` by digest (`adf544d`); built and run once more, healthy as user 65532, then removed.
+  - **The dependency-graph test** reads `Cargo.lock`, not `cargo metadata --offline`, which fails on a fresh CI runner (`421cd0c`); a scratch copy with `axum` in the core and `tokio` in the CLI failed it.
+  - **Docs:** a restore brings back revoked tokens, so the guide says to remove those machines and replace those tokens again (`37782ea`; a "restored" marker on the overview is a possible later safeguard); deploy from `main` until a release has `deploy/sync/` (`a33e1dd`); Dokploy's "Turn off Container" for volume backups (`d074adc`); the overview's CLI network line (`6a3570e`).
+  - Spec revisions 2 and 3 record these; T1.5's completed text still names the lockouts, since Cadre refuses to change a completed task's text.
 
 ### Reusable pattern candidates
 

@@ -1,0 +1,931 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-11-30T19-55-25-272Z",
+  "trackId": "sync-service",
+  "status": "in_progress",
+  "checkpoint": "P1:running",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "phase",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 3,
+  "planCommit": "ef32a014764080981c48ba8e2e70845cf0b962d6",
+  "planSource": ".cadre/tracks/sync-service/plan.md",
+  "graphDigest": "01788cbe5b831134a6fd199f57413ec39a02fb0a576992e7eb04b57cff9fd911",
+  "baseCommit": "6a3570e6832dd7b5fbb5ab7b73c1ee06fa0b874b",
+  "startedAt": "2026-11-30T19:55:25.272Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "running",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decisions",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1c2e481",
+      "mergeCommit": null,
+      "verification": "The register has six entries dated 2026-11-30 quoting the owner as given, and dated Changed notes on eleven decisions (the eight the plan names plus three the agreement search found); docs/product/overview.md, docs/development/writing-tests.md, and GLOSSARY.md amended; every relative link and anchor in the touched docs resolves (scripted check, 0 bad); scripts/check-names.sh passes. The agreement search's outcomes and the Cadre refresh list are in the phase learning.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Extra Changed notes, found by the agreement search: Organise work into resumable orchestration sessions, Version every change to an entry, Enforce the staleness rules agents declare.",
+          "README.md, SKILL.md, docs/development/cli.md, and docs/design/desktop-app.md agree until phase 2 connects the CLI and app; phase 2 amends them."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The orchestrator runs the Cadre refresh for product.md, tech-stack.md, and guidelines.md after phase 1 merges; the list is in learning.md."
+        ],
+        "nextAction": "Phase 1 manual verification by the owner.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "c5eef85aca8a2d9b3f60d481bb0930779ccabac988b5026e10638d907c44d234"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "decisions",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "1c2e481",
+      "mergeCommit": null,
+      "verification": "ADRs 0015 to 0018 exist with considered options and are listed in docs/adr/README.md; ADRs 0007 and 0011 carry dated notes; 0015 was the next free number on origin/main (6c7306b) and on every origin branch.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR 0015 operation format and IDs; 0016 SSE and HTTPS POST; 0017 the service stores and relays; 0018 per-machine tokens and the admin secret."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Recheck origin/main's ADR numbers before the PR merges."
+        ],
+        "nextAction": "Phase 1 manual verification by the owner.",
+        "sources": [
+          {
+            "path": "docs/adr/0015-sync-operations-and-ids.md",
+            "sha256": "f516ffec5f276606c8fddaa70d5abff9fcaea45dcdec1471a6bc4d9474be636a"
+          },
+          {
+            "path": "docs/adr/0016-sync-transport.md",
+            "sha256": "e642f2ee87ebc52c5bb5fcc546770efd232d9d9feb3e60634775f77bb2d38b01"
+          },
+          {
+            "path": "docs/adr/0017-sync-service-stores-and-relays.md",
+            "sha256": "3c8eb52c643189bfccc3057d58399a1acc1fc81834df625a347c91253462c9d2"
+          },
+          {
+            "path": "docs/adr/0018-sync-machine-tokens-and-admin-secret.md",
+            "sha256": "bf090eb7820d5e2a315a7f6e57dff62aaa02b0307b71017cade8685bff1c558f"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "service-core",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "b742024",
+      "mergeCommit": null,
+      "verification": "task check passed on the full phase tree (EXIT 0): front end, check-names, fmt, clippy -D warnings, every Rust test incl. orcnotes-sync-server's config (16), storage (8), and dependency_graph (3) tests. cargo clippy -p orcnotes-sync-server --all-targets -D warnings clean.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The crate is crates/orcnotes-sync-server, binary orcnotes-sync, with serve and healthcheck; it doesn't depend on orcnotes-core until phase 3.",
+          "This commit carries the crate's whole source, because its modules share one router; the machine-api, web-ui, and limits groups' commits add the tests that prove their parts.",
+          "Rate limits, cookies, logging, timeouts, and security headers are the crate's own code, so Cargo.lock gains only 13 packages; scripts/check-names.allow gains .cadre/tracks/sync-service/**, without which task check fails on the plan commit."
+        ],
+        "failedApproaches": [
+          "Option<ConnectInfo<SocketAddr>> isn't an axum 0.8 extractor; handlers take ConnectInfo<SocketAddr>."
+        ],
+        "openQuestions": [],
+        "nextAction": "T1.4: machines, tokens, and the machine API's tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/lib.rs",
+            "sha256": "649808e6fdbe133dcdc6ee0a4d3adc902e81bfb6d766194c6fdd4f42f4d0cd09"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/config.rs",
+            "sha256": "f8b8a605fa3a96d05c2dab436ede5426b0fecccd8643a7c2a40df54593a50460"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/store.rs",
+            "sha256": "779a939fdaeba4be874c77e6ed970c8cab7f231ec7d48dd200a9f142d58c7425"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/dependency_graph.rs",
+            "sha256": "d7c5755be10e59edefd4491946eb63aa6d9d07b8d5a4caf26a26c1b43036d7b1"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "machine-api",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "775fb2e",
+      "mergeCommit": null,
+      "verification": "task check passed on the full phase tree; tests/machines.rs (20) and tests/status.rs (12) pass: a connect token shows once with the public URL, works once, expires after an hour, is replaced by a new one; the machine token is hashed, replaced by a reconnect, and refused with MACHINE_REMOVED after removal, which also ends the stream and frees the slot; a tenth machine is refused; Never connected, Live, and Seen statuses; Orcnotes-Version; hello and machines events and keep-alives.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Machine status is computed: live from the in-memory stream registry, seen once connected_at is set, otherwise never_connected.",
+          "A new connect token can be issued for any live machine; using it replaces the machine token (ADR 0018).",
+          "Error codes: TOKEN_INVALID, CONNECT_TOKEN_INVALID, MACHINE_REMOVED, RATE_LIMITED, STREAM_LIMIT, INVALID_VERSION, SERVICE_ERROR."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.5: the web UI's tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/api.rs",
+            "sha256": "8ac8f0417bc8bf79f4bee29a8d8965309e48ddd19098dca119bee568369dbd47"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/live.rs",
+            "sha256": "b3f7f038df8d3ebb9badce88c9d3d97529e85c659163ff854ad2d4b16a9a287b"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/machines.rs",
+            "sha256": "781090be63891bcb4d88f1899404466664b90f8a5d65b43a792e1d31603c93ff"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/status.rs",
+            "sha256": "db40f6cc5f12e3a6536fa90dcf564653b0b91e6cbfa5d61209a41419e60340e4"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "web-ui",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7659230",
+      "mergeCommit": null,
+      "verification": "task check passed on the full phase tree; tests/web.rs (22) pass: pages redirect to sign-in without a session; the __Host- cookie has Path=/, Secure, HttpOnly, SameSite=Strict, Max-Age=43200 and only its hash is stored; forms without the CSRF token are refused and change nothing; sign-out, 12-hour expiry, and a changed secret end the session; 5 wrong tries lock one address (even for the right secret) while another signs in, 20 lock everyone, and the overview reports lockouts; every response carries the CSP, nosniff, and no-referrer; no page holds a script; names are escaped.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The CSRF token is the SHA-256 of a fixed prefix and the session cookie, so it needs no storage.",
+          "Sessions store the secret's fingerprint; a changed secret signs every browser out.",
+          "Every page but the stylesheet is Cache-Control: no-store, which covers the one-time token page."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Browsers accept the Secure __Host- cookie on http://localhost; trying the service on another plain-HTTP host won't keep a session, which the deploy doc says."
+        ],
+        "nextAction": "T1.6: limits, logs, and backups tests.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/web.rs",
+            "sha256": "26bed1cd7ab9a455b9d41dc9fc1165d40d27d65b8e150ab31433d111d01ddd00"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/web.rs",
+            "sha256": "5cedb6e0d20bd9d215cf073a8ce0723e0dccf643a6f08386b34ebdb5cb01a1a4"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "commitGroup": "limits",
+      "id": "T1.6",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2f1b319",
+      "mergeCommit": null,
+      "verification": "task check passed on the full phase tree; tests/limits.rs (6) pass: an 11th connect in a minute and requests past the burst of 100 answer 429 RATE_LIMITED with Retry-After; a fifth stream answers 429 STREAM_LIMIT; a body over 64 KiB answers 413; the log names route, status, and machine and holds no token or secret. tests/storage.rs covers nightly VACUUM INTO backups keeping the newest N and the 03:00 UTC schedule; tests/config.rs covers /healthz and the healthcheck command's exit codes.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Token buckets keyed by address (connects, 10 a minute) and by machine (20 a second, burst 100), read against the injectable clock.",
+          "Requests other than /v1/stream time out after 30 s; graceful shutdown on SIGTERM closes streams.",
+          "X-Forwarded-For's last entry is trusted only with ORCNOTES_SYNC_TRUST_PROXY=true."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.7: Dockerfile, compose file, and the deploy doc.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-server/src/limits.rs",
+            "sha256": "a6be408835fb2b71536cd5fb6e366d93e1412e97321f01a7392ab50cfa677be5"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/src/backup.rs",
+            "sha256": "ebdf6e2f2ac5b2b1ee511cd2a6154c1f6689e8300185142c1127d17eb0f16171"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/limits.rs",
+            "sha256": "55d923924028544a95d73008791e880cae7e8d618adc1ac717feb0708762bd59"
+          }
+        ]
+      }
+    },
+    "T1.7": {
+      "commitGroup": "deploy",
+      "id": "T1.7",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7ee5456",
+      "mergeCommit": null,
+      "verification": "docker compose config exits 1 naming ORCNOTES_SYNC_ADMIN_SECRET and ORCNOTES_SYNC_PUBLIC_URL when unset, 0 when set. Docker 29.7.2 built deploy/sync/Dockerfile once as orcnotes-sync-check:phase1: 13.5 MB, user 65532:65532; with no settings it exits 1 naming the secret; with a runtime secret it started on a fresh volume, answered /healthz ok, healthcheck exited 0 inside it, and Docker reported it healthy. Container stopped with --rm, image removed, nothing pushed. Relative links in the deploy doc and docs/README.md resolve. task check passed on the full phase tree.",
+      "approval": "Phase approval mode under the orchestrator's approval of track sync-service (operation track-d9ff539655729eeb6f35f50b4184c940), given under the owner's pre-approval of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The build stage is rust:1.100-alpine3.24 (Docker Hub has no 1.100.1 tag); Dockerfile.dockerignore leaves out rust-toolchain.toml so rustup doesn't download 1.100.1 on every build.",
+          "BuildKit cache mounts for the registry and target speed rebuilds; the binary is copied out in the same RUN.",
+          "The compose file uses expose, not ports, and sets ORCNOTES_SYNC_TRUST_PROXY=true."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Coolify's relative build context from /deploy/sync, Dokploy's plain Compose build, Traefik's flushing of the stream, and named-volume ownership there are the manual gate's (AC-011)."
+        ],
+        "nextAction": "T1.1 and T1.2: the decisions commit, then the phase's manual verification.",
+        "sources": [
+          {
+            "path": "deploy/sync/Dockerfile",
+            "sha256": "79c650f6e34e02d51f3656d309c3f2afa690a6cbc7ef3dc70997e5a64680c3ee"
+          },
+          {
+            "path": "deploy/sync/docker-compose.yml",
+            "sha256": "48d3f1a3971beee6a0fb468abc2ce3a27ca27e115de5da3ccd94c855a7681c8a"
+          },
+          {
+            "path": "docs/operations/sync-service.md",
+            "sha256": "5dfea847ef90faf4ebae1c48b9ac2e798782bd2f16333852e464eebe49a7e3c4"
+          }
+        ]
+      }
+    },
+    "T1.8": {
+      "id": "T1.8",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5",
+        "T1.6",
+        "T1.7"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "cli-connect",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.2": {
+      "commitGroup": "app-connect",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.3": {
+      "commitGroup": "schema-6",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.4": {
+      "commitGroup": "operations",
+      "id": "T2.4",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.5": {
+      "commitGroup": "operations",
+      "id": "T2.5",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.6": {
+      "id": "T2.6",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4",
+        "T2.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "service-ops",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.2": {
+      "commitGroup": "cli-send",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.3": {
+      "commitGroup": "app-sync",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.4": {
+      "commitGroup": "app-views",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.5": {
+      "commitGroup": "view-checks",
+      "id": "T3.5",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.2",
+        "T3.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.6": {
+      "id": "T3.6",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "replay",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.2": {
+      "commitGroup": "history",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.3": {
+      "commitGroup": "conflicts",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.4": {
+      "commitGroup": "sessions",
+      "id": "T4.4",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.5": {
+      "commitGroup": "interleavings",
+      "id": "T4.5",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.2",
+        "T4.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.6": {
+      "id": "T4.6",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1",
+        "T4.2",
+        "T4.3",
+        "T4.4",
+        "T4.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "workflow-ops",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.2": {
+      "commitGroup": "settings-ops",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.3": {
+      "commitGroup": "walkthroughs",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.4": {
+      "id": "T5.4",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1",
+        "T5.2",
+        "T5.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "id": "T6.1",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}
