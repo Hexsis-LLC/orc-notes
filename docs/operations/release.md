@@ -56,6 +56,8 @@ A dry run builds and checks everything a release would, signs the update with a 
 
   Keep the throwaway key out of the repository. Don't run `try-cask.sh` on your own Mac.
 
+**A dry-run bundle moves real data if you open it.** This script marks every build it makes as a release, dry runs included, and only a marked bundle moves the data folder from before the rename ([ADR 0012](../adr/0012-rename-to-orc-notes.md#the-data-folder-move)). So opening the bundle a dry run built, in place under `target/` or after downloading the `release-bundle` artifact, on a Mac whose old data folder still holds a database moves that data, and the old CLI stops working there. Open a dry-run bundle only on a Mac without that data, or under a fresh user account.
+
 `RELEASE_APP_NAME`, `RELEASE_CLI_PACKAGE`, `RELEASE_CLI_BIN`, `RELEASE_REPOSITORY`, and `RELEASE_OUT` override the names and the output folder, which must be under `target/` because the build deletes it first. Only a dry run of the app from before the rename needs them.
 
 ## The `release` environment

@@ -138,6 +138,7 @@ pub enum Stop {
     DuringDatabaseCopy,
     BeforeCommit,
     AfterCommit,
+    BeforeFileRename,
     DuringFiles,
     AfterFiles,
     AfterRecord,
@@ -147,12 +148,13 @@ pub enum Stop {
 
 impl Stop {
     /// Every point, in the order the move reaches them.
-    pub const ALL: [Stop; 10] = [
+    pub const ALL: [Stop; 11] = [
         Stop::AfterClaim,
         Stop::AfterJournal,
         Stop::DuringDatabaseCopy,
         Stop::BeforeCommit,
         Stop::AfterCommit,
+        Stop::BeforeFileRename,
         Stop::DuringFiles,
         Stop::AfterFiles,
         Stop::AfterRecord,
@@ -392,16 +394,19 @@ fn fresh_move(paths: &Paths, hooks: Hooks) -> Result<Option<DataMoved>> {
 /// Steps 2 to 6: everything up to and including the commit.
 fn before_commit(paths: &Paths, hooks: Hooks, created_new: &mut bool) -> Result<Journal> {
     let fail = |step: Step, error: Error| failed(step, paths, error);
-    match fs::create_dir(&paths.new) {
+    // Made the user's alone in the same call, so no kill leaves it open to
+    // others; the mode is set again in case the umask removed the owner's
+    // bits.
+    match create_private_dir(&paths.new) {
         Ok(()) => {
             *created_new = true;
+            stop(hooks, Stop::AfterClaim);
             make_private(&paths.new).map_err(|error| fail(Step::Claim, error))?;
         }
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(fail(Step::Claim, error.into())),
     }
     inject(hooks, Step::Claim).map_err(|error| fail(Step::Claim, error))?;
-    stop(hooks, Stop::AfterClaim);
 
     // An OR Notes process with the old database open could write to it
     // during the copy, or to the backup after the rename, and the write would
@@ -456,7 +461,7 @@ fn finish(paths: &Paths, journal: &Journal, old: Old, hooks: Hooks) -> Result<Da
             if backup.exists() || Fingerprint::of(&paths.old_database())? != journal.fingerprint {
                 return Err(conflict(paths, Some(backup)));
             }
-            copy_files(paths, hooks)
+            copy_files(&paths.old, paths, hooks)
                 .and_then(|()| inject(hooks, Step::CopyFiles))
                 .map_err(|error| fail(Step::CopyFiles, error))?;
             stop(hooks, Stop::AfterFiles);
@@ -484,8 +489,14 @@ fn finish(paths: &Paths, journal: &Journal, old: Old, hooks: Hooks) -> Result<Da
                 .map_err(|error| fail(Step::Marker, error))?;
             stop(hooks, Stop::AfterMarker);
         }
-        // Killed after the rename: the files and record are in place.
+        // Killed after the rename, or the old folder moved to the backup's
+        // name by the conflict's advice to keep the new database, perhaps
+        // before step 7 ran: copy the other files from the backup, which
+        // keeps those already in place.
         Old::Missing => {
+            if backup.is_dir() {
+                copy_files(backup, paths, hooks).map_err(|error| fail(Step::CopyFiles, error))?;
+            }
             write_record(paths, &moved).map_err(|error| fail(Step::Record, error))?;
             write_marker(&moved).map_err(|error| fail(Step::Marker, error))?;
         }
@@ -582,9 +593,9 @@ fn check_copy(copy: &Path) -> Result<()> {
     }
 }
 
-/// Copies every file in the old folder except the database and its journal
-/// files into the new one.
-fn copy_files(paths: &Paths, hooks: Hooks) -> Result<()> {
+/// Copies every file in `from`, the old folder or its backup, except the
+/// database and its journal files, into the new one.
+fn copy_files(from: &Path, paths: &Paths, hooks: Hooks) -> Result<()> {
     let skip = [
         legacy::DATABASE_FILE.to_owned(),
         format!("{}-wal", legacy::DATABASE_FILE),
@@ -592,7 +603,7 @@ fn copy_files(paths: &Paths, hooks: Hooks) -> Result<()> {
         format!("{}-journal", legacy::DATABASE_FILE),
     ];
     let mut placed = 0;
-    copy_tree(&paths.old, &paths.new, &skip, hooks, &mut placed)
+    copy_tree(from, &paths.new, &skip, hooks, &mut placed)
 }
 
 /// Copies each file under a temporary name, fsyncs it, and renames it in, so
@@ -607,8 +618,8 @@ fn copy_tree(
     hooks: Hooks,
     placed: &mut usize,
 ) -> Result<()> {
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
+    for entry in fs::read_dir(from).map_err(|error| unreadable(from, error))? {
+        let entry = entry.map_err(|error| unreadable(from, error))?;
         let name = entry.file_name();
         if skip.iter().any(|skipped| name == skipped.as_str()) {
             continue;
@@ -634,8 +645,14 @@ fn copy_tree(
             temporary.push(&name);
             temporary.push(TEMPORARY);
             let temporary = to.join(temporary);
+            // Reading the old file is checked on its own, so a failure there
+            // names that file; the rest is the new folder's disk.
+            File::open(entry.path()).map_err(|error| unreadable(&entry.path(), error))?;
             fs::copy(entry.path(), &temporary)?;
             File::open(&temporary)?.sync_all()?;
+            if *placed == 0 {
+                stop(hooks, Stop::BeforeFileRename);
+            }
             fs::rename(&temporary, &target)?;
             *placed += 1;
             if *placed == 1 {
@@ -644,6 +661,19 @@ fn copy_tree(
         }
     }
     Ok(())
+}
+
+/// A file or folder in the old folder that couldn't be read, named, so the
+/// refusal can say which and how to fix it.
+fn unreadable(path: &Path, error: std::io::Error) -> Error {
+    Error::new(
+        ErrorCode::Io,
+        format!("reading {} failed: {error}", path.display()),
+    )
+    .with_details(serde_json::json!({
+        "path": path,
+        "permission": error.kind() == std::io::ErrorKind::PermissionDenied,
+    }))
 }
 
 /// Writes the record whole, unless an earlier run did.
@@ -699,6 +729,17 @@ fn backup_path(old: &Path) -> PathBuf {
 
 fn stamp() -> String {
     clock::now().chars().filter(char::is_ascii_digit).collect()
+}
+
+/// Makes `dir` with mode `0700` in one call.
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(dir)
 }
 
 fn make_private(dir: &Path) -> Result<()> {
@@ -941,8 +982,32 @@ fn failed(step: Step, paths: &Paths, cause: Error) -> Error {
         shell_quote(paths.new.parent().unwrap_or(&paths.new))
     );
     let message = if step.after_commit() {
+        let unreadable = cause
+            .details
+            .as_ref()
+            .and_then(|details| details["path"].as_str())
+            .map(PathBuf::from);
+        let advice = match (&unreadable, &cause.details) {
+            (Some(path), Some(details)) if details["permission"] == true => {
+                // The folder being copied from, the old folder or its
+                // backup: one recursive `chmod` there makes every file
+                // readable and every folder enterable, whatever the layout.
+                // Moving anything out isn't offered: moving the old folder
+                // itself would leave no backup.
+                let base = paths.old.parent().unwrap_or(&paths.old);
+                let source = path
+                    .ancestors()
+                    .find(|ancestor| ancestor.parent() == Some(base))
+                    .unwrap_or(&paths.old);
+                format!(
+                    "make what it copies from readable with `chmod -R u+rX {}`",
+                    shell_quote(source)
+                )
+            }
+            _ => disk.clone(),
+        };
         format!(
-            "the data from before the rename is already copied to {}, and nothing was lost, but finishing the move from {} failed ({} failed: {}): {disk}, then run any `{}` command to finish it",
+            "the data from before the rename is already copied to {}, and nothing was lost, but finishing the move from {} failed ({} failed: {}): {advice}, then run any `{}` command to finish it",
             paths.new.display(),
             paths.old.display(),
             step.as_str(),
@@ -971,11 +1036,16 @@ fn failed(step: Step, paths: &Paths, cause: Error) -> Error {
             cause.message,
         )
     };
+    let path = cause
+        .details
+        .as_ref()
+        .and_then(|details| details.get("path").cloned());
     Error::new(ErrorCode::DataMoveFailed, message).with_details(serde_json::json!({
         "step": step.as_str(),
         "from": paths.old,
         "to": paths.new,
         "committed": step.after_commit(),
+        "path": path,
     }))
 }
 
@@ -992,13 +1062,29 @@ fn folder_facts(folder: &Path, database: &str) -> serde_json::Value {
 
 /// Both folders hold a database. After a commit (`backup` given), keeping
 /// the new one moves the old folder to the journal's backup name when that's
-/// free, so the next run finishes the move there.
+/// free, so the next run finishes the move there and leaves the marker.
+/// Without a journal no run would, so keeping the new one also leaves a plain
+/// file at the old path, and an old binary stops there instead of starting
+/// an empty database.
 fn conflict(paths: &Paths, backup: Option<&Path>) -> Error {
     let old_aside = match backup {
         Some(backup) if !backup.exists() => backup.to_path_buf(),
         _ => set_aside(&paths.old),
     };
-    let keep_new = format!("mv {} {}", shell_quote(&paths.old), shell_quote(&old_aside));
+    let mut keep_new = format!("mv {} {}", shell_quote(&paths.old), shell_quote(&old_aside));
+    if backup.is_none() {
+        let marker = format!(
+            "{} keeps its data in {}; the folder from before the rename that was here is at {}.",
+            names::PRODUCT,
+            paths.new.display(),
+            old_aside.display()
+        );
+        keep_new.push_str(&format!(
+            " && printf '%s\\n' {} > {}",
+            shell_quote(Path::new(&marker)),
+            shell_quote(&paths.old)
+        ));
+    }
     let keep_old = format!(
         "mv {} {}",
         shell_quote(&paths.new),

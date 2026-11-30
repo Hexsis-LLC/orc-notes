@@ -168,4 +168,19 @@ mod given_both_folders_hold_a_database {
         assert!(status.success());
         assert_eq!(run(&env, &["workspace", "list"]).code, 0);
     }
+
+    // Keeping the new folder leaves a plain file at the old path too, so an
+    // old binary stops there instead of starting an empty database (#51).
+    #[test]
+    fn when_the_advice_to_keep_the_new_folder_is_followed_then_the_old_path_holds_a_plain_file() {
+        let env = setup();
+        let refused = run(&env, &["--json", "workspace", "list"]).json();
+        let keep_new = refused["error"]["details"]["keep_new"].as_str().unwrap();
+        let status = std::process::Command::new("sh")
+            .args(["-c", keep_new])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert!(old_folder(&env).is_file());
+    }
 }

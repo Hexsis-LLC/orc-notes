@@ -51,7 +51,6 @@ apps/desktop/src-tauri/tauri.conf.json :: ^[[:space:]]*"ornotes"$ # the app regi
 
 # Lines that describe the rename. Each regex covers the old name it allows.
 crates/orcnotes/tests/support/mod.rs :: starts_with\("ORNOTES_"\) # the harness clears any inherited ORNOTES_ variable
-scripts/bootstrap.sh :: build, and test OR Notes # main's script (PR #48) still names the product as it was, wrapped across lines; its next change renames it
 scripts/install-cli.sh :: was `ornotes` before the rename|\$bin/ornotes|every OR Notes build|'<!-- ornotes-skill-version: '|'"ornotes '|closed_quote\}' ornotes # refuses while the old CLI is in ~/.local/bin, by the CLI's rules
 apps/desktop/src/lib/nav/open.ts :: an old OR Notes link|before the rename, ornotes://|'ornotes://' # the router rewrites old links
 apps/desktop/src/lib/nav/deep-links.ts :: an old ornotes:// one|'ornotes://' # the app opens old links
