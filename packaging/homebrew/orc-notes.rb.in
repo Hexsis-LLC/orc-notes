@@ -29,11 +29,12 @@ cask "orc-notes" do
   ]
 
   caveats <<~EOS
-    Orc Notes isn't signed or notarised by Apple yet, so macOS blocks it the
-    first time you open it. Open Orc Notes once, then go to System Settings >
-    Privacy & Security and click Open Anyway beside the message about it.
-    If macOS offers no Open Anyway, or blocks `orcnotes` in Terminal, run:
-      xattr -dr com.apple.quarantine "#{appdir}/Orc Notes.app"
+    Orc Notes isn't signed or notarised by Apple yet, so macOS blocks the app
+    and the orcnotes CLI until you allow it once. Either:
+      1. Open Orc Notes, click Done, then in System Settings > Privacy &
+         Security click Open Anyway (it appears only right after the block),
+         enter your password, and click Open; or
+      2. Run: xattr -dr com.apple.quarantine "#{appdir}/Orc Notes.app"
     Details: https://github.com/Hexsis-LLC/orc-notes/blob/main/docs/operations/install.md
   EOS
 end
