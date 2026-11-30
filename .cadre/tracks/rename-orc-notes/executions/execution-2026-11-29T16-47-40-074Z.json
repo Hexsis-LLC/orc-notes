@@ -4,7 +4,7 @@
   "executionId": "2026-11-29T16-47-40-074Z",
   "trackId": "rename-orc-notes",
   "status": "in_progress",
-  "checkpoint": "P2:blocked",
+  "checkpoint": "T6.1:blocked",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -125,16 +125,16 @@
       "dependencies": [
         "P1"
       ],
-      "status": "blocked",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": "External prerequisite: PRs #22 (desktop-app) and #38 (tracking-health) must merge into main, and this branch must merge main, before Phase 2 (spec Dependencies, T2.1).",
+      "workerCommit": "075ff2317e07dcb821faf51900a9c0686dedd7a0",
+      "mergeCommit": "075ff2317e07dcb821faf51900a9c0686dedd7a0",
+      "verification": "All Phase 2 tasks complete at 075ff23; task check passed.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
       "handoff": {
         "decisions": [
           "Phase 1 completed at 28c8ac9; Phases 2 to 6 wait for the merges of #22 and #38."
@@ -160,16 +160,30 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "a524d5bd3485802a45847ccef2606ccc9492feeb",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "PRs #22 (c577992) and #38 (63e69af) are merged; origin/main merged into the branch (f6adde4, merge not rebase); task setup and task check passed on the merged tree (3,113 Rust tests, 606 Vitest tests, 0 failed); version 0.3.0; names.rs, store.rs, updates.rs, tauri.conf.json, and the skill are where FR-010 says; the name search's list is in learning.md Phase 2; PR #41 is still open. task setup's skills-lock.json update committed (a524d5b).",
+      "approval": "Track approval mode (persisted, policy v2); orchestrator's go for Phases 2-6 on 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Repository URLs (or-notes) stay until T6.1 after the owner renames the repository; the sample workspace name or-notes in fixtures is data and stays."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2: extend names with legacy constants and route store, updates, skill, and advice through it, test-first.",
+        "sources": [
+          {
+            "path": "skills-lock.json",
+            "sha256": "848c2944a7b977af05a79ac20b6548983143dbb247bc95e28c0bc0aac64a6e16"
+          }
+        ]
+      }
     },
     "T2.2": {
       "commitGroup": "names",
@@ -180,16 +194,35 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b82fb66675c078c23044cdb41b1ee16f853b03a4",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test-first: crates/ornotes-core/tests/names.rs (11 Given/When/Then tests: tauri.conf productName, identifier, window title, deep-link scheme; skill frontmatter and install folder; store identifier, database file, data-folder variable; updates repository and page) failed to compile against the old names module, then passed after names gained IDENTIFIER, DATABASE_FILE, DATA_DIR_ENV, SKILL, REPOSITORY and store, updates, skill, the CLI's clap name and project-copy path, and the app's deep-link scheme, menu title, and project-copy path read them. A CLI unit test pins CARGO_BIN_NAME to names::CLI. clippy -D warnings clean. Values unchanged in this commit, so behaviour is identical.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Legacy constants (old names) are added in the mechanical-rename commit, right after the bulk replacement, so the replacement can't rewrite them.",
+          "Advice and help strings keep the CLI's name as literal text rather than formatting names::CLI into hundreds of strings; FR-012's names check guards them instead, with the skill-text and advice-running tests."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.3: git mv the crates and skill, replace identifiers, env vars, the database file, and the identifier, regenerate the locks, add the legacy constants.",
+        "sources": [
+          {
+            "path": "crates/ornotes-core/src/names.rs",
+            "sha256": "048d82d5674c5c1bf1939215fa6b5c8246c1221cc02af86b29c4aa4b26f9595d"
+          },
+          {
+            "path": "crates/ornotes-core/tests/names.rs",
+            "sha256": "4980dfa127dbfb7d46e518097d5aedbb75f668772ae721771673619b00be61d4"
+          }
+        ]
+      }
     },
     "T2.3": {
       "commitGroup": "mechanical",
@@ -200,16 +233,36 @@
         "P1",
         "T2.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "075ff2317e07dcb821faf51900a9c0686dedd7a0",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "git mv crates/ornotes-core to crates/orcnotes-core, crates/ornotes to crates/orcnotes, skills/ornotes to skills/orcnotes; replaced com.exaby73.ornotes with com.hexsis.orcnotes, ORNOTES with ORCNOTES (ORCNOTES_DATA_DIR, ORCNOTES_WRITE_FIXTURES, tests of the removed ORCNOTES_SESSION), ornotes with orcnotes (crates, binaries, orcnotes.db, the scheme, the skill folder and marker) across the 274 code, test, script, and config files T2.1 listed; Cargo.lock regenerated by cargo (pnpm-lock carries no project name). install-cli.sh installs orcnotes and refuses while ~/.local/bin/ornotes is left, naming `cargo uninstall --root ~/.local ornotes`. names::legacy holds every old name, added after the replacement. task check passed at 075ff23: 3,125 Rust tests and 606 Vitest tests, 0 failed.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "names::legacy is a submodule (PRODUCT, CLI, SCHEME, IDENTIFIER, DATABASE_FILE, ENV_PREFIX, SKILL, SKILL_MARKER_PREFIX) rather than LEGACY_* constants, so code reads names::legacy::CLI."
+        ],
+        "failedApproaches": [
+          "A file created after the T2.1 list (tests/names.rs) escaped the replacement; a whole-tree grep after the replacement caught it."
+        ],
+        "openQuestions": [],
+        "nextAction": "Phase 3 adds the five codes and the move.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/names.rs",
+            "sha256": "4dd6f0a8fef386660cfcc7e9e372d89819530b9f87505c2ed7ef51816f6e199d"
+          },
+          {
+            "path": "scripts/install-cli.sh",
+            "sha256": "aca0bbc273c087a0388a6bf303c8ac3958d594d40f357e1709b07eb86a6740f0"
+          }
+        ]
+      }
     },
     "T2.4": {
       "commitGroup": "mechanical",
@@ -220,16 +273,34 @@
         "P1",
         "T2.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "075ff2317e07dcb821faf51900a9c0686dedd7a0",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "The same replacement covered what PRs #22 and #38 added: tauri.conf.json (productName Orc Notes, identifier com.hexsis.orcnotes, window title, scheme orcnotes), the app menu (names::PRODUCT), deep_link.rs (names::SCHEME), front-end references and copy, Settings and About strings, fixtures and setup-prompts.json, the Add a project prompt (names via setup_prompt), the app log, scripts/test-desktop.sh and tests/isolation.rs, bench-desktop.sh, the skill text, every refusal's next_steps, and the baseline instruction texts; one comment where 'OR / Notes' wrapped a line was fixed by hand. A whole-tree grep over crates, apps, scripts, skills, Taskfile.yml, Cargo.toml, .github, and packaging finds no old name outside names::legacy and install-cli.sh's refusal. PR #41 is unmerged, so FR-011 is handled by revising its track. The names agreement tests pass with the new values.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Repository URLs (exaby73/or-notes, Hexsis-LLC/or-notes) and the fixture workspace name or-notes are unchanged until T6.1."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 4 registers the legacy scheme in tauri.conf.json beside orcnotes.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/tauri.conf.json",
+            "sha256": "140a11c7f5b276be8075cd2e7398c5d29d274af75679a96d9ed9f0e4d630b50b"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "0e2e56bcb5fd303054e2d6de39ae04f96dbfdbb15bbaf1682e7500be35329fd9"
+          }
+        ]
+      }
     },
     "T2.5": {
       "id": "T2.5",
@@ -242,15 +313,15 @@
         "T2.3",
         "T2.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "075ff2317e07dcb821faf51900a9c0686dedd7a0",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Built the CLI: `orcnotes --version` prints `orcnotes 0.3.0`. The app was not launched, because the orchestrator relayed that the owner tests only Homebrew builds and no agent starts task app:dev; instead tauri.conf.json reads Orc Notes, com.hexsis.orcnotes, window title Orc Notes, scheme orcnotes, and the app's Rust and Vitest suites pass. Read the T2.1 search list in learning.md. task check passed at 075ff23 (3,125 Rust, 606 Vitest, 0 failed).",
+      "approval": "Track approval mode (persisted, policy v2): phase verification performed by the agent; no human approval claimed. The app-launch step is replaced by config and test evidence per the owner's Homebrew-only testing decision.",
       "blocker": null
     },
     "P3": {
@@ -260,15 +331,15 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "b354dec18b5c9e4ff9f00fbc5068da4acdc01721",
+      "mergeCommit": "b354dec18b5c9e4ff9f00fbc5068da4acdc01721",
+      "verification": "All Phase 3 tasks complete at b354dec; task check passed (3,174 Rust, 606 Vitest).",
+      "approval": "Track approval mode (persisted, policy v2).",
       "blocker": null
     },
     "T3.1": {
@@ -279,16 +350,35 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "adef0497b14153a30547b6a7fb8e25e47708aada",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test-first: the pinned code list in crates/orcnotes/tests/contract.rs gained ENV_VAR_RENAMED, DATA_MOVE_FAILED, DATA_FOLDERS_CONFLICT, LEGACY_INSTALL_FOUND, REFERENCE_SCHEME_RENAMED after NOT_INSTALLED_CLI and failed; adding them to ErrorCode, ALL, and as_str made it pass. They sit inside the NOT_INSTALLED_CLI..STALE_SESSIONS range skill_text.rs reads, so the skill's code table and refusal order now describe each (refusal order: env, data folder, NOT_INSTALLED_CLI, LEGACY_INSTALL_FOUND, skill gate, then the session holds, renumbered 6 to 10 with every exemption's check numbers moved to match). contract, skill_text, and skills tests pass.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Code order: ENV_VAR_RENAMED, DATA_MOVE_FAILED, DATA_FOLDERS_CONFLICT, LEGACY_INSTALL_FOUND, REFERENCE_SCHEME_RENAMED, right after NOT_INSTALLED_CLI.",
+          "The skill describes the codes now, so skill_text stays green; T3.7 refines the text once the refusals exist."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2: the core move as a function of the parent folder, test-first.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/error.rs",
+            "sha256": "5391448cbdeea8bc19a850e314886189d04ded1c246641de7d84f1b54f0c4380"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "a4e96bda5a0beec1c078cf3b04ec23e83a59592d6d7f9128dbed4da1faf8201c"
+          }
+        ]
+      }
     },
     "T3.2": {
       "commitGroup": "data-move",
@@ -299,16 +389,37 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5927b3ff577abfbb44d3f38812636dd6e3f11cd1",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test-first: crates/orcnotes-core/tests/data_move.rs (22 Given/When/Then tests, all on a temporary parent folder) failed before orcnotes_core::data_move existed. The move: lock (File::try_lock, released by the OS on exit) inside the new folder; the database and its WAL copied as files into a scratch folder and VACUUM INTO from there, then WAL mode and PRAGMA integrity_check; other files copied, keeping any the new folder holds; moved-from-ornotes.json; old folder renamed to <old>.backup-<stamp>; a plain marker file at the old path; 0700. Tests prove: rows from an uncheckpointed WAL arrive, user_version kept, WAL mode, settings and older backup copied, record names the backup, the backup is byte-identical to the old folder (including -shm), marker names both, idempotent, nothing for no old folder or an old folder without a database, and an injected failure after each of six steps leaves the old folder byte-identical with no new or backup folder. store::data_dir resolves through it; with ORCNOTES_DATA_DIR nothing moves.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The old database is never opened: SQLite writes read marks into a WAL database's -shm even for read-only readers, so the database and WAL are copied as files into a scratch folder first; the old folder stays byte-identical.",
+          "The CLI resolves the move after NOT_INSTALLED_CLI, not before as FR-009 said: before it, a branch build would move the real data folder. ENV_VAR_RENAMED, which only reads the environment, stays first. Flagged to the orchestrator as a deviation."
+        ],
+        "failedApproaches": [
+          "Opening the old database read-only for VACUUM INTO changed its -shm file."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.4 adds ENV_VAR_RENAMED before NOT_INSTALLED_CLI and in store::data_dir.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/data_move.rs",
+            "sha256": "13ea25b442d795240c6bad48040c9075056774dad4f29bb8cc1d6b307c2e50a3"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/data_move.rs",
+            "sha256": "a91de50fca880dbe2ce04da2819f556e06ed6ac57b1a71f4f89a65db6a383138"
+          }
+        ]
+      }
     },
     "T3.3": {
       "commitGroup": "data-move",
@@ -319,16 +430,34 @@
         "P2",
         "T3.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5927b3ff577abfbb44d3f38812636dd6e3f11cd1",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test-first: crates/orcnotes/tests/data_move.rs (8 tests, HOME and XDG_DATA_HOME inside the temporary root, no ORCNOTES_DATA_DIR, each resolved path asserted inside the root) failed until the CLI resolved the move: the first command succeeds, its envelope's data_moved names the new folder and a backup holding ornotes.db, the workspace came along, a second command reports data_moved null, the text run prints exactly one notice naming the new folder; with both folders holding a database the command is refused DATA_FOLDERS_CONFLICT, and running details.keep_new (quoted in the message in backticks) makes the next command succeed. DATA_MOVE_FAILED names its step (core tests). Envelopes gained data_moved (null unless this command moved it); the pinned envelope contract tests were updated. The harness now sets HOME and XDG_DATA_HOME to the temporary root for every run and drops any inherited ORNOTES_* variable. cargo test -p orcnotes -p orcnotes-core: 2,994 passed, 0 failed; clippy clean.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "data_moved is in every envelope, null unless the command moved the folder, so the envelope's keys stay fixed."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.4, T3.5.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/data_move.rs",
+            "sha256": "e1eb8a27f0838cd8f0da485ca997ad6865f8e371df19bc109b1a9ae3e8279ed9"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "5463d8d5220b27e7e67e30afe5a1ed903e022cab347be04d00c97c6795ed1ffd"
+          }
+        ]
+      }
     },
     "T3.4": {
       "commitGroup": "old-inputs",
@@ -339,16 +468,36 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d6a7c0e06511360b5aa796c38defa45f7983cb4c",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test-first: crates/orcnotes/tests/old_inputs.rs's variable tests failed, then passed once orcnotes_core::renamed::ensure_no_renamed_variables ran first in the CLI (before NOT_INSTALLED_CLI) and in store::data_dir_resolving_move (so the app refuses too): a read with ORNOTES_DATA_DIR set is refused ENV_VAR_RENAMED; details.variables names ORNOTES_DATA_DIR with replacement ORCNOTES_DATA_DIR; no folder is made at the old variable's path; --version still prints; applying the advised `export ORCNOTES_DATA_DIR='…'` and `unset ORNOTES_DATA_DIR` makes the command succeed. Core tests (tests/renamed.rs) cover which variables count and that one Orc Notes no longer reads (ORNOTES_SESSION) gets only `unset`.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Variables with a new counterpart (DATA_DIR, WRITE_FIXTURES) get export plus unset; any other ORNOTES_ variable gets unset only."
+        ],
+        "failedApproaches": [
+          "Backticking the prefix ORCNOTES_ in the message made it look like a command; only commands are backticked now."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.6 LEGACY_INSTALL_FOUND.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/renamed.rs",
+            "sha256": "3ad66a119fae800d27d21a5377b81a8af10032e7492293ee3654fa421b508308"
+          },
+          {
+            "path": "crates/orcnotes/tests/old_inputs.rs",
+            "sha256": "039bc2d61bb0b4df38784d189d80707210107006c6916fb945df5f65c58a30d5"
+          }
+        ]
+      }
     },
     "T3.5": {
       "commitGroup": "old-inputs",
@@ -359,16 +508,34 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d6a7c0e06511360b5aa796c38defa45f7983cb4c",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test-first: `orcnotes show ornotes://repo/entry/e1` is refused REFERENCE_SCHEME_RENAMED (reference::parse checks the old scheme first, details reference and rewritten); the CLI ends the message with the agent's own command, references rewritten and shell-quoted where needed, in backticks; running that advice exactly (including --json) succeeds. `show` is the only CLI input that parses references (grep of the CLI's sources).",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The core states the rewritten reference; the CLI, which knows the argv, turns it into the full command."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.6.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/reference.rs",
+            "sha256": "0572090ab87c8b3957479d9de61768c5da088997aa9a31a6a903f3a79a9b4899"
+          },
+          {
+            "path": "crates/orcnotes/src/main.rs",
+            "sha256": "bca6a15f50e4427adc4339a817cdcf7f5c601734d30954d3f171d18849a778a0"
+          }
+        ]
+      }
     },
     "T3.6": {
       "commitGroup": "old-installs",
@@ -379,16 +546,37 @@
         "P2",
         "T3.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "a352db89ac7520b4ccafc0be6d87ee68956bfc91",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test-first: crates/orcnotes/tests/old_installs.rs (7 tests) failed, then passed once skill::ensure_no_leftovers ran for writes before the skill gate: with an executable ornotes on PATH, a marked ornotes copy in Claude Code's skills folder, and a marked project copy, a write is refused LEGACY_INSTALL_FOUND listing all three in details.items ({kind, path, remove}); session list and skills status still succeed; running each backticked removal command makes the write succeed; an ornotes-named skill folder without the old marker is never listed; ~/.local/bin/ornotes gets `cargo uninstall --root '<home>/.local' ornotes`. No CLI test reads the real PATH (grep), so a machine with an old CLI can't fail the suite. cargo test -p orcnotes: 1,326 passed, 0 failed; clippy clean.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Project copies get `rm -r '<folder>'`, not `git rm -r` as FR-008 suggested: rm works whether or not the copy is tracked, and git shows the deletion to commit.",
+          "The project copy's path is reported canonical, as project_paths already resolves worktree roots."
+        ],
+        "failedApproaches": [
+          "Backticking the old CLI's name in the message made the advice runner try to run it."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.7 skill text and pinned contract.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/skill.rs",
+            "sha256": "3abf21b2f505395c541c9a2acf0f97d6d4d501faf00c043707ca1bebe477e1dd"
+          },
+          {
+            "path": "crates/orcnotes/tests/old_installs.rs",
+            "sha256": "9256497e831fd151f7648024b2e20150aeb4d7c33face15361b44b34b8b22345"
+          }
+        ]
+      }
     },
     "T3.7": {
       "commitGroup": "contract",
@@ -402,16 +590,32 @@
         "T3.5",
         "T3.6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "ab8a0c7ba4d5b61194196e254b4f5c13e549014f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "The skill describes the five codes (table and refusal order, from T3.1), gains 'Moving from OR Notes' (the one-time move, its notice and data_moved, DATA_MOVE_FAILED and DATA_FOLDERS_CONFLICT, ENV_VAR_RENAMED, REFERENCE_SCHEME_RENAMED, LEGACY_INSTALL_FOUND, and updating stored instructions that name ornotes commands), and its JSON section documents data_moved (ab8a0c7). The pinned contract covers the codes (contract.rs code list), data_moved in both envelopes (contract.rs envelope keys and shape), and the renamed variable (skills.rs asserts NOT_INSTALLED_CLI names ORCNOTES_DATA_DIR). skill_text and skills tests pass.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.8 phase verification with task check.",
+        "sources": [
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "21b789bdd717233ebb4412bb5e0f824ba2e4a12c8fd25d975071369934b2dd1e"
+          },
+          {
+            "path": "crates/orcnotes/tests/contract.rs",
+            "sha256": "15ded9429cf1d6b44894d4153734bdb91258f0b057d5a4c7db137409a59e2c2f"
+          }
+        ]
+      }
     },
     "T3.8": {
       "id": "T3.8",
@@ -427,15 +631,15 @@
         "T3.6",
         "T3.7"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "b354dec18b5c9e4ff9f00fbc5068da4acdc01721",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Walked through by hand with the built CLI in a scratch HOME, CLAUDE_CONFIG_DIR, and PATH (never the real ones): seeded an old data folder; the first `orcnotes workspace list` printed one notice naming the new folder and the backup, a second printed none; the old path became a plain file naming both, the backup folder kept the old files, the new folder is 0700. ORNOTES_DATA_DIR set: refused ENV_VAR_RENAMED with export/unset advice. An ornotes on PATH and a marked ornotes skill copy: a write refused LEGACY_INSTALL_FOUND naming `rm` and `rm -r`, a read still worked, and after removing both the write succeeded. `orcnotes show ornotes://repo` refused REFERENCE_SCHEME_RENAMED with `orcnotes show orcnotes://repo`, which works. The walkthrough found a missing noun in LEGACY_INSTALL_FOUND's message, fixed in b354dec. task check passed at b354dec: 3,174 Rust tests and 606 Vitest tests, 0 failed.",
+      "approval": "Track approval mode (persisted, policy v2): phase verification performed by the agent; no human approval claimed.",
       "blocker": null
     },
     "P4": {
@@ -445,15 +649,15 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "294f75066398e74715f43f990fd554ebf2c15392",
+      "mergeCommit": "294f75066398e74715f43f990fd554ebf2c15392",
+      "verification": "All Phase 4 tasks complete at 294f750; task check passed (3,180 Rust, 616 Vitest).",
+      "approval": "Track approval mode (persisted, policy v2).",
       "blocker": null
     },
     "T4.1": {
@@ -464,16 +668,35 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "f77b87a4439362ddeb2e2ff6f1a2aab2b44c9e90",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test-first: deep-links.test.ts (app launched from ornotes://ws/entry/e1 opens /w/ws/entry/e1, a toast says links now start orcnotes://, its Copy new link copies orcnotes://ws/entry/e1), Toaster.svelte.test.ts (an action toast's button runs it, and it stays past its time), Markdown.test.ts (linkKind treats ornotes:// as an app link), the Rust deep_link test (an ornotes:// URL passes through), and names.rs (tauri.conf.json registers ornotes beside orcnotes) failed, then passed. openReference, the one router for the Open field, deep links, and Markdown links, rewrites ornotes:// before resolving and, once it has navigated, shows a sticky info toast with Copy new link; toasts gained an optional action, which makes them stay until dismissed. svelte-autofixer reported no issues on Toaster.svelte; svelte-check 0 errors, 0 warnings; Prettier and ESLint clean.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The rewrite lives in openReference, so every way a reference reaches the app gets it; the core still refuses ornotes:// (REFERENCE_SCHEME_RENAMED), so the front end never sends one.",
+          "A toast with an action stays until dismissed, so the person has time to choose it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.2 the move notice.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/open.ts",
+            "sha256": "95620143e09844caf7abd265856cdb75eecac05ab1c1f610559b6b4c45e73b05"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/shell/Toaster.svelte",
+            "sha256": "26edd3bb41c3f80863db0e40c2566b51f62ee379cc870471239008376ab90472"
+          }
+        ]
+      }
     },
     "T4.2": {
       "commitGroup": "app-move-notice",
@@ -483,16 +706,37 @@
       "dependencies": [
         "P2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "509fc3fa7e90b8bc7753f58dc549735535ed023a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test-first: src-tauri/tests/data_move_record.rs (the record names the backup, reading leaves the file unchanged, null when nothing moved), the pinned boundary list (27 commands), workspaces.svelte.test.ts (a region about the OR Notes data names the backup; Dismiss hides it and it stays hidden on the next render) and about.svelte.test.ts (About names the backup) failed, then passed. New read-only command data_move_record (commands.rs, ipc.rs, build.rs, capability allow-data-move-record, commands.ts, fixtures); DataMovedNotice.svelte on the workspace list, dismissed once per move through a preference (orcnotes.dataMoveNoticeDismissed); a Moved from OR Notes row in Settings > About. views.svelte.test.ts's allowed-commands list gained data_move_record; config.rs's pinned schemes now include ornotes, which T4.1's commit f77b87a left failing and this commit fixes. svelte-autofixer reported no issues on the component and the page changes; Vitest 616 passed; desktop Rust tests 128 passed; svelte-check, Prettier, and ESLint clean.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A dedicated read-only command reads the record, rather than app_versions, which shells out to the login shell.",
+          "The app runs the move itself at start, through store::data_dir, as the CLI does."
+        ],
+        "failedApproaches": [
+          "T4.1's commit didn't run the desktop crate's config test, which pinned the scheme list; a later full run caught it."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.3 copy check across the app.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/DataMovedNotice.svelte",
+            "sha256": "d995ae92da6804569378a2bd24e16ba8801dd365d4444cd647379d05c845ffdb"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/commands.rs",
+            "sha256": "cac1cf2d10099390c4ebd4f3bb2f021826a7159598bcdb59e7a7fc865d0f3dda"
+          }
+        ]
+      }
     },
     "T4.3": {
       "commitGroup": "app-copy",
@@ -504,16 +748,30 @@
         "T4.1",
         "T4.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "5b70a85c9d0a92a96e3a2ef3fc56d041b3b7f2cf",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Searched the app's front end and Rust sources (tests and fixtures aside) for OR Notes, ornotes, exaby73, and or-notes: every hit is intentional, either the legacy-link handling (open.ts, deep-links.ts, parse.ts, deep_link.rs) or copy that says the data moved from OR Notes; exaby73/or-notes remains only through updates::REPOSITORY_URL until T6.1. The menu's title, About, and Quit come from names::PRODUCT and productName; the Add a project prompt is built from names, and a new core test (5b70a85) checks no harness's prompt names the old CLI, skill folder, or product. svelte-autofixer reported no issues on every component whose markup or logic this phase changed (Toaster, DataMovedNotice, the workspace list, Settings); the Phase 2 replacement changed only strings in the other components, and svelte-check passed on all 571 files with 0 errors and 0 warnings. Boundary tests (desktop Rust 128 passed, Vitest 616 passed, including views.svelte.test.ts's no-view-changes-work check) pass.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "svelte-autofixer ran on components whose markup or logic changed; components the Phase 2 replacement touched only in strings rely on svelte-check's compiler warnings."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.4 phase verification, then Phase 5.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/tests/setup_prompt.rs",
+            "sha256": "a8f812e4aecefa0a78c0e647bf9f71582adbb9d902a5ac63598e215c07260cf2"
+          }
+        ]
+      }
     },
     "T4.4": {
       "id": "T4.4",
@@ -525,15 +783,15 @@
         "T4.2",
         "T4.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "294f75066398e74715f43f990fd554ebf2c15392",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "The app was not launched (the owner tests only Homebrew builds; no agent starts task app:dev). In its place: the old-link path is covered by deep-links, Markdown, and Toaster tests and the Rust deep-link and config tests; the move notice by workspaces and about page tests and the data_move_record command test; the window, menu, Settings, and About names by tauri.conf.json and the names agreement tests. The phase's full task check first failed in svelte-check: the front end's pinned commandNames list lacked data_move_record (T4.2's commit 509fc3f), fixed in 294f750 with its pinned test. task check then passed at 294f750: 3,180 Rust tests and 616 Vitest tests, 0 failed, svelte-check 0 errors.",
+      "approval": "Track approval mode (persisted, policy v2): phase verification performed by the agent; no human approval claimed. The app-launch step is replaced by test evidence per the owner's Homebrew-only testing decision.",
       "blocker": null
     },
     "P5": {
@@ -544,15 +802,15 @@
         "P3",
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "fb2f303f1d62e0e9159e18c2bdfd7f2585d14eeb",
+      "mergeCommit": "fb2f303f1d62e0e9159e18c2bdfd7f2585d14eeb",
+      "verification": "All Phase 5 tasks complete at fb2f303; task check passed.",
+      "approval": "Track approval mode (persisted, policy v2).",
       "blocker": null
     },
     "T5.1": {
@@ -564,16 +822,34 @@
         "P3",
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "0c41a15b3b636e0e421b2e2307c87d157b4f2563",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Wrote ADR 0012, 'Rename to Orc Notes: one source for names, the data-folder move, and old installs' (names and names::legacy with the agreement tests; the move's six steps, the byte-identical backup and why the old database is never opened; the refusals and their order, including the move after NOT_INSTALLED_CLI and why; seven considered options), listed in docs/adr/README.md. Added dated Amended on notes to ADRs 0002, 0003, 0004, 0006, 0007, 0008, 0009, 0010, and 0011, after each one's earlier notes, leaving their bodies unchanged. The register gained Changed notes on 'Move OR Notes to Hexsis...', 'Use concept C, Lookout...', and 'Show every update setting...', and its opening line says Orc Notes (formerly OR Notes); the compatibility note landed in Phase 1. Removed ADR 0013's stale sentence about ADR numbers. Link and anchor check over docs/adr and the register: 0 bad.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR 0012 records the refusal order deviation from FR-009 (the move after NOT_INSTALLED_CLI)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T5.2 rename the current docs.",
+        "sources": [
+          {
+            "path": "docs/adr/0012-rename-to-orc-notes.md",
+            "sha256": "89be9d9eb0604bcb7af9ed75b0b7da8b1dd7e3302fe275967f91ef4d24ad8f7a"
+          },
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "0476d0c0b8c23d36b11f51d8aa14fc3c74a78f9537a4c87b10cbe413a726a624"
+          }
+        ]
+      }
     },
     "T5.2": {
       "commitGroup": "docs",
@@ -585,16 +861,38 @@
         "P4",
         "T5.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "32a29131f3a0fda04895346d2b5be1c18733e9c1",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Renamed the current docs: AGENTS.md (CLAUDE.md is a symlink to it), GLOSSARY.md (opening line, Orchestrator: 'Orc in Orc Notes abbreviates orchestrator, and the orc is its mascot', Reference: orcnotes://, Acknowledgement commands), docs/README.md, docs/product/overview.md, docs/development/*, docs/agents/*, docs/design/desktop-app.md and brand/README.md. Rewrote by hand where the replacement changed meaning: setup.md's paragraph on an old CLI under asdf's Rust (it was ornotes, now refused with LEGACY_INSTALL_FOUND, whose advice for an asdf shim this commit makes `asdf exec cargo uninstall --root '<rust>' ornotes` then `asdf reshim rust`, test-first in old_installs.rs); cli.md's 0.3.0 and 0.2.0 upgrade sections, which now point at the runbook for leaving OR Notes and going back, and say ORNOTES_SESSION is refused with ENV_VAR_RENAMED. Agreement search finished: the only old names left in current docs describe the rename itself (cli.md, setup.md, the runbook); dated records keep theirs (ADRs with notes, register Accepted text, design/prototypes); repository URLs wait for T6.1. Link and anchor check over every touched doc: 0 bad; old_installs.rs 8 passed; clippy clean.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "An old ornotes shim under asdf gets cargo uninstall per asdf Rust plus asdf reshim rust, each backticked separately, since rm alone comes back at the next reshim."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T5.4 names check.",
+        "sources": [
+          {
+            "path": "GLOSSARY.md",
+            "sha256": "f4e4cee19c8c94a4c481701bd5d7eac272549ebf0150e538fcbd2d23b403ec0f"
+          },
+          {
+            "path": "docs/development/cli.md",
+            "sha256": "0b192ab6b142ad090fcc96bf1076b79986c3d0d1672c64dd8576f1490e9161ea"
+          },
+          {
+            "path": "crates/orcnotes/src/skill.rs",
+            "sha256": "a9a7bc7cef13a4871bd0af0e9c0ec8cdaa15197b2c679dd64be20681ce124a26"
+          }
+        ]
+      }
     },
     "T5.3": {
       "commitGroup": "docs",
@@ -606,16 +904,28 @@
         "P4",
         "T5.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "32a29131f3a0fda04895346d2b5be1c18733e9c1",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Wrote docs/operations/rename-from-or-notes.md: stop OR Notes; install (Homebrew, or task install, whose refusal names `cargo uninstall --root ~/.local ornotes`); the move and its notice, backup, and marker; DATA_MOVE_FAILED and DATA_FOLDERS_CONFLICT; LEGACY_INSTALL_FOUND's removals including asdf and project copies; installing and acknowledging the skill; renaming variables; updating stored instructions with `orcnotes instructions edit <id> --text` (flags checked against --help); skills kept elsewhere; git remotes after the repository rename; the app's reset local preferences; and Go back with exact commands. Listed in docs/README.md. Agents follow it on the owner's machine only when the owner asks.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T5.4.",
+        "sources": [
+          {
+            "path": "docs/operations/rename-from-or-notes.md",
+            "sha256": "b13b539262cf8dc99a2656045e443528b9197e9072380cc546c786c63bf582d5"
+          }
+        ]
+      }
     },
     "T5.4": {
       "commitGroup": "names-check",
@@ -627,16 +937,41 @@
         "P4",
         "T5.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "fb2f303f1d62e0e9159e18c2bdfd7f2585d14eeb",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "scripts/check-names.sh (git grep for ornotes, ORNOTES, OR Notes, com.exaby73, or or-notes not inside a word, so anchors like #rename-or-notes-to-orc-notes pass) with scripts/check-names.allow (whole-file rules and `glob :: regex` line rules, every line with its reason; history, the rename's own code and tests, lines that describe the rename, and the repository URL until T6.1), run by task check before cargo. Given/When/Then tests in a temporary Git repository (crates/release-tools/tests/check_names.rs, 8): clean names pass, the rename anchor passes, a stray old name fails naming file and line, an allowlisted file passes, a line rule passes only matching lines, and an allowlist line without a reason is refused (exit 2). The sample workspace or-notes became orc-notes across tests and fixtures, and a folder-naming test's folder or_notes became orc_notes; comments in the CLI's leftovers check were reworded to carry context. The check caught its own test file, allowlisted in a0d7ce8; Prettier reformatted one lengthened test in fb2f303. task check passed at fb2f303: names check clean, 3,189 Rust tests and 616 Vitest tests, 0 failed.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "or-notes is matched only when not preceded by a letter, digit, _ or -, so links to the rename's anchor and the runbook's file name pass.",
+          "The check's tests live in crates/release-tools, the workspace's tooling crate, so cargo test runs them."
+        ],
+        "failedApproaches": [
+          "A zsh loop over $files never word-split; the replacement used git grep -z with xargs -0."
+        ],
+        "openQuestions": [],
+        "nextAction": "T5.5 phase verification, then Phase 6 needs the owner to rename the repository.",
+        "sources": [
+          {
+            "path": "scripts/check-names.sh",
+            "sha256": "2bf4228c2c473fa84556abd682fdf1b71423318b4dd4493b5a123b328f4ec741"
+          },
+          {
+            "path": "scripts/check-names.allow",
+            "sha256": "3621b362e343369bcb4a9b254aab15dc6f82a6ebb6a882a6f6c5a89e33c96e6a"
+          },
+          {
+            "path": "crates/release-tools/tests/check_names.rs",
+            "sha256": "0477e3d874df69457a532fc3dc22f0ead8239a75d2aac7ecb90a1f214203f639"
+          }
+        ]
+      }
     },
     "T5.5": {
       "id": "T5.5",
@@ -650,15 +985,15 @@
         "T5.3",
         "T5.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "fb2f303f1d62e0e9159e18c2bdfd7f2585d14eeb",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Read AGENTS.md, GLOSSARY.md, the overview, ADR 0012, and the amended ADRs against the spec; ran scripts/check-names.sh (clean) and read every allowlist line's reason; every relative link and anchor in the touched docs resolves (link check, 0 bad); task check passed at fb2f303 (names check, 3,189 Rust, 616 Vitest, 0 failed).",
+      "approval": "Track approval mode (persisted, policy v2): phase verification performed by the agent; no human approval claimed.",
       "blocker": null
     },
     "P6": {
@@ -668,7 +1003,7 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -687,7 +1022,7 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "blocked",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -696,7 +1031,23 @@
       "mergeCommit": null,
       "verification": null,
       "approval": null,
-      "blocker": null
+      "blocker": "Owner action: rename the GitHub repository Hexsis-LLC/or-notes to Hexsis-LLC/orc-notes (T6.1, FR-013). No agent renames it.",
+      "handoff": {
+        "decisions": [
+          "Phases 2 to 5 are complete at d3918f4; the code is ready for the repository rename.",
+          "Bench (NFR-003), same machine and day: main c577992 reads 8.4-8.9 ms, writes 12.0-12.7 ms; this branch reads 8.8-9.4 ms, writes 11.8-12.4 ms: about +6% and -2%, within 10%.",
+          "PR #41 is still open: FR-011's revision path applies; its track is revised to the new names before it is implemented."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Once the owner confirms the rename: point Cargo.toml's repository, names::REPOSITORY (updates follows), AGENTS.md, docs/agents/issue-tracker.md, docs/development/setup.md (clone URL and `cd orc-notes`), docs/design/desktop-app.md, setup_prompt.rs, and the fixtures and tests that name the repository at Hexsis-LLC/orc-notes; remove the two T6.1 lines from scripts/check-names.allow; `git remote set-url origin git@github.com:Hexsis-LLC/orc-notes.git`; confirm `gh repo view Hexsis-LLC/or-notes` redirects; then T6.2 records the bench above and #41's handling.",
+        "sources": [
+          {
+            "path": "scripts/check-names.allow",
+            "sha256": "3621b362e343369bcb4a9b254aab15dc6f82a6ebb6a882a6f6c5a89e33c96e6a"
+          }
+        ]
+      }
     },
     "T6.2": {
       "commitGroup": "repository",

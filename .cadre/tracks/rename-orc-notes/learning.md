@@ -50,3 +50,109 @@ None.
 
 - Commit: 28c8ac9c743975f0acf2c10ab35aafe3f7379917
 - Human verification: not claimed; Track mode, agent-verified
+
+## Phase 2: One source for names and the mechanical rename
+
+### Inputs read
+
+- Phase 1's learning; `crates/ornotes-core/src/names.rs`, `store.rs`, and `updates.rs`, `apps/desktop/src-tauri/tauri.conf.json`, and `skills/ornotes/SKILL.md` on `main` after PRs #22 (`c577992`) and #38 (`63e69af`) merged.
+
+### Task observations
+
+- T2.1: PRs #22 and #38 merged; `origin/main` merged into the branch (`f6adde4`), with the register, the ADR index, the overview, and `tracks.md` resolved by keeping both sides (one "Open" section; the "Whether OR Notes is renamed" open question dropped, since the rename entry answers it). `task setup` and `task check` passed on the merged tree (3,113 Rust tests, 606 front-end tests). Version 0.3.0. PR #41 is still open, so FR-011's revision path applies. The name search (`git grep -E "ornotes|OR Notes|or-notes|com\.exaby73|ORNOTES"` outside `.cadre/` history and `docs/`) found 277 code, test, script, and config files: `crates/ornotes-core` (30 source, 78 test), `crates/ornotes` (20 source, 51 test), `apps/desktop/src` (49), `apps/desktop/src-tauri` (34), `scripts/` (5), `skills/ornotes/SKILL.md`, `Taskfile.yml`, the Cargo manifests and lock, `apps/desktop/package.json`, and `eslint.config.js`. Docs (`docs/design` 15, `docs/adr` 12, `docs/development` 4, and the rest) are Phase 5's. Tokens: `ornotes` (CLI, crates, binaries, scheme, skill folder, the skill marker `ornotes-skill-version:`), `ORNOTES_DATA_DIR`, `ORNOTES_SESSION` (tests that the removed variable is ignored), `ORNOTES_WRITE_FIXTURES`, `ornotes.db`, `com.exaby73.ornotes`, `OR Notes`. `or-notes` appears as repository URLs (T6.1, after the owner's rename) and as a sample workspace name in fixtures (data; kept).
+- T2.2 (`b82fb66`): `names` gained `IDENTIFIER`, `DATABASE_FILE`, `DATA_DIR_ENV`, `SKILL`, and `REPOSITORY`, and `store`, `updates`, the skill's folder, the CLI's clap name, the app's deep-link scheme and menu read them; `tests/names.rs` and a CLI unit test check the places that can't. Done before the replacement with the old values, so every commit stayed green.
+- T2.3 and T2.4 (`075ff23`): one replacement over 274 files plus the folder moves; `names::legacy` added right after, so it kept the old names. A file created after the list (`tests/names.rs`) escaped the replacement; a whole-tree grep caught it.
+
+### Decisions and corrections
+
+- Advice strings keep the CLI's name as literal text; the names check guards them, not `names::CLI`.
+- The app wasn't launched for the phase check: the owner tests only Homebrew builds.
+
+### Reusable pattern candidates
+
+- After any bulk rename, grep the whole tree again: files made after the list was taken escape it.
+
+### Phase completion
+
+- Commit: 075ff2317e07dcb821faf51900a9c0686dedd7a0
+- Human verification: not claimed; Track mode, agent-verified
+
+## Phase 3: Lane A, the data-folder move and strict refusals
+
+### Inputs read
+
+- Phase 2's learning; `store.rs`, `reference.rs`, the CLI's `main.rs`, `skill.rs`, `output.rs`, and the test harness.
+
+### Task observations
+
+- T3.1 (`adef049`): five codes after `NOT_INSTALLED_CLI`; the skill's refusal order renumbered with every exemption's check numbers.
+- T3.2 and T3.3 (`5927b3f`): `data_move` and its 22 core tests, and the CLI's notice and `data_moved` in every envelope. Opening the old database, even read-only, rewrote its `-shm`, so the database and WAL are copied as files into a scratch folder and `VACUUM INTO` runs there; the old folder stays byte-identical.
+- T3.4 and T3.5 (`d6a7c0e`): `renamed` refuses `ORNOTES_*` variables (in the CLI first and in `store::data_dir`) and `ornotes://` references; the CLI rebuilds the agent's command as the advice.
+- T3.6 (`a352db8`): `LEGACY_INSTALL_FOUND` for writes. Project copies get `rm -r`, which works tracked or not, rather than `git rm -r`.
+- T3.7 (`ab8a0c7`): the skill's "Moving from OR Notes".
+- T3.8 (`b354dec`): the hand walkthrough found a missing noun in `LEGACY_INSTALL_FOUND`'s message.
+
+### Decisions and corrections
+
+- FR-009 put the data-folder refusals before `NOT_INSTALLED_CLI`; that would let any branch build move the real data folder, so the move runs after it, and ADR 0012 records why. Reported to the orchestrator as a deviation.
+- The harness now sets `HOME` and `XDG_DATA_HOME` inside the temporary root for every CLI run and drops inherited `ORNOTES_*` variables (NFR-001).
+
+### Reusable pattern candidates
+
+- Advice-running tests catch backticked words that aren't commands, such as a bare `ornotes` or a variable prefix.
+
+### Phase completion
+
+- Commit: b354dec18b5c9e4ff9f00fbc5068da4acdc01721
+- Human verification: not claimed; Track mode, agent-verified
+
+## Phase 4: Lane B, the desktop app
+
+### Inputs read
+
+- Phase 2's learning; the app's deep links, router, toasts, Settings, workspace list, boundary tests, and pinned command lists.
+
+### Task observations
+
+- T4.1 (`f77b87a`): `openReference` rewrites `ornotes://` and shows a sticky toast with Copy new link; toasts gained an action. This commit left `config.rs`'s pinned scheme list failing; T4.2 fixed it.
+- T4.2 (`509fc3f`): the read-only `data_move_record` command, the notice on the workspace list, and the Settings row. The front end's pinned `commandNames` also needed it, caught by `svelte-check` in the phase's `task check` and fixed in `294f750`.
+- T4.3 (`5b70a85`): every remaining old name in the app is intentional; a core test keeps the Add a project prompt free of old names.
+
+### Decisions and corrections
+
+- A new command touches six pinned lists (Rust `COMMANDS`, `build.rs`, the capability, `commands.ts` and its `commandNames`, and the views test's allowed set); run the full `task check`, not single test files, after adding one.
+
+### Reusable pattern candidates
+
+- None.
+
+### Phase completion
+
+- Commit: 294f75066398e74715f43f990fd554ebf2c15392
+- Human verification: not claimed; Track mode, agent-verified
+
+## Phase 5: Docs, ADRs, and the names check
+
+### Inputs read
+
+- Phases 3 and 4's learning; every current doc, ADRs 0002 to 0011, the register.
+
+### Task observations
+
+- T5.1 (`0c41a15`): ADR 0012 and nine amendment notes; the register's notes on PR #22's decisions.
+- T5.2 and T5.3 (`32a2913`): current docs renamed; the upgrade sections in `cli.md` and the asdf paragraph in `setup.md` rewritten, since the replacement changed what they meant; the runbook. `LEGACY_INSTALL_FOUND` now advises `asdf exec cargo uninstall` and `asdf reshim rust` for an old shim under asdf's Rust.
+- T5.4 (`5d9e1eb`, `a0d7ce8`, `fb2f303`): `scripts/check-names.sh` with its allowlist and tests; the sample workspace `or-notes` became `orc-notes` in tests and fixtures. The check caught its own test file.
+- After Phase 5, `task bench` showed the CLI bench inherited the machine's PATH, where an old `~/.local/bin/ornotes` refused its writes; the bench now has its own `HOME` and `PATH` (`d3918f4`). Bench on the same machine: `main` reads 8.4 to 8.9 ms and writes 12.0 to 12.7 ms; this branch reads 8.8 to 9.4 ms and writes 11.8 to 12.4 ms.
+
+### Decisions and corrections
+
+- `or-notes` is flagged only when it doesn't continue a word, so anchors and the runbook's file name pass.
+
+### Reusable pattern candidates
+
+- None.
+
+### Phase completion
+
+- Commit: fb2f303f1d62e0e9159e18c2bdfd7f2585d14eeb
+- Human verification: not claimed; Track mode, agent-verified
