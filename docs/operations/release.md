@@ -7,7 +7,7 @@ Each release is one bundle at one version (the desktop app, the `orcnotes` CLI, 
 - for macOS, installed through the Homebrew cask `orc-notes` in `Hexsis-LLC/homebrew-tap` ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap));
 - for Arch Linux on x86_64, from the version after 0.3.0, installed as the package `orc-notes-bin` from the PKGBUILD in `packaging/aur/orc-notes-bin/`, and from the AUR once the owner has an account there ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur), [ADR 0014](../adr/0014-linux-release.md)).
 
-There is no CI. The owner's Mac builds the Mac files and makes the release, and the owner's Arch machine builds the Linux files and attaches them to it. The owner's own `gh` login uploads everything and pushes the cask. Releases are unsigned for now: [install.md](install.md) says what people see. The first release, [0.3.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0), was published for macOS on 2026-11-30.
+CI runs `task check` on pull requests and on pushes to `main` ([setup.md](../development/setup.md#continuous-integration)); releases don't use it. The owner's Mac builds the Mac files and makes the release, and the owner's Arch machine builds the Linux files and attaches them to it. The owner's own `gh` login uploads everything and pushes the cask. Releases are unsigned for now: [install.md](install.md) says what people see. The first release, [0.3.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0), was published for macOS on 2026-11-30.
 
 ## The parts
 

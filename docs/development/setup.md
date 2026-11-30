@@ -1,6 +1,6 @@
 # Set Up a Machine
 
-How to go from a fresh machine to a passing `task check`, and how to change the tools Orc Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)), except GitHub CLI, which each machine installs itself ([decision](../product-decisions.md#install-github-cli-outside-asdf)). Read this before you set up a machine, or add, remove, or upgrade a tool.
+How to go from a fresh machine to a passing `task check`, what CI checks, and how to change the tools Orc Notes pins. asdf installs every tool the project needs ([decision](../product-decisions.md#manage-all-project-tooling-with-asdf)), except GitHub CLI, which each machine installs itself ([decision](../product-decisions.md#install-github-cli-outside-asdf)). Read this before you set up a machine, or add, remove, or upgrade a tool.
 
 ## What you need first
 
@@ -39,6 +39,20 @@ sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 libsoup3 librsvg openssl 
 - `task check` runs the desktop app's tests through `scripts/test-desktop.sh`, which points `HOME`, every `XDG_*` folder, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and the session bus inside a file, and puts stand-ins that open nothing first on `PATH`.
 - When you run the app or the CLI by hand against other data, set `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` as [desktop-app.md](desktop-app.md#run-it) says, and `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, and `XDG_STATE_HOME` to temporary folders too.
 - While you develop, never set `ORCNOTES_RELEASE_BUILD` yourself, and never install a build of your own, or a release build, to try a change: only a marked build running as `/usr/bin/orc-notes` may move real data ([ADR 0014](../adr/0014-linux-release.md#the-tarball)). Installing a published release is the owner's check after a release ([release.md](../operations/release.md#cut-a-release)), not part of development.
+
+## Continuous integration
+
+`.github/workflows/check.yml` runs `task check` on every pull request and on each push to `main` ([decision](../product-decisions.md#run-task-check-in-ci-on-every-pull-request)). It runs on GitHub's hosted runners (`ubuntu-24.04`, 4 vCPUs and 16 GB of RAM), which are free for public repositories. The owner's self-hosted runners (`egr-ubuntu-24.04`) take only private repositories, so a pull request from a fork of this public repository never reaches the owner's machines. The job:
+
+1. installs, with apt, the libraries the desktop app builds against on Linux: WebKitGTK 4.1, with GTK 3, libsoup 3, and JavaScriptCore, and D-Bus;
+2. installs asdf, then runs `scripts/bootstrap.sh`, `task setup`, and `task check`, as a new machine does. `task setup` can rewrite `skills-lock.json` when a skill has a newer version, and the job doesn't fail for that;
+3. caches asdf's tools, Cargo's downloads and `target/`, and the pnpm store, keyed on `.tool-versions`, `Cargo.lock`, and `apps/desktop/pnpm-lock.yaml`.
+
+A new push to a pull request cancels the run still going for it. The job uses no secrets and can only read the repository, and its actions are pinned to commits.
+
+The run checks Linux only. A green run doesn't replace `task check` on a Mac: run it there before you push, as `AGENTS.md` says, since the Mac has code and tests of its own. Releases don't use CI; [operations/release.md](../operations/release.md) says how they're built.
+
+To add a step, change the workflow and this section together. When you add a system library the desktop app links, add its `-dev` package to the workflow's apt step.
 
 ## Install the CLI
 

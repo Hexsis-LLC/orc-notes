@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 1,
+  "quickId": "ci-task-check-review-1",
+  "title": "Address PR #70 round 1: CI's triggers in release.md and the register entry's PR link",
+  "intent": "Address PR #70 round 1: release.md says CI runs task check on pull requests and pushes to main and that releases don't use it, and the register's new CI entry links PR #70.",
+  "outcome": "docs/operations/release.md line 10 now says CI runs `task check` on pull requests and on pushes to `main`, and that releases don't use it, in place of 'which only checks pull requests', which missed the push trigger. The register entry 'Run task check in CI on every pull request' links pull request #70, as docs-governance's template asks. Round 1's third Low, the PR title, the orchestrator fixed on GitHub.",
+  "acceptance": [
+    "release.md says CI runs task check on pull requests and pushes to main, and that releases don't use it.",
+    "The register's new CI entry links https://github.com/Hexsis-LLC/orc-notes/pull/70."
+  ],
+  "affectedPaths": [
+    "docs/operations/release.md",
+    "docs/product-decisions.md"
+  ],
+  "verification": [
+    {
+      "check": "task check",
+      "result": "passed",
+      "evidence": "task check exited 0 on macOS: Vitest 678 passed, front-end build, check-names, cargo fmt --check, clippy -D warnings, and 3,560 Rust tests passed, 0 failed."
+    },
+    {
+      "check": "diff review",
+      "result": "passed",
+      "evidence": "git diff touches one sentence in release.md and one in product-decisions.md; git grep finds no remaining 'only checks pull requests'."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "94e7c95e8dd346f157a688a0d0c818ebfed9a3426d89d269d8703f9438729bb3"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "feb5822d3de44b109d7b6f96398a4bf84fdf75ccc7147cb5be92b90603842a1c"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "3db891299e7e405ce1b8ee1862f28e9eb1e3d261722431e39bddafb33396b31b"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "e5b39395ea29fc5bcdb02d77f883aad079de1a02189669dea622ee598a7c95a3"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "572b4701430e074b1fdfdde722134d00fec66e3b31ed0f28d4c024703a2e55bb"
+    },
+    {
+      "path": ".cadre/quick/ci-github-hosted-runner.json",
+      "sha256": "35d4d9ce2cbada90ba8298d87da4fdd05f0394f8f0a5883c9f47e5a3e12297e9"
+    },
+    {
+      "path": ".cadre/quick/ci-task-check-workflow.json",
+      "sha256": "f5fae65817397fb820491e3157f3e403559713665142b47df0da4cbf3e3a691c"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "cf4bc01baaec30b9e11d30944994bdf3d00be8c67ccbe3160c8ea73406c50dd6"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T17-14-44-384Z.json",
+      "sha256": "ec6aac0b8ef2be13185dd6b00b65ab96373dd257a51a597cf11c1ac63485d70f"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/plan.md",
+      "sha256": "ac9820212e96f07111ac9fde35216a098ccec38070ddf9537279ec5b5b08c5c9"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/spec.md",
+      "sha256": "2761a0f5bc8dbaff17d02283a59acc195515dd36b7c400e35671b294f6518767"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "64633e84f3081ef9b6f9a7e55c0e736e58f8c300f68241d01c43dcd95310a6f9"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "ci-task-check-workflow",
+    "ci-github-hosted-runner"
+  ],
+  "operation": "op:quick-949dba9b8aff343bd99095079b5b5cfc",
+  "product": {
+    "baseCommit": "838814c51855a6bd437541b4e603ded71e4c15be",
+    "verificationDigest": "e580e3176721959a5926c03551507d38e076966403837b34baa154c871d4e6d8",
+    "changes": [
+      {
+        "path": "docs/operations/release.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "d2d0c7f58737a51b571dce6462a93fa7fdd0e2c766f4f36bd1dd86874501698b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "721f96965b4fa3c3d8b13098bb5a05622ae7d9dd41902dd4578cc815748ed01b"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "3bdf31c29c0f83fe253b343eb219b0aec60310834048671fb2f76551d0c44635"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "ef565abad61f7f4b85d07acf8dccc41be837291dd9e85211b648fdcd037a032a"
+        }
+      }
+    ]
+  }
+}

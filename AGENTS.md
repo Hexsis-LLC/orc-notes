@@ -29,7 +29,7 @@ Structure every test as Given/When/Then with the `gwt-tester` skill. Before you 
 
 ## Check your work
 
-Before you push, run `task check`, and report its result when you report work as done. It runs the desktop app's front-end checks (Prettier, ESLint, `svelte-check`, Vitest, and the build), then checks Rust formatting, runs clippy with warnings denied, and runs every Rust test. `task fmt` formats both. `docs/development/desktop-app.md` covers the app.
+Before you push, run `task check`, and report its result when you report work as done. It runs the desktop app's front-end checks (Prettier, ESLint, `svelte-check`, Vitest, and the build), then checks Rust formatting, runs clippy with warnings denied, and runs every Rust test. `task fmt` formats both. `docs/development/desktop-app.md` covers the app. CI runs `task check` again on Linux for every pull request; a green run doesn't replace yours on a Mac ([setup.md](docs/development/setup.md#continuous-integration)).
 
 ## Write Svelte
 

@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 1,
+  "quickId": "ci-github-hosted-runner",
+  "title": "Run the check workflow on GitHub's hosted runners for this public repository",
+  "intent": "Run the check workflow on GitHub's hosted ubuntu-24.04 runners instead of the self-hosted egr-ubuntu-24.04 ones, as the owner decided for this public repository, with a time limit fitted to a 4 vCPU, 16 GB hosted runner, and record the decision in the register and setup.md.",
+  "outcome": "`.github/workflows/check.yml` now has `runs-on: ubuntu-24.04` and a 60-minute limit, for a cold run on the hosted runner's 4 vCPUs and 16 GB. Its header says why: the repository is public and the self-hosted runners take only private ones. The steps are unchanged: the hosted image has passwordless sudo and apt, GitHub's cache service, and gh, and asdf-vm/actions puts asdf's shims ahead of the runner's own Rust and Node.js. The register's new entry, renamed 'Run task check in CI on every pull request' (it hadn't merged), gains a dated Changed note quoting the owner's 'GitHub-hosted for this repo (Recommended)' and narrowing 'every CI job runs on that label' to the owner's private repositories. Its anchor is updated in setup.md and ADR 0013. setup.md's Continuous integration section, the Homebrew release entry's Changed note, and ADR 0013's note no longer say the workflow runs on self-hosted runners. Run 46461427429, which waited with no runner, is cancelled. Follows ci-task-check-workflow (PR #70).",
+  "acceptance": [
+    "The workflow runs on ubuntu-24.04 with a time limit fitted to a 4 vCPU, 16 GB hosted runner, and its steps fit a hosted runner.",
+    "The register quotes the owner's 'GitHub-hosted for this repo (Recommended)' in a dated Changed note, and limits the egr-ubuntu-24.04 rule to private repositories.",
+    "setup.md's Continuous integration section says CI runs on GitHub's hosted runners, and why."
+  ],
+  "affectedPaths": [
+    ".github/workflows/check.yml",
+    "docs/adr/0013-release-pipeline.md",
+    "docs/development/setup.md",
+    "docs/product-decisions.md"
+  ],
+  "verification": [
+    {
+      "check": "task check",
+      "result": "passed",
+      "evidence": "task check exited 0 on macOS: Vitest 678 passed, front-end build, check-names, cargo fmt --check, clippy -D warnings, and 3,476 Rust tests passed, 0 failed."
+    },
+    {
+      "check": "actionlint 1.7.12 on .github/workflows/check.yml",
+      "result": "passed",
+      "evidence": "No findings; ubuntu-24.04 is a known label."
+    },
+    {
+      "check": "links and anchors",
+      "result": "passed",
+      "evidence": "git grep finds no reference to the old anchor check-every-pull-request-on-our-own-runners outside the committed quick record; setup.md, ADR 0013, and the register link #run-task-check-in-ci-on-every-pull-request, which the renamed heading produces."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "c41f04262cbc468e73895d095691efe19c39177d09ed46eeb73d563930e75e42"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "fcbdd0370f4862a1e961accbaf8a5456a9e8a94168b8d898b8e18bac663545b2"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "e8d8c361625dc20fc5b36f5df93be8efbe5f914d1d79562a79d5279888c8c0f7"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "b9a8624129fd8f7f13c9942d736a166643243bc533431b0b4ba0e8a39531ec19"
+    },
+    {
+      "path": ".cadre/quick/ci-task-check-workflow.json",
+      "sha256": "f5fae65817397fb820491e3157f3e403559713665142b47df0da4cbf3e3a691c"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "38996e8a5895e88a29a24c9766ff3ab203eadebb5708f83328ac217a60823708"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/state.json",
+      "sha256": "c10783d7b4be570fe78f2ce67d59d8711d428f33fa641ccfdfc1f2fbda541399"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T14-04-40-996Z.json",
+      "sha256": "89e232046724603ef902468e42128f8faeebf4748266628b7c1e6667e0568cb1"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/plan.md",
+      "sha256": "bdd238cc18e1e157ebe6c1546f24213737e46b0d1ebe71b92bcc7914c75d36fd"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/spec.md",
+      "sha256": "2761a0f5bc8dbaff17d02283a59acc195515dd36b7c400e35671b294f6518767"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "a7a93305c9db3d3278362a7507222a183065b6530d15b5bda08b54468a8f8d4c"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/state.json",
+      "sha256": "5e757d88343c43ab4461e6b9bf2bab0723d13df98116eb5565055537fc2370fe"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/state.json",
+      "sha256": "104aa70e2fcf5df751a5ab8adca7db177ad980063720a331a84aa059d138b289"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [
+    "A public repository's workflow gets no runner from a self-hosted runner group that admits only private repositories: the job stays queued with no error. Check the repository's visibility before choosing runs-on."
+  ],
+  "relatedQuickIds": [
+    "ci-task-check-workflow"
+  ],
+  "operation": "op:quick-284d754ff4f795b79d0b68c7672705e1",
+  "product": {
+    "baseCommit": "97194531a000890e214ba4d956c64a222aa711cd",
+    "verificationDigest": "57c7c1170d1337f57014495c0115ad7eabbcb1c6ccaaa48d3ceceb7f6dc4a02d",
+    "changes": [
+      {
+        "path": ".github/workflows/check.yml",
+        "before": {
+          "mode": "100644",
+          "sha256": "70888b21c762cfc67245ca6559d765928dfcad7f44b96697fd1fafa6c8caad6b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "46edb224abaec334863dbc2413a49101bf12c968d360d430c0d7621d089bcd8e"
+        }
+      },
+      {
+        "path": "docs/adr/0013-release-pipeline.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "59b32a7232f72c936b4e969b6ee9e5ad937a3abe658963e7cb0bf3e6d8a19ac8"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "3e721853147bc8b6a3313c1893f2d22c8576dfd649aebd9a4c0780ec33f162d1"
+        }
+      },
+      {
+        "path": "docs/development/setup.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "fddd5fa7925adcf57487d65015061c80074e21abaeec6cf185a79e99224e12bd"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "48e71fbb8fbd36f9c311e97ff43df4b66c48611c0a46e5288829f487f86ded20"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "bdfbaf4d342c2a0642b87d06f8ec88e61d6f3b9c2ff574d636f9f0e0dd2c1c67"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "3bdf31c29c0f83fe253b343eb219b0aec60310834048671fb2f76551d0c44635"
+        }
+      }
+    ]
+  }
+}

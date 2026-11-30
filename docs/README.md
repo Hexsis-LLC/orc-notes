@@ -27,7 +27,7 @@ The root [README.md](../README.md) is for people who use Orc Notes: what it is, 
 
 ## Development
 
-- [development/setup.md](development/setup.md): how to set up a fresh machine with asdf, the Arch Linux packages and the rule that keeps real data out of reach on Linux, and how to add, remove, or upgrade a pinned tool. Read before you set up a machine or change `.tool-versions`.
+- [development/setup.md](development/setup.md): how to set up a fresh machine with asdf, the Arch Linux packages and the rule that keeps real data out of reach on Linux, what CI runs on each pull request, and how to add, remove, or upgrade a pinned tool. Read before you set up a machine, or change `.tool-versions` or `.github/workflows/`.
 - [development/cli.md](development/cli.md): how to build, check, benchmark, and try the CLI and its skill without touching real data, upgrade an install, and run the 0.3.0 dogfood check. Read before you change `crates/` or `skills/orcnotes/`.
 - [development/desktop-app.md](development/desktop-app.md): how to run the desktop app with `task app:dev`, check it, build a bundle, and test deep links, on macOS and on Linux. Read before you change `apps/desktop`.
 - [development/writing-tests.md](development/writing-tests.md): what a test checks. Read before you write, change, or delete a test.

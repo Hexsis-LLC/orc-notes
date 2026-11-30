@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-949dba9b8aff343bd99095079b5b5cfc",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "f28f819f4fc269e81077894881ea2604613034ea6448c28c61755d4b326aacd4",
+  "baseCommit": "838814c51855a6bd437541b4e603ded71e4c15be",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/ci-task-check-review-1.json",
+      "sha256": "99c4695908b0f2b59f2abccda7c7e47acc7d7cbb602ac912e157dffed1c18699"
+    }
+  ]
+}

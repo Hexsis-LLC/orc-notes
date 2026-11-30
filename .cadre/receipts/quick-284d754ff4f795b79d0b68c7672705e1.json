@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-284d754ff4f795b79d0b68c7672705e1",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "f5c99c99bb95ff3a7b047f603f96c3d9d2df908f15a3ddf85575498f5ee61fae",
+  "baseCommit": "97194531a000890e214ba4d956c64a222aa711cd",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/ci-github-hosted-runner.json",
+      "sha256": "35d4d9ce2cbada90ba8298d87da4fdd05f0394f8f0a5883c9f47e5a3e12297e9"
+    }
+  ]
+}
