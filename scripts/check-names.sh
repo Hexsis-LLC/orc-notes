@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Fail when a name from before the rename to Orc Notes appears in a tracked
-# file, text or binary, except where scripts/check-names.allow says why it
-# may (rename track FR-012). `task check` runs it. The old names are
-# com.exaby73 and "or" then "notes" in any case, joined by nothing, a space,
-# `_`, or `-`, where "or" isn't the end of a longer word: ornotes, ORNOTES_,
-# OR Notes, or-notes, or_notes, and so on.
+# file, text or binary, or in a tracked file's path, except where
+# scripts/check-names.allow says why it may (rename track FR-012). `task
+# check` runs it. The old names are com.exaby73 and "or" then "notes" in any
+# case, joined by nothing, a space, `_`, or `-`, where "or" isn't the end of
+# a longer word (ornotes, ORNOTES_, OR Notes, or-notes, or_notes), or where it
+# starts a camelCase word (fromOrNotes), or split across a line break, as
+# wrapped markup or a wrapped comment leaves it.
 #
 #   scripts/check-names.sh [repository root]
 #
@@ -22,6 +24,9 @@ cd "$root"
 allow_file=scripts/check-names.allow
 # Matched with case ignored.
 pattern='(^|[^a-z0-9])or[ _-]?notes|com\.exaby73'
+# Matched with case: a camelCase name, such as fromOrNotes, where a word
+# ends just before "Or", which the pattern above lets pass for "major notes".
+camel='[a-z0-9](Or|OR)[ _-]?(Notes|NOTES)'
 
 fail() {
   echo "check-names: $*" >&2
@@ -58,10 +63,35 @@ done
 # Whether $1 holds an old name.
 has_old_name() {
   local text=$1 status
+  [[ "$text" =~ $camel ]] && return 0
   shopt -s nocasematch
   [[ "$text" =~ $pattern ]] && status=0 || status=1
   shopt -u nocasematch
   return "$status"
+}
+
+# Each place an old name is split across a line break, as wrapped markup or
+# a wrapped comment leaves it, as `path:line:` and the two lines joined.
+split_names() {
+  local files=()
+  while IFS= read -r file; do
+    files+=("$file")
+  done < <(git -c core.quotePath=false grep -Il '' -- "${pathspecs[@]}")
+  [ "${#files[@]}" -gt 0 ] || return 0
+  perl -0777 -ne '
+    while (/(?:^|[^a-z0-9])(or)[ \t]*\r?\n[ \t]*(?:(?:\/\/|#|\*|<!--|--)[ \t]*)?notes/gi) {
+      my $at = $-[1];
+      my $line = 1 + (substr($_, 0, $at) =~ tr/\n//);
+      my $start = rindex($_, "\n", $at) + 1;
+      my $break = index($_, "\n", $at);
+      my $end = index($_, "\n", $break + 1);
+      $end = length($_) if $end < 0;
+      my $joined = substr($_, $start, $break - $start) . " " . substr($_, $break + 1, $end - $break - 1);
+      $joined =~ s/^\s+//;
+      $joined =~ s/\s*(?:\/\/|#|\*|<!--|--)?\s+/ /g;
+      print "$ARGV:$line:$joined\n";
+    }
+  ' "${files[@]}"
 }
 
 # The tracked binary files the check covers: every file but those Git
@@ -78,11 +108,20 @@ found=0
 # runs are searched instead.
 while IFS= read -r path; do
   [ -f "$path" ] || continue
-  if LC_ALL=C tr -c '[:print:]' '\n' <"$path" | LC_ALL=C grep -qiE "$pattern"; then
+  strings=$(LC_ALL=C tr -c '[:print:]' '\n' <"$path")
+  if LC_ALL=C grep -qiE "$pattern" <<<"$strings" || LC_ALL=C grep -qE "$camel" <<<"$strings"; then
     echo "$path: a binary file with an old name; allow it whole if it must keep it"
     found=$((found + 1))
   fi
 done < <(binary_files)
+
+# A file whose path holds an old name; a whole-file rule allows it.
+while IFS= read -r path; do
+  if has_old_name "$path"; then
+    echo "$path: a file path with an old name"
+    found=$((found + 1))
+  fi
+done < <(git -c core.quotePath=false ls-files -- "${pathspecs[@]}")
 
 while IFS= read -r hit; do
   path=${hit%%:*}
@@ -100,7 +139,13 @@ while IFS= read -r hit; do
     echo "$hit"
     found=$((found + 1))
   fi
-done < <(git grep -nIiE "$pattern" -- "${pathspecs[@]}" || true)
+done < <(
+  {
+    git grep -nIiE "$pattern" -- "${pathspecs[@]}" || true
+    git grep -nIE "$camel" -- "${pathspecs[@]}" || true
+    split_names
+  } | LC_ALL=C sort -u
+)
 
 if [ "$found" -gt 0 ]; then
   echo "check-names: $found line(s) above use a name from before the rename to Orc Notes; rename them, or add a line with its reason to $allow_file" >&2

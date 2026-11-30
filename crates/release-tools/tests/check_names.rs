@@ -109,6 +109,82 @@ mod given_an_old_name_in_another_case_or_spelling {
     }
 }
 
+// Three kinds of old name that got past a line-by-line, word-boundary check
+// (review A, round 2).
+mod given_an_old_name_in_camel_case {
+    use super::*;
+
+    #[test]
+    fn when_checked_then_each_fails() {
+        for name in [
+            "fromOrNotes",
+            "isOrNotesLink",
+            "legacyORNotesScheme",
+            "orNotes",
+        ] {
+            let repo = Repo::new("");
+            repo.write("src/link.ts", &format!("const {name} = 1;\n"));
+            assert_eq!(repo.check().0, 1, "{name} passed");
+        }
+    }
+
+    #[test]
+    fn when_a_word_ending_in_or_runs_into_notes_then_it_passes() {
+        let repo = Repo::new("");
+        repo.write("src/notes.ts", "const editorNotes = majorNotes;\n");
+        assert_eq!(repo.check().0, 0);
+    }
+}
+
+mod given_an_old_name_split_across_lines {
+    use super::*;
+
+    #[test]
+    fn when_markup_wraps_it_then_it_fails() {
+        let repo = Repo::new("");
+        repo.write(
+            "src/Notice.svelte",
+            "<p>\n\tYour OR\n\tNotes data moved.\n</p>\n",
+        );
+        assert_eq!(repo.check().0, 1);
+    }
+
+    #[test]
+    fn when_a_comment_wraps_it_then_it_fails() {
+        let repo = Repo::new("");
+        repo.write("src/lib.rs", "// The data from OR\n// Notes moves once.\n");
+        assert_eq!(repo.check().0, 1);
+    }
+
+    #[test]
+    fn when_a_line_rule_allows_the_joined_text_then_it_passes() {
+        let repo = Repo::new("src/Notice.svelte :: Your OR Notes data # says the data moved\n");
+        repo.write(
+            "src/Notice.svelte",
+            "<p>\n\tYour OR\n\tNotes data moved.\n</p>\n",
+        );
+        assert_eq!(repo.check().0, 0);
+    }
+}
+
+mod given_an_old_name_in_a_file_path {
+    use super::*;
+
+    #[test]
+    fn when_checked_then_it_fails() {
+        let repo = Repo::new("");
+        repo.write("crates/orcnotes/src/ornotes_helper.rs", "fn help() {}\n");
+        assert_eq!(repo.check().0, 1);
+    }
+
+    #[test]
+    fn when_the_allowlist_names_the_file_then_it_passes() {
+        let repo = Repo::new("docs/rename-from-or-notes.md # the runbook\n");
+        repo.write("docs/rename-from-or-notes.md", "Moving machines.\n");
+        assert_eq!(repo.check().0, 0);
+    }
+}
+
 mod given_a_stray_old_name {
     use super::*;
 
