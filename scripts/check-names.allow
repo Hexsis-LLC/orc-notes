@@ -10,7 +10,6 @@ docs/design/prototypes/** # the prototypes the owner reviewed, kept as they were
 
 # Code and docs whose job is the rename.
 scripts/check-names.sh # the check names the patterns it looks for
-scripts/check-names.allow # this list names what it allows
 crates/release-tools/tests/check_names.rs # the check's tests write old names to see it fail
 crates/release-tools/tests/install_cli.rs # tests install-cli.sh refusing while the old CLI is left
 docs/operations/rename-from-or-notes.md # the runbook for leaving OR Notes
@@ -39,11 +38,12 @@ apps/desktop/src/routes/workspaces.svelte.test.ts # tests the moved-data notice
 apps/desktop/src/routes/about/about.svelte.test.ts # tests the moved-data row, and the repository until T6.1
 apps/desktop/src-tauri/tauri.conf.json :: ^[[:space:]]*"ornotes"$ # the app registers the old scheme to open old links
 
-# Lines that describe the rename.
-crates/orcnotes/src/skill.rs :: LEGACY_INSTALL_FOUND|OR Notes wrote|old `ornotes|old CLI # the leftovers check names what it looks for
-skills/orcnotes/SKILL.md :: called OR Notes|from OR Notes|was OR Notes|the rename|old `ornotes|An `ornotes`|ENV_VAR_RENAMED|LEGACY_INSTALL_FOUND # the skill explains the move from OR Notes
-docs/development/cli.md :: was OR Notes|from OR Notes|the rename # the upgrade from 0.2.x says what OR Notes was
-docs/development/setup.md :: the rename # removing the old CLI under asdf
+# Lines that describe the rename. Each regex covers the old name it allows.
+* :: rename-from-or-notes\.md|#rename-or-notes-to-orc-notes # links to the runbook and to the register's rename entry
+crates/orcnotes/src/skill.rs :: an `ornotes` (executable|skill copy)|that OR Notes wrote|old `ornotes`|~/\.local/bin/ornotes # the leftovers check names what it looks for
+skills/orcnotes/SKILL.md :: ^## Moving from OR Notes$|was (called )?OR Notes|its CLI `ornotes`|started `ornotes://`|(starts|the|old) `ORNOTES_`|an `ornotes://` reference|name `ornotes` commands|(An|an|old) `ornotes` (binary|skill copy)|that OR Notes wrote # the skill explains the move from OR Notes
+docs/development/cli.md :: was OR Notes|from OR Notes|removed `ORNOTES_SESSION` # the upgrade from 0.2.x says what OR Notes was
+docs/development/setup.md :: the rename to Orc Notes, `ornotes`|an `ornotes`|<that folder> ornotes # removing the old CLI under asdf
 docs/README.md :: ran OR Notes # indexes the runbook for leaving OR Notes
 apps/desktop/src-tauri/src/commands.rs :: from OR Notes # the command that reads the move's record
 apps/desktop/src/lib/api/types.ts :: from OR Notes # the move's record type

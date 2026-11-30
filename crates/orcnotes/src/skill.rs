@@ -264,7 +264,7 @@ fn leftovers(cwd: &Path) -> Result<Vec<Leftover>> {
                 .collect();
             steps.push("asdf reshim rust".to_owned());
             steps.join(" && ")
-        } else if !renamed::built_by_or_notes(&binary) {
+        } else if !renamed::built_before_rename(&binary) {
             // Someone else's program that happens to share the name.
             continue;
         } else if let Some(root) = cargo_install_root(&binary) {
@@ -346,7 +346,7 @@ fn asdf_rust_roots(binary: &Path) -> Option<Vec<PathBuf>> {
                 .filter_map(|entry| entry.ok().map(|entry| entry.path()))
                 .filter(|root| {
                     let binary = root.join("bin").join(legacy::CLI);
-                    is_executable(&binary) && renamed::built_by_or_notes(&binary)
+                    is_executable(&binary) && renamed::built_before_rename(&binary)
                 })
                 .collect()
         })

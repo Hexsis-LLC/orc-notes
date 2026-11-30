@@ -187,7 +187,7 @@ mod given_malformed_reference_text {
 
     #[test]
     fn when_one_with_an_invalid_workspace_is_parsed_then_it_is_refused() {
-        assert_refused("orcnotes://OR_Notes");
+        assert_refused("orcnotes://Orc_Notes");
     }
 
     #[test]

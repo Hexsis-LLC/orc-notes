@@ -8,7 +8,7 @@ export const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISO
 export const workspaces: WorkspaceCard[] = [
 	{
 		name: 'orc-notes',
-		repo_root: '~/dev/hexsis/internal/or_notes',
+		repo_root: '~/dev/hexsis/internal/orc_notes',
 		created_at: minutesAgo(4000),
 		last_activity_at: minutesAgo(23),
 		open_sessions: 1,

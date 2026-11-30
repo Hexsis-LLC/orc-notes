@@ -136,7 +136,7 @@ pub fn can_write(_dir: &std::path::Path) -> bool {
 /// Whether the program at `path` was built by OR Notes: every OR Notes
 /// build embeds the old skill's marker, so a program that lacks it is
 /// someone else's, whatever its name.
-pub fn built_by_or_notes(path: &std::path::Path) -> bool {
+pub fn built_before_rename(path: &std::path::Path) -> bool {
     let Ok(bytes) = std::fs::read(path) else {
         return false;
     };
