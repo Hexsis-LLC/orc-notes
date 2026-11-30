@@ -131,3 +131,20 @@ The core-invariant and scope-guard patterns don't apply: this track adds no core
 - The dry run's `--version` run of the quarantined CLI put macOS's block message on the owner's screen, and with the bundle deleted, Privacy & Security had no Open Anyway. The dry run now runs nothing from the quarantined install.
 - Review round 1 of PR #50 changed the build: only a real release is marked, Tauri makes no updater artifacts and the script signs the archive with `tauri signer sign --app-version`, and `crates/release-tools/tests/build_macos.rs` runs `build-macos.sh` with stand-in `cargo`, `rustup`, `pnpm`, `lipo`, and `codesign` in a temporary repository, which needs the real `.tool-versions` for asdf's `node`. The app keeps the install's state (`updater::Installs` in `AppState`).
 - Correction, review round 2: the dry runs' reports said Homebrew's download cache matched before and after, but the check listed only the cache's top level. Earlier dry runs had left two archives in `downloads/` and a `Cask/orc-notes--0.3.0.tar.gz` symlink, which the orchestrator removed by hand. `try-cask.sh` now sets `HOMEBREW_CACHE` to its own temporary folder (`1fad319`), so the real cache is never written; a dry run's check compares the whole cache tree.
+
+## Phase 5: The first release, and Phase 6: Track-level User Manual Verification
+
+### Inputs read
+
+- Phase 4's learning and revision 3's rulings; `docs/operations/install.md`; `docs/qualification/secrets-scan-2026-11-30.md`; the release `v0.3.0` and the tap's `Casks/orc-notes.rb` through `gh`; the orchestrator's report of the owner's install on 2026-11-30.
+
+### Task observations
+
+- T5.1: `Hexsis-LLC/orc-notes` and `Hexsis-LLC/homebrew-tap` are both public (`gh repo view --json visibility`). The dated scan record covers every ref as of PR #50's review rounds with 0 findings. On 2026-11-30, after the release, an agent ran the same command on a fresh mirror clone of the public repository (main at `d06c566`): gitleaks 8.30.1 scanned 674 commits, about 37.6 MB, and found no leaks.
+- T5.2: `v0.3.0` points at `74ae0df` and was published 2026-11-30T09:35:57Z with `Orc.Notes_0.3.0_universal.app.tar.gz`, its `.sig`, `latest.json`, and `SHA256SUMS`. The tap's commit `131cefb` ("orc-notes 0.3.0") holds `Casks/orc-notes.rb` at version 0.3.0 with sha256 `6aa4e2347676f5f7a236881f990d4331fb0632d5f5211fe2dea495871f78132d`, which equals the archive's line in the release's `SHA256SUMS` (AC-008).
+- T5.3: the owner installed 0.3.0 with `brew install --cask hexsis-llc/tap/orc-notes` on their Mac. The orchestrator checked, read-only, that `orcnotes --version` prints 0.3.0 and the skill is acknowledged, and the owner accepted the install ("You can resolve orcnotes://or-notes/entry/e83 now as well."). The Mac had run OR Notes before, so it wasn't a clean one; its data moved as the rename's runbook says. The owner gave no details of how they allowed the unsigned app, so `install.md`'s line that `orcnotes` might still be blocked after Open Anyway is accepted, not measured, and its `xattr` fallback stays. PR #57 (merged as `2888104`) brought `install.md` up to date after the release and keeps that line's "which nothing has confirmed yet"; this track changes no doc.
+- AC-009's follow-up: the updater is verified at the next release after 0.3.0, when it updates the installed app and the CLI inside it. T5.3 asks for an Orc Notes follow-up entry for it; the orchestrator keeps that entry, since the agent recording this phase doesn't touch the owner's Orc Notes data.
+
+### Phase completion
+
+- Human verification: the owner's acceptance of the installed 0.3.0, relayed by the orchestrator on 2026-11-30.

@@ -112,18 +112,18 @@ A dry run passes on the owner's Mac with the final names, through a throwaway ta
 
 Orc Notes is published at the workspace version and installs with `brew install --cask hexsis-llc/tap/orc-notes`. Manual verification: on a Mac without Orc Notes (or a fresh user account), install, open as `docs/operations/install.md` says, and run `orcnotes --version`; read the release and the tap's commit.
 
-- [ ] T5.1 With the owner's go, after the rename and this track merge into `main`: the orchestrator creates the public tap `Hexsis-LLC/homebrew-tap`, reruns the secrets scan on `main` and has any finding rotated, and makes the repository public; confirm with `gh repo view --json visibility` (FR-013, FR-014, NFR-001).
+- [x] T5.1 With the owner's go, after the rename and this track merge into `main`: the orchestrator creates the public tap `Hexsis-LLC/homebrew-tap`, reruns the secrets scan on `main` and has any finding rotated, and makes the repository public; confirm with `gh repo view --json visibility` (FR-013, FR-014, NFR-001). <!-- commit: 74ae0df1ddced7bf8d5976896193ec73fe0b940f -->
   - Task dependencies: none
   - Commit group: first-release
-- [ ] T5.2 With the owner's go: tag `v<workspace version>` on `main` and push the tag; build with `scripts/release/build-macos.sh`; upload the draft with `publish-release.sh`, publish it with `--publish`, and push the cask with `update-tap.sh --push`; confirm the release's files and the tap's cask (FR-014, AC-008).
+- [x] T5.2 With the owner's go: tag `v<workspace version>` on `main` and push the tag; build with `scripts/release/build-macos.sh`; upload the draft with `publish-release.sh`, publish it with `--publish`, and push the cask with `update-tap.sh --push`; confirm the release's files and the tap's cask (FR-014, AC-008). <!-- commit: 74ae0df1ddced7bf8d5976896193ec73fe0b940f -->
   - Task dependencies: T5.1
   - Commit group: first-release
-- [ ] T5.3 Install from the tap on a clean Mac, follow `docs/operations/install.md`, and correct it where macOS 26 differs; record an Orc Notes follow-up entry for AC-009, verifying the updater from the first release at the next one (FR-003, FR-014, AC-008, AC-009).
+- [x] T5.3 Install from the tap on a clean Mac, follow `docs/operations/install.md`, and correct it where macOS 26 differs; record an Orc Notes follow-up entry for AC-009, verifying the updater from the first release at the next one (FR-003, FR-014, AC-008, AC-009). <!-- commit: 74ae0df1ddced7bf8d5976896193ec73fe0b940f -->
   - Task dependencies: T5.2
   - Commit group: first-release
-- [ ] T5.4 User Manual Verification
+- [x] T5.4 User Manual Verification <!-- commit: 74ae0df1ddced7bf8d5976896193ec73fe0b940f -->
 
-- Phase completion commit: pending
+- Phase completion commit: `74ae0df1ddced7bf8d5976896193ec73fe0b940f`
 
 ## Phase 6: Track-level User Manual Verification
 
@@ -131,9 +131,9 @@ Orc Notes is published at the workspace version and installs with `brew install 
 
 The human verifies the complete track against the approved specification and acceptance criteria.
 
-- [ ] T6.1 User Manual Verification
+- [x] T6.1 User Manual Verification <!-- commit: 74ae0df1ddced7bf8d5976896193ec73fe0b940f -->
 
-- Phase completion commit: pending
+- Phase completion commit: `74ae0df1ddced7bf8d5976896193ec73fe0b940f`
 
 ## Approval
 

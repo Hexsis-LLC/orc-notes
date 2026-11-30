@@ -3,8 +3,8 @@
   "trackId": "release-homebrew",
   "title": "Release Orc Notes through Homebrew",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 3,
   "dependencies": [],
   "commits": {
@@ -13,34 +13,36 @@
     "dependencyContext": "op:revise-57751a3772ed5e67f303011dc9348e40"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "bb7565e3dac8a2ceca200060c21e53b1ab129cd2",
-    "expectedCommit": "cadre(implement): start release-homebrew",
-    "approvedArtifacts": [
-      "executions/execution-2026-11-30T08-49-19-055Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-11-30T08:49:19.055Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-11-30T08-49-19-055Z",
     "journal": "executions/execution-2026-11-30T08-49-19-055Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
+    "planRevision": 3,
     "graphDigest": "8f38510968ca95a95e0e185b28bc38a8ed7f075e64d45ad2350c516afba29ca3",
-    "planRevision": 3
+    "headCommit": "95c2f155e5b622ead110953724677cc6782dc224",
+    "completedAt": "2026-11-30T12:41:43.434Z"
   },
-  "lastExecution": {
-    "executionId": "2026-11-30T07-09-31-964Z",
-    "journal": "executions/execution-2026-11-30T07-09-31-964Z.json",
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "planRevision": 2,
-    "graphDigest": "8bf9d659261d23bbcd17b96096f0c9dade85b0bdbea08663fdddf824d491c33f"
-  },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-11-30T12:54:14.198Z",
+      "outcome": "clean",
+      "executionId": "2026-11-30T08-49-19-055Z",
+      "planRevision": 3,
+      "graphDigest": "8f38510968ca95a95e0e185b28bc38a8ed7f075e64d45ad2350c516afba29ca3",
+      "reviewedHead": "95c2f155e5b622ead110953724677cc6782dc224",
+      "commitRange": "bb7565e3dac8a2ceca200060c21e53b1ab129cd2..95c2f155e5b622ead110953724677cc6782dc224",
+      "reviewEvidence": "Clean review of release-homebrew (spec revision 3, plan revision 3), execution 2026-11-30T08-49-19-055Z. Its product work merged as PR #50 (74ae0df) after three review rounds; round 3 (0 High, 0 Medium, 5 Low) was fixed before merge (a8cd599, 6026a58, d9174d2 and their siblings). Phase 5 and 6 changed no product file: they record the first release. AC-001 to AC-007 verified in Phases 1 to 4; AC-007's scan rerun on the public repository after release found 0 leaks in 674 commits. AC-008: v0.3.0 at 74ae0df published 2026-11-30T09:35:57Z with the archive, .sig, latest.json and SHA256SUMS; the tap's cask (131cefb) names 0.3.0 and sha256 6aa4e234...132d, matching SHA256SUMS; the owner installed it from the tap and orcnotes --version prints 0.3.0. Accepted by the owner, not measured: the install was on the owner's own Mac, not a clean one, and whether orcnotes runs straight after Open Anyway (install.md keeps its xattr fallback). AC-009: verified at the next release, recorded as its follow-up as the spec says. Verification: task check passed on main at 2888104 (Vitest 650, Rust 3,401, 0 failed). No open finding.",
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "9a36976c8b3284a36cee30b21972e727ae73c72a9f79f5ffe7796183fbc29d7f",
+        "confirmedAt": "2026-11-30T12:55:07.475Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -111,6 +113,14 @@
         "planRevision": 1,
         "graphDigest": "6a146497f0d664b1e7192f531807adb01509ff057245c1cd6ac631a884b628e1"
       }
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-49d48b0412d60f4e5ea0bca2f30239a4"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-d0e16408a30690e38152ff69083b7e07"
     }
   ]
 }

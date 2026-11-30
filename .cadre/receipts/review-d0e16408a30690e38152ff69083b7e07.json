@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-d0e16408a30690e38152ff69083b7e07",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "9a36976c8b3284a36cee30b21972e727ae73c72a9f79f5ffe7796183fbc29d7f",
+  "baseCommit": "34afaae6ac42f31dd719653a4919d8b0bb12bb9e",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "7df6033e2a38bbf2e644124975760f273e589c353dceed2588a560f8e2b41651"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/state.json",
+      "sha256": "5e757d88343c43ab4461e6b9bf2bab0723d13df98116eb5565055537fc2370fe"
+    }
+  ]
+}

@@ -3,8 +3,8 @@
   "trackId": "rename-orc-notes",
   "title": "Rename OR Notes to Orc Notes",
   "type": "feature",
-  "status": "in_progress",
-  "checkpoint": "executing",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 5,
   "dependencies": [],
   "commits": {
@@ -13,34 +13,36 @@
     "dependencyContext": "op:revise-f8d5b62747dc685f5ef8d41c82783aed"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "fab2b17068ed4cc27e9503dd9f912933806ff5de",
-    "expectedCommit": "cadre(implement): start rename-orc-notes",
-    "approvedArtifacts": [
-      "executions/execution-2026-11-30T08-10-49-670Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-11-30T08:10:49.670Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-11-30T08-10-49-670Z",
     "journal": "executions/execution-2026-11-30T08-10-49-670Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
+    "planRevision": 5,
     "graphDigest": "813fcaca485885ee923c823c824f92286b7dbeed7a3c4de4346a44bc884ef697",
-    "planRevision": 5
+    "headCommit": "8ba7247eb0799b475f0a4451ecd4d9aaccf2c3ea",
+    "completedAt": "2026-11-30T12:40:10.928Z"
   },
-  "lastExecution": {
-    "executionId": "2026-11-30T07-59-46-450Z",
-    "journal": "executions/execution-2026-11-30T07-59-46-450Z.json",
-    "approvalMode": "track",
-    "approvalPolicyVersion": 2,
-    "planRevision": 4,
-    "graphDigest": "c7ac9e6a309f47183a1fb4006481b305b8248ac7663f8ff09672f14cc93e72f7"
-  },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-11-30T12:52:37.699Z",
+      "outcome": "clean",
+      "executionId": "2026-11-30T08-10-49-670Z",
+      "planRevision": 5,
+      "graphDigest": "813fcaca485885ee923c823c824f92286b7dbeed7a3c4de4346a44bc884ef697",
+      "reviewedHead": "8ba7247eb0799b475f0a4451ecd4d9aaccf2c3ea",
+      "commitRange": "fab2b17068ed4cc27e9503dd9f912933806ff5de..8ba7247eb0799b475f0a4451ecd4d9aaccf2c3ea",
+      "reviewEvidence": "Clean review of rename-orc-notes (spec revision 3, plan revision 5), execution 2026-11-30T08-10-49-670Z. Its product work (Phase 7, #51 and review 6108650818) merged as PR #52 (0aa66cd), reviewed in round 4 (0 High, 0 Medium, 2 Low, both fixed in T7.10 and T7.11 and checked by the orchestrator's diff). The rest of the track merged as PR #44 (298084d) after three review rounds; round 3's findings were tracked as #51 and fixed in #52. This execution's final steps changed no product file: T6.3 and T8.1 record the owner's install of 0.3.0 (built from 74ae0df). AC-011: the old address redirects to the public Hexsis-LLC/orc-notes. AC-012: verified on the owner's machine (data moved, old CLI and skill removed, new skill acknowledged, orcnotes 0.3.0 on PATH); the backup folder and the orchestrator's resumed session rest on the owner's acceptance. AC-013: met as worded by approved refresh 20261130 (e71c0fb), no archived file changed. Still to rename in the next refresh, the one that archives the completed tracks: patterns/actionable-refusals.md, patterns/core-invariant-guards.md, and the desktop-app, tracking-health and release-homebrew track folders, which scripts/check-names.allow keeps until then. Verification: task check passed on main at 2888104 (Vitest 650, Rust 3,401, 0 failed); task bench passed at bace875 (T6.2). No open finding.",
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "541798bd0282cece4e5b42a9e2fbf34508b4abf808d1e68317109c47a333e051",
+        "confirmedAt": "2026-11-30T12:53:35.703Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -173,6 +175,14 @@
     {
       "action": "refresh",
       "commit": "op:refresh-8fabf35acb4a35826b020d196c6fceff"
+    },
+    {
+      "action": "implement",
+      "commit": "op:implement-7892db8dfc3f85e4809028065a14255e"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-d2c7bf3cd6048677c9fb98985f872ba0"
     }
   ]
 }
