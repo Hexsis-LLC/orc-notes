@@ -110,6 +110,7 @@ mod given_the_main_windows_capability {
             json!("core:event:allow-unlisten"),
             json!("core:window:allow-start-dragging"),
             json!("core:window:allow-internal-toggle-maximize"),
+            json!("core:window:allow-close"),
             json!("deep-link:allow-get-current"),
             json!("clipboard-manager:allow-write-text"),
             json!({

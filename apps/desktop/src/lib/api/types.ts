@@ -223,13 +223,13 @@ export type Install =
 	| { state: 'installing'; downloaded: number; total: number | null }
 	| { state: 'installed'; version: string };
 
-/** Whether this build can update, and what the last check found (FR-037). */
 /** The platform the app runs on (release-arch-linux FR-007, FR-008). */
 export type Platform = 'macos' | 'linux' | 'other';
 
 /** How this platform gets each release: the app's updater, or the system's package manager. */
 export type UpdateDelivery = 'app_updater' | 'package_manager';
 
+/** Whether this build can update, and what the last check found (FR-037). */
 export type UpdateStatus = {
 	enabled: boolean;
 	/** How this platform gets each release. */

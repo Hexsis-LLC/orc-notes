@@ -26,6 +26,8 @@ status: accepted
 
 > Amended on 2026-11-30: the Linux release adds two commands, 31 in all. `platform` reads which platform the app runs on, and `quit_app` quits the app for Ctrl+Q where there's no app menu. Neither reads or changes work. On Linux the app has no updater plugin, and `check_for_updates` and `install_update` refuse with `UPDATES_FROM_PACKAGE_MANAGER` ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur), [ADR 0014](0014-linux-release.md)).
 
+> Amended on 2026-11-30: the main window may also close itself (`core:window:allow-close`), for Ctrl+W on Linux, which has no app menu. Closing goes through the same close handler as the window's own close button: it hides the window to the tray, or quits the app ([ADR 0014](0014-linux-release.md)).
+
 The desktop app is a read-only view for people: it changes no workspace, session, entry, fog item, workflow, or instruction ([decision](../product-decisions.md#keep-the-desktop-app-read-only-for-work)), and it makes no network connection ([decision](../product-decisions.md#keep-or-notes-offline-only-and-open-source)). A rule that only the views keep would break the first time a view gains a careless control, so the app enforces it in three layers, each of which holds on its own.
 
 ## The connection

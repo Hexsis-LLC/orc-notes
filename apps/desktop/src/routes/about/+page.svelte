@@ -241,9 +241,9 @@
 				<SettingsRow label="Updates">
 					{#snippet value()}
 						<span>{systemUpdates} To update it, run these in a terminal, in order:</span>
-						<pre class="commands" aria-label="Commands that update Orc Notes">{packageCommands.join(
-								'\n'
-							)}</pre>
+						<div role="group" aria-label="Commands that update Orc Notes">
+							<pre class="commands">{packageCommands.join('\n')}</pre>
+						</div>
 					{/snippet}
 					{#snippet control()}
 						<ActionButton

@@ -49,14 +49,36 @@ pub const QUIT: &str = "tray-quit";
 /// The tray's menu, in order: each item's ID and label.
 pub const MENU: [(&str, &str); 2] = [(SHOW, "Show Orc Notes"), (QUIT, "Quit Orc Notes")];
 
+/// How long closing the window waits for the session bus to say whether a
+/// tray host is registered, before it counts as none. The window waits on
+/// it, so a bar that never answers must not freeze it.
+pub const HOST_CHECK_LIMIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// `ask`'s answer when it comes within `limit`, and false otherwise. `ask`
+/// runs on a thread of its own, which a late answer is left to finish.
+pub fn answer_within(
+    limit: std::time::Duration,
+    ask: impl FnOnce() -> bool + Send + 'static,
+) -> bool {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(ask());
+    });
+    receiver.recv_timeout(limit).unwrap_or(false)
+}
+
 /// Whether a StatusNotifierItem host is registered on the session bus, as
 /// the `org.kde.StatusNotifierWatcher` says: false without a session bus, a
-/// watcher, or an answer. It runs on a thread of its own, because zbus's
-/// blocking calls start their own runtime.
+/// watcher, or an answer within [`HOST_CHECK_LIMIT`]. It asks on a thread of
+/// its own, because zbus's blocking calls start their own runtime, and the
+/// call itself gives up at the same limit.
 #[cfg(target_os = "linux")]
 pub fn host_registered() -> bool {
-    std::thread::spawn(|| {
-        let Ok(connection) = zbus::blocking::Connection::session() else {
+    answer_within(HOST_CHECK_LIMIT, || {
+        let Ok(builder) = zbus::blocking::connection::Builder::session() else {
+            return false;
+        };
+        let Ok(connection) = builder.method_timeout(HOST_CHECK_LIMIT).build() else {
             return false;
         };
         let Ok(proxy) = zbus::blocking::Proxy::new(
@@ -71,8 +93,6 @@ pub fn host_registered() -> bool {
             .get_property::<bool>("IsStatusNotifierHostRegistered")
             .unwrap_or(false)
     })
-    .join()
-    .unwrap_or(false)
 }
 
 /// No tray off Linux, so no host is looked for.

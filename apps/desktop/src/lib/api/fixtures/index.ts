@@ -50,9 +50,32 @@ const updateSettings = {
 	latest_release: null as string | null,
 	acknowledged_releases: [] as string[]
 };
+/**
+ * The platform the fixtures report: macOS, as the app is built for first,
+ * unless a test asks for Linux, where the system package manager updates the
+ * app (release-arch-linux FR-007).
+ */
+let fixturePlatform: 'macos' | 'linux' = 'macos';
+
+export function setFixturePlatform(platform: 'macos' | 'linux'): void {
+	fixturePlatform = platform;
+}
+
+const linuxUpdates = {
+	enabled: false,
+	delivery: 'package_manager' as const,
+	package_update_commands: [
+		'cd "$(mktemp -d)"',
+		'git clone --depth 1 https://github.com/Hexsis-LLC/orc-notes.git',
+		'cd orc-notes/packaging/aur/orc-notes-bin',
+		'makepkg -si'
+	],
+	reason: "Orc Notes updates with your system's package manager, so the app checks for nothing."
+};
+
 const updateStatus = () => ({
 	enabled: true,
-	delivery: 'app_updater' as const,
+	delivery: 'app_updater' as 'app_updater' | 'package_manager',
 	package_update_commands: [] as string[],
 	reason: updateSettings.check_for_updates
 		? null
@@ -63,7 +86,8 @@ const updateStatus = () => ({
 		? { state: 'up_to_date' as const }
 		: { state: 'unknown' as const },
 	repository: 'Hexsis-LLC/orc-notes',
-	install: { state: 'idle' as const }
+	install: { state: 'idle' as const },
+	...(fixturePlatform === 'linux' ? linuxUpdates : {})
 });
 
 class Refusal {
@@ -607,7 +631,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	restart_app: () => null,
 	reveal_data_folder: () => null,
 	data_move_record: () => null,
-	platform: () => ({ platform: 'macos' }),
+	platform: () => ({ platform: fixturePlatform }),
 	quit_app: () => null,
 	'plugin:clipboard-manager|write_text': () => null
 };

@@ -39,7 +39,8 @@ objc2-app-kit = { version = "~0.3.2", default-features = false, features = ["std
 [target.'cfg(target_os = "linux")'.dependencies]
 # One running app on Linux: a second launch or a link reaches it (ADR 0014).
 tauri-plugin-single-instance = { version = "~2.5.5", features = ["deep-link"] }
-# The tray icon, which libayatana-appindicator draws on Linux (ADR 0014).
+# The tray icon, which speaks StatusNotifierItem over the session bus itself
+# through `linux-ksni`, so a click on it reaches the app (ADR 0014).
 tauri = { version = "~2.13.0", features = ["tray-icon", "linux-ksni"] }
 # Asks the session bus whether a bar shows tray icons (src/tray.rs).
 zbus = "~5.19.0"
