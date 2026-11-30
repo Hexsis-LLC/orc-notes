@@ -91,13 +91,54 @@ mod given_an_installed_release_build {
     }
 }
 
-mod given_the_running_build {
-    use orcnotes_desktop::state::may_move_data;
+// Only a build the release pipeline made, running from an app bundle, may
+// move the data (review A, round 2): each input to that decision can stop
+// it on its own.
+mod given_how_the_app_was_built {
+    use orcnotes_desktop::state::{RELEASE_MARK, may_move, may_move_data};
+    use std::path::Path;
 
-    // Tests run debug builds, which never move real data.
+    const IN_BUNDLE: &str = "/Applications/Orc Notes.app/Contents/MacOS/orcnotes-desktop";
+    const OUTSIDE: &str = "/checkout/target/release/orcnotes-desktop";
+
     #[test]
-    fn then_a_debug_build_may_not_move_the_data() {
+    fn when_the_pipeline_built_it_for_release_and_it_runs_from_a_bundle_then_it_may_move() {
+        assert!(may_move(true, false, Some(Path::new(IN_BUNDLE))));
+    }
+
+    #[test]
+    fn when_a_branch_built_the_release_bundle_then_it_may_not_move() {
+        assert!(!may_move(false, false, Some(Path::new(IN_BUNDLE))));
+    }
+
+    #[test]
+    fn when_it_is_a_debug_build_then_it_may_not_move() {
+        assert!(!may_move(true, true, Some(Path::new(IN_BUNDLE))));
+    }
+
+    #[test]
+    fn when_it_runs_outside_a_bundle_then_it_may_not_move() {
+        assert!(!may_move(true, false, Some(Path::new(OUTSIDE))));
+    }
+
+    #[test]
+    fn when_its_path_is_unknown_then_it_may_not_move() {
+        assert!(!may_move(true, false, None));
+    }
+
+    // Tests build without the pipeline's mark.
+    #[test]
+    fn when_the_tests_run_then_this_build_may_not_move() {
         assert!(!may_move_data());
+    }
+
+    #[test]
+    fn then_the_release_script_sets_the_mark_the_app_reads() {
+        let script = include_str!("../../../../scripts/release/build-macos.sh");
+        assert!(
+            script.contains(&format!("export {RELEASE_MARK}=1")),
+            "build-macos.sh doesn't export {RELEASE_MARK}=1"
+        );
     }
 }
 

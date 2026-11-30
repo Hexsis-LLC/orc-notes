@@ -68,16 +68,32 @@ struct Resolver {
     renamed: Vec<RenamedVariable>,
 }
 
-/// Whether this build may run the one-time move of the data from before the
-/// rename: only a release build running from an app bundle, so a debug or
-/// development build (`task app:dev`) never moves the real folder under an
-/// old CLI still in use (rename track, review round 1). The CLI's move comes
-/// after `NOT_INSTALLED_CLI` for the same reason.
+/// The variable `scripts/release/build-macos.sh` sets to `1` while it builds
+/// the release, which the app reads at build time.
+pub const RELEASE_MARK: &str = "ORCNOTES_RELEASE_BUILD";
+
+/// Whether this build may move the data folder from before the rename: only
+/// a release the pipeline built, running from an app bundle. A debug or
+/// development build (`task app:dev`), or a release bundle built from a
+/// checkout and copied into `/Applications` to test deep links, never moves
+/// the real folder under an old CLI still in use (rename track, reviews
+/// round 1 and 2). The CLI's move comes after `NOT_INSTALLED_CLI` for the
+/// same reason.
 pub fn may_move_data() -> bool {
-    !cfg!(debug_assertions)
-        && std::env::current_exe()
-            .map(|exe| exe.to_string_lossy().contains(".app/Contents/MacOS/"))
-            .unwrap_or(false)
+    may_move(
+        option_env!("ORCNOTES_RELEASE_BUILD") == Some("1"),
+        cfg!(debug_assertions),
+        std::env::current_exe().ok().as_deref(),
+    )
+}
+
+/// [`may_move_data`]'s decision from its inputs: whether the release
+/// pipeline marked the build, whether it is a debug build, and where the
+/// running executable is.
+pub fn may_move(release_mark: bool, debug: bool, exe: Option<&Path>) -> bool {
+    release_mark
+        && !debug
+        && exe.is_some_and(|exe| exe.to_string_lossy().contains(".app/Contents/MacOS/"))
 }
 
 /// The data folder, the store the commands read, and the host.

@@ -126,6 +126,10 @@ node -e '
 ' "$out" "$sidecar" "$RELEASE_PUBLIC_KEY_FILE" "$RELEASE_REPOSITORY"
 
 (cd "$app_dir" && pnpm install --frozen-lockfile)
+# Marks this build as the release's: only a marked build may move the data
+# folder from before the rename (apps/desktop/src-tauri/src/state.rs), so a
+# bundle built from a checkout never moves real data.
+export ORCNOTES_RELEASE_BUILD=1
 (cd "$app_dir" && pnpm tauri build --ci --target universal-apple-darwin --bundles app --config "$out/tauri.release.conf.json")
 
 bundle_dir=target/universal-apple-darwin/release/bundle/macos

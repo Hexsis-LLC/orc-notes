@@ -16,7 +16,7 @@ Every front-end tool, including Tauri's CLI, comes from the app's pnpm devDepend
 task app:dev
 ```
 
-`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It doesn't set `ORCNOTES_DATA_DIR`, so it opens **your real Orc Notes database**. That's safe because the app opens the database read-only and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)), and a development build never moves the data folder from before the rename to Orc Notes: when that folder still holds a database, it says so and asks you to run any `orcnotes` command, which moves it. Only an installed release build moves it itself ([ADR 0012](../adr/0012-rename-to-orc-notes.md)).
+`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It doesn't set `ORCNOTES_DATA_DIR`, so it opens **your real Orc Notes database**. That's safe because the app opens the database read-only and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)), and a development build never moves the data folder from before the rename to Orc Notes: when that folder still holds a database, it says so and asks you to run any `orcnotes` command, which moves it. Only an installed release that `scripts/release/build-macos.sh` built moves it itself ([ADR 0012](../adr/0012-rename-to-orc-notes.md)).
 
 To run it against other data, set the data folder for the app and for the CLI that seeds it:
 
@@ -85,11 +85,13 @@ pnpm tauri build --bundles app
 
 It needs Xcode 26 or later, whose `actool` compiles the icon from `Icon.icon` ([brand README](../design/brand/README.md)). The bundle lands in `target/release/bundle/macos/Orc Notes.app`. It isn't signed or notarised; the release track adds that.
 
+**A bundle you build never moves the data folder from before the rename.** Only a build that `scripts/release/build-macos.sh` makes may, because the script sets `ORCNOTES_RELEASE_BUILD=1` at build time ([ADR 0012](../adr/0012-rename-to-orc-notes.md#the-data-folder-move)). On a machine whose old data folder still holds a database, your bundle shows "hasn't moved yet" (`DATA_NOT_MOVED`) instead of moving it. Leave it so: don't set `ORCNOTES_RELEASE_BUILD` yourself, and don't run `orcnotes` against your real data to clear it, unless you mean to move that machine to Orc Notes with the [runbook](../operations/rename-from-or-notes.md).
+
 ## Test deep links
 
 macOS opens `orcnotes://` references only for an installed bundle, because it reads the scheme from the bundle's `Info.plist` ([ADR 0009](../adr/0009-desktop-app-deep-links-and-routes.md)). `task app:dev` can't receive them. To test them by hand:
 
-1. Build the bundle as above and copy `Orc Notes.app` into `/Applications`.
+1. Build the bundle as above and copy `Orc Notes.app` into `/Applications`. It won't move the data folder from before the rename (see the warning above).
 2. Open it once, so macOS registers the scheme.
 3. Run `open "orcnotes://<workspace>/entry/<entry>"` and check that the app comes forward on that entry.
 
