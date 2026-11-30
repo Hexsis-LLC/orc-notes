@@ -4,7 +4,7 @@
   "executionId": "2026-11-30T07-09-31-964Z",
   "trackId": "release-homebrew",
   "status": "in_progress",
-  "checkpoint": "P3:completed",
+  "checkpoint": "P4:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -684,15 +684,15 @@
       "dependencies": [
         "P3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "9b1db7d",
+      "mergeCommit": "9b1db7d",
+      "verification": "All Phase 4 tasks complete at 9b1db7d; the local dry run passed; the secrets scan is clean; task check passed (Vitest 633, Rust 3,328, 0 failed).",
+      "approval": "Track approval mode (persisted, policy v2).",
       "blocker": null
     },
     "T4.1": {
@@ -703,16 +703,42 @@
       "dependencies": [
         "P3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "337aa75",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "scripts/release/dry-run.sh passed end to end on the owner's Mac with the final names, at 95aee6d plus the try-cask fix now in 337aa75: universal app and CLI (x86_64 arm64), codesign --verify --deep --strict, update signature verified with the throwaway key, latest.json with darwin-aarch64, darwin-x86_64, and both -app keys, SHA256SUMS verified, cask 0.3.0 with the archive's digest, brew style clean, brew audit --cask --strict clean, install into a temporary --appdir with /opt/homebrew/bin/orcnotes linking into the bundle, clean uninstall. Gatekeeper: rejected (expected, unsigned). Quarantined CLI: blocked (Killed: 9 on run 1, waited past the 30 s alarm on run 2). Afterwards brew taps, bin, Caskroom, Cellar, and ~/.homebrew/trust.json matched before-snapshots; nothing in /Applications; the app was never opened. Run 1 found two faults, fixed with tests in 337aa75: audit of a file:// URL, and autoremove of 3 orphaned formulae (icu4c@78, libgit2, llhttp). task check passed at 9b1db7d (after merging origin/main 298084d, no file changes): Vitest 633, Rust 3,328, 0 failed.",
+      "approval": "Track approval mode (persisted, policy v2); the orchestrator's ruling 5 (trap cleanup and the report that nothing is left).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "dry-run.sh deletes the marked bundle it built; only the release files in target/release-dry-run stay."
+        ],
+        "failedApproaches": [
+          "Auditing the cask after pointing its URL at file://: audit reads it as unversioned."
+        ],
+        "openQuestions": [
+          "Whether the owner wants icu4c@78, libgit2, and llhttp reinstalled; nothing installed depended on them."
+        ],
+        "nextAction": "Phase 5: the orchestrator's outward steps with the owner's go.",
+        "sources": [
+          {
+            "path": "scripts/release/try-cask.sh",
+            "sha256": "3492dc77cabee866a5793d8379afbd1e41062fd4f4f53e797e5ff5b01717ac9b"
+          },
+          {
+            "path": "scripts/release/dry-run.sh",
+            "sha256": "77632d403f5365722c29ed89b90e446e5488b4e1cdeebe704ec668d3271e383f"
+          },
+          {
+            "path": "docs/operations/install.md",
+            "sha256": "f78422326ff8b98771acaa957405210afbb39964dc84f5e202c080f8378c0141"
+          }
+        ]
+      }
     },
     "T4.2": {
       "commitGroup": "secrets-scan",
@@ -722,16 +748,38 @@
       "dependencies": [
         "P3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "2ce4bca",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "gitleaks 8.30.1 pinned in .tool-versions; scripts/bootstrap.sh names its plugin (jmcvetta/asdf-gitleaks at 0cc0d7ef27a70041f12707aa0c5586a1ed4f1fbe) and command; setup.md lists it; bootstrap installed it. Scan of a mirror clone (7 branches, 24 pull-request refs, no tags): 516 non-merge commits, the rest being 64 merges; 0 findings; plus the 9 unpushed commits of feat/release-local: 0 findings. Record: docs/qualification/secrets-scan-2026-11-30.md (counts and paths only), listed in docs/README.md; release.md gives the command to rerun on the day.",
+      "approval": "Track approval mode (persisted, policy v2); owner's answer 5 of 2026-11-29 (gitleaks through asdf).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Merge commits add no content, so gitleaks' 516 commits cover all 580 reachable ones."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Rerun the scan on the day the repository goes public (Phase 5).",
+        "sources": [
+          {
+            "path": "docs/qualification/secrets-scan-2026-11-30.md",
+            "sha256": "8da498c85e56ee40ae744c37bfc763a7c749c94200d064902df9622cd138710c"
+          },
+          {
+            "path": "scripts/bootstrap.sh",
+            "sha256": "6461d0008986a750313452a1f7cdf4c744ace74b8decf4b90653b2b98932a70d"
+          },
+          {
+            "path": ".tool-versions",
+            "sha256": "253a88260bff64acfd5a93309095d920af4fe83b8787d4085bbe56eb868f62d5"
+          }
+        ]
+      }
     },
     "T4.3": {
       "id": "T4.3",
@@ -742,15 +790,15 @@
         "T4.1",
         "T4.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9b1db7d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Agent-verified in track mode: the dry run's log read, including brew style, brew audit --cask --strict, and Gatekeeper's assessment; the throwaway tap and every Homebrew directory checked against snapshots afterwards; the scan's record read. task check passed at 9b1db7d: Vitest 633, Rust 3,328, 0 failed. Human verification not claimed.",
+      "approval": "Track approval mode (persisted, policy v2).",
       "blocker": null
     },
     "P5": {

@@ -100,3 +100,24 @@ The core-invariant and scope-guard patterns don't apply: this track adds no core
 
 - Commit: 753d83a
 - Human verification: not claimed; Track mode, agent-verified
+
+## Phase 4: The local dry run and the secrets scan
+
+### Inputs read
+
+- Phase 3's learning; `scripts/release/`; Homebrew 7.0.17's `install`, `trust`, and `untrust` help; the rename's release mark in `build-macos.sh`.
+
+### Task observations
+
+- T4.1 (`337aa75`): the first dry run built everything and failed at `brew audit --cask --strict`, which reads a `file://` URL as unversioned ("Use `sha256 :no_check` when URL is unversioned"). `try-cask.sh` now styles and audits the cask with its release URL, then swaps in the archive on disk to install. Its uninstall then autoremoved three orphaned formulae of the owner's (`icu4c@78`, `libgit2`, `llhttp`, and with it the `git2` link); `HOMEBREW_NO_AUTOREMOVE=1` stops that, with a test. The second dry run passed end to end: a universal app and CLI (`x86_64 arm64`), `codesign --verify --deep --strict`, the update signature verified, `latest.json` with all four platform keys, `SHA256SUMS` verified, `brew style` clean, `brew audit --cask --strict` clean, an install into a temporary `--appdir` with the CLI linked from inside the bundle, and a clean uninstall. Afterwards Homebrew's taps, `bin`, Caskroom, Cellar, and `~/.homebrew/trust.json` matched snapshots taken before, and nothing was in `/Applications`. `dry-run.sh` now deletes the marked bundle it built.
+- Gatekeeper rejected the installed app (expected while unsigned). The quarantined CLI from Homebrew's link didn't run: once killed (`Killed: 9`), once waiting until the 30-second alarm, presumably behind macOS's message. `install.md` says so.
+- T4.2 (`2ce4bca`): gitleaks 8.30.1 through asdf; 0 findings over every branch and pull-request ref.
+
+### Decisions and corrections
+
+- The dry run's install is real Homebrew; the only lasting changes it may make are now disabled (no update, cleanup, or autoremove), and every Homebrew directory it touches is compared before and after.
+
+### Phase completion
+
+- Commit: 9b1db7d
+- Human verification: not claimed; Track mode, agent-verified
