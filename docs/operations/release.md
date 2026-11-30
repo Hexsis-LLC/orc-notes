@@ -143,6 +143,7 @@ The orchestrator runs these on the owner's Mac, with the owner's go, from a chec
 - **The upload fails, or the draft is wrong:** delete the draft with `gh release delete v0.3.0 --repo Hexsis-LLC/orc-notes --yes` (the tag stays), fix the cause, and upload again. Nobody's updater sees a draft.
 - **The build needs a new commit:** delete the draft, then the tag (`git push origin :refs/tags/v0.3.0` and `git tag -d v0.3.0`), and start again from step 1.
 - **The tap push fails:** fix the cause and push again; the published release stays as it is, and pushing the same cask twice changes nothing.
+- **Don't rebuild after publishing.** A rebuild makes a new archive with a new digest, which `update-tap.sh` refuses, since the cask must name the published archive. If `target/release-bundle/orc-notes.rb` is from another build, render it from the published release with the command the refusal gives, which reads the digest from the release's `SHA256SUMS`.
 
 Never replace a published release's files: people may have installed it. Release a new version instead.
 

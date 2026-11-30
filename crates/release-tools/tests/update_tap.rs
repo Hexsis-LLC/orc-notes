@@ -206,3 +206,29 @@ fn given_a_cask_for_another_token_when_pushing_then_it_refuses_naming_orc_notes(
     );
     assert_eq!(tap_log(&sandbox).lines().count(), 1);
 }
+
+// Only the archive's own line counts: a digest that matches the signature's
+// line names no archive anyone can install (review round 2).
+#[test]
+fn given_a_cask_whose_digest_is_the_signatures_when_pushing_then_it_refuses() {
+    let sandbox = with_tap();
+    sandbox.answer("orc-notes.rb", &CASK.replace("\"abc\"", "\"def\""));
+    let result = update(&sandbox, &["--push"]);
+    assert!(!result.success, "{}", result.stdout);
+    assert_eq!(tap_log(&sandbox).lines().count(), 1);
+}
+
+// After a rebuild, the advice renders the cask from what was published.
+#[test]
+fn given_a_cask_from_a_rebuild_when_pushing_then_the_advice_renders_it_from_the_published_digest() {
+    let sandbox = with_tap();
+    sandbox.answer("orc-notes.rb", &CASK.replace("\"abc\"", "\"fff\""));
+    let result = update(&sandbox, &["--push"]);
+    assert!(
+        result.stderr.contains(
+            "release-tools -- cask --template packaging/homebrew/orc-notes.rb.in --sha256 abc"
+        ),
+        "{}",
+        result.stderr
+    );
+}

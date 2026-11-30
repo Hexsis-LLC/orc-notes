@@ -44,7 +44,8 @@ fi
 gh auth status >/dev/null 2>&1 \
   || fail "\`gh\` isn't logged in to GitHub; run \`gh auth login\`, then run this again"
 # The cask must name an archive people can download: the release for its
-# version is published, and its SHA256SUMS lists the cask's digest.
+# version is published, and its SHA256SUMS gives the cask's digest for the
+# archive.
 sha256=$(sed -n 's/^  sha256 "\(.*\)"$/\1/p' "$cask_file")
 [ -n "$sha256" ] || fail "$cask_file has no \`sha256 \"…\"\` line; render it with \`release-tools cask\`"
 tag="v$version"
@@ -55,11 +56,14 @@ state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq 
 sums=$(mktemp -d)
 gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern SHA256SUMS --dir "$sums" >/dev/null 2>&1 \
   || { rm -rf "$sums"; fail "can't download the release $tag's SHA256SUMS; check it on GitHub"; }
-listed=false
-grep -q "^$sha256  " "$sums/SHA256SUMS" && listed=true
+# Only the archive's own line counts.
+archive="Orc.Notes_${version}_universal.app.tar.gz"
+published=$(awk -v name="$archive" '$2 == name { print $1 }' "$sums/SHA256SUMS")
 rm -rf "$sums"
-$listed \
-  || fail "the release $tag's SHA256SUMS doesn't list the cask's sha256 $sha256; render the cask from the build that was published (its orc-notes.rb)"
+[ -n "$published" ] \
+  || fail "the release $tag's SHA256SUMS lists no $archive; check the release on GitHub"
+[ "$published" = "$sha256" ] \
+  || fail "the cask's sha256 is $sha256, but the release's SHA256SUMS gives $archive's as $published: the cask is from another build, such as a rebuild after publishing. Render it from the published release with \`cargo run --quiet --locked -p release-tools -- cask --template packaging/homebrew/orc-notes.rb.in --sha256 $published > $cask_file\`, then run this again"
 
 gh repo view "$TAP_REPOSITORY" --json name >/dev/null 2>&1 \
   || fail "the tap $TAP_REPOSITORY doesn't exist, or \`gh\` can't see it; create it with \`gh repo create $TAP_REPOSITORY --public --add-readme --description \"Homebrew tap for Hexsis software\"\`, then run this again"
