@@ -6,17 +6,17 @@ Most of it happens by itself: the first `orcnotes` command, or the first start o
 
 ## Move
 
-1. **Stop OR Notes.** Quit any OR Notes app window and make sure no `ornotes` command is running, so nothing writes to the old database while it moves.
+1. **Stop and remove OR Notes.** Quit any OR Notes app window, then delete `OR Notes.app` wherever it is installed, such as `/Applications`: it registers `ornotes://` too, so while it's there macOS may open an old link in it, and it can't read the moved data. Make sure no `ornotes` command is running, so nothing writes to the old database while it moves.
 2. **Install Orc Notes.** Normally `brew install --cask hexsis-llc/tap/orc-notes` ([install.md](install.md)). From a checkout, `task install` installs `orcnotes` into `~/.local/bin`; it refuses while the old `~/.local/bin/ornotes` is there and gives the command that removes it, `cargo uninstall --root ~/.local ornotes`.
 3. **Let it move the data.** Run any command, such as `orcnotes session list`, or open the app. Orc Notes:
    - copies the database, with every change still in its write-ahead log, into `~/Library/Application Support/com.hexsis.orcnotes/orcnotes.db`, and copies the settings file and the older migration backups beside it;
    - renames the old folder, untouched, to `com.exaby73.ornotes.backup-<time>`: that is your backup;
    - leaves a plain file named `com.exaby73.ornotes` where the folder was, saying where the data went, so the old `ornotes` stops instead of starting a new, empty database.
 
-   The command prints one `notice:` line naming the new folder and the backup; the app says the same on the workspace list once, and in Settings, About, for good. It then migrates the database to the current schema, backing it up beside itself first, as every upgrade does.
+   The command prints one `notice:` line naming the new folder and the backup; the app says the same on the workspace list once, and in Settings, About, for good. It then migrates the database to the current schema, backing it up beside itself first, as every upgrade does. To check that old links now open in Orc Notes, run `open "ornotes://<workspace>"` with one of your workspaces.
 
    If it is refused:
-   - `DATA_MOVE_FAILED`: nothing changed. Fix what the message names (usually free space, or another Orc Notes process holding the move), then run the command again.
+   - `DATA_MOVE_FAILED`: nothing changed. Fix what the message names (usually free space, an `ornotes` command or OR Notes app still using the old database, or another Orc Notes process holding the move), then run the command again.
    - `DATA_FOLDERS_CONFLICT`: both folders hold a database, for example because an old `ornotes` ran after an earlier move. Nothing is merged. Decide which to keep, then run the command the message gives for it, and run the command again.
 4. **Remove what OR Notes left.** While an `ornotes` binary is on your `PATH`, or an `ornotes` skill copy that OR Notes wrote is in `~/.claude/skills/` or a repository, every write is refused with `LEGACY_INSTALL_FOUND`, which names the command that removes each. Typically:
    - `cargo uninstall --root ~/.local ornotes`, for the CLI `task install` put there;
