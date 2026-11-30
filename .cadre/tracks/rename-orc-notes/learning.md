@@ -188,3 +188,20 @@ None.
 
 - Commit: pending
 - Human verification: pending (T6.3)
+
+## Phase 6 verification (T6.3) and Phase 8: Track-level User Manual Verification
+
+### Inputs read
+
+- Phase 6's and Phase 7's learning; the orchestrator's report of the owner's install on 2026-11-30; refresh `20261130` (`e71c0fb`) and its record; `scripts/check-names.allow`; `gh repo view Hexsis-LLC/or-notes`.
+
+### Task observations
+
+- **AC-011:** `gh repo view Hexsis-LLC/or-notes` still resolves to `Hexsis-LLC/orc-notes`, which is public.
+- **AC-012, verified on the owner's machine.** The owner installed Orc Notes 0.3.0 from the tap on 2026-11-30. Their data moved from `com.exaby73.ornotes` to `com.hexsis.orcnotes`, and the old `ornotes` CLI and skill were removed after `LEGACY_INSTALL_FOUND` refused them. The orchestrator checked, read-only: both workspaces (or-notes, kerrigan-platform) are in the new folder, `orcnotes --version` prints 0.3.0, the `orcnotes` skill is installed and acknowledged, and `ornotes` is no longer on `PATH`. The owner accepted the install: "You can resolve orcnotes://or-notes/entry/e83 now as well." No agent read the backup folder, and the orchestrator didn't report resuming its session with `orcnotes` as a separate check: both rest on the owner's acceptance.
+- **AC-013, met as the spec words it.** Refresh `20261130` (`e71c0fb`), approved by the orchestrator, made `product.md`, `guidelines.md`, `tech-stack.md`, and the project's name say Orc Notes, and changed no archived file: it only moved two quick records, unchanged, into `archive/.quick/`. Issue #49 (the GitHub CLI wording) is closed.
+- **Not yet renamed:** `patterns/actionable-refusals.md` and `patterns/core-invariant-guards.md` still quote `ornotes` commands, and the `desktop-app`, `tracking-health`, and `release-homebrew` track folders still name the old product. Refresh `20261130` deferred the patterns until after PR #50, because active tracks' seeds pin their hashes. They need one more refresh, the one that archives the completed tracks; `scripts/check-names.allow` keeps their lines until then. T2.1's list named the two patterns with AC-013, but the criterion itself doesn't.
+
+### Phase completion
+
+- Human verification: the owner's acceptance of the installed 0.3.0, relayed by the orchestrator on 2026-11-30.
