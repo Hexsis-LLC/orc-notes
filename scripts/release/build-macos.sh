@@ -167,13 +167,16 @@ node -e '
 ' "$out" "$sidecar" "$RELEASE_PUBLIC_KEY_FILE" "$RELEASE_REPOSITORY"
 
 (cd "$app_dir" && pnpm install --frozen-lockfile)
-# Marks this build as the release's: only a marked build may move the data
-# folder from before the rename (apps/desktop/src-tauri/src/state.rs), so a
-# bundle from a plain `tauri build` never moves real data. The mark comes from
-# this script alone, wherever it runs, never from a CI variable. A dry run is
-# marked too, so opening its bundle on a Mac whose old data folder still holds
-# a database moves that data (docs/operations/release.md, Dry runs).
-export ORCNOTES_RELEASE_BUILD=1
+# Marks a real release's build: only a marked build may move the data folder
+# from before the rename (apps/desktop/src-tauri/src/state.rs), so a bundle
+# from a plain `tauri build` never moves real data. The mark comes from this
+# script alone, wherever it runs, never from a CI variable, and never for a
+# dry run, whose bundle can then never move real data, even if it's opened.
+if $dry_run; then
+  unset ORCNOTES_RELEASE_BUILD
+else
+  export ORCNOTES_RELEASE_BUILD=1
+fi
 (cd "$app_dir" && pnpm tauri build --ci --target universal-apple-darwin --bundles app --config "$out/tauri.release.conf.json")
 
 bundle_dir=target/universal-apple-darwin/release/bundle/macos

@@ -67,6 +67,9 @@ cleanup() {
   if $installed || brew list --cask "$tap/$cask_token" >/dev/null 2>&1; then
     brew uninstall --cask --force "$tap/$cask_token" >/dev/null 2>&1 || true
   fi
+  # Homebrew keeps a copy of each download; the dry run's goes too.
+  local cached
+  cached=$(brew --cache --cask "$tap/$cask_token" 2>/dev/null) && rm -f "$cached"
   brew untrust --cask "$tap/$cask_token" >/dev/null 2>&1 || true
   brew untap --force "$tap" >/dev/null 2>&1 || true
   local gone

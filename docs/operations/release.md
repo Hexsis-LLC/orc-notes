@@ -65,11 +65,11 @@ A dry run builds and checks everything a release would, signs the update with a 
 scripts/release/dry-run.sh
 ```
 
-It needs both Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`) and Homebrew. The release's files stay in `target/release-dry-run/`.
+It needs both Rust targets (`rustup target add aarch64-apple-darwin x86_64-apple-darwin`) and Homebrew. The release's files, but the archive, stay in `target/release-dry-run/`.
 
 The install goes into a temporary `--appdir`, never `/Applications`. Homebrew has no folder option for a cask's `binary` link, so the CLI's link sits in `$(brew --prefix)/bin/orcnotes` until the uninstall; `try-cask.sh` refuses to start when Orc Notes is already installed through Homebrew, that link already exists, or the throwaway tap `orc-release/dry-run` is left from before, and on the way out, even after a failure or Ctrl-C, it uninstalls only its own cask, with Homebrew's autoremove off, untrusts it, and untaps, then fails, naming them, if any formula installed before it began is gone. It reports Gatekeeper's assessment of the installed app and the CLI's quarantine flag, but runs nothing from the quarantined install, which would put macOS's block message on the screen; it checks the CLI link points at an executable in the bundle instead.
 
-**A dry-run bundle moves real data if you open it.** `build-macos.sh` marks every build it makes as a release, dry runs included, and only a marked bundle moves the data folder from before the rename ([ADR 0012](../adr/0012-rename-to-orc-notes.md#the-data-folder-move)). So opening the bundle a dry run built, on a Mac whose old data folder still holds a database, moves that data, and the old CLI stops working there. `dry-run.sh` never opens it, and deletes the bundle it built when it's done; never open one yourself.
+**A dry run's bundle can't move real data.** Only a bundle `build-macos.sh` marks as a real release moves the data folder from before the rename ([ADR 0012](../adr/0012-rename-to-orc-notes.md#the-data-folder-move)), and it never marks a dry run's. A real release's bundle is marked, so open it only as the installed app. `dry-run.sh` deletes the bundle and the archive it built when it's done, and `try-cask.sh` deletes Homebrew's cached download of it.
 
 `RELEASE_APP_NAME`, `RELEASE_CLI_PACKAGE`, `RELEASE_CLI_BIN`, `RELEASE_REPOSITORY`, and `RELEASE_OUT` override the build's names and output folder, which must be under `target/` because the build deletes it first.
 

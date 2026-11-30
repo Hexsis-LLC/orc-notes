@@ -22,11 +22,12 @@ command -v pnpm >/dev/null || fail "\`pnpm\` isn't on PATH; run scripts/bootstra
 command -v brew >/dev/null || fail "\`brew\` isn't on PATH; the dry run installs the cask with Homebrew (https://brew.sh)"
 
 scratch=$(mktemp -d)
-# The build marks its bundle as a release build, which moves real data from
-# before the rename if it's ever opened; a dry run's bundle is never opened,
-# so it's deleted on the way out, and only the release's files are kept.
+# A dry run's build is unmarked, so its bundle can't move real data even if
+# it's opened; still, nothing it built is kept to be opened: the bundle and
+# the archive go on the way out, and only the release's other files stay.
 bundle="target/universal-apple-darwin/release/bundle/macos"
-trap 'rm -rf "$scratch" "$bundle"' EXIT
+out=target/release-dry-run
+trap 'rm -rf "$scratch" "$bundle" "$out"/*_universal.app.tar.gz' EXIT
 key="$scratch/dry-run.key"
 
 (cd apps/desktop && pnpm install --frozen-lockfile >/dev/null && pnpm tauri signer generate --ci --password "" --write-keys "$key" >/dev/null)
@@ -34,11 +35,11 @@ key="$scratch/dry-run.key"
 
 env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
   RELEASE_DRY_RUN=1 \
-  RELEASE_OUT=target/release-dry-run \
+  RELEASE_OUT="$out" \
   RELEASE_PUBLIC_KEY_FILE="$key.pub" \
   ORCNOTES_UPDATER_KEY_FILE="$key" \
   ORCNOTES_UPDATER_KEY_PASSWORD_FILE="$key.password" \
   scripts/release/build-macos.sh
 
-scripts/release/try-cask.sh target/release-dry-run
-echo "Dry run passed: the release's files are in target/release-dry-run, and nothing was published."
+scripts/release/try-cask.sh "$out"
+echo "Dry run passed: nothing was published, and the release's files but the archive are in $out."

@@ -156,6 +156,19 @@ mod given_a_dry_run_that_installs {
         );
     }
 
+    // A download of a dry run's archive, which an unmarked build makes
+    // harmless, still never stays behind.
+    #[test]
+    fn then_it_leaves_no_download_in_homebrews_cache() {
+        let (sandbox, _) = act();
+        assert!(
+            !sandbox
+                .path()
+                .join("cache/orc-notes--0.3.0.tar.gz")
+                .exists()
+        );
+    }
+
     #[test]
     fn then_it_untaps_the_throwaway_tap() {
         let (sandbox, _) = act();

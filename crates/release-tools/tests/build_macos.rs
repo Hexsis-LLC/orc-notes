@@ -1,6 +1,8 @@
 //! scripts/release/build-macos.sh, run in a temporary Git repository with
 //! stand-ins for `cargo`, `rustup`, `pnpm`, `lipo`, and `codesign`, so no
-//! test builds anything: the signing key reaches only the signing step, not
+//! test builds anything: only a real release carries the release mark that
+//! lets the app move data from before the rename, the signing key reaches
+//! only the signing step, not
 //! the app's build, and a release refuses a changed tree or a missing public
 //! key before it builds (release-homebrew FR-005, FR-009).
 
@@ -68,6 +70,42 @@ fn seen(sandbox: &Sandbox, step: &str) -> String {
     std::fs::read_to_string(sandbox.path().join(step)).unwrap_or_default()
 }
 
+mod given_a_dry_run {
+    use super::*;
+
+    fn act() -> (Sandbox, Run) {
+        let (sandbox, repo) = repository();
+        let throwaway = sandbox.path().join("throwaway.pub");
+        std::fs::write(&throwaway, "A-THROWAWAY-KEY").unwrap();
+        let result = build(
+            &sandbox,
+            &repo,
+            &[
+                ("RELEASE_DRY_RUN", "1"),
+                ("RELEASE_PUBLIC_KEY_FILE", throwaway.to_str().unwrap()),
+            ],
+        );
+        (sandbox, result)
+    }
+
+    #[test]
+    fn then_it_builds() {
+        let (_, result) = act();
+        assert!(result.success, "{}\n{}", result.stdout, result.stderr);
+    }
+
+    // An unmarked bundle can never move real data, even if it's opened.
+    #[test]
+    fn then_the_app_is_built_without_the_release_mark() {
+        let (sandbox, _) = act();
+        assert!(
+            seen(&sandbox, "tauri-build").contains("ORCNOTES_RELEASE_BUILD=unset"),
+            "{}",
+            seen(&sandbox, "tauri-build")
+        );
+    }
+}
+
 mod given_a_release_from_a_clean_tree {
     use super::*;
 
@@ -81,6 +119,12 @@ mod given_a_release_from_a_clean_tree {
     fn then_it_builds() {
         let (_, result) = act();
         assert!(result.success, "{}\n{}", result.stdout, result.stderr);
+    }
+
+    #[test]
+    fn then_the_app_carries_the_release_mark() {
+        let (sandbox, _) = act();
+        assert!(seen(&sandbox, "tauri-build").contains("ORCNOTES_RELEASE_BUILD=1"));
     }
 
     // The app's build runs its front end's tools; only the signing step
