@@ -30,7 +30,9 @@ fn settings_path() -> Result<PathBuf> {
 fn checks(on: bool) -> CommandResult {
     updates::set_check_for_updates(&settings_path()?, on)?;
     let text = if on {
-        format!("Update checks are on. The app checks at most once a day; `{CLI} update` hands an update to it.")
+        format!(
+            "Update checks are on. The app checks at most once a day; `{CLI} update` hands an update to it."
+        )
     } else {
         "Update checks are off. Neither the app nor the CLI looks for updates until they're turned on.".to_owned()
     };
@@ -121,8 +123,6 @@ fn bundle_of(exe: &Path) -> Option<PathBuf> {
     let contents = macos.parent()?;
     let app = contents.parent()?;
     let named = |path: &Path, name: &str| path.file_name().is_some_and(|n| n == name);
-    (named(macos, "MacOS")
-        && named(contents, "Contents")
-        && named(app, &format!("{PRODUCT}.app")))
-    .then(|| app.to_path_buf())
+    (named(macos, "MacOS") && named(contents, "Contents") && named(app, &format!("{PRODUCT}.app")))
+        .then(|| app.to_path_buf())
 }
