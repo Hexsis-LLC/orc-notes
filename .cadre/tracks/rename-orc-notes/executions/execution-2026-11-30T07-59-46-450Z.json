@@ -4,7 +4,7 @@
   "executionId": "2026-11-30T07-59-46-450Z",
   "trackId": "rename-orc-notes",
   "status": "in_progress",
-  "checkpoint": "approved",
+  "checkpoint": "T7.9:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -1130,7 +1130,7 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -1149,16 +1149,34 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c1f5537de7d47e891b3d7acbd05d16a161cd17a7",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: given_the_new_database_kept_after_a_kill_before_the_files_were_copied killed the move after its commit, inserted a row as an old process would, ran the conflict's keep_new advice, and resolved again. It failed: settings.json never arrived. The fix makes the old-path-missing branch copy the other files from the backup before the record. After it, every file arrives, and the data_move tests pass (63 at that commit). ADR 0012's crash table is updated. task check passes at 30b03c7.",
+      "approval": "Orchestrator approved revise 4 under standing rule 2 (thread 1eba98bb); track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "copy_files takes its source folder, so the finish after keep_new copies from the backup; copy_tree keeps files already in place, so it is safe to repeat."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.2 the no-journal conflict's marker.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/data_move.rs",
+            "sha256": "e45e7c617d4c6821d49c4313e717f36cec01062445f2b6b3f0413c78ecd02810"
+          },
+          {
+            "path": "docs/adr/0012-rename-to-orc-notes.md",
+            "sha256": "376f4a483b6f8584a2ffe4d1387939e6a7f6325808a0c0ba324938c5847a0ff3"
+          }
+        ]
+      }
     },
     "T7.2": {
       "commitGroup": "conflict-marker",
@@ -1168,16 +1186,30 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9bc27a9b5829a57704d8dea73b19e7d435aae806",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: the CLI test when_the_advice_to_keep_the_new_folder_is_followed_then_the_old_path_holds_a_plain_file failed, because no marker was left. The fix appends `&& printf '%s\\n' '<one-line marker>' > '<old>'` to the no-journal conflict's keep_new. The CLI and core data_move tests pass.",
+      "approval": "Orchestrator approved revise 4 under standing rule 2 (thread 1eba98bb); track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The marker is written by the advice itself rather than by a new fast-path check, so resolving still costs two stat calls."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.3 name an unreadable file.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/data_move.rs",
+            "sha256": "11ccb0dc5f9f787675605ab23753bacabfe5b9c03d446df38b61b6558e2ab206"
+          }
+        ]
+      }
     },
     "T7.3": {
       "commitGroup": "unreadable-file",
@@ -1187,16 +1219,30 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "65b19c9eca4d387023c28643330006ff057b02b6",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: three tests on a chmod-000 file in the old folder failed. They check that the refusal names the file in details.path, that the advice is `chmod u+r '<path>'`, and that following the advice lets the next run finish. The fix opens each source file before copying, and an unreadable-file error carries the path; after the commit, failed() gives chmod u+r (or u+rx for a folder), or moving it out of its folder. All three pass.",
+      "approval": "Orchestrator approved revise 4 under standing rule 2 (thread 1eba98bb); track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Opening the source separately tells an unreadable old file from a failure writing the new folder, which keeps the disk advice."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.4 create the folder at 0700 in one call.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/tests/data_move.rs",
+            "sha256": "919eb4383f0c3887889f0fc5b213f3d8723d1534744aa6e9644a7209114c38b4"
+          }
+        ]
+      }
     },
     "T7.4": {
       "commitGroup": "private-folder",
@@ -1206,16 +1252,30 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "792979bff2661e920012792a16a82f5b26b19172",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: the AfterClaim stop moved to just after the folder is made. A test that kills there and reads the mode failed with 493 (0755) where 448 (0700) was expected. The fix creates the folder with DirBuilder mode 0700, and keeps the chmod for an umask that removes owner bits. 67 data_move tests pass.",
+      "approval": "Orchestrator approved revise 4 under standing rule 2 (thread 1eba98bb); track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "create_private_dir uses DirBuilderExt::mode(0o700); make_private still runs after it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.5 the temporary-name test and keep_old.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/data_move.rs",
+            "sha256": "e45e7c617d4c6821d49c4313e717f36cec01062445f2b6b3f0413c78ecd02810"
+          }
+        ]
+      }
     },
     "T7.5": {
       "commitGroup": "move-tests",
@@ -1225,16 +1285,32 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "64f87fcfa85461a8106943d25ee2b0ba7a78728a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Added Stop::BeforeFileRename, between a file's fsynced temporary copy and its rename, also in Stop::ALL, so the kill-each-point tests cover it. Its test asserts no other file is at its own name yet. Under the reviewer's mutation (a direct fs::copy to the target), the test fails; on the real code it passes. Checked both. A test also runs the conflict's keep_old advice, and the next resolve moves the old data in. 69 data_move tests pass.",
+      "approval": "Orchestrator approved revise 4 under standing rule 2 (thread 1eba98bb); track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Check a fix's test against the mutation it guards against, by reverting the fix in place and running the test."
+        ],
+        "failedApproaches": [
+          "Round 2's torn-file test seeded a file under the temporary name, which exists only under the fix, so it couldn't fail without the fix."
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.6 names check.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/tests/data_move.rs",
+            "sha256": "919eb4383f0c3887889f0fc5b213f3d8723d1534744aa6e9644a7209114c38b4"
+          }
+        ]
+      }
     },
     "T7.6": {
       "commitGroup": "names-check",
@@ -1244,16 +1320,32 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "2415873f20ecc99bed054e8b68b67f9f91b35c77",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: five new check_names tests failed: `///` and `//!` wrapped names, a Markdown `>` quote, `&nbsp;`, U+00A0, and a camelCase name joined by U+00A0. The fix adds a joiner of `([ _-]|&nbsp;|U+00A0)?` to both patterns, and the `\\/\\/[\\/!]?` and `>` prefixes to the split-line pass. All 25 tests pass, and the tree passes the check.",
+      "approval": "Orchestrator approved revise 4 under standing rule 2 (thread 1eba98bb); track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.7 release_mark macro.",
+        "sources": [
+          {
+            "path": "scripts/check-names.sh",
+            "sha256": "96dcdf74acd2eaeb3ef6081ed50dc81e2542773fc5fee20fab56875f80007b82"
+          },
+          {
+            "path": "crates/release-tools/tests/check_names.rs",
+            "sha256": "684a86cc47c36f4eab2746a5a27f77f049263341195453013708539909c2c256"
+          }
+        ]
+      }
     },
     "T7.7": {
       "commitGroup": "release-mark",
@@ -1263,16 +1355,34 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "4ab2b2d13a5e27e64fbc3e933572c814490ff43f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: then_the_app_reads_the_mark_by_the_name_the_constant_holds failed. It checks that state.rs reads `option_env!(release_mark!())` and defines `RELEASE_MARK` from release_mark!(). The fix adds the macro; both use it. The data_folder tests pass (17), and clippy is clean.",
+      "approval": "Orchestrator approved revise 4 under standing rule 2 (thread 1eba98bb); track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "option_env! accepts a macro that expands to a literal, so one macro names the mark."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.8 dry-run warning.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/state.rs",
+            "sha256": "863f72341b173b8bc4892b2349bd6dc5cd152ec5914c14d791468e99a35cc24b"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/data_folder.rs",
+            "sha256": "d0221ec76d292951af9a054c64bda64d50093146175e8bc9149e594f8f1d8a3a"
+          }
+        ]
+      }
     },
     "T7.8": {
       "commitGroup": "dry-run-warning",
@@ -1282,16 +1392,34 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "7397cda83b110989cf023c2fada172e5d1a2080d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "docs/operations/release.md's Dry runs section warns that a dry-run bundle is marked, so opening it on a Mac whose old data folder holds a database moves that data. It says to open one only on a Mac without that data, or under a fresh user account. build-macos.sh's comment on the export says the same. Docs only; the names check passes.",
+      "approval": "Orchestrator approved revise 4 under standing rule 2 (thread 1eba98bb); track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "A warning rather than an unmarked dry run, since revision 3 decided the mark comes from the script wherever it runs."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.9 bootstrap.sh's header.",
+        "sources": [
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "99114528d03fee6477400c60cf382399785aa0dd85fefd62326ea43b6a3ca359"
+          },
+          {
+            "path": "scripts/release/build-macos.sh",
+            "sha256": "82ebd0c18376ae960a62fa735482755f4b201c27d79e92c0bf3368d074f5a0ac"
+          }
+        ]
+      }
     },
     "T7.9": {
       "commitGroup": "bootstrap-name",
@@ -1301,16 +1429,32 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "30b03c75fb4724dbdfa96da64dea3f4354b64766",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "scripts/bootstrap.sh's header says 'test Orc Notes', and the bootstrap.sh line rule is gone from scripts/check-names.allow. The names check passes with no rule for it. task check passes at this commit: Vitest 624/624, Rust 3,279 passed and 0 failed, formatting, clippy, svelte-check, the build and the names check.",
+      "approval": "Orchestrator approved revise 4 under standing rule 2 (thread 1eba98bb); track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.10: a separate agent reviews PR #52's diff, with the data move in full.",
+        "sources": [
+          {
+            "path": "scripts/bootstrap.sh",
+            "sha256": "30c0c3f3dd9db6da0fba09a1e8c585626c0a777eeb8d7dd701168b50cb044400"
+          },
+          {
+            "path": "scripts/check-names.allow",
+            "sha256": "b482afd9d9f0abd05a5da2aba899de42f5632a4794a8d3a9e4879a42ad44658e"
+          }
+        ]
+      }
     },
     "T7.10": {
       "id": "T7.10",
