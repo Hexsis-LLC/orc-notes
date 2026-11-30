@@ -40,6 +40,7 @@ A machine that installed the CLI from before the rename to Orc Notes, `ornotes`,
 | `task` | Runs the tasks in `Taskfile.yml`. |
 | `nodejs` | Runs `npx` for the `skills` CLI in `scripts/install-skills.sh` and for the Svelte MCP server, and the desktop app's front-end tooling. Pin an LTS release. |
 | `pnpm` | Installs the desktop app's front-end packages. |
+| `gitleaks` | Scans the repository's history for secrets before it goes public, and before each release ([operations/release.md](../operations/release.md#before-the-first-release)). |
 
 `.tool-versions` is the source of truth for the Rust version. `rust-toolchain.toml` names the same version, because rustup reads it to pick the toolchain and its rustfmt and clippy components. `scripts/bootstrap.sh` stops when the two differ.
 

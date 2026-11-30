@@ -27,6 +27,7 @@ plugin_url() {
     task) echo https://github.com/particledecay/asdf-task.git ;;
     nodejs) echo https://github.com/asdf-vm/asdf-nodejs.git ;;
     pnpm) echo https://github.com/jonathanmorley/asdf-pnpm.git ;;
+    gitleaks) echo https://github.com/jmcvetta/asdf-gitleaks.git ;;
     *) fail "No plugin repository for $1; add it to plugin_url in scripts/bootstrap.sh" ;;
   esac
 }
@@ -38,6 +39,7 @@ plugin_ref() {
     task) echo 0831b3c2a6383b46a99c225aa8ae76db03cbbd1a ;;
     nodejs) echo 779c8dc84b3bdab38c2c80622d315c2c3267f74b ;;
     pnpm) echo 34bb74c0b9bb66f5d14f8ae7ad38777c81bb3da5 ;;
+    gitleaks) echo 0cc0d7ef27a70041f12707aa0c5586a1ed4f1fbe ;;
     *) fail "No plugin commit for $1; add it to plugin_ref in scripts/bootstrap.sh" ;;
   esac
 }
@@ -49,6 +51,7 @@ tool_commands() {
     task) echo task ;;
     nodejs) echo node npm npx ;;
     pnpm) echo pnpm ;;
+    gitleaks) echo gitleaks ;;
     *) fail "No commands listed for $1; add them to tool_commands in scripts/bootstrap.sh" ;;
   esac
 }

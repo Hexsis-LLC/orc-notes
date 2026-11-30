@@ -87,7 +87,13 @@ In order:
    gh repo create Hexsis-LLC/homebrew-tap --public --add-readme --description "Homebrew tap for Hexsis software"
    ```
 
-4. Nothing secret is anywhere in the repository's history: the secrets scan has run over every branch, tag, and pull-request ref, and anything it found has been rotated.
+4. Nothing secret is anywhere in the repository's history: the secrets scan has run over every branch, tag, and pull-request ref, and anything it found has been rotated. Run it on the day, with gitleaks from `.tool-versions`, as [the last scan's record](../qualification/secrets-scan-2026-11-30.md) says:
+
+   ```sh
+   git clone --mirror git@github.com:Hexsis-LLC/orc-notes.git <scratch folder>/orc-notes.git
+   gitleaks git <scratch folder>/orc-notes.git --log-opts="--all" --redact
+   ```
+
 5. The repository is public:
 
    ```sh

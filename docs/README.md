@@ -31,6 +31,10 @@ Start with [AGENTS.md](../AGENTS.md), then [product-decisions.md](product-decisi
 - [development/writing-tests.md](development/writing-tests.md): what a test checks. Read before you write, change, or delete a test.
 - [development/manage-agent-skills.md](development/manage-agent-skills.md): how to install, update, add, and remove agent skills. Read before you change a skill, or when `skills-lock.json` conflicts.
 
+## Qualification
+
+- [qualification/](qualification/): dated records of tests, audits, and scans, named `<topic>-YYYY-MM-DD.md`, such as the secrets scan before the repository goes public. Read before you rely on what one found.
+
 ## Agents
 
 - [agents/review.md](agents/review.md): how a separate agent reviews a pull request, and how it merges. Read before you review or merge one.
