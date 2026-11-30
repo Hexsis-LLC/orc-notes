@@ -128,11 +128,12 @@ mod given_a_dry_run_that_installs {
         );
     }
 
+    // Running anything from the quarantined install puts macOS's block
+    // message on the owner's screen.
     #[test]
-    fn then_it_runs_the_cli_with_a_temporary_home() {
+    fn then_it_never_runs_the_installed_cli() {
         let (sandbox, _) = act();
-        let home = std::fs::read_to_string(sandbox.path().join("cli-home")).unwrap();
-        assert_ne!(home.trim(), sandbox.home().to_str().unwrap());
+        assert!(!sandbox.path().join("cli-home").exists());
     }
 
     #[test]

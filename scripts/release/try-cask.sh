@@ -7,8 +7,9 @@
 #
 # It points the cask at the dry run's archive on disk, so it reads no
 # release. It installs into a temporary --appdir, never /Applications, and
-# never opens the app. Homebrew has no folder option for a cask's `binary`
-# link, so the CLI's link sits in $(brew --prefix)/bin until the uninstall;
+# never opens the app or runs anything from it. Homebrew has no folder
+# option for a cask's `binary` link, so the CLI's link sits in
+# $(brew --prefix)/bin until the uninstall;
 # it refuses to start when Orc Notes is already installed through Homebrew,
 # that link already exists, or the throwaway tap is left from before.
 # Whatever happens, including a failure or Ctrl-C, it uninstalls its own
@@ -105,16 +106,16 @@ target=$(readlink "$link")
 [ "$target" = "$app/Contents/MacOS/$RELEASE_CLI_BIN" ] \
   || fail "$link points at $target, not into the app bundle"
 
+[ -x "$target" ] || fail "$target, where $link points, isn't an executable"
+
 # Report, without failing, what Gatekeeper says about the quarantined app and
-# whether the quarantined CLI runs, for docs/operations/install.md. The CLI
-# runs with a temporary home and data folder, so it can't read real data.
+# the CLI's quarantine flag, for docs/operations/install.md. Nothing from the
+# quarantined install ever runs: running it would put macOS's block message
+# on this Mac's screen. build-macos.sh already ran the CLI from the build,
+# which isn't quarantined.
 echo "Gatekeeper's assessment of the installed app (an unsigned app is expected to be rejected):"
 spctl --assess --type execute -vv "$app" 2>&1 || true
-echo "Quarantine on the CLI: $(xattr -p com.apple.quarantine "$app/Contents/MacOS/$RELEASE_CLI_BIN" 2>&1 || true)"
-echo "Running the quarantined CLI from Homebrew's link:"
-mkdir -p "$scratch/home" "$scratch/data" "$scratch/claude"
-env HOME="$scratch/home" ORCNOTES_DATA_DIR="$scratch/data" CLAUDE_CONFIG_DIR="$scratch/claude" \
-  perl -e 'alarm 30; exec @ARGV' "$link" --version 2>&1 || echo "(it didn't run: exit $?)"
+echo "Quarantine on the CLI: $(xattr -p com.apple.quarantine "$target" 2>&1 || true)"
 
 brew uninstall --cask "$tap/$cask_token"
 installed=false
