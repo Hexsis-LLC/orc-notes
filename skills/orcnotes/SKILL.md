@@ -283,22 +283,25 @@ Instructions come in three layers: global (every session on this machine), harne
 
 A command meets these checks in order, and the first that fails refuses it, so settle the holds in this order:
 
-1. `NOT_INSTALLED_CLI`: run the installed `orcnotes`.
-2. The skill gate, for every write: `SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`, then `SKILL_ACK_REQUIRED`.
-3. `INSTRUCTIONS_PENDING`, for every session write while a start or write instruction is pending in the session, and for `session close` while any is.
-4. `FRICTION_PENDING`, while a friction key is pending in the session.
-5. `CHECKPOINT_PENDING`, while a checkpoint item is pending in the session.
-6. `ENTRIES_OVERDUE`, while the session holds an overdue entry.
-7. The command's own rules, including `NEXT_STEP_REQUIRED` and `ENTRY_DRIFTING`.
+1. `ENV_VAR_RENAMED`, for every command: an environment variable still has the old `ORNOTES_` prefix from before the rename to Orc Notes.
+2. `DATA_MOVE_FAILED` or `DATA_FOLDERS_CONFLICT`, for every command, while the data folder from before the rename can't be moved.
+3. `NOT_INSTALLED_CLI`: run the installed `orcnotes`.
+4. `LEGACY_INSTALL_FOUND`, for every write, while an old `ornotes` binary or skill copy is left.
+5. The skill gate, for every write: `SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`, then `SKILL_ACK_REQUIRED`.
+6. `INSTRUCTIONS_PENDING`, for every session write while a start or write instruction is pending in the session, and for `session close` while any is.
+7. `FRICTION_PENDING`, while a friction key is pending in the session.
+8. `CHECKPOINT_PENDING`, while a checkpoint item is pending in the session.
+9. `ENTRIES_OVERDUE`, while the session holds an overdue entry.
+10. The command's own rules, including `NEXT_STEP_REQUIRED` and `ENTRY_DRIFTING`.
 
 A refusal never blocks the only command that clears it:
 
-- `instructions ack` skips checks 3 to 6; `friction settle` skips checks 4 to 6; `checkpoint settle` and `checkpoint run` skip check 6, and `checkpoint settle` check 5 too (`checkpoint run` is refused with `CHECKPOINT_PENDING` while one is open). None is counted as a write. A pending start or write instruction still holds the three settle commands: acknowledge it first with `orcnotes instructions ack <id>... --session <name>`, settle, then do what it asked, since the open checkpoint or pending friction holds the write that would carry it out. A write with `--for` refused by `FRICTION_PENDING` or `CHECKPOINT_PENDING` takes the same order.
-- `friction add` skips check 5, so you can record the friction a checkpoint asks about, but not check 4: settle a pending key before recording more.
-- An `entry` command on a pending checkpoint item's entry, `entry delete` included, and a `fog` command on a pending item's fog item skip check 5; `log add` and `fog add` don't, even with `--entry`.
-- `entry status`, `entry workflow`, `entry move`, `entry touch`, and `entry next` (or `entry edit` with a new next step) on an overdue entry skip check 6 for it, and check 5 too, so an entry that went overdue after the checkpoint opened can be resolved.
+- `instructions ack` skips checks 6 to 9; `friction settle` skips checks 7 to 9; `checkpoint settle` and `checkpoint run` skip check 9, and `checkpoint settle` check 8 too (`checkpoint run` is refused with `CHECKPOINT_PENDING` while one is open). None is counted as a write. A pending start or write instruction still holds the three settle commands: acknowledge it first with `orcnotes instructions ack <id>... --session <name>`, settle, then do what it asked, since the open checkpoint or pending friction holds the write that would carry it out. A write with `--for` refused by `FRICTION_PENDING` or `CHECKPOINT_PENDING` takes the same order.
+- `friction add` skips check 8, so you can record the friction a checkpoint asks about, but not check 7: settle a pending key before recording more.
+- An `entry` command on a pending checkpoint item's entry, `entry delete` included, and a `fog` command on a pending item's fog item skip check 8; `log add` and `fog add` don't, even with `--entry`.
+- `entry status`, `entry workflow`, `entry move`, `entry touch`, and `entry next` (or `entry edit` with a new next step) on an overdue entry skip check 9 for it, and check 8 too, so an entry that went overdue after the checkpoint opened can be resolved.
 - `entry next`, and any write that gives its subject a new next step, skips `NEXT_STEP_REQUIRED` and `ENTRY_DRIFTING` for that entry; finishing it skips both. Repeating its next step and owner gives none and is held.
-- Only `entry next` itself also skips check 5 for its entry, so an entry that started drifting or lost its next step while a checkpoint is open can always be given one. Any other write that carries `--next-step` (`entry edit`, `entry status`, `entry workflow`, `entry restore`, a follow-up) stays held by `CHECKPOINT_PENDING` unless its entry is a pending item's subject: run `entry next` first, settle the checkpoint, then make the other change.
+- Only `entry next` itself also skips check 8 for its entry, so an entry that started drifting or lost its next step while a checkpoint is open can always be given one. Any other write that carries `--next-step` (`entry edit`, `entry status`, `entry workflow`, `entry restore`, a follow-up) stays held by `CHECKPOINT_PENDING` unless its entry is a pending item's subject: run `entry next` first, settle the checkpoint, then make the other change.
 - `skills install` and `skills status` skip the skill gate, and `skills ack` skips `SKILL_ACK_REQUIRED`. Reads are never held.
 
 ## References
@@ -320,6 +323,11 @@ What to do for each code the strict CLI and 0.3.0 added:
 | Code | What to do |
 | --- | --- |
 | `NOT_INSTALLED_CLI` | Run the installed `orcnotes`, the first on PATH. To try another build, set both `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` to temporary folders. |
+| `ENV_VAR_RENAMED` | Orc Notes was OR Notes, and its variables lost the `ORNOTES_` prefix: run the `export` and `unset` lines the message gives, which keep each value under its `ORCNOTES_` name, then retry. |
+| `DATA_MOVE_FAILED` | The data folder from before the rename couldn't be moved; nothing changed. Fix the cause the message names, then retry. |
+| `DATA_FOLDERS_CONFLICT` | Both the old and the new data folder hold a database. Tell the user, and with their say run the command the message gives that sets one aside, then retry. |
+| `LEGACY_INSTALL_FOUND` | An `ornotes` binary or skill copy from before the rename is left. Run each removal command in `details.items`, then retry. Reads and the `skills` commands still work. |
+| `REFERENCE_SCHEME_RENAMED` | References now start `orcnotes://`: run the command the message gives, which is yours with the reference rewritten. |
 | `SKILL_MISSING` | Run `orcnotes skills install`, read the skill, then `orcnotes skills ack`. |
 | `SKILL_REFRESH_FAILED` | Fix the cause the message names, then retry. |
 | `SKILL_NEWER_THAN_CLI` | The skill copy is from a newer CLI, and Orc Notes never downgrades it: tell the user to install the newer CLI. |

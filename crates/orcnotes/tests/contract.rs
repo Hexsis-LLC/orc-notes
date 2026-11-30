@@ -1356,7 +1356,8 @@ mod given_the_error_codes {
     // NOT_INSTALLED_CLI to STALE_SESSIONS are the reviewed set the strict-CLI
     // track adds for issue #26 (ADR 0004's 2026-11-29 note), with the
     // tracking-health codes from NEXT_STEP_REQUIRED to FRICTION_KIND_UNKNOWN
-    // (ADR 0010, spec FR-005) inside that range.
+    // (ADR 0010, spec FR-005) inside that range, and the rename track's codes
+    // from ENV_VAR_RENAMED to REFERENCE_SCHEME_RENAMED (ADR 0012).
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -1394,6 +1395,11 @@ mod given_the_error_codes {
                 "FOG_NOT_FOUND",
                 "INSTRUCTION_NOT_FOUND",
                 "NOT_INSTALLED_CLI",
+                "ENV_VAR_RENAMED",
+                "DATA_MOVE_FAILED",
+                "DATA_FOLDERS_CONFLICT",
+                "LEGACY_INSTALL_FOUND",
+                "REFERENCE_SCHEME_RENAMED",
                 "SKILL_MISSING",
                 "SKILL_REFRESH_FAILED",
                 "SKILL_NEWER_THAN_CLI",
