@@ -208,14 +208,31 @@
 					{#if updateError}<span role="alert">{updateError}</span>{/if}
 				{/snippet}
 			</SettingsRow>
-		</SettingsGroup>
-	</div>
-
-	{#if versions.value}
-		{@const v = versions.value}
-		<SettingsGroup id="versions-title" title="Versions">
-			<SettingsRow label="Desktop app">
-				{#snippet value()}<span class="v">{v.app.version}</span>{/snippet}
+			<SettingsRow label="Update">
+				{#snippet value()}
+					{#if installed}
+						<span role="status">Orc Notes {installed} is installed. Restart to use it.</span>
+					{:else if installing}
+						<span class="installing" role="status">
+							<progress
+								aria-label="Update download"
+								max={installing.total ?? undefined}
+								value={installing.total ? installing.downloaded : undefined}
+							></progress>
+							{#if installing.total && installing.downloaded >= installing.total}
+								Installing…
+							{:else}
+								{percent === null
+									? 'Downloading the update…'
+									: `Downloading the update: ${percent}%`}
+							{/if}
+						</span>
+					{:else}
+						<span>
+							Downloads, verifies, and installs the newest release, with the CLI inside it.
+						</span>
+					{/if}
+				{/snippet}
 				{#snippet control()}
 					{#if installed}
 						<ActionButton primary onclick={() => void restart()}>Restart Orc Notes</ActionButton>
@@ -229,15 +246,15 @@
 						</ActionButton>
 					{/if}
 				{/snippet}
-				{#snippet note()}
-					{#if installed}
-						<span role="status">Orc Notes {installed} is installed. Restart to use it.</span>
-					{:else if installing}
-						<span role="status">
-							{percent === null ? 'Downloading the update…' : `Downloading the update: ${percent}%`}
-						</span>
-					{/if}
-				{/snippet}
+			</SettingsRow>
+		</SettingsGroup>
+	</div>
+
+	{#if versions.value}
+		{@const v = versions.value}
+		<SettingsGroup id="versions-title" title="Versions">
+			<SettingsRow label="Desktop app">
+				{#snippet value()}<span class="v">{v.app.version}</span>{/snippet}
 			</SettingsRow>
 			<SettingsRow label="orcnotes CLI">
 				{#snippet value()}
@@ -252,7 +269,6 @@
 				{/snippet}
 				{#snippet note()}
 					{#if v.cli.path}<span class="path">{v.cli.path}</span>{/if}
-					<span>The CLI inside the app updates with it.</span>
 				{/snippet}
 			</SettingsRow>
 			{#each v.skills as skill (skill.harness)}
@@ -394,6 +410,14 @@
 	.sub {
 		margin: 0;
 		color: var(--text-3);
+	}
+	.installing {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.installing progress {
+		width: 120px;
 	}
 	.v {
 		color: var(--text);

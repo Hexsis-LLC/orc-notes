@@ -490,3 +490,61 @@ describe('Given Settings opened again after an update installed', () => {
 		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
 	});
 });
+
+describe('Given an update downloading, 40 of 100 bytes', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () =>
+				updateStatus(true, undefined, { state: 'installing', downloaded: 40, total: 100 })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then a progress bar shows 40 of 100', () => {
+		const bar = screen.getByRole('progressbar') as HTMLProgressElement;
+
+		expect([bar.value, bar.max]).toEqual([40, 100]);
+	});
+
+	it('Then the progress is in the Updates group', () => {
+		const group = screen.getByRole('heading', { name: 'Updates' }).closest('section');
+
+		expect(group?.contains(screen.getByRole('progressbar'))).toBe(true);
+	});
+});
+
+describe('Given an update downloaded and installing', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () =>
+				updateStatus(true, undefined, { state: 'installing', downloaded: 100, total: 100 })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says it is installing', () => {
+		expect(screen.queryByText('Installing…')).not.toBeNull();
+	});
+});
+
+describe("Given an update installed and the versions that can't be read", () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () => updateStatus(true, undefined, { state: 'installed', version: '0.3.1' }),
+			app_versions: () => {
+				throw { code: 'IO', message: 'no versions' };
+			}
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it still asks the person to restart', () => {
+		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
+	});
+});
