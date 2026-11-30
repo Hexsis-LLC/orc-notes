@@ -161,6 +161,20 @@ The core-invariant and scope-guard patterns don't apply. This track adds no core
 - **For Phase 7 (T7.1):** `install.md`'s Arch section keeps one troubleshooting line about hybrid graphics. It says the app now sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` itself, that a blank or crashing window on such laptops is a known WebKitGTK problem, and that a person can keep their own value by setting the variable themselves. It links tauri-apps/tauri#10702.
 - Standing rule from the orchestrator: no screenshot or screen capture of any kind on the owner's machine. Rendering is checked by process and window state only.
 
+- **After the phase, `24a59e3`, at the orchestrator's request:**
+  - Tauri went from 2.12 to 2.13, which was checked against Tauri's changelog: it adds no network behaviour, brings gtk 0.19, webkit2gtk 3, wry 0.58, tao 0.38, and tray-icon 0.27, and adds five crates, ksni (Unlicense) and four under MIT OR Apache-2.0.
+  - The `linux-ksni` tray delivers `TrayIconEvent::Click`, so a left click shows the window, as FR-019 first said. The owner's "Menu is fine" fallback isn't needed, and the FR-019 revise is dropped.
+  - The tray no longer uses libayatana-appindicator, so FR-012's reviewed extra `libayatana-appindicator` is no longer needed. That is a spec change for Phase 5 (T5.2) through Cadre.
+  - Without a session bus, ksni's tray fails to build. `setup` now logs that and goes on, where before the app panicked at startup.
+  - The window's Wayland app ID comes from GTK's program name, which `main` now sets to `com.hexsis.orcnotes`. `enableGTKAppId` was tried: it registers the identifier on the bus but leaves the app ID at the binary's name.
+  - Live checks on the real session bus with Omarchy's bar, with temporary folders, stand-in openers, and no screen capture:
+    - the class is `com.hexsis.orcnotes`;
+    - closing hides the window, and the item's `Activate` (the bar's click) shows it again;
+    - a second launch with an `orcnotes://` link reaches the running app;
+    - with no bus, the app starts and closing quits.
+  - Hyprland 0.56 takes Lua dispatch syntax: closing a window is `hyprctl dispatch 'hl.dsp.window.close({ window = "pid:<pid>" })'`.
+  - A test script must `exec` the app so that `$!` is the app's PID. One run left an orphan for a few minutes until this was fixed; the orphan was stopped.
+
 ### Phase completion
 
 - Commit: `df2c944`
