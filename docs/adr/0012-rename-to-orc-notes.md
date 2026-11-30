@@ -23,7 +23,7 @@ On 2026-11-29 the owner renamed OR Notes to Orc Notes: the CLI `orcnotes`, refer
 
 A failure at any step undoes what the move did; tests inject one after each step and check the old folder is byte-identical. When both folders hold a database, nothing moves and the CLI refuses with `DATA_FOLDERS_CONFLICT`, giving the command that keeps either one. Once the old path is a plain file or absent, resolving costs one `stat`.
 
-The CLI resolves the move only after `NOT_INSTALLED_CLI`, so a branch build never moves the real folder; the track's spec had placed it before, which would have let any build do it. The command that moved it prints one `notice:` line, and every JSON envelope carries `data_moved`, `null` unless that command moved it.
+The CLI resolves the move only after `NOT_INSTALLED_CLI`, so a branch build never moves the real folder; the track's spec had placed it before, which would have let any build do it. For the same reason the app moves it only from an installed release build (`state::may_move_data`: a release build running from an app bundle). A debug or development build, such as `task app:dev`, never moves it: while the old folder holds a database, the app shows a `blocked` state, `DATA_NOT_MOVED`, asking the person to run any `orcnotes` command. A refusal while the app resolves the folder is shown the same way, worded for people with the CLI's exact advice as its detail, and the app resolves again each time its status is read, so it recovers once the CLI has moved the data or the conflict is settled. The command that moved it prints one `notice:` line, and every JSON envelope carries `data_moved`, `null` unless that command moved it.
 
 ## Old inputs and old installs
 

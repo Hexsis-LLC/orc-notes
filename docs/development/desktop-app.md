@@ -16,7 +16,7 @@ Every front-end tool, including Tauri's CLI, comes from the app's pnpm devDepend
 task app:dev
 ```
 
-`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It doesn't set `ORCNOTES_DATA_DIR`, so it opens **your real Orc Notes database**. That's safe because the app opens the database read-only and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)).
+`task app:dev` installs the front end from the frozen lockfile and runs `pnpm tauri dev`, which starts the Vite dev server and opens the app. It doesn't set `ORCNOTES_DATA_DIR`, so it opens **your real Orc Notes database**. That's safe because the app opens the database read-only and never creates, migrates, or backs it up ([ADR 0007](../adr/0007-desktop-app-read-only-boundary.md)), and a development build never moves the data folder from before the rename to Orc Notes: when that folder still holds a database, it says so and asks you to run any `orcnotes` command, which moves it. Only an installed release build moves it itself ([ADR 0012](../adr/0012-rename-to-orc-notes.md)).
 
 To run it against other data, set the data folder for the app and for the CLI that seeds it:
 

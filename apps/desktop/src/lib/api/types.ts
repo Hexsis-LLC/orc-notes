@@ -244,10 +244,14 @@ export type ReferenceTarget =
 	| { kind: 'instruction'; workspace: string | null; instruction: string };
 
 export type DatabaseStatus = {
-	state: 'ready' | 'missing' | 'older' | 'newer';
+	state: 'ready' | 'missing' | 'older' | 'newer' | 'blocked';
 	path: string;
 	schema_version: number | null;
 	app_schema_version: number;
+	/** Why the data folder can't be used yet, while `state` is `blocked` (rename track). */
+	code?: string;
+	message?: string;
+	detail?: string | null;
 };
 
 /** What tailors the setup prompt (FR-046): the harness, and optionally the

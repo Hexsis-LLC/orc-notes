@@ -21,6 +21,12 @@ pub const DATABASE_FILE: &str = crate::names::DATABASE_FILE;
 /// How long a command waits for another writer before giving up.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// The OS app-data folder the data folder lives in, such as
+/// `~/Library/Application Support` on macOS.
+pub fn app_data_base() -> Option<PathBuf> {
+    dirs::data_dir()
+}
+
 /// The data folder: `ORCNOTES_DATA_DIR` when set, else the OS app-data folder
 /// joined with [`APP_IDENTIFIER`], after moving the data folder from before
 /// the rename into it ([`crate::data_move`]).

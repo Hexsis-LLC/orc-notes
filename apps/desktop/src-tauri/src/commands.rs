@@ -140,6 +140,19 @@ fn value(serializable: impl serde::Serialize) -> CommandResult {
 
 /// The database's state and where it is (FR-002).
 pub fn database_status(state: &AppState) -> CommandResult {
+    // Data that can't be reached yet is said as such, never as a missing
+    // database (rename track, review round 1).
+    if let Some(blocked) = state.blocked() {
+        return Ok(json!({
+            "state": "blocked",
+            "path": state.dir().display().to_string(),
+            "schema_version": null,
+            "app_schema_version": orcnotes_core::schema::SCHEMA_VERSION,
+            "code": blocked.code,
+            "message": blocked.message,
+            "detail": blocked.detail,
+        }));
+    }
     value(state.status()?)
 }
 

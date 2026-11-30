@@ -25,11 +25,14 @@ use tauri_plugin_deep_link::DeepLinkExt;
 /// the Dock icon brings it back, and Quit exits (FR-020).
 pub fn run() {
     let state = AppState::from_env().unwrap_or_else(|error| {
-        // Without an app-data folder there's nothing to read; the commands
+        // Without an OS app-data folder there's nothing to read; the commands
         // report the missing database at a placeholder path.
         eprintln!("[orcnotes] {}", error.message);
         AppState::new(std::env::temp_dir().join("orcnotes-missing"), Host::System)
     });
+    if let Some(blocked) = state.blocked() {
+        eprintln!("[orcnotes] {}: {}", blocked.code, blocked.message);
+    }
     if applog::open(state.dir()).is_ok() {
         applog::line(format!(
             "Orc Notes {} started; data folder {}",

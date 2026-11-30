@@ -49,3 +49,4 @@ apps/desktop/src/lib/api/types.ts :: from OR Notes # the move's record type
 apps/desktop/src/lib/prefs/preferences.svelte.ts :: from OR Notes # the moved-data notice's preference
 apps/desktop/src/routes/+page.svelte :: from OR Notes # shows the moved-data notice
 apps/desktop/src/routes/about/+page.svelte :: from OR Notes # the moved-data row in Settings
+apps/desktop/src/lib/components/DatabaseState.svelte :: OR Notes data # the screens for data from before the rename

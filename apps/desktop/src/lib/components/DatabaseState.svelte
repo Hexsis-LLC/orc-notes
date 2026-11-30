@@ -1,13 +1,33 @@
 <!--
 	What the app says when the database isn't ready (FR-002): missing, at an
-	older schema, or at a newer one. The app never creates, migrates, or
-	backs up the database itself, so each screen says who does.
+	older schema, or at a newer one, or blocked, when data from before the
+	rename hasn't moved or finding the folder was refused. The app never
+	creates, migrates, or backs up the database itself, so each screen says
+	who does.
 -->
 <script lang="ts">
 	import type { DatabaseStatus } from '$lib/api';
 
 	let { status }: { status: DatabaseStatus } = $props();
+
+	const titles: Record<string, string> = {
+		DATA_NOT_MOVED: 'Your OR Notes data hasn’t moved yet',
+		DATA_MOVE_FAILED: 'Orc Notes couldn’t move your OR Notes data',
+		DATA_FOLDERS_CONFLICT: 'Two databases: choose which to keep',
+		ENV_VAR_RENAMED: 'Orc Notes was started with old settings'
+	};
+
+	/** Text with its backticked commands split out, to show them as code. */
+	function parts(text: string): { code: boolean; text: string }[] {
+		return text.split('`').map((part, index) => ({ code: index % 2 === 1, text: part }));
+	}
 </script>
+
+{#snippet withCode(text: string)}
+	{#each parts(text) as part, index (index)}
+		{#if part.code}<code>{part.text}</code>{:else}{part.text}{/if}
+	{/each}
+{/snippet}
 
 <section class="state" aria-labelledby="database-state-title">
 	{#if status.state === 'missing'}
@@ -22,6 +42,14 @@
 			It uses schema {status.schema_version}, and this app reads schema {status.app_schema_version}.
 			Run any <code>orcnotes</code> command to upgrade it, and the app opens it again by itself.
 		</p>
+	{:else if status.state === 'blocked'}
+		<h1 id="database-state-title">
+			{titles[status.code ?? ''] ?? 'Orc Notes can’t reach its data yet'}
+		</h1>
+		<p>{@render withCode(status.message ?? '')}</p>
+		{#if status.detail}
+			<p class="detail">{@render withCode(status.detail)}</p>
+		{/if}
 	{:else if status.state === 'newer'}
 		<h1 id="database-state-title">This database is newer than the app</h1>
 		<p>
@@ -45,6 +73,9 @@
 		margin: var(--space-3) 0 0;
 		color: var(--text-2);
 		text-wrap: pretty;
+	}
+	.detail {
+		font: var(--type-meta);
 	}
 	code {
 		font: var(--type-id);

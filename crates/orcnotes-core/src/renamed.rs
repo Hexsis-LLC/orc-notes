@@ -55,12 +55,19 @@ fn env_prefix() -> &'static str {
 /// meant to point Orc Notes at other folders never falls through to the real
 /// ones.
 pub fn ensure_no_renamed_variables() -> Result<()> {
-    let found = renamed_variables(std::env::vars_os());
+    match refusal(&renamed_variables(std::env::vars_os())) {
+        Some(error) => Err(error),
+        None => Ok(()),
+    }
+}
+
+/// The `ENV_VAR_RENAMED` refusal for `found`, or `None` when it's empty.
+pub fn refusal(found: &[RenamedVariable]) -> Option<Error> {
     if found.is_empty() {
-        return Ok(());
+        return None;
     }
     let mut steps: Vec<String> = Vec::new();
-    for variable in &found {
+    for variable in found {
         if let Some(replacement) = &variable.replacement {
             steps.push(format!(
                 "`export {replacement}={}`",
@@ -73,7 +80,8 @@ pub fn ensure_no_renamed_variables() -> Result<()> {
         .iter()
         .map(|variable| variable.name.as_str())
         .collect();
-    Err(Error::new(
+    Some(
+        Error::new(
         ErrorCode::EnvVarRenamed,
         format!(
             "{} from before the rename to {}: {}; {} reads only names that start {}, so run {}, then retry",

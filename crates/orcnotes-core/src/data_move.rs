@@ -164,6 +164,15 @@ fn resolve_with(base: &Path, hooks: Hooks, wait: Duration) -> Result<Option<Data
     result
 }
 
+/// Whether data from before the rename is waiting to move under `base`: the
+/// old folder holds a database and the new one doesn't. It moves nothing,
+/// for a build that may not move it (rename track, review round 1).
+pub fn waiting(base: &Path) -> Result<bool> {
+    let old = base.join(legacy::IDENTIFIER);
+    let new = base.join(names::IDENTIFIER);
+    Ok(holds_old_database(&old)? && !new.join(names::DATABASE_FILE).exists())
+}
+
 /// Whether `old` is a folder holding the old database: one `stat` when it
 /// isn't a folder.
 fn holds_old_database(old: &Path) -> Result<bool> {
