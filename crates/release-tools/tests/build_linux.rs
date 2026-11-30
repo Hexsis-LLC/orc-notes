@@ -137,9 +137,16 @@ mod given_a_dry_run {
         assert!(result.success, "{}", result.stderr);
     }
 
+    // Even when the shell already sets the mark, a dry run is never marked:
+    // the script unsets it (review #61).
     #[test]
-    fn then_the_app_is_built_without_the_release_mark() {
-        let (sandbox, _repo, _result) = act();
+    fn then_the_app_is_built_without_the_release_mark_even_if_the_shell_sets_it() {
+        let (sandbox, repo) = repository();
+        build(
+            &sandbox,
+            &repo,
+            &[("RELEASE_DRY_RUN", "1"), ("ORCNOTES_RELEASE_BUILD", "1")],
+        );
         let seen = std::fs::read_to_string(sandbox.path().join("tauri-build")).unwrap();
         assert!(seen.contains("ORCNOTES_RELEASE_BUILD=unset"), "{seen}");
     }
