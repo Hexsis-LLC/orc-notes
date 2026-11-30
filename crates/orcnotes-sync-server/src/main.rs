@@ -11,7 +11,7 @@ use std::net::TcpStream;
 use std::process::ExitCode;
 use std::time::Duration;
 
-const USAGE: &str = "Usage: orcnotes-sync <serve|healthcheck|--version|--help>
+const USAGE: &str = "Usage: orcnotes-sync <serve|healthcheck|unlock|--version|--help>
 
   serve        Run the sync service. Settings come from the environment:
                  ORCNOTES_SYNC_ADMIN_SECRET  required, at least 32 characters
@@ -21,7 +21,9 @@ const USAGE: &str = "Usage: orcnotes-sync <serve|healthcheck|--version|--help>
                  ORCNOTES_SYNC_BIND          default 0.0.0.0
                  ORCNOTES_SYNC_TRUST_PROXY   true behind a reverse proxy; default false
                  ORCNOTES_SYNC_BACKUP_KEEP   nightly backups to keep; default 7
-  healthcheck  Exit 0 when the service on this machine answers /healthz, 1 otherwise.";
+  healthcheck  Exit 0 when the service on this machine answers /healthz, 1 otherwise.
+  unlock       Lift every sign-in lockout, beside the running service. Reads
+               ORCNOTES_SYNC_DATA_DIR. In Docker: docker exec <container> /orcnotes-sync unlock";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -33,6 +35,7 @@ fn main() -> ExitCode {
     {
         ["serve"] => serve(),
         ["healthcheck"] => healthcheck(),
+        ["unlock"] => unlock(),
         ["--version"] | ["-V"] => {
             println!("orcnotes-sync {VERSION}");
             ExitCode::SUCCESS
@@ -105,6 +108,30 @@ async fn wait_for_signal() {
     #[cfg(not(unix))]
     {
         let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
+fn unlock() -> ExitCode {
+    let Some(dir) = std::env::var(config::DATA_DIR)
+        .ok()
+        .filter(|dir| !dir.trim().is_empty())
+    else {
+        eprintln!(
+            "error: {} isn't set. Set it to the service's data folder, `/data` in the image.",
+            config::DATA_DIR
+        );
+        return ExitCode::FAILURE;
+    };
+    match orcnotes_sync_server::unlock(std::path::Path::new(&dir), time::OffsetDateTime::now_utc())
+    {
+        Ok(lifted) => {
+            println!("Lifted {lifted} sign-in lockouts.");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
     }
 }
 

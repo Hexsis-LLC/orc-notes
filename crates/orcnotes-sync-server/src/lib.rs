@@ -156,6 +156,11 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
     check_data_dir(&config.data_dir)?;
     let now = options.clock.now();
     let store = Store::open(&config.data_dir, now).map_err(|error| StartError(error.0))?;
+    // Starting lifts every sign-in lockout, so restarting the service from
+    // the platform is always the owner's way back in.
+    let lifted = store
+        .lift_lockouts(now, "start")
+        .map_err(|error| StartError(error.0))?;
 
     let secret_digest = secrets::digest(config.admin_secret.expose());
     // Random at each start, so nothing stored is derived from the secret: a
@@ -193,6 +198,9 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
     let addr = listener
         .local_addr()
         .map_err(|error| StartError(format!("orcnotes-sync couldn't read its address: {error}")))?;
+    if lifted > 0 {
+        state.log(&format!("lifted {lifted} sign-in lockouts at start"));
+    }
     state.log(&format!(
         "orcnotes-sync {VERSION} listening on {addr}, data in {}, public at {}",
         config.data_dir.display(),
@@ -245,6 +253,25 @@ where
         result = server => result,
         () = deadline => Ok(()),
     }
+}
+
+/// Lifts every sign-in lockout in the database in `data_dir`, for
+/// `orcnotes-sync unlock`, which runs beside the service. It opens only a
+/// database already at this release's schema and migrates nothing. Returns
+/// how many lockouts it lifted.
+pub fn unlock(data_dir: &Path, now: time::OffsetDateTime) -> Result<usize, StartError> {
+    let path = data_dir.join(store::DB_FILE);
+    if !path.is_file() {
+        return Err(StartError(format!(
+            "There's no database at {}. Set {} to the service's data folder, `/data` in the image.",
+            path.display(),
+            config::DATA_DIR
+        )));
+    }
+    let store = Store::open_current(data_dir).map_err(|error| StartError(error.0))?;
+    store
+        .lift_lockouts(now, "unlock")
+        .map_err(|error| StartError(error.0))
 }
 
 /// The service's routes and middleware.

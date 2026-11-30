@@ -153,6 +153,27 @@ impl Store {
         Store::open_with(data_dir, now, MIGRATIONS)
     }
 
+    /// Opens a database that is already at this release's schema, migrating
+    /// and creating nothing, for a command that runs beside the service.
+    pub fn open_current(data_dir: &Path) -> Result<Store> {
+        let path = data_dir.join(DB_FILE);
+        let conn = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version != MIGRATIONS.len() as i64 {
+            return Err(StoreError(format!(
+                "{} is at schema version {version}, but this orcnotes-sync knows version {}. Run the orcnotes-sync that serves this database.",
+                path.display(),
+                MIGRATIONS.len()
+            )));
+        }
+        Ok(Store {
+            conn: Mutex::new(conn),
+            path,
+        })
+    }
+
     /// [`Store::open`] with a given list of migrations, so tests can migrate
     /// an older database.
     #[doc(hidden)]
@@ -493,10 +514,11 @@ impl Store {
             .optional()?)
     }
 
-    /// Records a wrong sign-in from `address`, and starts the lockouts it
-    /// brings: `per_address` wrong tries in `address_window` lock the address
-    /// for `address_window`; `in_all` in `all_window` lock everyone for
-    /// `all_window`.
+    /// Records a wrong sign-in from `address`, and locks sign-in from that
+    /// address for `window` once it has made `per_address` wrong tries within
+    /// it. Lockouts are per address only: a lock on everyone would let anyone
+    /// keep the owner out, and with them the only way to remove a leaked
+    /// machine ([ADR 0018](../../../docs/adr/0018-sync-machine-tokens-and-admin-secret.md)).
     pub fn record_failure(
         &self,
         address: &str,
@@ -512,7 +534,7 @@ impl Store {
         )?;
         insert_event(&tx, &at, "sign_in_failed", None, Some(address), None)?;
 
-        let since = clock::format(now - rules.address_window);
+        let since = clock::format(now - rules.window);
         let from_address: i64 = tx.query_row(
             "SELECT COUNT(*) FROM sign_in_failures WHERE address = ?1 AND at > ?2",
             params![address, since],
@@ -526,37 +548,36 @@ impl Store {
         if from_address >= rules.per_address && !address_locked {
             tx.execute(
                 "INSERT INTO lockouts (scope, address, started_at, until) VALUES ('address', ?1, ?2, ?3)",
-                params![address, at, clock::format(now + rules.address_window)],
+                params![address, at, clock::format(now + rules.window)],
             )?;
             insert_event(&tx, &at, "lockout", None, Some(address), Some("address"))?;
         }
-
-        let since = clock::format(now - rules.all_window);
-        let in_all: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM sign_in_failures WHERE at > ?1",
-            params![since],
-            |row| row.get(0),
-        )?;
-        let all_locked: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM lockouts WHERE scope = 'all' AND until > ?1)",
-            params![at],
-            |row| row.get(0),
-        )?;
-        if in_all >= rules.in_all && !all_locked {
-            tx.execute(
-                "INSERT INTO lockouts (scope, address, started_at, until) VALUES ('all', NULL, ?1, ?2)",
-                params![at, clock::format(now + rules.all_window)],
-            )?;
-            insert_event(&tx, &at, "lockout", None, None, Some("all"))?;
-        }
         tx.execute(
             "DELETE FROM sign_in_failures WHERE at <= ?1",
-            params![clock::format(
-                now - rules.all_window.max(rules.address_window)
-            )],
+            params![since],
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Lifts every active lockout and forgets the wrong tries that led to
+    /// them, as the service does at start and `orcnotes-sync unlock` does on
+    /// demand: the owner's way back in. Past lockouts stay in the overview's
+    /// report, ending now. Returns how many were lifted.
+    pub fn lift_lockouts(&self, now: OffsetDateTime, reason: &str) -> Result<usize> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        let at = clock::format(now);
+        let lifted = tx.execute(
+            "UPDATE lockouts SET until = ?1 WHERE until > ?1",
+            params![at],
+        )?;
+        tx.execute("DELETE FROM sign_in_failures", [])?;
+        if lifted > 0 {
+            insert_event(&tx, &at, "lockouts_lifted", None, None, Some(reason))?;
+        }
+        tx.commit()?;
+        Ok(lifted)
     }
 
     /// Lockouts that started after `since`, or every one when `since` is
@@ -608,22 +629,20 @@ impl Store {
     }
 }
 
-/// When wrong sign-ins lock sign-in ([ADR 0018](../../../docs/adr/0018-sync-machine-tokens-and-admin-secret.md)).
+/// When wrong sign-ins lock an address out of sign-in ([ADR 0018](../../../docs/adr/0018-sync-machine-tokens-and-admin-secret.md)).
 #[derive(Debug, Clone)]
 pub struct LockoutRules {
+    /// Wrong tries from one address within `window` that lock it.
     pub per_address: i64,
-    pub address_window: Duration,
-    pub in_all: i64,
-    pub all_window: Duration,
+    /// How far back wrong tries count, and how long a lockout lasts.
+    pub window: Duration,
 }
 
 impl Default for LockoutRules {
     fn default() -> Self {
         LockoutRules {
             per_address: 5,
-            address_window: Duration::minutes(15),
-            in_all: 20,
-            all_window: Duration::HOUR,
+            window: Duration::minutes(15),
         }
     }
 }

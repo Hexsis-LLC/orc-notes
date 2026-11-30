@@ -359,25 +359,113 @@ mod given_twenty_wrong_tries_from_many_addresses {
     }
 
     #[tokio::test]
-    async fn when_a_new_address_tries_the_right_secret_then_it_is_locked_for_everyone() {
+    async fn when_a_new_address_tries_the_right_secret_then_it_signs_in() {
         let service = setup().await;
 
         let reply = service
             .try_sign_in(&service.secret.clone(), Some("192.0.2.1"))
             .await;
 
-        assert!(reply.status == 429 && reply.body.contains("locked for everyone"));
+        assert_eq!(reply.status, 303);
+    }
+}
+
+mod given_a_locked_address {
+    use super::*;
+
+    const GUESSER: &str = "203.0.113.7";
+
+    async fn setup() -> TestService {
+        let service = TestService::start_with(Setup {
+            trust_proxy: true,
+            ..Setup::default()
+        })
+        .await;
+        for _ in 0..5 {
+            service
+                .try_sign_in(&support::wrong_secret(), Some(GUESSER))
+                .await;
+        }
+        service
     }
 
     #[tokio::test]
-    async fn when_an_hour_passes_then_the_admin_signs_in_and_sees_the_lockout() {
-        let service = setup().await;
-        service.clock.advance(time::Duration::HOUR);
-        let session = service.sign_in_from(Some("192.0.2.1")).await;
+    async fn when_the_service_restarts_then_the_address_signs_in() {
+        let mut service = setup().await;
+        service.restart().await;
 
-        let page = service.get("/", Some(&session.cookie)).await;
+        let reply = service
+            .try_sign_in(&service.secret.clone(), Some(GUESSER))
+            .await;
 
-        assert!(page.body.contains("For everyone"));
+        assert_eq!(reply.status, 303);
+    }
+
+    mod when_unlock_runs_beside_the_service {
+        use super::*;
+
+        async fn act() -> (TestService, std::process::Output) {
+            let service = setup().await;
+            let data = service.data.path().to_path_buf();
+            let output = tokio::task::spawn_blocking(move || {
+                std::process::Command::new(env!("CARGO_BIN_EXE_orcnotes-sync"))
+                    .arg("unlock")
+                    .env_clear()
+                    .env("ORCNOTES_SYNC_DATA_DIR", data)
+                    .output()
+                    .expect("the binary runs")
+            })
+            .await
+            .expect("unlock finishes");
+            (service, output)
+        }
+
+        #[tokio::test]
+        async fn then_the_address_signs_in() {
+            let (service, _output) = act().await;
+
+            let reply = service
+                .try_sign_in(&service.secret.clone(), Some(GUESSER))
+                .await;
+
+            assert_eq!(reply.status, 303);
+        }
+
+        #[tokio::test]
+        async fn then_it_says_how_many_lockouts_it_lifted() {
+            let (_service, output) = act().await;
+
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout).trim(),
+                "Lifted 1 sign-in lockouts."
+            );
+        }
+
+        #[tokio::test]
+        async fn then_the_overview_still_reports_the_lockout() {
+            let (service, _output) = act().await;
+            let session = service.sign_in_from(Some("192.0.2.1")).await;
+
+            let page = service.get("/", Some(&session.cookie)).await;
+
+            assert!(page.body.contains(&format!("For {GUESSER}")));
+        }
+    }
+}
+
+mod given_no_data_folder {
+    #[test]
+    fn when_unlock_runs_then_it_exits_1_naming_the_variable() {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_orcnotes-sync"))
+            .arg("unlock")
+            .env_clear()
+            .output()
+            .expect("the binary runs");
+
+        assert!(
+            output.status.code() == Some(1)
+                && String::from_utf8_lossy(&output.stderr).contains("ORCNOTES_SYNC_DATA_DIR")
+        );
     }
 }
 

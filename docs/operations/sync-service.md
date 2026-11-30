@@ -68,7 +68,8 @@ Add `ports: ["127.0.0.1:8080:8080"]` to the service, run `docker compose up --bu
 ## Sign-in
 
 - Sign-in lasts 12 hours, or until the service restarts. The cookie works only over HTTPS, or on `localhost`.
-- Five wrong secrets from one address in 15 minutes lock sign-in from that address for 15 minutes. Twenty wrong secrets from anywhere in an hour lock sign-in for everyone for an hour. A locked sign-in is refused even with the right secret; the overview shows the lockouts after your next sign-in.
+- Five wrong secrets from one address in 15 minutes lock sign-in from that address for 15 minutes. A locked sign-in is refused even with the right secret; the overview shows the lockouts after your next sign-in. Lockouts are per address only, so someone guessing elsewhere can't lock you out.
+- **Locked out yourself?** Restart the service from Coolify or Dokploy: starting lifts every lockout. Or, on the server, run `docker exec <container> /orcnotes-sync unlock`, which lifts them without a restart and says how many it lifted; `docker ps` shows the container's name.
 
 ## Machines and tokens
 

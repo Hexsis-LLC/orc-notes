@@ -170,13 +170,9 @@ fn sign_in_refused(status: StatusCode, message: String) -> Response {
 
 fn lockout_message(lockout: &Lockout) -> String {
     let until = short_time(&lockout.until);
-    if lockout.scope == "all" {
-        format!(
-            "Sign-in is locked for everyone until {until}, after too many wrong tries from anywhere."
-        )
-    } else {
-        format!("Sign-in is locked for this address until {until}, after too many wrong tries.")
-    }
+    format!(
+        "Sign-in is locked for this address until {until}, after too many wrong tries. The service's operator can lift it by restarting the service or running `orcnotes-sync unlock`."
+    )
 }
 
 /// `POST /sign-in`: checks the admin secret.
@@ -364,14 +360,8 @@ pub async fn overview(State(state): State<Arc<AppState>>, headers: HeaderMap) ->
         .map(|lockout| {
             let from = short_time(&lockout.started_at);
             let until = short_time(&lockout.until);
-            match &lockout.address {
-                Some(address) if lockout.scope == "address" => {
-                    format!("For {address}, from {from} to {until}, after 5 wrong tries.")
-                }
-                _ => format!(
-                    "For everyone, from {from} to {until}, after 20 wrong tries in an hour."
-                ),
-            }
+            let address = lockout.address.as_deref().unwrap_or("an unknown address");
+            format!("For {address}, from {from} to {until}, after 5 wrong tries.")
         })
         .collect();
     render(OverviewPage {
