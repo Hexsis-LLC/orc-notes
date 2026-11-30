@@ -10,7 +10,7 @@ use crate::types::{validate_harness, validate_name};
 
 /// How to install the CLI today, from a checkout. The release track
 /// replaces this one value with the Homebrew command.
-pub const INSTALL_CLI: &str = "clone the Orc Notes repository (`git clone https://github.com/Hexsis-LLC/or-notes`), and from the checkout run `task install`. It installs the CLI into `~/.local/bin` and refuses unless that folder is on your PATH ahead of any other copy";
+pub const INSTALL_CLI: &str = "clone the Orc Notes repository (`git clone https://github.com/Hexsis-LLC/orc-notes`), and from the checkout run `task install`. It installs the CLI into `~/.local/bin` and refuses unless that folder is on your PATH ahead of any other copy";
 
 /// The session name used when none is given.
 pub const DEFAULT_SESSION: &str = "orchestrator";

@@ -56,7 +56,7 @@ const updateStatus = () => ({
 	settings: { ...updateSettings },
 	settings_path: '~/Library/Application Support/com.hexsis.orcnotes/settings.json',
 	availability: { state: 'unknown' as const },
-	repository: 'exaby73/or-notes'
+	repository: 'Hexsis-LLC/orc-notes'
 });
 
 class Refusal {
@@ -560,7 +560,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		],
 		about: {
 			license: 'MIT',
-			repository: 'https://github.com/exaby73/or-notes',
+			repository: 'https://github.com/Hexsis-LLC/orc-notes',
 			data_dir: '~/Library/Application Support/com.hexsis.orcnotes'
 		},
 		mismatch: skill.installed && skill.version !== APP_VERSION

@@ -28,7 +28,7 @@ const updateStatus = (checkForUpdates = true) => ({
 	},
 	settings_path: '/data/settings.json',
 	availability: { state: 'unknown' },
-	repository: 'exaby73/or-notes'
+	repository: 'Hexsis-LLC/orc-notes'
 });
 
 const skill = (installed: boolean, version: string | null): SkillStatus => ({
@@ -61,7 +61,7 @@ function backend(
 			],
 			about: {
 				license: 'MIT',
-				repository: 'https://github.com/exaby73/or-notes',
+				repository: 'https://github.com/Hexsis-LLC/orc-notes',
 				data_dir: '/data'
 			},
 			mismatch: false
@@ -264,8 +264,8 @@ describe('Given this build, with updates switched off until Orc Notes is publish
 		it('Then About names the MIT licence and the repository', () => {
 			expect([
 				screen.queryByText('MIT') !== null,
-				screen.getByRole('link', { name: 'github.com/exaby73/or-notes' }).getAttribute('href')
-			]).toEqual([true, 'https://github.com/exaby73/or-notes']);
+				screen.getByRole('link', { name: 'github.com/Hexsis-LLC/orc-notes' }).getAttribute('href')
+			]).toEqual([true, 'https://github.com/Hexsis-LLC/orc-notes']);
 		});
 	});
 

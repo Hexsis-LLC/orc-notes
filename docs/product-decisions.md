@@ -144,6 +144,8 @@ Changed on 2026-11-29: the repository moved to the Hexsis-LLC organisation, at [
 
 Changed on 2026-11-29: the repository becomes `Hexsis-LLC/orc-notes` with the rename ([decision](#rename-or-notes-to-orc-notes)), and the owner makes it public before the first release, after checking its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 
+
+Changed on 2026-11-30: the owner renamed the repository to [Hexsis-LLC/orc-notes](https://github.com/Hexsis-LLC/orc-notes); GitHub redirects the old address ([decision](#rename-or-notes-to-orc-notes)).
 ## Track issues in GitHub Issues
 
 Accepted on 2026-11-29. Issues live in GitHub Issues at [exaby73/or-notes](https://github.com/exaby73/or-notes/issues), not in local markdown under `.scratch/`. Agents file, triage, and close them with the `gh` CLI, using the triage labels in [triage-labels.md](agents/triage-labels.md). [issue-tracker.md](agents/issue-tracker.md) says how.

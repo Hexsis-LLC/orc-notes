@@ -7,7 +7,7 @@ version = "0.3.0"
 edition = "2024"
 rust-version = "1.100"
 license = "MIT"
-repository = "https://github.com/exaby73/or-notes"
+repository = "https://github.com/Hexsis-LLC/orc-notes"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

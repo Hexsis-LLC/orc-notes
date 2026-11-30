@@ -131,7 +131,7 @@ Settings lays out like a macOS settings pane: a heading over each group, a borde
 
 The backend and the front end build to this contract, so they can be built in parallel. A Rust test and a TypeScript test pin the same list of command names. Each command takes one object of named arguments and returns one object; field names are snake_case, times are RFC 3339 in UTC, and IDs are strings such as `"e12"`, `"f3"`, and `"i4"`, as in the CLI's JSON ([ADR 0004](../adr/0004-cli-output-contract.md)).
 
-The contract matches the core at schema version 5: track `strict-cli`'s human notes, fog resolutions, soft-removed instructions, and skill gate ([#26](https://github.com/exaby73/or-notes/issues/26)), and the next steps, checkpoints, and friction schema 5 adds ([ADR 0010](../adr/0010-tracking-health-schema-version-5.md)). Where the app needs more than the CLI's JSON carries, the core's app reads add it:
+The contract matches the core at schema version 5: track `strict-cli`'s human notes, fog resolutions, soft-removed instructions, and skill gate ([#26](https://github.com/Hexsis-LLC/orc-notes/issues/26)), and the next steps, checkpoints, and friction schema 5 adds ([ADR 0010](../adr/0010-tracking-health-schema-version-5.md)). Where the app needs more than the CLI's JSON carries, the core's app reads add it:
 
 - `FogItem`'s `resolved_at` and `promoted_entry`, which the CLI's fog JSON leaves out;
 - `compare`'s `human_note_diff`, since the core's comparison only says whether the note changed (`human_note_changed`) and never shows its text to the CLI;

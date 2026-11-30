@@ -30,7 +30,7 @@ pub const DISABLED_REASON: &str = "Updates aren't available yet: Orc Notes isn't
 pub const RELEASE_REPOSITORY: &str = crate::names::REPOSITORY;
 
 /// The repository's page.
-pub const REPOSITORY_URL: &str = "https://github.com/exaby73/or-notes";
+pub const REPOSITORY_URL: &str = "https://github.com/Hexsis-LLC/orc-notes";
 
 /// The licence Orc Notes is released under.
 pub const LICENSE: &str = "MIT";

@@ -25,7 +25,7 @@ pub const DATA_DIR_ENV: &str = "ORCNOTES_DATA_DIR";
 pub const SKILL: &str = "orcnotes";
 
 /// The GitHub repository, `owner/name`.
-pub const REPOSITORY: &str = "exaby73/or-notes";
+pub const REPOSITORY: &str = "Hexsis-LLC/orc-notes";
 
 /// The version the app, the CLI, and the skill share.
 pub const VERSION: &str = crate::VERSION;

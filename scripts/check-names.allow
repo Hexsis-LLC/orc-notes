@@ -49,8 +49,3 @@ apps/desktop/src/lib/api/types.ts :: from OR Notes # the move's record type
 apps/desktop/src/lib/prefs/preferences.svelte.ts :: from OR Notes # the moved-data notice's preference
 apps/desktop/src/routes/+page.svelte :: from OR Notes # shows the moved-data notice
 apps/desktop/src/routes/about/+page.svelte :: from OR Notes # the moved-data row in Settings
-
-# Until the owner renames the repository to Hexsis-LLC/orc-notes; T6.1
-# changes these and removes both lines.
-* :: (exaby73|Hexsis-LLC)/or-notes # the repository keeps its old address until the owner renames it (T6.1)
-docs/development/setup.md :: ^cd or-notes$ # the clone's folder, beside the clone URL (T6.1)

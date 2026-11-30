@@ -323,7 +323,7 @@ mod given_a_workspace_fix_policy_for_shell_and_a_shell_key_pending_in_s1 {
 
         assert_eq!(
             settled.settlement.link.as_deref(),
-            Some("https://github.com/exaby73/or-notes/issues/40")
+            Some("https://github.com/Hexsis-LLC/orc-notes/issues/40")
         );
     }
 
@@ -448,7 +448,7 @@ fn surfaced() -> Outcome {
 
 fn filed() -> Outcome {
     Outcome::Filed {
-        link: Reason::new("https://github.com/exaby73/or-notes/issues/40", "link").unwrap(),
+        link: Reason::new("https://github.com/Hexsis-LLC/orc-notes/issues/40", "link").unwrap(),
     }
 }
 

@@ -382,7 +382,7 @@ mod given_a_shell_key_pending_in_s1 {
         "--outcome",
         "filed",
         "--link",
-        "https://github.com/exaby73/or-notes/issues/40",
+        "https://github.com/Hexsis-LLC/orc-notes/issues/40",
     ];
 
     mod when_s1_adds_an_entry {
@@ -731,12 +731,12 @@ mod given_a_workspace_fix_policy_for_shell_and_a_shell_key_pending_in_s1 {
             "--outcome",
             "filed",
             "--link",
-            "https://github.com/exaby73/or-notes/issues/40",
+            "https://github.com/Hexsis-LLC/orc-notes/issues/40",
         ]);
 
         assert_eq!(
             settled["data"]["settlement"]["link"],
-            "https://github.com/exaby73/or-notes/issues/40"
+            "https://github.com/Hexsis-LLC/orc-notes/issues/40"
         );
     }
 
@@ -965,7 +965,7 @@ fn after(env: &Env, advice: &[String], args: &[&str]) -> Run {
         let mut words = vec!["--json"];
         words.extend(command.split_whitespace().skip(1).map(|word| match word {
             "<text>" => "following the advice",
-            "<link>" => "https://github.com/exaby73/or-notes/issues/40",
+            "<link>" => "https://github.com/Hexsis-LLC/orc-notes/issues/40",
             word => word,
         }));
         let run = env.run(&words);

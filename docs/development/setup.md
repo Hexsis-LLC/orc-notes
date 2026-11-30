@@ -12,8 +12,8 @@ How to go from a fresh machine to a passing `task check`, and how to change the 
 ## Set up
 
 ```sh
-git clone https://github.com/exaby73/or-notes.git
-cd or-notes
+git clone https://github.com/Hexsis-LLC/orc-notes.git
+cd orc-notes
 scripts/bootstrap.sh
 task setup
 task check

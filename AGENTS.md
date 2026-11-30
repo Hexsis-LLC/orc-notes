@@ -43,7 +43,7 @@ When you review a pull request, or before you merge one, follow `docs/agents/rev
 
 ### Issue tracker
 
-Issues live in GitHub Issues at `exaby73/or-notes`, worked with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues at `Hexsis-LLC/orc-notes`, worked with the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
