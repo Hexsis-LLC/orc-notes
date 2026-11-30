@@ -2,11 +2,12 @@
 //! the app share, where releases come from, comparing versions, the
 //! once-a-day check, and acknowledging each newer release once.
 //!
-//! It's built and switched off. [`ENABLED`] is the one release switch: while
-//! it's false, [`check`] returns [`Check::Disabled`] without asking any
-//! [`ReleaseSource`], so nothing in Orc Notes makes a network request. The
-//! release track turns it on, and fills in [`UPDATER_ENDPOINT`] and
-//! [`UPDATER_PUBLIC_KEY`].
+//! [`ENABLED`] is the one release switch, on since the release track
+//! (release-homebrew FR-010): while it's false, [`check`] returns
+//! [`Check::Disabled`] without asking any [`ReleaseSource`]. While it's on,
+//! a check asks only while the person's update-check switch is on, and the
+//! automatic one at most once a day. Only the app asks; the CLI reads what
+//! the app's last check found.
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
@@ -18,11 +19,14 @@ use std::sync::Mutex;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-/// The release switch. While it's false, no check runs and nothing reaches
-/// the network; the release track turns it on.
-pub const ENABLED: bool = false;
+/// The release switch: on. While it's false, no check runs and nothing
+/// reaches the network.
+pub const ENABLED: bool = true;
 
-/// Why updates are off, said plainly wherever they're offered.
+/// Why updates are off when the person has turned update checks off.
+pub const CHECKS_OFF_REASON: &str = "Update checks are off. Turn on Check for updates automatically, or run `orcnotes update checks on`.";
+
+/// Why updates are off in a build with the release switch off.
 pub const DISABLED_REASON: &str = "Updates aren't available yet: Orc Notes isn't published, so there's no release to check for or download.";
 
 /// The GitHub repository whose releases carry each bundle: the app, the CLI,
@@ -35,14 +39,16 @@ pub const REPOSITORY_URL: &str = "https://github.com/Hexsis-LLC/orc-notes";
 /// The licence Orc Notes is released under.
 pub const LICENSE: &str = "MIT";
 
-/// A placeholder: the release track sets the updater's endpoint, the
-/// release manifest the app's updater reads. Nothing reads it while
-/// [`ENABLED`] is false.
-pub const UPDATER_ENDPOINT: &str = "RELEASE_TRACK_SETS_THE_UPDATER_ENDPOINT";
+/// The release manifest the app's updater reads: always the newest published
+/// release's `latest.json` (ADR 0013).
+pub const UPDATER_ENDPOINT: &str =
+    "https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/latest.json";
 
-/// A placeholder: the release track sets the public key that verifies each
-/// release's signature. Nothing reads it while [`ENABLED`] is false.
-pub const UPDATER_PUBLIC_KEY: &str = "RELEASE_TRACK_SETS_THE_UPDATER_PUBLIC_KEY";
+/// The public key that verifies each release's signature, as Tauri writes it
+/// (base64 of minisign's `.pub` file): the committed
+/// `packaging/updater/update-key.pub`, which the release's own signature
+/// check reads too.
+pub const UPDATER_PUBLIC_KEY: &str = include_str!("../../../packaging/updater/update-key.pub");
 
 /// The settings file's name in the data folder.
 pub const SETTINGS_FILE: &str = "settings.json";
@@ -300,7 +306,8 @@ pub fn check_when(
 pub struct Status {
     /// Whether this build can update at all ([`ENABLED`]).
     pub enabled: bool,
-    /// Why it can't, when it can't.
+    /// Why nothing will be checked or installed, when nothing will: the
+    /// build can't update, or the person turned update checks off.
     pub reason: Option<&'static str>,
     pub settings: Settings,
     pub settings_path: String,
@@ -315,7 +322,13 @@ pub fn status(path: &Path, current: &str) -> Result<Status> {
     let settings = read(path)?;
     Ok(Status {
         enabled: ENABLED,
-        reason: (!ENABLED).then_some(DISABLED_REASON),
+        reason: if !ENABLED {
+            Some(DISABLED_REASON)
+        } else if !settings.check_for_updates {
+            Some(CHECKS_OFF_REASON)
+        } else {
+            None
+        },
         availability: availability(current, settings.latest_release.as_deref()),
         settings_path: path.display().to_string(),
         settings,
@@ -363,20 +376,58 @@ mod tests {
         use super::*;
 
         #[test]
-        fn then_updates_are_switched_off_until_the_release_track() {
+        fn then_updates_are_switched_on() {
             let dir = folder();
-            let shown = status(&settings_path(dir.path()), "0.2.0").unwrap();
+            let shown = status(&settings_path(dir.path()), "0.3.0").unwrap();
+            assert_eq!((shown.enabled, shown.reason), (true, None));
+        }
+
+        #[test]
+        fn then_the_public_key_is_the_committed_one() {
+            let committed = std::fs::read_to_string(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../packaging/updater/update-key.pub"
+            ))
+            .unwrap();
+            assert_eq!(UPDATER_PUBLIC_KEY, committed);
+        }
+
+        #[test]
+        fn then_the_endpoint_is_the_latest_releases_manifest() {
             assert_eq!(
-                (shown.enabled, shown.reason),
-                (false, Some(DISABLED_REASON))
+                UPDATER_ENDPOINT,
+                "https://github.com/Hexsis-LLC/orc-notes/releases/latest/download/latest.json"
             );
         }
+
+        #[test]
+        fn when_update_checks_are_turned_off_then_the_status_says_why() {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            set_check_for_updates(&path, false).unwrap();
+            assert_eq!(
+                status(&path, "0.3.0").unwrap().reason,
+                Some(CHECKS_OFF_REASON)
+            );
+        }
+    }
+
+    mod given_the_release_switch_off {
+        use super::*;
 
         #[test]
         fn when_a_check_is_asked_for_by_hand_then_no_source_is_asked() {
             let dir = folder();
             let source = Counting::new("9.9.9");
-            let outcome = check(&settings_path(dir.path()), &source, "0.2.0", true, NOW).unwrap();
+            let outcome = check_when(
+                false,
+                &settings_path(dir.path()),
+                &source,
+                "0.2.0",
+                true,
+                NOW,
+            )
+            .unwrap();
             assert_eq!(
                 (outcome, source.asked.get()),
                 (
@@ -386,14 +437,6 @@ mod tests {
                     0
                 )
             );
-        }
-
-        #[test]
-        fn when_a_check_is_due_then_nothing_is_written() {
-            let dir = folder();
-            let path = settings_path(dir.path());
-            check(&path, &Counting::new("9.9.9"), "0.2.0", false, NOW).unwrap();
-            assert!(!path.exists());
         }
     }
 

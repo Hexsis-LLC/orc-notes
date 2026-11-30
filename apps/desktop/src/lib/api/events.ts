@@ -9,7 +9,9 @@ export const eventNames = {
 	/** macOS opened an orcnotes:// reference. */
 	openReference: 'open-reference',
 	/** The person chose About, Open Reference, or Copy Link from the app menu. */
-	menu: 'menu'
+	menu: 'menu',
+	/** An update's download progressed. */
+	updateProgress: 'update-progress'
 } as const;
 
 /** The app menu's items the front end acts on, besides Refresh. */
@@ -31,4 +33,11 @@ export function onOpenReference(handler: (reference: string) => void): Promise<U
 
 export function onMenu(handler: (item: MenuItem) => void): Promise<UnlistenFn> {
 	return listen<{ item: MenuItem }>(eventNames.menu, (event) => handler(event.payload.item));
+}
+
+/** How far an update's download has got, in bytes. */
+export type UpdateProgress = { downloaded: number; total: number | null };
+
+export function onUpdateProgress(handler: (progress: UpdateProgress) => void): Promise<UnlistenFn> {
+	return listen<UpdateProgress>(eventNames.updateProgress, (event) => handler(event.payload));
 }

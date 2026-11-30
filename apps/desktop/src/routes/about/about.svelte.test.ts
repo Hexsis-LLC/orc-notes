@@ -10,24 +10,33 @@ import Page from './+page.svelte';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
 
-// The page's history state; the menu's About Orc Notes names the About section.
-const address = vi.hoisted(() => ({ state: {} as { section?: 'about' } }));
+// The page's history state: the menu's About Orc Notes names the About
+// section, and `orcnotes://update` the Updates section with an update asked for.
+const address = vi.hoisted(() => ({
+	state: {} as { section?: 'about' | 'updates'; update?: boolean }
+}));
 vi.mock('$app/state', () => ({ page: address }));
 
-const disabledReason =
-	"Updates aren't available yet: Orc Notes isn't published, so there's no release to check for or download.";
+const checksOffReason =
+	'Update checks are off. Turn on Check for updates automatically, or run `orcnotes update checks on`.';
 
-const updateStatus = (checkForUpdates = true) => ({
-	enabled: false,
-	reason: disabledReason,
+type Availability =
+	{ state: 'unknown' } | { state: 'up_to_date' } | { state: 'newer'; version: string };
+
+const updateStatus = (
+	checkForUpdates = true,
+	availability: Availability = { state: 'newer', version: '0.3.1' }
+) => ({
+	enabled: true,
+	reason: checkForUpdates ? null : checksOffReason,
 	settings: {
 		check_for_updates: checkForUpdates,
 		last_checked_at: null,
-		latest_release: null,
+		latest_release: availability.state === 'newer' ? availability.version : null,
 		acknowledged_releases: []
 	},
 	settings_path: '/data/settings.json',
-	availability: { state: 'unknown' },
+	availability,
 	repository: 'Hexsis-LLC/orc-notes'
 });
 
@@ -46,7 +55,6 @@ function backend(
 	extra: Parameters<typeof mockBackend>[0] = {}
 ) {
 	return mockBackend({
-		...extra,
 		app_versions: () => ({
 			app: { version: '0.2.0' },
 			cli,
@@ -69,13 +77,16 @@ function backend(
 		update_status: () => updateStatus(),
 		set_update_check: (args) => updateStatus(Boolean(args.enabled)),
 		check_for_updates: () => ({
-			check: { outcome: 'disabled', reason: disabledReason },
+			check: { outcome: 'checked', availability: { state: 'newer', version: '0.3.1' } },
 			status: updateStatus()
 		}),
+		install_update: () => ({ installed: '0.3.1' }),
+		restart_app: () => null,
 		reveal_data_folder: () => null,
 		skill_install: () => skill(true, '0.2.0'),
 		skill_update: () => skill(true, '0.2.0'),
-		skill_remove: () => skill(false, null)
+		skill_remove: () => skill(false, null),
+		...extra
 	});
 }
 
@@ -212,7 +223,7 @@ describe('Given a skill folder the core refuses to touch', () => {
 	});
 });
 
-describe('Given this build, with updates switched off until Orc Notes is published', () => {
+describe('Given update checks on and Orc Notes 0.3.1 out', () => {
 	let calls: Backend;
 
 	beforeEach(async () => {
@@ -223,25 +234,16 @@ describe('Given this build, with updates switched off until Orc Notes is publish
 	afterEach(() => clearMocks());
 
 	describe('When Settings opens', () => {
-		it('Then Check now is disabled, described by the reason', () => {
-			const button = screen.getByRole('button', { name: 'Check now' }) as HTMLButtonElement;
-			const reason = document.getElementById(button.getAttribute('aria-describedby') ?? '');
-
-			expect([button.disabled, reason?.textContent]).toEqual([true, disabledReason]);
+		it('Then the status says 0.3.1 is available', () => {
+			expect(screen.queryByText('Orc Notes 0.3.1 is available.')).not.toBeNull();
 		});
 
-		it('Then updating the app and the CLI are disabled, described by the reason', () => {
-			const buttons = ['Update app', 'Update CLI'].map(
+		it('Then Check now and Update app are enabled', () => {
+			const buttons = ['Check now', 'Update app'].map(
 				(name) => screen.getByRole('button', { name }) as HTMLButtonElement
 			);
-			const described = buttons.map(
-				(b) => document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent
-			);
 
-			expect([
-				buttons.map((b) => b.disabled),
-				described.every((d) => d?.includes(disabledReason))
-			]).toEqual([[true, true], true]);
+			expect(buttons.map((b) => b.disabled)).toEqual([false, false]);
 		});
 
 		it('Then the automatic check switch shows on, as the shared settings say', () => {
@@ -266,6 +268,33 @@ describe('Given this build, with updates switched off until Orc Notes is publish
 				screen.queryByText('MIT') !== null,
 				screen.getByRole('link', { name: 'github.com/Hexsis-LLC/orc-notes' }).getAttribute('href')
 			]).toEqual([true, 'https://github.com/Hexsis-LLC/orc-notes']);
+		});
+	});
+
+	describe('When Update app is pressed', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Update app' }));
+			await settle();
+			flushSync();
+		});
+
+		it('Then the app installs the update', () => {
+			expect(calls.calls.map((c) => c.command)).toContain('install_update');
+		});
+
+		it("Then it asks the person to restart, and doesn't restart by itself", () => {
+			expect([
+				screen.queryByRole('button', { name: 'Restart Orc Notes' }) !== null,
+				calls.calls.some((c) => c.command === 'restart_app')
+			]).toEqual([true, false]);
+		});
+
+		describe('When Restart Orc Notes is pressed', () => {
+			beforeEach(() => userEvent.click(screen.getByRole('button', { name: 'Restart Orc Notes' })));
+
+			it('Then the app restarts', () => {
+				expect(calls.calls.map((c) => c.command)).toContain('restart_app');
+			});
 		});
 	});
 
@@ -342,5 +371,72 @@ describe('Given data the move from OR Notes brought into the data folder', () =>
 		it('Then it says where the untouched original is kept', () => {
 			expect(screen.getByText(backup)).toBeTruthy();
 		});
+	});
+});
+
+describe('Given update checks turned off', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), { update_status: () => updateStatus(false) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('When Settings opens, then Check now and Update app are disabled, described by the reason', () => {
+		const buttons = ['Check now', 'Update app'].map(
+			(name) => screen.getByRole('button', { name }) as HTMLButtonElement
+		);
+		const described = buttons.map(
+			(b) => document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent
+		);
+
+		expect([buttons.map((b) => b.disabled), described]).toEqual([
+			[true, true],
+			[checksOffReason, checksOffReason]
+		]);
+	});
+});
+
+describe('Given Orc Notes up to date', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () => updateStatus(true, { state: 'up_to_date' })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('When Settings opens, then Update app is disabled', () => {
+		const button = screen.getByRole('button', { name: 'Update app' }) as HTMLButtonElement;
+
+		expect(button.disabled).toBe(true);
+	});
+});
+
+describe('Given Settings opened by orcnotes://update, as `orcnotes update` hands off', () => {
+	let calls: Backend;
+
+	beforeEach(async () => {
+		address.state = { section: 'updates', update: true };
+		vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+		calls = backend(found, skill(true, '0.2.0'));
+		await show();
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => {
+		address.state = {};
+		vi.restoreAllMocks();
+		clearMocks();
+	});
+
+	it('When Settings opens, then the app installs the update without a press', () => {
+		expect(calls.calls.filter((c) => c.command === 'install_update').length).toBe(1);
+	});
+
+	it('When the install finishes, then it asks the person to restart', () => {
+		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
 	});
 });

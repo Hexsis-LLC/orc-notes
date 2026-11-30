@@ -57,6 +57,8 @@ export const commandNames = [
 	'update_status',
 	'set_update_check',
 	'check_for_updates',
+	'install_update',
+	'restart_app',
 	'reveal_data_folder',
 	'data_move_record'
 ] as const;
@@ -146,6 +148,8 @@ export const api = {
 	updateStatus: () => call<UpdateStatus>('update_status'),
 	setUpdateCheck: (enabled: boolean) => call<UpdateStatus>('set_update_check', { enabled }),
 	checkForUpdates: () => call<{ check: UpdateCheck; status: UpdateStatus }>('check_for_updates'),
+	installUpdate: () => call<{ installed: string | null }>('install_update'),
+	restartApp: () => call<null>('restart_app'),
 	revealDataFolder: () => call<null>('reveal_data_folder'),
 	dataMoveRecord: () => call<DataMoveRecord | null>('data_move_record')
 };

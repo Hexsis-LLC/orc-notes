@@ -88,6 +88,25 @@ mod given_the_tauri_config {
         );
     }
 
+    // The updater's config is read when the plugin loads, so it must carry
+    // the key the app embeds and the endpoint the core names
+    // (release-homebrew FR-010).
+    #[test]
+    fn then_the_updaters_public_key_is_the_one_the_app_embeds() {
+        assert_eq!(
+            config()["plugins"]["updater"]["pubkey"],
+            orcnotes_core::updates::UPDATER_PUBLIC_KEY
+        );
+    }
+
+    #[test]
+    fn then_the_updater_reads_the_core_s_endpoint() {
+        assert_eq!(
+            config()["plugins"]["updater"]["endpoints"],
+            serde_json::json!([orcnotes_core::updates::UPDATER_ENDPOINT])
+        );
+    }
+
     #[test]
     fn then_the_icons_are_the_icns_the_pngs_and_the_icon_composer_file() {
         assert_eq!(

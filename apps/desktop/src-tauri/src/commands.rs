@@ -7,7 +7,6 @@
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
-use crate::updater::AppReleaseSource;
 use crate::versions;
 use orcnotes_core::entry::{self, ListFilter};
 use orcnotes_core::map::{self, MapScope};
@@ -554,19 +553,34 @@ pub fn set_update_check(state: &AppState, enabled: bool) -> CommandResult {
     update_status(state)
 }
 
-/// Checks for a newer release by hand (FR-037). While updates are switched
-/// off for this build, nothing is asked and nothing reaches the network.
-pub fn check_for_updates(state: &AppState) -> CommandResult {
-    check_for_updates_with(state, &AppReleaseSource)
-}
-
-/// [`check_for_updates`] against `source`.
+/// Checks `source` for a newer release by hand (FR-037), unless the person
+/// turned update checks off, and records what it found in the settings file
+/// the CLI reads. It writes only that file, Orc Notes' own management
+/// (ADR 0007).
 pub fn check_for_updates_with(state: &AppState, source: &dyn ReleaseSource) -> CommandResult {
     let check = updates::check_now(&settings_path(state), source, orcnotes_core::VERSION, true)?;
     Ok(json!({
         "check": check,
         "status": updates::status(&settings_path(state), orcnotes_core::VERSION)?,
     }))
+}
+
+/// The app's automatic check at `now`: it asks `source` only while update
+/// checks are on and no check ran in the last day (release-homebrew
+/// FR-010), and records what it found in the settings file the CLI reads.
+pub fn automatic_check_with(
+    state: &AppState,
+    source: &dyn ReleaseSource,
+    now: time::OffsetDateTime,
+) -> CommandResult {
+    let check = updates::check(
+        &settings_path(state),
+        source,
+        orcnotes_core::VERSION,
+        false,
+        now,
+    )?;
+    value(check)
 }
 
 /// What the move from OR Notes did, from the record it left in the data

@@ -3,14 +3,16 @@
 //! a read never blocks the window's main thread.
 
 use crate::commands::{self, FilterArgs, ScopeArgs, SetupArgs, TargetArgs};
-use crate::error::CommandResult;
+use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
-use tauri::State;
+use crate::updater::{self, AppReleaseSource};
+use serde_json::json;
+use tauri::{AppHandle, Manager, Runtime, State};
 
 /// Every command the app registers, in the contract's order. The front end
 /// pins the same list (ADR 0007): adding one needs review against the
 /// read-only boundary.
-pub const COMMANDS: [&str; 27] = [
+pub const COMMANDS: [&str; 29] = [
     "database_status",
     "workspaces",
     "waiting_on_you",
@@ -36,6 +38,8 @@ pub const COMMANDS: [&str; 27] = [
     "update_status",
     "set_update_check",
     "check_for_updates",
+    "install_update",
+    "restart_app",
     "reveal_data_folder",
     "data_move_record",
 ];
@@ -220,9 +224,37 @@ pub async fn set_update_check(state: State<'_, AppState>, enabled: bool) -> Comm
     result
 }
 
+/// Checks for a newer release through the updater plugin, on a blocking
+/// thread, since the check waits on the network.
 #[tauri::command(rename_all = "snake_case")]
-pub async fn check_for_updates(state: State<'_, AppState>) -> CommandResult {
-    commands::check_for_updates(&state)
+pub async fn check_for_updates<R: Runtime>(app: AppHandle<R>) -> CommandResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        let source = AppReleaseSource::new(app.clone());
+        commands::check_for_updates_with(&app.state::<AppState>(), &source)
+    })
+    .await
+    .map_err(|error| CommandError::new("IO", error.to_string()))?
+}
+
+/// Downloads, verifies, and installs the newest release while update checks
+/// are on (release-homebrew FR-010, FR-011), reporting progress as
+/// `update-progress`, and returns `{installed}`: its version, or null when
+/// this version is the newest. It never restarts the app.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> CommandResult {
+    let status = commands::update_status(&app.state::<AppState>())?;
+    if let Some(reason) = status["reason"].as_str() {
+        return Err(CommandError::new("UPDATES_OFF", reason));
+    }
+    let installed = updater::install(&app).await?;
+    Ok(json!({ "installed": installed }))
+}
+
+/// Restarts the app, when the person asks after an update installed.
+#[tauri::command(rename_all = "snake_case")]
+pub fn restart_app<R: Runtime>(app: AppHandle<R>) {
+    crate::applog::line("restarting after an update");
+    app.restart();
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -264,6 +296,8 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         update_status,
         set_update_check,
         check_for_updates,
+        install_update,
+        restart_app,
         reveal_data_folder,
         data_move_record,
     ]
