@@ -55,11 +55,17 @@ impl Bundle {
     }
 
     /// Writes what the app's last check found.
+    /// Writes what the app's last check, an hour ago, found.
     fn app_found(&self, version: &str) {
+        self.app_found_seconds_ago(version, 3600);
+    }
+
+    /// Writes what the app's last check, `seconds` ago, found.
+    fn app_found_seconds_ago(&self, version: &str, seconds: i64) {
         let path = updates::settings_path(&self.env.data);
         let mut settings = updates::read(&path).unwrap();
         settings.latest_release = Some(version.to_owned());
-        settings.last_checked_at = Some("2026-11-30T09:00:00Z".to_owned());
+        settings.last_checked_at = Some(orcnotes_core::clock::seconds_ago(seconds));
         updates::write(&path, &settings).unwrap();
     }
 
@@ -256,9 +262,36 @@ mod given_the_app_found_this_version_is_the_newest {
         let (_, result) = act();
         let message = result["error"]["message"].as_str().unwrap();
         assert!(
-            message.contains("`orcnotes update`") && message.contains("2026-12-01T09:00:00"),
+            message.contains("`orcnotes update` again after 20"),
             "{message}"
         );
+    }
+}
+
+// The app checks only while it's open, so its last check can be days old;
+// a retry time in the past would be no advice at all (review round 2).
+mod given_the_apps_last_check_three_days_old {
+    use super::*;
+
+    fn act() -> String {
+        let bundle = Bundle::new();
+        bundle.app_found_seconds_ago(orcnotes_core::VERSION, 3 * 86_400);
+        let result = bundle.run(&["update"]);
+        result["error"]["message"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn when_update_runs_then_the_advice_is_to_check_now_and_retry() {
+        let message = act();
+        assert!(
+            message.contains("Check now") && message.contains("`orcnotes update` again"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn when_update_runs_then_the_advice_names_no_time_to_wait_for() {
+        assert!(!act().contains(" after 20"), "{}", act());
     }
 }
 

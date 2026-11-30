@@ -218,16 +218,25 @@ pub fn is_due(settings: &Settings, now: OffsetDateTime) -> bool {
     }
 }
 
-/// When the next automatic check comes due: a day after the last check, or
-/// the last failed one, whichever is later; `None` when none has run.
-pub fn next_check_at(settings: &Settings) -> Option<String> {
+/// When the next automatic check comes due, a day after the last check or
+/// the last failed one, whichever is later, if that's still after `now`.
+/// `None` when none has run, or when it's already due: the app checks only
+/// while it's open, so a due check may wait until it's opened.
+pub fn next_check_at(settings: &Settings, now: OffsetDateTime) -> Option<String> {
     let parsed = |at: &Option<String>| {
         at.as_deref()
             .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok())
     };
     parsed(&settings.last_checked_at)
         .max(parsed(&settings.last_attempted_at))
-        .map(|last| clock::format(last + CHECK_EVERY))
+        .map(|last| last + CHECK_EVERY)
+        .filter(|next| *next > now)
+        .map(clock::format)
+}
+
+/// [`next_check_at`] the current time.
+pub fn next_check_from_now(settings: &Settings) -> Option<String> {
+    next_check_at(settings, OffsetDateTime::now_utc())
 }
 
 /// Whether `version`, a release newer than `current`, still needs its one
