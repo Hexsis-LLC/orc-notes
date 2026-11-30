@@ -114,6 +114,8 @@ Searched every doc, ADR, dated record, the skill, `README.md`, `AGENTS.md`, and 
   - **Docs:** a restore brings back revoked tokens, so the guide says to remove those machines and replace those tokens again (`37782ea`; a "restored" marker on the overview is a possible later safeguard); deploy from `main` until a release has `deploy/sync/` (`a33e1dd`); Dokploy's "Turn off Container" for volume backups (`d074adc`); the overview's CLI network line (`6a3570e`).
   - Spec revisions 2 and 3 record these; T1.5's completed text still names the lockouts, since Cadre refuses to change a completed task's text.
 
+- **For phase 2's client:** the service closes a connection idle for 30 seconds, and Traefik keeps idle backend connections for 90 by default, so a send can rarely land on a just-closed pooled connection and get a 502 from Traefik. The client in T2.1 must retry a request that gets a 502, once and at once. Sends are safe to repeat (ADR 0016). A connect isn't: if its retry gets `CONNECT_TOKEN_INVALID`, the first attempt may have spent the token, so `sync connect` must say to make a new connect token rather than report a bad one. Recorded here, not as a plan revision, as the orchestrator asked.
+
 ### Reusable pattern candidates
 
 - Start an HTTP service in process on port 0 with a temporary data folder, a shifted clock, and a captured log, and drive it with a real HTTP client (`tests/support/mod.rs`): it tests routing, headers, cookies, streams, and limits together.
