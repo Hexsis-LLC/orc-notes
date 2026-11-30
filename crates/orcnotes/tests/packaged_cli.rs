@@ -131,7 +131,7 @@ mod given_an_orcnotes_in_the_current_folder_and_an_empty_path_entry_first {
     #[test]
     fn when_the_packaged_cli_runs_then_the_message_names_it_by_its_full_path() {
         let (machine, envelope) = act();
-        let full = machine.env.repo.join("orcnotes").display().to_string();
+        let full = in_the_current_folder(&machine);
         assert_eq!(envelope["error"]["details"]["shadowing"], full.as_str());
     }
 
@@ -139,7 +139,7 @@ mod given_an_orcnotes_in_the_current_folder_and_an_empty_path_entry_first {
     fn when_the_packaged_cli_runs_then_the_advice_removes_it_by_its_full_path_without_sudo() {
         let (machine, envelope) = act();
         let message = envelope["error"]["message"].as_str().unwrap().to_owned();
-        let full = machine.env.repo.join("orcnotes").display().to_string();
+        let full = in_the_current_folder(&machine);
         assert_eq!(
             (
                 message.contains(&format!("`rm '{full}'`")),
@@ -202,6 +202,20 @@ fn given_an_asdf_shim_first_when_the_packaged_cli_runs_then_the_advice_uninstall
             "asdf reshim rust"
         ])
     );
+}
+
+/// The `orcnotes` in the folder the CLI runs in, as the CLI names it: the
+/// current folder comes from `getcwd`, which resolves symbolic links, such as
+/// macOS's `/var`, a link to `/private/var`, where temporary folders are.
+fn in_the_current_folder(machine: &Machine) -> String {
+    machine
+        .env
+        .repo
+        .canonicalize()
+        .unwrap()
+        .join("orcnotes")
+        .display()
+        .to_string()
 }
 
 /// Runs the package's CLI, as PATH reaches it after the other folder, with
