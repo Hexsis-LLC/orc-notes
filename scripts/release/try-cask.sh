@@ -36,8 +36,9 @@ fail() {
 out=$(cd "$1" && pwd)
 cask="$out/$cask_token.rb"
 [ -f "$cask" ] || fail "$cask doesn't exist; run scripts/release/dry-run.sh"
-archive=$(ls "$out"/*_universal.app.tar.gz 2>/dev/null | head -n 1)
-[ -n "$archive" ] || fail "$out has no universal .app.tar.gz; run scripts/release/dry-run.sh"
+archives=("$out"/*_universal.app.tar.gz)
+[ -f "${archives[0]}" ] || fail "$out has no universal .app.tar.gz; run scripts/release/dry-run.sh"
+archive=${archives[0]}
 
 # --- Refuse before touching Homebrew. ---
 
