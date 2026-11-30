@@ -180,3 +180,27 @@ describe('Given a toast that offers an action', () => {
 		});
 	});
 });
+
+// A screen reader hears that a toast has an action and can reach it from
+// the landmarks (review A).
+describe('Given the toaster', () => {
+	describe('When a toast that offers an action shows', () => {
+		beforeEach(async () => {
+			toasts.show('Links now start orcnotes://.', {
+				action: { label: 'Copy new link', run: () => {} }
+			});
+			await vi.advanceTimersByTimeAsync(0);
+			flushSync();
+		});
+
+		it('Then the polite live region says its action is in the notifications', () => {
+			expect(announcements.message).toBe(
+				'Links now start orcnotes://. Copy new link is in the notifications'
+			);
+		});
+
+		it('Then the toasts are a landmark named Notifications', () => {
+			expect(screen.getByRole('region', { name: 'Notifications' })).toBeTruthy();
+		});
+	});
+});

@@ -11,10 +11,11 @@
 </script>
 
 {#if toasts.items.length > 0}
-	<!-- Each toast is also announced through the app's polite live region. -->
-	<div
+	<!-- Each toast is also announced through the app's polite live region;
+	     the landmark lets a screen reader find a toast's action. -->
+	<section
 		class="toaster"
-		role="presentation"
+		aria-label="Notifications"
 		onpointerenter={() => toasts.pause()}
 		onpointerleave={() => toasts.resume()}
 	>
@@ -38,7 +39,7 @@
 				</button>
 			</div>
 		{/each}
-	</div>
+	</section>
 {/if}
 
 <style>

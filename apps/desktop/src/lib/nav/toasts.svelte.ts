@@ -3,7 +3,7 @@
 // "Link copied". At most two show; a newer one pushes out the oldest. Each
 // goes after two seconds, waiting while the pointer rests on them, and an
 // error stays until it's dismissed, so its reason can be read. Each is
-// announced politely, too.
+// announced politely, too, with where to find its action if it has one.
 
 import type { IconName } from '$lib/components/icons';
 import { announce } from './announce.svelte';
@@ -57,7 +57,8 @@ class Toasts {
 		for (const gone of this.items) if (!kept.includes(gone)) this.#clear(gone.id);
 		this.items = kept;
 		if (!toast.sticky && !this.#paused) this.#arm(toast.id);
-		announce(text);
+		// A screen reader hears where to find the action, too.
+		announce(action ? `${text} ${action.label} is in the notifications` : text);
 		return toast.id;
 	}
 
