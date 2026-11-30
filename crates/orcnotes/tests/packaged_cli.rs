@@ -75,17 +75,16 @@ mod given_another_orcnotes_before_the_packaged_one_on_path {
                 .to_owned();
             assert!(!message.contains("task install"), "{message}");
         }
-    }
 
-    #[test]
-    fn when_the_packaged_cli_runs_then_the_details_list_the_removal_commands_in_order() {
-        let machine = setup();
-        let refused = run_packaged(&machine, &["--json", "skills", "status"]);
-        let quoted = format!("'{}'", machine.shadowing.display());
-        assert_eq!(
-            refused.json()["error"]["details"]["commands"],
-            serde_json::json!([format!("rm {quoted}")])
-        );
+        #[test]
+        fn then_the_details_list_the_removal_commands_in_order() {
+            let (machine, run) = act();
+            let quoted = format!("'{}'", machine.shadowing.display());
+            assert_eq!(
+                run.json()["error"]["details"]["commands"],
+                serde_json::json!([format!("rm {quoted}")])
+            );
+        }
     }
 
     #[test]
