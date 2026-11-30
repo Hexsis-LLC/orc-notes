@@ -4,6 +4,10 @@ How the owner deploys `orcnotes-sync`, the service their own machines sync throu
 
 The service so far is phase 1 of the `sync-service` track: the web UI, machines and their tokens, and the live stream. Orc Notes on your machines gains `orcnotes sync connect` and Settings › Sync in a later release; until then, no work leaves a machine.
 
+## Which version to deploy
+
+Deploy from a release tag once a release includes the service. No release does yet: `v0.3.1` and earlier have no `deploy/sync/`. Until one does, deploy from the `main` branch, or, for the phase 1 check before it merges, from `feat/sync-service`. Wherever these steps say "a release tag", use that branch until then, and switch to tags with the first release that has `deploy/sync/`.
+
 ## What you deploy
 
 - One container, built from this repository by `deploy/sync/Dockerfile`: a static `orcnotes-sync` binary on a distroless image, running as user 65532, with no shell.
@@ -27,7 +31,7 @@ The service reads its settings from environment variables only, and refuses to s
 
 ## On Coolify
 
-1. Add a new resource from this Git repository, with the **Docker Compose** build pack, at a release tag. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`. Coolify runs Compose in the base directory, so the compose file's `build.context: ../..` resolves from there, to the repository's root; with the base directory left at `/`, it would point outside the checkout and Coolify would stop the deployment. This is the setup [Coolify's Docker Compose docs](https://coolify.io/docs/applications/build-packs/docker-compose) give for a compose file in a subfolder with a `..` context. From any other folder, plain `docker compose -f deploy/sync/docker-compose.yml` resolves the context from the compose file's own folder, which is also the repository's root.
+1. Add a new resource from this Git repository, with the **Docker Compose** build pack, at a release tag ([which version](#which-version-to-deploy)). Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`. Coolify runs Compose in the base directory, so the compose file's `build.context: ../..` resolves from there, to the repository's root; with the base directory left at `/`, it would point outside the checkout and Coolify would stop the deployment. This is the setup [Coolify's Docker Compose docs](https://coolify.io/docs/applications/build-packs/docker-compose) give for a compose file in a subfolder with a `..` context. From any other folder, plain `docker compose -f deploy/sync/docker-compose.yml` resolves the context from the compose file's own folder, which is also the repository's root.
 2. Set the domain on the `orcnotes-sync` service with its internal port, such as `https://sync.example.com:8080`. Coolify's Traefik gets the certificate.
 3. Set the environment variables. For `ORCNOTES_SYNC_ADMIN_SECRET`, paste the output of `openssl rand -hex 32`, run on your own machine, and keep it: you sign in with it. Set `ORCNOTES_SYNC_PUBLIC_URL` to the domain, without the port.
 4. Deploy. Coolify uses the compose file's health check, and stops routing to the container while it's unhealthy.
@@ -35,7 +39,7 @@ The service reads its settings from environment variables only, and refuses to s
 
 ## On Dokploy
 
-1. Create a **Compose** service from this Git repository, at a release tag, with the compose path `./deploy/sync/docker-compose.yml`. Use the plain Compose type: Dokploy doesn't build images in Stack mode.
+1. Create a **Compose** service from this Git repository, at a release tag ([which version](#which-version-to-deploy)), with the compose path `./deploy/sync/docker-compose.yml`. Use the plain Compose type: Dokploy doesn't build images in Stack mode.
 2. In the service's **Domains** tab, add your domain for the service `orcnotes-sync`, container port 8080, with Let's Encrypt. Dokploy writes the Traefik labels and joins the service to its network. Use a domain of your own: Dokploy's generated `traefik.me` domains are HTTP only ([Dokploy: generated domains](https://docs.dokploy.com/docs/core/domains/generated)), and machines connect only over HTTPS.
 3. In the **Environment** tab, set `ORCNOTES_SYNC_ADMIN_SECRET` and `ORCNOTES_SYNC_PUBLIC_URL`.
 4. Deploy, open the address, sign in, and add your first machine.
@@ -140,7 +144,7 @@ Then copy `~/orcnotes-sync-backups` to another machine or to storage of your own
 
 ## Upgrade
 
-Point Coolify or Dokploy at the new release tag and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines.
+Point Coolify or Dokploy at the new release tag, or, until a release has the service, the newest `main` ([which version](#which-version-to-deploy)), and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines.
 
 ## When it won't start
 
