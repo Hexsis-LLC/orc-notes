@@ -138,9 +138,12 @@ pub fn ensure_installed_cli() -> Result<()> {
     if let (Ok(running), Some(shadowing)) = (&running, &on_path)
         && is_packaged(running)
     {
-        let remove = removal_of_cli(shadowing);
-        let commands: Vec<String> = remove
-            .split(" && ")
+        // An empty or relative PATH entry names it relative to the current
+        // folder; the message and the advice name it in full.
+        let shadowing = &std::path::absolute(shadowing).unwrap_or_else(|_| shadowing.clone());
+        let commands = removal_of_cli(shadowing);
+        let listed: Vec<String> = commands
+            .iter()
             .map(|command| format!("`{command}`"))
             .collect();
         return Err(Error::new(
@@ -150,10 +153,10 @@ pub fn ensure_installed_cli() -> Result<()> {
                 running.display(),
                 orcnotes_core::names::PRODUCT,
                 shadowing.display(),
-                commands.join(", then "),
+                listed.join(", then "),
             ),
         )
-        .with_details(serde_json::json!({ "shadowing": shadowing, "remove": remove })));
+        .with_details(serde_json::json!({ "shadowing": shadowing, "commands": commands })));
     }
     let running = std::env::current_exe()
         .map(|exe| exe.display().to_string())
@@ -186,11 +189,11 @@ fn is_packaged(exe: &Path) -> bool {
     exe == Path::new(PACKAGED_CLI)
 }
 
-/// The command that removes the `orcnotes` at `binary`, as `binary` came:
-/// with `cargo uninstall` for a `task install` copy cargo's records list,
-/// through asdf for one behind an asdf shim, and with `rm` otherwise, or
-/// `sudo rm` where its folder isn't the user's to change.
-fn removal_of_cli(binary: &Path) -> String {
+/// The commands that remove the `orcnotes` at `binary`, in order, as
+/// `binary` came: with `cargo uninstall` for a `task install` copy cargo's
+/// records list, through asdf for one behind an asdf shim, and with `rm`
+/// otherwise, or `sudo rm` where its folder isn't the user's to change.
+fn removal_of_cli(binary: &Path) -> Vec<String> {
     let name = orcnotes_core::names::CLI;
     if let Some(roots) = asdf_rust_roots_named(binary, name, is_executable) {
         if !roots.is_empty() {
@@ -204,15 +207,18 @@ fn removal_of_cli(binary: &Path) -> String {
                 })
                 .collect();
             steps.push("asdf reshim rust".to_owned());
-            return steps.join(" && ");
+            return steps;
         }
     } else if let Some(root) = cargo_install_root_named(binary, name) {
-        return format!("cargo uninstall --root {} {name}", shell_quote(&root));
+        return vec![format!(
+            "cargo uninstall --root {} {name}",
+            shell_quote(&root)
+        )];
     }
     if binary.parent().is_some_and(renamed::can_write) {
-        format!("rm {}", shell_quote(binary))
+        vec![format!("rm {}", shell_quote(binary))]
     } else {
-        format!("sudo rm {}", shell_quote(binary))
+        vec![format!("sudo rm {}", shell_quote(binary))]
     }
 }
 

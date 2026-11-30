@@ -893,28 +893,38 @@ mod package_manager {
         }
     }
 
-    #[test]
-    fn given_package_manager_delivery_when_a_check_is_asked_for_by_hand_then_no_source_is_asked() {
-        let dir = tempfile::tempdir().unwrap();
-        let source = Counting(Cell::new(0));
-        let outcome = check_delivered(
-            Delivery::PackageManager,
-            &settings_path(dir.path()),
-            &source,
-            "0.3.0",
-            true,
-            OffsetDateTime::now_utc(),
-        )
-        .unwrap();
-        assert_eq!(
-            (outcome, source.0.get()),
-            (
+    mod given_package_manager_delivery_when_a_check_is_asked_for_by_hand {
+        use super::*;
+
+        fn act() -> (Check, usize) {
+            let dir = tempfile::tempdir().unwrap();
+            let source = Counting(Cell::new(0));
+            let outcome = check_delivered(
+                Delivery::PackageManager,
+                &settings_path(dir.path()),
+                &source,
+                "0.3.0",
+                true,
+                OffsetDateTime::now_utc(),
+            )
+            .unwrap();
+            (outcome, source.0.get())
+        }
+
+        #[test]
+        fn then_no_source_is_asked() {
+            assert_eq!(act().1, 0);
+        }
+
+        #[test]
+        fn then_it_is_disabled_with_the_package_manager_s_reason() {
+            assert_eq!(
+                act().0,
                 Check::Disabled {
                     reason: PACKAGE_MANAGER_REASON
-                },
-                0
-            )
-        );
+                }
+            );
+        }
     }
 
     mod given_package_manager_delivery_when_the_status_is_read {
