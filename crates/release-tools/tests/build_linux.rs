@@ -87,18 +87,36 @@ fn build(sandbox: &Sandbox, repo: &Path, env: &[(&str, &str)]) -> Run {
     run(command)
 }
 
+// Used only by the whole builds below, which run on Linux only, so they are
+// gated with them: on macOS, clippy's -D warnings would fail on dead code.
+#[cfg(target_os = "linux")]
 const DRY_RUN: &[(&str, &str)] = &[("RELEASE_DRY_RUN", "1")];
 
+#[cfg(target_os = "linux")]
 fn out(repo: &Path) -> PathBuf {
     repo.join("target/release-bundle-linux")
 }
 
+#[cfg(target_os = "linux")]
 fn version() -> &'static str {
     release_tools::WORKSPACE_VERSION
 }
 
+#[cfg(target_os = "linux")]
 fn asset() -> String {
     format!("Orc.Notes_{}_linux_x86_64.tar.gz", version())
+}
+
+/// The SHA-256 of a file, as sha256sum prints it.
+#[cfg(target_os = "linux")]
+fn sha256(path: &Path) -> String {
+    let output = Command::new("sha256sum").arg(path).output().unwrap();
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_owned()
 }
 
 // A whole build runs on Linux only: it needs GNU tar and sha256sum, as the
@@ -333,6 +351,9 @@ fn given_arm64_linux_when_building_then_it_refuses_naming_linux_x86_64() {
     );
 }
 
+// It gets past the tool check, which needs sha256sum, as the Linux release
+// does; macOS has shasum instead, so it runs on Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn given_webkitgtk_missing_when_building_then_it_names_the_pacman_command_and_builds_nothing() {
     let (sandbox, repo) = repository();
@@ -358,6 +379,8 @@ fn given_webkitgtk_missing_when_building_then_it_names_the_pacman_command_and_bu
     );
 }
 
+// Past the tool check too, so Linux only.
+#[cfg(target_os = "linux")]
 #[test]
 fn given_an_invalid_desktop_file_when_building_then_it_refuses_before_building() {
     let (sandbox, repo) = repository();
@@ -395,15 +418,4 @@ fn given_an_output_folder_outside_target_when_building_then_it_refuses() {
         "{}",
         result.stderr
     );
-}
-
-/// The SHA-256 of a file, as sha256sum prints it.
-fn sha256(path: &Path) -> String {
-    let output = Command::new("sha256sum").arg(path).output().unwrap();
-    String::from_utf8(output.stdout)
-        .unwrap()
-        .split_whitespace()
-        .next()
-        .unwrap()
-        .to_owned()
 }
