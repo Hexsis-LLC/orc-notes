@@ -572,3 +572,48 @@ mod given_another_process_using_the_old_database {
         assert!(base.old().is_dir());
     }
 }
+
+// A symlinked old folder (review B4) is refused, never skipped, so the data
+// can't seem to vanish while the old CLI keeps using it.
+#[cfg(unix)]
+mod given_an_old_data_folder_that_is_a_symbolic_link {
+    use super::*;
+
+    fn setup() -> (Base, PathBuf) {
+        let base = Base::new();
+        drop(base.with_old_folder());
+        let real = base.path().join("elsewhere");
+        std::fs::rename(base.old(), &real).unwrap();
+        std::os::unix::fs::symlink(&real, base.old()).unwrap();
+        (base, real)
+    }
+
+    #[test]
+    fn when_the_folder_is_resolved_then_it_is_refused() {
+        let (base, _) = setup();
+        let error = data_move::resolve(base.path()).unwrap_err();
+        assert_eq!(error.code, ErrorCode::DataMoveFailed);
+        assert!(error.message.contains("symbolic link"), "{}", error.message);
+    }
+
+    #[test]
+    fn when_the_folder_is_resolved_then_no_new_database_is_made() {
+        let (base, _) = setup();
+        let _ = data_move::resolve(base.path());
+        assert!(!base.new_folder().join(names::DATABASE_FILE).exists());
+    }
+
+    #[test]
+    fn when_its_advice_is_followed_then_the_data_moves() {
+        let (base, _) = setup();
+        let error = data_move::resolve(base.path()).unwrap_err();
+        for command in error.message.split('`').skip(1).step_by(2) {
+            let status = std::process::Command::new("sh")
+                .args(["-c", command])
+                .status()
+                .unwrap();
+            assert!(status.success(), "`{command}` failed");
+        }
+        assert!(data_move::resolve(base.path()).unwrap().is_some());
+    }
+}

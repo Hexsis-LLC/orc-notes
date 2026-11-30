@@ -169,6 +169,15 @@ fn resolve_with(base: &Path, hooks: Hooks, wait: Duration) -> Result<Option<Data
 fn holds_old_database(old: &Path) -> Result<bool> {
     match fs::symlink_metadata(old) {
         Ok(meta) if meta.is_dir() => Ok(old.join(legacy::DATABASE_FILE).is_file()),
+        // A link to the real folder: refuse rather than skip, or the old CLI
+        // keeps using the data through the link while Orc Notes starts empty.
+        Ok(meta) if meta.file_type().is_symlink() => {
+            if old.join(legacy::DATABASE_FILE).is_file() {
+                Err(linked_old_folder(old))
+            } else {
+                Ok(false)
+            }
+        }
         Ok(_) => Ok(false),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error.into()),
@@ -566,6 +575,26 @@ fn lock_holder(path: &Path, start: i64, len: i64) -> Result<Option<i32>> {
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn lock_holder(_path: &Path, _start: i64, _len: i64) -> Result<Option<i32>> {
     Ok(None)
+}
+
+/// The refusal for an old data folder that is a symbolic link. Moving it
+/// through the link would leave the marker file inside the linked folder and
+/// the link in place; so the link is replaced by the folder first, which
+/// then moves like any other.
+fn linked_old_folder(old: &Path) -> Error {
+    let target = fs::canonicalize(old).unwrap_or_else(|_| old.to_path_buf());
+    Error::new(
+        ErrorCode::DataMoveFailed,
+        format!(
+            "the data folder from before the rename, {}, is a symbolic link to {}, and Orc Notes moves only a real folder, so the old CLI and Orc Notes never split your data between them; put the folder in place of the link with `rm {}` (which removes the link, not the folder), then `mv {} {}`, then retry",
+            old.display(),
+            target.display(),
+            shell_quote(old),
+            shell_quote(&target),
+            shell_quote(old)
+        ),
+    )
+    .with_details(serde_json::json!({ "step": "symbolic_link", "from": old, "target": target }))
 }
 
 /// A failed move whose undo couldn't put everything back, with the exact
