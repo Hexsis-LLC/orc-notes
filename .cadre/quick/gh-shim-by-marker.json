@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "quickId": "gh-shim-by-marker",
+  "title": "Address PR #48 review: recognise asdf's gh shim by its marker line",
+  "intent": "Address PR #48 review 6107422991 Low: scripts/bootstrap.sh also recognises asdf's gh shim by the `# asdf-plugin:` line asdf writes into every shim, wherever it sits on PATH, keeping the exact $shims/gh check, and the sandbox test gains a case for a shim in another folder.",
+  "outcome": "`scripts/bootstrap.sh` gains `is_asdf_shim`, which reads the first five lines of a file with bash builtins and matches the `# asdf-plugin:` line asdf writes into every shim, so no new tool is needed and a real `gh` binary isn't misread. Bootstrap now refuses when `gh` resolves to `$shims/gh` (kept) or to any file holding that marker, such as the shim in a shims folder an older ASDF_DATA_DIR left on PATH, or a symlinked spelling of the folder. The refusal names the shim it found. When the shim's path ends in `/shims/gh`, the fix is `ASDF_DATA_DIR=<that data folder> asdf plugin remove github-cli`, quoted with printf %q, because the plugin has to be removed from the data folder that holds the shim; otherwise it says to remove the file. Both end with the GitHub CLI install advice as before.",
+  "acceptance": [
+    "Bootstrap refuses when gh resolves to a file with asdf's `# asdf-plugin:` marker in any folder, and still refuses on the exact $shims/gh path",
+    "The refusal names the shim found and an exact command that removes the plugin from the data folder holding it",
+    "A real gh binary and a gh outside asdf still pass the check",
+    "The sandbox test has a case for an asdf gh shim in another folder"
+  ],
+  "affectedPaths": [
+    "scripts/bootstrap.sh"
+  ],
+  "verification": [
+    {
+      "check": "task check (Prettier, ESLint, svelte-check, Vitest, build, cargo fmt --check, clippy -D warnings, every Rust test)",
+      "result": "passed",
+      "evidence": "exit 0; Vitest 606 tests in 56 files passed; Rust 3076 tests passed, 0 failed; svelte-check 0 errors, 0 warnings"
+    },
+    {
+      "check": "Given/When/Then sandbox test of scripts/bootstrap.sh under env -i with temporary HOME, ASDF_DATA_DIR and PATH and a fake asdf that exits 99",
+      "result": "passed",
+      "evidence": "6 passed: no gh refuses; $ASDF_DATA_DIR/shims/gh without a marker refuses with `ASDF_DATA_DIR=<tmp>/asdf asdf plugin remove github-cli`; a marked shim in an older data folder's shims ahead on PATH refuses naming it and `ASDF_DATA_DIR=<tmp>/old-asdf asdf plugin remove github-cli`; a marked shim in a folder not named shims refuses with `remove <path>`; a plain gh and the real /opt/homebrew/bin/gh binary pass the check and reach the fake asdf (exit 99), so no real asdf command ran"
+    },
+    {
+      "check": "The same sandbox test against bootstrap.sh at b373345, in a throwaway Git repository",
+      "result": "passed",
+      "evidence": "The two marked-shim cases reach the fake asdf (exit 99) on the old code, the bug the review found; the exact-path case refuses there with the old message; no gh and both accept cases pass"
+    },
+    {
+      "check": "bash -n scripts/bootstrap.sh",
+      "result": "passed",
+      "evidence": "syntax OK"
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "feb30141701abf90ed4f9b3f536aa48e59877a723c9f96af3d774950a0eac758"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "fcbdd0370f4862a1e961accbaf8a5456a9e8a94168b8d898b8e18bac663545b2"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "47f31e354596f4421469e86b0a6af2db4cc063bf8213ae3a5ac847de955b2d20"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "f94639084b3553c6820b43f2b69139779a0c3671a3139dd4afad5f82b2cd3623"
+    },
+    {
+      "path": ".cadre/quick/gh-machine-dependency.json",
+      "sha256": "9a9ad442e6faf919b2e604abe1c33f9864fdbbbdd40cf30387158f5015bb1d08"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "6d7aaff5430a3d82a958bfa6604c20e2a034947facdaa195faea0e8eedd0eb6a"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T18-32-13-212Z.json",
+      "sha256": "f50ab490cdec565c901858dd3e6b82f798255794b14a9a9a3def7c013987abee"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/plan.md",
+      "sha256": "0ad080842a248fd20dde59cd57f7fe92d6896deb4997e2f9133665c9ba59aa83"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/spec.md",
+      "sha256": "1b5e1c50978b5e89ba7ddf072ed3dd36e32717e9ebff32d7d0ee43d1d469d7fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/state.json",
+      "sha256": "2ca6829e029546dd4a2d24d057e8e7dc390f62c7ccd36d881ec59146f22d8e52"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "gh-machine-dependency"
+  ],
+  "operation": "op:quick-b0da41e873563040f1c3c47ec650c14a",
+  "product": {
+    "baseCommit": "b373345362b9e1f3b5a5071b7fab7ba459310077",
+    "verificationDigest": "9a359650428c61a7c3fc43aa42269c9de22bee56f4a55e6b182d7e8b1884649b",
+    "changes": [
+      {
+        "path": "scripts/bootstrap.sh",
+        "before": {
+          "mode": "100755",
+          "sha256": "46866660d7a38b4630099a7f81f75b3c5c32f08432c8c6afde012d22b45e03b4"
+        },
+        "after": {
+          "mode": "100755",
+          "sha256": "d31278a7c820c8119c20390ff90ac4dafc55113635f62f8c9160eb985391126f"
+        }
+      }
+    ]
+  }
+}

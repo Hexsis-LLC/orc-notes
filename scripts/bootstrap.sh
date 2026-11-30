@@ -60,14 +60,36 @@ case ":$PATH:" in
   *) fail "$shims isn't on your PATH; put it first on PATH (see docs/development/setup.md)" ;;
 esac
 
+# Whether a file is an asdf shim: asdf writes a `# asdf-plugin:` line near the
+# top of every shim, so this finds one in any folder, under any spelling.
+is_asdf_shim() {
+  local line
+  for _ in 1 2 3 4 5; do
+    IFS= read -r line || return 1
+    [[ $line == '# asdf-plugin:'* ]] && return 0
+  done <"$1"
+  return 1
+}
+
 # GitHub CLI is a machine prerequisite, installed outside asdf, so its asdf
-# shim, left by the github-cli plugin this script used to add, must not shadow it.
+# shim, left by the github-cli plugin this script used to add, must not shadow
+# it, whether it sits in $shims or in a shims folder an older ASDF_DATA_DIR left
+# on PATH.
 gh_path=$(command -v gh || true)
 gh_fix="install GitHub CLI from https://cli.github.com or with your platform's package manager (see docs/development/setup.md)"
-case "$gh_path" in
-  '') fail "gh isn't on your PATH; $gh_fix" ;;
-  "$shims/gh") fail "gh resolves to asdf's shim $shims/gh, but asdf no longer manages GitHub CLI; run \`asdf plugin remove github-cli\`, then $gh_fix" ;;
-esac
+[ -n "$gh_path" ] || fail "gh isn't on your PATH; $gh_fix"
+if [ "$gh_path" = "$shims/gh" ] || is_asdf_shim "$gh_path"; then
+  # The plugin is removed from the data folder that holds the shim, which may
+  # not be the current one.
+  case "$gh_path" in
+    */shims/gh)
+      printf -v gh_data '%q' "${gh_path%/shims/gh}"
+      gh_remove="run \`ASDF_DATA_DIR=$gh_data asdf plugin remove github-cli\`"
+      ;;
+    *) gh_remove="remove $gh_path" ;;
+  esac
+  fail "gh resolves to asdf's shim $gh_path, but asdf no longer manages GitHub CLI; $gh_remove, then $gh_fix"
+fi
 
 # .tool-versions is the source of truth for the Rust version; rustup reads
 # rust-toolchain.toml for the components, so the two must name the same one.
