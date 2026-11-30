@@ -13,7 +13,14 @@
 	import { onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, live, onUpdateProgress, type Availability } from '$lib/api';
+	import {
+		api,
+		ApiError,
+		live,
+		onUpdateFinished,
+		onUpdateProgress,
+		type Availability
+	} from '$lib/api';
 	import SkillManager from '$lib/components/about/SkillManager.svelte';
 	import { mismatchMessage } from '$lib/components/about/versions';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
@@ -86,9 +93,19 @@
 	);
 	let installed = $derived(install.state === 'installed' ? install.version : null);
 	onMount(() => {
-		const stop = onUpdateProgress((reported) => (progress = reported)).catch(() => null);
+		const stops = [
+			onUpdateProgress((reported) => (progress = reported)),
+			// Any window's install ending reloads the status here too, so a
+			// reopened Settings leaves Installing… for Restart or Update.
+			onUpdateFinished(() => {
+				progress = null;
+				void updates.refetch();
+			})
+		].map((pending) => pending.catch(() => null));
 		// Stopping fails only when the IPC behind it is already gone.
-		return () => void stop.then((unlisten) => unlisten?.()).catch(() => {});
+		return () => {
+			for (const stop of stops) void stop.then((unlisten) => unlisten?.()).catch(() => {});
+		};
 	});
 
 	let mismatch = $derived(versions.value ? mismatchMessage(versions.value) : null);

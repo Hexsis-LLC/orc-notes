@@ -4,8 +4,10 @@ export {
 	eventNames,
 	onMenu,
 	onOpenReference,
+	onUpdateFinished,
 	onUpdateProgress,
 	type MenuItem,
+	type UpdateFinished,
 	type UpdateProgress
 } from './events';
 export {

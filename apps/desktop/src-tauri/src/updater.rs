@@ -107,6 +107,10 @@ impl Installs {
     }
 }
 
+/// The event that says an install ended, installed or failed, so every open
+/// Settings reloads the update status: `{installed, error}`.
+pub const FINISHED_EVENT: &str = "update-finished";
+
 /// The event that reports an install's download progress to Settings.
 pub const PROGRESS_EVENT: &str = "update-progress";
 

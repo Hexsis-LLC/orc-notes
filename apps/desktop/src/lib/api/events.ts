@@ -11,7 +11,9 @@ export const eventNames = {
 	/** The person chose About, Open Reference, or Copy Link from the app menu. */
 	menu: 'menu',
 	/** An update's download progressed. */
-	updateProgress: 'update-progress'
+	updateProgress: 'update-progress',
+	/** An update install ended: installed, or failed with an error. */
+	updateFinished: 'update-finished'
 } as const;
 
 /** The app menu's items the front end acts on, besides Refresh. */
@@ -40,4 +42,11 @@ export type UpdateProgress = { downloaded: number; total: number | null };
 
 export function onUpdateProgress(handler: (progress: UpdateProgress) => void): Promise<UnlistenFn> {
 	return listen<UpdateProgress>(eventNames.updateProgress, (event) => handler(event.payload));
+}
+
+/** How an update install ended. */
+export type UpdateFinished = { installed: string | null; error: string | null };
+
+export function onUpdateFinished(handler: (finished: UpdateFinished) => void): Promise<UnlistenFn> {
+	return listen<UpdateFinished>(eventNames.updateFinished, (event) => handler(event.payload));
 }

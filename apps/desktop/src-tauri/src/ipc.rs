@@ -7,7 +7,7 @@ use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
 use crate::updater::{self, AppReleaseSource};
 use serde_json::json;
-use tauri::{AppHandle, Manager, Runtime, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 /// Every command the app registers, in the contract's order. The front end
 /// pins the same list (ADR 0007): adding one needs review against the
@@ -249,10 +249,18 @@ pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> CommandResult {
     app.state::<AppState>().install().begin()?;
     let installed = updater::install(&app).await;
     let installs = app.state::<AppState>();
-    match &installed {
-        Ok(version) => installs.install().finish(version.clone()),
-        Err(_) => installs.install().fail(),
-    }
+    let finished = match &installed {
+        Ok(version) => {
+            installs.install().finish(version.clone());
+            json!({ "installed": version, "error": null })
+        }
+        Err(error) => {
+            installs.install().fail();
+            json!({ "installed": null, "error": error.message })
+        }
+    };
+    // Every open Settings, not only the one that asked, reloads the status.
+    let _ = app.emit(updater::FINISHED_EVENT, finished);
     Ok(json!({ "installed": installed? }))
 }
 

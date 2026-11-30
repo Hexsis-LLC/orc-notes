@@ -4,6 +4,7 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SkillStatus } from '$lib/api';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
+import { emit } from '@tauri-apps/api/event';
 import { settle } from '$lib/testing/entries';
 import { toasts } from '$lib/nav/toasts.svelte';
 import { testPage } from '$lib/testing/page.svelte';
@@ -584,5 +585,47 @@ describe('Given Settings already open when orcnotes://app/update arrives', () =>
 	// So going Back to this history entry doesn't install it again.
 	it('Then the request is cleared from the history entry', () => {
 		expect(address.state.update).not.toBe(true);
+	});
+});
+
+describe('Given Settings reopened while another window installs an update', () => {
+	let install: Install;
+
+	beforeEach(async () => {
+		install = { state: 'installing', downloaded: 100, total: 100 };
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () => updateStatus(true, undefined, install)
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When the install finishes', () => {
+		beforeEach(async () => {
+			install = { state: 'installed', version: '0.3.1' };
+			await emit('update-finished', { installed: '0.3.1', error: null });
+			await settle();
+			flushSync();
+		});
+
+		it('Then it asks the person to restart', () => {
+			expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
+		});
+	});
+
+	describe('When the install fails', () => {
+		beforeEach(async () => {
+			install = { state: 'idle' };
+			await emit('update-finished', { installed: null, error: 'the download failed' });
+			await settle();
+			flushSync();
+		});
+
+		it('Then Update app is enabled again', () => {
+			const button = screen.getByRole('button', { name: 'Update app' }) as HTMLButtonElement;
+
+			expect(button.disabled).toBe(false);
+		});
 	});
 });

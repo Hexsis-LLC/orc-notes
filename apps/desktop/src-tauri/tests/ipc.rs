@@ -139,3 +139,21 @@ fn given_an_install_that_failed_when_another_is_asked_for_then_it_is_tried_again
         (true, json!("IO"))
     );
 }
+
+// Every open Settings, not only the one that asked, hears that an install
+// ended, so a reopened one leaves "Installing…" (review round 2, M).
+#[test]
+fn given_an_install_that_fails_then_it_says_it_finished_with_its_failure() {
+    use std::sync::{Arc, Mutex};
+    use tauri::Listener;
+    let seeded = support::seeded();
+    let (app, webview) = webview(seeded.state);
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let log = heard.clone();
+    app.listen(orcnotes_desktop::updater::FINISHED_EVENT, move |event| {
+        log.lock().unwrap().push(event.payload().to_owned());
+    });
+    let _ = invoke(&webview, "install_update", json!({}));
+    let heard: Value = serde_json::from_str(&heard.lock().unwrap()[0]).unwrap();
+    assert!(heard["error"].is_string(), "{heard}");
+}
