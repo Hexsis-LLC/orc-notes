@@ -14,6 +14,8 @@ Changed on 2026-11-28: OR Notes may now check for and download updates to the ap
 
 Changed on 2026-11-29: the source isn't public yet. The repository stays private until it goes public before the first release ([decision](#host-or-notes-on-github)).
 
+Changed on 2026-11-30: the source is public. The owner made the repository public on 2026-11-30, before the 0.3.0 release ([decision](#host-or-notes-on-github)).
+
 Changed on 2026-11-29: an HTTP library among OR Notes's dependencies is allowed; what's forbidden is a network request, apart from the update checks and downloads above. Tauri depends on an HTTP client for its Android and iOS builds, which put one into `Cargo.lock` and failed the CLI's test that no HTTP client crate appears there. The owner decided: "The offline check doesn't need to exist as long as we are just not doing any network requests, which we aren't. That's fine. We don't have to have strict rules that an HTTP library can't be in the dependencies." The test is removed; the desktop app's content security policy, capabilities, and ESLint ban on network APIs still guard against requests ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [issue #17](https://github.com/exaby73/or-notes/issues/17)).
 
 ## Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite
@@ -146,8 +148,10 @@ Changed on 2026-11-29: the repository moved to the Hexsis-LLC organisation, at [
 
 Changed on 2026-11-29: the repository becomes `Hexsis-LLC/orc-notes` with the rename ([decision](#rename-or-notes-to-orc-notes)), and the owner makes it public before the first release, after checking its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 
-
 Changed on 2026-11-30: the owner renamed the repository to [Hexsis-LLC/orc-notes](https://github.com/Hexsis-LLC/orc-notes); GitHub redirects the old address ([decision](#rename-or-notes-to-orc-notes)).
+
+Changed on 2026-11-30: the owner made the repository public on 2026-11-30, before the [0.3.0 release](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0) the same day. This settles when it goes public, the last question this decision left [open](#open).
+
 ## Track issues in GitHub Issues
 
 Accepted on 2026-11-29. Issues live in GitHub Issues at [exaby73/or-notes](https://github.com/exaby73/or-notes/issues), not in local markdown under `.scratch/`. Agents file, triage, and close them with the `gh` CLI, using the triage labels in [triage-labels.md](agents/triage-labels.md). [issue-tracker.md](agents/issue-tracker.md) says how.
@@ -408,5 +412,5 @@ Accepted on 2026-11-30. The owner said: "Push direct to main on README stuff." S
 
 ## Open
 
-- **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)), and the owner makes it public after a check of its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)); the date isn't set.
+Nothing is open.
 

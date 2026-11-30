@@ -2,7 +2,7 @@
 
 How people install, first open, update, and remove Orc Notes. Orc Notes installs only through Homebrew ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). Read this before you change the cask, the release, or anything a person sees while installing.
 
-Orc Notes isn't released yet: the first release is 0.3.0. This page describes how that release installs.
+The first release, [0.3.0](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0), was published on 2026-11-30.
 
 ## Install
 
