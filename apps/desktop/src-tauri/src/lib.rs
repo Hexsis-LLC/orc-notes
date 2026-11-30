@@ -46,7 +46,15 @@ pub fn run() {
             blocked.code, blocked.message
         ));
     }
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // One running app on Linux: a second launch hands its arguments over the
+    // session bus to this one, whose deep-link plugin routes any link, and
+    // shows the window. It comes before any other plugin (ADR 0014).
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        deep_link::second_launch(app)
+    }));
+    let builder = builder
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
