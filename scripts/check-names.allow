@@ -38,7 +38,6 @@ crates/orcnotes-core/tests/renamed.rs # tests of old variables and references
 crates/orcnotes/tests/data_move.rs # tests of the move build an old data folder
 crates/orcnotes/tests/old_inputs.rs # tests of ENV_VAR_RENAMED and REFERENCE_SCHEME_RENAMED
 crates/orcnotes/tests/old_installs.rs # tests of LEGACY_INSTALL_FOUND build old installs
-crates/orcnotes/tests/support/mod.rs # the harness clears any inherited ORNOTES_ variable
 apps/desktop/src-tauri/tests/config.rs # pins the old scheme the app registers
 apps/desktop/src-tauri/tests/data_move_record.rs # the record names the old folder
 apps/desktop/src-tauri/tests/deep_link.rs # tests of old links
@@ -47,10 +46,11 @@ apps/desktop/src/lib/nav/open.test.ts # tests of old links
 apps/desktop/src/lib/markdown/Markdown.test.ts # tests of old links in Markdown
 apps/desktop/src/lib/components/shell/Toaster.svelte.test.ts # tests the old-link toast
 apps/desktop/src/routes/workspaces.svelte.test.ts # tests the moved-data notice
-apps/desktop/src/routes/about/about.svelte.test.ts # tests the moved-data row, and the repository until T6.1
+apps/desktop/src/routes/about/about.svelte.test.ts # tests the moved-data row
 apps/desktop/src-tauri/tauri.conf.json :: ^[[:space:]]*"ornotes"$ # the app registers the old scheme to open old links
 
 # Lines that describe the rename. Each regex covers the old name it allows.
+crates/orcnotes/tests/support/mod.rs :: starts_with\("ORNOTES_"\) # the harness clears any inherited ORNOTES_ variable
 scripts/bootstrap.sh :: build, and test OR Notes # main's script (PR #48) still names the product as it was, wrapped across lines; its next change renames it
 scripts/install-cli.sh :: was `ornotes` before the rename|\$bin/ornotes|every OR Notes build|'<!-- ornotes-skill-version: '|'"ornotes '|closed_quote\}' ornotes # refuses while the old CLI is in ~/.local/bin, by the CLI's rules
 apps/desktop/src/lib/nav/open.ts :: an old OR Notes link|before the rename, ornotes://|'ornotes://' # the router rewrites old links
