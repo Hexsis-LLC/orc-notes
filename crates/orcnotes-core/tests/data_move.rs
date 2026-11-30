@@ -1136,3 +1136,63 @@ mod given_the_new_database_kept_after_a_kill_before_the_files_were_copied {
         }
     }
 }
+
+// A file in the old folder the user can't read stops the move after its
+// commit; the refusal names that file and how to make it readable, not the
+// disk (#51).
+#[cfg(unix)]
+mod given_a_file_in_the_old_folder_the_user_cant_read {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn unreadable(base: &Base) -> PathBuf {
+        let path = base.old().join("ornotes.db.backup-v4-20261129");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        path
+    }
+
+    #[test]
+    fn when_the_move_runs_then_the_refusal_names_the_file() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        let path = unreadable(&base);
+        let error = data_move::resolve(base.path()).unwrap_err();
+        assert_eq!(
+            error.details.unwrap()["path"],
+            path.to_string_lossy().as_ref()
+        );
+    }
+
+    #[test]
+    fn when_the_move_runs_then_the_advice_makes_the_file_readable() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        let path = unreadable(&base);
+        let error = data_move::resolve(base.path()).unwrap_err();
+        assert!(
+            error
+                .message
+                .contains(&format!("`chmod u+r '{}'`", path.display())),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn when_its_advice_is_followed_then_the_next_run_finishes_the_move() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        unreadable(&base);
+        let error = data_move::resolve(base.path()).unwrap_err();
+        for command in error.message.split('`').skip(1).step_by(2) {
+            if command.starts_with("chmod") {
+                let status = std::process::Command::new("sh")
+                    .args(["-c", command])
+                    .status()
+                    .unwrap();
+                assert!(status.success(), "`{command}` failed");
+            }
+        }
+        assert!(data_move::resolve(base.path()).unwrap().is_some());
+    }
+}

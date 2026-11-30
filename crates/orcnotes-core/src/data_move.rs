@@ -613,8 +613,8 @@ fn copy_tree(
     hooks: Hooks,
     placed: &mut usize,
 ) -> Result<()> {
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
+    for entry in fs::read_dir(from).map_err(|error| unreadable(from, error))? {
+        let entry = entry.map_err(|error| unreadable(from, error))?;
         let name = entry.file_name();
         if skip.iter().any(|skipped| name == skipped.as_str()) {
             continue;
@@ -640,6 +640,9 @@ fn copy_tree(
             temporary.push(&name);
             temporary.push(TEMPORARY);
             let temporary = to.join(temporary);
+            // Reading the old file is checked on its own, so a failure there
+            // names that file; the rest is the new folder's disk.
+            File::open(entry.path()).map_err(|error| unreadable(&entry.path(), error))?;
             fs::copy(entry.path(), &temporary)?;
             File::open(&temporary)?.sync_all()?;
             fs::rename(&temporary, &target)?;
@@ -650,6 +653,19 @@ fn copy_tree(
         }
     }
     Ok(())
+}
+
+/// A file or folder in the old folder that couldn't be read, named, so the
+/// refusal can say which and how to fix it.
+fn unreadable(path: &Path, error: std::io::Error) -> Error {
+    Error::new(
+        ErrorCode::Io,
+        format!("reading {} failed: {error}", path.display()),
+    )
+    .with_details(serde_json::json!({
+        "path": path,
+        "permission": error.kind() == std::io::ErrorKind::PermissionDenied,
+    }))
 }
 
 /// Writes the record whole, unless an earlier run did.
@@ -947,8 +963,24 @@ fn failed(step: Step, paths: &Paths, cause: Error) -> Error {
         shell_quote(paths.new.parent().unwrap_or(&paths.new))
     );
     let message = if step.after_commit() {
+        let unreadable = cause
+            .details
+            .as_ref()
+            .and_then(|details| details["path"].as_str())
+            .map(PathBuf::from);
+        let advice = match (&unreadable, &cause.details) {
+            (Some(path), Some(details)) if details["permission"] == true => {
+                let mode = if path.is_dir() { "u+rx" } else { "u+r" };
+                format!(
+                    "make it readable with `chmod {mode} {}`, or move it out of {}",
+                    shell_quote(path),
+                    path.parent().unwrap_or(&paths.old).display()
+                )
+            }
+            _ => disk.clone(),
+        };
         format!(
-            "the data from before the rename is already copied to {}, and nothing was lost, but finishing the move from {} failed ({} failed: {}): {disk}, then run any `{}` command to finish it",
+            "the data from before the rename is already copied to {}, and nothing was lost, but finishing the move from {} failed ({} failed: {}): {advice}, then run any `{}` command to finish it",
             paths.new.display(),
             paths.old.display(),
             step.as_str(),
@@ -977,11 +1009,16 @@ fn failed(step: Step, paths: &Paths, cause: Error) -> Error {
             cause.message,
         )
     };
+    let path = cause
+        .details
+        .as_ref()
+        .and_then(|details| details.get("path").cloned());
     Error::new(ErrorCode::DataMoveFailed, message).with_details(serde_json::json!({
         "step": step.as_str(),
         "from": paths.old,
         "to": paths.new,
         "committed": step.after_commit(),
+        "path": path,
     }))
 }
 
