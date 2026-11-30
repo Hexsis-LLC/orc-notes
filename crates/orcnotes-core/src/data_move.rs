@@ -989,11 +989,19 @@ fn failed(step: Step, paths: &Paths, cause: Error) -> Error {
             .map(PathBuf::from);
         let advice = match (&unreadable, &cause.details) {
             (Some(path), Some(details)) if details["permission"] == true => {
-                let mode = if path.is_dir() { "u+rx" } else { "u+r" };
+                // The folder being copied from, the old folder or its
+                // backup: one recursive `chmod` there makes every file
+                // readable and every folder enterable, whatever the layout.
+                // Moving anything out isn't offered: moving the old folder
+                // itself would leave no backup.
+                let base = paths.old.parent().unwrap_or(&paths.old);
+                let source = path
+                    .ancestors()
+                    .find(|ancestor| ancestor.parent() == Some(base))
+                    .unwrap_or(&paths.old);
                 format!(
-                    "make it readable with `chmod {mode} {}`, or move it out of {}",
-                    shell_quote(path),
-                    path.parent().unwrap_or(&paths.old).display()
+                    "make what it copies from readable with `chmod -R u+rX {}`",
+                    shell_quote(source)
                 )
             }
             _ => disk.clone(),

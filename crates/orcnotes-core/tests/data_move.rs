@@ -1164,15 +1164,15 @@ mod given_a_file_in_the_old_folder_the_user_cant_read {
     }
 
     #[test]
-    fn when_the_move_runs_then_the_advice_makes_the_file_readable() {
+    fn when_the_move_runs_then_the_advice_makes_the_old_folder_readable() {
         let base = Base::new();
         let _conn = base.with_old_folder();
-        let path = unreadable(&base);
+        unreadable(&base);
         let error = data_move::resolve(base.path()).unwrap_err();
         assert!(
             error
                 .message
-                .contains(&format!("`chmod u+r '{}'`", path.display())),
+                .contains(&format!("`chmod -R u+rX '{}'`", base.old().display())),
             "{}",
             error.message
         );
@@ -1266,5 +1266,89 @@ mod given_both_folders_hold_a_database_and_the_old_one_is_kept {
             titles(&base.new_folder().join(names::DATABASE_FILE)),
             vec!["first", "second", "third"]
         );
+    }
+}
+
+// Advice that works whatever the unreadable layout (review 6108650818): one
+// recursive `chmod` on the folder being copied from, and never moving the
+// old folder itself away.
+#[cfg(unix)]
+mod given_an_old_folder_with_parts_the_user_cant_read {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn refused(base: &Base) -> orcnotes_core::Error {
+        data_move::resolve(base.path()).unwrap_err()
+    }
+
+    /// Runs the advice's fix; the `orcnotes` it then names is the next
+    /// resolve.
+    fn follow(error: &orcnotes_core::Error) {
+        let fixes = error
+            .message
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter(|command| command.starts_with("chmod"));
+        for command in fixes {
+            let status = std::process::Command::new("sh")
+                .args(["-c", command])
+                .status()
+                .unwrap();
+            assert!(status.success(), "`{command}` failed");
+        }
+    }
+
+    // A folder that can be listed but not entered.
+    fn with_logs_at_0600(base: &Base) {
+        std::fs::set_permissions(
+            base.old().join("logs"),
+            std::fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn when_a_folder_inside_is_at_0600_then_the_advice_makes_the_whole_folder_readable() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        with_logs_at_0600(&base);
+        let error = refused(&base);
+        assert!(
+            error
+                .message
+                .contains(&format!("`chmod -R u+rX '{}'`", base.old().display())),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn when_a_folder_inside_is_at_0600_and_the_advice_is_followed_then_the_move_finishes() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        with_logs_at_0600(&base);
+        follow(&refused(&base));
+        assert!(data_move::resolve(base.path()).unwrap().is_some());
+    }
+
+    #[test]
+    fn when_the_old_folder_itself_is_unreadable_then_the_advice_never_moves_it_away() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        std::fs::set_permissions(base.old(), std::fs::Permissions::from_mode(0o300)).unwrap();
+        let error = refused(&base);
+        std::fs::set_permissions(base.old(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(!error.message.contains("move it out"), "{}", error.message);
+    }
+
+    #[test]
+    fn when_the_old_folder_itself_is_unreadable_and_the_advice_is_followed_then_the_move_finishes()
+    {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        std::fs::set_permissions(base.old(), std::fs::Permissions::from_mode(0o300)).unwrap();
+        follow(&refused(&base));
+        assert!(data_move::resolve(base.path()).unwrap().is_some());
     }
 }
