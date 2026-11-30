@@ -305,13 +305,20 @@ pub fn check_when(
             return Err(error);
         }
     };
-    change(path, |settings| {
-        settings.last_checked_at = Some(clock::format(now));
-        settings.latest_release = Some(release.version.clone());
-        true
-    })?;
+    record_check(path, &release.version, now)?;
     Ok(Check::Checked {
         availability: availability(current, Some(&release.version)),
+    })
+}
+
+/// Records a check that finished at `now` and found `latest` as the newest
+/// release, as every check does, the install's own included, so the CLI
+/// reads what the app last found.
+pub fn record_check(path: &Path, latest: &str, now: OffsetDateTime) -> Result<Settings> {
+    change(path, |settings| {
+        settings.last_checked_at = Some(clock::format(now));
+        settings.latest_release = Some(latest.to_owned());
+        true
     })
 }
 
@@ -610,6 +617,27 @@ mod tests {
         fn latest(&self) -> Result<Release> {
             self.asked.set(self.asked.get() + 1);
             Err(Error::new(ErrorCode::Io, "offline"))
+        }
+    }
+
+    mod given_the_install_found_a_release {
+        use super::*;
+
+        fn act() -> Settings {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            record_check(&path, "0.3.1", NOW).unwrap();
+            read(&path).unwrap()
+        }
+
+        #[test]
+        fn then_the_newest_release_is_recorded() {
+            assert_eq!(act().latest_release.as_deref(), Some("0.3.1"));
+        }
+
+        #[test]
+        fn then_the_check_time_is_recorded() {
+            assert_eq!(act().last_checked_at, Some(clock::format(NOW)));
         }
     }
 

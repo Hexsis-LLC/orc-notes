@@ -6,6 +6,7 @@
 //! the person asks Settings to install an update.
 
 use crate::error::CommandError;
+use crate::state::AppState;
 use orcnotes_core::updates::{self, Release, ReleaseSource};
 use orcnotes_core::{Error, ErrorCode};
 use serde::Serialize;
@@ -83,7 +84,17 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>) -> Result<Option<String>, C
         return Err(CommandError::new("IO", NOT_LOADED));
     }
     let updater = app.updater().map_err(failed)?;
-    let Some(update) = updater.check().await.map_err(failed)? else {
+    let found = updater.check().await.map_err(failed)?;
+    // The install's check is a check like any other: the CLI reads it.
+    let latest = found
+        .as_ref()
+        .map_or(orcnotes_core::VERSION, |update| update.version.as_str());
+    updates::record_check(
+        &updates::settings_path(app.state::<AppState>().dir()),
+        latest,
+        time::OffsetDateTime::now_utc(),
+    )?;
+    let Some(update) = found else {
         return Ok(None);
     };
     let version = update.version.clone();
