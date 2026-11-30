@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "quickId": "post-release-docs-release-md",
+  "title": "Say in release.md that 0.3.0 was published (PR #57 round 1, Low 1)",
+  "intent": "PR #57 round 1, Low 1: docs/operations/release.md still says nothing has been released; say 0.3.0 was published on 2026-11-30, linking the release, and mark Before the first release as done for 0.3.0.",
+  "outcome": "docs/operations/release.md's opening says the first release, 0.3.0, was published on 2026-11-30, linking the release, instead of saying nothing has been released. Before the first release keeps its heading, which docs/development/setup.md links, and now opens by saying it was done for 0.3.0 on 2026-11-30, with its steps kept as what had to be true before it.",
+  "acceptance": [
+    "release.md no longer says nothing has been released",
+    "release.md links the v0.3.0 release and dates it 2026-11-30",
+    "Before the first release says it was done for 0.3.0, and its anchor still resolves"
+  ],
+  "affectedPaths": [
+    "docs/operations/release.md"
+  ],
+  "verification": [
+    {
+      "check": "scripts/check-names.sh",
+      "result": "passed",
+      "evidence": "Exit 0."
+    },
+    {
+      "check": "Facts and anchors",
+      "result": "passed",
+      "evidence": "gh release view v0.3.0: published 2026-11-30T09:35:57Z. gh repo view: Hexsis-LLC/orc-notes and Hexsis-LLC/homebrew-tap are public. The heading ## Before the first release is unchanged, so docs/development/setup.md's link to #before-the-first-release resolves. The orchestrator relayed that it made the repository public on 2026-11-30 as the owner-approved release step."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "c41f04262cbc468e73895d095691efe19c39177d09ed46eeb73d563930e75e42"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "fcbdd0370f4862a1e961accbaf8a5456a9e8a94168b8d898b8e18bac663545b2"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "e8d8c361625dc20fc5b36f5df93be8efbe5f914d1d79562a79d5279888c8c0f7"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "b9a8624129fd8f7f13c9942d736a166643243bc533431b0b4ba0e8a39531ec19"
+    },
+    {
+      "path": ".cadre/quick/post-release-docs.json",
+      "sha256": "a3fcb92c1949da455ae2246d4a34e02de7c2d443fadb7a278625e26567d32626"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "38996e8a5895e88a29a24c9766ff3ab203eadebb5708f83328ac217a60823708"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T18-32-13-212Z.json",
+      "sha256": "f50ab490cdec565c901858dd3e6b82f798255794b14a9a9a3def7c013987abee"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/plan.md",
+      "sha256": "0ad080842a248fd20dde59cd57f7fe92d6896deb4997e2f9133665c9ba59aa83"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/spec.md",
+      "sha256": "1b5e1c50978b5e89ba7ddf072ed3dd36e32717e9ebff32d7d0ee43d1d469d7fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/state.json",
+      "sha256": "2c910259eaa773c315f9cb859b3182f751647705a703d695e2d521025e80d812"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/executions/execution-2026-11-30T08-49-19-055Z.json",
+      "sha256": "3b4a87c102725f831c41ea8ae37468f6b533d4d9d2c9cf4686f44072064b03ad"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/plan.md",
+      "sha256": "21c3ff6fca23b3abbb90ef62f09a8bde8449b68a24da40f26665e205d721e8e2"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/spec.md",
+      "sha256": "940f9b8e16c3a36526256e1c41c6b88e38c4453eed06deadf66f8d34d78f4308"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/state.json",
+      "sha256": "651bb83e1f075f87074baf4db0a45c593de19dc6db544bcccf3af26f287653c8"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/executions/execution-2026-11-30T08-10-49-670Z.json",
+      "sha256": "d7d0334f47987b6a870d48b0098e0df2816c2548fc3c9e5c3a2520b5be21b0d7"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/plan.md",
+      "sha256": "b4caa6c6a20be654f6651a227b69c46c3008d408f5775162b62449480c40b533"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/spec.md",
+      "sha256": "88c0bf804221d5b5fa672b7e25d39e4f0ad46d6dd5e0226561c1e7430ea071fa"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/state.json",
+      "sha256": "8a0e5565bb9dbfe0cfeb898662062d17eae6c7280175343bfa98e5bf5079897e"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "post-release-docs"
+  ],
+  "operation": "op:quick-f8f1be801eba2a7e902e3c3dac1fa5be",
+  "product": {
+    "baseCommit": "dde810b00a3fc8cf96bfcc023803ea40ae2cd6ba",
+    "verificationDigest": "61c542eef0e9175da52d8ec21373fdf67f9c4b4ca216bcf0a5918112c806d279",
+    "changes": [
+      {
+        "path": "docs/operations/release.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "ab18f2fdfe5e8c73bc97e666522c37a6f493b8581f739893b0556738f3d6f50d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "558658fa32d2466d68135ef8cb117ff8989172987073e03d2eb0281e51c1b377"
+        }
+      }
+    ]
+  }
+}
