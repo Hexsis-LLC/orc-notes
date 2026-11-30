@@ -124,3 +124,18 @@ mod given_a_name_no_command_has {
         assert!(error.to_string().contains("not found"), "{error}");
     }
 }
+
+// An install that fails, here because a mock app has no updater plugin,
+// resets the install's state, so a second attempt is allowed (review round
+// 2).
+#[test]
+fn given_an_install_that_failed_when_another_is_asked_for_then_it_is_tried_again_not_refused() {
+    let seeded = support::seeded();
+    let (_app, webview) = webview(seeded.state);
+    let first = invoke(&webview, "install_update", json!({}));
+    let second = invoke(&webview, "install_update", json!({}));
+    assert_eq!(
+        (first.is_err(), second.unwrap_err()["code"].clone()),
+        (true, json!("IO"))
+    );
+}
