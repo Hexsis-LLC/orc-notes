@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "release-arch-linux",
+  "title": "Release Orc Notes for Arch Linux",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-ff049cb31a0fb5f6d4d61431858599b4",
+    "plan": "op:track-ff049cb31a0fb5f6d4d61431858599b4",
+    "dependencyContext": "op:track-ff049cb31a0fb5f6d4d61431858599b4"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-ff049cb31a0fb5f6d4d61431858599b4"
+    }
+  ]
+}

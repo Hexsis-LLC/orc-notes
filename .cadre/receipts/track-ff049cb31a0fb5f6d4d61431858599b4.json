@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "operationId": "track-ff049cb31a0fb5f6d4d61431858599b4",
+  "kind": "track",
+  "status": "completed",
+  "approvalDigest": "c085e0cfde6abd6a39fac686360f1e2cde4368ba41717ec25808a9affc516f5e",
+  "baseCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "c2c1f6c04a8b53b512517e31809b4c7f032694eba8f892298cedd08f0d8d0605"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/dependency-context.json",
+      "sha256": "5ef92e90ca82274d86688aabc34b6d0e2f0998d55f305ff3aa51389fd7f7a4de"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/learning.md",
+      "sha256": "dde43775c47964885d6d8ebc8350619d586e684547e62ce701193996a8645c61"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/plan.md",
+      "sha256": "85aadd9cbac98cf1f1a1ccef0eb584f005f201b10dd9524c42272694ae16e425"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/spec.md",
+      "sha256": "a5a96aa41355987fa939bcbf6729f990ce44973489f1e8c75c9d0c5b6cef5ebc"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "1c5f4d67e7c2eb5535d59c174d0d9a32bb9aa6f3fa304c70dc8c9a53482ffa20"
+    }
+  ]
+}
