@@ -36,7 +36,7 @@ The service reads its settings from environment variables only, and refuses to s
 ## On Dokploy
 
 1. Create a **Compose** service from this Git repository, at a release tag, with the compose path `./deploy/sync/docker-compose.yml`. Use the plain Compose type: Dokploy doesn't build images in Stack mode.
-2. In the service's **Domains** tab, add your domain for the service `orcnotes-sync`, container port 8080, with Let's Encrypt. Dokploy writes the Traefik labels and joins the service to its network. Use a domain of your own: sslip.io domains are HTTP only.
+2. In the service's **Domains** tab, add your domain for the service `orcnotes-sync`, container port 8080, with Let's Encrypt. Dokploy writes the Traefik labels and joins the service to its network. Use a domain of your own: Dokploy's generated `traefik.me` domains are HTTP only ([Dokploy: generated domains](https://docs.dokploy.com/docs/core/domains/generated)), and machines connect only over HTTPS.
 3. In the **Environment** tab, set `ORCNOTES_SYNC_ADMIN_SECRET` and `ORCNOTES_SYNC_PUBLIC_URL`.
 4. Deploy, open the address, sign in, and add your first machine.
 
