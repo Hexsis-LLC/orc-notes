@@ -13,7 +13,7 @@
 # sudo), so `pacman -Q` is the same before and after, and it checks that.
 # makepkg's folders and HOME are all in one temporary folder. It never opens
 # the app. On the way out, even after a failure or Ctrl-C, it deletes:
-# - the binaries;
+# - the binaries, including the copies build-linux.sh stages for the tarball;
 # - the archive;
 # - the package;
 # - the temporary folder.
@@ -34,7 +34,7 @@ command -v bsdtar >/dev/null || fail "\`bsdtar\` isn't on PATH; ask the owner to
 out=target/release-dry-run-linux
 scratch=$(mktemp -d)
 cleanup() {
-  rm -rf "$scratch"
+  rm -rf "$scratch" "$out/stage"
   rm -f "$out"/*.tar.gz target/release/orcnotes-desktop target/release/orcnotes
 }
 trap cleanup EXIT
