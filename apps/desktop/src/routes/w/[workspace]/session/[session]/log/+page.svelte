@@ -64,7 +64,13 @@
 				</li>
 			{/each}
 		</ol>
-		<LoadMore hasMore={log.hasMore} loading={log.loadingMore} onmore={() => log.loadMore()} />
+		<LoadMore
+			hasMore={log.hasMore}
+			loading={log.loadingMore}
+			onmore={() => log.loadMore()}
+			noun="lines"
+			error={log.olderError?.message ?? null}
+		/>
 	{/if}
 </div>
 

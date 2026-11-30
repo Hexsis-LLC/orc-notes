@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogLine } from '$lib/api';
@@ -150,5 +150,92 @@ describe("Given s1's Log tab on screen, when a live read then fails", () => {
 			screen.getByText(/Couldn't read the latest: The database is busy\./) !== null,
 			texts().length
 		]).toEqual([true, 3]);
+	});
+});
+
+describe("Given s1's Log tab showing its first page, with older lines to load", () => {
+	let release: () => void;
+
+	beforeEach(async () => {
+		at('s1');
+		backend = mockBackend({ session_log: () => ({ lines: three, next_before: 1 }) });
+		render(Page);
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	/** The first page answers, and an older page fails with "The database is busy." */
+	function olderFails() {
+		backend.set({
+			session_log: (args) => {
+				if (args.before == null) return { lines: three, next_before: 1 };
+				throw { code: 'IO', message: 'The database is busy.', details: null };
+			}
+		});
+	}
+
+	describe('When an older page fails', () => {
+		beforeEach(async () => {
+			olderFails();
+			await fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+			await settle();
+			flushSync();
+		});
+
+		it('Then the latest read is not said to have failed', () => {
+			expect(screen.queryByText(/Couldn't read the latest/)).toBeNull();
+		});
+
+		it('Then the end of the list says the older lines failed to load, and offers to try again', () => {
+			expect([
+				screen.getByText(/Couldn't load older lines: The database is busy\./) !== null,
+				screen.getByRole('button', { name: 'Try again' }) !== null
+			]).toEqual([true, true]);
+		});
+	});
+
+	describe('When an older page fails, and then the page moves to session s2', () => {
+		beforeEach(async () => {
+			olderFails();
+			await fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+			await settle();
+			backend.set({ session_log: () => ({ lines: [line(9, 'Started s2.')], next_before: null }) });
+			at('s2');
+			await settle();
+			flushSync();
+		});
+
+		it("Then s1's error is gone", () => {
+			expect(screen.queryByText(/The database is busy/)).toBeNull();
+		});
+	});
+
+	describe('When an older page of s1 is still loading as the page moves to s2, and then it arrives', () => {
+		beforeEach(async () => {
+			backend.set({
+				session_log: (args) => {
+					if (args.session === 's2') return { lines: [line(9, 'Started s2.')], next_before: 5 };
+					if (args.before == null) return { lines: three, next_before: 1 };
+					return new Promise((resolve) => {
+						release = () => resolve({ lines: [line(0, 'Older s1 line.')], next_before: null });
+					});
+				}
+			});
+			await fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+			at('s2');
+			await settle();
+			release();
+			await settle();
+			flushSync();
+		});
+
+		it('Then nothing from it shows in s2, which can still load its own older lines', () => {
+			expect([texts(), screen.getByRole('button', { name: 'Load more' }) !== null]).toEqual([
+				['Started s2.'],
+				true
+			]);
+		});
 	});
 });

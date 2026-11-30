@@ -23,8 +23,10 @@ export function pagedFeed<T>(options: {
 		items: [],
 		next: undefined
 	});
-	let loading = $state(false);
-	let error = $state.raw<ApiError | null>(null);
+	/** The key an older page is loading for, or null. */
+	let loadingFor = $state<string | null>(null);
+	/** The last older page's failure, with the key it was for. */
+	let olderFailure = $state.raw<{ key: string; error: ApiError } | null>(null);
 
 	const current = () =>
 		older.key === options.key() ? older : { key: options.key(), items: [], next: undefined };
@@ -33,8 +35,13 @@ export function pagedFeed<T>(options: {
 		get loading() {
 			return first.loading;
 		},
+		/** The latest read's failure: the live first page. */
 		get error() {
-			return first.error ?? error;
+			return first.error;
+		},
+		/** An older page's failure, for this key only. */
+		get olderError(): ApiError | null {
+			return olderFailure?.key === options.key() ? olderFailure.error : null;
 		},
 		get items(): T[] {
 			const head = first.value?.items ?? [];
@@ -48,21 +55,28 @@ export function pagedFeed<T>(options: {
 			return (page.next === undefined ? first.value?.next : page.next) != null;
 		},
 		get loadingMore() {
-			return loading;
+			return loadingFor === options.key();
 		},
+		/**
+		 * Loads the next older page. Its result or failure is kept only while
+		 * the feed's key is still the one it was asked for.
+		 */
 		async loadMore(): Promise<void> {
+			const key = options.key();
 			const page = current();
 			const cursor = page.next === undefined ? first.value?.next : page.next;
-			if (cursor == null || loading) return;
-			loading = true;
+			if (cursor == null || loadingFor === key) return;
+			loadingFor = key;
 			try {
 				const next = await options.load(cursor);
-				older = { key: options.key(), items: [...page.items, ...next.items], next: next.next };
-				error = null;
+				if (options.key() !== key) return;
+				older = { key, items: [...page.items, ...next.items], next: next.next };
+				olderFailure = null;
 			} catch (reason) {
-				error = ApiError.from(reason);
+				if (options.key() !== key) return;
+				olderFailure = { key, error: ApiError.from(reason) };
 			} finally {
-				loading = false;
+				if (loadingFor === key) loadingFor = null;
 			}
 		}
 	};

@@ -69,7 +69,13 @@
 				</li>
 			{/each}
 		</ol>
-		<LoadMore hasMore={feed.hasMore} loading={feed.loadingMore} onmore={() => feed.loadMore()} />
+		<LoadMore
+			hasMore={feed.hasMore}
+			loading={feed.loadingMore}
+			onmore={() => feed.loadMore()}
+			noun="changes"
+			error={feed.olderError?.message ?? null}
+		/>
 	{/if}
 </div>
 
