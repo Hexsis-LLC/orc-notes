@@ -86,7 +86,8 @@
 	let installed = $derived(install.state === 'installed' ? install.version : null);
 	onMount(() => {
 		const stop = onUpdateProgress((reported) => (progress = reported)).catch(() => null);
-		return () => void stop.then((unlisten) => unlisten?.());
+		// Stopping fails only when the IPC behind it is already gone.
+		return () => void stop.then((unlisten) => unlisten?.()).catch(() => {});
 	});
 
 	let mismatch = $derived(versions.value ? mismatchMessage(versions.value) : null);
