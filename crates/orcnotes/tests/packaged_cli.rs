@@ -5,8 +5,8 @@
 //!
 //! The built CLI stands in for the package's: a debug build takes the path
 //! that counts as packaged from `ORCNOTES_TEST_PACKAGED_CLI`, so no test needs
-//! a file in `/usr/bin`. Every run has `HOME` and `XDG_DATA_HOME` inside the
-//! test's temporary root.
+//! a file in `/usr/bin`. Every run has `HOME`, `XDG_DATA_HOME`, and
+//! `ASDF_DATA_DIR` inside the test's temporary root.
 
 mod support;
 
@@ -151,6 +151,59 @@ mod given_an_orcnotes_in_the_current_folder_and_an_empty_path_entry_first {
     }
 }
 
+// A `task install` copy, which cargo's records under `~/.local` list, is
+// removed with `cargo uninstall`, not `rm`. The advice isn't run: it would
+// run cargo against the temporary folder's records.
+#[test]
+fn given_a_task_install_copy_cargo_lists_when_the_packaged_cli_runs_then_the_advice_is_cargo_uninstall()
+ {
+    let machine = setup();
+    let root = machine.env.home().join(".local");
+    std::fs::write(
+        root.join(".crates2.json"),
+        r#"{"installs":{"orcnotes 0.3.0 (path+file:///checkout/crates/orcnotes)":{}}}"#,
+    )
+    .unwrap();
+    let refused = run_packaged(&machine, &["--json", "skills", "status"]);
+    assert_eq!(
+        refused.json()["error"]["details"]["commands"],
+        serde_json::json!([format!(
+            "cargo uninstall --root '{}' orcnotes",
+            root.display()
+        )])
+    );
+}
+
+// An `orcnotes` behind asdf's shim is removed from each asdf Rust that holds
+// one, then the shim is made again without it. The advice isn't run: it
+// would run asdf.
+#[test]
+fn given_an_asdf_shim_first_when_the_packaged_cli_runs_then_the_advice_uninstalls_it_through_asdf_and_reshims()
+ {
+    let machine = setup();
+    let asdf = machine.env.home().join(".asdf");
+    let shims = asdf.join("shims");
+    let install = asdf.join("installs/rust/1.100.1");
+    std::fs::create_dir_all(&shims).unwrap();
+    std::fs::create_dir_all(install.join("bin")).unwrap();
+    for script in [shims.join("orcnotes"), install.join("bin/orcnotes")] {
+        std::fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+        make_executable(&script);
+    }
+    let path = std::env::join_paths([shims.as_path(), machine.packaged.parent().unwrap()]).unwrap();
+    let refused = run_packaged_with_path(&machine, &path, &["--json", "skills", "status"]);
+    assert_eq!(
+        refused.json()["error"]["details"]["commands"],
+        serde_json::json!([
+            format!(
+                "asdf exec cargo uninstall --root '{}' orcnotes",
+                install.display()
+            ),
+            "asdf reshim rust"
+        ])
+    );
+}
+
 /// Runs the package's CLI, as PATH reaches it after the other folder, with
 /// neither isolating variable set, so the installed-CLI check applies.
 fn run_packaged(machine: &Machine, args: &[&str]) -> Run {
@@ -174,6 +227,7 @@ fn run_packaged_with_path(machine: &Machine, path: &std::ffi::OsStr, args: &[&st
         .env("XDG_DATA_HOME", machine.env.app_data())
         .env("PATH", path)
         .env("ORCNOTES_TEST_PACKAGED_CLI", &machine.packaged)
+        .env("ASDF_DATA_DIR", machine.env.home().join(".asdf"))
         .env_remove("ORCNOTES_DATA_DIR")
         .env_remove("CLAUDE_CONFIG_DIR")
         .output()
