@@ -40,7 +40,7 @@ Do this only for a copy installed from the Hexsis tap.
 
 - The app checks for a newer release at most once a day and updates itself, with the CLI inside it, so both stay on one version. Settings has the switch that turns update checks off.
 - `orcnotes update` hands the update to the app.
-- `brew upgrade` leaves Orc Notes alone, because the cask is marked as updating itself. `brew upgrade --greedy` would reinstall it from the tap; you don't need to.
+- `brew upgrade` leaves Orc Notes alone, because the cask is marked as updating itself. If the app ever can't update itself, `brew upgrade --cask --greedy orc-notes` reinstalls the newest release from the tap and keeps your data.
 
 ## Remove
 

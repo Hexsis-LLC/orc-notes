@@ -4,6 +4,8 @@ status: accepted
 
 # Release pipeline: one universal build, ad-hoc signing, a static updater manifest, and the tap
 
+> Amended on 2026-11-30: there is no CI. Releases are built on the owner's Mac by `scripts/release/build-macos.sh`, uploaded as a draft and then published by `publish-release.sh` with the owner's `gh` login, and the cask is pushed by `update-tap.sh` with the same login; the GitHub Actions workflow, its setup action, the protected `release` environment, and the three secrets are gone. The build reads the updater's key from the owner's files (`~/.orcnotes-release/`) and refuses a key left in the shell; a real release needs a clean tree and the committed public key, and publishing refuses a dry run's build or one whose commit isn't the tag's. The dry run is local (`dry-run.sh`), installing into a temporary app folder from a throwaway tap. The build, the updater, and the tap below are unchanged ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap), [operations/release.md](../operations/release.md)).
+
 Orc Notes ships as one bundle at one version (the desktop app, the `orcnotes` CLI inside it, and the skill), installed only through the Homebrew cask `orc-notes` in `Hexsis-LLC/homebrew-tap`, and updated by the app's Tauri updater from GitHub Releases. Releases are unsigned for now ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). This ADR records how the release is built and published, which is hard to change once installed apps depend on it: the updater's manifest address, its platform keys, and its signing key are fixed in every copy people have. [operations/release.md](../operations/release.md) is the runbook.
 
 ## The build

@@ -21,7 +21,7 @@ Start with [AGENTS.md](../AGENTS.md), then [product-decisions.md](product-decisi
 
 - [operations/install.md](operations/install.md): how people install Orc Notes with Homebrew, open it the first time while releases are unsigned, update it, and remove it. Read before you change the cask, the release, or anything a person sees while installing.
 - [operations/rename-from-or-notes.md](operations/rename-from-or-notes.md): how a machine that ran OR Notes moves to Orc Notes (the data folder's one-time move and its backup, removing old installs, renaming variables, updating stored instructions), and how to go back. Read before you upgrade such a machine.
-- [operations/release.md](operations/release.md): how a release is built, checked, and published, its secrets and how to create each one, and what must be true before the first release. Read before you change the release workflow, `scripts/release/`, `crates/release-tools/`, or `packaging/`, or cut a release.
+- [operations/release.md](operations/release.md): how a release is built on the owner's Mac, checked, and published, the updater's key it signs with, the local dry run, and what must be true before the first release. Read before you change `scripts/release/`, `crates/release-tools/`, or `packaging/`, or cut a release.
 
 ## Development
 
