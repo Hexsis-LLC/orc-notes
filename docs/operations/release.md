@@ -93,7 +93,7 @@ In order:
 
    ```sh
    git clone --mirror git@github.com:Hexsis-LLC/orc-notes.git <scratch folder>/orc-notes.git
-   gitleaks git <scratch folder>/orc-notes.git --log-opts="--all" --redact
+   gitleaks git <scratch folder>/orc-notes.git --log-opts="--all --diff-merges=first-parent" --redact
    ```
 
 5. The repository is public:
