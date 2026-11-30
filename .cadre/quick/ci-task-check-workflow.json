@@ -1,0 +1,230 @@
+{
+  "schemaVersion": 1,
+  "quickId": "ci-task-check-workflow",
+  "title": "Run task check on every pull request on the owner's self-hosted runners",
+  "intent": "Add the repository's first GitHub Actions workflow, which runs task check on every pull request and on pushes to main on the owner's self-hosted runners (egr-ubuntu-24.04), record the owner's 2026-11-30 decision, and say in the docs that CI runs there and doesn't replace the manual macOS check.",
+  "outcome": "`.github/workflows/check.yml` runs on `pull_request` and on `push` to `main`, on `egr-ubuntu-24.04`, with `permissions: contents: read`, no secrets, a 90-minute limit, and a concurrency group per pull request that cancels a superseded run (each push to main runs to the end). It checks out without persisted credentials, installs the desktop crate's Linux libraries with apt (build-essential, pkg-config, libwebkit2gtk-4.1-dev, libgtk-3-dev, libsoup-3.0-dev, libjavascriptcoregtk-4.1-dev, libdbus-1-dev), installs asdf 0.20.2 with asdf-vm/actions/setup, caches asdf's plugins, installs and shims (keyed on .tool-versions and bootstrap.sh, without Cargo's registry), runs scripts/bootstrap.sh, caches Cargo's registry and git downloads, target/, and the pnpm store, then runs `task setup` and `task check`; a skills-lock.json rewritten by task setup doesn't fail it. Every action is pinned by commit: checkout v7.0.1, cache v6.1.0, asdf-vm/actions v4.0.1. The register gains 'Check every pull request on our own runners' with the owner's words, and a Changed note on the Homebrew release entry narrows 'Ignore GitHub CI' to releases. setup.md gains a Continuous integration section (Linux only; a green run doesn't replace task check on a Mac; releases don't use CI); AGENTS.md's Check your work section and docs/README.md point at it; release.md says releases don't use CI; ADR 0013 gains a dated note. skills-lock.json carries the three newer skill hashes task setup recorded.",
+  "acceptance": [
+    "The workflow runs task check on pull_request and on push to main on runs-on egr-ubuntu-24.04, with permissions contents: read, no secrets, actions pinned by full commit SHA, a concurrency group cancelling superseded pull-request runs, and a time limit.",
+    "It installs the pinned tools through asdf and scripts/bootstrap.sh, the Tauri Linux libraries with apt, and caches asdf installs, Cargo's registry and target, and the pnpm store.",
+    "A skills-lock.json rewritten by task setup doesn't fail the job.",
+    "The register records the owner's 2026-11-30 decision, and setup.md says CI runs on the self-hosted runners and that a green run doesn't replace the manual macOS check; release.md and ADR 0013 still say releases don't use CI."
+  ],
+  "affectedPaths": [
+    ".github/workflows/check.yml",
+    "AGENTS.md",
+    "docs/README.md",
+    "docs/adr/0013-release-pipeline.md",
+    "docs/development/setup.md",
+    "docs/operations/release.md",
+    "docs/product-decisions.md",
+    "skills-lock.json"
+  ],
+  "verification": [
+    {
+      "check": "task check",
+      "result": "passed",
+      "evidence": "task setup exited 0, then task check exited 0 on macOS: Prettier, ESLint, svelte-check, Vitest 678 passed, the front-end build, check-names, cargo fmt --check, clippy -D warnings, and 3,476 Rust tests passed, 0 failed."
+    },
+    {
+      "check": "actionlint 1.7.12 on .github/workflows/check.yml",
+      "result": "passed",
+      "evidence": "Only finding: runner-label, the custom self-hosted label egr-ubuntu-24.04 that actionlint doesn't know; no syntax, expression, or action-input errors."
+    },
+    {
+      "check": "pinned action SHAs",
+      "result": "passed",
+      "evidence": "gh api resolved actions/checkout v7.0.1 to 3d3c42e5aac5ba805825da76410c181273ba90b1, actions/cache v6.1.0 to 55cc8345863c7cc4c66a329aec7e433d2d1c52a9, and asdf-vm/actions v4.0.1 to b7bcd026f18772e44fe1026d729e1611cc435d47, each the latest release."
+    },
+    {
+      "check": "agreement search",
+      "result": "passed",
+      "evidence": "git grep for CI, GitHub Actions, and .github/: release.md amended (releases don't use CI); ADR 0013 gets a dated note; the register's Homebrew release entry gets a Changed note; ADR 0014 and the Arch Linux register entry speak of releases only and still agree. .cadre track specs for release-homebrew and release-arch-linux speak of releases and are left to Cadre."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "c41f04262cbc468e73895d095691efe19c39177d09ed46eeb73d563930e75e42"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "fcbdd0370f4862a1e961accbaf8a5456a9e8a94168b8d898b8e18bac663545b2"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "e8d8c361625dc20fc5b36f5df93be8efbe5f914d1d79562a79d5279888c8c0f7"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "b9a8624129fd8f7f13c9942d736a166643243bc533431b0b4ba0e8a39531ec19"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "38996e8a5895e88a29a24c9766ff3ab203eadebb5708f83328ac217a60823708"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/state.json",
+      "sha256": "c10783d7b4be570fe78f2ce67d59d8711d428f33fa641ccfdfc1f2fbda541399"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T14-04-40-996Z.json",
+      "sha256": "89e232046724603ef902468e42128f8faeebf4748266628b7c1e6667e0568cb1"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/plan.md",
+      "sha256": "bdd238cc18e1e157ebe6c1546f24213737e46b0d1ebe71b92bcc7914c75d36fd"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/spec.md",
+      "sha256": "2761a0f5bc8dbaff17d02283a59acc195515dd36b7c400e35671b294f6518767"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "a7a93305c9db3d3278362a7507222a183065b6530d15b5bda08b54468a8f8d4c"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/state.json",
+      "sha256": "5e757d88343c43ab4461e6b9bf2bab0723d13df98116eb5565055537fc2370fe"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/state.json",
+      "sha256": "104aa70e2fcf5df751a5ab8adca7db177ad980063720a331a84aa059d138b289"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-5afa5161faf644f3321b08661c4baa66",
+  "product": {
+    "baseCommit": "c6c3a912fffa662f63b40b744bb0ad2a10655c3e",
+    "verificationDigest": "9b6d9c509a6f1886bbfb5e3fb0de4b6036ab31e5514afcd0973741e23598ea2f",
+    "changes": [
+      {
+        "path": ".github/workflows/check.yml",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "70888b21c762cfc67245ca6559d765928dfcad7f44b96697fd1fafa6c8caad6b"
+        }
+      },
+      {
+        "path": "AGENTS.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "39d45bbc0b8fd71b178e700d8cce42ccae44930bd6d1be837083867be1a68b43"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "4b56f7b2d79e61bbaa3a64a1528ad499da5aec36750577da2b7877a02f18c588"
+        }
+      },
+      {
+        "path": "docs/README.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "acc68c9dc7395a75d6ca6201f3b14bc0d5cbff025ded8266e8e8345ec3179d36"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "81f2cfb401ad2c5919474f5f29d7bc9157b4959b00b2afcc5cb52f35ecf66d41"
+        }
+      },
+      {
+        "path": "docs/adr/0013-release-pipeline.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "3453bd6b82b41e844625725d39db050e23b23bf14006bc6714b962102c70d78c"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "59b32a7232f72c936b4e969b6ee9e5ad937a3abe658963e7cb0bf3e6d8a19ac8"
+        }
+      },
+      {
+        "path": "docs/development/setup.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "f6a09c114be16257391d50740d567b864d3dda69632bd1774fc7a10157093bcf"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "fddd5fa7925adcf57487d65015061c80074e21abaeec6cf185a79e99224e12bd"
+        }
+      },
+      {
+        "path": "docs/operations/release.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "558658fa32d2466d68135ef8cb117ff8989172987073e03d2eb0281e51c1b377"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "72238ad3b2bea65040241398be92f2d09e4c47efd98ebbaccfe1a23110c1465c"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "34d379872c645be0d9037783e0714f4718d3b1bb0b5dd561d64f6ae9c1ebad07"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "bdfbaf4d342c2a0642b87d06f8ec88e61d6f3b9c2ff574d636f9f0e0dd2c1c67"
+        }
+      },
+      {
+        "path": "skills-lock.json",
+        "before": {
+          "mode": "100644",
+          "sha256": "848c2944a7b977af05a79ac20b6548983143dbb247bc95e28c0bc0aac64a6e16"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "941a015f3580f39ec2d9828c6849f22355b7aaefe5ed8b4bf33636f26947523b"
+        }
+      }
+    ]
+  }
+}

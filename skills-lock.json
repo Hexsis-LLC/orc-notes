@@ -23,7 +23,7 @@
       "source": "mattpocock/skills",
       "sourceType": "github",
       "skillPath": "skills/engineering/domain-modeling/SKILL.md",
-      "computedHash": "7d4453f798d7785c945972abe0871493caf884fa3ee82725cc71e783de6176ea"
+      "computedHash": "ac7f5e4da794edf7939deeef09bce56c3e5d24de32d63c04eea2b8adb8b05880"
     },
     "git-committer": {
       "source": "Hexsis-LLC/skills",
@@ -71,7 +71,7 @@
       "source": "exaby73/skills",
       "sourceType": "github",
       "skillPath": "orchestrate/SKILL.md",
-      "computedHash": "f2c9fae57ab340ab3e201e8241e41b0d37a0365ad39311b4b047b1dcf5b53dd6"
+      "computedHash": "6c26e82dd1c1860af08b405f925570215cde6d578b4d07dc1f4dbd91609102f1"
     },
     "pair-review": {
       "source": "Hexsis-LLC/skills",
@@ -95,7 +95,7 @@
       "source": "mattpocock/skills",
       "sourceType": "github",
       "skillPath": "skills/engineering/setup-matt-pocock-skills/SKILL.md",
-      "computedHash": "9659e7025d4cf1c0a0b40ddff32ed4b8debb87a4b20d7a52ff89c506a638df69"
+      "computedHash": "250dfb7ffcadc1e860f3fb5a9b33772a906e8ed6f95a0ce601b1e8ecbe05a306"
     },
     "svelte-code-writer": {
       "source": "sveltejs/ai-tools",
