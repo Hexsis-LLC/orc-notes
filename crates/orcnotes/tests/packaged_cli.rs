@@ -12,7 +12,7 @@ mod support;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use support::{Env, Run, built_binary, link_file};
+use support::{Env, Run, built_binary, inherited_variables, link_file};
 
 /// A machine with the package's CLI in one folder and another `orcnotes`
 /// in a folder before it on PATH.
@@ -234,7 +234,8 @@ fn run_packaged(machine: &Machine, args: &[&str]) -> Run {
 /// Runs the package's CLI with `path` as PATH, with neither isolating
 /// variable set.
 fn run_packaged_with_path(machine: &Machine, path: &std::ffi::OsStr, args: &[&str]) -> Run {
-    let output = Command::new(&machine.packaged)
+    let mut command = Command::new(&machine.packaged);
+    command
         .args(args)
         .current_dir(&machine.env.repo)
         .env("HOME", machine.env.home())
@@ -243,9 +244,11 @@ fn run_packaged_with_path(machine: &Machine, path: &std::ffi::OsStr, args: &[&st
         .env("ORCNOTES_TEST_PACKAGED_CLI", &machine.packaged)
         .env("ASDF_DATA_DIR", machine.env.home().join(".asdf"))
         .env_remove("ORCNOTES_DATA_DIR")
-        .env_remove("CLAUDE_CONFIG_DIR")
-        .output()
-        .unwrap();
+        .env_remove("CLAUDE_CONFIG_DIR");
+    for name in inherited_variables() {
+        command.env_remove(name);
+    }
+    let output = command.output().unwrap();
     Run {
         code: output.status.code().unwrap_or(-1),
         stdout: String::from_utf8(output.stdout).unwrap(),
