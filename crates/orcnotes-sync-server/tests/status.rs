@@ -215,15 +215,9 @@ mod given_an_open_stream {
         let (_service, _session, mut stream) = setup().await;
         stream.next_event("hello", WAIT).await;
 
-        let received = stream.read_for(Duration::from_millis(1500)).await;
+        let arrived = stream.keep_alives(2, WAIT).await;
 
-        assert!(
-            received
-                .lines()
-                .filter(|line| line.starts_with(':'))
-                .count()
-                >= 2
-        );
+        assert!(arrived >= 2);
     }
 
     #[tokio::test]

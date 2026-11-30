@@ -342,15 +342,24 @@ impl Stream {
         }
     }
 
-    /// Reads for `within`, returning everything received.
-    pub async fn read_for(&mut self, within: Duration) -> String {
+    /// Reads until `count` keep-alive comment lines have arrived, or `within`
+    /// passes or the stream ends first. Returns how many arrived.
+    pub async fn keep_alives(&mut self, count: usize, within: Duration) -> usize {
         let deadline = tokio::time::Instant::now() + within;
-        while let Ok(Ok(Some(bytes))) =
-            tokio::time::timeout_at(deadline, self.response.chunk()).await
-        {
-            self.buffer.push_str(&String::from_utf8_lossy(&bytes));
+        loop {
+            let seen = self
+                .buffer
+                .lines()
+                .filter(|line| line.starts_with(':'))
+                .count();
+            if seen >= count {
+                return seen;
+            }
+            match tokio::time::timeout_at(deadline, self.response.chunk()).await {
+                Ok(Ok(Some(bytes))) => self.buffer.push_str(&String::from_utf8_lossy(&bytes)),
+                _ => return seen,
+            }
         }
-        self.buffer.clone()
     }
 
     fn take_event(&mut self, name: &str) -> Option<String> {
