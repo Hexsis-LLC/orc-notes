@@ -9,6 +9,7 @@
 	here touches only Orc Notes itself (ADR 0007).
 -->
 <script lang="ts">
+	import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 	import { openUrl } from '@tauri-apps/plugin-opener';
 	import { onMount, untrack } from 'svelte';
 	import { replaceState } from '$app/navigation';
@@ -31,6 +32,7 @@
 	import RelativeTime from '$lib/format/RelativeTime.svelte';
 	import { toasts } from '$lib/nav/toasts.svelte';
 	import { setCrumbs } from '$lib/nav/current.svelte';
+	import { currentPlatform } from '$lib/platform';
 
 	const versions = live(() => api.appVersions());
 	const updates = live(() => api.updateStatus());
@@ -202,6 +204,26 @@
 			toasts.error(`Couldn't show the data folder: ${ApiError.from(reason).message}`);
 		}
 	}
+
+	// On Linux the system package manager updates Orc Notes, so Updates
+	// gives the commands that update the package, and nothing checks or
+	// installs (release-arch-linux FR-007).
+	const linux = currentPlatform() === 'linux';
+	let packageCommands = $derived(updates.value?.package_update_commands ?? []);
+	let systemUpdates = $derived(
+		versions.value
+			? `Orc Notes ${versions.value.app.version} updates with your system.`
+			: 'Orc Notes updates with your system.'
+	);
+
+	async function copyCommands() {
+		try {
+			await writeText(packageCommands.join('\n'));
+			toasts.show('Commands copied');
+		} catch (reason) {
+			toasts.error(`Couldn't copy the commands: ${ApiError.from(reason).message}`);
+		}
+	}
 </script>
 
 <div class="settings">
@@ -215,82 +237,101 @@
 
 	<div class="updates" {@attach scrollToUpdates}>
 		<SettingsGroup id="updates-title" title="Updates">
-			<SettingsRow id="auto-check" label="Check for updates automatically">
-				{#snippet value()}
-					<span>At most once a day. The <code>orcnotes</code> CLI shares this setting.</span>
-				{/snippet}
-				{#snippet control()}
-					<Switch
-						labelledby="auto-check"
-						checked={updates.value?.settings.check_for_updates ?? true}
-						disabled={!updates.value}
-						onchange={(on) => void setCheck(on)}
-					/>
-				{/snippet}
-			</SettingsRow>
-			<SettingsRow label="Status">
-				{#snippet value()}
-					<span id="update-reason" class={{ off: releaseReason }}>
-						{#if releaseReason}{releaseReason}{:else if updates.value}{describe(
-								updates.value.availability
-							)}{/if}
-					</span>
-				{/snippet}
-			</SettingsRow>
-			<SettingsRow label="Last checked">
-				{#snippet value()}
-					{#if updates.value?.settings.last_checked_at}
-						<RelativeTime iso={updates.value.settings.last_checked_at} />
-					{:else}
-						<span>Never</span>
-					{/if}
-				{/snippet}
-				{#snippet control()}
-					<ActionButton
-						disabled={!updates.value || releaseReason !== null}
-						describedby={releaseReason ? 'update-reason' : undefined}
-						onclick={() => void checkNow()}
-					>
-						Check now
-					</ActionButton>
-				{/snippet}
-				{#snippet note()}
-					{#if updateError}<span role="alert">{updateError}</span>{/if}
-				{/snippet}
-			</SettingsRow>
-			<SettingsRow label="Update">
-				{#snippet value()}
-					<!-- Only the stage is announced, never each percent. -->
-					<span id="update-stage" class="stage" role="status">{stage}</span>
-					{#if installing && !downloaded}
-						<span class="installing">
-							<progress
-								aria-label="Update download"
-								max={installing.total ?? undefined}
-								value={installing.total ? installing.downloaded : undefined}
-							></progress>
-							{#if percent !== null}<span>{percent}%</span>{/if}
-						</span>
-					{:else if !installed && !installing && !failed}
-						<span>
-							Downloads, verifies, and installs the newest release, with the CLI inside it.
-						</span>
-					{/if}
-				{/snippet}
-				{#snippet control()}
-					{#if installed}
-						<ActionButton primary onclick={() => void restart()}>Restart Orc Notes</ActionButton>
-					{:else}
+			{#if linux}
+				<SettingsRow label="Updates">
+					{#snippet value()}
+						<span>{systemUpdates} To update it, run these in a terminal, in order:</span>
+						<div role="group" aria-label="Commands that update Orc Notes">
+							<pre class="commands">{packageCommands.join('\n')}</pre>
+						</div>
+					{/snippet}
+					{#snippet control()}
 						<ActionButton
-							disabled={!newer || releaseReason !== null || installing !== null}
-							describedby={releaseReason ? 'update-reason' : undefined}
-							onclick={() => void installUpdate()}
+							disabled={packageCommands.length === 0}
+							onclick={() => void copyCommands()}
 						>
-							Update app
+							Copy commands
 						</ActionButton>
-					{/if}
-				{/snippet}
-			</SettingsRow>
+					{/snippet}
+				</SettingsRow>
+			{:else}
+				<SettingsRow id="auto-check" label="Check for updates automatically">
+					{#snippet value()}
+						<span>At most once a day. The <code>orcnotes</code> CLI shares this setting.</span>
+					{/snippet}
+					{#snippet control()}
+						<Switch
+							labelledby="auto-check"
+							checked={updates.value?.settings.check_for_updates ?? true}
+							disabled={!updates.value}
+							onchange={(on) => void setCheck(on)}
+						/>
+					{/snippet}
+				</SettingsRow>
+				<SettingsRow label="Status">
+					{#snippet value()}
+						<span id="update-reason" class={{ off: releaseReason }}>
+							{#if releaseReason}{releaseReason}{:else if updates.value}{describe(
+									updates.value.availability
+								)}{/if}
+						</span>
+					{/snippet}
+				</SettingsRow>
+				<SettingsRow label="Last checked">
+					{#snippet value()}
+						{#if updates.value?.settings.last_checked_at}
+							<RelativeTime iso={updates.value.settings.last_checked_at} />
+						{:else}
+							<span>Never</span>
+						{/if}
+					{/snippet}
+					{#snippet control()}
+						<ActionButton
+							disabled={!updates.value || releaseReason !== null}
+							describedby={releaseReason ? 'update-reason' : undefined}
+							onclick={() => void checkNow()}
+						>
+							Check now
+						</ActionButton>
+					{/snippet}
+					{#snippet note()}
+						{#if updateError}<span role="alert">{updateError}</span>{/if}
+					{/snippet}
+				</SettingsRow>
+				<SettingsRow label="Update">
+					{#snippet value()}
+						<!-- Only the stage is announced, never each percent. -->
+						<span id="update-stage" class="stage" role="status">{stage}</span>
+						{#if installing && !downloaded}
+							<span class="installing">
+								<progress
+									aria-label="Update download"
+									max={installing.total ?? undefined}
+									value={installing.total ? installing.downloaded : undefined}
+								></progress>
+								{#if percent !== null}<span>{percent}%</span>{/if}
+							</span>
+						{:else if !installed && !installing && !failed}
+							<span>
+								Downloads, verifies, and installs the newest release, with the CLI inside it.
+							</span>
+						{/if}
+					{/snippet}
+					{#snippet control()}
+						{#if installed}
+							<ActionButton primary onclick={() => void restart()}>Restart Orc Notes</ActionButton>
+						{:else}
+							<ActionButton
+								disabled={!newer || releaseReason !== null || installing !== null}
+								describedby={releaseReason ? 'update-reason' : undefined}
+								onclick={() => void installUpdate()}
+							>
+								Update app
+							</ActionButton>
+						{/if}
+					{/snippet}
+				</SettingsRow>
+			{/if}
 		</SettingsGroup>
 	</div>
 
@@ -415,7 +456,9 @@
 					<SettingsRow label="Data folder">
 						{#snippet value()}<span class="path">{about.data_dir}</span>{/snippet}
 						{#snippet control()}
-							<ActionButton onclick={() => void reveal()}>Reveal in Finder</ActionButton>
+							<ActionButton onclick={() => void reveal()}>
+								{linux ? 'Show in Files' : 'Reveal in Finder'}
+							</ActionButton>
 						{/snippet}
 					</SettingsRow>
 					{#if moved.value}
@@ -494,6 +537,15 @@
 		margin-top: var(--space-1);
 		color: var(--text-2);
 	}
+	.commands {
+		margin: var(--space-1) 0 0;
+		color: var(--text);
+		font: var(--type-id);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+		user-select: text;
+	}
+
 	code {
 		font: var(--type-id);
 		color: var(--text);

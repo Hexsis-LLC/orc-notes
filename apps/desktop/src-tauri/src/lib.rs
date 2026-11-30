@@ -3,6 +3,7 @@
 //! read-only store (ADR 0007); only the skill commands write, and only the
 //! skill's file.
 
+pub mod app_id;
 pub mod applog;
 pub mod commands;
 pub mod deep_link;
@@ -13,9 +14,11 @@ pub mod macos;
 pub mod menu;
 pub mod navigation;
 pub mod state;
+pub mod tray;
 pub mod updater;
 pub mod versions;
 pub mod watcher;
+pub mod webkit;
 
 use state::{AppState, Host};
 use tauri::{Emitter, Manager};
@@ -46,7 +49,15 @@ pub fn run() {
             blocked.code, blocked.message
         ));
     }
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // One running app on Linux: a second launch hands its arguments over the
+    // session bus to this one, whose deep-link plugin routes any link, and
+    // shows the window. It comes before any other plugin (ADR 0014).
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+        deep_link::second_launch(app)
+    }));
+    let builder = builder
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
@@ -61,17 +72,54 @@ pub fn run() {
     } else {
         builder
     };
+    // The app menu is macOS's; Linux would show it as a bar in the window.
+    let builder = if menu::APP_MENU {
+        builder.menu(menu::build)
+    } else {
+        builder
+    };
     let app = builder
-        .menu(menu::build)
         .on_menu_event(|handle, event| menu::handle(handle, event.id().as_ref()))
         .on_window_event(|window, event| {
-            // Closing the window hides it; the app keeps running (FR-020).
+            // Closing the window hides it and the app keeps running (FR-020),
+            // on Linux only while a bar shows the tray icon to bring it back;
+            // otherwise the app quits (release-arch-linux FR-019).
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                let action = tray::close_action(cfg!(target_os = "linux"), tray::host_registered);
+                applog::line(format!("window close requested: {action:?}"));
+                match action {
+                    tray::CloseAction::Hide => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    tray::CloseAction::Quit => window.app_handle().exit(0),
+                }
             }
         })
         .setup(|app| {
+            // The app builds its main window from its config, so it can give
+            // WebKit's data a folder of its own on Linux (ADR 0014).
+            let config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|window| window.label == "main")
+                .cloned()
+                .ok_or("the app's config has no main window")?;
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+            let window = match state::webview_data_dir(app.state::<AppState>().dir()) {
+                Some(dir) => window.data_directory(dir),
+                None => window,
+            };
+            window.build()?;
+            // The tray icon that brings the window back on Linux. Without a
+            // session bus there is none, and the app still runs: closing the
+            // window then quits it, as no bar shows a tray (ADR 0014).
+            #[cfg(target_os = "linux")]
+            if let Err(error) = tray::build(app.handle()) {
+                applog::line(format!("no tray icon: {error}"));
+            }
             // macOS places the window controls in a unified toolbar band.
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {

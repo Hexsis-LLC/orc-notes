@@ -41,3 +41,21 @@ describe('Given a shortcut written in any order with a lower-case key', () => {
 		});
 	});
 });
+
+// On Linux a shortcut reads as text, Ctrl in Command's place
+// (release-arch-linux FR-008).
+describe('Given a shortcut on Linux', () => {
+	it('When it goes in a tooltip, then Command reads as Ctrl, joined with +', () => {
+		expect(shortcutText('Cmd+Shift+c', 'linux')).toBe('Ctrl+Shift+C');
+	});
+
+	it('When it is spoken, then Command is spoken as Control', () => {
+		expect(shortcutName('Cmd+Shift+c', 'linux')).toBe('Control Shift C');
+	});
+
+	it('When it renders as a hint, then it shows the text with + between the keys', () => {
+		const { container } = render(Shortcut, { props: { keys: 'Cmd+L', platform: 'linux' } });
+
+		expect(container.querySelector('kbd')!.textContent).toBe('Ctrl+L');
+	});
+});

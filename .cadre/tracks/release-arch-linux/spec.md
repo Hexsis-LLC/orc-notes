@@ -2,7 +2,7 @@
 
 - Track: `release-arch-linux`
 - Type: `feature`
-- Revision: 1
+- Revision: 2
 - Status: proposed
 
 ## Goal and scope
@@ -36,7 +36,7 @@ Out of scope: other distributions and package formats (`.deb`, `.rpm`, AppImage,
 - FR-006: **No updater on Linux.** The core states how each platform gets updates: on macOS the app's updater, on Linux the system package manager. On Linux:
   - the app registers no updater plugin and runs no automatic or manual update check, so Orc Notes makes no network request at all;
   - `orcnotes update` and `orcnotes update checks on|off` refuse with a new error code, `UPDATES_FROM_PACKAGE_MANAGER`. The code goes in the range from `NOT_INSTALLED_CLI` to `STALE_SESSIONS` that the skill test reads. The message says Orc Notes on Linux updates through the system package manager, and tells the agent to ask the user to run the update commands, which `error.details.commands` lists in order. Nothing is read or written first, not even `settings.json`;
-  - the commands depend on one constant in the core that says whether `orc-notes-bin` is on the AUR. While it isn't, as for the first Linux release, they rebuild from the newest release's PKGBUILD in the repository: `git clone --depth 1 https://github.com/Hexsis-LLC/orc-notes.git orc-notes-pkgbuild`, `cd orc-notes-pkgbuild/packaging/aur/orc-notes-bin`, then `makepkg -si`. Once it is, the command is `yay -Syu orc-notes-bin`. The release that first publishes to the AUR flips the constant;
+  - the commands depend on one constant in the core that says whether `orc-notes-bin` is on the AUR. While it isn't, as for the first Linux release, they rebuild from the newest release's PKGBUILD in the repository, starting in a new temporary folder so they work again for every release: `cd "$(mktemp -d)"`, `git clone --depth 1 https://github.com/Hexsis-LLC/orc-notes.git`, `cd orc-notes/packaging/aur/orc-notes-bin`, then `makepkg -si`. Once it is, the command is `yay -Syu orc-notes-bin`. The release that first publishes to the AUR flips the constant;
   - the "newer release" acknowledgement never comes due, because nothing records a newer release.
 
   The skill documents the code and the Linux behaviour. Tests pin the refusal's text and details for both values of the constant. The `actionable-refusals` limit is recorded: the advice installs a system package, which only the user can do, so the test checks that it names the commands exactly but doesn't run them. macOS behaviour is unchanged, and so are its tests.
@@ -190,3 +190,5 @@ No Cadre track dependency, following `release-homebrew`: a declared dependency w
 ## Approval
 
 The owner approved the plan on 2026-11-30 ("Approve"), with the answers above, relayed by the orchestrator, who decided the rest under the owner's standing rules.
+
+Revision 2, 2026-11-30: FR-006's commands are the code's, after review round 1 of #56, and phase 8 gains the ordering rule that the PKGBUILD is on `main` before any refusal sends someone to update from it. The orchestrator approved it under the owner's standing rule 2 (review remediation within spec).

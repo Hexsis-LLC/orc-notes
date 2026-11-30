@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"}]}
+{"schemaVersion":1,"specRevision":2,"planRevision":2,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -89,3 +89,93 @@ The core-invariant and scope-guard patterns don't apply. This track adds no core
 
 - Commit: `279609b`
 - Human verification: track approval mode; `task check` passes on Linux; macOS is checked by the orchestrator on the Mac.
+
+## Phase 3: Updates and the installed CLI on Linux
+
+### Inputs read
+
+- Phase 2's learning above; `crates/orcnotes-core/src/{updates,error}.rs`, `crates/orcnotes/src/{main,skill}.rs`, `crates/orcnotes/src/commands/update.rs`, `crates/orcnotes/tests/{contract,skill_text,skills,support/mod}.rs`, `apps/desktop/src-tauri/src/{lib,updater,ipc,commands}.rs`, `apps/desktop/src-tauri/tests/{updates,ipc}.rs`, `skills/orcnotes/SKILL.md`, and ADR 0004.
+
+### Task observations
+
+- T3.1 and T3.2 (`503ffd5`): the core holds `Delivery` (`AppUpdater`, `PackageManager`), `DELIVERY` per platform, `ON_AUR` (false), `package_update_commands(on_aur)`, and `PACKAGE_MANAGER_REASON`. `check()` goes through `check_delivered`, which on `PackageManager` returns `Disabled` before it reads anything. `Status` gains `delivery` and `package_update_commands`, and `enabled` is false on Linux, with that reason. The CLI refuses `update` and `update checks` with `UPDATES_FROM_PACKAGE_MANAGER` before it reads `settings.json`. `tauri-plugin-updater` is a macOS-only dependency, and `Cargo.lock` didn't change. `updater.rs` has `with_plugin` (macOS) and `without_plugin` (`NoReleaseSource`, and an install that refuses).
+- T3.2: two core tests and six desktop tests described the macOS app updater as "this build". They now name the delivery (`status_delivered(Delivery::AppUpdater, …)`) or are gated to macOS, and Linux tests cover the refusal.
+- T3.3 (`f72c0cc`): a packaged CLI (canonical `/usr/bin/orcnotes`; tests use `ORCNOTES_TEST_PACKAGED_CLI`, read only in debug builds) that another `orcnotes` shadows gets removal advice from the generalised `LEGACY_INSTALL_FOUND` helpers. The old code failed 2 of the 4 new tests.
+- Manual check: the built CLI's `update` and `update checks off` print the refusal with the four rebuild commands, exit 1, and leave the data folder empty.
+
+### Decisions and corrections
+
+- **For Phase 4, the WebKitGTK blank-window question, found read-only on 2026-11-30:**
+  - this is a hybrid ASUS laptop: Intel Raptor Lake UHD (`i915`, card0) and an NVIDIA RTX 4060 Max-Q (open module 615.78.08, card1);
+  - the internal panel `eDP-1` is on card1, and Omarchy's `omarchy-hw-nvidia-display` says NVIDIA drives the display (dGPU-only mode);
+  - no `WEBKIT_DISABLE_*` or `DMABUF` setting exists in `~/.config/hypr`, `~/.config/uwsm`, `~/.config/environment.d`, `/etc/environment`, or the shell profiles, nor in any launcher or wrapper (EasyCLIProxyAPI's `/usr/bin/easycliproxyapi` sets none);
+  - the session sets Omarchy's defaults: `GDK_BACKEND=wayland,x11,*` (`default/hypr/envs.lua`), and, because NVIDIA drives the display, `__GLX_VENDOR_LIBRARY_NAME=nvidia`, `LIBVA_DRIVER_NAME=nvidia`, and `NVD_BACKEND` (`default/hypr/nvidia.lua`);
+  - the builder's isolated runner (`env -i`) drops all of them.
+
+  Phase 4 launches a debug build once with the session's environment, and once each with `GDK_BACKEND`, `__GLX_VENDOR_LIBRARY_NAME`, and `LIBVA_DRIVER_NAME` removed, and records whether the window renders. No WebKit workaround goes in code, and `install.md` gets one troubleshooting line (T7.1).
+
+### Reusable pattern candidates
+
+- None.
+
+### Phase completion
+
+- Commit: `f72c0cc`
+- Human verification: track approval mode; `task check` passes on Linux; macOS is checked by the orchestrator.
+
+## Phase 4: The app on Linux
+
+### Inputs read
+
+- Phase 3's learning above; `apps/desktop/src-tauri/src/{lib,menu,state,commands,ipc,deep_link}.rs`, `tauri.conf.json`, `capabilities/default.json`, `build.rs`, `tests/{boundary,ipc,data_folder,deep_link,isolation}.rs`; the front end's `src/lib/nav/shortcuts.ts`, `src/lib/components/{shortcut.ts,Shortcut.svelte}`, `src/routes/+layout.{ts,svelte}`, and `src/routes/about/+page.svelte`; Tauri 2.12.7's window config and `manager/webview.rs`; tauri-plugin-single-instance 2.5.5's Linux implementation; Tauri's tray docs.
+
+### Task observations
+
+- T4.1 and T4.2 (`565a487`): two new commands, `platform` and `quit_app` (31 in all, ADR 0007 note). On Linux there is no app menu, Ctrl shortcuts apply, and hints read as text. The main window is built in `setup` from its config entry (`create: false`), because a config `dataDirectory` resolves under `~/.local/share/<label>`, outside the data folder. On Linux WebKit's data goes in `<data folder>/webview`.
+- T4.3 (`3807734`): Settings' Linux Updates row with the package commands and Copy commands, and "Show in Files".
+- T4.4 (`5cdda8a`): `tauri-plugin-single-instance` ~2.5.5 (Apache-2.0 OR MIT, one new crate), Linux-only with `deep-link`, registered first. Its callback shows the window. Tauri's `MockRuntime` doesn't track window visibility, so tests pin the wiring.
+- T4.5 (`eef2fc9`): the tray (Tauri's `tray-icon` feature, Linux only) and the close action from `org.kde.StatusNotifierWatcher`'s `IsStatusNotifierHostRegistered`, read with zbus each time the window closes. Tauri sends no tray click events on Linux, so a click opens the icon's menu, which differs from FR-019's "Clicking it shows the window".
+- After the restacks and the revise, the new execution is `2026-11-30T12-59-10-940Z`.
+
+### Decisions and corrections
+
+- **Render check, 2026-11-30, debug build from `tauri build --debug --no-bundle` (unmarked):** each run had temporary `HOME`, `XDG_*`, `ORCNOTES_DATA_DIR`, and `CLAUDE_CONFIG_DIR`, logging stand-in openers first on `PATH`, and an unreachable session bus.
+  - With the session's environment, the window maps, then the process exits with code 1 within 0.5 s: GDK "Error 71 (Protocol error) dispatching to Wayland display".
+  - Removing `GDK_BACKEND`, `__GLX_VENDOR_LIBRARY_NAME`, `LIBVA_DRIVER_NAME`, or `NVD_BACKEND`, alone or all together, changes nothing.
+  - With `WEBKIT_DISABLE_DMABUF_RENDERER=1` (a diagnostic run only), it stays up.
+
+  So this machine (NVIDIA driving the display, open module 615.78.08) has WebKitGTK's DMABUF renderer problem, as a crash rather than a blank window. Following the orchestrator, nothing works around it in code; it is reported for a decision. Nothing was opened on any run, and the data folder held only `orcnotes-desktop.log` and `webview`.
+- **For Phase 5:** Hyprland reports the window's class (Wayland app ID) as `orcnotes-desktop`, the binary's name, not `com.hexsis.orcnotes`. Installed as `/usr/bin/orc-notes` it would be `orc-notes`. The desktop file needs a matching `StartupWMClass`, or the app sets its program name to `com.hexsis.orcnotes` before GTK starts.
+- A screenshot of the window's region caught another app behind it, because Orc Notes had already exited, with the owner's account details. It was deleted at once. Render checks now record liveness and the window list only, never a screenshot of the screen.
+
+- **The owner's answers, relayed on 2026-11-30:**
+  - WebKit: "App sets it itself". `df2c944` sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` first thing in `main` on Linux, unless the person set it (any value is kept). The rule is the pure function `webkit::dmabuf_default`. The register and ADR 0014 record it.
+  - Tray click: "Menu is fine", so FR-019 and the owner's check change through a Cadre revise after this phase.
+- **Render check at `df2c944`** (debug build, temporary folders, logging stand-in openers, no session bus, no screen capture):
+  - nothing set: the process and the window are up after 4 s;
+  - the person's own `0` kept: Error 71, which is expected, since the app keeps their value;
+  - the person's own `1` kept: up;
+  - nothing set, with the session's GPU variables also removed: up.
+
+  Nothing was opened on any run. The data folder held only `orcnotes-desktop.log` and `webview`.
+- **For Phase 7 (T7.1):** `install.md`'s Arch section keeps one troubleshooting line about hybrid graphics. It says the app now sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` itself, that a blank or crashing window on such laptops is a known WebKitGTK problem, and that a person can keep their own value by setting the variable themselves. It links tauri-apps/tauri#10702.
+- Standing rule from the orchestrator: no screenshot or screen capture of any kind on the owner's machine. Rendering is checked by process and window state only.
+
+- **After the phase, `24a59e3`, at the orchestrator's request:**
+  - Tauri went from 2.12 to 2.13, which was checked against Tauri's changelog: it adds no network behaviour, brings gtk 0.19, webkit2gtk 3, wry 0.58, tao 0.38, and tray-icon 0.27, and adds five crates, ksni (Unlicense) and four under MIT OR Apache-2.0.
+  - The `linux-ksni` tray delivers `TrayIconEvent::Click`, so a left click shows the window, as FR-019 first said. The owner's "Menu is fine" fallback isn't needed, and the FR-019 revise is dropped.
+  - The tray no longer uses libayatana-appindicator, so FR-012's reviewed extra `libayatana-appindicator` is no longer needed. That is a spec change for Phase 5 (T5.2) through Cadre.
+  - Without a session bus, ksni's tray fails to build. `setup` now logs that and goes on, where before the app panicked at startup.
+  - The window's Wayland app ID comes from GTK's program name, which `main` now sets to `com.hexsis.orcnotes`. `enableGTKAppId` was tried: it registers the identifier on the bus but leaves the app ID at the binary's name.
+  - Live checks on the real session bus with Omarchy's bar, with temporary folders, stand-in openers, and no screen capture:
+    - the class is `com.hexsis.orcnotes`;
+    - closing hides the window, and the item's `Activate` (the bar's click) shows it again;
+    - a second launch with an `orcnotes://` link reaches the running app;
+    - with no bus, the app starts and closing quits.
+  - Hyprland 0.56 takes Lua dispatch syntax: closing a window is `hyprctl dispatch 'hl.dsp.window.close({ window = "pid:<pid>" })'`.
+  - A test script must `exec` the app so that `$!` is the app's PID. One run left an orphan for a few minutes until this was fixed; the orphan was stopped.
+
+### Phase completion
+
+- Commit: `df2c944`
+- Human verification: track approval mode; the render check above; `task check` passes on Linux.

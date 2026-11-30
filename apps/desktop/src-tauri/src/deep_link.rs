@@ -36,6 +36,15 @@ pub fn show_main<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// What the running app does when it's launched again (Linux): the deep-link
+/// plugin has already routed any link the launch carried, through [`open`],
+/// so it brings the window forward, even when it's hidden (release-arch-linux
+/// FR-009).
+pub fn second_launch<R: Runtime>(app: &AppHandle<R>) {
+    crate::applog::line("launched again; showing the window");
+    show_main(app);
+}
+
 /// Brings the window forward and emits `open-reference` for each reference.
 pub fn open<R: Runtime>(app: &AppHandle<R>, urls: &[Url]) {
     let references = references(urls);

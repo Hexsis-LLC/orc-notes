@@ -8,6 +8,7 @@ import { emit } from '@tauri-apps/api/event';
 import { settle } from '$lib/testing/entries';
 import { toasts } from '$lib/nav/toasts.svelte';
 import { testPage } from '$lib/testing/page.svelte';
+import { setPlatform } from '$lib/platform';
 import Page from './+page.svelte';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
@@ -45,6 +46,8 @@ const updateStatus = (
 	install: Install = { state: 'idle' }
 ) => ({
 	enabled: true,
+	delivery: 'app_updater' as const,
+	package_update_commands: [] as string[],
 	reason: checkForUpdates ? null : checksOffReason,
 	settings: {
 		check_for_updates: checkForUpdates,
@@ -736,5 +739,79 @@ describe('Given an install that ends while Settings opens, before it listens', (
 
 	it('Then it reads the status again once it listens, and asks the person to restart', () => {
 		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
+	});
+});
+
+// On Linux the system package manager updates Orc Notes: Updates shows the
+// commands that update the package with Copy, and nothing that checks or
+// installs; the data folder shows in Files (release-arch-linux FR-007).
+describe('Given Settings on Linux', () => {
+	const commands = [
+		'cd "$(mktemp -d)"',
+		'git clone --depth 1 https://github.com/Hexsis-LLC/orc-notes.git',
+		'cd orc-notes/packaging/aur/orc-notes-bin',
+		'makepkg -si'
+	];
+	let calls: Backend;
+
+	beforeEach(async () => {
+		setPlatform('linux');
+		calls = backend(found, skill(true, '0.2.0'), {
+			update_status: () => ({
+				...updateStatus(true),
+				enabled: false,
+				delivery: 'package_manager',
+				package_update_commands: commands,
+				reason:
+					"Orc Notes updates with your system's package manager, so the app checks for nothing."
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => {
+		setPlatform('macos');
+		clearMocks();
+	});
+
+	it('Then it offers no update-check switch', () => {
+		expect(screen.queryByRole('switch')).toBeNull();
+	});
+
+	it('Then it offers neither Check now nor Update app', () => {
+		expect(
+			[
+				screen.queryByRole('button', { name: 'Check now' }),
+				screen.queryByRole('button', { name: 'Update app' })
+			].filter(Boolean)
+		).toEqual([]);
+	});
+
+	it('Then it says Orc Notes updates with the system, at its version', () => {
+		expect(screen.getByText(/Orc Notes 0\.2\.0 updates with your system/)).toBeTruthy();
+	});
+
+	it('Then it shows each command that updates the package', () => {
+		const shown = screen.getByLabelText('Commands that update Orc Notes').textContent ?? '';
+		expect(commands.every((command) => shown.includes(command))).toBe(true);
+	});
+
+	describe('When Copy is pressed', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Copy commands' }));
+			await settle();
+		});
+
+		it('Then the commands go to the clipboard, one per line', () => {
+			expect(calls.clipboard).toEqual([commands.join('\n')]);
+		});
+
+		it('Then a toast confirms it', () => {
+			expect(toasts.items.map((toast) => toast.text)).toContain('Commands copied');
+		});
+	});
+
+	it('Then the data folder shows in Files', () => {
+		expect(screen.getByRole('button', { name: 'Show in Files' })).toBeTruthy();
 	});
 });

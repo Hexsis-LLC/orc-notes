@@ -105,8 +105,8 @@ mod given_every_command_name {
             .iter()
             .copied()
             .filter(|cmd| !cmd.starts_with("skill_"))
-            // Restarting would restart the test itself.
-            .filter(|cmd| *cmd != "restart_app")
+            // Restarting or quitting would end the test itself.
+            .filter(|cmd| *cmd != "restart_app" && *cmd != "quit_app")
             .filter(|cmd| {
                 invoke(&webview, cmd, json!({}))
                     .err()

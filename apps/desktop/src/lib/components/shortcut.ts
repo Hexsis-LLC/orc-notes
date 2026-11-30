@@ -1,4 +1,9 @@
-// Keyboard shortcuts as macOS shows them in menus and Spotlight.
+// Keyboard shortcuts as each platform shows them: on macOS as its menus and
+// Spotlight do, as glyphs; on Linux as text, Ctrl in Command's place
+// (release-arch-linux FR-008). A shortcut is written as on macOS, such as
+// "Cmd+Shift+C".
+import { currentPlatform } from '$lib/platform';
+import type { Platform } from '$lib/api/types';
 
 export type Modifier = 'ctrl' | 'alt' | 'shift' | 'cmd';
 
@@ -24,26 +29,50 @@ const aliases: Record<string, Modifier> = {
 	meta: 'cmd'
 };
 
-/** A shortcut such as "Cmd+Shift+C", as its glyphs in macOS's order, the key last and uppercase. */
-export function shortcutGlyphs(keys: string): string[] {
+/** Linux's modifier order: Ctrl, Alt, Shift. Command is Ctrl there. */
+const linuxOrder: Modifier[] = ['ctrl', 'alt', 'shift'];
+const linuxText: Record<Modifier, string> = {
+	ctrl: 'Ctrl',
+	alt: 'Alt',
+	shift: 'Shift',
+	cmd: 'Ctrl'
+};
+const linuxNames: Record<Modifier, string> = {
+	ctrl: 'Control',
+	alt: 'Alt',
+	shift: 'Shift',
+	cmd: 'Control'
+};
+
+/** The modifiers held and the key, uppercase. Command counts as Ctrl on Linux. */
+function parse(keys: string, platform: Platform): { held: Set<Modifier>; key: string } {
 	const parts = keys.split('+').map((part) => part.trim());
-	const key = parts.pop() ?? '';
+	const key = (parts.pop() ?? '').toUpperCase();
 	const held = new Set(parts.map((part) => aliases[part.toLowerCase()]).filter(Boolean));
-	return [
-		...order.filter((modifier) => held.has(modifier)).map((m) => glyphs[m]),
-		key.toUpperCase()
-	];
+	if (platform === 'linux' && held.delete('cmd')) held.add('ctrl');
+	return { held, key };
 }
 
-/** The shortcut as one string, for a tooltip: "⇧⌘C". */
-export function shortcutText(keys: string): string {
-	return shortcutGlyphs(keys).join('');
+/**
+ * A shortcut such as "Cmd+Shift+C", as its parts in the platform's order,
+ * the key last and uppercase: macOS's glyphs, or Linux's words.
+ */
+export function shortcutGlyphs(keys: string, platform: Platform = currentPlatform()): string[] {
+	const { held, key } = parse(keys, platform);
+	if (platform === 'linux') {
+		return [...linuxOrder.filter((m) => held.has(m)).map((m) => linuxText[m]), key];
+	}
+	return [...order.filter((m) => held.has(m)).map((m) => glyphs[m]), key];
 }
 
-/** The shortcut spoken: "Shift Command C". */
-export function shortcutName(keys: string): string {
-	const parts = keys.split('+').map((part) => part.trim());
-	const key = parts.pop() ?? '';
-	const held = new Set(parts.map((part) => aliases[part.toLowerCase()]).filter(Boolean));
-	return [...order.filter((m) => held.has(m)).map((m) => names[m]), key.toUpperCase()].join(' ');
+/** The shortcut as one string, for a tooltip: "⇧⌘C" on macOS, "Ctrl+Shift+C" on Linux. */
+export function shortcutText(keys: string, platform: Platform = currentPlatform()): string {
+	return shortcutGlyphs(keys, platform).join(platform === 'linux' ? '+' : '');
+}
+
+/** The shortcut spoken: "Shift Command C" on macOS, "Control Shift C" on Linux. */
+export function shortcutName(keys: string, platform: Platform = currentPlatform()): string {
+	const { held, key } = parse(keys, platform);
+	const [modifiers, spoken] = platform === 'linux' ? [linuxOrder, linuxNames] : [order, names];
+	return [...modifiers.filter((m) => held.has(m)).map((m) => spoken[m]), key].join(' ');
 }

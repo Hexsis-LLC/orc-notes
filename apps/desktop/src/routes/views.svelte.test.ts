@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import axe from 'axe-core';
 import type { Component } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { installFixtures } from '$lib/api/fixtures/index';
+import { installFixtures, setFixturePlatform } from '$lib/api/fixtures/index';
+import { setPlatform } from '$lib/platform';
 import { clearMocks } from '$lib/api/testing';
 import { settle } from '$lib/testing/entries';
 import { views } from '$lib/testing/views';
@@ -287,6 +288,45 @@ describe('Given Settings with the sample data', () => {
 
 		it('Then axe-core reports no violations with the dialog open', async () => {
 			expect(await axeViolations()).toEqual([]);
+		});
+	});
+});
+
+// On Linux, Settings' Updates group shows the commands that update the
+// package instead of the update controls (release-arch-linux FR-007), so it
+// gets its own pass of the same checks.
+describe('Given Settings with the sample data on Linux', () => {
+	beforeEach(async () => {
+		setFixturePlatform('linux');
+		setPlatform('linux');
+		await open('Settings');
+	});
+
+	afterEach(() => {
+		setFixturePlatform('macos');
+		setPlatform('macos');
+		clearMocks();
+	});
+
+	describe('When axe-core checks the window', () => {
+		let results: axe.AxeResults;
+
+		beforeEach(async () => {
+			results = await axe.run(document.body, { rules: { 'color-contrast': { enabled: false } } });
+		});
+
+		it('Then it reports no violations', () => {
+			expect(targets(results.violations)).toEqual([]);
+		});
+
+		it('Then no element carries an ARIA attribute its role prohibits', () => {
+			expect(targets(results.incomplete.filter((r) => r.id === 'aria-prohibited-attr'))).toEqual(
+				[]
+			);
+		});
+
+		it('Then the commands that update the package are shown', () => {
+			expect(screen.getByText(/makepkg -si/)).toBeTruthy();
 		});
 	});
 });

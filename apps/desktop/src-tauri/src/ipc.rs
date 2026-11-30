@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 /// Every command the app registers, in the contract's order. The front end
 /// pins the same list (ADR 0007): adding one needs review against the
 /// read-only boundary.
-pub const COMMANDS: [&str; 29] = [
+pub const COMMANDS: [&str; 31] = [
     "database_status",
     "workspaces",
     "waiting_on_you",
@@ -42,6 +42,8 @@ pub const COMMANDS: [&str; 29] = [
     "restart_app",
     "reveal_data_folder",
     "data_move_record",
+    "platform",
+    "quit_app",
 ];
 
 #[tauri::command(rename_all = "snake_case")]
@@ -287,6 +289,21 @@ pub async fn data_move_record(state: State<'_, AppState>) -> CommandResult {
     commands::data_move_record(&state)
 }
 
+/// The platform the app runs on, which picks its shortcuts and its Settings
+/// rows (release-arch-linux FR-007, FR-008).
+#[tauri::command(rename_all = "snake_case")]
+pub fn platform() -> CommandResult {
+    Ok(commands::platform())
+}
+
+/// Quits the app, for Ctrl+Q where there is no app menu, as on Linux
+/// (release-arch-linux FR-008). It ends Orc Notes itself and changes no work.
+#[tauri::command(rename_all = "snake_case")]
+pub fn quit_app<R: Runtime>(app: AppHandle<R>) {
+    crate::applog::line("quitting");
+    app.exit(0);
+}
+
 /// The invoke handler for every command in [`COMMANDS`].
 pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
 {
@@ -320,5 +337,7 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         restart_app,
         reveal_data_folder,
         data_move_record,
+        platform,
+        quit_app,
     ]
 }
