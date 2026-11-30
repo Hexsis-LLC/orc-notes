@@ -1,0 +1,730 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-11-30T07-09-31-964Z",
+  "trackId": "release-homebrew",
+  "status": "in_progress",
+  "checkpoint": "approved",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 2,
+  "planCommit": "7b536659214f61b0f9ad5af7bd81aa2d853f72b4",
+  "planSource": ".cadre/tracks/release-homebrew/plan.md",
+  "graphDigest": "8bf9d659261d23bbcd17b96096f0c9dade85b0bdbea08663fdddf824d491c33f",
+  "baseCommit": "7b536659214f61b0f9ad5af7bd81aa2d853f72b4",
+  "startedAt": "2026-11-30T07:09:31.964Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c33a07bf1c05a797f6850021e116ac2e2dfdd0e9",
+      "mergeCommit": "c33a07bf1c05a797f6850021e116ac2e2dfdd0e9",
+      "verification": "All Phase 1 tasks complete at c33a07b; task check passed (1,979 tests).",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decision",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "367082878bae4b607cfb8a1f0ea1d7637815b6e7",
+      "mergeCommit": null,
+      "verification": "Reviewed the release entry and its Changed notes on Ship one bundle, Host OR Notes on GitHub, Build OR Notes as a Tauri desktop app, and the Open question (c4aaa0d) against FR-001. Added the owner's answers as a dated Changed note, and a Changed note on Give agents a CLI and nothing else for the CLI no longer checking. Agreement search (git grep over docs, AGENTS.md, GLOSSARY.md, skills, .cadre context) found overview.md's CLI update-check line contradicting 'only the app goes online'; amended it. Link and anchor check: 0 bad.",
+      "approval": "Track approval mode (persisted, policy v2); owner approved the track and its answers on 2026-11-29, relayed by the orchestrator under rule 1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The owner's answers are recorded as a Changed note on the release decision now, so T2.6 only adds the note on 'Show every update setting' and amends ADR 0011.",
+          "The CLI's own update check is gone from the overview and the 'Give agents a CLI' decision gained a Changed note."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": ".cadre/product.md, tech-stack.md, and guidelines.md still describe GitHub Releases without Homebrew or the app-only check; the Cadre refresh before Phase 4 updates them.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "1136cc4e513e17974fff3737840dd074ac39ba6e01d4bd6124384a3d5c3e347b"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "d4e30b00351bb0991bb2d7030a90e590c99ec2a6f1737c87c393741a033b0fe6"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "tools",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "cab156f24563baf0e7d5fb89f90d86c42bcd7f3b",
+      "mergeCommit": null,
+      "verification": "Reviewed crates/release-tools against FR-002, FR-005, FR-009, NFR-004: tag check refuses non-matching and v-less tags; manifest lists darwin-aarch64, darwin-x86_64 and -app forms, refuses non-UTC dates, non-https URLs, multi-line signatures; cask requires exactly {{version}} and {{sha256}}; signature check decodes Tauri's base64 minisign key and sig, refuses another key and a changed archive (fixtures from a throwaway key). Gap found and fixed: the manifest and cask subcommands' file-reading paths were untested; added CLI tests (cab156f). cargo test -p release-tools: 46 passed, 0 failed; clippy -D warnings clean.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "release-tools reads the workspace version from CARGO_PKG_VERSION, so the tag check needs no name of any package."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 2 points --public-key-file at packaging/updater/update-key.pub, which the app embeds.",
+        "sources": [
+          {
+            "path": "crates/release-tools/tests/cli.rs",
+            "sha256": "d9ba3c4154a4c776885277c48298677f88339cc1bc9f2e57dce6a0aa74c079b3"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "tools",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "cab156f24563baf0e7d5fb89f90d86c42bcd7f3b",
+      "mergeCommit": null,
+      "verification": "Reviewed packaging/homebrew/orc-notes.rb.in against FR-002 and FR-003: universal archive URL, name, desc, homepage, livecheck github_latest, auto_updates true, depends_on macos :ventura, app, binary from inside the bundle, zap of data/caches/saved state/WebKit (deletes data only on --zap, as the owner chose), caveats with Open Anyway and the xattr fallback. Rendered it and ran brew style (no offenses) and brew audit --cask --strict (exit 0) in a throwaway local tap, then untapped and untrusted it.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "depends_on macos uses :ventura, the form brew style requires, not '>= :ventura'."
+        ],
+        "failedApproaches": [
+          "Running brew style on the cask outside a tap applies Homebrew's own repository rules (Sorbet sigils); it must run inside a tap."
+        ],
+        "openQuestions": [],
+        "nextAction": "try-cask.sh repeats style and audit on every runner dry run.",
+        "sources": [
+          {
+            "path": "packaging/homebrew/orc-notes.rb.in",
+            "sha256": "218ed1a5b1606cabda4055f2fab11b602fe32fcce3b1c6b3764d371097de88ae"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "workflow",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dde405e80a1526546ac453fe53c816dec6c03c1d",
+      "mergeCommit": null,
+      "verification": "Reviewed release.yml, setup-macos-build, build-macos.sh, try-cask.sh, publish-release.sh, update-tap.sh against FR-004 to FR-008 and NFR-001 to NFR-003: triggers; dry-run/build/publish jobs with release environment only on build and publish; actions pinned by SHA; contents:write only on publish; asdf via bootstrap.sh; refusals; throwaway key and local tap install in the dry run; draft-then-publish with a safe rerun; token via askpass. Fixed three findings (dde405e): a manual run on a tag could take the release path (now always a dry run), RELEASE_OUT was deleted unchecked (now must be under target/ without ..; both refusals exercised), notes.md leaked into the release output (now a temp file). YAML parses; bash -n passes. Dry run: the runner dry run on release-dry-run/desktop-app was refused by GitHub billing; the local dry run of build-macos.sh against PR #22 passed end to end on 2026-11-29 (universal app and CLI, codesign strict, CLI reports 0.3.0, update signature verified, manifest with four keys, cask). The guard and notes changes since then don't touch the build steps. try-cask.sh and publish-release.sh have not run anywhere yet.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Two approvals per release: build and publish both name the release environment; publish combines the GitHub Release and the tap so the owner approves twice, not three times.",
+          "publish-release.sh skips an already published release with identical SHA256SUMS so the publish job can be rerun after a tap failure."
+        ],
+        "failedApproaches": [
+          "A runner dry run: GitHub refused to start any job for billing reasons."
+        ],
+        "openQuestions": [
+          "Whether an empty-string environment expression would have allowed one job for both paths; avoided by separate dry-run and build jobs."
+        ],
+        "nextAction": "T3.2 runs the first runner dry run on main once billing is fixed; it is the first run of try-cask.sh. publish-release.sh first runs at the 0.3.0 tag.",
+        "sources": [
+          {
+            "path": ".github/workflows/release.yml",
+            "sha256": "10e8d72037a68386d0a80725a1002947d19ceed705875635fb635e9641fb9d19"
+          },
+          {
+            "path": "scripts/release/build-macos.sh",
+            "sha256": "efe9da064228b2d8deafe746527c6162f5a995d72dda0e92939a9e828c633b3b"
+          },
+          {
+            "path": "scripts/release/publish-release.sh",
+            "sha256": "dcf91c371eb5e3f59e7a1f7ccd50d86e71d3692ded0f2fa971c2c2ff5ab5b3e5"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "docs",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c33a07bf1c05a797f6850021e116ac2e2dfdd0e9",
+      "mergeCommit": null,
+      "verification": "Reviewed docs/operations/release.md (parts, published files, refusals, dry runs including that a manual run is always dry, the release environment with exact setup steps, each secret with exact gh secret set --env release commands, the order before the first release, cutting a release with both approvals, recovery, signing later) and docs/operations/install.md (install, first open with Open Anyway, the xattr fallback, updates, removal and what --zap deletes) against FR-003, FR-008, FR-012; both indexed in docs/README.md. Wrote ADR 0013 with the alternatives (tauri-action, .dmg, CLI formula, separate architecture builds, one approval) and listed it in docs/adr/README.md (c33a07b). Link and anchor check over the five files: 0 bad. AC-004's owner confirmation that the secret steps are followable comes at T3.1.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR 0013 is numbered after the ADRs planned by #22 (0007-0011) and the rename (0012), so docs/adr/ has a gap from 0007 to 0012 on main until those merge."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "If PR #41 numbers its ADRs 0007 and 0008 as its plan says, they collide with #22's; whoever merges second renumbers."
+        ],
+        "nextAction": "Phase 2 (after #22 and the rename) amends ADR 0011 and adds the note on 'Show every update setting'.",
+        "sources": [
+          {
+            "path": "docs/adr/0013-release-pipeline.md",
+            "sha256": "baedcf2966f55d92d60ea6166cc3b5945603848dfdfc335d0da647507ad86c27"
+          },
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "24eb70f2131c1c92636f8b482ecbb9469164127cba28c45a5790a008a23cba0a"
+          },
+          {
+            "path": "docs/operations/install.md",
+            "sha256": "aebe8f0c02fe3d99ba64505c499510ad2b91d08226cc34449028417f59d44739"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "id": "T1.6",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c33a07bf1c05a797f6850021e116ac2e2dfdd0e9",
+      "mergeCommit": null,
+      "verification": "Read the register entry and its Changed notes, docs/operations/release.md, and docs/operations/install.md against the spec; read the workflow and scripts; cargo test -p release-tools passed; task check passed at c33a07b (1,979 tests, 0 failed). Dry run: the local build of PR #22 merged with this branch passed end to end on 2026-11-29; the runner dry run (and so try-cask.sh) is still blocked by GitHub billing and runs at T3.2.",
+      "approval": "Track approval mode (persisted, policy v2): phase verification performed by the agent; no human approval claimed.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "local-decision",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.2": {
+      "commitGroup": "local-scripts",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.3": {
+      "commitGroup": "local-scripts",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.4": {
+      "commitGroup": "local-docs",
+      "id": "T2.4",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T2.5": {
+      "id": "T2.5",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "updater",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.2": {
+      "commitGroup": "updater",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.3": {
+      "commitGroup": "update-handoff",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.4": {
+      "commitGroup": "update-handoff",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.5": {
+      "commitGroup": "update-docs",
+      "id": "T3.5",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.3",
+        "T3.4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T3.6": {
+      "id": "T3.6",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "dry-run",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.2": {
+      "commitGroup": "secrets-scan",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T4.3": {
+      "id": "T4.3",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1",
+        "T4.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "first-release",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.2": {
+      "commitGroup": "first-release",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.3": {
+      "commitGroup": "first-release",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.4": {
+      "id": "T5.4",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1",
+        "T5.2",
+        "T5.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "id": "T6.1",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}
