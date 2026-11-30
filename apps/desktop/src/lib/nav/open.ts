@@ -45,8 +45,12 @@ export async function openReference(
 				action: {
 					label: 'Copy new link',
 					run: async () => {
-						await writeText(rewritten);
-						toasts.show('Link copied', { glyph: 'link' });
+						try {
+							await writeText(rewritten);
+							toasts.show('Link copied', { glyph: 'link' });
+						} catch (reason) {
+							toasts.error(`Couldn't copy the link: ${ApiError.from(reason).message}`);
+						}
 					}
 				}
 			});

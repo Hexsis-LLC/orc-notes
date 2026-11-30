@@ -58,3 +58,20 @@ describe('Given an old link already opened in this run', () => {
 		});
 	});
 });
+
+describe('Given a clipboard that refuses to be written', () => {
+	beforeEach(async () => {
+		mockCore({ clipboard: 'refuses' });
+		await openReference('ornotes://ws/entry/e1');
+	});
+
+	describe("When the old-link toast's Copy new link is chosen", () => {
+		beforeEach(async () => {
+			await toasts.items.find((toast) => toast.action)?.action?.run();
+		});
+
+		it("Then an error toast says the link couldn't be copied, and why", () => {
+			expect(toastTexts()).toContain("Couldn't copy the link: the clipboard is unavailable");
+		});
+	});
+});
