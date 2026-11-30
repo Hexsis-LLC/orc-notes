@@ -34,7 +34,7 @@ fn srcinfo(sha256: &str) -> String {
 const RELEASE_ASSETS: &str = "Orc.Notes_0.3.0_universal.app.tar.gz\nOrc.Notes_0.3.0_universal.app.tar.gz.sig\nlatest.json\nSHA256SUMS\nOrc.Notes_0.3.0_linux_x86_64.tar.gz\nSHA256SUMS-linux-x86_64\n";
 
 /// A sandbox with a Linux build's rendered files in `out/aur/`, a checkout
-/// to write them into at `repo/`, a stand-in AUR remote at `aur.git`, and
+/// of Orc Notes to write them into at `repo/`, a stand-in AUR remote at `aur.git`, and
 /// the tag's release published holding the tarball, with a
 /// SHA256SUMS-linux-x86_64 giving their digest.
 fn rendered() -> Sandbox {
@@ -47,7 +47,8 @@ fn rendered() -> Sandbox {
         &format!("release-files/{SUMS}"),
         &format!("{SHA256}  {TARBALL}\n"),
     );
-    std::fs::create_dir_all(sandbox.path().join("repo")).unwrap();
+    // The checkout is Orc Notes': it holds the PKGBUILD's template.
+    sandbox.answer("repo/packaging/aur/PKGBUILD.in", &template("PKGBUILD.in"));
     git(&sandbox.path().join("repo"), &["init", "--quiet"]);
     git(
         sandbox.path(),
@@ -237,6 +238,35 @@ mod given_the_files_of_the_published_release {
         fn then_it_pushes_nothing() {
             let (sandbox, _) = act();
             assert_eq!(aur_commits(&sandbox), 0);
+        }
+    }
+
+    // --write runs from a Git checkout; one that isn't Orc Notes' is refused
+    // rather than written into (review #62).
+    mod when_writing_in_another_repository {
+        use super::*;
+
+        fn act() -> (Sandbox, Run) {
+            let sandbox = rendered();
+            std::fs::remove_file(sandbox.path().join("repo/packaging/aur/PKGBUILD.in")).unwrap();
+            let result = update(&sandbox, &["--write"]);
+            (sandbox, result)
+        }
+
+        #[test]
+        fn then_it_refuses_naming_the_template_it_looks_for() {
+            let (_, result) = act();
+            assert!(
+                !result.success && result.stderr.contains("packaging/aur/PKGBUILD.in"),
+                "{}",
+                result.stderr
+            );
+        }
+
+        #[test]
+        fn then_it_writes_nothing() {
+            let (sandbox, _) = act();
+            assert!(!written(&sandbox));
         }
     }
 

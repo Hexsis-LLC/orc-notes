@@ -123,6 +123,9 @@ case $mode in
   write)
     root=$(git rev-parse --show-toplevel 2>/dev/null) \
       || fail "this isn't a checkout of Orc Notes; run it from the repository, where --write copies the files into packaging/aur/orc-notes-bin/"
+    # Only into Orc Notes' own checkout, which holds the PKGBUILD's template.
+    [ -f "$root/packaging/aur/PKGBUILD.in" ] \
+      || fail "$root has no packaging/aur/PKGBUILD.in, so it isn't a checkout of Orc Notes; run this from the Orc Notes repository, where --write copies the files into packaging/aur/orc-notes-bin/"
     dest="$root/packaging/aur/orc-notes-bin"
     refuse_downgrade "$dest/PKGBUILD" packaging/aur/orc-notes-bin/
     if cmp -s "$pkgbuild" "$dest/PKGBUILD" && cmp -s "$srcinfo" "$dest/.SRCINFO"; then
