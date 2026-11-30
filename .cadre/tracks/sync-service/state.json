@@ -4,40 +4,52 @@
   "title": "Sync the owner's machines through a self-hosted service",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 1,
+  "checkpoint": "ready",
+  "revision": 2,
   "dependencies": [],
   "commits": {
-    "spec": "op:track-d9ff539655729eeb6f35f50b4184c940",
-    "plan": "op:track-d9ff539655729eeb6f35f50b4184c940",
-    "dependencyContext": "op:track-d9ff539655729eeb6f35f50b4184c940"
+    "spec": "op:revise-af2a016a209df20aff3913accb3e66d2",
+    "plan": "op:revise-af2a016a209df20aff3913accb3e66d2",
+    "dependencyContext": "op:revise-af2a016a209df20aff3913accb3e66d2"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "87d03b19601914cadeddb20c425fd577c0344e20",
-    "expectedCommit": "cadre(implement): start sync-service",
-    "approvedArtifacts": [
-      "executions/execution-2026-11-30T15-29-12-893Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-11-30T15:29:12.893Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-11-30T15-29-12-893Z",
     "journal": "executions/execution-2026-11-30T15-29-12-893Z.json",
-    "mode": "sequential",
     "approvalMode": "phase",
     "approvalPolicyVersion": 2,
-    "graphDigest": "6657c832b1f4075e64e22d8490f803c96ce0c8c8a1fdfd0b9d08e1e1c840ba9a",
-    "planRevision": 1
+    "planRevision": 1,
+    "graphDigest": "6657c832b1f4075e64e22d8490f803c96ce0c8c8a1fdfd0b9d08e1e1c840ba9a"
   },
-  "lastExecution": null,
   "reviewCycles": [],
   "history": [
     {
       "action": "track",
       "commit": "op:track-d9ff539655729eeb6f35f50b4184c940"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-af2a016a209df20aff3913accb3e66d2",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "87d03b19601914cadeddb20c425fd577c0344e20",
+        "expectedCommit": "cadre(implement): start sync-service",
+        "approvedArtifacts": [
+          "executions/execution-2026-11-30T15-29-12-893Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-11-30T15:29:12.893Z",
+        "executionId": "2026-11-30T15-29-12-893Z",
+        "journal": "executions/execution-2026-11-30T15-29-12-893Z.json",
+        "mode": "sequential",
+        "approvalMode": "phase",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "6657c832b1f4075e64e22d8490f803c96ce0c8c8a1fdfd0b9d08e1e1c840ba9a",
+        "planRevision": 1
+      }
     }
   ]
 }
