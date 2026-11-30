@@ -33,7 +33,10 @@ pub enum Install {
     Idle,
     /// Downloading, verifying, or installing: bytes so far, and the total
     /// when the server says it.
-    Installing { downloaded: usize, total: Option<u64> },
+    Installing {
+        downloaded: usize,
+        total: Option<u64>,
+    },
     /// Installed; the person restarts to use it.
     Installed { version: String },
 }
@@ -50,7 +53,9 @@ impl Default for Installs {
 
 impl Installs {
     fn lock(&self) -> std::sync::MutexGuard<'_, Install> {
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Starts an install, refusing while one is running or one is installed
