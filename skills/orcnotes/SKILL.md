@@ -339,7 +339,7 @@ What to do for each code the strict CLI and 0.3.0 added:
 
 | Code | What to do |
 | --- | --- |
-| `NOT_INSTALLED_CLI` | Run the installed `orcnotes`, the first on PATH. To try another build, set both `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` to temporary folders. |
+| `NOT_INSTALLED_CLI` | Run the installed `orcnotes`, the first on PATH. To try another build, set both `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` to temporary folders. When the package's `orcnotes` on Linux refuses because another `orcnotes` comes first on PATH, tell the user, and with their say run the removal command the message gives, then retry. |
 | `ENV_VAR_RENAMED` | Orc Notes was OR Notes, and its variables lost the `ORNOTES_` prefix: run the `export` and `unset` lines the message gives, which keep each value under its `ORCNOTES_` name, then retry. |
 | `DATA_MOVE_FAILED` | The data folder from before the rename couldn't be moved, or the move couldn't finish; nothing was lost, and the message says whether anything changed. Fix the cause the message names, then retry: a move that couldn't finish finishes then. |
 | `DATA_FOLDERS_CONFLICT` | Both the old and the new data folder hold a database. Tell the user, and with their say run the command the message gives that sets one aside, then retry. |
