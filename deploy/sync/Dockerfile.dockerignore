@@ -11,5 +11,9 @@
 apps/desktop/build
 apps/desktop/.svelte-kit
 docs
+# Compose reads a .env file for the admin secret; it must never reach the
+# build stage or BuildKit's cache.
+**/.env
+**/.env.*
 # The image's own Rust toolchain builds the binary.
 rust-toolchain.toml
