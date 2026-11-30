@@ -16,9 +16,11 @@ pub const CONNECTS: Rate = Rate {
     per_second: 10.0 / 60.0,
     burst: 10.0,
 };
-/// Sign-in tries: 30 a minute per address, in bursts of 10. Not a lockout:
-/// it protects the service's resources, and a client waits seconds, not
-/// minutes, so it can't keep the owner out.
+/// Wrong sign-in tries: 30 a minute per address, in bursts of 10. Not a
+/// lockout: only wrong tries spend it, and the right secret signs in whatever
+/// it says, so no one sharing the owner's address can keep the owner out. It
+/// bounds the writes wrong tries make, not guessing, which the secret's 256
+/// bits defeat.
 pub const SIGN_INS: Rate = Rate {
     per_second: 0.5,
     burst: 10.0,

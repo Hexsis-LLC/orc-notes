@@ -75,6 +75,7 @@ Add `ports: ["127.0.0.1:8080:8080"]` to the service, run `docker compose up --bu
 
 - Sign-in lasts 12 hours, or until the service restarts. The cookie works only over HTTPS, or on `localhost`.
 - A wrong secret never locks sign-in, for you or anyone: the owner chose no lockout, so what keeps guessing out is the secret's length and randomness. Make it with `openssl rand -hex 32`.
+- After 10 wrong tries in a row from one address, further wrong tries from it are refused for a few seconds each. The right secret always signs in, whoever else shares your address.
 - The overview shows how many wrong tries were made in the last 7 days. The service keeps only a count per day, for 30 days, so guessing doesn't grow its database or backups.
 
 ## Machines and tokens

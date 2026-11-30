@@ -176,19 +176,26 @@ pub async fn sign_in(
     let ip = crate::client_ip(state.trust_proxy, &headers, peer);
     let address = ip.to_string();
     let now = state.clock.now();
-    if let Err(wait) = state.sign_ins.check(&crate::rate_key(ip), now) {
-        let mut response = sign_in_refused(
-            StatusCode::TOO_MANY_REQUESTS,
-            format!("Too many sign-in tries from this address. Try again in {wait} seconds."),
-        );
-        response.headers_mut().insert(
-            header::RETRY_AFTER,
-            HeaderValue::from_str(&wait.to_string()).expect("a number is a header value"),
-        );
-        return response;
-    }
+    // The secret is compared first, so the right one always signs in: the
+    // rate limit is charged only for wrong tries, and someone sharing the
+    // owner's address can't keep the owner out by spending it. The limit
+    // stands in front of the daily count's write, not in front of guessing,
+    // which the secret's 256 bits defeat (ADR 0018).
     let given = secrets::digest(&form.secret);
     if !secrets::digests_equal(&given, &state.secret_digest) {
+        if let Err(wait) = state.sign_ins.check(&crate::rate_key(ip), now) {
+            let mut response = sign_in_refused(
+                StatusCode::TOO_MANY_REQUESTS,
+                format!(
+                    "That isn't the admin secret, and this address has made too many wrong tries. Wait {wait} seconds before trying again."
+                ),
+            );
+            response.headers_mut().insert(
+                header::RETRY_AFTER,
+                HeaderValue::from_str(&wait.to_string()).expect("a number is a header value"),
+            );
+            return response;
+        }
         if let Err(error) = state.store.record_wrong_sign_in(now) {
             return failed(error);
         }

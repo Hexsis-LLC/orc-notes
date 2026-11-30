@@ -376,21 +376,34 @@ mod given_one_address_signing_in_quickly {
     }
 
     #[tokio::test]
-    async fn when_it_tries_an_eleventh_time_at_once_then_it_is_asked_to_wait() {
+    async fn when_it_tries_an_eleventh_wrong_secret_at_once_then_it_is_asked_to_wait() {
         let service = setup().await;
 
-        let reply = service.try_sign_in(&service.secret.clone(), None).await;
+        let reply = service.try_sign_in(&support::wrong_secret(), None).await;
 
         assert!(reply.status == 429 && reply.header("retry-after").is_some());
     }
 
     #[tokio::test]
-    async fn when_it_waits_two_seconds_then_the_right_secret_signs_in() {
+    async fn when_the_right_secret_follows_at_once_then_it_signs_in() {
         let service = setup().await;
-        service.clock.advance(time::Duration::seconds(2));
 
         let reply = service.try_sign_in(&service.secret.clone(), None).await;
 
         assert_eq!(reply.status, 303);
+    }
+
+    #[tokio::test]
+    async fn when_an_eleventh_wrong_secret_is_refused_then_it_isnt_counted() {
+        let service = setup().await;
+        service.try_sign_in(&support::wrong_secret(), None).await;
+        let session = service.sign_in().await;
+
+        let page = service.get("/", Some(&session.cookie)).await;
+
+        assert!(
+            page.body
+                .contains("Wrong sign-in tries in the last 7 days: 10.")
+        );
     }
 }
