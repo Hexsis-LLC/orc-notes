@@ -175,6 +175,8 @@ Changed on 2026-11-29: resuming a session also shows each unfinished and waiting
 
 Accepted on 2026-11-29. Every tool needed to work on OR Notes comes through asdf, pinned in `.tool-versions` at the repository root: the Rust toolchain, Task, and everything `Taskfile.yml` and the scripts need, including Node.js, which runs `npx skills`, and pnpm for the desktop app. A fresh machine with only asdf, Git, and basic system tools must be able to set up, build, and test the project: `scripts/bootstrap.sh` installs the pinned tools, then `task setup` and `task check` run. [setup.md](development/setup.md) lists each pinned tool and says how.
 
+Changed on 2026-11-30: GitHub CLI no longer comes through asdf; each machine installs it outside asdf ([decision](#install-github-cli-outside-asdf)).
+
 ## Make the CLI as strict as possible for agents
 
 Accepted on 2026-11-29. The `ornotes` CLI is for agents, so it is as strict as possible: wherever it could refuse, require, or record explicitly, it doesn't warn, print a notice, fall back to a default, or silently forgive. A command that would do nothing is refused, an input that names something that doesn't exist is refused, and every consequential change records why. The desktop app is for people, so experience comes first there ([decision](#keep-the-desktop-app-read-only-for-work)). A strictness audit found 46 lenient behaviours, which [issue #26](https://github.com/exaby73/or-notes/issues/26) tracks, and the decisions below settle the ones that needed the owner. This extends standing rule 5 in [Let the orchestrator approve routine changes](#let-the-orchestrator-approve-routine-changes).
@@ -348,6 +350,10 @@ Accepted on 2026-11-29. The owner said: "I want the app to have a section where 
 ## Test the desktop app only through a Homebrew release
 
 Accepted on 2026-11-29. The owner said: "I will use the app once the brew install version comes in. … After that, all testing will be done through a release in brew. I will not be testing the local dev versions." Asked how OR Notes is distributed, the owner answered "Brew only, app self-updates" ([decision](#ship-one-bundle-from-github-releases-macos-first)). So the desktop app's track-level check, AC-030, which runs the app against the owner's real dogfood workspace, and NFR-005's three hand-timed targets, none of which was met on a local build, run on the first Homebrew release, not on a local build ([issue #46](https://github.com/Hexsis-LLC/or-notes/issues/46)). No agent installs a local build into `/Applications` or registers one with Launch Services for the owner to test.
+
+## Install GitHub CLI outside asdf
+
+Accepted on 2026-11-30. The owner said: "Remove GitHub CLI from the tool versions. I think that's something that we can keep as a machine dependency, and remove it from ASDF, please. Right now, my global GH CLI does not work because ASDF is picking it up." asdf's `gh` shim, which `scripts/bootstrap.sh` put first on `PATH` through the `github-cli` plugin, shadowed the owner's own `gh` in every folder outside this repository, where it failed with "No version is set for command gh". So GitHub CLI is a machine prerequisite beside asdf and Git: `.tool-versions` no longer pins it, and each machine installs it outside asdf, from [cli.github.com](https://cli.github.com) or with its package manager. `scripts/bootstrap.sh` checks no `gh` version, and refuses when `gh` isn't on `PATH`, or when it still resolves to asdf's shim. This makes an exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf); [setup.md](development/setup.md) says how.
 
 ## Open
 
