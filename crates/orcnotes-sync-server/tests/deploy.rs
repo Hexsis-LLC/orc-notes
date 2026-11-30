@@ -40,6 +40,14 @@ mod given_the_compose_file {
     }
 
     #[test]
+    fn then_trust_proxy_comes_from_the_environment_defaulting_to_true() {
+        assert!(
+            COMPOSE.lines().any(|line| line.trim()
+                == "ORCNOTES_SYNC_TRUST_PROXY: ${ORCNOTES_SYNC_TRUST_PROXY:-true}")
+        );
+    }
+
+    #[test]
     fn then_its_build_context_from_its_own_folder_is_the_repository_root() {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/sync");
 

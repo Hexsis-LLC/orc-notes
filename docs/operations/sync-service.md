@@ -20,7 +20,7 @@ The service reads its settings from environment variables only, and refuses to s
 | --- | --- | --- |
 | `ORCNOTES_SYNC_ADMIN_SECRET` | Yes | The secret you sign in to the web UI with. At least 32 characters; make it random, such as with `openssl rand -hex 32`. Machines never see it. |
 | `ORCNOTES_SYNC_PUBLIC_URL` | Yes | The `https://` address your machines use, such as `https://sync.example.com`. The web UI puts it in every connect command. `http://` is accepted only for `localhost`. |
-| `ORCNOTES_SYNC_TRUST_PROXY` | No | `true` behind a reverse proxy, which the compose file sets: the service then reads the client's address from the proxy's `X-Forwarded-For`, for rate limits and sign-in lockouts. Leave it `false` when nothing sits in front of the service, or anyone could pick the address they're counted under. |
+| `ORCNOTES_SYNC_TRUST_PROXY` | No | `true` behind a reverse proxy, which the compose file uses unless you set it: the service then reads the client's address from the proxy's `X-Forwarded-For`, for rate limits and sign-in lockouts. Set it to `false` when nothing sits in front of the service, as when you publish its port directly, or anyone could pick the address they're counted under. |
 | `ORCNOTES_SYNC_BACKUP_KEEP` | No | How many nightly backups to keep. 7 by default. |
 | `ORCNOTES_SYNC_DATA_DIR` | Set by the image | `/data`. |
 | `ORCNOTES_SYNC_PORT`, `ORCNOTES_SYNC_BIND` | No | 8080 and `0.0.0.0` by default. |

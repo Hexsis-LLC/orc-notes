@@ -17,7 +17,8 @@ services:
     environment:
       ORCNOTES_SYNC_ADMIN_SECRET: ${ORCNOTES_SYNC_ADMIN_SECRET:?set a secret of at least 32 characters}
       ORCNOTES_SYNC_PUBLIC_URL: ${ORCNOTES_SYNC_PUBLIC_URL:?set the https address your machines use}
-      ORCNOTES_SYNC_TRUST_PROXY: "true"
+      # true behind Coolify's or Dokploy's proxy; set false when nothing sits in front.
+      ORCNOTES_SYNC_TRUST_PROXY: ${ORCNOTES_SYNC_TRUST_PROXY:-true}
       ORCNOTES_SYNC_BACKUP_KEEP: ${ORCNOTES_SYNC_BACKUP_KEEP:-7}
     # Only the reverse proxy reaches the service. To try it on this machine,
     # add: ports: ["127.0.0.1:8080:8080"]
