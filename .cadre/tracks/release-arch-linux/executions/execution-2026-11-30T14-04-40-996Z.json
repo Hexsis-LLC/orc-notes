@@ -4,7 +4,7 @@
   "executionId": "2026-11-30T14-04-40-996Z",
   "trackId": "release-arch-linux",
   "status": "in_progress",
-  "checkpoint": "P6:completed",
+  "checkpoint": "P7:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -1148,15 +1148,15 @@
         "P4",
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
-      "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "branch": "feat/linux-release-p7",
+      "workerCommit": "d74f10a",
+      "mergeCommit": "d74f10a",
+      "verification": "T7.1 to T7.3 committed in d74f10a; T7.4 recorded; dry run and task check pass on Linux.",
+      "approval": "Track approval mode; the orchestrator's go for phase 7.",
       "blocker": null
     },
     "T7.1": {
@@ -1169,16 +1169,37 @@
         "P4",
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d74f10a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "install.md rewritten as \"Install Orc Notes\" with macOS and Arch Linux sections and a shared skill section; release.md extended with the Linux parts, refusals, the Linux dry run, \"Set up the AUR account\", the Linux steps after the Mac draft, and recovery. Every relative link and anchor in the changed files resolves; the headings scripts link to are unchanged. task check passed on Linux.",
+      "approval": "Approved plan rev 3, T7.1; orchestrator: start phase 7.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Cut a release now uses 0.4.0 as its stand-in version, with the Mac draft first, the Linux build attached to it, then --publish, the cask, and update-aur.sh --write merged before anyone installs.",
+          "Set up the AUR account ends with flipping ON_AUR in a reviewed pull request and leading install.md with yay -S."
+        ],
+        "failedApproaches": [
+          "release.md first named the old scheme in the desktop file's row; the names check refused it, and the row now says the two link schemes the app opens."
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.4 and the phase 7 PR",
+        "sources": [
+          {
+            "path": "docs/operations/install.md",
+            "sha256": "867b8fbbf1272ab0a289b8c168d568f86fe5262a50b9b30ed7a695e9f5fa0d64"
+          },
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "d54c188fa84485ab5e30bbdd8ae260a30ce6a767abc48b8dd4ce92c05497059f"
+          }
+        ]
+      }
     },
     "T7.2": {
       "commitGroup": "docs",
@@ -1190,16 +1211,40 @@
         "P4",
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d74f10a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "setup.md gains Develop on Linux (the pacman packages and the rule that keeps real data out of reach); development/desktop-app.md gains Linux prerequisites, XDG folders for runs by hand, a Linux build, and deep links by a second launch registering nothing; design/desktop-app.md gains the Linux keys, hints, Settings' Updates row and Show in Files, and the Linux window. docs/README.md and the root README follow. Each claim was checked against the code (shortcuts.ts, shortcut.ts, Shortcut.svelte, about/+page.svelte, +layout.svelte, lib.rs, single_instance.rs). Links resolve.",
+      "approval": "Approved plan rev 3, T7.2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The agreement search found the overview, the skill, and ADRs 0011 to 0013 already agree; no other doc changed."
+        ],
+        "failedApproaches": [
+          "The design doc first said Linux hints read \"Ctrl Shift C\"; Shortcut.svelte joins them with +, so it now says Ctrl+Shift+C."
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.4",
+        "sources": [
+          {
+            "path": "docs/development/setup.md",
+            "sha256": "7b90c6e6aef4f548a88e99e441cae96a988380a5cc9292713ea605b4651a7bf5"
+          },
+          {
+            "path": "docs/development/desktop-app.md",
+            "sha256": "b364f4850f936665e0cc88a9955587eb45e8e2a95710c03c94d7723346871534"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "6b2f65ec348b7789f733cea15ab99652046e50bdfe27b6e94f7242fd890bc124"
+          }
+        ]
+      }
     },
     "T7.3": {
       "commitGroup": "docs",
@@ -1213,16 +1258,30 @@
         "T7.1",
         "T7.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d74f10a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At d74f10a on this Arch machine: scripts/release/dry-run-linux.sh passed (exit 0; makepkg built orc-notes-bin 0.3.0-1; the pacman -T check found nothing missing; pacman -Q unchanged; only aur/, build-info and SHA256SUMS-linux-x86_64 left; no ~/.local/share/com.hexsis.orcnotes existed before or after). task check passed before the commit. The macOS task check is the orchestrator's, on the phase 7 pull request.",
+      "approval": "Approved plan rev 3, T7.3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [],
+        "openQuestions": [
+          "macOS task check on the phase 7 pull request, run by the orchestrator."
+        ],
+        "nextAction": "T7.4",
+        "sources": [
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "d54c188fa84485ab5e30bbdd8ae260a30ce6a767abc48b8dd4ce92c05497059f"
+          }
+        ]
+      }
     },
     "T7.4": {
       "id": "T7.4",
@@ -1236,15 +1295,15 @@
         "T7.2",
         "T7.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d74f10a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Read install.md, release.md, setup.md, and both desktop-app docs against FR-014 to FR-019 and FR-017; every relative link and anchor in the changed files resolves; the dry run and task check pass on Linux at d74f10a. The macOS task check runs on the pull request.",
+      "approval": "Track approval mode; the orchestrator's go for phase 7.",
       "blocker": null
     },
     "P8": {
