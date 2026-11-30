@@ -98,6 +98,7 @@ fn main() -> ExitCode {
     if kind == cli::Kind::Write
         && let Err(error) = ctx
             .cwd()
+            .and_then(|cwd| skill::ensure_no_leftovers(&cwd).map(|()| cwd))
             .and_then(|cwd| skill::check(&refresh, &cwd))
             .and_then(|copy| commands::skills::ensure_acknowledged(&mut ctx, &copy))
     {

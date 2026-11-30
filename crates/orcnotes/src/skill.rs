@@ -2,6 +2,7 @@
 //! into Claude Code's global skill folder with a marker naming the CLI version
 //! that wrote it and a hash of the skill's content.
 
+use orcnotes_core::names::legacy;
 pub use orcnotes_core::skill::{
     CLI_VERSION, CONFIG_DIR_ENV, CONTENT_HASH, Copy, Refresh, install, path, refresh, remove,
     status,
@@ -91,6 +92,11 @@ pub fn check(refresh: &Refresh, cwd: &Path) -> Result<PathBuf> {
 /// Where per-project copies may be: `<root>/.claude/skills/orcnotes/SKILL.md`
 /// in the root of the worktree around `cwd` and in the main worktree's root.
 fn project_paths(cwd: &Path) -> Vec<PathBuf> {
+    project_paths_named(cwd, orcnotes_core::names::SKILL)
+}
+
+/// [`project_paths`] for the skill named `skill`.
+fn project_paths_named(cwd: &Path, skill: &str) -> Vec<PathBuf> {
     let worktree = cwd.canonicalize().ok().and_then(|start| {
         start
             .ancestors()
@@ -109,7 +115,7 @@ fn project_paths(cwd: &Path) -> Vec<PathBuf> {
         .map(|root| {
             root.join(".claude")
                 .join("skills")
-                .join(orcnotes_core::names::SKILL)
+                .join(skill)
                 .join("SKILL.md")
         })
         .collect()
@@ -181,6 +187,126 @@ fn is_executable(path: &Path) -> bool {
     {
         meta.is_file()
     }
+}
+
+/// One thing left on the machine from before the rename to Orc Notes.
+struct Leftover {
+    kind: &'static str,
+    path: PathBuf,
+    remove: String,
+}
+
+/// Refuses a write with `LEGACY_INSTALL_FOUND` while an `ornotes` executable
+/// is on PATH, or an `ornotes` skill copy that OR Notes wrote (one carrying
+/// its marker) is in Claude Code's skill folder or the repository around
+/// `cwd`, naming the command that removes each (rename track FR-008). Reads
+/// and the `skills` commands never call it.
+pub fn ensure_no_leftovers(cwd: &Path) -> Result<()> {
+    let leftovers = leftovers(cwd)?;
+    if leftovers.is_empty() {
+        return Ok(());
+    }
+    let commands: Vec<String> = leftovers
+        .iter()
+        .map(|leftover| format!("`{}`", leftover.remove))
+        .collect();
+    let items: Vec<serde_json::Value> = leftovers
+        .iter()
+        .map(|leftover| {
+            serde_json::json!({
+                "kind": leftover.kind,
+                "path": leftover.path,
+                "remove": leftover.remove,
+            })
+        })
+        .collect();
+    Err(Error::new(
+        ErrorCode::LegacyInstallFound,
+        format!(
+            "{} from before the rename to {} {} left, and an agent following it would run the old {} CLI: run {}, then retry",
+            if leftovers.len() == 1 { "this" } else { "these" },
+            orcnotes_core::names::PRODUCT,
+            if leftovers.len() == 1 { "is" } else { "are" },
+            legacy::CLI,
+            commands.join(", "),
+        ),
+    )
+    .with_details(serde_json::json!({ "items": items })))
+}
+
+fn leftovers(cwd: &Path) -> Result<Vec<Leftover>> {
+    let mut found = Vec::new();
+    for binary in old_binaries_on_path() {
+        let remove = match cargo_install_root(&binary) {
+            Some(root) => format!(
+                "cargo uninstall --root {} {}",
+                shell_quote(&root),
+                legacy::CLI
+            ),
+            None => format!("rm {}", shell_quote(&binary)),
+        };
+        found.push(Leftover {
+            kind: "binary",
+            path: binary,
+            remove,
+        });
+    }
+    let global = path()?
+        .parent()
+        .and_then(Path::parent)
+        .map(|skills| skills.join(legacy::SKILL));
+    if let Some(folder) = global
+        && carries_old_marker(&folder.join("SKILL.md"))
+    {
+        found.push(Leftover {
+            kind: "global_skill",
+            remove: format!("rm -r {}", shell_quote(&folder)),
+            path: folder,
+        });
+    }
+    for file in project_paths_named(cwd, legacy::SKILL) {
+        if carries_old_marker(&file)
+            && let Some(folder) = file.parent()
+        {
+            found.push(Leftover {
+                kind: "project_skill",
+                remove: format!("rm -r {}", shell_quote(folder)),
+                path: folder.to_path_buf(),
+            });
+        }
+    }
+    Ok(found)
+}
+
+/// Every executable named `ornotes` in a PATH folder, once each.
+fn old_binaries_on_path() -> Vec<PathBuf> {
+    let mut found: Vec<PathBuf> = Vec::new();
+    let Some(path) = std::env::var_os("PATH") else {
+        return found;
+    };
+    for dir in std::env::split_paths(&path) {
+        let candidate = dir.join(legacy::CLI);
+        if is_executable(&candidate) && !found.contains(&candidate) {
+            found.push(candidate);
+        }
+    }
+    found
+}
+
+/// `~/.local` when `binary` is `~/.local/bin/ornotes`, where `task install`
+/// put the old CLI with `cargo install`.
+fn cargo_install_root(binary: &Path) -> Option<PathBuf> {
+    let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
+    let root = PathBuf::from(home).join(".local");
+    (binary == root.join("bin").join(legacy::CLI)).then_some(root)
+}
+
+fn carries_old_marker(file: &Path) -> bool {
+    std::fs::read_to_string(file).is_ok_and(|text| text.contains(legacy::SKILL_MARKER_PREFIX))
+}
+
+fn shell_quote(path: &Path) -> String {
+    orcnotes_core::renamed::shell_quote(&path.display().to_string())
 }
 
 #[cfg(test)]
