@@ -178,9 +178,8 @@
 					: 'Orc Notes is up to date'
 			);
 		} catch (reason) {
-			updateError = ApiError.from(reason).message;
-			failed = updateError;
-			toasts.error(`Couldn't update Orc Notes: ${updateError}`);
+			// Only the Update row's live region announces the failure, once.
+			failed = ApiError.from(reason).message;
 		} finally {
 			await updates.refetch();
 			asked = false;

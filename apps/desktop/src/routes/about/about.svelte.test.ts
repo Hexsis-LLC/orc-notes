@@ -639,6 +639,7 @@ describe('Given Settings reopened while another window installs an update', () =
 
 describe('Given an update whose install fails', () => {
 	beforeEach(async () => {
+		toasts.clear();
 		backend(found, skill(true, '0.2.0'), {
 			install_update: () => {
 				throw { code: 'IO', message: 'the download failed' };
@@ -654,6 +655,14 @@ describe('Given an update whose install fails', () => {
 
 	it('Then the live region says the update failed', () => {
 		expect(updateStage()).toContain('failed');
+	});
+
+	// Announced once: an alert or an error toast as well would say it again.
+	it('Then nothing else announces the failure', () => {
+		expect([
+			screen.queryAllByRole('alert').map((alert) => alert.textContent),
+			toasts.items.map((toast) => toast.text)
+		]).toEqual([[], []]);
 	});
 });
 
