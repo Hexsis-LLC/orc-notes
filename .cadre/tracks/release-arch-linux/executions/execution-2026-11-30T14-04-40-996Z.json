@@ -3,8 +3,8 @@
   "schemaVersion": 1,
   "executionId": "2026-11-30T14-04-40-996Z",
   "trackId": "release-arch-linux",
-  "status": "in_progress",
-  "checkpoint": "P5:completed",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -989,15 +989,15 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "c29a561",
+      "mergeCommit": "c29a561",
+      "verification": "T6.1 to T6.3 committed and tested; T6.4 recorded; task check passes on Linux.",
+      "approval": "Track approval mode; the orchestrator's go for phase 6.",
       "blocker": null
     },
     "T6.1": {
@@ -1008,16 +1008,36 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "6044984",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: publish_linux.rs (26 tests) failed 20 against the missing script, then passed. Mutations (no byte check after upload; --clobber with no existing-file check) each failed the matching tests. task check passed on Linux before the commit.",
+      "approval": "Approved plan rev 3, T6.1; orchestrator: proceed with phase 6, based on #61's branch.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The stand-in gh's `release upload` stores each file in release-files/ and its name in release-assets, so the after-upload byte check is real; `upload-corrupts` makes it store other bytes.",
+          "publish-linux.sh checks the local SHA256SUMS-linux-x86_64 gives the tarball's digest before reaching GitHub, and checks every existing Linux file before any upload.",
+          "A missing release's advice names `scripts/release/publish-release.sh <release out dir> <tag>` on the Mac; a draft's other bytes name `gh release delete-asset`; a published release's say to release a new version."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.3 update-aur.sh",
+        "sources": [
+          {
+            "path": "scripts/release/publish-linux.sh",
+            "sha256": "c3e7bb4aa0ed2703de40938f2fcc47aa1bbcbbefea4d44d4675a0c480b65e477"
+          },
+          {
+            "path": "crates/release-tools/tests/publish_linux.rs",
+            "sha256": "278a7de1ff43001d8682f299889d2743382240695f4627cde9300079e4125ce4"
+          }
+        ]
+      }
     },
     "T6.2": {
       "commitGroup": "publish-linux",
@@ -1028,16 +1048,35 @@
         "P5",
         "T6.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "6044984",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: 3 new publish_release.rs tests failed (Linux pair accepted, digest mismatch, tarball without sums), then passed; the extra-file and published-rerun tests pin today's behaviour. The Mac's existing tests are unchanged and pass. manifest.rs already pinned exactly four darwin keys; its comment now gives the Linux reason. task check passed on Linux.",
+      "approval": "Approved plan rev 3, T6.2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "--publish accepts the Mac's four files plus both Linux files or neither; one alone is refused naming publish-linux.sh, which uploads only what's missing; any other extra keeps today's refusal text.",
+          "The Linux digest check uses sha256sum, or shasum -a 256 where it's missing, since publish-release.sh runs on the Mac."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.3 update-aur.sh",
+        "sources": [
+          {
+            "path": "scripts/release/publish-release.sh",
+            "sha256": "df9411987f8193bed46e6ae66f80a86cb424de94517ff0c1ba63c476f3e7df95"
+          },
+          {
+            "path": "crates/release-tools/tests/publish_release.rs",
+            "sha256": "cdea2b737335094d8fff9d279603eff54135aee711159e159a14ef880866d76f"
+          }
+        ]
+      }
     },
     "T6.3": {
       "commitGroup": "aur-push",
@@ -1047,16 +1086,37 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c29a561",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: update_aur.rs (24 tests) failed 16 against the missing script, then passed. Mutations making the published check or the digest check always true each failed exactly that check's three tests (show, write, push). task check passed on Linux before the commit. Nothing reached GitHub or the AUR: a stand-in gh and a local bare repository stand in.",
+      "approval": "Approved plan rev 3, T6.3; --push stays unused until the owner has an AUR account and gives the go.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The AUR's Git remote comes from AUR_REMOTE (default ssh://aur@aur.archlinux.org/orc-notes-bin.git); tests point it at a local bare repository, and at a missing path for the no-access refusal.",
+          "--push checks access with `git ls-remote` under `ssh -o BatchMode=yes`, then pushes HEAD:master in a temporary clone, committing \"orc-notes-bin <version>\".",
+          "--write copies into packaging/aur/orc-notes-bin/ of the checkout the script runs from (git rev-parse --show-toplevel).",
+          "The no-access refusal points at docs/operations/release.md under \"Set up the AUR account\": phase 7 must use that heading."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T6.4 UMV, then the phase 6 PR stacked on #61",
+        "sources": [
+          {
+            "path": "scripts/release/update-aur.sh",
+            "sha256": "18d0fbf818a2db5be6e161eafdd4ff8463acfc7d4ad9caa4cf2a773e75a8a357"
+          },
+          {
+            "path": "crates/release-tools/tests/update_aur.rs",
+            "sha256": "788340fd25df9699340c1a38eecc7ebb864230f1dbd8eb5585af46e654fd66d4"
+          }
+        ]
+      }
     },
     "T6.4": {
       "id": "T6.4",
@@ -1068,15 +1128,15 @@
         "T6.2",
         "T6.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c29a561",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Read publish-linux.sh, the publish-release.sh --publish change, and update-aur.sh against FR-014, FR-015 and NFR-005. cargo test -p release-tools passes, with publish_linux (26), publish_release (26, the Mac's existing tests unchanged), and update_aur (24); mutation checks showed the byte check, the never-replace rule, the published check and the digest check are each what their tests catch. task check passes on Linux at c29a561. Nothing was uploaded, published, or pushed: a stand-in gh and a local bare repository stood in. macOS task check runs on the pull request.",
+      "approval": "Track approval mode; the orchestrator's go for phase 6.",
       "blocker": null
     },
     "P7": {
@@ -1088,15 +1148,15 @@
         "P4",
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
-      "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "branch": "feat/linux-release-p7",
+      "workerCommit": "d74f10a",
+      "mergeCommit": "d74f10a",
+      "verification": "T7.1 to T7.3 committed in d74f10a; T7.4 recorded; dry run and task check pass on Linux.",
+      "approval": "Track approval mode; the orchestrator's go for phase 7.",
       "blocker": null
     },
     "T7.1": {
@@ -1109,16 +1169,37 @@
         "P4",
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d74f10a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "install.md rewritten as \"Install Orc Notes\" with macOS and Arch Linux sections and a shared skill section; release.md extended with the Linux parts, refusals, the Linux dry run, \"Set up the AUR account\", the Linux steps after the Mac draft, and recovery. Every relative link and anchor in the changed files resolves; the headings scripts link to are unchanged. task check passed on Linux.",
+      "approval": "Approved plan rev 3, T7.1; orchestrator: start phase 7.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Cut a release now uses 0.4.0 as its stand-in version, with the Mac draft first, the Linux build attached to it, then --publish, the cask, and update-aur.sh --write merged before anyone installs.",
+          "Set up the AUR account ends with flipping ON_AUR in a reviewed pull request and leading install.md with yay -S."
+        ],
+        "failedApproaches": [
+          "release.md first named the old scheme in the desktop file's row; the names check refused it, and the row now says the two link schemes the app opens."
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.4 and the phase 7 PR",
+        "sources": [
+          {
+            "path": "docs/operations/install.md",
+            "sha256": "867b8fbbf1272ab0a289b8c168d568f86fe5262a50b9b30ed7a695e9f5fa0d64"
+          },
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "d54c188fa84485ab5e30bbdd8ae260a30ce6a767abc48b8dd4ce92c05497059f"
+          }
+        ]
+      }
     },
     "T7.2": {
       "commitGroup": "docs",
@@ -1130,16 +1211,40 @@
         "P4",
         "P6"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d74f10a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "setup.md gains Develop on Linux (the pacman packages and the rule that keeps real data out of reach); development/desktop-app.md gains Linux prerequisites, XDG folders for runs by hand, a Linux build, and deep links by a second launch registering nothing; design/desktop-app.md gains the Linux keys, hints, Settings' Updates row and Show in Files, and the Linux window. docs/README.md and the root README follow. Each claim was checked against the code (shortcuts.ts, shortcut.ts, Shortcut.svelte, about/+page.svelte, +layout.svelte, lib.rs, single_instance.rs). Links resolve.",
+      "approval": "Approved plan rev 3, T7.2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The agreement search found the overview, the skill, and ADRs 0011 to 0013 already agree; no other doc changed."
+        ],
+        "failedApproaches": [
+          "The design doc first said Linux hints read \"Ctrl Shift C\"; Shortcut.svelte joins them with +, so it now says Ctrl+Shift+C."
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.4",
+        "sources": [
+          {
+            "path": "docs/development/setup.md",
+            "sha256": "7b90c6e6aef4f548a88e99e441cae96a988380a5cc9292713ea605b4651a7bf5"
+          },
+          {
+            "path": "docs/development/desktop-app.md",
+            "sha256": "b364f4850f936665e0cc88a9955587eb45e8e2a95710c03c94d7723346871534"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "6b2f65ec348b7789f733cea15ab99652046e50bdfe27b6e94f7242fd890bc124"
+          }
+        ]
+      }
     },
     "T7.3": {
       "commitGroup": "docs",
@@ -1153,16 +1258,30 @@
         "T7.1",
         "T7.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d74f10a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "At d74f10a on this Arch machine: scripts/release/dry-run-linux.sh passed (exit 0; makepkg built orc-notes-bin 0.3.0-1; the pacman -T check found nothing missing; pacman -Q unchanged; only aur/, build-info and SHA256SUMS-linux-x86_64 left; no ~/.local/share/com.hexsis.orcnotes existed before or after). task check passed before the commit. The macOS task check is the orchestrator's, on the phase 7 pull request.",
+      "approval": "Approved plan rev 3, T7.3.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [],
+        "openQuestions": [
+          "macOS task check on the phase 7 pull request, run by the orchestrator."
+        ],
+        "nextAction": "T7.4",
+        "sources": [
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "d54c188fa84485ab5e30bbdd8ae260a30ce6a767abc48b8dd4ce92c05497059f"
+          }
+        ]
+      }
     },
     "T7.4": {
       "id": "T7.4",
@@ -1176,15 +1295,15 @@
         "T7.2",
         "T7.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "d74f10a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Read install.md, release.md, setup.md, and both desktop-app docs against FR-014 to FR-019 and FR-017; every relative link and anchor in the changed files resolves; the dry run and task check pass on Linux at d74f10a. The macOS task check runs on the pull request.",
+      "approval": "Track approval mode; the orchestrator's go for phase 7.",
       "blocker": null
     },
     "P8": {

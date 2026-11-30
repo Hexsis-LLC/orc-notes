@@ -5,8 +5,10 @@ How to run, check, and build the Orc Notes desktop app in `apps/desktop`. Read t
 ## What you need first
 
 - A machine set up as [setup.md](setup.md) says: asdf, then `scripts/bootstrap.sh` and `task setup`. They install Rust, Node.js, and pnpm at the versions `.tool-versions` pins.
-- **Xcode's command line tools** (`xcode-select --install`). Tauri builds against macOS's WebKit and links through the system's compiler, which asdf can't provide.
-- **Xcode 26 or later**, only to [build a bundle](#build-a-bundle). The bundle's icon includes `Icon.icon`, which Tauri's bundler compiles with Xcode's `actool`; the command line tools don't include it. Running and checking the app need only the command line tools.
+- On macOS, **Xcode's command line tools** (`xcode-select --install`). Tauri builds against macOS's WebKit and links through the system's compiler, which asdf can't provide.
+- On macOS, **Xcode 26 or later**, only to [build a bundle](#build-a-bundle). The bundle's icon includes `Icon.icon`, which Tauri's bundler compiles with Xcode's `actool`; the command line tools don't include it. Running and checking the app need only the command line tools.
+
+- On Arch Linux, the system packages in [setup.md](setup.md#develop-on-linux): GTK, WebKitGTK, and the build tools.
 
 Every front-end tool, including Tauri's CLI, comes from the app's pnpm devDependencies, installed from the committed `apps/desktop/pnpm-lock.yaml`. Don't install anything globally; run Tauri's CLI as `pnpm tauri` from `apps/desktop`.
 
@@ -27,6 +29,14 @@ task app:dev
 ```
 
 `CLAUDE_CONFIG_DIR` keeps Settings' skill install and removal away from your real skill copy, and `ORCNOTES_DATA_DIR` keeps its update-check switch away from your real settings file.
+
+On Linux, also point the XDG folders at temporary ones, since GTK and WebKit use them ([setup.md](setup.md#develop-on-linux)):
+
+```sh
+export XDG_DATA_HOME="$(mktemp -d)" XDG_CONFIG_HOME="$(mktemp -d)" XDG_CACHE_HOME="$(mktemp -d)" XDG_STATE_HOME="$(mktemp -d)"
+```
+
+Leave `XDG_RUNTIME_DIR` alone: the session bus lives there, and the tray icon and the single instance need it. On Linux the app keeps WebKit's own data in `webview/` inside the data folder, so a run against your real data adds that folder beside `orcnotes.db` ([ADR 0014](../adr/0014-linux-release.md#the-app-on-linux)).
 
 ## View the screens in a browser
 
@@ -85,6 +95,8 @@ pnpm tauri build --bundles app
 
 It needs Xcode 26 or later, whose `actool` compiles the icon from `Icon.icon` ([brand README](../design/brand/README.md)). The bundle lands in `target/release/bundle/macos/Orc Notes.app`. It isn't signed or notarised; the release track adds that.
 
+On Linux, build the app's binary with no bundle, as the release does: `pnpm tauri build --no-bundle` writes `target/release/orcnotes-desktop`. The Linux package comes only from `scripts/release/build-linux.sh` ([release.md](../operations/release.md#the-linux-dry-run)).
+
 **A bundle from `pnpm tauri build` never moves the data folder from before the rename.** Only a release build marked by `scripts/release/build-macos.sh` may, wherever the script runs, because the script sets `ORCNOTES_RELEASE_BUILD=1` at build time ([ADR 0012](../adr/0012-rename-to-orc-notes.md#the-data-folder-move)). On a machine whose old data folder still holds a database, your bundle shows "hasn't moved yet" (`DATA_NOT_MOVED`) instead of moving it. Leave it so: don't set `ORCNOTES_RELEASE_BUILD` yourself, and don't run `orcnotes` against your real data to clear it, unless you mean to move that machine to Orc Notes with the [runbook](../operations/rename-from-or-notes.md).
 
 ## Test deep links
@@ -95,4 +107,15 @@ macOS opens `orcnotes://` references only for an installed bundle, because it re
 2. Open it once, so macOS registers the scheme.
 3. Run `open "orcnotes://<workspace>/entry/<entry>"` and check that the app comes forward on that entry.
 
-Routing itself has automated tests through the Open reference field, which uses the same router.
+On Linux, the desktop file the package installs registers the scheme, so `xdg-open` reaches only an installed app. Don't register the scheme for a development build: don't copy the desktop file into `~/.local/share/applications`, and don't run `xdg-mime default` or `xdg-settings`. A second launch passes its link to the running app instead, as an `orcnotes://` link does for the installed app:
+
+1. Run the app with your temporary data folders, as [Run it](#run-it) says.
+2. In another terminal, with the same variables set, run the debug build again with the reference:
+
+   ```sh
+   target/debug/orcnotes-desktop "orcnotes://<workspace>/entry/<entry>"
+   ```
+
+3. Check that the second launch exits at once, and the running app shows its window on that entry, even when it was hidden to the tray.
+
+Routing itself has automated tests through the Open reference field, which uses the same router. A second launch needs a session bus and a second process, so `src-tauri/tests/single_instance.rs` pins only how it's wired; the steps above run it.

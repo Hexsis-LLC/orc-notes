@@ -119,10 +119,29 @@ mod given_a_global_copy_newer_than_the_cli {
         }
 
         #[test]
+        fn then_the_message_says_how_users_get_the_newest_release() {
+            let message = message(&act().1);
+            assert!(message.contains(&newest_release_advice()), "{message}");
+        }
+
+        #[test]
         fn then_the_copy_is_unchanged() {
             let (env, _) = act();
             assert_eq!(read(&global_path(&env)), copy_at(NEWER));
         }
+    }
+
+    #[test]
+    fn when_its_status_is_read_in_text_mode_then_it_says_how_users_get_the_newest_release() {
+        let env = setup();
+
+        let run = env.ok(&["skills", "status"]);
+
+        assert!(
+            run.stdout.contains(&newest_release_advice()),
+            "{}",
+            run.stdout
+        );
     }
 
     #[test]
@@ -159,6 +178,12 @@ mod given_a_global_copy_newer_than_the_cli {
         #[test]
         fn then_it_is_refused_with_skill_newer_than_cli() {
             assert_eq!(code(&act().1), "SKILL_NEWER_THAN_CLI");
+        }
+
+        #[test]
+        fn then_the_message_says_how_users_get_the_newest_release() {
+            let message = message(&act().1);
+            assert!(message.contains(&newest_release_advice()), "{message}");
         }
 
         #[test]
@@ -355,6 +380,11 @@ mod given_a_global_copy_that_cannot_be_read {
 
 /// A version newer than any CLI this test runs against.
 const NEWER: &str = "9.9.9 content: 0000000000000000";
+
+/// How users get the newest Orc Notes on the platform the tests run on.
+fn newest_release_advice() -> String {
+    orcnotes_core::updates::newest_release_advice(orcnotes_core::updates::DELIVERY)
+}
 
 /// Writes a line in the session log of `s1`, a write that every test
 /// environment allows, from `dir`.

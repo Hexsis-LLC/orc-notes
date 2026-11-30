@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-4d597626cd65b5d2e8532b5db2c5794a",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "d6d39d7732cf7f0f8b65fa558c14d42de46c89a0e83bc272d81816434cea4c64",
+  "baseCommit": "c6c3a912fffa662f63b40b744bb0ad2a10655c3e",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/user-install-advice.json",
+      "sha256": "850c0f48068dac89be3170bb239038f8b8665cf343b1fb067c975922012b7c87"
+    }
+  ]
+}

@@ -73,6 +73,62 @@ pub const fn package_update_commands(on_aur: bool) -> &'static [&'static str] {
 /// The commands that update the Linux package today.
 pub const PACKAGE_UPDATE_COMMANDS: &[&str] = package_update_commands(ON_AUR);
 
+/// The Homebrew command that installs Orc Notes on macOS: the app, with the
+/// CLI inside it.
+pub const BREW_INSTALL: &str = "brew install --cask hexsis-llc/tap/orc-notes";
+
+/// The Linux package, which installs the app and the CLI together.
+pub const PACKAGE: &str = "orc-notes-bin";
+
+/// `commands` in backticks, in order: "`a`", or "`a`, `b`, then `c`".
+pub fn listed(commands: &[&str]) -> String {
+    match commands {
+        [] => String::new(),
+        [only] => format!("`{only}`"),
+        [rest @ .., last] => format!(
+            "{}, then `{last}`",
+            rest.iter()
+                .map(|command| format!("`{command}`"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
+/// How a user installs Orc Notes where `delivery` brings each release, for
+/// a message's advice: the Homebrew cask, or the Linux package's commands.
+/// Never `task install`, which builds the CLI from a checkout, for
+/// contributors.
+pub fn install_advice(delivery: Delivery) -> String {
+    match delivery {
+        Delivery::AppUpdater => {
+            format!("install {} with `{BREW_INSTALL}`", crate::names::PRODUCT)
+        }
+        Delivery::PackageManager => format!(
+            "install the `{PACKAGE}` package with {}",
+            listed(PACKAGE_UPDATE_COMMANDS)
+        ),
+    }
+}
+
+/// How a user gets the newest Orc Notes, the app and the CLI together, where
+/// `delivery` brings each release, for a message's advice: `orcnotes update`,
+/// or the Homebrew cask where Orc Notes isn't installed, or the Linux
+/// package's commands, which install its newest release.
+pub fn newest_release_advice(delivery: Delivery) -> String {
+    match delivery {
+        Delivery::AppUpdater => format!(
+            "update {} with `{} update`, or, where it isn't installed, install it with `{BREW_INSTALL}`",
+            crate::names::PRODUCT,
+            crate::names::CLI
+        ),
+        Delivery::PackageManager => format!(
+            "install the newest `{PACKAGE}` package with {}",
+            listed(PACKAGE_UPDATE_COMMANDS)
+        ),
+    }
+}
+
 /// Why a build whose system package manager delivers updates checks for none.
 pub const PACKAGE_MANAGER_REASON: &str =
     "Orc Notes updates with your system's package manager, so the app checks for nothing.";
@@ -828,6 +884,98 @@ mod tests {
             let settings = acknowledge(&path, "0.3.0").unwrap();
             assert!(needs_acknowledgement(&settings, "0.2.0", "0.4.0"));
         }
+    }
+}
+
+// The install advice messages give users: how users install Orc Notes on
+// each platform, never `task install`, which is for contributors.
+#[cfg(test)]
+mod install_advice {
+    use super::*;
+
+    mod given_the_apps_updater {
+        use super::*;
+
+        #[test]
+        fn when_install_advice_is_read_then_it_names_the_homebrew_cask() {
+            assert!(install_advice(Delivery::AppUpdater).contains(&format!("`{BREW_INSTALL}`")));
+        }
+
+        mod when_newest_release_advice_is_read {
+            use super::*;
+
+            fn act() -> String {
+                newest_release_advice(Delivery::AppUpdater)
+            }
+
+            #[test]
+            fn then_it_names_orcnotes_update() {
+                assert!(act().contains("`orcnotes update`"), "{}", act());
+            }
+
+            #[test]
+            fn then_it_names_the_homebrew_cask() {
+                assert!(act().contains(&format!("`{BREW_INSTALL}`")), "{}", act());
+            }
+
+            #[test]
+            fn then_it_does_not_advise_task_install() {
+                assert!(!act().contains("task install"), "{}", act());
+            }
+        }
+    }
+
+    mod given_the_system_package_manager {
+        use super::*;
+
+        mod when_install_advice_is_read {
+            use super::*;
+
+            fn act() -> String {
+                install_advice(Delivery::PackageManager)
+            }
+
+            #[test]
+            fn then_it_names_the_package() {
+                assert!(act().contains(&format!("`{PACKAGE}`")), "{}", act());
+            }
+
+            #[test]
+            fn then_it_lists_the_package_commands() {
+                assert!(
+                    act().contains(&listed(PACKAGE_UPDATE_COMMANDS)),
+                    "{}",
+                    act()
+                );
+            }
+        }
+
+        mod when_newest_release_advice_is_read {
+            use super::*;
+
+            fn act() -> String {
+                newest_release_advice(Delivery::PackageManager)
+            }
+
+            #[test]
+            fn then_it_lists_the_package_commands() {
+                assert!(
+                    act().contains(&listed(PACKAGE_UPDATE_COMMANDS)),
+                    "{}",
+                    act()
+                );
+            }
+
+            #[test]
+            fn then_it_does_not_advise_task_install() {
+                assert!(!act().contains("task install"), "{}", act());
+            }
+        }
+    }
+
+    #[test]
+    fn given_three_commands_when_they_are_listed_then_the_last_follows_then() {
+        assert_eq!(listed(&["a", "b", "c"]), "`a`, `b`, then `c`");
     }
 }
 

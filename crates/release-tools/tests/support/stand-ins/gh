@@ -10,6 +10,12 @@
 #   release-assets   the release's file names, one per line
 #   release-sums     the release's SHA256SUMS
 #   release-files/   the release's other files, by name, for `gh release download --pattern`
+#   upload-corrupts  exists: `gh release upload` stores other bytes than it was given
+#   upload-unreadable  exists: `gh release upload` lists each file but stores none, so downloading it fails
+#   upload-publishes exists: `gh release upload` also publishes the release, as if the Mac flow did meanwhile
+#
+# `gh release upload` adds each file to release-files/ and its name to
+# release-assets, as GitHub would.
 set -euo pipefail
 dir=${STAND_IN_DIR:?}
 printf 'gh %s\n' "$*" >>"$dir/calls"
@@ -41,7 +47,7 @@ case "$1 $2" in
     [ "$state" != none ] || { echo "release not found" >&2; exit 1; }
     case "$args" in
       *" isDraft "*) [ "$state" = draft ] && echo true || echo false ;;
-      *" assets "*) cat "$dir/release-assets" ;;
+      *" assets "*) cat "$dir/release-assets" 2>/dev/null || true ;;
       *) echo "stand-in gh: unexpected release view: $*" >&2; exit 2 ;;
     esac
     ;;
@@ -63,6 +69,29 @@ case "$1 $2" in
     fi
     ;;
   "release create" | "release edit")
+    ;;
+  "release upload")
+    [ ! -e "$dir/upload-publishes" ] || echo published >"$dir/release-state"
+    shift 3
+    mkdir -p "$dir/release-files"
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --repo) shift ;;
+        --*) ;;
+        *)
+          name=$(basename "$1")
+          if [ -e "$dir/upload-unreadable" ]; then
+            :
+          elif [ -e "$dir/upload-corrupts" ]; then
+            echo "corrupted in transit" >"$dir/release-files/$name"
+          else
+            cp "$1" "$dir/release-files/$name"
+          fi
+          echo "$name" >>"$dir/release-assets"
+          ;;
+      esac
+      shift
+    done
     ;;
   *)
     echo "stand-in gh: unexpected call: $*" >&2

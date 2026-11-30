@@ -6,19 +6,21 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":3,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"}]}
+{"schemaVersion":1,"specRevision":3,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"feb5822d3de44b109d7b6f96398a4bf84fdf75ccc7147cb5be92b90603842a1c"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
 - Spec revision: 3
-- Plan revision: 3
+- Plan revision: 4
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
 | `patterns/actionable-refusals.md` | The track adds the CLI refusal `UPDATES_FROM_PACKAGE_MANAGER`, changes `NOT_INSTALLED_CLI`'s advice for a packaged CLI, and adds refusals to `build-linux.sh`, `dry-run-linux.sh`, `publish-linux.sh`, `update-aur.sh`, and `publish-release.sh --publish`. | Give the exact backticked command the agent or person runs from where they stand: the update commands (the PKGBUILD rebuild with `makepkg -si` while `orc-notes-bin` isn't on the AUR, then `yay -Syu orc-notes-bin`), the removal command for a shadowing `orcnotes`, `pacman -S --needed <packages>` for a missing system package, `gh release delete-asset` for a wrong draft asset, and the Mac's `publish-release.sh` when no release exists. Never let a refusal block the command that clears it. Prove the `NOT_INSTALLED_CLI` advice with a test that runs it in a temporary `PATH` and then retries. The package-manager advice can't be run by a test, because it installs a system package, which only the user can do; the test pins its exact text and `details.commands`, and its comment records that limit. |
 
 The core-invariant and scope-guard patterns don't apply. This track adds no core rule over sessions, entries, fog, or workflows, and no bulk or derived-property guard: its changes are to platform behaviour, the update delivery's refusal, the installed-CLI check's advice, and the release scripts.
+
+Refresh `20261130d` reassessed this seed. It renamed the pattern's commands to `orcnotes` and added guidance on ties, advice only the person can follow, and scripts' refusals, which this track's phases 3, 5, and 6 already follow. The constraints above are unchanged, and the core-invariant and scope-guard patterns still don't apply.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decision and the ADR
@@ -163,6 +165,7 @@ The core-invariant and scope-guard patterns don't apply. This track adds no core
 
 - **After the phase, `24a59e3`, at the orchestrator's request:**
   - Tauri went from 2.12 to 2.13, which was checked against Tauri's changelog: it adds no network behaviour, brings gtk 0.19, webkit2gtk 3, wry 0.58, tao 0.38, and tray-icon 0.27, and adds five crates, ksni (Unlicense) and four under MIT OR Apache-2.0.
+    - Review #60 round 1 (notes): with `tauri-plugin-single-instance` from T4.4, this track adds six crates in all. ksni is under the Unlicense, so #47's licence allow-list, when it lands, must allow `Unlicense`.
   - The `linux-ksni` tray delivers `TrayIconEvent::Click`, so a left click shows the window, as FR-019 first said. The owner's "Menu is fine" fallback isn't needed, and the FR-019 revise is dropped.
   - The tray no longer uses libayatana-appindicator, so FR-012's reviewed extra `libayatana-appindicator` is no longer needed. That is a spec change for Phase 5 (T5.2) through Cadre.
   - Without a session bus, ksni's tray fails to build. `setup` now logs that and goes on, where before the app panicked at startup.
@@ -219,3 +222,136 @@ The core-invariant and scope-guard patterns don't apply. This track adds no core
 
 - Commit: `5320260`
 - Human verification: track approval mode; the dry run above; `task check` passes on Linux.
+
+## Phase 6: Upload to the release, and the AUR
+
+### Inputs read
+
+- Phase 5's learning (this phase's declared dependency); FR-014, FR-015, NFR-003, NFR-005, AC-011, and AC-012; ADR 0014; `scripts/release/{publish-release,update-tap,build-linux,dry-run-linux}.sh`; `crates/release-tools/tests/{publish_release,manifest,aur,support/mod}.rs`; the stand-in `gh`; `.cadre/patterns/actionable-refusals.md`.
+
+### Task observations
+
+- T6.1 and T6.2 (`6044984`):
+  - `publish-linux.sh` checks the local `SHA256SUMS-linux-x86_64` against the tarball, then every Linux file the release already holds, before any upload. It uploads only what's missing, without `--clobber`, and downloads each upload back to compare it.
+  - The stand-in `gh` gained `release upload`, which stores each file the way GitHub would, and `upload-corrupts`, so the check after uploading is tested against real bytes.
+  - `publish-release.sh --publish` accepts the Mac's four files plus the Linux pair, both or neither. When one is there without the other, the refusal names `publish-linux.sh`, which uploads only what's missing. Any other extra file keeps today's refusal text. The digest check uses `sha256sum`, or `shasum -a 256` on the Mac.
+  - `manifest.rs` already pinned exactly four `darwin` keys; its comment now gives the Linux reason.
+- T6.3 (`c29a561`): `update-aur.sh` reads the AUR remote from `AUR_REMOTE`. The tests point it at a local bare repository standing in for the AUR, and at a missing path for the no-access refusal, so no stand-in `git` was needed. `--push` checks access with `git ls-remote` under `ssh -o BatchMode=yes`, so a missing key fails at once instead of prompting.
+- Mutation checks: dropping each guard (the byte check after uploading, the never-replace rule, the published check, the digest check) failed exactly its tests. A first attempt left a shell syntax error, which failed every test; it was redone so that only the guard changed.
+
+### Decisions and corrections
+
+- **For Phase 7 (T7.2):** `update-aur.sh --push`'s refusal points at `docs/operations/release.md` under the heading "Set up the AUR account", so `release.md` must use that heading.
+- When a mutation check fails every test, check the mutated script still parses (`bash -n`) before reading anything into it.
+
+### Reusable pattern candidates
+
+- None.
+
+### Phase completion
+
+- Commit: `c29a561`
+- Human verification: track approval mode; `cargo test -p release-tools` and `task check` pass on Linux; nothing was uploaded, published, or pushed.
+
+## Phase 7: Docs and the final checks
+
+### Inputs read
+
+- Phases 3, 4, and 6's learning (this phase's declared dependencies); FR-014 to FR-019 and FR-017; ADR 0014; the decision register's Linux entry; `docs/operations/{install,release}.md`, `docs/development/{setup,desktop-app,cli}.md`, `docs/design/desktop-app.md`, `docs/README.md`, the root `README.md`, `docs/product/overview.md`, `skills/orcnotes/SKILL.md`; the code each new sentence describes (`crates/orcnotes-core/src/updates.rs`, `crates/orcnotes/src/skill.rs`, `apps/desktop/src/lib/nav/shortcuts.ts`, `src/lib/components/{shortcut.ts,Shortcut.svelte}`, `src/routes/{+layout.svelte,about/+page.svelte}`, `src-tauri/src/lib.rs`, `src-tauri/tests/single_instance.rs`); the `docs-governance` skill.
+
+### Task observations
+
+- T7.1 and T7.2 (`d74f10a`): `install.md` became "Install Orc Notes", with macOS and Arch Linux sections and a shared section on installing the skill. `release.md` gained the Linux parts, every Linux refusal, "The Linux dry run", "Set up the AUR account" (the heading `update-aur.sh --push` names), the Linux steps after the Mac's draft, and recovery. `setup.md`, both desktop-app docs, `docs/README.md`, and the root `README.md` followed. The headings that scripts and the register link to are unchanged, and every relative link and anchor in the changed files resolves.
+- The agreement search found the overview, the skill, and ADRs 0011 to 0013 already agreeing, from phases 1 and 3.
+- Two claims were corrected against the code before the commit: Linux shortcut hints read "Ctrl+Shift+C" (`Shortcut.svelte` joins with +), and `single_instance.rs` pins the second launch's wiring rather than running one.
+- The names check refused `release.md` naming the old scheme; the row now says "the two link schemes the app opens".
+- T7.3: at `d74f10a`, `dry-run-linux.sh` passed (makepkg built `orc-notes-bin 0.3.0-1`; the `pacman -T` check found nothing missing; `pacman -Q` unchanged; only the text files left), and `task check` passed on Linux. The macOS `task check` is the orchestrator's, on the pull request.
+
+### Decisions and corrections
+
+- Correction: this machine has no `~/.local/share/com.hexsis.orcnotes`. Earlier reports that "the data folder's timestamp is unchanged" meant it was absent before and after each run; no run created it.
+- Review #62 round 2 (`013dbf6`, `b17c5b0`): a failed download after an upload now says the file was uploaded; the stand-in `gh` gained `upload-unreadable` and `upload-publishes`, and a test proves the advice reads the release's state again.
+
+### The README's Arch Linux text for T8.3
+
+Review #67 round 1 kept the root `README.md` out of phase 7: merged before phase 8, it would say Orc Notes runs on Arch while `packaging/aur/orc-notes-bin/` doesn't exist yet, and the owner's rule is that README changes go straight to `main`. Revision 4's T8.3 applies this text to `main`'s README after the first Linux release, replacing `<version>` with the release's version. It carries the reviewer's three changes: the real version, the tray icon only "if the bar shows tray icons", and "On macOS," before the two macOS update paragraphs. Each block replaces the README's matching text, or is added where it says.
+
+In the opening paragraph, the last sentence becomes:
+
+~~~markdown
+It runs on your Mac or your Arch Linux machine, with no account and no cloud.
+~~~
+
+The `### Linux` section ("An Arch Linux package is in progress.") becomes:
+
+~~~markdown
+### Arch Linux
+
+From <version>, Orc Notes installs on Arch Linux (x86_64) as the package `orc-notes-bin`. Until it's on the AUR, install it from the PKGBUILD in this repository:
+
+```sh
+cd "$(mktemp -d)"
+git clone --depth 1 https://github.com/Hexsis-LLC/orc-notes.git
+cd orc-notes/packaging/aur/orc-notes-bin
+makepkg -si
+```
+
+This puts **Orc Notes** in your launcher, its icon in your bar if the bar shows tray icons, and the `orcnotes` CLI at `/usr/bin/orcnotes`. [docs/operations/install.md](docs/operations/install.md#arch-linux) has the details: the tray icon, updates, and removing it.
+~~~
+
+Under `## Update`, the two macOS paragraphs begin "On macOS,", and a Linux paragraph follows them:
+
+~~~markdown
+On macOS, the app checks for a new release at most once a day, installs it, and asks you to restart. The CLI inside the app updates with it. To hand an update to the app from the terminal, run:
+
+On macOS, `brew upgrade` leaves Orc Notes alone, because the app updates itself. If the app ever can't, reinstall the newest release with `brew upgrade --cask --greedy orc-notes`, which keeps your data.
+
+On Linux the app doesn't update itself: your package manager does. `orcnotes update` and the app's Settings give the commands.
+~~~
+
+(The `orcnotes update` code block stays between the first two paragraphs.)
+
+`## Privacy` becomes:
+
+~~~markdown
+Orc Notes works offline. It has no accounts and no telemetry, and nothing about your work leaves your machine. On macOS its only network use is the update check, at most once a day, which you can turn off in the app's Settings or with `orcnotes update checks off`. On Linux it uses no network at all.
+
+Your data stays in `~/Library/Application Support/com.hexsis.orcnotes` on macOS, and in `~/.local/share/com.hexsis.orcnotes` on Linux.
+~~~
+
+Under `## Uninstall`, before the line about `orcnotes skills remove`:
+
+~~~markdown
+On Arch Linux, `sudo pacman -R orc-notes-bin` removes the app and the CLI and keeps your data folder.
+~~~
+
+### Reusable pattern candidates
+
+- None.
+
+### Phase completion
+
+- Commit: `d74f10a`
+- Human verification: track approval mode; the docs read against the spec; the dry run and `task check` pass on Linux; the macOS `task check` runs on the pull request.
+
+## Phase 8: The first Linux release
+
+### Inputs read
+
+- Phase 7's learning (this phase's declared dependency) and revision 4; `docs/operations/release.md`'s Cut a release; the root `Cargo.toml` and `Cargo.lock`; `apps/desktop/src-tauri/tests/setup_prompt.rs` and its fixture.
+
+### Task observations
+
+- Revision 4 (`53609b6`) was re-prepared from `main` after #67 merged: the staged files and `.scratch/` had been deleted from this worktree in the meantime, so it was rebuilt from the same edits on the refresh's track files. The new execution is `2026-11-30T17-14-44-384Z` (`16af23d`).
+- T8.1 (`b3232ea`, #72, merged as `937073a`): the version is 0.3.1, set only in the root `Cargo.toml`. `cargo update --workspace` changed only the workspace's four crates. The desktop setup-prompt fixture names the version, because a test keeps it equal to the core's prompts.
+- T8.2 (`b6e3230`): at `v0.3.1` (`937073a`), `build-linux.sh` built a clean, marked release (`dry_run=false`), and `publish-linux.sh` attached `Orc.Notes_0.3.1_linux_x86_64.tar.gz` (10,594,808 bytes) and `SHA256SUMS-linux-x86_64` to the Mac's draft, checking both byte for byte; a separate `cmp` and `sha256sum -c` agreed. The orchestrator published v0.3.1 at 2026-11-30T17:50:24Z and pushed the cask.
+  - The release holds `latest.json`, the Mac's archive, its `.sig`, `SHA256SUMS`, the Linux tarball, and `SHA256SUMS-linux-x86_64`.
+  - `latest.json`'s platform keys are exactly `darwin-aarch64`, `darwin-aarch64-app`, `darwin-x86_64`, and `darwin-x86_64-app`.
+  - The PKGBUILD's sha256, `dfa215d25cec377d20471ebe98dae09858f9285c4eba3fab7aee0a1dbae09652`, is the release's `SHA256SUMS-linux-x86_64` entry, and `makepkg --printsrcinfo` matches the committed `.SRCINFO`.
+  - Nothing was installed or pushed to the AUR, and `pacman -Q` was unchanged.
+
+### Decisions and corrections
+
+- Correction: the `complete_group` record for T8.1 and T8.2 lists two hand-off source digests that were sent before they were computed. The right ones are `Cargo.toml` `a92bf2a232aba96f3e6a9a6419cf0e3bdbbb2bc4adcbc0091c1d255266afdb2c` (recorded as `f3c79d44…`) and `packaging/aur/orc-notes-bin/PKGBUILD` `e06ce81c4d3841ae3a6c4ec554d304b40f0aba7f78a4b7463bdfa43d71f9af06` (recorded as `4c2b3f8d…`); the `.SRCINFO` is `08b6baccfcf275fa726ad5a1a1e35ae75b55755190eca42aa2eec6bd37ac8b42`. Compute every digest a Cadre record cites before the call, never in the same batch.
+- Record no branch on a phase's start: a recorded branch that still exists keeps Cadre from applying a revision.
+
