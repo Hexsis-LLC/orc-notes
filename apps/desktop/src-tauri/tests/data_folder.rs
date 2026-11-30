@@ -100,3 +100,74 @@ mod given_the_running_build {
         assert!(!may_move_data());
     }
 }
+
+// A refusal while finding the folder is said as such, with its code and the
+// CLI's exact advice, never as a missing database at a placeholder path, and
+// the app finds the data once the cause is cleared (review round 1).
+mod given_a_refusal_while_finding_the_folder {
+    use super::*;
+    use orcnotes_core::renamed::renamed_variables;
+    use std::ffi::OsString;
+
+    #[test]
+    fn when_started_with_an_old_variable_then_it_reports_env_var_renamed() {
+        let (dir, base) = with_old_folder();
+        let renamed = renamed_variables([(
+            OsString::from("ORNOTES_DATA_DIR"),
+            OsString::from("/tmp/old"),
+        )]);
+        let app = AppState::resolving(
+            base,
+            true,
+            renamed,
+            support::host(&dir.path().join("claude")),
+        );
+        let status = commands::database_status(&app).unwrap();
+        assert_eq!(status["code"], "ENV_VAR_RENAMED");
+        assert!(
+            status["detail"]
+                .as_str()
+                .unwrap()
+                .contains("export ORCNOTES_DATA_DIR=")
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn when_the_move_is_refused_then_it_reports_data_move_failed_with_the_way_out() {
+        let (dir, base) = with_old_folder();
+        let old = base.join(legacy::IDENTIFIER);
+        let real = base.join("elsewhere");
+        std::fs::rename(&old, &real).unwrap();
+        std::os::unix::fs::symlink(&real, &old).unwrap();
+        let status = commands::database_status(&state(dir.path(), &base, true)).unwrap();
+        assert_eq!(status["code"], "DATA_MOVE_FAILED");
+        assert!(
+            status["detail"].as_str().unwrap().contains("`mv "),
+            "{status}"
+        );
+    }
+
+    fn with_both_folders() -> (tempfile::TempDir, PathBuf) {
+        let (dir, base) = with_old_folder();
+        Store::open(&base.join(names::IDENTIFIER)).unwrap();
+        (dir, base)
+    }
+
+    #[test]
+    fn when_both_folders_hold_a_database_then_it_reports_the_conflict() {
+        let (dir, base) = with_both_folders();
+        let status = commands::database_status(&state(dir.path(), &base, true)).unwrap();
+        assert_eq!(status["state"], "blocked");
+        assert_eq!(status["code"], "DATA_FOLDERS_CONFLICT");
+    }
+
+    #[test]
+    fn when_the_conflict_is_settled_then_the_next_status_reads_the_database() {
+        let (dir, base) = with_both_folders();
+        let app = state(dir.path(), &base, true);
+        commands::database_status(&app).unwrap();
+        std::fs::rename(base.join(legacy::IDENTIFIER), base.join("set-aside")).unwrap();
+        assert_eq!(commands::database_status(&app).unwrap()["state"], "ready");
+    }
+}

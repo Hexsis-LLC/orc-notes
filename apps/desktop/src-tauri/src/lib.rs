@@ -30,14 +30,19 @@ pub fn run() {
         eprintln!("[orcnotes] {}", error.message);
         AppState::new(std::env::temp_dir().join("orcnotes-missing"), Host::System)
     });
-    if let Some(blocked) = state.blocked() {
-        eprintln!("[orcnotes] {}: {}", blocked.code, blocked.message);
-    }
     if applog::open(state.dir()).is_ok() {
         applog::line(format!(
             "Orc Notes {} started; data folder {}",
             orcnotes_core::VERSION,
             state.dir().display()
+        ));
+    }
+    // Why the folder can't be used yet goes to the log too; the window says it.
+    if let Some(blocked) = state.blocked() {
+        eprintln!("[orcnotes] {}: {}", blocked.code, blocked.message);
+        applog::line(format!(
+            "data folder blocked: {}: {}",
+            blocked.code, blocked.message
         ));
     }
     let mut builder = tauri::Builder::default()
