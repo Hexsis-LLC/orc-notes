@@ -3,7 +3,7 @@
 ## Project context
 
 - Classification: `greenfield`
-- Evidence: Cadre was set up before any source code existed: the agent-workflow setup (`0d69015`), the Cadre harness (`3eb43e0`), the recorded product definition (`2b796ad`), and the 2026-11-29 decisions on the front end, issue tracker, licence, instructions, and the first build (`ce5b6b2`). The first source code is the CLI proof of concept, merged in PR #4 (`b566bba`): the Cargo workspace with the core and CLI crates, and the skill. The strict CLI (version 0.2.0) followed in PR #27 (`b8e2837`), the desktop app in PR #22, tracking health (0.3.0) in PR #38, and the rename to Orc Notes in PR #44 (`298084d`) with its follow-up, PR #52 (`0aa66cd`). Today the crates are `crates/orcnotes-core`, `crates/orcnotes`, and `apps/desktop/src-tauri`, and the skill is in `skills/orcnotes/`.
+- Evidence: Cadre was set up before any source code existed: the agent-workflow setup (`0d69015`), the Cadre harness (`3eb43e0`), the recorded product definition (`2b796ad`), and the 2026-11-29 decisions on the front end, issue tracker, licence, instructions, and the first build (`ce5b6b2`). The first source code is the CLI proof of concept, merged in PR #4 (`b566bba`): the Cargo workspace with the core and CLI crates, and the skill. The strict CLI (version 0.2.0) followed in PR #27 (`b8e2837`), the desktop app in PR #22, tracking health (0.3.0) in PR #38, and the rename to Orc Notes in PR #44 (`298084d`) with its follow-up, PR #52 (`0aa66cd`). Today the crates are `crates/orcnotes-core`, `crates/orcnotes`, `apps/desktop/src-tauri`, and `crates/release-tools` (the release's version, manifest, cask, and signature tools, and the tests of the repository's scripts), and the skill is in `skills/orcnotes/`.
 
 ## Name and summary
 
