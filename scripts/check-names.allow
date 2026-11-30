@@ -50,7 +50,7 @@ apps/desktop/src/routes/about/about.svelte.test.ts # tests the moved-data row
 apps/desktop/src-tauri/tauri.conf.json :: ^[[:space:]]*"ornotes"$ # the app registers the old scheme to open old links
 
 # Lines that describe the rename. Each regex covers the old name it allows.
-* :: product-decisions\.md#[a-z0-9-]+ # links to the register's headings, which keep the names of their day (FR-001)
+* :: product-decisions\.md#(keep-or-notes-offline-only-and-open-source|build-or-notes-as-a-tauri-desktop-app-and-a-rust-cli-over-sqlite|license-or-notes-under-mit|host-or-notes-on-github|keep-the-orchestrators-log-in-or-notes|move-or-notes-to-hexsis-and-make-hexsis-limited-its-copyright-holder)\) # links to the register's headings that keep the names of their day (FR-001), each named
 crates/orcnotes/tests/support/mod.rs :: starts_with\("ORNOTES_"\) # the harness clears any inherited ORNOTES_ variable
 scripts/install-cli.sh :: was `ornotes` before the rename|\$bin/ornotes|every OR Notes build|'<!-- ornotes-skill-version: '|'"ornotes '|closed_quote\}' ornotes # refuses while the old CLI is in ~/.local/bin, by the CLI's rules
 apps/desktop/src/lib/nav/open.ts :: an old OR Notes link|before the rename, ornotes://|'ornotes://' # the router rewrites old links
