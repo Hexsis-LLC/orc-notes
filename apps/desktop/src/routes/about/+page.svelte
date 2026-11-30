@@ -10,7 +10,8 @@
 -->
 <script lang="ts">
 	import { openUrl } from '@tauri-apps/plugin-opener';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, live, onUpdateProgress, type Availability } from '$lib/api';
 	import SkillManager from '$lib/components/about/SkillManager.svelte';
@@ -36,22 +37,29 @@
 		if (page.state.section === 'about') section.scrollIntoView({ block: 'start' });
 	}
 
-	// `orcnotes://app/update` opens Settings at Updates and starts the install once
-	// the status shows nothing stops it.
-	function updateWhenAsked(section: HTMLElement) {
+	// `orcnotes://app/update` brings Settings to Updates and starts the
+	// install once the status shows nothing stops it, whether Settings opens
+	// for it or is already open (review M4). The request is cleared from the
+	// history entry first, so going Back to it doesn't install again.
+	function scrollToUpdates(section: HTMLElement) {
 		if (page.state.section === 'updates') section.scrollIntoView({ block: 'start' });
 	}
-	onMount(() => {
+	$effect(() => {
 		if (page.state.update !== true) return;
-		api
-			.updateStatus()
-			.then((status) => {
-				if (!status.reason) void installUpdate();
-			})
-			.catch((reason) => {
-				updateError = ApiError.from(reason).message;
-			});
+		untrack(() => {
+			replaceState('', { ...page.state, update: false });
+			void installWhenAllowed();
+		});
 	});
+
+	async function installWhenAllowed() {
+		try {
+			const status = await api.updateStatus();
+			if (!status.reason && status.install.state === 'idle') await installUpdate();
+		} catch (reason) {
+			updateError = ApiError.from(reason).message;
+		}
+	}
 
 	let skillMessage = $state<{ kind: 'ack' | 'error'; text: string } | null>(null);
 	let updateError = $state<string | null>(null);
@@ -163,7 +171,7 @@
 		<p class="sub">Couldn't read the versions: {versions.error.message}</p>
 	{/if}
 
-	<div class="updates" {@attach updateWhenAsked}>
+	<div class="updates" {@attach scrollToUpdates}>
 		<SettingsGroup id="updates-title" title="Updates">
 			<SettingsRow id="auto-check" label="Check for updates automatically">
 				{#snippet value()}

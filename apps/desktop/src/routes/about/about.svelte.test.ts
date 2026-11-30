@@ -6,16 +6,26 @@ import type { SkillStatus } from '$lib/api';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
 import { settle } from '$lib/testing/entries';
 import { toasts } from '$lib/nav/toasts.svelte';
+import { testPage } from '$lib/testing/page.svelte';
 import Page from './+page.svelte';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
 
-// The page's history state: the menu's About Orc Notes names the About
-// section, and `orcnotes://app/update` the Updates section with an update asked for.
-const address = vi.hoisted(() => ({
-	state: {} as { section?: 'about' | 'updates'; update?: boolean }
+// The page's history state, reactive as SvelteKit's: the menu's About Orc
+// Notes names the About section, and `orcnotes://app/update` the Updates
+// section with an update asked for. replaceState sets it as SvelteKit does.
+vi.mock('$app/state', async () => ({
+	page: (await import('$lib/testing/page.svelte')).testPage
 }));
-vi.mock('$app/state', () => ({ page: address }));
+vi.mock('$app/navigation', async () => {
+	const { testPage } = await import('$lib/testing/page.svelte');
+	return {
+		replaceState: vi.fn((_url: string, state: Record<string, unknown>) => {
+			testPage.state = state;
+		})
+	};
+});
+const address = testPage;
 
 const checksOffReason =
 	'Update checks are off. Turn on Check for updates automatically, or run `orcnotes update checks on`.';
@@ -546,5 +556,33 @@ describe("Given an update installed and the versions that can't be read", () => 
 
 	it('Then it still asks the person to restart', () => {
 		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
+	});
+});
+
+describe('Given Settings already open when orcnotes://app/update arrives', () => {
+	let calls: Backend;
+
+	beforeEach(async () => {
+		vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+		calls = backend(found, skill(true, '0.2.0'));
+		await show();
+		address.state = { section: 'updates', update: true };
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => {
+		address.state = {};
+		vi.restoreAllMocks();
+		clearMocks();
+	});
+
+	it('Then the app installs the update', () => {
+		expect(calls.calls.filter((c) => c.command === 'install_update').length).toBe(1);
+	});
+
+	// So going Back to this history entry doesn't install it again.
+	it('Then the request is cleared from the history entry', () => {
+		expect(address.state.update).not.toBe(true);
 	});
 });
