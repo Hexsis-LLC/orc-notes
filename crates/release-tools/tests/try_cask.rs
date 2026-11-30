@@ -161,3 +161,31 @@ mod given_a_dry_run_that_installs {
         assert!(called(&sandbox, "brew untap"), "{}", sandbox.calls());
     }
 }
+
+mod given_an_uninstall_that_removes_another_formula {
+    use super::*;
+
+    fn act() -> (Sandbox, Run) {
+        let sandbox = dry_run();
+        sandbox.answer("formulae", "git\nicu4c@78\nlibgit2\n");
+        sandbox.answer("uninstall-removes", "libgit2\n");
+        let result = try_cask(&sandbox);
+        (sandbox, result)
+    }
+
+    #[test]
+    fn when_trying_then_it_fails_naming_the_formula() {
+        let (_, result) = act();
+        assert!(
+            !result.success && result.stderr.contains("libgit2"),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_trying_then_it_names_no_formula_that_stayed() {
+        let (_, result) = act();
+        assert!(!result.stderr.contains("icu4c@78"), "{}", result.stderr);
+    }
+}

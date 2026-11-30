@@ -11,8 +11,10 @@
 # link, so the CLI's link sits in $(brew --prefix)/bin until the uninstall;
 # it refuses to start when Orc Notes is already installed through Homebrew,
 # that link already exists, or the throwaway tap is left from before.
-# Whatever happens, including a failure or Ctrl-C, it uninstalls, untrusts,
-# and untaps on the way out.
+# Whatever happens, including a failure or Ctrl-C, it uninstalls its own
+# cask, untrusts it, and untaps on the way out, with Homebrew's autoremove
+# off, and fails, naming them, if any formula installed before it began is
+# gone at the end.
 set -euo pipefail
 
 : "${RELEASE_APP_NAME:=Orc Notes}"
@@ -55,6 +57,9 @@ scratch=$(mktemp -d)
 appdir="$scratch/apps"
 mkdir -p "$appdir"
 installed=false
+# Every formula installed now must still be installed at the end: the dry
+# run uninstalls only its own cask, and never anything that cascades.
+brew list --formula -1 | sort >"$scratch/formulae.before"
 cleanup() {
   local status=$?
   trap - EXIT INT TERM
@@ -63,6 +68,12 @@ cleanup() {
   fi
   brew untrust --cask "$tap/$cask_token" >/dev/null 2>&1 || true
   brew untap --force "$tap" >/dev/null 2>&1 || true
+  local gone
+  gone=$(comm -23 "$scratch/formulae.before" <(brew list --formula -1 | sort) | paste -sd' ' -)
+  if [ -n "$gone" ]; then
+    echo "try-cask: these formulae were installed before the dry run and aren't now: $gone; reinstall them with \`brew install $gone\`" >&2
+    status=1
+  fi
   rm -rf "$scratch"
   exit "$status"
 }
