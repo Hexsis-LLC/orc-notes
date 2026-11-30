@@ -60,3 +60,54 @@ fn given_the_tray_s_menu_then_it_is_show_then_quit() {
         ]
     );
 }
+
+// A left click on the icon, once released, shows the window; other clicks
+// don't (release-arch-linux FR-019). Tauri's `linux-ksni` tray delivers them.
+#[cfg(target_os = "linux")]
+mod given_a_click_on_the_tray_icon {
+    use orcnotes_desktop::tray::click_shows_window;
+    use tauri::tray::{MouseButton, MouseButtonState};
+
+    #[test]
+    fn when_it_is_a_left_click_released_then_it_shows_the_window() {
+        assert!(click_shows_window(MouseButton::Left, MouseButtonState::Up));
+    }
+
+    #[test]
+    fn when_it_is_a_middle_click_then_it_shows_nothing() {
+        assert!(!click_shows_window(
+            MouseButton::Middle,
+            MouseButtonState::Up
+        ));
+    }
+
+    #[test]
+    fn when_the_left_button_is_only_pressed_then_it_shows_nothing() {
+        assert!(!click_shows_window(
+            MouseButton::Left,
+            MouseButtonState::Down
+        ));
+    }
+}
+
+// The tray speaks StatusNotifierItem itself, which delivers clicks, and the
+// window takes its Wayland app ID from the identifier, which matches the
+// desktop file (ADR 0014).
+#[test]
+fn given_the_manifest_then_linux_s_tauri_has_the_ksni_tray() {
+    let manifest = include_str!("../Cargo.toml");
+    assert!(manifest.contains(r#"features = ["tray-icon", "linux-ksni"]"#));
+}
+
+// The tray needs the session bus. Without one the app still starts, and
+// closing the window quits it, so a failed tray never stops the app
+// (release-arch-linux FR-019).
+#[test]
+fn given_the_app_s_setup_then_a_tray_that_fails_to_build_doesnt_stop_it() {
+    let lib = include_str!("../src/lib.rs");
+    assert!(
+        lib.contains("if let Err(error) = tray::build(app.handle())")
+            && !lib.contains("tray::build(app.handle())?"),
+        "the tray's build error must be logged, not returned from setup"
+    );
+}

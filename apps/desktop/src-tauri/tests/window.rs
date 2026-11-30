@@ -16,6 +16,26 @@ fn given_the_main_window_s_config_then_the_app_builds_it_itself() {
     assert_eq!(config()["app"]["windows"][0]["create"], false);
 }
 
+// On Linux the window's Wayland app ID is the identifier, which the desktop
+// file `com.hexsis.orcnotes.desktop` matches, so the compositor and the
+// launcher find its name and icon. GTK takes it from the program name, which
+// main sets before the app runs (ADR 0014).
+#[test]
+fn given_linux_s_app_id_then_it_is_the_identifier() {
+    assert_eq!(orcnotes_desktop::app_id::APP_ID, "com.hexsis.orcnotes");
+}
+
+#[test]
+fn given_main_then_it_sets_the_program_name_before_the_app_runs() {
+    let main = include_str!("../src/main.rs");
+    let set = main.find("glib::set_prgname(Some(orcnotes_desktop::app_id::APP_ID))");
+    let run = main.find("orcnotes_desktop::run()");
+    assert!(
+        matches!((set, run), (Some(set), Some(run)) if set < run),
+        "{main}"
+    );
+}
+
 #[test]
 fn given_the_main_window_s_config_then_it_keeps_the_system_s_decorations() {
     assert_ne!(config()["app"]["windows"][0]["decorations"], false);

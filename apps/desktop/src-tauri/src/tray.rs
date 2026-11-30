@@ -4,8 +4,11 @@
 //! tray support, which Omarchy's bar shows over the StatusNotifierItem
 //! protocol. Closing the window hides it there while a StatusNotifierItem
 //! host is registered on the session bus, and quits the app when none is,
-//! so the window is never left where nothing can bring it back. The icon's
-//! menu has Show and Quit; on Linux a click on the icon opens that menu.
+//! so the window is never left where nothing can bring it back. A click on
+//! the icon shows the window, and its menu, which the bar opens on a right
+//! click, has Show and Quit. The tray speaks StatusNotifierItem itself, through
+//! Tauri's `linux-ksni` feature, which delivers clicks; libappindicator's tray,
+//! Tauri's default on Linux, sends the app none.
 
 /// What closing the main window does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +29,17 @@ pub fn close_action(linux: bool, host_registered: impl FnOnce() -> bool) -> Clos
     } else {
         CloseAction::Quit
     }
+}
+
+/// Whether a tray click shows the window: a left click, once released. The
+/// bar's left click activates the StatusNotifierItem, which arrives as a
+/// left click released; the bar's right click opens the menu itself.
+#[cfg(target_os = "linux")]
+pub fn click_shows_window(
+    button: tauri::tray::MouseButton,
+    state: tauri::tray::MouseButtonState,
+) -> bool {
+    button == tauri::tray::MouseButton::Left && state == tauri::tray::MouseButtonState::Up
 }
 
 /// The tray menu's Show item's ID.
@@ -71,7 +85,7 @@ pub fn host_registered() -> bool {
 #[cfg(target_os = "linux")]
 pub fn build<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
     use tauri::menu::{MenuBuilder, MenuItemBuilder};
-    use tauri::tray::TrayIconBuilder;
+    use tauri::tray::{TrayIconBuilder, TrayIconEvent};
     let mut menu = MenuBuilder::new(app);
     for (id, label) in MENU {
         menu = menu.item(&MenuItemBuilder::with_id(id, label).build(app)?);
@@ -79,6 +93,19 @@ pub fn build<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> 
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip(orcnotes_core::names::PRODUCT)
         .menu(&menu.build()?)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button,
+                button_state,
+                ..
+            } = event
+                && click_shows_window(button, button_state)
+            {
+                crate::applog::line("tray icon clicked; showing the window");
+                crate::deep_link::show_main(tray.app_handle());
+            }
+        })
         .on_menu_event(|app, event| match event.id().as_ref() {
             SHOW => crate::deep_link::show_main(app),
             QUIT => app.exit(0),

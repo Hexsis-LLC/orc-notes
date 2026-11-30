@@ -3,6 +3,7 @@
 //! read-only store (ADR 0007); only the skill commands write, and only the
 //! skill's file.
 
+pub mod app_id;
 pub mod applog;
 pub mod commands;
 pub mod deep_link;
@@ -84,7 +85,9 @@ pub fn run() {
             // on Linux only while a bar shows the tray icon to bring it back;
             // otherwise the app quits (release-arch-linux FR-019).
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                match tray::close_action(cfg!(target_os = "linux"), tray::host_registered) {
+                let action = tray::close_action(cfg!(target_os = "linux"), tray::host_registered);
+                applog::line(format!("window close requested: {action:?}"));
+                match action {
                     tray::CloseAction::Hide => {
                         api.prevent_close();
                         let _ = window.hide();
@@ -110,9 +113,13 @@ pub fn run() {
                 None => window,
             };
             window.build()?;
-            // The tray icon that brings the window back on Linux.
+            // The tray icon that brings the window back on Linux. Without a
+            // session bus there is none, and the app still runs: closing the
+            // window then quits it, as no bar shows a tray (ADR 0014).
             #[cfg(target_os = "linux")]
-            tray::build(app.handle())?;
+            if let Err(error) = tray::build(app.handle()) {
+                applog::line(format!("no tray icon: {error}"));
+            }
             // macOS places the window controls in a unified toolbar band.
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {

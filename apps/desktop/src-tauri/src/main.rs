@@ -14,6 +14,9 @@ fn main() {
                 std::env::set_var(DMABUF_RENDERER, value)
             };
         }
+        // GTK takes the window's Wayland app ID from the program name, so it
+        // matches the desktop file (src/app_id.rs).
+        glib::set_prgname(Some(orcnotes_desktop::app_id::APP_ID));
     }
     orcnotes_desktop::run();
 }
