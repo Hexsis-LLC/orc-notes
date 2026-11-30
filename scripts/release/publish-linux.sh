@@ -60,7 +60,12 @@ for name in "${names[@]}"; do
 done
 # The checksum file must give the tarball's own digest, as the PKGBUILD will.
 listed=$(awk -v name="$tarball_name" '$2 == name { print $1 }' "$out/$sums_name")
-actual=$(sha256sum "$out/$tarball_name" | awk '{ print $1 }')
+# sha256sum on Linux; shasum where it's missing, so the tests run on the Mac.
+if command -v sha256sum >/dev/null; then
+  actual=$(sha256sum "$out/$tarball_name" | awk '{ print $1 }')
+else
+  actual=$(shasum -a 256 "$out/$tarball_name" | awk '{ print $1 }')
+fi
 [ "$listed" = "$actual" ] \
   || fail "$out/$sums_name doesn't give $tarball_name's digest $actual; build again with \`scripts/release/build-linux.sh\`"
 
