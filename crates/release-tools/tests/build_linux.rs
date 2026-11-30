@@ -415,11 +415,26 @@ fn given_arm64_linux_when_building_then_it_refuses_naming_linux_x86_64() {
     );
 }
 
-// It gets past the tool check, which needs sha256sum, as the Linux release
-// does; macOS has shasum instead, so it runs on Linux only.
-#[cfg(target_os = "linux")]
+/// Whether the build's tool check can pass here: it needs sha256sum, which
+/// Linux and macOS 14 and later have. Without it, the tests of refusals past
+/// that check skip, saying so.
+fn sha256sum_on_path() -> bool {
+    let found = std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|dir| dir.join("sha256sum").is_file())
+    });
+    if !found {
+        eprintln!(
+            "sha256sum isn't on PATH, so the build stops at its tool check and this refusal isn't reached"
+        );
+    }
+    found
+}
+
 #[test]
 fn given_webkitgtk_missing_when_building_then_it_names_the_pacman_command_and_builds_nothing() {
+    if !sha256sum_on_path() {
+        return;
+    }
     let (sandbox, repo) = repository();
     let result = build(
         &sandbox,
@@ -443,10 +458,11 @@ fn given_webkitgtk_missing_when_building_then_it_names_the_pacman_command_and_bu
     );
 }
 
-// Past the tool check too, so Linux only.
-#[cfg(target_os = "linux")]
 #[test]
 fn given_an_invalid_desktop_file_when_building_then_it_refuses_before_building() {
+    if !sha256sum_on_path() {
+        return;
+    }
     let (sandbox, repo) = repository();
     let result = build(
         &sandbox,
