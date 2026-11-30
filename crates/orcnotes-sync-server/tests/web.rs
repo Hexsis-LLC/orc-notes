@@ -296,11 +296,67 @@ mod given_twenty_wrong_tries_from_one_address {
     }
 
     #[tokio::test]
+    async fn then_no_event_row_is_written_for_them() {
+        let service = setup().await;
+
+        let events = service
+            .running()
+            .state
+            .store
+            .count_rows_for_tests("events")
+            .expect("counts");
+
+        assert_eq!(events, 0);
+    }
+
+    #[tokio::test]
+    async fn when_the_admin_signs_in_then_the_overview_counts_them() {
+        let service = setup().await;
+        let session = service.sign_in().await;
+
+        let page = service.get("/", Some(&session.cookie)).await;
+
+        assert!(
+            page.body
+                .contains("Wrong sign-in tries in the last 7 days: 20.")
+        );
+    }
+
+    #[tokio::test]
     async fn when_it_tries_a_wrong_secret_again_then_it_is_told_the_secret_is_wrong() {
         let service = setup().await;
 
         let reply = service.try_sign_in(&support::wrong_secret(), None).await;
 
         assert_eq!(reply.status, 401);
+    }
+}
+
+mod given_wrong_tries_every_day_for_forty_days {
+    use super::*;
+
+    async fn setup() -> TestService {
+        let service = TestService::start().await;
+        for _ in 0..40 {
+            for _ in 0..3 {
+                service.try_sign_in(&support::wrong_secret(), None).await;
+            }
+            service.clock.advance(time::Duration::DAY);
+        }
+        service
+    }
+
+    #[tokio::test]
+    async fn then_the_database_keeps_at_most_thirty_days_of_counts() {
+        let service = setup().await;
+
+        let days = service
+            .running()
+            .state
+            .store
+            .count_rows_for_tests("wrong_sign_ins")
+            .expect("counts");
+
+        assert!(days <= orcnotes_sync_server::store::WRONG_SIGN_IN_DAYS);
     }
 }

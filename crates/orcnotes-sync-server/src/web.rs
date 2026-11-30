@@ -177,7 +177,7 @@ pub async fn sign_in(
     let now = state.clock.now();
     let given = secrets::digest(&form.secret);
     if !secrets::digests_equal(&given, &state.secret_digest) {
-        if let Err(error) = state.store.record_wrong_sign_in(&address, now) {
+        if let Err(error) = state.store.record_wrong_sign_in(now) {
             return failed(error);
         }
         return sign_in_refused(
@@ -317,6 +317,7 @@ struct OverviewPage {
     machines: Vec<MachineRow>,
     version: &'static str,
     service_id: String,
+    wrong_sign_ins: i64,
 }
 
 /// `GET /`.
@@ -325,9 +326,14 @@ pub async fn overview(State(state): State<Arc<AppState>>, headers: HeaderMap) ->
         Ok(admin) => admin,
         Err(response) => return response,
     };
-    let (machines, service_id) = match (state.store.machines(), state.store.service_id()) {
-        (Ok(machines), Ok(id)) => (machines, id),
-        (Err(error), _) | (_, Err(error)) => return failed(error),
+    let now = state.clock.now();
+    let (machines, service_id, wrong_sign_ins) = match (
+        state.store.machines(),
+        state.store.service_id(),
+        state.store.wrong_sign_ins(now, 7),
+    ) {
+        (Ok(machines), Ok(id), Ok(wrong)) => (machines, id, wrong),
+        (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => return failed(error),
     };
     render(OverviewPage {
         title: "Overview",
@@ -337,6 +343,7 @@ pub async fn overview(State(state): State<Arc<AppState>>, headers: HeaderMap) ->
         machines: rows(&state, machines),
         version: VERSION,
         service_id,
+        wrong_sign_ins,
     })
 }
 

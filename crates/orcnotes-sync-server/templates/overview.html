@@ -7,5 +7,6 @@
 {% else %}
 {% include "machine_table.html" %}
 {% endif %}
+<p>Wrong sign-in tries in the last 7 days: {{ wrong_sign_ins }}.{% if wrong_sign_ins > 0 %} Sign-in never locks; a secret from <code>openssl rand -hex 32</code> keeps guessing out.{% endif %}</p>
 <p class="meta">Service ID <code>{{ service_id }}</code></p>
 {% endblock %}

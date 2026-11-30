@@ -1,5 +1,5 @@
 //! The service's SQLite database: its identity, machines, connect tokens,
-//! admin sessions, and events
+//! admin sessions, counts of wrong sign-ins, and events
 //! ([ADR 0017](../../../docs/adr/0017-sync-service-stores-and-relays.md)).
 //!
 //! The database stores hashes of tokens and cookies, never the tokens.
@@ -17,6 +17,8 @@ pub const DB_FILE: &str = "orcnotes-sync.db";
 
 /// How long a connect token works.
 pub const CONNECT_TOKEN_LIFETIME: Duration = Duration::HOUR;
+/// How many days of wrong sign-in counts the database keeps.
+pub const WRONG_SIGN_IN_DAYS: i64 = 30;
 /// The highest slot; slots run from 1 to this.
 pub const MAX_SLOT: u8 = 9;
 
@@ -54,6 +56,10 @@ CREATE TABLE admin_sessions (
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     previous_sign_in_at TEXT
+);
+CREATE TABLE wrong_sign_ins (
+    day TEXT PRIMARY KEY,
+    count INTEGER NOT NULL
 );
 CREATE TABLE events (
     id INTEGER PRIMARY KEY,
@@ -456,22 +462,46 @@ impl Store {
 
     // Wrong sign-ins ---------------------------------------------------------
 
-    /// Records a wrong sign-in from `address`. Nothing locks sign-in: the
-    /// owner chose no lockout, so the admin secret's entropy is the defence
-    /// ([ADR 0018](../../../docs/adr/0018-sync-machine-tokens-and-admin-secret.md)).
-    pub fn record_wrong_sign_in(&self, address: &str, now: OffsetDateTime) -> Result<()> {
+    /// Counts a wrong sign-in against today's date, in UTC. Nothing locks
+    /// sign-in: the owner chose no lockout, so the admin secret's entropy is
+    /// the defence ([ADR 0018](../../../docs/adr/0018-sync-machine-tokens-and-admin-secret.md)).
+    /// Guessing must not grow the database or its backups, so a wrong try
+    /// writes no row of its own: it adds one to its day's count, and only the
+    /// last [`WRONG_SIGN_IN_DAYS`] days are kept.
+    pub fn record_wrong_sign_in(&self, now: OffsetDateTime) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        insert_event(
-            &tx,
-            &clock::format(now),
-            "sign_in_failed",
-            None,
-            Some(address),
-            None,
+        let today = day(now);
+        tx.execute(
+            "INSERT INTO wrong_sign_ins (day, count) VALUES (?1, 1)
+             ON CONFLICT (day) DO UPDATE SET count = count + 1",
+            params![today],
+        )?;
+        tx.execute(
+            "DELETE FROM wrong_sign_ins WHERE day <= ?1",
+            params![day(now - Duration::days(WRONG_SIGN_IN_DAYS))],
         )?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Wrong sign-ins over the last `days` days, today included.
+    pub fn wrong_sign_ins(&self, now: OffsetDateTime, days: i64) -> Result<i64> {
+        Ok(self.conn().query_row(
+            "SELECT COALESCE(SUM(count), 0) FROM wrong_sign_ins WHERE day > ?1",
+            params![day(now - Duration::days(days))],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// How many rows a table holds, for tests that check it stays bounded.
+    #[doc(hidden)]
+    pub fn count_rows_for_tests(&self, table: &str) -> Result<i64> {
+        Ok(self
+            .conn()
+            .query_row(&format!("SELECT COUNT(*) FROM \"{table}\""), [], |row| {
+                row.get(0)
+            })?)
     }
 
     /// Runs SQL on the database, so a test can break it.
@@ -507,6 +537,13 @@ impl Store {
         }
         Ok(out)
     }
+}
+
+/// A time's date in UTC, `YYYY-MM-DD`, so text order is date order.
+fn day(at: OffsetDateTime) -> String {
+    at.to_offset(time::UtcOffset::UTC)
+        .format(time::macros::format_description!("[year]-[month]-[day]"))
+        .expect("a UTC date formats")
 }
 
 const MACHINE_COLUMNS: &str =
