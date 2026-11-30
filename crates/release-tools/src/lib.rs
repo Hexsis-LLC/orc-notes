@@ -1,4 +1,4 @@
-//! Release helpers for the macOS bundle, run by `scripts/release/` on the
+//! Release helpers for the macOS bundle and the Linux package, run by `scripts/release/` on the
 //! owner's Mac (docs/operations/release.md).
 //!
 //! Each helper refuses an input it can't vouch for, naming the input and
@@ -6,6 +6,7 @@
 //! app can't use. None of them reads the network or writes outside the paths
 //! it's given.
 
+pub mod aur;
 pub mod cask;
 pub mod manifest;
 pub mod signature;
