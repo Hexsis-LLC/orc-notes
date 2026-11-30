@@ -1,8 +1,8 @@
 # Plan: Sync the owner's machines through a self-hosted service
 
 - Track: `sync-service`
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 - Status: proposed
 
 The phases run in order, each on the last:
@@ -177,6 +177,7 @@ The human verifies the complete track against the approved specification and acc
 Pending. The owner pre-approved the plan on 2026-11-30; the orchestrator approves this track under that pre-approval.
 
 - Revision 2, 2026-11-30: spec revision 2 makes sign-in never lock, as the owner answered "No lock", with a secret of at least 64 characters, per-day counts of wrong tries, and a sign-in rate limit; the graph is unchanged. Approved by the orchestrator under the owner's standing rule 2.
+- Revision 3, 2026-12-01: spec revision 3 compares the secret before the sign-in rate limit; the graph is unchanged. T1.5's completed text still names the lockouts it first built, which round 2 removed (`07cba87`): Cadre refuses to change a completed task's text, and spec revision 3 governs. Approved by the orchestrator under the owner's standing rule 2.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->
