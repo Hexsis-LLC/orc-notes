@@ -77,7 +77,7 @@ fn hand_off() -> CommandResult {
     let opened = Command::new("open")
         .arg("-a")
         .arg(&app)
-        .arg(&link)
+        .arg(link)
         .status()
         .map_err(|error| Error::new(ErrorCode::Io, format!("couldn't run `open`: {error}")))?;
     if !opened.success() {
