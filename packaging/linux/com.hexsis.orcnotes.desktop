@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Orc Notes
+GenericName=Commitment tracker
+Comment=See what your orchestrator agents are tracking
+Exec=orc-notes %u
+Icon=com.hexsis.orcnotes
+Terminal=false
+Categories=Development;
+MimeType=x-scheme-handler/orcnotes;x-scheme-handler/ornotes;
+StartupWMClass=com.hexsis.orcnotes

@@ -70,8 +70,13 @@ absolute() {
 key_file=$(absolute "$ORCNOTES_UPDATER_KEY_FILE")
 password_file=$(absolute "$ORCNOTES_UPDATER_KEY_PASSWORD_FILE")
 
-dry_run=false
-[ "$RELEASE_DRY_RUN" = 1 ] && dry_run=true
+# Only 1 asks for a dry run and only empty for a release: any other value
+# would otherwise give a marked build.
+case "$RELEASE_DRY_RUN" in
+  "") dry_run=false ;;
+  1) dry_run=true ;;
+  *) fail "RELEASE_DRY_RUN is \"$RELEASE_DRY_RUN\"; set it to 1 for a dry run, or unset it (\`unset RELEASE_DRY_RUN\`) for a release" ;;
+esac
 if ! $dry_run; then
   # A real release signs with the key whose public half the app embeds, from
   # the committed tree only.

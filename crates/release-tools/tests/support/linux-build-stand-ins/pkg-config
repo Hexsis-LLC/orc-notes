@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# A stand-in for `pkg-config --exists <module>`: every module exists but those
+# in $STAND_IN_MISSING_MODULES.
+[ "${1:-}" = --exists ] || { echo "stand-in pkg-config: unexpected call: $*" >&2; exit 2; }
+case " ${STAND_IN_MISSING_MODULES:-} " in *" $2 "*) exit 1 ;; esac

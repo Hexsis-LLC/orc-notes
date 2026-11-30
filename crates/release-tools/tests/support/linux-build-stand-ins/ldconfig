@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# A stand-in for `ldconfig -p`: each library in $STAND_IN_DIR/owners
+# (`soname=package` lines) is installed in /usr/lib.
+set -euo pipefail
+[ "${1:-}" = -p ] || { echo "stand-in ldconfig: unexpected call: $*" >&2; exit 2; }
+while IFS='=' read -r so _ || [ -n "${so:-}" ]; do
+  [ -n "$so" ] && printf '\t%s (libc6,x86-64) => /usr/lib/%s\n' "$so" "$so"
+done <"${STAND_IN_DIR:?}/owners"

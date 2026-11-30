@@ -181,6 +181,21 @@ fn given_uncommitted_changes_when_building_a_release_then_it_refuses_before_buil
     assert!(seen(&sandbox, "tauri-build").is_empty());
 }
 
+// Only RELEASE_DRY_RUN=1 asks for a dry run, and only an empty value for a
+// release: any other value, such as "true", must not quietly give a marked
+// build, since the mark lets an installed app move user data (review #61).
+#[test]
+fn given_release_dry_run_set_to_true_when_building_then_it_refuses_before_building() {
+    let (sandbox, repo) = repository();
+    let result = build(&sandbox, &repo, &[("RELEASE_DRY_RUN", "true")]);
+    assert!(
+        !result.success && result.stderr.contains("RELEASE_DRY_RUN is \"true\""),
+        "{}",
+        result.stderr
+    );
+    assert!(seen(&sandbox, "tauri-build").is_empty());
+}
+
 #[test]
 fn given_no_committed_public_key_when_building_a_release_then_it_refuses_naming_it() {
     let (sandbox, repo) = repository();
