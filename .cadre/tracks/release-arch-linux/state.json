@@ -4,7 +4,7 @@
   "title": "Release Orc Notes for Arch Linux",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
+  "checkpoint": "executing",
   "revision": 3,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,25 @@
     "dependencyContext": "op:revise-6d22f93385ce61cfad6c412f9c72ec9a"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "7fc1afa17fb435a8e63792335acac1e5aa02fcd7",
+    "expectedCommit": "cadre(implement): start release-arch-linux",
+    "approvedArtifacts": [
+      "executions/execution-2026-11-30T14-04-40-996Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-11-30T14:04:40.996Z",
+    "executionId": "2026-11-30T14-04-40-996Z",
+    "journal": "executions/execution-2026-11-30T14-04-40-996Z.json",
+    "mode": "sequential",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "58c84d61ce670ec053fdf20b5fc97432603a7202573ee860db5c476d60c428c2",
+    "planRevision": 3
+  },
   "lastExecution": {
     "executionId": "2026-11-30T12-59-10-940Z",
     "journal": "executions/execution-2026-11-30T12-59-10-940Z.json",

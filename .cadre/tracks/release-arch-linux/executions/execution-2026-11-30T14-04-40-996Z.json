@@ -1,0 +1,1318 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-11-30T14-04-40-996Z",
+  "trackId": "release-arch-linux",
+  "status": "in_progress",
+  "checkpoint": "P5:completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 3,
+  "planCommit": "7fc1afa17fb435a8e63792335acac1e5aa02fcd7",
+  "planSource": ".cadre/tracks/release-arch-linux/plan.md",
+  "graphDigest": "58c84d61ce670ec053fdf20b5fc97432603a7202573ee860db5c476d60c428c2",
+  "baseCommit": "7fc1afa17fb435a8e63792335acac1e5aa02fcd7",
+  "startedAt": "2026-11-30T14:04:40.996Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8d20996769f20156312ff4730501562ad520d4ff",
+      "mergeCommit": "8d20996769f20156312ff4730501562ad520d4ff",
+      "verification": "T1.1 and T1.2 committed in 8d20996; T1.3 verified; links resolve; names check passes.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decision",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8d20996769f20156312ff4730501562ad520d4ff",
+      "mergeCommit": null,
+      "verification": "Register entry 'Release Orc Notes for Arch Linux through the AUR' added with the owner's words and answers; Changed notes on 7 entries (Ship one bundle, Release unsigned Homebrew tap, Test only through Homebrew, Give agents a CLI, Show every update setting, Hide the title bar, Go back and forward). Agreement search (git grep over docs, GLOSSARY, AGENTS, skills, .cadre product/tech-stack/guidelines) outcomes: overview Distribution and window line amended; install.md (title, 'installs only through Homebrew', '0.3.0 isn't released yet') and release.md (macOS-only intro, 'Nothing has been released yet') amended in T7.1; skill Updates section and NOT_BUNDLED_CLI row amended in T3.1; setup.md Linux line extended in T7.2; ADR 0002 agrees (dirs::data_dir equals Tauri's app_data_dir on Linux); ADR 0013 'no install without the app' agrees; .cadre/product.md and tech-stack.md ('macOS first') change through the orchestrator's queued Cadre refresh; GLOSSARY has no platform terms. Relative links and anchors in every touched doc resolve (script check: 0 bad); scripts/check-names.sh exits 0 with LC_ALL=C.",
+      "approval": "Track approval mode (persisted): owner approved the plan on 2026-11-30, relayed by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Added Changed notes beyond the three the plan named, to the four other entries the Linux behaviour narrows, as docs-governance's agreement search requires.",
+          "Allowlisted .cadre/tracks/release-arch-linux/** and ADR 0014's x-scheme-handler/ornotes in scripts/check-names.allow; the track commit 1a08dc0 had failed the names check."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "install.md and release.md still say nothing is released; the orchestrator says 0.3.0 is released for macOS. T7.1 rewrites both."
+        ],
+        "nextAction": "Phase 2: XDG isolation, macOS-only code gated, Linux data-folder rules; also run comm under LC_ALL=C in scripts/check-names.sh (it warns 'not in sorted order' under en_US.UTF-8 on Linux).",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "5e2e3a1581696352b569a13bd91ec32f8fc66007c275f45f7accfcefc0912fb1"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "1b0cabfbe9dbf450d4885cc1be40d396646236512a479507cd52625defea7729"
+          },
+          {
+            "path": "scripts/check-names.allow",
+            "sha256": "4ed75ae0d5e00aba4b073fa0fe138c8ff07ea386e32c7f15a7bea7d824f0085f"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "decision",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8d20996769f20156312ff4730501562ad520d4ff",
+      "mergeCommit": null,
+      "verification": "ADR 0014 written (tarball from tauri build --no-bundle, release mark on Linux, depends proved from NEEDED, SHA256SUMS-linux-x86_64 beside unchanged SHA256SUMS, attach-never-replace, latest.json macOS-only, orc-notes-bin PKGBUILD, reverse-DNS desktop file, no updater on Linux, single instance, tray with close hiding only while a StatusNotifierItem host is registered, considered options); listed in docs/adr/README.md; dated amendment notes added to ADRs 0011, 0012, 0013. Links and anchors resolve.",
+      "approval": "Track approval mode (persisted): owner approved the plan on 2026-11-30, relayed by the orchestrator.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR file name docs/adr/0014-linux-release.md, which the register entry links."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 1 manual verification, then Phase 2.",
+        "sources": [
+          {
+            "path": "docs/adr/0014-linux-release.md",
+            "sha256": "c6de77ce4a4c0e4e5d6deb45cebd70cfb5c69148b70e2b2f67cd6d03f7648a11"
+          },
+          {
+            "path": "docs/adr/README.md",
+            "sha256": "abbff8ca131b669c01dfcbc7cc0ace5f02ec6e7c2d156c7f3fb496072946c3ff"
+          },
+          {
+            "path": "docs/adr/0011-desktop-app-updater.md",
+            "sha256": "74eadcca05dfbb4a9f851dab576163ae9078823997246bf7f2f67dea3759e865"
+          },
+          {
+            "path": "docs/adr/0012-rename-to-orc-notes.md",
+            "sha256": "67326841d353428fc1c4b1434af4716acfd5054ede2714203b8955631d627b1b"
+          },
+          {
+            "path": "docs/adr/0013-release-pipeline.md",
+            "sha256": "3453bd6b82b41e844625725d39db050e23b23bf14006bc6714b962102c70d78c"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "id": "T1.3",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8d20996769f20156312ff4730501562ad520d4ff",
+      "mergeCommit": null,
+      "verification": "Read the new register entry and its seven Changed notes against the owner's words in the spec's Additional Information; read the agreement search's outcomes (learning.md, Phase 1); read ADR 0014 and the amendments to ADRs 0011-0013. Relative links and anchors resolve (0 bad). scripts/check-names.sh exits 0 (LC_ALL=C). task check isn't run for this phase on its own: on Linux it can't pass until Phase 2 fixes the desktop crate's build; Phases 1 and 2 push together after task check passes.",
+      "approval": "Track approval mode (persisted, policy v2): phase verification performed by the agent; no human approval is claimed.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "279609b",
+      "mergeCommit": "279609b",
+      "verification": "T2.1-T2.3 committed (20cd437, ff8e4af, 279609b); task check passes on Linux at 279609b.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "isolation",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "20cd437",
+      "mergeCommit": null,
+      "verification": "Test first: tests/isolation.rs given_the_environment_task_check_runs_the_desktop_tests_in failed under scripts/test-desktop.sh with XDG_DATA_HOME inherited (resolved to a real folder); after the script points XDG_DATA_HOME, XDG_CONFIG_HOME, XDG_CACHE_HOME, XDG_STATE_HOME inside its missing file, all 4 isolation tests pass (run in an env -i environment with temporary HOME/XDG/CLAUDE_CONFIG_DIR/ORCNOTES_DATA_DIR). cargo fmt --check passes. The CLI harness (crates/orcnotes/tests/support/mod.rs command_with_home) already sets XDG_DATA_HOME inside the test's temporary home wherever it resolves the default folder, and core tests never resolve it, so no change there.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The isolation test checks without writing: an ancestor of the resolved app-data folder must be a regular file. Run as a bare cargo test it fails on purpose, pointing at scripts/test-desktop.sh.",
+          "\"XDG_DATA_HOME\" and app_data_base join REAL_MACHINE, so no other desktop test may name them."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2: gate macOS-only code; the RunEvent::Reopen gate is already in the working tree (used for running T2.1's test).",
+        "sources": [
+          {
+            "path": "scripts/test-desktop.sh",
+            "sha256": "91a1e1fabf4f5c50a8aea52f9eb8b0a290c9d222b0501b0448efc26ae5fbd7c1"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/isolation.rs",
+            "sha256": "b09a0c1a9d2395ed4d5b90cd5b30eb7bf8f042ac7724b37e3d2f3d4b752e672a"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "linux-build",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "ff8e4af",
+      "mergeCommit": null,
+      "verification": "task check passes on Linux (Arch x86_64) in an env -i environment with temporary HOME, XDG_*, CLAUDE_CONFIG_DIR, ORCNOTES_DATA_DIR: front-end lint/check/test/build, check-names, cargo fmt --check, clippy -D warnings, cargo test --workspace --exclude orcnotes-desktop, scripts/test-desktop.sh; exit 0, 196 'test result: ok'. check-names.sh also exits 0 under LANG=en_US.UTF-8 with no comm warnings. macOS not checked here; the orchestrator runs task check on the Mac.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "RunEvent::Reopen gated with cfg(target_os = \"macos\"); app.run's closure binds _handle/_event so Linux has no unused variables.",
+          "The full-build tests in build_macos.rs are cfg(macos) rather than run against a stand-in uname: past uname the script calls /usr/libexec/PlistBuddy by absolute path, which no PATH stand-in replaces, and changing macOS's script for that would breach NFR-003. Its two refusal tests run everywhere.",
+          "crates/orcnotes/tests/update.rs is cfg(macos) as a whole: every test exercises the macOS hand-off through a stand-in open inside an .app; Phase 3 adds Linux tests for the refusal.",
+          "ipc.rs gives the mock webview data_directory(<test data folder>/webview): Tauri on Linux otherwise creates the webview's data folder in app_local_data_dir, which reached the real ~/.local/share before T2.1's isolation.",
+          "Moving tauri-plugin-updater to a macOS-only dependency moves to T3.2, which defines what Linux does instead; it compiles on Linux, so T2.2 didn't need it."
+        ],
+        "failedApproaches": [
+          "A stand-in uname for build-macos.sh's tests: the script then needs shasum (absent on this Arch machine) and /usr/libexec/PlistBuddy."
+        ],
+        "openQuestions": [
+          "On Linux Tauri stores WebKit's data (local storage, caches) in app_local_data_dir, which is the Orc Notes data folder ~/.local/share/com.hexsis.orcnotes. Phase 4 decides whether the window's webview gets its own subfolder; T2.3's 'files a fresh install makes' includes it either way."
+        ],
+        "nextAction": "T2.3: Linux data-folder tests and the release mark's Linux rule.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/lib.rs",
+            "sha256": "5e603da7ecf245b5da281595a39603e426815b91003143846395641682535d60"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/ipc.rs",
+            "sha256": "55d12ab776e6f82c46088a5bf152fd480a0d2cb0659173992b7159f48f3ee5ce"
+          },
+          {
+            "path": "crates/release-tools/tests/build_macos.rs",
+            "sha256": "7dd906054be409b25afe14311dd9f53a28a0a9db9e35f8021617f37c9540c7f8"
+          },
+          {
+            "path": "crates/orcnotes/tests/update.rs",
+            "sha256": "33bd0df4e10c45d4975a1c646f9954be5c56a97205159ba74a797e48ccabbc79"
+          },
+          {
+            "path": "scripts/check-names.sh",
+            "sha256": "ef59997c102cfcff7400a0f60efdbf8487e3656de50e550ca32c8b36cf4e705d"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "data-folder",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "279609b",
+      "mergeCommit": null,
+      "verification": "Test first: given_how_the_app_was_built_on_linux::when_the_release_script_marked_it_and_it_runs_as_the_installed_app_then_it_may_move failed before the change and passes after; the other Linux may_move cases (unmarked, debug, checkout path, /usr/local/bin, unknown path) pass. Tests pin that on Linux tauri's app_data_dir() for com.hexsis.orcnotes equals store::app_data_base()/com.hexsis.orcnotes, and that with no old folder the app (AppState::resolving with allow_move) and the CLI (first init with HOME/XDG_DATA_HOME in the temporary root) leave only the data folder in the app-data folder, the CLI's envelope reporting data_moved null. macOS's bundle tests are kept unchanged, gated to macOS. task check passes on Linux (exit 0). macOS not checked here.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "state::LINUX_INSTALLED_APP = /usr/bin/orc-notes; is_installed_app uses cfg!() branches so every branch compiles on every platform.",
+          "app_data_base left REAL_MACHINE: resolving the path reads nothing, and the new Linux test names it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 2 manual verification, then push Phases 1 and 2 as one pull request.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/state.rs",
+            "sha256": "f2172b839ff0d38d0b95bf63f47485871753747842336a130548a2e31a5890d4"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/data_folder.rs",
+            "sha256": "f9a117ae5fbb1f11c22fea7ab3f6393ca1dfc49c5cbf038f049b028e5d3abb94"
+          },
+          {
+            "path": "crates/orcnotes/tests/data_move.rs",
+            "sha256": "f0b8a76876af7082e10ce2ff916a32ea49a8c07069a3b953a9da1c25263d04c7"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "id": "T2.4",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "279609b",
+      "mergeCommit": null,
+      "verification": "task check run on Linux (Arch x86_64) at 279609b in an env -i environment with temporary HOME, XDG_*, CLAUDE_CONFIG_DIR, ORCNOTES_DATA_DIR: exit 0 (front end, names check, fmt, clippy -D warnings, every Rust test, desktop tests through scripts/test-desktop.sh). Read the isolation test and the Linux data-folder tests. macOS task check is not run here; the orchestrator runs it on the owner's Mac before merge.",
+      "approval": "Track approval mode (persisted, policy v2): phase verification by the agent; no human approval claimed.",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f72c0cc",
+      "mergeCommit": "f72c0cc",
+      "verification": "T3.1-T3.3 committed (503ffd5, f72c0cc); task check passes on Linux at f72c0cc; refusals read from the built CLI.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "updates",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "503ffd5",
+      "mergeCommit": null,
+      "verification": "Test first: crates/orcnotes/tests/update_linux.rs (6 tests, cfg linux) pins UPDATES_FROM_PACKAGE_MANAGER for `update` and `update checks on|off`, the exact details.commands (PKGBUILD rebuild: cd \"$(mktemp -d)\", git clone --depth 1 https://github.com/Hexsis-LLC/orc-notes.git, cd orc-notes/packaging/aur/orc-notes-bin, makepkg -si), each command backticked in order in the message, and no settings.json written; core unit tests pin both values of the AUR constant (yay -Syu orc-notes-bin when on the AUR) and DELIVERY per platform. contract.rs pins the new code after NOT_BUNDLED_CLI; skill_text passes with the skill's new row and Linux paragraph; ADR 0004 dated note. task check passes on Linux.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "updates::DELIVERY (AppUpdater | PackageManager), updates::ON_AUR = false, package_update_commands(on_aur), PACKAGE_UPDATE_COMMANDS, PACKAGE_MANAGER_REASON in the core.",
+          "The rebuild advice starts in a new temporary folder (cd \"$(mktemp -d)\") so it works again for every release.",
+          "The refusal comes first in update::run, before settings.json is read; the data folder is still resolved by main, as for every command."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2 (same commit group).",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/updates.rs",
+            "sha256": "e7b58ac3de500b846e6f806a5a1461d9aed7ea38bea6575b646dbdf475b141b4"
+          },
+          {
+            "path": "crates/orcnotes-core/src/error.rs",
+            "sha256": "30bf4d0110e1eced51bacf8f37be44e2c2046fd5a2e74102aa41a372e44e656d"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/update.rs",
+            "sha256": "3066b880b8b5267d68cfe858f74df99c3e390b33695494b70e5f96dee5eb1c67"
+          },
+          {
+            "path": "crates/orcnotes/tests/update_linux.rs",
+            "sha256": "159519a8f0ea377c3479fa5b9ddfd106e39df9332eeb9680e15f591fdaf72656"
+          },
+          {
+            "path": "docs/adr/0004-cli-output-contract.md",
+            "sha256": "2de708651913b3e0339a60830f32e1195ff71c5567b52d41ba0d678c8dc52961"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "commitGroup": "updates",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "503ffd5",
+      "mergeCommit": null,
+      "verification": "tauri-plugin-updater moved to [target.'cfg(target_os = \"macos\")'.dependencies] (Cargo.lock unchanged, --locked passes). updater.rs splits into with_plugin (macOS) and without_plugin (NoReleaseSource, refusing install); lib.rs registers the plugin and the automatic check only on macOS. Core check() goes through check_delivered(DELIVERY, ...), which returns Disabled with PACKAGE_MANAGER_REASON before asking any source; Status gains delivery and package_update_commands. Tests: core package_manager module (no source asked, status reason and commands); desktop tests/updates.rs given_linux (check now refused with UPDATES_FROM_PACKAGE_MANAGER and 0 sources asked, automatic check asks 0, status enabled false, delivery package_manager, commands); tests/ipc.rs install_update refused with the code and details.commands. macOS-only updater tests gated with cfg(macos). task check passes on Linux, including the network/capabilities tests.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Moved the updater plugin dependency here from T2.2, as recorded in T2.2's handoff."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/updater.rs",
+            "sha256": "402835ed2ae1b56b94049cc6ef4aa1befddcdafd8d54e7636ec26d99b8bc3056"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/ipc.rs",
+            "sha256": "f810547874c6dc4c213e4d32d25560b67df0138cfdf63220dddff73f5f631201"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/updates.rs",
+            "sha256": "3ce59138745b64820114e9be1c55de2225a5af25a63629c7f2460b41c407f2c8"
+          }
+        ]
+      }
+    },
+    "T3.3": {
+      "commitGroup": "installed-cli",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f72c0cc",
+      "mergeCommit": null,
+      "verification": "Test first: crates/orcnotes/tests/packaged_cli.rs (4 tests). Against the previous skill.rs, the 'does not advise task install' and 'advice run, then the packaged CLI runs' tests failed; with the change all 4 pass: NOT_INSTALLED_CLI, the message names the shadowing orcnotes, no `task install`, and running the backticked removal (rm <path>) then retrying succeeds. The packaged path is injectable only in debug builds via ORCNOTES_TEST_PACKAGED_CLI. task check passes on Linux.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "skill::PACKAGED_CLI = /usr/bin/orcnotes; is_packaged reads ORCNOTES_TEST_PACKAGED_CLI only under cfg(debug_assertions).",
+          "removal_of_cli reuses generalised helpers (asdf_rust_roots_named, cargo_install_root_named, cargo_lists), so the legacy LEGACY_INSTALL_FOUND advice keeps its behaviour.",
+          "The skill's NOT_INSTALLED_CLI row tells agents to ask the user before running the removal."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 3 verification, PR, then Phase 4.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/skill.rs",
+            "sha256": "f3ff1d5a167ecfaa09ce7a2cf3c8cbbeae22b630b18e217f98fd4a856aa0008a"
+          },
+          {
+            "path": "crates/orcnotes/tests/packaged_cli.rs",
+            "sha256": "d1828062f766864c9f560342bcb496abfc87469a27f226056b5da199ebf9734b"
+          },
+          {
+            "path": "skills/orcnotes/SKILL.md",
+            "sha256": "9eeab3d136d35c02541ad121b50a14ba7f743a20dbc59f9bfd54a7659af1e4e5"
+          }
+        ]
+      }
+    },
+    "T3.4": {
+      "id": "T3.4",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f72c0cc",
+      "mergeCommit": null,
+      "verification": "Ran the built CLI on Linux against temporary folders: `orcnotes update` and `orcnotes update checks off` print UPDATES_FROM_PACKAGE_MANAGER with the four rebuild commands and exit 1; `--json update` carries details.commands; the data folder stays empty. Read the skill's Updates paragraph and the two new error rows. task check passes on Linux at f72c0cc. macOS not run here.",
+      "approval": "Track approval mode (persisted, policy v2): phase verification by the agent; no human approval claimed.",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "df2c94493aaeff1c64b05211cc97a88c3856f8ca",
+      "mergeCommit": "df2c94493aaeff1c64b05211cc97a88c3856f8ca",
+      "verification": "T4.1-T4.5 committed (565a487, 3807734, 5cdda8a, eef2fc9), WebKit default df2c944, T4.6 render check passed; task check passes on Linux at df2c944.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "window",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "565a487b723c8ca7a80ec50ca85f56fc98d58659",
+      "mergeCommit": null,
+      "verification": "Test first: tests/window.rs failed to compile (no platform, APP_MENU, webview_data_dir) and passes after: platform command (linux), no app menu on Linux, the main window built by the app (create:false) with the system's decorations, WebKit data in <data folder>/webview on Linux and none on macOS; data_folder.rs: a new folder holding only webview/ still takes the move. New commands platform and quit_app pinned in boundary.rs, build.rs, ipc.rs, capabilities, and commands.ts; ADR 0007 note. task check passed on Linux at 565a487 (before the restacks), and again at f0527a5 and 31491de after merging the fixes.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Close behaviour moves entirely to T4.5 (tray); T4.1 only removes the app menu and keeps decorations.",
+          "The main window is built in setup from its config entry, because a config dataDirectory resolves under ~/.local/share/<label>, outside the data folder.",
+          "quit_app is a new command for Ctrl+Q with no app menu; it is skipped in the every-command IPC test, as restart_app is."
+        ],
+        "failedApproaches": [
+          "dataDirectory in tauri.conf.json: relative paths resolve to localDataDir/<window label>/<dir>."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.3 Settings.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/lib.rs",
+            "sha256": "732952845245145e8118055aec03c91dfacc9b02177c3af113bbfb37290c698d"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/menu.rs",
+            "sha256": "b0908f12449760e5cf99ba7c15faef32750276caf220bfd26aeb6e72ae00addb"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/state.rs",
+            "sha256": "42074aabb565751ec9ed1b22b1961357edfb04fc9e57c3b8d0c8011ab298a3ec"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/window.rs",
+            "sha256": "3069e3d40e068e778e06db76889589aa9facedb7666ecc33d29ce3c7290dbc8e"
+          },
+          {
+            "path": "docs/adr/0014-linux-release.md",
+            "sha256": "10dfd38ca23d8cb588981badd9ac37d45e9f1698b09663b8f428b4d148612334"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "commitGroup": "window",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "565a487b723c8ca7a80ec50ca85f56fc98d58659",
+      "mergeCommit": null,
+      "verification": "Test first: shortcuts.test.ts and Shortcut.test.ts gained Linux cases (13 failed before) and pass after: Ctrl+L, Ctrl+Shift+C, Ctrl+R, Ctrl+, (settings), Ctrl+Q (quit), Alt+Left/Right and Ctrl+[/] on Linux, Super ignored, macOS unchanged; hints read 'Ctrl+Shift+C' on Linux. +layout.ts loads the platform before first render; +layout.svelte handles settings and quit. svelte-autofixer reports no issues on Shortcut.svelte and +layout.svelte; pnpm lint, svelte-check (0 errors), and Vitest pass.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Shortcut strings stay written as on macOS ('Cmd+Shift+C'); on Linux Cmd reads as Ctrl, so call sites didn't change.",
+          "The platform lives in $lib/platform.ts as plain module state, set once in +layout.ts's load before anything renders; it defaults to macos."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.3.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/shortcuts.ts",
+            "sha256": "d2c7575f75fd5d3535f3508320838b524173df7b32b7cf93caabdff41ae54111"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/shortcut.ts",
+            "sha256": "eb20ddd04a7bd1bc74839f112625750e3b4c5724afd379a21e2912ce11f0e9af"
+          },
+          {
+            "path": "apps/desktop/src/lib/platform.ts",
+            "sha256": "3edb1cafc4f2f06563c266ca3c7ae3303e7f27137484d00b462b2320e7007945"
+          }
+        ]
+      }
+    },
+    "T4.3": {
+      "commitGroup": "settings",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "3807734",
+      "mergeCommit": null,
+      "verification": "Test first: 7 Linux Settings tests in about.svelte.test.ts failed before and pass after: no switch, no Check now or Update app, 'Orc Notes 0.2.0 updates with your system', each package command shown, Copy commands writes them joined by newlines to the clipboard with a 'Commands copied' toast, 'Show in Files'. The 45 macOS tests are unchanged and pass. svelte-autofixer: no issues; its three suggestions concern the existing deliberate $effect for the update hand-off, which this change doesn't touch. task check passes on Linux.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The Linux variant keys on the platform (known before render), and its commands come from update_status's package_update_commands.",
+          "The button's visible text is 'Copy commands', because ActionButton takes no aria-label."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.4 single-instance and deep links.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/about/+page.svelte",
+            "sha256": "8e9cebb8636d503a841530d8423b9c5701d49e4486d77d243d0a2f90dd93314c"
+          },
+          {
+            "path": "apps/desktop/src/routes/about/about.svelte.test.ts",
+            "sha256": "626f455bf7777101d9587deda2b6dd36b0177a838b186df821236d9b61405e91"
+          }
+        ]
+      }
+    },
+    "T4.4": {
+      "commitGroup": "deep-links",
+      "id": "T4.4",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5cdda8a",
+      "mergeCommit": null,
+      "verification": "tauri-plugin-single-instance ~2.5.5 (Apache-2.0 OR MIT) added as a cfg(target_os = \"linux\") dependency with features = [\"deep-link\"]; Cargo.lock gains exactly one crate, tauri-plugin-single-instance (its zbus is already in the tree). Its Linux implementation was read: a second launch calls the first over the session bus (org.SingleInstance.DBus), and with deep-link it hands the arguments to the deep-link plugin (handle_cli_arguments, then our on_open_url -> deep_link::open) before the callback. tests/single_instance.rs (4) pins: Linux-only dependency with deep-link; registered before any other plugin; callback deep_link::second_launch(app) shows the window; no runtime scheme registration anywhere in src. deep_link.rs tests pass. clippy clean.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The callback only shows the window: with the deep-link feature, the plugin routes links through the existing on_open_url handler, so routing argv too would open each link twice.",
+          "Tauri's MockRuntime doesn't track window visibility (show/hide/is_visible are stubs), so AC-008's 'a second launch routes the link' is pinned as wiring here and run by the owner's check 5."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Without a session bus, the plugin launches normally (a second instance). On Omarchy the bus is always there."
+        ],
+        "nextAction": "T4.5 tray.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/Cargo.toml",
+            "sha256": "86a3647a20602b24a376c5eee7bf01bfdc962d9834df1afabbc2ca4c2ca6dbb0"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/lib.rs",
+            "sha256": "ce65d99ab2f5c9775a2ca22adc9eb96593d990b75c5783875ff90f26be6b9240"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/deep_link.rs",
+            "sha256": "71eb0e0f828084d9bbead0e78695d34ad3c8380b534bffff96e73a23a3b358b3"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/single_instance.rs",
+            "sha256": "1a5660678c94a226c4d424ca0589fe6a023609d985c01444617b54886ed1e9e1"
+          }
+        ]
+      }
+    },
+    "T4.5": {
+      "commitGroup": "tray",
+      "id": "T4.5",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1",
+        "T4.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "eef2fc9",
+      "mergeCommit": null,
+      "verification": "Test first: tests/tray.rs failed to compile (no tray module) and passes after (5): Linux hides while a host is registered and quits with none; macOS hides and never looks for a host; the menu is pinned as Show Orc Notes then Quit Orc Notes. The host check is a closure in tests; tray::host_registered joins REAL_MACHINE in isolation.rs. tauri's tray-icon feature and zbus ~5.19.0 are Linux-only dependencies; Cargo.lock gains only the zbus line under orcnotes-desktop. task check passes on Linux.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The StatusNotifierItem host is read from org.kde.StatusNotifierWatcher's IsStatusNotifierHostRegistered property, on its own thread (zbus blocking starts its own runtime), each time the window closes.",
+          "Quit through the tray and the no-host close both call app.exit(0)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Tauri reports no tray click events on Linux (libappindicator), so a click on the icon opens its menu and Show brings the window back. FR-019 says 'Clicking it shows the window'; the owner's check 9 will show which. Flagged to the orchestrator."
+        ],
+        "nextAction": "T4.6: phase verification, including the WebKit render check of a debug build with stand-in openers.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/tray.rs",
+            "sha256": "5e0148743c7c506560c825e321fa8b530b3b9f0e290f4e182a4fd37ecedac15b"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/tray.rs",
+            "sha256": "379c472073eca1c1bc0433abb856d10cc8b41b9ab36eec2f1a320ef3b554d175"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/lib.rs",
+            "sha256": "af369ff6e61823f7d3beac3eea4d8bb5f69f5bf82d91268456a04372771fe7bd"
+          },
+          {
+            "path": "apps/desktop/src-tauri/Cargo.toml",
+            "sha256": "a001370e4cda0487999d658dc68211f86a7e40a5dfe857f3d53c9adb82660477"
+          }
+        ]
+      }
+    },
+    "T4.6": {
+      "id": "T4.6",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1",
+        "T4.2",
+        "T4.3",
+        "T4.4",
+        "T4.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "df2c94493aaeff1c64b05211cc97a88c3856f8ca",
+      "mergeCommit": null,
+      "verification": "Render check of an unmarked debug build (tauri build --debug --no-bundle) at df2c944 on the owner's Arch machine, each run with temporary HOME/XDG_*/ORCNOTES_DATA_DIR/CLAUDE_CONFIG_DIR, logging stand-in openers first on PATH, an unreachable session bus, and no screen capture: nothing set -> process and window up after 4 s; person's WEBKIT_DISABLE_DMABUF_RENDERER=0 kept -> Error 71 (expected); =1 kept -> up; nothing set with GDK_BACKEND, __GLX_VENDOR_LIBRARY_NAME, LIBVA_DRIVER_NAME, NVD_BACKEND also removed -> up. No opener ran; the data folder held only orcnotes-desktop.log and webview. Window class is orcnotes-desktop (Phase 5 sets the app ID). task check passes on Linux at df2c944. Component and Rust tests cover the window, keys, Settings, single instance, and tray. macOS not run here.",
+      "approval": "Track approval mode (persisted, policy v2): phase verification by the agent, under the owner's decisions relayed by the orchestrator (WebKit: \"App sets it itself\"; tray: \"Menu is fine\"); no human approval of the phase is claimed.",
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5320260b4f34b4741e59ec44cb34ee11a6f7555b",
+      "mergeCommit": "5320260b4f34b4741e59ec44cb34ee11a6f7555b",
+      "verification": "T5.1-T5.4 committed (df9616a, 99876e9, 5320260); the dry run passed; task check passes on Linux at 5320260.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "aur-tools",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "df9616a02959a50fe9bb0b02998b4fbb1fbe9f6a",
+      "mergeCommit": null,
+      "verification": "release-tools gains aur::render_pkgbuild and render_srcinfo and the CLI commands pkgbuild and srcinfo (workspace version, --template, --sha256), refusing a missing or unknown placeholder and a bad digest. tests/aur.rs (12): rendering, no placeholder left, the pinned install lines, orc-notes-bin/x86_64/!strip, webkit2gtk-4.1 and gtk3 with no tray library, no maintainer, the three refusals, and on Linux the rendered .SRCINFO byte for byte equal to makepkg --printsrcinfo of the rendered PKGBUILD (run in a temporary folder with a cleared environment). clippy clean; task check passes on Linux.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The .SRCINFO is a template too (packaging/aur/SRCINFO.in), derived from makepkg --printsrcinfo's own output, rather than parsed from the PKGBUILD; the makepkg comparison test keeps the two in step.",
+          "The renderers take the workspace version, as the cask's does, so the CLI has no --version flag (the plan's wording named one)."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T5.3 build-linux.sh.",
+        "sources": [
+          {
+            "path": "crates/release-tools/src/aur.rs",
+            "sha256": "0250ea1fb11874c16e7ab24ba9dbdefabdd8d89409717b179c15404b9db932e6"
+          },
+          {
+            "path": "crates/release-tools/tests/aur.rs",
+            "sha256": "6311fa9c05d21fd86fe886bbf70796168eb09b2bbc07f4590dc936473fadf024"
+          },
+          {
+            "path": "packaging/aur/SRCINFO.in",
+            "sha256": "f37901fe35285468fff43adebba0570319585a141385599723560f0ced47d399"
+          }
+        ]
+      }
+    },
+    "T5.2": {
+      "commitGroup": "aur-tools",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P2",
+        "T5.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "df9616a02959a50fe9bb0b02998b4fbb1fbe9f6a",
+      "mergeCommit": null,
+      "verification": "packaging/aur/PKGBUILD.in: orc-notes-bin, x86_64, provides/conflicts orc-notes and orcnotes, depends cairo dbus gdk-pixbuf2 glib2 glibc gtk3 libgcc libsoup3 webkit2gtk-4.1 (the owners of every NEEDED library of the current orcnotes-desktop and orcnotes binaries, from readelf -d and pacman -Qo) plus xdg-utils and hicolor-icon-theme, options !strip !debug, no maintainer, package() installing exactly the five pinned lines. packaging/linux/com.hexsis.orcnotes.desktop: Exec=orc-notes %u, MimeType for both schemes, Icon and StartupWMClass com.hexsis.orcnotes; desktop-file-validate passes (tests/desktop_file.rs, 4). check-names.allow has a line rule for its x-scheme-handler/ornotes. task check passes on Linux.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "StartupWMClass=com.hexsis.orcnotes matches the app ID phase 4 sets through GTK's program name.",
+          "libgcc owns libgcc_s.so.1 on this Arch (gcc-libs was split), so depends names libgcc."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The depends list comes from the current debug app and release CLI; build-linux.sh checks it against the release app's own NEEDED entries in T5.3/T5.4."
+        ],
+        "nextAction": "T5.3.",
+        "sources": [
+          {
+            "path": "packaging/aur/PKGBUILD.in",
+            "sha256": "b9b7b485c9f2a418a8ef79e35993d14fa4b8efefbb8b0c9810965588c75d713f"
+          },
+          {
+            "path": "packaging/linux/com.hexsis.orcnotes.desktop",
+            "sha256": "f22f462fa2336d679f07008b60e15e3b1ae1ef1885fb4177d18395becde320b0"
+          },
+          {
+            "path": "crates/release-tools/tests/desktop_file.rs",
+            "sha256": "5a1ff29921da0a878d5ccb118a3d5d4a1c0d0bb42ccb942b286b185112b6ac23"
+          }
+        ]
+      }
+    },
+    "T5.3": {
+      "commitGroup": "linux-build-script",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P2",
+        "T5.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "99876e9630532b933d13a163e5c4e6409b3c7af9",
+      "mergeCommit": null,
+      "verification": "crates/release-tools/tests/build_linux.rs (17) runs scripts/release/build-linux.sh in a temporary Git repository with stand-ins for cargo (forwarding to the built release-tools), pnpm, uname, readelf, ldconfig, pacman, desktop-file-validate, and pkg-config: dry run builds unmarked; release from a clean tree is marked and records clean=true; the tarball lists exactly the eight pinned files; SHA256SUMS-linux-x86_64, the PKGBUILD, and the .SRCINFO carry the tarball's digest; build-info says platform=linux-x86_64 and dry_run; depends lacking a linked package or listing an unlinked one is refused naming it; uncommitted changes, macOS, aarch64, missing webkit2gtk-4.1 (with the sudo pacman command), an invalid desktop file, and RELEASE_OUT outside target/ are refused before building. task check passes on Linux at 99876e9.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The script runs with LC_ALL=C so sort and comm agree.",
+          "The tarball is reproducible: tar --sort=name, owner 0, and the commit's time.",
+          "The whole-build tests are Linux-only (GNU tar, sha256sum); the refusals run everywhere.",
+          "The names allowlist gains a line rule for tests/desktop_file.rs, which pins the old scheme; the check had passed earlier only because the file was untracked."
+        ],
+        "failedApproaches": [
+          "Committing before running task check: the first commit failed the names check and clippy (an unused import), so it was amended before any push or record."
+        ],
+        "openQuestions": [],
+        "nextAction": "T5.4 dry-run-linux.sh, and run it on this machine.",
+        "sources": [
+          {
+            "path": "scripts/release/build-linux.sh",
+            "sha256": "e9ada335514854c6832724cfee993d1ae9c03e902800c998bc2c6e7ba2d05dbd"
+          },
+          {
+            "path": "crates/release-tools/tests/build_linux.rs",
+            "sha256": "f15b59af6eb1502e81fc51a85cfa22645c5b9245b20a775da6fa7011b95c7428"
+          },
+          {
+            "path": "scripts/check-names.allow",
+            "sha256": "04bda8ed90bcf85c188fe843190f3193a1e85dffd19b4ab5d25ba5c7745b27e2"
+          }
+        ]
+      }
+    },
+    "T5.4": {
+      "commitGroup": "linux-dry-run",
+      "id": "T5.4",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P2",
+        "T5.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5320260b4f34b4741e59ec44cb34ee11a6f7555b",
+      "mergeCommit": null,
+      "verification": "Ran scripts/release/dry-run-linux.sh on the owner's Arch machine in an env -i environment with temporary HOME, XDG_*, CLAUDE_CONFIG_DIR, ORCNOTES_DATA_DIR (same bytes as committed in 5320260; sha256 a5b06356...): exit 0, 'Dry run passed'. build-linux.sh's depends check passed against the real release binaries (cairo dbus gdk-pixbuf2 glib2 glibc gtk3 libgcc libsoup3 webkit2gtk-4.1, plus xdg-utils hicolor-icon-theme); makepkg (no -i/-s) validated the tarball's sha256 and built orc-notes-bin-0.3.0-1; the package lists exactly the 8 expected files; the .SRCINFO equals makepkg --printsrcinfo's; the packaged orcnotes reported 'orcnotes 0.3.0'; pacman -Q unchanged. Afterwards target/release-dry-run-linux holds only aur/PKGBUILD, aur/.SRCINFO, build-info, SHA256SUMS-linux-x86_64; target/release/orcnotes-desktop and orcnotes are deleted. No system package was missing. task check passes on Linux.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The dry run's PKGBUILD names the local tarball by rewriting source_x86_64; the release PKGBUILD keeps the GitHub URL.",
+          "makepkg runs without --nodeps, so it also checks every runtime dependency is installed on the machine."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 5 verification, then the PR stacked on #60.",
+        "sources": [
+          {
+            "path": "scripts/release/dry-run-linux.sh",
+            "sha256": "a5b0635634d1cf4ddbb2838a1a1cd0905ebb0af3edea47b0baaa9a1e77131e62"
+          }
+        ]
+      }
+    },
+    "T5.5": {
+      "id": "T5.5",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P2",
+        "T5.1",
+        "T5.2",
+        "T5.3",
+        "T5.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5320260b4f34b4741e59ec44cb34ee11a6f7555b",
+      "mergeCommit": null,
+      "verification": "Ran scripts/release/dry-run-linux.sh on this machine in an isolated environment: passed; pacman -Q identical before and after; makepkg ran with HOME, BUILDDIR, PKGDEST, SRCDEST, LOGDEST, SRCPKGDEST in one temporary folder and never with -i/-s; the binaries, archive, and package were deleted afterwards. Read the rendered PKGBUILD (depends cairo dbus gdk-pixbuf2 glib2 glibc gtk3 libgcc libsoup3 webkit2gtk-4.1 xdg-utils hicolor-icon-theme; no maintainer) and the package's file list (8 files). The guarded paths weren't touched: every build and makepkg run had a temporary HOME and XDG_*, and nothing ran the app. task check passes on Linux at 5320260. macOS not run here.",
+      "approval": "Track approval mode (persisted, policy v2): phase verification by the agent; no human approval claimed.",
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "publish-linux",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.2": {
+      "commitGroup": "publish-linux",
+      "id": "T6.2",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P5",
+        "T6.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.3": {
+      "commitGroup": "aur-push",
+      "id": "T6.3",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.4": {
+      "id": "T6.4",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P5",
+        "T6.1",
+        "T6.2",
+        "T6.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.1": {
+      "commitGroup": "docs",
+      "id": "T7.1",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.2": {
+      "commitGroup": "docs",
+      "id": "T7.2",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P6"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.3": {
+      "commitGroup": "docs",
+      "id": "T7.3",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P6",
+        "T7.1",
+        "T7.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.4": {
+      "id": "T7.4",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P6",
+        "T7.1",
+        "T7.2",
+        "T7.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P8": {
+      "id": "P8",
+      "kind": "phase",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T8.1": {
+      "commitGroup": "first-linux-release",
+      "id": "T8.1",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T8.2": {
+      "commitGroup": "first-linux-release",
+      "id": "T8.2",
+      "kind": "task",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7",
+        "T8.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T8.3": {
+      "id": "T8.3",
+      "kind": "manual-verification",
+      "phaseId": "P8",
+      "dependencies": [
+        "P7",
+        "T8.1",
+        "T8.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P9": {
+      "id": "P9",
+      "kind": "phase",
+      "phaseId": "P9",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T9.1": {
+      "id": "T9.1",
+      "kind": "manual-verification",
+      "phaseId": "P9",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7",
+        "P8"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}
