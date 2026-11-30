@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/svelte';
+import { cleanup, render, screen, within } from '@testing-library/svelte';
 import { flushSync } from 'svelte';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkspaceCard } from '$lib/api';
 import { clearMocks, mockBackend } from '$lib/api/testing';
 import { movedNotice } from '$lib/prefs/preferences.svelte';
@@ -162,10 +162,28 @@ describe('Given data the move from OR Notes brought into a new folder', () => {
 				screen.getByRole('heading', { level: 1, name: 'Workspaces' })
 			);
 		});
+	});
 
-		it('Then it stays gone the next time the list renders', async () => {
-			render(Page);
+	// A restart loads every module afresh, so the notice stays gone only if
+	// the dismissal was stored (review A).
+	describe('When the notice is dismissed and the app starts again', () => {
+		let cleanupRestarted: () => void;
+
+		beforeEach(async () => {
+			screen.getByRole('button', { name: 'Dismiss' }).click();
 			await settle();
+			cleanup();
+			vi.resetModules();
+			const restarted = await import('@testing-library/svelte');
+			const { default: RestartedPage } = await import('./+page.svelte');
+			cleanupRestarted = restarted.cleanup;
+			restarted.render(RestartedPage);
+			await settle();
+		});
+
+		afterEach(() => cleanupRestarted());
+
+		it('Then the workspace list shows no notice', () => {
 			expect(screen.queryByRole('region', { name: /OR Notes data/ })).toBeNull();
 		});
 	});
