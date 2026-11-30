@@ -91,11 +91,14 @@ mod given_an_installed_release_build {
     }
 }
 
-// Only a release build the release script marked, running from an app bundle, may
-// move the data (review A, round 2): each input to that decision can stop
-// it on its own.
-mod given_how_the_app_was_built {
-    use orcnotes_desktop::state::{RELEASE_MARK, may_move, may_move_data};
+// Only a release build the release script marked, running as the installed
+// app, may move the data (review A, round 2): each input to that decision
+// can stop it on its own. On macOS the installed app runs from an app
+// bundle; on Linux it is `/usr/bin/orc-notes`, where the package puts it
+// (release-arch-linux FR-004).
+#[cfg(target_os = "macos")]
+mod given_how_the_app_was_built_on_macos {
+    use orcnotes_desktop::state::may_move;
     use std::path::Path;
 
     const IN_BUNDLE: &str = "/Applications/Orc Notes.app/Contents/MacOS/orcnotes-desktop";
@@ -125,6 +128,53 @@ mod given_how_the_app_was_built {
     fn when_its_path_is_unknown_then_it_may_not_move() {
         assert!(!may_move(true, false, None));
     }
+}
+
+#[cfg(target_os = "linux")]
+mod given_how_the_app_was_built_on_linux {
+    use orcnotes_desktop::state::may_move;
+    use std::path::Path;
+
+    const INSTALLED: &str = "/usr/bin/orc-notes";
+    const OUTSIDE: &str = "/checkout/target/release/orcnotes-desktop";
+
+    #[test]
+    fn when_the_release_script_marked_it_and_it_runs_as_the_installed_app_then_it_may_move() {
+        assert!(may_move(true, false, Some(Path::new(INSTALLED))));
+    }
+
+    #[test]
+    fn when_a_plain_tauri_build_is_installed_then_it_may_not_move() {
+        assert!(!may_move(false, false, Some(Path::new(INSTALLED))));
+    }
+
+    #[test]
+    fn when_it_is_a_debug_build_then_it_may_not_move() {
+        assert!(!may_move(true, true, Some(Path::new(INSTALLED))));
+    }
+
+    #[test]
+    fn when_it_runs_from_a_checkout_then_it_may_not_move() {
+        assert!(!may_move(true, false, Some(Path::new(OUTSIDE))));
+    }
+
+    #[test]
+    fn when_it_runs_from_another_folder_on_path_then_it_may_not_move() {
+        assert!(!may_move(
+            true,
+            false,
+            Some(Path::new("/usr/local/bin/orc-notes"))
+        ));
+    }
+
+    #[test]
+    fn when_its_path_is_unknown_then_it_may_not_move() {
+        assert!(!may_move(true, false, None));
+    }
+}
+
+mod given_how_this_build_was_made {
+    use orcnotes_desktop::state::{RELEASE_MARK, may_move_data};
 
     // Tests build without the release script's mark.
     #[test]
@@ -239,4 +289,40 @@ mod given_an_app_started_while_blocked {
             Some("DATA_FOLDERS_CONFLICT".to_owned())
         );
     }
+}
+
+// On Linux the core finds the data folder where Tauri's app-data folder is,
+// `$XDG_DATA_HOME/com.hexsis.orcnotes`, so the app and the CLI read one
+// database (release-arch-linux FR-004).
+#[cfg(target_os = "linux")]
+#[test]
+fn given_linux_when_the_core_and_tauri_resolve_the_app_data_folder_then_they_name_the_same_folder()
+{
+    use tauri::Manager;
+    use tauri::test::{mock_builder, mock_context, noop_assets};
+    let mut context = mock_context(noop_assets());
+    context.config_mut().identifier = names::IDENTIFIER.to_owned();
+    let app = mock_builder().build(context).unwrap();
+    assert_eq!(
+        app.path().app_data_dir().ok(),
+        orcnotes_core::store::app_data_base().map(|base| base.join(names::IDENTIFIER))
+    );
+}
+
+// A machine that never had OR Notes has no old folder: finding the data
+// folder moves nothing and leaves nothing in the app-data folder beyond the
+// data folder itself (release-arch-linux FR-004, AC-004).
+#[test]
+fn given_no_old_folder_when_an_app_that_may_move_reads_its_status_then_the_app_data_folder_holds_no_other_file()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("app-data");
+    std::fs::create_dir_all(&base).unwrap();
+    commands::database_status(&state(dir.path(), &base, true)).unwrap();
+    let others: Vec<_> = std::fs::read_dir(&base)
+        .unwrap()
+        .map(|item| item.unwrap().file_name())
+        .filter(|name| name != names::IDENTIFIER)
+        .collect();
+    assert_eq!(others, Vec::<std::ffi::OsString>::new());
 }

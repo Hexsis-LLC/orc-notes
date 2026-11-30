@@ -8,6 +8,13 @@
 //! Each test copies the built CLI into a temporary `Orc Notes.app`, and puts
 //! a stand-in `open` first on `PATH` that records what it was asked to open,
 //! so no app is ever launched.
+//!
+//! The hand-off is macOS's: on Linux the system package manager updates Orc
+//! Notes, so these tests run on macOS only. They also write their stand-in
+//! `open` and run it at once, which on Linux races another test's fork
+//! holding the file open for writing and fails with `ETXTBSY` ("Text file
+//! busy").
+#![cfg(target_os = "macos")]
 
 mod support;
 

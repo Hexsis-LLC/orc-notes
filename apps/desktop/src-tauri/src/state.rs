@@ -13,19 +13,27 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Where the app looks outside its data folder, for Settings: the Claude
-/// Code folder that holds the skill, and the CLI on the login shell's
-/// `PATH`. Tests give a fixed host, so none reaches the person's machine.
+/// Code folder that holds the skill, the CLI on the login shell's `PATH`,
+/// and the file manager that shows the data folder. Tests give a fixed
+/// host, so none reaches the person's machine or opens anything on their
+/// desktop.
 #[derive(Debug, Clone)]
 pub enum Host {
-    /// The person's machine: `CLAUDE_CONFIG_DIR` or `~/.claude`, and the CLI
-    /// the login shell finds.
+    /// The person's machine: `CLAUDE_CONFIG_DIR` or `~/.claude`, the CLI
+    /// the login shell finds, and the system's file manager.
     System,
-    /// A Claude Code folder at `claude_config`, and `cli` as the CLI found.
+    /// A Claude Code folder at `claude_config`, `cli` as the CLI found, and
+    /// `revealed` recording each folder shown instead of opening it.
     Fixed {
         claude_config: PathBuf,
         cli: CliVersion,
+        revealed: Revealed,
     },
 }
+
+/// The folders a fixed host was asked to show, in order.
+#[derive(Debug, Clone, Default)]
+pub struct Revealed(std::sync::Arc<Mutex<Vec<PathBuf>>>);
 
 impl Host {
     /// Where the skill is installed.
@@ -41,6 +49,35 @@ impl Host {
         match self {
             Host::System => versions::cli_on_login_shell(),
             Host::Fixed { cli, .. } => cli.clone(),
+        }
+    }
+
+    /// Shows `path` in the file manager: the system's, which on Linux it
+    /// asks over the session bus, or, for a fixed host, records it.
+    pub fn reveal(&self, path: &Path) -> CommandResult<()> {
+        match self {
+            Host::System => tauri_plugin_opener::reveal_item_in_dir(path)
+                .map_err(|error| CommandError::new("IO", error.to_string())),
+            Host::Fixed { revealed, .. } => {
+                revealed
+                    .0
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(path.to_path_buf());
+                Ok(())
+            }
+        }
+    }
+
+    /// The folders a fixed host was asked to show; none for the system.
+    pub fn revealed(&self) -> Vec<PathBuf> {
+        match self {
+            Host::System => Vec::new(),
+            Host::Fixed { revealed, .. } => revealed
+                .0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
         }
     }
 }
@@ -83,8 +120,9 @@ macro_rules! release_mark {
 pub const RELEASE_MARK: &str = release_mark!();
 
 /// Whether this build may move the data folder from before the rename: only
-/// a release build marked by `scripts/release/build-macos.sh`, wherever that
-/// script runs, running from an app bundle. A debug or development build
+/// a release build marked by the release script, wherever that script runs,
+/// running as the installed app: from an app bundle on macOS, as
+/// [`LINUX_INSTALLED_APP`] on Linux. A debug or development build
 /// (`task app:dev`), or a bundle from a plain `tauri build` copied into
 /// `/Applications` to test deep links, never moves
 /// the real folder under an old CLI still in use (rename track, reviews
@@ -102,9 +140,23 @@ pub fn may_move_data() -> bool {
 /// marked the build, whether it is a debug build, and where the
 /// running executable is.
 pub fn may_move(release_mark: bool, debug: bool, exe: Option<&Path>) -> bool {
-    release_mark
-        && !debug
-        && exe.is_some_and(|exe| exe.to_string_lossy().contains(".app/Contents/MacOS/"))
+    release_mark && !debug && exe.is_some_and(is_installed_app)
+}
+
+/// Where the Linux package installs the app (release-arch-linux FR-004).
+pub const LINUX_INSTALLED_APP: &str = "/usr/bin/orc-notes";
+
+/// Whether the running executable is the installed app: on macOS, inside an
+/// app bundle; on Linux, the package's `/usr/bin/orc-notes`, which
+/// `current_exe` gives with every link resolved.
+fn is_installed_app(exe: &Path) -> bool {
+    if cfg!(target_os = "macos") {
+        exe.to_string_lossy().contains(".app/Contents/MacOS/")
+    } else if cfg!(target_os = "linux") {
+        exe == Path::new(LINUX_INSTALLED_APP)
+    } else {
+        false
+    }
 }
 
 /// The data folder, the store the commands read, and the host.

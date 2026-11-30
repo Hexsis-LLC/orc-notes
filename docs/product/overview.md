@@ -102,15 +102,16 @@ Orc Notes runs on the user's machine. Its only network traffic is checking for a
 - It filters by session, workflow, status group, status, needing the human, and text. Every filter can be part of a reference.
 - It updates live as agents write: every new entry and every change shows with no refresh. A refresh button in the toolbar and `⌘R` re-read the current view as a fallback. Copy-link is everywhere, and opening a reference takes the app straight to it.
 - Its design is functional, clean, and uncluttered, minimal but not stark, with strict alignment: one spacing scale, shared edges and baselines, columns that line up across rows, and tabular numerals.
-- In v1 it changes no session, entry, or instruction and sends no notifications. It does manage Orc Notes itself: the skill, the CLI and app versions, and updates. It updates itself, and closing its window leaves it running, as macOS apps do.
+- In v1 it changes no session, entry, or instruction and sends no notifications. It does manage Orc Notes itself: the skill, the CLI and app versions, and updates. On macOS it updates itself, and closing its window leaves it running, as macOS apps do. On Linux the system package manager updates it, and closing its window hides it to a tray icon in the bar, or quits it where no bar hosts one.
 
 ## Distribution
 
 - One bundle, at one version: the desktop app, the CLI inside it, and the skill. v1 has no install without the app.
-- It installs only through Homebrew, from the Hexsis tap: `brew install --cask hexsis-llc/tap/orc-notes`. The cask puts the app in `/Applications` and links the CLI onto the user's PATH from inside the app, and the app updates itself ([operations/install.md](../operations/install.md)).
+- On macOS it installs only through Homebrew, from the Hexsis tap: `brew install --cask hexsis-llc/tap/orc-notes`. The cask puts the app in `/Applications` and links the CLI onto the user's PATH from inside the app, and the app updates itself ([operations/install.md](../operations/install.md)).
+- On Arch Linux (x86_64) it installs as the package `orc-notes-bin`, from the repository's PKGBUILD with `makepkg -si` until the package is on the AUR, then with `yay -S orc-notes-bin`. The package puts the app and the CLI in `/usr/bin`, and the system package manager updates both ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur)).
 - Releases are unsigned for now: macOS asks the person to allow the app the first time they open it.
-- Releases are built on the owner's Mac and published to GitHub Releases, so the repository must be public before the first one ([operations/release.md](../operations/release.md)).
-- macOS first; Linux and Windows later.
+- The macOS build is made on the owner's Mac and the Linux build on the owner's Arch machine, and both are published to the same GitHub Release, so the repository must be public before the first one ([operations/release.md](../operations/release.md)).
+- macOS and Arch Linux; Windows and other Linux distributions later.
 - MIT licence.
 
 ## Out of scope for v1

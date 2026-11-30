@@ -46,17 +46,21 @@ pub fn run() {
             blocked.code, blocked.message
         ));
     }
-    let mut builder = tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         // The webview loads only the app's own pages (ADR 0007).
         .plugin(navigation::plugin());
     // The updater: the only part of the app that reaches the network, in
-    // Rust, never from the webview (ADR 0007, ADR 0011).
-    if orcnotes_core::updates::ENABLED {
-        builder = builder.plugin(updater::plugin()).manage(updater::Loaded);
-    }
+    // Rust, never from the webview (ADR 0007, ADR 0011). Only macOS has one;
+    // on Linux the system package manager updates the app (ADR 0014).
+    #[cfg(target_os = "macos")]
+    let builder = if orcnotes_core::updates::ENABLED {
+        builder.plugin(updater::plugin()).manage(updater::Loaded)
+    } else {
+        builder
+    };
     let app = builder
         .menu(menu::build)
         .on_menu_event(|handle, event| menu::handle(handle, event.id().as_ref()))
@@ -100,6 +104,8 @@ pub fn run() {
             });
             // The automatic update check: it asks only while update checks
             // are on, at most once a day, and only records what it found.
+            // Only macOS checks.
+            #[cfg(target_os = "macos")]
             if orcnotes_core::updates::ENABLED {
                 let handle = app.handle().clone();
                 std::thread::spawn(move || {
@@ -134,10 +140,12 @@ pub fn run() {
         .invoke_handler(ipc::handler())
         .build(tauri::generate_context!())
         .expect("the Orc Notes app failed to start");
-    app.run(|handle, event| {
-        // The Dock icon brings a hidden window back.
-        if let tauri::RunEvent::Reopen { .. } = event {
-            deep_link::show_main(handle);
+    app.run(|_handle, _event| {
+        // The Dock icon brings a hidden window back. Only macOS has a Dock
+        // and this event.
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = _event {
+            deep_link::show_main(_handle);
         }
     });
 }

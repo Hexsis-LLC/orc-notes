@@ -1,0 +1,91 @@
+# Incremental Learning: Release Orc Notes for Arch Linux
+
+Never overwrite an earlier phase. Each phase begins by reading the learning of every declared dependency phase. A root phase reads the marked Pattern Seed section below. Parallel sibling phases do not assume or consume each other's learning.
+
+<!-- cadre:pattern-seed:start -->
+## Pattern Seed
+
+<!-- cadre:memory:start -->
+{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"}]}
+<!-- cadre:memory:end -->
+
+Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
+
+- Spec revision: 1
+- Plan revision: 1
+
+| Pattern | Relevance to this track | Constraints to carry forward |
+| --- | --- | --- |
+| `patterns/actionable-refusals.md` | The track adds the CLI refusal `UPDATES_FROM_PACKAGE_MANAGER`, changes `NOT_INSTALLED_CLI`'s advice for a packaged CLI, and adds refusals to `build-linux.sh`, `dry-run-linux.sh`, `publish-linux.sh`, `update-aur.sh`, and `publish-release.sh --publish`. | Give the exact backticked command the agent or person runs from where they stand: the update commands (the PKGBUILD rebuild with `makepkg -si` while `orc-notes-bin` isn't on the AUR, then `yay -Syu orc-notes-bin`), the removal command for a shadowing `orcnotes`, `pacman -S --needed <packages>` for a missing system package, `gh release delete-asset` for a wrong draft asset, and the Mac's `publish-release.sh` when no release exists. Never let a refusal block the command that clears it. Prove the `NOT_INSTALLED_CLI` advice with a test that runs it in a temporary `PATH` and then retries. The package-manager advice can't be run by a test, because it installs a system package, which only the user can do; the test pins its exact text and `details.commands`, and its comment records that limit. |
+
+The core-invariant and scope-guard patterns don't apply. This track adds no core rule over sessions, entries, fog, or workflows, and no bulk or derived-property guard: its changes are to platform behaviour, the update delivery's refusal, the installed-CLI check's advice, and the release scripts.
+<!-- cadre:pattern-seed:end -->
+
+## Phase 1: The decision and the ADR
+
+### Inputs read
+
+- The Pattern Seed above; the approved spec and plan; `docs/product-decisions.md`, `docs/product/overview.md`, `docs/operations/install.md` and `release.md`, ADRs 0002, 0011, 0012, and 0013; `skills/orcnotes/SKILL.md`; `.cadre/product.md`, `tech-stack.md`, and `guidelines.md`; the owner's answers of 2026-11-30, relayed by the orchestrator.
+
+### Task observations
+
+- T1.1 (`8d20996`): the new entry quotes the owner's three choices and the two answers ("It has a status bar (via Dbus)", "I don't have an AUR account yet"), and records the orchestrator's rulings. The agreement search found seven entries the Linux behaviour narrows, not three: "Give agents a CLI and nothing else" (`orcnotes update`), "Show every update setting" (Settings), "Hide the desktop app's title bar" and "Go back and forward like a Mac app" (window and keys) also got notes. Outcomes: the overview's Distribution and window lines are amended; `install.md` and `release.md` (macOS-only, "nothing released yet") wait for T7.1; the skill's Updates section and `NOT_BUNDLED_CLI` row wait for T3.1; `setup.md` waits for T7.2; ADR 0002 and ADR 0013's "no install without the app" agree; `.cadre/product.md` and `tech-stack.md` ("macOS first") wait for the orchestrator's queued Cadre refresh; the glossary has no platform terms.
+- T1.1, review round 1 of #55 (`623ce3b`, `5101045`): the agreement search missed four more entries the Linux shortcuts and window narrow: "Keep the desktop app live, with a manual refresh" (⌘R), "Open an entry over its place, and come back to it" (⌘[), "Make the map a canvas that pans and zooms" (Cmd with the wheel and keys), and "Design the desktop app with treatment A, quiet neutral" (macOS's title bar). Each now has a note. A search of the register for ⌘, Cmd, Finder, the Dock, traffic lights, and macOS found no others. The rest agree or record macOS history only. The Linux entry now links the owner's CI decision instead of quoting it.
+- The Cadre refresh must change three `.cadre/` files:
+  - `product.md`: "One bundle … from GitHub Releases, macOS first, installed through the Homebrew cask", and that no release exists yet;
+  - `tech-stack.md`: Distribution ("macOS first", Homebrew only), the updater as an every-platform Tauri plugin, and `scripts/release/build-macos.sh` as the only release build;
+  - `guidelines.md`:
+    - the release mark set only by `build-macos.sh` and the app-bundle rule (Linux adds `build-linux.sh` and `/usr/bin/orc-notes`);
+    - what `scripts/test-desktop.sh` isolates (it now also moves the XDG base folders, the session bus, and the openers);
+    - the only network traffic being the update check (Linux makes none).
+- T1.1: `docs/operations/install.md` still says Orc Notes "installs only through Homebrew". That is phase 7's (T7.1), as are `release.md`'s macOS-only description and the setup and desktop-app docs (T7.2).
+- T1.1: the track's own files (committed in `1a08dc0`) failed `scripts/check-names.sh`, because they name the old scheme and the old data folder. `scripts/check-names.allow` now allows `.cadre/tracks/release-arch-linux/**`, as it does the rename's track, and ADR 0014's `x-scheme-handler/ornotes` by a line rule. Phase 5's desktop file needs its own line rule.
+- T1.2 (`8d20996`): ADR 0014 is `docs/adr/0014-linux-release.md`; ADRs 0011 to 0013 carry dated amendments.
+
+### Decisions and corrections
+
+- On Linux, `scripts/check-names.sh` runs `comm` in the user's locale over input sorted with `LC_ALL=C`, and `comm` warns "not in sorted order" under `en_US.UTF-8`. Phase 2 runs `comm` with `LC_ALL=C` as well (T2.2, linux-build).
+- Phases 1 and 2 go up as one pull request: `task check` can't pass on Linux until Phase 2 fixes the desktop crate's build.
+
+### Reusable pattern candidates
+
+- None yet.
+
+### Phase completion
+
+- Commit: `8d20996769f20156312ff4730501562ad520d4ff`
+- Human verification: track approval mode; the orchestrator's review of the pull request reads the entry and the ADR.
+
+## Phase 2: Build and test on Linux
+
+### Inputs read
+
+- Phase 1's learning above; `docs/development/writing-tests.md`; the `gwt-tester` skill; `scripts/test-desktop.sh`, `apps/desktop/src-tauri/tests/{isolation,ipc,navigation,data_folder}.rs`, `apps/desktop/src-tauri/src/{lib,state,navigation}.rs`, `crates/orcnotes/tests/{support/mod,update,data_move,skills}.rs`, `crates/release-tools/tests/{build_macos,support/mod}.rs`, `scripts/release/build-macos.sh`, `scripts/check-names.sh`; Tauri 2.12.7's `manager/webview.rs`.
+
+### Task observations
+
+- T2.1 (`20cd437`): the new isolation test failed under `scripts/test-desktop.sh` with the shell's `XDG_DATA_HOME` (it resolved a real folder) and passes once the script moves the four XDG base folders. The CLI's harness already set `XDG_DATA_HOME` in `command_with_home`; the core's tests never resolve the default folder.
+- T2.2 (`ff8e4af`): on Linux, beyond `RunEvent::Reopen`, clippy failed on an unused import in `tests/navigation.rs` (its origin test was macOS-only; Linux's origin is also `tauri://localhost`). Then the IPC tests failed with `NotADirectory`: on Linux and Windows, Tauri creates every webview's data folder in `app_local_data_dir()` unless it's given one (`manager/webview.rs`), so before T2.1 these tests wrote into the real `~/.local/share/<mock identifier>`. They now pass a folder inside the test's data folder.
+- T2.2: `build_macos.rs`'s whole-build tests are gated to macOS instead of using a stand-in `uname`. Past `uname` the script needs `shasum`, which isn't on this Arch machine, and calls `/usr/libexec/PlistBuddy` by absolute path. `update.rs` is gated whole: every test there is the macOS hand-off.
+- T2.3 (`279609b`): `state::may_move` keeps macOS's bundle rule and adds Linux's `/usr/bin/orc-notes` (`LINUX_INSTALLED_APP`). On Linux, `tauri::Manager::path().app_data_dir()` equals `store::app_data_base()` joined with the identifier.
+
+### Decisions and corrections
+
+- **Deviations from the plan in T2.2:**
+  - the tests of a whole `build-macos.sh` build are gated to macOS instead of run with a stand-in `uname`, because the script calls `/usr/libexec/PlistBuddy` by absolute path and needs `shasum`; changing macOS's script for that would breach NFR-003;
+  - moving `tauri-plugin-updater` to a macOS-only dependency moved to T3.2, where Linux's replacement is defined. It compiles on Linux, so T2.2 didn't need it, and #55's review round 1 raised it as a Medium that #56 fixes.
+- **Found after the phase (`eafe5b1`):** the IPC test that invokes every command ran `reveal_data_folder`, and on Linux `tauri-plugin-opener`'s `reveal_item_in_dir` asks the file manager over the session bus (`org.freedesktop.FileManager1.ShowItems`). So every Linux run of the desktop tests from `ff8e4af` on opened the owner's file manager on a temporary folder, and zbus found the bus at `/run/user/<uid>/bus` even with a cleared environment. Now:
+  - the host reveals the folder, and the fixed host every test builds records it instead;
+  - `scripts/test-desktop.sh` points the session bus inside its missing file and puts failing stand-ins for every opener first on `PATH`;
+  - isolation tests fail if either guard is missing.
+- **For Phase 4:** on Linux the app's own window keeps WebKit's data (local storage, caches) in `app_local_data_dir()`, which is the Orc Notes data folder `~/.local/share/com.hexsis.orcnotes`. That is where WebKit's files sit beside `orcnotes.db` on a fresh install. Phase 4 decides whether the main window's webview gets its own subfolder, such as `<data folder>/webview`.
+- `task check` on Linux needs the XDG folders, `HOME`, `CLAUDE_CONFIG_DIR`, and `ORCNOTES_DATA_DIR` isolated when an agent runs it. The builder's `env -i` runner keeps asdf's shims on `PATH` and points `CARGO_HOME` and `RUSTUP_HOME` at asdf's Rust install.
+
+### Reusable pattern candidates
+
+- On Linux, isolating `HOME` doesn't isolate the app-data folder: move the XDG base folders too, and give Tauri test webviews a data folder of their own.
+
+### Phase completion
+
+- Commit: `279609b`
+- Human verification: track approval mode; `task check` passes on Linux; macOS is checked by the orchestrator on the Mac.

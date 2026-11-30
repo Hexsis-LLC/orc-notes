@@ -1359,8 +1359,8 @@ mod given_the_error_codes {
     // tracking-health codes from NEXT_STEP_REQUIRED to FRICTION_KIND_UNKNOWN
     // (ADR 0010, spec FR-005) inside that range, and the rename track's codes
     // from ENV_VAR_RENAMED to REFERENCE_SCHEME_RENAMED (ADR 0012), and the
-    // release track's UPDATES_OFF and NOT_BUNDLED_CLI (ADR 0004's 2026-11-30
-    // note).
+    // release track's UPDATES_OFF and NOT_BUNDLED_CLI, and the Linux release
+    // track's UPDATES_FROM_PACKAGE_MANAGER (ADR 0004's 2026-11-30 notes).
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -1438,6 +1438,7 @@ mod given_the_error_codes {
                 "ENTRIES_OVERDUE",
                 "UPDATES_OFF",
                 "NOT_BUNDLED_CLI",
+                "UPDATES_FROM_PACKAGE_MANAGER",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",

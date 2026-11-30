@@ -549,8 +549,13 @@ pub fn update_status(state: &AppState) -> CommandResult {
 
 /// Turns the update-check switch the CLI and the app share on or off. It
 /// writes only the settings file in the data folder, Orc Notes' own
-/// management (ADR 0007).
+/// management (ADR 0007). Where the system package manager updates the app,
+/// nothing checks for updates, so it refuses and writes nothing, as `orcnotes
+/// update checks` does (release-arch-linux FR-006).
 pub fn set_update_check(state: &AppState, enabled: bool) -> CommandResult {
+    if updates::DELIVERY == updates::Delivery::PackageManager {
+        return Err(crate::updater::from_package_manager());
+    }
     updates::set_check_for_updates(&settings_path(state), enabled)?;
     update_status(state)
 }
@@ -560,6 +565,11 @@ pub fn set_update_check(state: &AppState, enabled: bool) -> CommandResult {
 /// the CLI reads. It writes only that file, Orc Notes' own management
 /// (ADR 0007).
 pub fn check_for_updates_with(state: &AppState, source: &dyn ReleaseSource) -> CommandResult {
+    // Where the system package manager updates the app, there's nothing to
+    // check (release-arch-linux FR-006).
+    if updates::DELIVERY == updates::Delivery::PackageManager {
+        return Err(crate::updater::from_package_manager());
+    }
     let check = updates::check_now(&settings_path(state), source, orcnotes_core::VERSION, true)?;
     Ok(json!({
         "check": check,
@@ -598,8 +608,7 @@ pub fn data_move_record(state: &AppState) -> CommandResult {
 
 /// Shows the data folder in Finder (FR-036).
 pub fn reveal_data_folder(state: &AppState) -> CommandResult {
-    tauri_plugin_opener::reveal_item_in_dir(state.dir())
-        .map_err(|error| CommandError::new("IO", error.to_string()))?;
+    state.host().reveal(state.dir())?;
     Ok(Value::Null)
 }
 

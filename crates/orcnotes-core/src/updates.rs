@@ -29,6 +29,54 @@ pub const CHECKS_OFF_REASON: &str = "Update checks are off. Turn on Check for up
 /// Why updates are off in a build with the release switch off.
 pub const DISABLED_REASON: &str = "Updates aren't available yet: Orc Notes isn't published, so there's no release to check for or download.";
 
+/// How a platform gets each release (release-arch-linux FR-006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Delivery {
+    /// The app's updater installs it, with the CLI inside the app: macOS.
+    AppUpdater,
+    /// The system package manager installs it, the app and the CLI
+    /// together: Linux, where the app has no updater and checks for nothing.
+    PackageManager,
+}
+
+/// How this build gets each release.
+pub const DELIVERY: Delivery = if cfg!(target_os = "linux") {
+    Delivery::PackageManager
+} else {
+    Delivery::AppUpdater
+};
+
+/// Whether the package `orc-notes-bin` is on the AUR. The release that first
+/// publishes it there turns this on, so the update advice becomes
+/// `yay -Syu orc-notes-bin`.
+pub const ON_AUR: bool = false;
+
+/// The commands that update the Linux package once it's on the AUR.
+const AUR_UPDATE: &[&str] = &["yay -Syu orc-notes-bin"];
+
+/// The commands that rebuild and install the newest release from the
+/// PKGBUILD in the repository, while the package isn't on the AUR. Run from
+/// a new temporary folder, so they work again for the next release.
+const PKGBUILD_UPDATE: &[&str] = &[
+    "cd \"$(mktemp -d)\"",
+    "git clone --depth 1 https://github.com/Hexsis-LLC/orc-notes.git",
+    "cd orc-notes/packaging/aur/orc-notes-bin",
+    "makepkg -si",
+];
+
+/// The commands that update the Linux package, run in order by the user.
+pub const fn package_update_commands(on_aur: bool) -> &'static [&'static str] {
+    if on_aur { AUR_UPDATE } else { PKGBUILD_UPDATE }
+}
+
+/// The commands that update the Linux package today.
+pub const PACKAGE_UPDATE_COMMANDS: &[&str] = package_update_commands(ON_AUR);
+
+/// Why a build whose system package manager delivers updates checks for none.
+pub const PACKAGE_MANAGER_REASON: &str =
+    "Orc Notes updates with your system's package manager, so the app checks for nothing.";
+
 /// The GitHub repository whose releases carry each bundle: the app, the CLI,
 /// and the skill at one version.
 pub const RELEASE_REPOSITORY: &str = crate::names::REPOSITORY;
@@ -272,7 +320,8 @@ pub enum Check {
 }
 
 /// Checks for a newer release than `current`: by hand when `by_hand`, or
-/// automatically, at most once a day. While [`ENABLED`] is false it returns
+/// automatically, at most once a day. While [`ENABLED`] is false, or where
+/// the system package manager delivers updates ([`DELIVERY`]), it returns
 /// [`Check::Disabled`] and never asks `source`.
 pub fn check(
     path: &Path,
@@ -281,6 +330,24 @@ pub fn check(
     by_hand: bool,
     now: OffsetDateTime,
 ) -> Result<Check> {
+    check_delivered(DELIVERY, path, source, current, by_hand, now)
+}
+
+/// [`check`] for a platform whose updates come by `delivery`, so tests can
+/// run the check as each platform does.
+pub fn check_delivered(
+    delivery: Delivery,
+    path: &Path,
+    source: &dyn ReleaseSource,
+    current: &str,
+    by_hand: bool,
+    now: OffsetDateTime,
+) -> Result<Check> {
+    if delivery == Delivery::PackageManager {
+        return Ok(Check::Disabled {
+            reason: PACKAGE_MANAGER_REASON,
+        });
+    }
     check_when(ENABLED, path, source, current, by_hand, now)
 }
 
@@ -346,8 +413,14 @@ pub fn record_check(path: &Path, latest: &str, now: OffsetDateTime) -> Result<Se
 /// What the settings screen shows about updates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Status {
-    /// Whether this build can update at all ([`ENABLED`]).
+    /// Whether this build can update itself at all: [`ENABLED`], and the
+    /// app's updater delivers updates here.
     pub enabled: bool,
+    /// How this platform gets each release ([`DELIVERY`]).
+    pub delivery: Delivery,
+    /// The commands that update the package, where the system package
+    /// manager delivers updates; empty otherwise.
+    pub package_update_commands: &'static [&'static str],
     /// Why nothing will be checked or installed, when nothing will: the
     /// build can't update, or the person turned update checks off.
     pub reason: Option<&'static str>,
@@ -361,10 +434,24 @@ pub struct Status {
 /// The update status for this version, `current`, from the settings at
 /// `path`.
 pub fn status(path: &Path, current: &str) -> Result<Status> {
+    status_delivered(DELIVERY, path, current)
+}
+
+/// [`status`] for a platform whose updates come by `delivery`.
+pub fn status_delivered(delivery: Delivery, path: &Path, current: &str) -> Result<Status> {
     let settings = read(path)?;
+    let by_package = delivery == Delivery::PackageManager;
     Ok(Status {
-        enabled: ENABLED,
-        reason: if !ENABLED {
+        enabled: ENABLED && !by_package,
+        delivery,
+        package_update_commands: if by_package {
+            PACKAGE_UPDATE_COMMANDS
+        } else {
+            &[]
+        },
+        reason: if by_package {
+            Some(PACKAGE_MANAGER_REASON)
+        } else if !ENABLED {
             Some(DISABLED_REASON)
         } else if !settings.check_for_updates {
             Some(CHECKS_OFF_REASON)
@@ -418,9 +505,10 @@ mod tests {
         use super::*;
 
         #[test]
-        fn then_updates_are_switched_on() {
+        fn then_updates_are_switched_on_where_the_app_updates_itself() {
             let dir = folder();
-            let shown = status(&settings_path(dir.path()), "0.3.0").unwrap();
+            let shown = status_delivered(Delivery::AppUpdater, &settings_path(dir.path()), "0.3.0")
+                .unwrap();
             assert_eq!((shown.enabled, shown.reason), (true, None));
         }
 
@@ -448,7 +536,9 @@ mod tests {
             let path = settings_path(dir.path());
             set_check_for_updates(&path, false).unwrap();
             assert_eq!(
-                status(&path, "0.3.0").unwrap().reason,
+                status_delivered(Delivery::AppUpdater, &path, "0.3.0")
+                    .unwrap()
+                    .reason,
                 Some(CHECKS_OFF_REASON)
             );
         }
@@ -738,5 +828,138 @@ mod tests {
             let settings = acknowledge(&path, "0.3.0").unwrap();
             assert!(needs_acknowledgement(&settings, "0.2.0", "0.4.0"));
         }
+    }
+}
+
+// How each platform gets updates, and the commands that update the Linux
+// package (release-arch-linux FR-006).
+#[cfg(test)]
+mod delivery {
+    use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn given_linux_then_the_system_package_manager_delivers_updates() {
+        assert_eq!(DELIVERY, Delivery::PackageManager);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn given_macos_then_the_apps_updater_delivers_updates() {
+        assert_eq!(DELIVERY, Delivery::AppUpdater);
+    }
+
+    #[test]
+    fn given_the_package_on_the_aur_when_its_update_commands_are_read_then_they_upgrade_it_with_yay()
+     {
+        assert_eq!(package_update_commands(true), ["yay -Syu orc-notes-bin"]);
+    }
+
+    mod given_the_package_not_yet_on_the_aur {
+        use super::*;
+
+        fn act() -> &'static [&'static str] {
+            package_update_commands(false)
+        }
+
+        #[test]
+        fn when_its_update_commands_are_read_then_they_clone_the_repository() {
+            assert!(act().iter().any(|command| command.contains(REPOSITORY_URL)));
+        }
+
+        #[test]
+        fn when_its_update_commands_are_read_then_the_last_builds_and_installs_the_pkgbuild() {
+            assert_eq!(act().last(), Some(&"makepkg -si"));
+        }
+    }
+}
+
+// Where the system package manager delivers updates, nothing is checked and
+// the status says why, with the commands (release-arch-linux FR-006).
+#[cfg(test)]
+mod package_manager {
+    use super::*;
+    use std::cell::Cell;
+
+    /// A release source that counts how often it's asked.
+    struct Counting(Cell<usize>);
+
+    impl ReleaseSource for Counting {
+        fn latest(&self) -> Result<Release> {
+            self.0.set(self.0.get() + 1);
+            Ok(Release {
+                version: "99.0.0".to_owned(),
+            })
+        }
+    }
+
+    mod given_package_manager_delivery_when_a_check_is_asked_for_by_hand {
+        use super::*;
+
+        fn act() -> (Check, usize) {
+            let dir = tempfile::tempdir().unwrap();
+            let source = Counting(Cell::new(0));
+            let outcome = check_delivered(
+                Delivery::PackageManager,
+                &settings_path(dir.path()),
+                &source,
+                "0.3.0",
+                true,
+                OffsetDateTime::now_utc(),
+            )
+            .unwrap();
+            (outcome, source.0.get())
+        }
+
+        #[test]
+        fn then_no_source_is_asked() {
+            assert_eq!(act().1, 0);
+        }
+
+        #[test]
+        fn then_it_is_disabled_with_the_package_manager_s_reason() {
+            assert_eq!(
+                act().0,
+                Check::Disabled {
+                    reason: PACKAGE_MANAGER_REASON
+                }
+            );
+        }
+    }
+
+    mod given_package_manager_delivery_when_the_status_is_read {
+        use super::*;
+
+        fn act() -> Status {
+            let dir = tempfile::tempdir().unwrap();
+            status_delivered(
+                Delivery::PackageManager,
+                &settings_path(dir.path()),
+                "0.3.0",
+            )
+            .unwrap()
+        }
+
+        #[test]
+        fn then_the_app_cannot_update_itself_and_says_why() {
+            let status = act();
+            assert_eq!(
+                (status.enabled, status.reason),
+                (false, Some(PACKAGE_MANAGER_REASON))
+            );
+        }
+
+        #[test]
+        fn then_it_lists_the_commands_that_update_the_package() {
+            assert_eq!(act().package_update_commands, PACKAGE_UPDATE_COMMANDS);
+        }
+    }
+
+    #[test]
+    fn given_app_updater_delivery_when_the_status_is_read_then_it_lists_no_package_commands() {
+        let dir = tempfile::tempdir().unwrap();
+        let status =
+            status_delivered(Delivery::AppUpdater, &settings_path(dir.path()), "0.3.0").unwrap();
+        assert!(status.package_update_commands.is_empty());
     }
 }

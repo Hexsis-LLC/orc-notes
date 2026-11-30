@@ -131,6 +131,33 @@ pub fn ensure_installed_cli() -> Result<()> {
     if is_running(on_path.as_deref()) || is_isolated() {
         return Ok(());
     }
+    // The package's CLI is the installed one, so another `orcnotes` ahead of
+    // it on PATH, such as a `task install` copy, is what to remove
+    // (release-arch-linux FR-005).
+    let running = std::env::current_exe().and_then(std::fs::canonicalize);
+    if let (Ok(running), Some(shadowing)) = (&running, &on_path)
+        && is_packaged(running)
+    {
+        // An empty or relative PATH entry names it relative to the current
+        // folder; the message and the advice name it in full.
+        let shadowing = &std::path::absolute(shadowing).unwrap_or_else(|_| shadowing.clone());
+        let commands = removal_of_cli(shadowing);
+        let listed: Vec<String> = commands
+            .iter()
+            .map(|command| format!("`{command}`"))
+            .collect();
+        return Err(Error::new(
+            ErrorCode::NotInstalledCli,
+            format!(
+                "{} is the {} package's CLI, but the `orcnotes` on PATH is {}, which comes first, so agents would run that one: remove it with {}, then retry",
+                running.display(),
+                orcnotes_core::names::PRODUCT,
+                shadowing.display(),
+                listed.join(", then "),
+            ),
+        )
+        .with_details(serde_json::json!({ "shadowing": shadowing, "commands": commands })));
+    }
     let running = std::env::current_exe()
         .map(|exe| exe.display().to_string())
         .unwrap_or_else(|_| "this orcnotes".to_owned());
@@ -144,6 +171,55 @@ pub fn ensure_installed_cli() -> Result<()> {
             "{running} isn't the installed CLI ({found}): run the installed `orcnotes`, install this build with `task install`, or set both {DATA_DIR_ENV} and {CONFIG_DIR_ENV} to temporary folders to run it against them"
         ),
     ))
+}
+
+/// Where the Linux package installs the CLI.
+pub const PACKAGED_CLI: &str = "/usr/bin/orcnotes";
+
+/// Whether `exe`, a canonical path, is the package's CLI. A debug build,
+/// as the tests run, takes another path from `ORCNOTES_TEST_PACKAGED_CLI`, so
+/// a test needs no file in `/usr/bin`; a release build ignores it.
+fn is_packaged(exe: &Path) -> bool {
+    #[cfg(debug_assertions)]
+    if let Some(path) =
+        std::env::var_os("ORCNOTES_TEST_PACKAGED_CLI").filter(|path| !path.is_empty())
+    {
+        return std::fs::canonicalize(path).is_ok_and(|path| path == exe);
+    }
+    exe == Path::new(PACKAGED_CLI)
+}
+
+/// The commands that remove the `orcnotes` at `binary`, in order, as
+/// `binary` came: with `cargo uninstall` for a `task install` copy cargo's
+/// records list, through asdf for one behind an asdf shim, and with `rm`
+/// otherwise, or `sudo rm` where its folder isn't the user's to change.
+fn removal_of_cli(binary: &Path) -> Vec<String> {
+    let name = orcnotes_core::names::CLI;
+    if let Some(roots) = asdf_rust_roots_named(binary, name, is_executable) {
+        if !roots.is_empty() {
+            let mut steps: Vec<String> = roots
+                .iter()
+                .map(|root| {
+                    format!(
+                        "asdf exec cargo uninstall --root {} {name}",
+                        shell_quote(root)
+                    )
+                })
+                .collect();
+            steps.push("asdf reshim rust".to_owned());
+            return steps;
+        }
+    } else if let Some(root) = cargo_install_root_named(binary, name) {
+        return vec![format!(
+            "cargo uninstall --root {} {name}",
+            shell_quote(&root)
+        )];
+    }
+    if binary.parent().is_some_and(renamed::can_write) {
+        vec![format!("rm {}", shell_quote(binary))]
+    } else {
+        vec![format!("sudo rm {}", shell_quote(binary))]
+    }
 }
 
 /// Whether both folders a build other than the installed CLI needs are set:
@@ -329,6 +405,19 @@ fn old_binaries_on_path() -> Vec<PathBuf> {
 /// When `binary` is asdf's shim for the old `ornotes`, the install folders of
 /// the asdf Rusts whose `bin` holds one, which may be none for a stale shim.
 fn asdf_rust_roots(binary: &Path) -> Option<Vec<PathBuf>> {
+    asdf_rust_roots_named(binary, legacy::CLI, |binary| {
+        is_executable(binary) && renamed::built_before_rename(binary)
+    })
+}
+
+/// When `binary` is asdf's shim for `name`, the install folders of the asdf
+/// Rusts whose `bin` holds a `name` that `accept` takes, which may be none
+/// for a stale shim.
+fn asdf_rust_roots_named(
+    binary: &Path,
+    name: &str,
+    accept: impl Fn(&Path) -> bool,
+) -> Option<Vec<PathBuf>> {
     let data = std::env::var_os("ASDF_DATA_DIR")
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
@@ -344,10 +433,7 @@ fn asdf_rust_roots(binary: &Path) -> Option<Vec<PathBuf>> {
         .map(|entries| {
             entries
                 .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-                .filter(|root| {
-                    let binary = root.join("bin").join(legacy::CLI);
-                    is_executable(&binary) && renamed::built_before_rename(&binary)
-                })
+                .filter(|root| accept(&root.join("bin").join(name)))
                 .collect()
         })
         .unwrap_or_default();
@@ -358,17 +444,22 @@ fn asdf_rust_roots(binary: &Path) -> Option<Vec<PathBuf>> {
 /// `~/.local` when `binary` is the old CLI at `~/.local/bin/ornotes`, which
 /// `task install` put there with `cargo install`.
 fn cargo_install_root(binary: &Path) -> Option<PathBuf> {
+    cargo_install_root_named(binary, legacy::CLI)
+}
+
+/// `~/.local` when `binary` is `~/.local/bin/<name>`, put there with `cargo
+/// install` (as `task install` does) and listed in cargo's records.
+fn cargo_install_root_named(binary: &Path, name: &str) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
     let root = PathBuf::from(home).join(".local");
     let is_link = std::fs::symlink_metadata(binary).is_ok_and(|meta| meta.file_type().is_symlink());
-    (binary == root.join("bin").join(legacy::CLI) && !is_link && cargo_lists_old_cli(&root))
-        .then_some(root)
+    (binary == root.join("bin").join(name) && !is_link && cargo_lists(&root, name)).then_some(root)
 }
 
-/// Whether cargo's records under `root` list the old CLI, so `cargo
+/// Whether cargo's records under `root` list the package `name`, so `cargo
 /// uninstall` can remove it: `.crates2.json` keys start with the package name.
-fn cargo_lists_old_cli(root: &Path) -> bool {
-    let prefix = format!("{} ", legacy::CLI);
+fn cargo_lists(root: &Path, name: &str) -> bool {
+    let prefix = format!("{name} ");
     std::fs::read_to_string(root.join(".crates2.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())

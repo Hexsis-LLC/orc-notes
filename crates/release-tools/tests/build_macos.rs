@@ -70,6 +70,11 @@ fn seen(sandbox: &Sandbox, step: &str) -> String {
     std::fs::read_to_string(sandbox.path().join(step)).unwrap_or_default()
 }
 
+// The script builds only on macOS: past its refusals it checks `uname`,
+// and reads the bundle's Info.plist with `/usr/libexec/PlistBuddy`, which no
+// stand-in on PATH replaces. So the tests of a whole build run on macOS;
+// the refusals before the build run everywhere.
+#[cfg(target_os = "macos")]
 mod given_a_dry_run {
     use super::*;
 
@@ -106,6 +111,11 @@ mod given_a_dry_run {
     }
 }
 
+// The script builds only on macOS: past its refusals it checks `uname`,
+// and reads the bundle's Info.plist with `/usr/libexec/PlistBuddy`, which no
+// stand-in on PATH replaces. So the tests of a whole build run on macOS;
+// the refusals before the build run everywhere.
+#[cfg(target_os = "macos")]
 mod given_a_release_from_a_clean_tree {
     use super::*;
 
