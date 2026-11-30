@@ -107,6 +107,9 @@ Accepted on 2026-11-28. Agents use OR Notes only through the `ornotes` CLI, whic
 Changed on 2026-11-29: the CLI becomes `orcnotes` when the rename lands ([decision](#rename-or-notes-to-orc-notes)).
 
 Changed on 2026-11-29: the CLI no longer checks for updates itself. The desktop app checks, at most once a day, and the CLI reads the app's last check from the shared settings file; `orcnotes update` hands off to the app ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)). This narrows "the time of its last update check" above.
+
+Changed on 2026-11-30: on Linux, `orcnotes update` and `orcnotes update checks` refuse with `UPDATES_FROM_PACKAGE_MANAGER` and give the commands that update the package, because the Linux app has no updater and checks for nothing; on macOS `orcnotes update` still hands off to the app ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
 ## Keep the desktop app read-only for work
 
 Accepted on 2026-11-28. In v1 the desktop app shows, live, what orchestrators are tracking, and lets people copy links; it changes no session or entry and sends no notifications. It may manage OR Notes itself: its skill, the CLI and app versions, and updates. This may change in a later version.
@@ -129,6 +132,8 @@ Changed on 2026-11-29: a newer release found by the update check needs one ackno
 Changed on 2026-11-29: the owner said "Brew only, app self-updates": the bundle installs through Homebrew, and the app updates itself. How the Homebrew release works is decided in [pull request #44](https://github.com/Hexsis-LLC/or-notes/pull/44), still open. The owner tests only Homebrew releases ([decision](#test-the-desktop-app-only-through-a-homebrew-release)).
 
 Changed on 2026-11-29: the bundle installs only through the Homebrew cask `orc-notes` from the Hexsis tap, which puts the CLI on the user's PATH by linking it from inside the app; releases are unsigned for now; and `orcnotes update` hands off to the app's updater ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
+
+Changed on 2026-11-30: the bundle also ships for Linux x86_64, for Arch Linux, as the AUR package `orc-notes-bin`, built from a tarball attached to the same GitHub Release as the macOS build. On Linux the app doesn't update itself: the system package manager updates the app and the CLI together, so they stay at one version ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
 ## License OR Notes under MIT
 
@@ -271,6 +276,8 @@ Accepted on 2026-11-29. The owner asked: "can we get rid of the title bar and ha
 
 Changed on 2026-11-29: after running the app, the owner said: "The positioning of the traffic lights is not good. It seems like there's too little padding on top. Please fix that according to Apple guidelines on how this should be working and how other apps do it. I want it to look like a native macOS app." The window now has a unified title bar and toolbar, as Finder, Notes, and Mail do, so macOS places the lights itself in its 52 pt band instead of at a hand-picked offset, and the app's toolbar and the sidebar's top band match that height ([design](design/desktop-app.md#the-window)).
 
+Changed on 2026-11-30: this holds for macOS. On Linux the window keeps the system's decorations and has no in-window menu bar ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
 ## Make the map a canvas that pans and zooms
 
 Accepted on 2026-11-29. The owner asked: "In the map view, I want it to work like a canvas. I want to be able to pan and scroll like Figma, similar to how Glass Page does it. You can look at Glass Page's code if you want, since it's also Svelte, but I want there to be scrolling, panning, zooming in, and all that jazz." The workspace map, a session's map, and an entry's own map pan with two fingers, a drag on empty canvas, Space and a drag, and the arrow keys, and zoom between 10% and 400% with a pinch, Cmd and the wheel, Cmd +, Cmd −, and Cmd 0, and Shift 1 to fit. A zoom control in the corner shows the percentage. A map opens fitted, or centred on the entry a link names, and remembers its pan and zoom on this machine, outside any reference. Glass Page was studied for the approach only; OR Notes has its own implementation ([design](design/desktop-app.md#the-map-canvas), [track](https://github.com/exaby73/or-notes/issues/17)).
@@ -291,6 +298,9 @@ So the sidebar item is Settings. Settings shows updates, with the update-check s
 Changed on 2026-11-30: the CLI this decision names is now `orcnotes`, and the repository the updates read follows the rename to `Hexsis-LLC/orc-notes` ([decision](#rename-or-notes-to-orc-notes)).
 
 Changed on 2026-11-30: the updates are switched on, with the updater key the owner made: the app checks at most once a day while update checks are on, Update app installs the newest release and asks the person to restart, the CLI inside the app updates with it, and `orcnotes update` hands the update to the app. Settings gives a reason only while update checks are turned off ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap), [ADR 0011](adr/0011-desktop-app-updater.md)).
+
+Changed on 2026-11-30: on Linux, Settings shows no update-check switch, Check now, or Update app, because the Linux app has no updater; its Updates group shows the commands that update the package, with Copy ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
 ## Hide the map's key, ring the canvas only for the keyboard, and dot its background
 
 Accepted on 2026-11-29. Using the live app, the owner said: "The key should be hideable, collapsible, and shouldn't show by default." And: "When I press Shift-Tab … the entire map view has a border, and then it never goes away. If I click inside the canvas map, then it doesn't go away. If I click on the sidebar, it does go away until I click back onto the map, and then it comes back again. The focus never is removed." And: "For the background of the map, can you add a dotted kind of view so that there's a bit of texture there, and we kind of understand where we are in space?"
@@ -302,6 +312,8 @@ So the map's key is closed by default, behind a Key button beside the zoom contr
 Accepted on 2026-11-29. The owner said: "There is no back button. I think that's very important, right? If I'm clicking into an item on the map or on the list, or whatever it is, how do I go back? And this is especially important when these items have nested maps within them. If I click into the nested map and I want to go one map back, I can't find that. Also, if there are nested maps, don't we have a proper way to show that you are inside a nested folder? I like the way that T3 Code does lineages. … I don't want to copy T3 Code, but the concept of a lineage where you can click into it and then click back, and also the breadcrumbs updating based on where you are, I like that idea."
 
 So back and forward lead the toolbar, as in Finder, Notes, and Safari: ⌘[ and ⌘], the trackpad's two-finger swipe, tooltips naming where they go, and a return to exactly where you were, the map's pan and zoom and the list's scroll, shrinking into the item you left and highlighting it. The breadcrumb is a lineage, the workspace, the view, each parent in the "part of" chain, and the current entry or map, and every crumb but the last goes up a level, with the place you came from highlighted. A long trail folds its middle into a "…" menu. An entry's own map names its entry with a map glyph, and a card that opens a map says so before you click. The app menu gains Settings… (⌘,), and About OR Notes opens Settings at About ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
+
+Changed on 2026-11-30: on Linux the shortcuts use Ctrl in place of ⌘, and back and forward are Alt+Left and Alt+Right as well as Ctrl+[ and Ctrl+] ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
 ## Surface what waits on you inside a nested map
 
@@ -373,6 +385,8 @@ Accepted on 2026-11-29. The owner said: "I want the app to have a section where 
 
 Accepted on 2026-11-29. The owner said: "I will use the app once the brew install version comes in. … After that, all testing will be done through a release in brew. I will not be testing the local dev versions." Asked how OR Notes is distributed, the owner answered "Brew only, app self-updates" ([decision](#ship-one-bundle-from-github-releases-macos-first)). So the desktop app's track-level check, AC-030, which runs the app against the owner's real dogfood workspace, and NFR-005's three hand-timed targets, none of which was met on a local build, run on the first Homebrew release, not on a local build ([issue #46](https://github.com/Hexsis-LLC/or-notes/issues/46)). No agent installs a local build into `/Applications` or registers one with Launch Services for the owner to test.
 
+Changed on 2026-11-30: on Linux, the owner tests the installed `orc-notes-bin` package, built from the repository's PKGBUILD with `makepkg -si` until the package is on the AUR ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
 ## Rename OR Notes to Orc Notes
 
 Accepted on 2026-11-29. The product becomes **Orc Notes**, as in the orc from The Lord of the Rings; "ORC" also abbreviates orchestrator. The owner decided every name at once:
@@ -398,9 +412,23 @@ Changed on 2026-11-29: the owner answered the release track's open choices. Afte
 
 Changed on 2026-11-30: the owner changed how releases are built and published, relayed by the orchestrator. On CI: "Ignore GitHub CI... Upload the build from CLI releases." So there is no GitHub Actions workflow, no protected `release` environment, and no GitHub secret: each release is built on the owner's Mac with `scripts/release/build-macos.sh`, uploaded with `gh release create` as a draft and then published, and the cask is pushed to the tap from the same Mac with the owner's own `gh` login. The owner approves a release by giving the go for those commands, which replaces the environment's two approvals above. On the tap `Hexsis-LLC/homebrew-tap`, public: "Yes, you create it"; the orchestrator creates it at release time. The updater ships switched on, with a key the owner made on their Mac in `~/.orcnotes-release/`: the build reads the private key and its password from there, and only the public key is committed, as `packaging/updater/update-key.pub` ([operations/release.md](operations/release.md), [ADR 0013](adr/0013-release-pipeline.md)). The first release is 0.3.0.
 
+Changed on 2026-11-30: "installs only through Homebrew" now holds for macOS. Linux installs through the AUR package `orc-notes-bin`, and its build is attached to the release the Mac build creates, from the owner's Arch machine, with the same local `gh` upload and no CI ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
 ## Install GitHub CLI outside asdf
 
 Accepted on 2026-11-30. The owner said: "Remove GitHub CLI from the tool versions. I think that's something that we can keep as a machine dependency, and remove it from ASDF, please. Right now, my global GH CLI does not work because ASDF is picking it up." asdf's `gh` shim, which `scripts/bootstrap.sh` put first on `PATH` through the `github-cli` plugin, shadowed the owner's own `gh` in every folder outside this repository, where it failed with "No version is set for command gh". So GitHub CLI is a machine prerequisite beside asdf and Git: `.tool-versions` no longer pins it, and each machine installs it outside asdf, from [cli.github.com](https://cli.github.com) or with its package manager. `scripts/bootstrap.sh` checks no `gh` version, and refuses when `gh` isn't on `PATH`, or when it still resolves to asdf's shim. This makes an exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf); [setup.md](development/setup.md) says how.
+
+## Release Orc Notes for Arch Linux through the AUR
+
+Accepted on 2026-11-30. The owner said: "Also start on a Linux release as well. Specifically, I want to run this on my Omarchy (Arch) machine." Omarchy is Arch Linux with Hyprland. Asked how it should install, what it should hold, and how it is built, the owner chose, relayed by the orchestrator:
+
+- **"AUR package".** An `orc-notes-bin` AUR package, built from a tarball attached to the same GitHub Release as the macOS build, installs with `yay -S orc-notes-bin` and updates with normal system updates. The app's own updater is off on Linux: it checks for nothing and reaches no network. `orcnotes update` refuses and gives the commands that update the package. The owner said: "I don't have an AUR account yet", so until the package is on the AUR the owner installs it from the PKGBUILD kept in this repository with `makepkg -si`, and publishing to the AUR waits for the account.
+- **"CLI and app together".** One bundle at one version, as on macOS: the Tauri desktop app, the `orcnotes` CLI on `PATH` at `/usr/bin/orcnotes`, and the skill. Linux x86_64 only.
+- **Builds stay local.** Releases are built locally and uploaded with `gh`, with no GitHub Actions ("Upload the build from CLI releases"). The Linux build is made on the owner's Arch machine and attached to the release the Mac build creates.
+
+Asked whether closing the window should quit the app on Linux, the owner said: "It has a status bar (via Dbus)". So on Linux Orc Notes shows a tray icon in the bar, through the StatusNotifierItem protocol, with Show and Quit; closing the window hides it to the icon, and clicking the icon, launching the app again, or opening an `orcnotes://` link shows it. Where no bar hosts the icon, closing quits, so the window never becomes unreachable.
+
+The orchestrator decided the rest under the owner's standing rules: the package is named `orc-notes-bin`; Linux ships in the next version after 0.3.0, which is already released for macOS, with the Mac build in the same release; and until the package is on the AUR, `orcnotes update`'s advice rebuilds from the newest PKGBUILD, then becomes `yay -Syu orc-notes-bin`. The Cadre track `release-arch-linux` carries this out ([spec](../.cadre/tracks/release-arch-linux/spec.md), [ADR 0014](adr/0014-linux-release.md)). This narrows "installs only through Homebrew" in [Release Orc Notes unsigned through our own Homebrew tap](#release-orc-notes-unsigned-through-our-own-homebrew-tap) to macOS, and "the app updates itself" in [Ship one bundle from GitHub Releases, macOS first](#ship-one-bundle-from-github-releases-macos-first) to macOS.
 
 ## Open
 

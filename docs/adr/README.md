@@ -17,3 +17,4 @@ Each ADR records an engineering choice that is hard to reverse and had real alte
 | [0011](0011-desktop-app-updater.md) | Build updates on Tauri's updater plugin and a core updates module, switched off until the release track | Accepted |
 | [0012](0012-rename-to-orc-notes.md) | Rename to Orc Notes: one source for names, the data-folder move, and old installs | Accepted |
 | [0013](0013-release-pipeline.md) | Release one universal, ad-hoc signed bundle with a static updater manifest and a Homebrew tap | Accepted |
+| [0014](0014-linux-release.md) | Release Orc Notes for Linux as a tarball and an AUR `-bin` package | Accepted |

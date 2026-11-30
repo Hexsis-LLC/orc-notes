@@ -8,6 +8,7 @@
 .cadre/refreshes/** # dated records of Cadre's refreshes
 .cadre/quick/** # dated records of quick changes
 .cadre/tracks/rename-orc-notes/** # the rename's track names what it renames
+.cadre/tracks/release-arch-linux/** # the Linux release's track names the old scheme the desktop file registers and the old data folder the move looks for
 .cadre/tracks.md :: Rename OR Notes to Orc Notes # the rename track's title
 docs/adr/0001-sqlite-for-workspace-data-and-history.md # a dated record from before the rename: it keeps its text above its dated amendment notes
 docs/adr/0002-storage-location-and-schema-shape.md # a dated record from before the rename: it keeps its text above its dated amendment notes
@@ -81,3 +82,4 @@ apps/desktop/src-tauri/tests/data_folder.rs # tests of the app finding data from
 .cadre/tracks/desktop-app/** # until the refresh that archives it
 .cadre/tracks/tracking-health/** # until the refresh that archives it
 .cadre/tracks/release-homebrew/** # until PR #50's revise renames it
+docs/adr/0014-linux-release.md :: x-scheme-handler/ornotes # the desktop file registers the old scheme so old links still open, as tauri.conf.json does

@@ -4,6 +4,8 @@ status: accepted
 
 # Rename to Orc Notes: one source for names, the data-folder move, and old installs
 
+> Amended on 2026-11-30: on Linux the app moves the data folder only from a build `scripts/release/build-linux.sh` marked, not a debug build, running as `/usr/bin/orc-notes`, in place of macOS's `.app/Contents/MacOS/`; the data folder is `$XDG_DATA_HOME/com.hexsis.orcnotes`, by default `~/.local/share/com.hexsis.orcnotes`, which is Tauri's `app_data_dir()` there ([decision](../product-decisions.md#release-orc-notes-for-arch-linux-through-the-aur), [ADR 0014](0014-linux-release.md)).
+
 On 2026-11-29 the owner renamed OR Notes to Orc Notes: the CLI `orcnotes`, references `orcnotes://`, the bundle identifier `com.hexsis.orcnotes`, and with it the data folder `com.hexsis.orcnotes/orcnotes.db`, the variable `ORCNOTES_DATA_DIR`, and the skill `orcnotes` ([decision](../product-decisions.md#rename-or-notes-to-orc-notes)). The owner also asked that the existing data folder move once, automatically, with a backup and a clear notice, and that old links, binaries, and skills be handled in strict style. Nothing had been released, so the rename ships in 0.3.0, the first release. These are the engineering choices that are hard to reverse.
 
 ## One source for names
