@@ -1,0 +1,36 @@
+---
+status: accepted
+---
+
+# Stream from the sync service with Server-Sent Events and send with HTTPS POST
+
+The owner decided that both the app and the CLI talk to the sync service: each write sends its change at once, best-effort, and a change that can't be sent is queued; the app keeps a live connection ([decision](../product-decisions.md#sync-from-the-app-and-the-cli)). This records how they talk to it. The service side of the stream is built in phase 1 of the Cadre track `sync-service`; the clients in its phases 2 and 3 ([spec](../../.cadre/tracks/sync-service/spec.md)).
+
+## The live stream: Server-Sent Events
+
+- `GET /v1/stream` is one HTTPS response that stays open, in the `text/event-stream` format of the WHATWG HTML standard. It sends a `hello` event, then a `machines` event whenever a machine is added, removed, connects, goes live, or drops, and, from phase 3, each operation as the service stores it, with its `seq` as the event ID.
+- A reconnecting client sends the last event ID it applied as `Last-Event-ID`, which is the standard's own reconnection rule, so the cursor and the stream's resume point are the same number.
+- The service sends a keep-alive comment every 15 seconds. The app treats 40 seconds of silence as a dropped connection and reconnects after 1, 2, 4 … up to 30 seconds.
+- Each stream wakes from a signal the service raises after each commit, then reads what's new from the database. The database is the only source, so a slow or briefly disconnected client misses nothing.
+- A machine holds at most 4 streams, and the service 64.
+
+## Sends: HTTPS POST
+
+- Every send, from the CLI and from the app, is `POST /v1/ops` with up to 100 operations, oldest first, and the answer gives each one's `seq`. Catching up is `GET /v1/ops?after=<seq>`.
+- The CLI sends after its write commits, never before. It spends at most 1.5 seconds on the network, 1 of them connecting. If the service doesn't answer, the operation stays in the outbox, the command still succeeds and says it queued, and the CLI skips the network for 30 seconds before it tries again.
+- Machine requests carry their token as `Authorization: Bearer`, and their Orc Notes version as `Orcnotes-Version`. Errors are JSON, `{"error": {"code", "message"}}`, with stable codes, in the spirit of [ADR 0004](0004-cli-output-contract.md).
+- Clients refuse a plain `http://` address except on `localhost` or a loopback address, for trying the service locally. The reverse proxy in front of the service holds the certificate.
+
+## Crates
+
+- The service: axum on tokio, using axum's `Sse` and `KeepAlive`.
+- The CLI and the app: one blocking client crate on `ureq`, over rustls with the platform verifier, with a time limit for the whole request and for connecting. The app runs it on its own threads beside its 250 ms change check ([ADR 0008](0008-desktop-app-live-updates.md)), so it needs no async HTTP code, and every request is made in Rust, never in the webview ([ADR 0007](0007-desktop-app-read-only-boundary.md)).
+
+## Considered Options
+
+- **WebSocket.** Rejected: it adds its own framing and pings, a second way to send beside the CLI's POST, and an async client in the app, for a second direction we don't need.
+- **Polling.** Rejected: a request every second or two from every machine, and still slower than a pushed event.
+- **reqwest in the CLI.** Rejected: it brings tokio and hyper into a CLI that runs once per command. The app already has reqwest for its updater; the sync client stays one small blocking implementation for both.
+- **A third-party SSE parser.** Rejected: the format is a few lines to read, and the candidate crates are unmaintained.
+
+Accepted on 2026-11-30 ([decision](../product-decisions.md#sync-from-the-app-and-the-cli)).

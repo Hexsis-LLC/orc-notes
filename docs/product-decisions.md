@@ -6,6 +6,8 @@ The owner's decisions about Orc Notes (formerly OR Notes), one entry each. A cha
 
 Accepted on 2026-11-26. exaby73 chooses languages, frameworks, hosting, and third-party services. Agents make every engineering decision inside that stack, including structure, libraries, interfaces, and tests, and record the ones that are hard to reverse as ADRs in `docs/adr/`.
 
+Changed on 2026-11-30: the sync service adds no hosting provider, because the owner hosts it on their own server, so the rule needs nothing more for it. Publishing its image to a registry, or any third-party service later, still needs the owner ([decision](#self-host-the-sync-service-with-docker-and-docker-compose), [plan](#build-sync-to-the-approved-plan)).
+
 ## Keep OR Notes offline-only and open source
 
 Accepted on 2026-11-26. OR Notes runs entirely on the user's machine: it makes no network calls at runtime, with no accounts, sync service, telemetry, or auto-update check. Its source is public under an open-source licence, chosen before the first public release (see [Open](#open)).
@@ -18,6 +20,8 @@ Changed on 2026-11-29: an HTTP library among OR Notes's dependencies is allowed;
 
 Changed on 2026-11-30: the source is public. The owner made the repository public on 2026-11-30, before the 0.3.0 release ([decision](#host-or-notes-on-github)).
 
+Changed on 2026-11-30: workspace data may now leave a machine, but only for opt-in sync between the owner's own machines, through a sync service the owner hosts. A machine sends its work only once the owner connects it; without that, Orc Notes works offline exactly as before. There is still no hosted Orc Notes service, no account, and no telemetry. This narrows "No workspace data … ever leave the machine" and "makes no network calls at runtime" above ([decision](#sync-only-between-the-owners-own-machines-opt-in)).
+
 ## Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite
 
 Accepted on 2026-11-26. One Rust core library owns the domain and storage, a local SQLite database. A Rust CLI, the interface agents call, and a Tauri 2 desktop app with a React and TypeScript front end, the board people and agents watch, both build on that core. exaby73 asked for the recommended stack and approved this one with the setup plan: it gives agents a single fast-starting CLI binary, keeps the desktop app small, and lets the CLI and the app share one implementation of every rule.
@@ -29,6 +33,9 @@ Changed on 2026-11-29: the desktop app's front end is Svelte 5 with SvelteKit an
 Changed on 2026-11-29: the stack is unchanged by the rename to Orc Notes; the app's bundle identifier becomes `com.hexsis.orcnotes` ([decision](#rename-or-notes-to-orc-notes)). Releases are built with GitHub Actions and installed with Homebrew ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 
 Changed on 2026-11-30: releases are built on the owner's Mac with the project's scripts, not with GitHub Actions; the stack is otherwise unchanged ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
+
+Changed on 2026-11-30: a third program joins the CLI and the app: the sync service, a Rust crate in the same Cargo workspace that shares the core, over its own SQLite database, run with Docker and Docker Compose. Docker joins the stack for the server only ([decision](#build-the-sync-service-in-rust-sharing-the-core), [ADR 0017](adr/0017-sync-service-stores-and-relays.md)).
+
 ## Keep agent skills up to date in every pull request
 
 Accepted on 2026-11-26. `skills-lock.json` lists the agent skills this repository uses, and `task setup` installs the latest version of each. When an update changes `skills-lock.json`, the agent commits it in the pull request it is working on, so skills never fall behind. [manage-agent-skills.md](development/manage-agent-skills.md) says how.
@@ -64,6 +71,8 @@ Accepted on 2026-11-28. OR Notes exists so an orchestrator agent never loses tra
 
 Accepted on 2026-11-28. A **Workspace** belongs to one Git repository and is shared by all of its worktrees, with an override for work outside any repository. All workspaces share one SQLite database in the user's app-data folder. OR Notes writes no files into a repository, isn't Git-based, adds no rule to a repository's `AGENTS.md`, and has no team sharing, so nobody working in a repository is pushed into using it. The OR Notes skill, not a repository rule, tells agents to use it, and installing the skill per project stays supported ([decision](#install-and-update-the-skill-from-the-cli)).
 
+Changed on 2026-11-30: a synced workspace gets a portable ID, and each machine links it to its own checkout with `orcnotes workspace link`. Orc Notes still writes no files into repositories and still has no team sharing: sync is only between the owner's own machines ([decision](#sync-only-between-the-owners-own-machines-opt-in), [plan](#build-sync-to-the-approved-plan)).
+
 ## Let agents define and evolve their own workflows
 
 Accepted on 2026-11-28. Agents define each **Workflow**, its statuses, and the transitions between them, and reshape them as they learn how the user, their subagents, and the project work; the CLI moves existing entries to match. OR Notes enforces the transitions agents define and maps every status to a **Status group**. A new workspace starts from the CLI's baseline, from nothing, or from another workspace's workflows and instructions, and CLI updates never change an existing workspace. The agent's own instructions live in the database beside a reference generated from the live workflows, so an agent always reads how the workspace works today, not what the skill's examples said. OR Notes has no built-in threshold for stale work: the skill tells agents to check often and lets each decide what stale means.
@@ -84,11 +93,15 @@ Changed on 2026-11-29: a fog item is now dismissed with a reason instead of remo
 
 Changed on 2026-11-29: closing a session is also refused while a checkpoint item or a friction key is pending in it ([checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), [friction](#track-friction-and-bring-it-to-the-user)).
 
+Changed on 2026-11-30: on a connected machine, a session belongs to the machine its orchestrator runs on, and moves to another machine only with `orcnotes session resume <name> --reason` there; the old machine's queued writes to it become sync conflicts ([plan](#build-sync-to-the-approved-plan)).
+
 ## Version every change to an entry
 
 Accepted on 2026-11-28. An entry's body is Markdown that agents rewrite freely, and every change to an entry is kept as a **Version**, so agents can read any past version, compare two, and ask what changed since a point. A deleted entry is hidden, kept in history, and restorable. The history is stored in SQLite ([ADR 0001](adr/0001-sqlite-for-workspace-data-and-history.md)); agents never handle versions or storage directly.
 
 Changed on 2026-11-29: every version can carry the reason for its change ([decision](#require-a-reason-for-every-consequential-change)), an entry can carry a versioned human note ([decision](#add-human-notes-to-entries)), and only a finished entry with no live children, unfinished dependents, or open fog can be deleted ([decision](#make-the-cli-as-strict-as-possible-for-agents)).
+
+Changed on 2026-11-30: on a connected machine, each machine rebuilds every version by replaying the operations in the sync service's order, so version numbers follow that order, and a version written before the machine has applied every earlier operation is marked not yet final. `changes --since` and `log --since` select by when this machine received a change ([plan](#build-sync-to-the-approved-plan)).
 
 ## Borrow wayfinder's map and fog without its workflow
 
@@ -112,11 +125,15 @@ Changed on 2026-11-29: the CLI no longer checks for updates itself. The desktop 
 
 Changed on 2026-11-30: on Linux, `orcnotes update` and `orcnotes update checks` refuse with `UPDATES_FROM_PACKAGE_MANAGER` and give the commands that update the package, because the Linux app has no updater and checks for nothing; on macOS `orcnotes update` still hands off to the app ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
+Changed on 2026-11-30: a CLI on a connected machine sends each write to the owner's sync service after it commits, time-bounded, and queues it when the service doesn't answer; it also catches up before a command when no app holds the live connection. The CLI still keeps no state between calls and never needs the desktop app running: the queue is in the database ([decision](#sync-from-the-app-and-the-cli)).
+
 ## Keep the desktop app read-only for work
 
 Accepted on 2026-11-28. In v1 the desktop app shows, live, what orchestrators are tracking, and lets people copy links; it changes no session or entry and sends no notifications. It may manage OR Notes itself: its skill, the CLI and app versions, and updates. This may change in a later version.
 
 Changed on 2026-11-29: the app also shows instructions, read-only, and changes none ([decision](#show-instructions-in-the-desktop-app-read-only)); "live" means every change shows with no refresh, with a manual refresh only as a fallback ([decision](#keep-the-desktop-app-live-with-a-manual-refresh)).
+
+Changed on 2026-11-30: on a connected machine, the app applies other machines' changes to the database through a separate sync worker, holds a live connection to the owner's sync service, and connects and disconnects from Settings › Sync. People still change no work in it ([decision](#sync-from-the-app-and-the-cli), [ADR 0007](adr/0007-desktop-app-read-only-boundary.md)).
 
 ## Install and update the skill from the CLI
 
@@ -204,6 +221,8 @@ Changed on 2026-11-30: GitHub CLI no longer comes through asdf; each machine ins
 
 Accepted on 2026-11-29. The `ornotes` CLI is for agents, so it is as strict as possible: wherever it could refuse, require, or record explicitly, it doesn't warn, print a notice, fall back to a default, or silently forgive. A command that would do nothing is refused, an input that names something that doesn't exist is refused, and every consequential change records why. The desktop app is for people, so experience comes first there ([decision](#keep-the-desktop-app-read-only-for-work)). A strictness audit found 46 lenient behaviours, which [issue #26](https://github.com/exaby73/or-notes/issues/26) tracks, and the decisions below settle the ones that needed the owner. This extends standing rule 5 in [Let the orchestrator approve routine changes](#let-the-orchestrator-approve-routine-changes).
 
+Changed on 2026-11-30: not reversed by sync. The CLI gains the sync-conflict hold, the machine checks, `SYNC_UPDATE_REQUIRED`, and a line on every write saying whether its change was sent or queued. An unreachable sync service is never silent and never a refusal ([plan](#build-sync-to-the-approved-plan)).
+
 ## Have agents acknowledge due instructions
 
 Accepted on 2026-11-29. An instruction that comes due is pending for the session until the agent acknowledges it with `ornotes instructions ack <id>`, optionally with a note. While any is pending, the session's writes are refused and the refusal lists them; reads still work. Closing a session is refused until every close instruction that applies to it is acknowledged, so no instruction appears after the session has closed. Reopening a session counts as a start. This changes how the CLI delivers instructions in [Give each session harness-aware instructions](#give-each-session-harness-aware-instructions) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
@@ -221,6 +240,8 @@ Changed on 2026-11-29: a session write that carries out pending instructions can
 Accepted on 2026-11-29. Agents declare when their work goes stale, and the CLI enforces their rules: a status can carry a check-within rule (for example `workflow status set question asked --check-within 1d`), and a workspace an idle-after rule for its sessions. Built-in thresholds stay rejected: every rule is the agent's own. `entry list --overdue` lists entries past their rule, a session's writes are refused while it holds an overdue entry until each is moved or touched with a note, and starting or resuming a session is refused while another session is stale until each is closed or kept with a reason. This narrows "OR Notes has no built-in threshold for stale work" in [Let agents define and evolve their own workflows](#let-agents-define-and-evolve-their-own-workflows) and "agents judge which sessions are stale" in [Organise work into resumable orchestration sessions](#organise-work-into-resumable-orchestration-sessions) ([issue #26](https://github.com/exaby73/or-notes/issues/26)).
 
 Changed on 2026-11-29: "Built-in thresholds stay rejected" now holds for staleness rules only: drift, friction, and checkpoints have built-in defaults, which the agent changes only on the user's word ([drift](#refuse-writes-to-an-entry-whose-next-step-has-drifted), [checkpoints](#run-checkpoints-for-the-agent-and-settle-each-item), [friction](#track-friction-and-bring-it-to-the-user)). The owner accepted this narrowing. A pending friction key or checkpoint item now refuses a session's writes before an overdue entry does, and giving an overdue entry a new next step with `ornotes entry next` clears it, as touching it does.
+
+Changed on 2026-11-30: on a connected machine, only this machine's stale sessions refuse `session start` and `session resume`. Another machine's sessions show labelled with their machine and last contact, and `session keep` or `session close` on them is refused with `SESSION_ON_OTHER_MACHINE`, because that machine may be working offline ([plan](#build-sync-to-the-approved-plan)).
 
 ## Require a reason for every consequential change
 
@@ -426,6 +447,8 @@ Changed on 2026-11-30: the owner changed how releases are built and published, r
 
 Changed on 2026-11-30: "installs only through Homebrew" now holds for macOS. Linux installs through the AUR package `orc-notes-bin`, and its build is attached to the release the Mac build creates, from the owner's Arch machine, with the same local `gh` upload and no CI ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
+Changed on 2026-11-30: "Only the app reaches the network: the CLI … makes no request of its own" still holds for updates. A CLI on a connected machine also sends its writes to the owner's sync service ([decision](#sync-from-the-app-and-the-cli)).
+
 ## Install GitHub CLI outside asdf
 
 Accepted on 2026-11-30. The owner said: "Remove GitHub CLI from the tool versions. I think that's something that we can keep as a machine dependency, and remove it from ASDF, please. Right now, my global GH CLI does not work because ASDF is picking it up." asdf's `gh` shim, which `scripts/bootstrap.sh` put first on `PATH` through the `github-cli` plugin, shadowed the owner's own `gh` in every folder outside this repository, where it failed with "No version is set for command gh". So GitHub CLI is a machine prerequisite beside asdf and Git: `.tool-versions` no longer pins it, and each machine installs it outside asdf, from [cli.github.com](https://cli.github.com) or with its package manager. `scripts/bootstrap.sh` checks no `gh` version, and refuses when `gh` isn't on `PATH`, or when it still resolves to asdf's shim. This makes an exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf); [setup.md](development/setup.md) says how.
@@ -447,6 +470,53 @@ Asked whether closing the window should quit the app on Linux, the owner said: "
 The orchestrator decided the rest under the owner's standing rules: the package is named `orc-notes-bin`; Linux ships in the next version after 0.3.0, which is already released for macOS, with the Mac build in the same release; and until the package is on the AUR, `orcnotes update`'s advice rebuilds from the newest PKGBUILD, then becomes `yay -Syu orc-notes-bin`. The Cadre track `release-arch-linux` carries this out ([spec](../.cadre/tracks/release-arch-linux/spec.md), [ADR 0014](adr/0014-linux-release.md)). This narrows "installs only through Homebrew" in [Release Orc Notes unsigned through our own Homebrew tap](#release-orc-notes-unsigned-through-our-own-homebrew-tap) to macOS, and "the app updates itself" in [Ship one bundle from GitHub Releases, macOS first](#ship-one-bundle-from-github-releases-macos-first) to macOS.
 
 Changed on 2026-11-30: the owner answered two questions from building the app on Linux, relayed by the orchestrator. On WebKitGTK's DMABUF renderer, which crashes the window on the owner's machine (Wayland Error 71, with NVIDIA driving the display): "App sets it itself". So on Linux the app sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` before GTK or WebKit start, unless the person set the variable, whose value, even `0`, it keeps. On the tray icon, which then sent the app no click on Linux: "Menu is fine". With Tauri 2.13's StatusNotifierItem tray (`linux-ksni`), a click does reach the app, so a click on the icon shows the window, and its menu has Show and Quit ([ADR 0014](adr/0014-linux-release.md)).
+
+## Sync only between the owner's own machines, opt-in
+
+Accepted on 2026-11-30. Data may leave a machine, but only for opt-in sync between the owner's own machines. There's no hosted Orc Notes service and no account. The owner chose: "Yes, record it (Recommended)". So a machine sends its work nowhere until the owner connects it to their own sync service, and a disconnected machine works offline exactly as before. No telemetry, ever. This narrows [Keep OR Notes offline-only and open source](#keep-or-notes-offline-only-and-open-source). The Cadre track `sync-service` carries it out ([spec](../.cadre/tracks/sync-service/spec.md)).
+
+## Self-host the sync service with Docker and Docker Compose
+
+Accepted on 2026-11-30. The owner said: "I do not like a separate app... If there needs to be a service to deploy, let's do that. In the spirit of open source, let's keep it self-hostable via Docker and Docker Compose (compose for easy Coolify and Dokploy deployments). It can be a simple service with a small web UI protected by a secret in an env var which allows you to see machine statuses and instructions on how to connect to that service + the Orc Notes app having a way to connect to this sync service." So the sync service, `orcnotes-sync`, ships as a `Dockerfile` and a `docker-compose.yml` in this repository, which Coolify and Dokploy build from the repository; its web UI signs in with `ORCNOTES_SYNC_ADMIN_SECRET` and shows each machine's status and how to connect one; and the app connects to it from Settings. The image isn't published to a registry until the owner decides to. No hosting provider is added: the owner runs it on their own server ([ADR 0017](adr/0017-sync-service-stores-and-relays.md), [operations/sync-service.md](operations/sync-service.md)).
+
+## Build the sync service in Rust, sharing the core
+
+Accepted on 2026-11-30. Server stack: "Rust, sharing the core". The service is a Rust crate in this repository's Cargo workspace, `orcnotes-sync-server`, built on axum and tokio, with SQLite through rusqlite and a server-rendered web UI with no front-end build. It shares the core's operation types, so the format is defined once, and leaves the rules to the machines ([ADR 0017](adr/0017-sync-service-stores-and-relays.md)). It stays out of the CLI's and the app's dependency graphs.
+
+## Sync from the app and the CLI
+
+Accepted on 2026-11-30. Who talks to the service: "App and CLI". Each write sends its change at once, best-effort; a change that can't be sent is queued. The app keeps a live connection. So every `orcnotes` write on a connected machine commits locally first, then sends its operation within a short time limit, and queues it when the service doesn't answer, saying which; the app holds a live stream from the service and sends anything queued ([ADR 0016](adr/0016-sync-transport.md)). This changes [Give agents a CLI and nothing else](#give-agents-a-cli-and-nothing-else) and [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work).
+
+## Give each machine its own sync token
+
+Accepted on 2026-11-30. Machine auth: "Per-machine tokens". The owner adds a machine in the web UI and gets a one-time connect token, which the machine swaps for its own machine token. The service stores only hashes, shows each token once, and removing a machine stops its token at once ([ADR 0018](adr/0018-sync-machine-tokens-and-admin-secret.md)).
+
+## Build sync to the approved plan
+
+Accepted on 2026-11-30. The owner said of the sync plan, version 4: "Audit any other sort of data that might need syncing that I've missed, and include it in the plan. I do like the way that the plan looks, so consider it approved. I trust you that you will use the same kind of rules, the same kind of setup for all the other data as well. I don't think that needs a second approval, so audit all the kind of data that needs approval and then build it." So the plan's design is approved, with these twenty decisions, as it recommended:
+
+1. The service stores and relays operations and shares the core's types; the machines run the rules ([ADR 0017](adr/0017-sync-service-stores-and-relays.md)).
+2. Workspaces link explicitly with `orcnotes workspace link`, suggested by Git remote; an unlinked checkout of a synced workspace refuses writes with `WORKSPACE_NOT_LINKED`; an existing local workspace for the checkout stays separate until the owner chooses, and merging is later.
+3. Short IDs come from slots 1 to 9 that the service hands out and frees on removal, for `e`, `f`, and `i` ([ADR 0015](adr/0015-sync-operations-and-ids.md)).
+4. Global and harness instructions and global friction policies stay per machine and apply only there; other machines see them read-only, labelled.
+5. `--runs-on` accepts name-only machines, added with `orcnotes machine add <name> --reason`, with no token or slot.
+6. A session moves to another machine only with `orcnotes session resume <name> --reason` there.
+7. `--next-by subagent` requires `--runs-on` once more than one machine is connected.
+8. End-to-end encryption is later and optional, and stays the owner's decision.
+9. The web UI shows machines and workspaces by name and count only, never any work.
+10. The CLI catches up before a command, within 1.5 seconds, when no app holds the live connection.
+11. Coolify or Dokploy build the image from the repository at a release tag; a registry waits for the owner.
+12. A removed machine's CLI refuses writes with `SYNC_MACHINE_REMOVED` until it disconnects or connects again.
+13. The service keeps every operation for now.
+14. The build goes in phases: the service, identity and the operations, a read-only view of the other machines, then measurement, then two-way sync for session work and for shared configuration.
+15. Another machine's stale sessions don't hold `session start` or `session resume` here; `session keep` or `close` on them is refused with `SESSION_ON_OTHER_MACHINE`.
+16. `changes --since` and `log --since` select by when this machine received a change, showing when it was written.
+17. Version numbers of writes the service hasn't confirmed may change after a reorder, and `entry history` marks them not final.
+18. Editing or removing an instruction pending in another machine's session is allowed; that acknowledgement becomes moot.
+19. Concurrent threshold or policy changes on different words from the user are a sync conflict, redone only with fresh `--user-said` words; identical changes are a no-op.
+20. A session's next write gets a `notice:` when another machine's change moves or regroups its entries, changes a threshold or rule it counts against, or edits or removes an instruction pending in it. It is never a refusal.
+
+Every kind of data follows five rules: shared configuration syncs and is checked again on replay; a session's work syncs and belongs to its session; holds are judged once, by the machine that wrote; history and counts are rebuilt by replay, never sent; and what belongs to a machine stays on it. The Cadre track `sync-service` carries it out in phases ([spec](../.cadre/tracks/sync-service/spec.md), ADRs [0015](adr/0015-sync-operations-and-ids.md), [0016](adr/0016-sync-transport.md), [0017](adr/0017-sync-service-stores-and-relays.md), and [0018](adr/0018-sync-machine-tokens-and-admin-secret.md)).
 
 ## Open
 
