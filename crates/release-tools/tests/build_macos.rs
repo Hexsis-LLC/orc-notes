@@ -1,7 +1,8 @@
 //! scripts/release/build-macos.sh, run in a temporary Git repository with
 //! stand-ins for `cargo`, `rustup`, `pnpm`, `lipo`, and `codesign`, so no
-//! test builds anything: a release refuses a changed tree or a missing
-//! public key before it builds (release-homebrew FR-005).
+//! test builds anything: the signing key reaches only the signing step, not
+//! the app's build, and a release refuses a changed tree or a missing public
+//! key before it builds (release-homebrew FR-005, FR-009).
 
 mod support;
 
@@ -32,6 +33,12 @@ fn repository() -> (Sandbox, PathBuf) {
     write("packaging/updater/update-key.pub", "THE-PUBLIC-KEY");
     write("packaging/homebrew/orc-notes.rb.in", "cask template\n");
     write(".gitignore", "target/\n");
+    // asdf's shims, such as node's, read the tools' versions from here.
+    write(
+        ".tool-versions",
+        &std::fs::read_to_string(std::path::Path::new(support::ROOT).join(".tool-versions"))
+            .unwrap(),
+    );
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-q", "-m", "A release"]);
@@ -59,6 +66,52 @@ fn build(sandbox: &Sandbox, repo: &Path, env: &[(&str, &str)]) -> Run {
 /// empty when the command never ran.
 fn seen(sandbox: &Sandbox, step: &str) -> String {
     std::fs::read_to_string(sandbox.path().join(step)).unwrap_or_default()
+}
+
+mod given_a_release_from_a_clean_tree {
+    use super::*;
+
+    fn act() -> (Sandbox, Run) {
+        let (sandbox, repo) = repository();
+        let result = build(&sandbox, &repo, &[]);
+        (sandbox, result)
+    }
+
+    #[test]
+    fn then_it_builds() {
+        let (_, result) = act();
+        assert!(result.success, "{}\n{}", result.stdout, result.stderr);
+    }
+
+    // The app's build runs its front end's tools; only the signing step
+    // needs the key.
+    #[test]
+    fn then_the_apps_build_never_sees_the_signing_key_or_password() {
+        let (sandbox, _) = act();
+        let build = seen(&sandbox, "tauri-build");
+        assert!(
+            build.contains("TAURI_SIGNING_PRIVATE_KEY=unset")
+                && build.contains("TAURI_SIGNING_PRIVATE_KEY_PASSWORD=unset"),
+            "{build}"
+        );
+    }
+
+    #[test]
+    fn then_the_signing_step_gets_the_password_from_its_file() {
+        let (sandbox, _) = act();
+        assert!(
+            seen(&sandbox, "tauri-sign")
+                .contains("TAURI_SIGNING_PRIVATE_KEY_PASSWORD=THE-PASSWORD"),
+            "{}",
+            seen(&sandbox, "tauri-sign")
+        );
+    }
+
+    #[test]
+    fn then_the_signature_is_bound_to_the_version() {
+        let (sandbox, _) = act();
+        assert!(seen(&sandbox, "tauri-sign").contains("--app-version 0.3.0"));
+    }
 }
 
 #[test]

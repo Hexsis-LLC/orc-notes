@@ -9,8 +9,9 @@
 # update with the owner's updater key: the private key from
 # ORCNOTES_UPDATER_KEY_FILE (default ~/.orcnotes-release/updater.key) and its
 # password from ORCNOTES_UPDATER_KEY_PASSWORD_FILE (default
-# ~/.orcnotes-release/updater.key.password). It hands both to Tauri through
-# the build's environment only, and never prints them. A
+# ~/.orcnotes-release/updater.key.password). Only Tauri's signer, run on the
+# finished archive, gets them, the key as its file's path and the password in
+# its environment, never the app's build; it never prints them. A
 # TAURI_SIGNING_PRIVATE_KEY already in the shell is refused, so a stray key
 # can't sign a release.
 #
@@ -141,15 +142,17 @@ lipo -create \
 
 # Release-only settings, merged over tauri.conf.json, so `tauri dev` never
 # needs the sidecar. The ad-hoc identity ("-") signs the whole bundle, which
-# Apple silicon needs to run it; it isn't a Developer ID. Making updater
-# artifacts needs the updater's public key and endpoint, from the same key
-# file the signature check below uses.
+# Apple silicon needs to run it; it isn't a Developer ID. Tauri makes no
+# updater artifacts: this script archives and signs the app itself below, so
+# the signing key never reaches the app's build, which runs the front end's
+# tools. The updater's public key and endpoint come from the same key file
+# the signature check below uses.
 node -e '
   const [out, sidecar, keyFile, repository] = process.argv.slice(1);
   const fs = require("fs");
   const config = {
     bundle: {
-      createUpdaterArtifacts: true,
+      createUpdaterArtifacts: false,
       externalBin: [sidecar],
       macOS: { signingIdentity: "-" },
     },
@@ -171,20 +174,25 @@ node -e '
 # marked too, so opening its bundle on a Mac whose old data folder still holds
 # a database moves that data (docs/operations/release.md, Dry runs).
 export ORCNOTES_RELEASE_BUILD=1
-# Tauri reads the key from its file's path; the password goes only into the
-# build's environment, never onto a command line or into output.
-(
-  cd "$app_dir"
-  TAURI_SIGNING_PRIVATE_KEY=$key_file \
-    TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$(cat "$password_file") \
-    pnpm tauri build --ci --target universal-apple-darwin --bundles app --config "$out/tauri.release.conf.json"
-)
+(cd "$app_dir" && pnpm tauri build --ci --target universal-apple-darwin --bundles app --config "$out/tauri.release.conf.json")
 
 bundle_dir=target/universal-apple-darwin/release/bundle/macos
 app="$bundle_dir/$RELEASE_APP_NAME.app"
-archive="$bundle_dir/$RELEASE_APP_NAME.app.tar.gz"
+archive="$root/$bundle_dir/$RELEASE_APP_NAME.app.tar.gz"
 [ -d "$app" ] || fail "the build made no $app"
-[ -f "$archive" ] && [ -f "$archive.sig" ] || fail "the build made no updater archive and signature beside $app"
+
+# The updater's archive: the app at its top level, as the updater unpacks it,
+# with no macOS metadata files. Then its signature, bound to this version:
+# the signer reads the key from its file's path and the password only from
+# its own environment, never a command line or output.
+rm -f "$archive" "$archive.sig"
+COPYFILE_DISABLE=1 tar -czf "$archive" -C "$bundle_dir" "$RELEASE_APP_NAME.app"
+(
+  cd "$app_dir"
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$(cat "$password_file") \
+    pnpm tauri signer sign --private-key-path "$key_file" --app-version "$version" "$archive" >/dev/null
+)
+[ -f "$archive.sig" ] || fail "signing made no $archive.sig"
 
 # --- Check what was built before anything is published. ---
 

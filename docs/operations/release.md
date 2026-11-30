@@ -53,7 +53,7 @@ The updater only installs an update signed with the key whose public half the ap
 | `~/.orcnotes-release/updater.key.password` | Its password. Secret. |
 | `~/.orcnotes-release/updater.key.pub` | The public key, committed as `packaging/updater/update-key.pub`. |
 
-`build-macos.sh` reads the private key and password from those files, or from the files `ORCNOTES_UPDATER_KEY_FILE` and `ORCNOTES_UPDATER_KEY_PASSWORD_FILE` name, and hands them to Tauri only in the build's environment. Never print, paste, commit, or copy either: not into a chat, an issue, a log, or the repository.
+`build-macos.sh` reads the private key and password from those files, or from the files `ORCNOTES_UPDATER_KEY_FILE` and `ORCNOTES_UPDATER_KEY_PASSWORD_FILE` name, and hands them only to Tauri's signer, which it runs on the finished archive (`tauri signer sign --app-version`), never to the app's build, which runs the front end's tools. Never print, paste, commit, or copy either: not into a chat, an issue, a log, or the repository.
 
 Back up the private key and its password, together, somewhere only the owner can reach, such as a password manager. If either is lost, no installed copy of Orc Notes can update again: a new key needs every person to reinstall with Homebrew.
 
