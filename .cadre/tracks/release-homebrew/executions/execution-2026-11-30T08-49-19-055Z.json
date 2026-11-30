@@ -3,8 +3,8 @@
   "schemaVersion": 1,
   "executionId": "2026-11-30T08-49-19-055Z",
   "trackId": "release-homebrew",
-  "status": "in_progress",
-  "checkpoint": "approved",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -16,8 +16,8 @@
   "graphDigest": "8f38510968ca95a95e0e185b28bc38a8ed7f075e64d45ad2350c516afba29ca3",
   "baseCommit": "bb7565e3dac8a2ceca200060c21e53b1ab129cd2",
   "startedAt": "2026-11-30T08:49:19.055Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-11-30T12:41:43.434Z",
+  "headCommit": "95c2f155e5b622ead110953724677cc6782dc224",
   "nodes": {
     "P1": {
       "id": "P1",
@@ -808,15 +808,15 @@
       "dependencies": [
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
+      "mergeCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
+      "verification": "T5.1 to T5.3 recorded against the tagged release commit 74ae0df; T5.4 verified on the owner's install; task check passed on main at 2888104 (Vitest 650, Rust 3,401, 0 failed).",
+      "approval": "Owner's acceptance relayed by the orchestrator on 2026-11-30; track approval mode, policy v2.",
       "blocker": null
     },
     "T5.1": {
@@ -827,16 +827,30 @@
       "dependencies": [
         "P4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "`gh repo view --json visibility`: Hexsis-LLC/orc-notes is PUBLIC and the tap Hexsis-LLC/homebrew-tap is PUBLIC (tap's first commit 38545f1, 2026-11-30T09:28:50Z). Secrets: the dated record docs/qualification/secrets-scan-2026-11-30.md reports 0 findings over every ref as of PR #50's review rounds. On 2026-11-30, after the release, the agent reran its command on a fresh mirror clone of the public repository (main at d06c566): gitleaks 8.30.1 with --log-opts=\"--all --diff-merges=first-parent\" --redact scanned 674 commits (~37.6 MB) and found no leaks; nothing needs rotating. The agent did not see a scan run between the record and the repository going public.",
+      "approval": "Owner's go for the first release, acted on by the orchestrator on 2026-11-30; track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The group has no product commit of its own: its steps happened on GitHub and Homebrew, so it records the tagged release commit 74ae0df."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for T5.1.",
+        "sources": [
+          {
+            "path": "docs/qualification/secrets-scan-2026-11-30.md",
+            "sha256": "d250238c74541c110756cee9484bb0728514349f7583a6393145327911ba911c"
+          }
+        ]
+      }
     },
     "T5.2": {
       "commitGroup": "first-release",
@@ -847,16 +861,34 @@
         "P4",
         "T5.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Tag v0.3.0 points at 74ae0df (`git rev-list -n1 v0.3.0`). The release was published 2026-11-30T09:35:57Z (not a draft) with Orc.Notes_0.3.0_universal.app.tar.gz, its .sig, latest.json and SHA256SUMS. The tap's commit 131cefb (\"orc-notes 0.3.0\", 2026-11-30T09:37:35Z) holds Casks/orc-notes.rb at version 0.3.0 with sha256 6aa4e2347676f5f7a236881f990d4331fb0632d5f5211fe2dea495871f78132d, equal to the archive's line in the published SHA256SUMS and to GitHub's asset digest (AC-008).",
+      "approval": "Owner's go for the first release, acted on by the orchestrator on 2026-11-30; track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Verified through `gh` reads only; no Homebrew command was run."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for T5.2.",
+        "sources": [
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "ab18f2fdfe5e8c73bc97e666522c37a6f493b8581f739893b0556738f3d6f50d"
+          },
+          {
+            "path": "packaging/homebrew/orc-notes.rb.in",
+            "sha256": "a730af963617a04ddd22ce736fbce4b01eacf7c4b63b6c393f02fe914ff95ff3"
+          }
+        ]
+      }
     },
     "T5.3": {
       "commitGroup": "first-release",
@@ -867,16 +899,33 @@
         "P4",
         "T5.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "The owner installed 0.3.0 on their Mac on 2026-11-30 with `brew install --cask hexsis-llc/tap/orc-notes`. The orchestrator checked, read-only, that `orcnotes --version` prints 0.3.0, the orcnotes skill is installed and acknowledged, and `ornotes` is off PATH; the owner accepted the install (\"You can resolve orcnotes://or-notes/entry/e83 now as well.\"). The Mac had run OR Notes before, so it was not a clean Mac; its data moved as the rename runbook says. The owner gave no Gatekeeper details, so install.md's line that `orcnotes` may still be blocked after Open Anyway is accepted, not measured, and its xattr fallback stays. PR #57 (merged as 2888104) brought install.md up to date after the release. AC-009 follow-up: the updater is verified at the next release after 0.3.0, when it updates the installed app and the CLI inside it.",
+      "approval": "Owner's explicit acceptance relayed by the orchestrator on 2026-11-30; track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Accepted, not measured: whether the CLI runs after Open Anyway without clearing the quarantine flag.",
+          "AC-009 is verified at the next release; the orchestrator keeps the Orc Notes follow-up entry, since no agent here writes to the owner's Orc Notes data."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Does `orcnotes` run straight after Open Anyway on macOS 26, or does it need the xattr step? Nobody has measured it."
+        ],
+        "nextAction": "At the next release, verify AC-009: the installed 0.3.0 updates itself and its CLI through the updater.",
+        "sources": [
+          {
+            "path": "docs/operations/install.md",
+            "sha256": "c696fb1af0ac5123dd49ef36436445cccd85650443f181d5a521bdef96408cf2"
+          }
+        ]
+      }
     },
     "T5.4": {
       "id": "T5.4",
@@ -888,15 +937,15 @@
         "T5.2",
         "T5.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Phase 5 verified on 2026-11-30. Release and tap read: v0.3.0 at 74ae0df, published 2026-11-30T09:35:57Z with the archive, .sig, latest.json and SHA256SUMS; tap commit 131cefb's cask names 0.3.0 and the archive's sha256 6aa4e234...132d, matching SHA256SUMS. Install: the owner installed from the tap on their own Mac, which had run OR Notes before, not on a Mac without Orc Notes or a fresh account; `orcnotes --version` prints 0.3.0 (orchestrator, read-only). The owner gave no account of opening the app through Gatekeeper; their acceptance stands in for that step, and the CLI-after-Open-Anyway line in install.md is accepted, not measured.",
+      "approval": "Owner's explicit acceptance relayed by the orchestrator on 2026-11-30: \"You can resolve orcnotes://or-notes/entry/e83 now as well.\" Track approval mode, policy v2.",
       "blocker": null
     },
     "P6": {
@@ -910,15 +959,15 @@
         "P4",
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
+      "mergeCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
+      "verification": "T6.1 recorded: AC-001 to AC-008 verified, AC-009 recorded as the next release's follow-up; task check passed on main at 2888104.",
+      "approval": "Owner's acceptance relayed by the orchestrator on 2026-11-30; track approval mode, policy v2.",
       "blocker": null
     },
     "T6.1": {
@@ -932,15 +981,15 @@
         "P4",
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Track verified against spec revision 3 on 2026-11-30. AC-001 to AC-007 were verified in Phases 1 to 4 (T1.6, T2.5, T3.6, T4.3) and PR #50's three review rounds; AC-007's scan was rerun on the public repository after release with 0 findings (T5.1). AC-008: release v0.3.0 at 74ae0df published with the archive, signature, latest.json and SHA256SUMS; the tap's Casks/orc-notes.rb (131cefb) names 0.3.0 and the archive's digest; the owner installed it from the tap and `orcnotes --version` prints 0.3.0. The install was on the owner's own Mac, not a clean one, and the Gatekeeper steps were accepted by the owner, not measured. AC-009: not verifiable until the next release; recorded as its follow-up, as the spec says. task check passed on main at 2888104 (Vitest 650, Rust 3,401, 0 failed).",
+      "approval": "Owner's explicit acceptance of the installed 0.3.0, relayed by the orchestrator on 2026-11-30: \"You can resolve orcnotes://or-notes/entry/e83 now as well.\" Track approval mode, policy v2.",
       "blocker": null
     }
   }
