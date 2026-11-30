@@ -2,6 +2,7 @@
 # Run a release dry run on this Mac: build everything a release would, signed
 # with a throwaway key, then install the cask from a throwaway tap into a
 # temporary app folder and uninstall it (docs/operations/release.md#the-local-dry-run).
+# It never opens the app, and deletes the bundle it built when it's done.
 #
 #   scripts/release/dry-run.sh
 #
@@ -21,7 +22,11 @@ command -v pnpm >/dev/null || fail "\`pnpm\` isn't on PATH; run scripts/bootstra
 command -v brew >/dev/null || fail "\`brew\` isn't on PATH; the dry run installs the cask with Homebrew (https://brew.sh)"
 
 scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+# The build marks its bundle as a release build, which moves real data from
+# before the rename if it's ever opened; a dry run's bundle is never opened,
+# so it's deleted on the way out, and only the release's files are kept.
+bundle="target/universal-apple-darwin/release/bundle/macos"
+trap 'rm -rf "$scratch" "$bundle"' EXIT
 key="$scratch/dry-run.key"
 
 (cd apps/desktop && pnpm install --frozen-lockfile >/dev/null && pnpm tauri signer generate --ci --password "" --write-keys "$key" >/dev/null)

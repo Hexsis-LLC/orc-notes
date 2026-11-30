@@ -20,7 +20,9 @@ set -euo pipefail
 tap=orc-release/dry-run
 cask_token=orc-notes
 
-export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1
+# Touch nothing of the machine's Homebrew but this cask: no update, no
+# cleanup, and no removal of formulae that nothing depends on.
+export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_AUTOREMOVE=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_ENV_HINTS=1
 
 fail() {
   echo "try-cask: $*" >&2
@@ -71,13 +73,17 @@ trap 'exit 143' TERM
 brew tap-new --no-git "$tap" >/dev/null
 tap_dir="$(brew --repository)/Library/Taps/${tap%/*}/homebrew-${tap#*/}"
 mkdir -p "$tap_dir/Casks"
-sed "s|^  url \".*\"$|  url \"file://$archive\"|" "$cask" >"$tap_dir/Casks/$cask_token.rb"
-
-brew style "$tap_dir/Casks/$cask_token.rb"
+tapped="$tap_dir/Casks/$cask_token.rb"
+# Style and audit the cask as the tap will hold it, with the release's URL.
+cp "$cask" "$tapped"
+brew style "$tapped"
 # Homebrew 6 loads casks only from trusted taps; the tap is trusted only for
 # this one cask, as `brew install --cask hexsis-llc/tap/orc-notes` does.
 brew trust --cask "$tap/$cask_token"
 brew audit --cask --strict "$tap/$cask_token"
+# Then install the dry run's archive from disk; a file:// URL can't pass the
+# audit, which reads it as unversioned.
+sed "s|^  url \".*\"$|  url \"file://$archive\"|" "$cask" >"$tapped"
 installed=true
 brew install --cask --appdir="$appdir" "$tap/$cask_token"
 

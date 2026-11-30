@@ -28,7 +28,7 @@ From then on Orc Notes opens like any other app. On macOS 15 and later, Control-
 
 ### If macOS offers no Open Anyway, or blocks `orcnotes` in Terminal
 
-Homebrew marks everything it downloads as downloaded from the internet (the quarantine flag), and macOS checks quarantined apps and command-line tools before they first run. To clear the flag from the app and the CLI inside it, run:
+Homebrew marks everything it downloads as downloaded from the internet (the quarantine flag), and macOS checks quarantined apps and command-line tools before they first run. Until the app is allowed, running `orcnotes` may stop with `Killed: 9`, or wait with no output while macOS shows its message. To clear the flag from the app and the CLI inside it, run:
 
 ```sh
 xattr -dr com.apple.quarantine "/Applications/Orc Notes.app"

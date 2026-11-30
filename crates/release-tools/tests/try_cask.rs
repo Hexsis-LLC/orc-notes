@@ -141,6 +141,20 @@ mod given_a_dry_run_that_installs {
         assert!(!sandbox.path().join("prefix/bin/orcnotes").exists());
     }
 
+    // Uninstalling a cask otherwise removes the machine's unneeded formulae
+    // too, which a dry run must never touch.
+    #[test]
+    fn then_its_uninstall_removes_nothing_else() {
+        let (sandbox, _) = act();
+        assert!(
+            sandbox
+                .calls()
+                .contains("uninstall with HOMEBREW_NO_AUTOREMOVE=1"),
+            "{}",
+            sandbox.calls()
+        );
+    }
+
     #[test]
     fn then_it_untaps_the_throwaway_tap() {
         let (sandbox, _) = act();

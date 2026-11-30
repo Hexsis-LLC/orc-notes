@@ -39,6 +39,7 @@ case "$1" in
     touch "$dir/installed"
     ;;
   uninstall)
+    printf 'uninstall with HOMEBREW_NO_AUTOREMOVE=%s\n' "${HOMEBREW_NO_AUTOREMOVE:-unset}" >>"$dir/calls"
     appdir=$(cat "$dir/appdir")
     rm -rf "$appdir/Orc Notes.app" "$dir/prefix/bin/orcnotes" "$dir/installed"
     ;;
