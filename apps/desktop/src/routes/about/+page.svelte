@@ -46,7 +46,7 @@
 		api
 			.updateStatus()
 			.then((status) => {
-				if (!status.reason) void install();
+				if (!status.reason) void installUpdate();
 			})
 			.catch((reason) => {
 				updateError = ApiError.from(reason).message;
@@ -55,9 +55,31 @@
 
 	let skillMessage = $state<{ kind: 'ack' | 'error'; text: string } | null>(null);
 	let updateError = $state<string | null>(null);
-	/** The update being installed: its download's progress, then its version. */
-	let installing = $state<{ percent: number | null } | null>(null);
-	let installed = $state<string | null>(null);
+	/** Whether this page asked for the install that's running. */
+	let asked = $state(false);
+	/** The download's progress, as the app reports it while it runs. */
+	let progress = $state<{ downloaded: number; total: number | null } | null>(null);
+	// The app keeps the install's state, so Settings opened again mid-install
+	// or after it shows the progress or the restart (review M5).
+	let install = $derived(updates.value?.install ?? { state: 'idle' as const });
+	let installing = $derived(
+		asked || install.state === 'installing'
+			? (progress ??
+					(install.state === 'installing'
+						? { downloaded: install.downloaded, total: install.total }
+						: { downloaded: 0, total: null }))
+			: null
+	);
+	let percent = $derived(
+		installing?.total
+			? Math.min(100, Math.round((installing.downloaded / installing.total) * 100))
+			: null
+	);
+	let installed = $derived(install.state === 'installed' ? install.version : null);
+	onMount(() => {
+		const stop = onUpdateProgress((reported) => (progress = reported)).catch(() => null);
+		return () => void stop.then((unlisten) => unlisten?.());
+	});
 
 	let mismatch = $derived(versions.value ? mismatchMessage(versions.value) : null);
 	/** Why nothing will be checked or installed, when nothing will. */
@@ -94,30 +116,24 @@
 		}
 	}
 
-	async function install() {
+	async function installUpdate() {
 		updateError = null;
-		installing = { percent: null };
-		const stop = onUpdateProgress(({ downloaded, total }) => {
-			if (installing)
-				installing = {
-					percent: total ? Math.min(100, Math.round((downloaded / total) * 100)) : null
-				};
-		}).catch(() => null);
+		asked = true;
+		progress = null;
 		try {
 			const result = await api.installUpdate();
-			if (result.installed) {
-				installed = result.installed;
-				toasts.show(`Orc Notes ${result.installed} is installed; restart to use it`);
-			} else {
-				toasts.show('Orc Notes is up to date');
-			}
-			void updates.refetch();
+			toasts.show(
+				result.installed
+					? `Orc Notes ${result.installed} is installed; restart to use it`
+					: 'Orc Notes is up to date'
+			);
 		} catch (reason) {
 			updateError = ApiError.from(reason).message;
 			toasts.error(`Couldn't update Orc Notes: ${updateError}`);
 		} finally {
-			installing = null;
-			void stop.then((unlisten) => unlisten?.());
+			await updates.refetch();
+			asked = false;
+			progress = null;
 		}
 	}
 
@@ -207,7 +223,7 @@
 						<ActionButton
 							disabled={!newer || releaseReason !== null || installing !== null}
 							describedby={releaseReason ? 'update-reason' : undefined}
-							onclick={() => void install()}
+							onclick={() => void installUpdate()}
 						>
 							Update app
 						</ActionButton>
@@ -218,9 +234,7 @@
 						<span role="status">Orc Notes {installed} is installed. Restart to use it.</span>
 					{:else if installing}
 						<span role="status">
-							{installing.percent === null
-								? 'Downloading the update…'
-								: `Downloading the update: ${installing.percent}%`}
+							{percent === null ? 'Downloading the update…' : `Downloading the update: ${percent}%`}
 						</span>
 					{/if}
 				{/snippet}

@@ -60,7 +60,8 @@ const updateStatus = () => ({
 	availability: updateSettings.latest_release
 		? { state: 'up_to_date' as const }
 		: { state: 'unknown' as const },
-	repository: 'Hexsis-LLC/orc-notes'
+	repository: 'Hexsis-LLC/orc-notes',
+	install: { state: 'idle' as const }
 });
 
 class Refusal {

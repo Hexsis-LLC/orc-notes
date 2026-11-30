@@ -217,6 +217,12 @@ export type UpdateSettings = {
 export type Availability =
 	{ state: 'unknown' } | { state: 'up_to_date' } | { state: 'newer'; version: string };
 
+/** Where the app's update install stands, kept by the app (release-homebrew FR-010). */
+export type Install =
+	| { state: 'idle' }
+	| { state: 'installing'; downloaded: number; total: number | null }
+	| { state: 'installed'; version: string };
+
 /** Whether this build can update, and what the last check found (FR-037). */
 export type UpdateStatus = {
 	enabled: boolean;
@@ -225,6 +231,7 @@ export type UpdateStatus = {
 	settings_path: string;
 	availability: Availability;
 	repository: string;
+	install: Install;
 };
 
 export type UpdateCheck =

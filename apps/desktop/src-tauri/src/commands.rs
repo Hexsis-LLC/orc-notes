@@ -539,10 +539,12 @@ fn settings_path(state: &AppState) -> PathBuf {
 /// Whether this build can update, the shared update-check switch, and what
 /// the last check found (FR-037).
 pub fn update_status(state: &AppState) -> CommandResult {
-    value(updates::status(
+    let mut status = value(updates::status(
         &settings_path(state),
         orcnotes_core::VERSION,
-    )?)
+    )?)?;
+    status["install"] = value(state.install().current())?;
+    Ok(status)
 }
 
 /// Turns the update-check switch the CLI and the app share on or off. It

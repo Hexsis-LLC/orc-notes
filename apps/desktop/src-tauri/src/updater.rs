@@ -24,6 +24,84 @@ fn loaded<R: Runtime>(app: &AppHandle<R>) -> bool {
     app.try_state::<Loaded>().is_some()
 }
 
+/// Where the app's one update install stands, which Settings reads when it
+/// opens, so a reopened Settings shows the download or the restart.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum Install {
+    /// No install is running or waiting for a restart.
+    Idle,
+    /// Downloading, verifying, or installing: bytes so far, and the total
+    /// when the server says it.
+    Installing { downloaded: usize, total: Option<u64> },
+    /// Installed; the person restarts to use it.
+    Installed { version: String },
+}
+
+/// The app's install state, shared by every command and window.
+#[derive(Debug)]
+pub struct Installs(std::sync::Mutex<Install>);
+
+impl Default for Installs {
+    fn default() -> Self {
+        Installs(std::sync::Mutex::new(Install::Idle))
+    }
+}
+
+impl Installs {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Install> {
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Starts an install, refusing while one is running or one is installed
+    /// and waits for a restart.
+    pub fn begin(&self) -> Result<(), CommandError> {
+        let mut install = self.lock();
+        match &*install {
+            Install::Installing { .. } => Err(CommandError::new(
+                "UPDATE_IN_PROGRESS",
+                "an update is already downloading and installing; Settings shows its progress",
+            )),
+            Install::Installed { version } => Err(CommandError::new(
+                "UPDATE_INSTALLED",
+                format!("Orc Notes {version} is already installed; restart Orc Notes to use it"),
+            )),
+            Install::Idle => {
+                *install = Install::Installing {
+                    downloaded: 0,
+                    total: None,
+                };
+                Ok(())
+            }
+        }
+    }
+
+    /// Records the download so far.
+    pub fn progress(&self, downloaded: usize, total: Option<u64>) {
+        let mut install = self.lock();
+        if matches!(*install, Install::Installing { .. }) {
+            *install = Install::Installing { downloaded, total };
+        }
+    }
+
+    /// Ends the install: installed `version`, or nothing newer to install.
+    pub fn finish(&self, version: Option<String>) {
+        *self.lock() = match version {
+            Some(version) => Install::Installed { version },
+            None => Install::Idle,
+        };
+    }
+
+    /// Ends an install that failed, so the person can try again.
+    pub fn fail(&self) {
+        *self.lock() = Install::Idle;
+    }
+
+    pub fn current(&self) -> Install {
+        self.lock().clone()
+    }
+}
+
 /// The event that reports an install's download progress to Settings.
 pub const PROGRESS_EVENT: &str = "update-progress";
 
@@ -104,6 +182,10 @@ pub async fn install<R: Runtime>(app: &AppHandle<R>) -> Result<Option<String>, C
         .download_and_install(
             move |chunk, total| {
                 downloaded += chunk;
+                progress
+                    .state::<AppState>()
+                    .install()
+                    .progress(downloaded, total);
                 let _ = progress.emit(PROGRESS_EVENT, Progress { downloaded, total });
             },
             || {},

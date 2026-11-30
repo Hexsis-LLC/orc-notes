@@ -205,10 +205,10 @@ type Instruction = {
 | `skill_install` | `{ harness }` | The `skills` entry for that harness after the install. |
 | `skill_update` | `{ harness }` | The `skills` entry after the update. |
 | `skill_remove` | `{ harness }` | The `skills` entry after the removal. |
-| `update_status` | none | `{ enabled: boolean, reason: string \| null, settings: { check_for_updates: boolean; last_checked_at; last_attempted_at; latest_release; acknowledged_releases: string[] }, settings_path, availability: { state: 'unknown' \| 'up_to_date' } \| { state: 'newer'; version }, repository }` from `orcnotes_core::updates` |
+| `update_status` | none | `{ enabled: boolean, reason: string \| null, settings: { check_for_updates: boolean; last_checked_at; last_attempted_at; latest_release; acknowledged_releases: string[] }, settings_path, availability: { state: 'unknown' \| 'up_to_date' } \| { state: 'newer'; version }, repository, install: { state: 'idle' } \| { state: 'installing'; downloaded; total } \| { state: 'installed'; version } }` from `orcnotes_core::updates`, with `install` from the app, which keeps the one install's state so a Settings opened again shows its progress or the restart |
 | `set_update_check` | `{ enabled: boolean }` | The `update_status` result after writing the switch to `settings.json`. |
 | `check_for_updates` | none | `{ check: { outcome: 'disabled'; reason } \| { outcome: 'off' } \| { outcome: 'not_due' } \| { outcome: 'checked'; availability }, status }`. While update checks are off it's `off`, and nothing is asked. |
-| `install_update` | none | `{ installed: string \| null }`: the version installed, or null when this is the newest. Refused with `UPDATES_OFF` while update checks are off. Emits `update-progress` (`{ downloaded, total }`) while it downloads. |
+| `install_update` | none | `{ installed: string \| null }`: the version installed, or null when this is the newest. Refused with `UPDATES_OFF` while update checks are off, `UPDATE_IN_PROGRESS` while an install runs, and `UPDATE_INSTALLED` while one waits for a restart. Emits `update-progress` (`{ downloaded, total }`) while it downloads. |
 | `restart_app` | none | Restarts the app; the person asks for it after an install. |
 | `reveal_data_folder` | none | `null`, after Finder shows the data folder. |
 

@@ -246,8 +246,14 @@ pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> CommandResult {
     if let Some(reason) = status["reason"].as_str() {
         return Err(CommandError::new("UPDATES_OFF", reason));
     }
-    let installed = updater::install(&app).await?;
-    Ok(json!({ "installed": installed }))
+    app.state::<AppState>().install().begin()?;
+    let installed = updater::install(&app).await;
+    let installs = app.state::<AppState>();
+    match &installed {
+        Ok(version) => installs.install().finish(version.clone()),
+        Err(_) => installs.install().fail(),
+    }
+    Ok(json!({ "installed": installed? }))
 }
 
 /// Restarts the app, when the person asks after an update installed.

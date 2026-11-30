@@ -238,3 +238,81 @@ mod given_a_workspace_whose_repository_holds_an_old_skill_copy {
         }
     }
 }
+
+// The install's state lives in the app, so a Settings opened again, or a
+// second hand-off, sees an install that's already under way or done
+// (release-homebrew FR-010, review M5).
+mod given_an_install_under_way {
+    use super::*;
+
+    fn setup() -> support::Seeded {
+        let seeded = support::seeded();
+        seeded.state.install().begin().unwrap();
+        seeded.state.install().progress(40, Some(100));
+        seeded
+    }
+
+    #[test]
+    fn when_another_install_is_asked_for_then_it_is_refused_as_in_progress() {
+        let seeded = setup();
+        assert_eq!(
+            seeded.state.install().begin().unwrap_err().code,
+            "UPDATE_IN_PROGRESS"
+        );
+    }
+
+    #[test]
+    fn when_the_update_status_is_read_then_it_shows_the_download_so_far() {
+        let seeded = setup();
+        assert_eq!(
+            commands::update_status(&seeded.state).unwrap()["install"],
+            json!({"state": "installing", "downloaded": 40, "total": 100})
+        );
+    }
+}
+
+mod given_an_install_that_finished {
+    use super::*;
+
+    fn setup() -> support::Seeded {
+        let seeded = support::seeded();
+        seeded.state.install().begin().unwrap();
+        seeded.state.install().finish(Some("0.3.1".to_owned()));
+        seeded
+    }
+
+    #[test]
+    fn when_the_update_status_is_read_then_it_waits_for_a_restart() {
+        let seeded = setup();
+        assert_eq!(
+            commands::update_status(&seeded.state).unwrap()["install"],
+            json!({"state": "installed", "version": "0.3.1"})
+        );
+    }
+
+    #[test]
+    fn when_another_install_is_asked_for_then_it_is_refused_until_a_restart() {
+        let seeded = setup();
+        assert_eq!(
+            seeded.state.install().begin().unwrap_err().code,
+            "UPDATE_INSTALLED"
+        );
+    }
+}
+
+#[test]
+fn given_an_install_that_failed_when_another_is_asked_for_then_it_begins() {
+    let seeded = support::seeded();
+    seeded.state.install().begin().unwrap();
+    seeded.state.install().fail();
+    assert!(seeded.state.install().begin().is_ok());
+}
+
+#[test]
+fn given_no_install_when_the_update_status_is_read_then_it_shows_none() {
+    let seeded = support::seeded();
+    assert_eq!(
+        commands::update_status(&seeded.state).unwrap()["install"],
+        json!({"state": "idle"})
+    );
+}

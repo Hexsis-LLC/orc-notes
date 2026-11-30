@@ -23,9 +23,15 @@ const checksOffReason =
 type Availability =
 	{ state: 'unknown' } | { state: 'up_to_date' } | { state: 'newer'; version: string };
 
+type Install =
+	| { state: 'idle' }
+	| { state: 'installing'; downloaded: number; total: number | null }
+	| { state: 'installed'; version: string };
+
 const updateStatus = (
 	checkForUpdates = true,
-	availability: Availability = { state: 'newer', version: '0.3.1' }
+	availability: Availability = { state: 'newer', version: '0.3.1' },
+	install: Install = { state: 'idle' }
 ) => ({
 	enabled: true,
 	reason: checkForUpdates ? null : checksOffReason,
@@ -38,7 +44,8 @@ const updateStatus = (
 	},
 	settings_path: '/data/settings.json',
 	availability,
-	repository: 'Hexsis-LLC/orc-notes'
+	repository: 'Hexsis-LLC/orc-notes',
+	install
 });
 
 const skill = (installed: boolean, version: string | null): SkillStatus => ({
@@ -55,6 +62,8 @@ function backend(
 	status: SkillStatus,
 	extra: Parameters<typeof mockBackend>[0] = {}
 ) {
+	// The app keeps the install's state, as the core does (review M5).
+	let install: Install = { state: 'idle' };
 	return mockBackend({
 		app_versions: () => ({
 			app: { version: '0.2.0' },
@@ -75,13 +84,16 @@ function backend(
 			},
 			mismatch: false
 		}),
-		update_status: () => updateStatus(),
+		update_status: () => updateStatus(true, undefined, install),
 		set_update_check: (args) => updateStatus(Boolean(args.enabled)),
 		check_for_updates: () => ({
 			check: { outcome: 'checked', availability: { state: 'newer', version: '0.3.1' } },
 			status: updateStatus()
 		}),
-		install_update: () => ({ installed: '0.3.1' }),
+		install_update: () => {
+			install = { state: 'installed', version: '0.3.1' };
+			return { installed: '0.3.1' };
+		},
 		restart_app: () => null,
 		reveal_data_folder: () => null,
 		skill_install: () => skill(true, '0.2.0'),
@@ -438,6 +450,43 @@ describe('Given Settings opened by orcnotes://app/update, as `orcnotes update` h
 	});
 
 	it('When the install finishes, then it asks the person to restart', () => {
+		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
+	});
+});
+
+describe('Given Settings opened again while an update downloads', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () =>
+				updateStatus(true, undefined, { state: 'installing', downloaded: 40, total: 100 })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it shows the download so far', () => {
+		expect(screen.queryByText('Downloading the update: 40%')).not.toBeNull();
+	});
+
+	it('Then Update app is disabled', () => {
+		const button = screen.getByRole('button', { name: 'Update app' }) as HTMLButtonElement;
+
+		expect(button.disabled).toBe(true);
+	});
+});
+
+describe('Given Settings opened again after an update installed', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () => updateStatus(true, undefined, { state: 'installed', version: '0.3.1' })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it asks the person to restart', () => {
 		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
 	});
 });
