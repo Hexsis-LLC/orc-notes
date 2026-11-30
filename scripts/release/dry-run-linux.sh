@@ -30,6 +30,15 @@ fail() {
 cd "$(git rev-parse --show-toplevel)"
 command -v makepkg >/dev/null || fail "\`makepkg\` isn't on PATH; the dry run builds the AUR package with it (pacman's own package has it)"
 command -v bsdtar >/dev/null || fail "\`bsdtar\` isn't on PATH; ask the owner to run \`sudo pacman -S --needed libarchive\`"
+# makepkg checks that the package's runtime dependencies are installed, and
+# packages under fakeroot. The dry run installs nothing, so each must already
+# be there (`pacman -T` only asks).
+depends=$(sed -n '/^depends=(/,/^)/p' packaging/aur/PKGBUILD.in | sed -n "s/^[[:space:]]*'\([^']*\)'.*/\1/p" | paste -sd ' ' -)
+[ -n "$depends" ] || fail "packaging/aur/PKGBUILD.in lists no depends; the dry run checks them"
+# shellcheck disable=SC2086
+missing=$(pacman -T $depends fakeroot | paste -sd ' ' - || true)
+[ -z "$missing" ] \
+  || fail "makepkg needs $missing installed; ask the owner to run \`sudo pacman -S --needed $missing\`, then run this again"
 
 out=target/release-dry-run-linux
 scratch=$(mktemp -d)
