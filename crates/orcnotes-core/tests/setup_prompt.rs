@@ -48,8 +48,39 @@ mod given_claude_code_and_no_other_choice {
     }
 
     #[test]
-    fn then_it_gives_today_s_install_step() {
+    fn then_it_gives_the_install_step() {
         assert!(prompt("claude-code").contains(INSTALL_CLI));
+    }
+
+    #[test]
+    fn then_it_installs_the_cli_with_the_homebrew_cask() {
+        assert!(prompt("claude-code").contains("`brew install --cask hexsis-llc/tap/orc-notes`"));
+    }
+
+    #[test]
+    fn then_it_points_at_the_readme_s_first_open_steps_for_the_unsigned_app() {
+        assert!(
+            prompt("claude-code")
+                .contains("https://github.com/Hexsis-LLC/orc-notes#open-it-the-first-time")
+        );
+    }
+
+    #[test]
+    fn then_it_gives_the_command_that_clears_the_quarantine_flag() {
+        assert!(
+            prompt("claude-code")
+                .contains("`xattr -dr com.apple.quarantine \"/Applications/Orc Notes.app\"`")
+        );
+    }
+
+    #[test]
+    fn then_for_another_version_it_lists_every_copy_of_the_cli_on_the_path() {
+        assert!(prompt("claude-code").contains(&format!("`which -a {CLI}`")));
+    }
+
+    #[test]
+    fn then_for_another_version_it_asks_the_user_before_removing_a_copy() {
+        assert!(prompt("claude-code").contains("ask the user before you remove any"));
     }
 
     #[test]

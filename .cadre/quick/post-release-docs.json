@@ -1,0 +1,236 @@
+{
+  "schemaVersion": 1,
+  "quickId": "post-release-docs",
+  "title": "Bring install.md, the open register item, and the setup prompt up to date after 0.3.0",
+  "intent": "Now that 0.3.0 is out through Homebrew: update install.md's unreleased note, settle the decision register's open item on when the repository goes public (made public on 2026-11-30), and point the setup prompt's CLI install step at the Homebrew cask with the first-open note.",
+  "outcome": "docs/operations/install.md says the first release, 0.3.0, was published on 2026-11-30, linking the release. docs/product-decisions.md gains dated Changed notes on Keep OR Notes offline-only and open source and on Host OR Notes on GitHub saying the owner made the repository public on 2026-11-30, before the 0.3.0 release, and its Open section now says nothing is open. The setup prompt's INSTALL_CLI tells the agent to install with `brew install --cask hexsis-llc/tap/orc-notes` (macOS 13 or later), says the app and CLI land in /Applications and on PATH, and gives the README's first-open steps for the unsigned app (Open Anyway, or the xattr command) with a link to the README's Open it the first time section; `task install` from a checkout stays as the contributor's alternative. The dev fixture of sample prompts is regenerated from the core. scripts/check-names.allow allows the README's Coming from OR Notes lines, which made scripts/check-names.sh fail on main since d06c566.",
+  "acceptance": [
+    "docs/operations/install.md no longer says Orc Notes isn't released; it says 0.3.0 was published on 2026-11-30",
+    "The register's open item on when the repository goes public is settled as dated Changed notes, quoting nothing the owner didn't say, and the Open heading stays so its anchor still resolves",
+    "The setup prompt gives the Homebrew cask command and the README's first-open steps when orcnotes isn't found, with tests for each",
+    "apps/desktop/src/lib/api/fixtures/setup-prompts.json matches the core's prompts",
+    "task check and scripts/check-names.sh pass"
+  ],
+  "affectedPaths": [
+    "apps/desktop/src/lib/api/fixtures/setup-prompts.json",
+    "crates/orcnotes-core/src/setup_prompt.rs",
+    "crates/orcnotes-core/tests/setup_prompt.rs",
+    "docs/operations/install.md",
+    "docs/product-decisions.md",
+    "scripts/check-names.allow"
+  ],
+  "verification": [
+    {
+      "check": "task check",
+      "result": "passed",
+      "evidence": "Exit 0: Prettier, ESLint, svelte-check, Vitest (57 files, 650 tests passed), the front-end build, scripts/check-names.sh, cargo fmt --check, clippy -D warnings, and every Rust test (3399 passed, 0 failed), the desktop crate's through scripts/test-desktop.sh."
+    },
+    {
+      "check": "scripts/check-names.sh",
+      "result": "passed",
+      "evidence": "Exit 0 after the README.md allow line; before it, exit 1 on README.md:83 and :85 from d06c566 on main."
+    },
+    {
+      "check": "Setup prompt fixture regenerated",
+      "result": "passed",
+      "evidence": "ORCNOTES_WRITE_FIXTURES=1 scripts/test-desktop.sh --test setup_prompt rewrote the fixture, formatted with Prettier; then_they_are_the_core_s_text passes in task check."
+    },
+    {
+      "check": "Facts and anchors",
+      "result": "passed",
+      "evidence": "gh repo view Hexsis-LLC/orc-notes: visibility PUBLIC; gh release view v0.3.0: published 2026-11-30T09:35:57Z. README.md has the heading Open it the first time; docs/product-decisions.md keeps ## Open and ## Host OR Notes on GitHub for the anchors the new notes link."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "c41f04262cbc468e73895d095691efe19c39177d09ed46eeb73d563930e75e42"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "fcbdd0370f4862a1e961accbaf8a5456a9e8a94168b8d898b8e18bac663545b2"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "e8d8c361625dc20fc5b36f5df93be8efbe5f914d1d79562a79d5279888c8c0f7"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "b9a8624129fd8f7f13c9942d736a166643243bc533431b0b4ba0e8a39531ec19"
+    },
+    {
+      "path": ".cadre/quick/root-readme.json",
+      "sha256": "1f62a99ae1c896470683b1783482b49531f1b2ad2efc4fa6e2d1e3ee7a872057"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "38996e8a5895e88a29a24c9766ff3ab203eadebb5708f83328ac217a60823708"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T18-32-13-212Z.json",
+      "sha256": "f50ab490cdec565c901858dd3e6b82f798255794b14a9a9a3def7c013987abee"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/plan.md",
+      "sha256": "0ad080842a248fd20dde59cd57f7fe92d6896deb4997e2f9133665c9ba59aa83"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/spec.md",
+      "sha256": "1b5e1c50978b5e89ba7ddf072ed3dd36e32717e9ebff32d7d0ee43d1d469d7fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/state.json",
+      "sha256": "2c910259eaa773c315f9cb859b3182f751647705a703d695e2d521025e80d812"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/executions/execution-2026-11-30T08-49-19-055Z.json",
+      "sha256": "3b4a87c102725f831c41ea8ae37468f6b533d4d9d2c9cf4686f44072064b03ad"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/plan.md",
+      "sha256": "21c3ff6fca23b3abbb90ef62f09a8bde8449b68a24da40f26665e205d721e8e2"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/spec.md",
+      "sha256": "940f9b8e16c3a36526256e1c41c6b88e38c4453eed06deadf66f8d34d78f4308"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/state.json",
+      "sha256": "651bb83e1f075f87074baf4db0a45c593de19dc6db544bcccf3af26f287653c8"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/executions/execution-2026-11-30T08-10-49-670Z.json",
+      "sha256": "d7d0334f47987b6a870d48b0098e0df2816c2548fc3c9e5c3a2520b5be21b0d7"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/plan.md",
+      "sha256": "b4caa6c6a20be654f6651a227b69c46c3008d408f5775162b62449480c40b533"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/spec.md",
+      "sha256": "88c0bf804221d5b5fa672b7e25d39e4f0ad46d6dd5e0226561c1e7430ea071fa"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/state.json",
+      "sha256": "8a0e5565bb9dbfe0cfeb898662062d17eae6c7280175343bfa98e5bf5079897e"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "root-readme"
+  ],
+  "operation": "op:quick-f1e18db38a2d095383c6cf0f24bbb5be",
+  "product": {
+    "baseCommit": "d06c566c3899fa51eafc396b0fad9c2a2e222eaf",
+    "verificationDigest": "37d3fb45d0d253e7c1d86411569d04b0652d25001c6f5a308b36f7a0a0f68876",
+    "changes": [
+      {
+        "path": "apps/desktop/src/lib/api/fixtures/setup-prompts.json",
+        "before": {
+          "mode": "100644",
+          "sha256": "961855d8985c4cdc393591ed06d52f7fad128414acb1bfbd931829a48bc9fb45"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e2626669397dc65b4ae0b345595a73abc327eae44945644832a17a58632343b3"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/src/setup_prompt.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "ea292e3c94116fbabcc9c50153c7a71196a06c186d83ab3b60c0fc05dc97c16d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "8ed8e7c9cb8d58c81d83bc6773d211bf9cf3ac2b80da975683599d0a9ad51f0f"
+        }
+      },
+      {
+        "path": "crates/orcnotes-core/tests/setup_prompt.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "a8f812e4aecefa0a78c0e647bf9f71582adbb9d902a5ac63598e215c07260cf2"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "048ebc0af6d5b370cc7de490c4cca282d05d02352c45fc10c0f5231d8ffa9cbe"
+        }
+      },
+      {
+        "path": "docs/operations/install.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "c696fb1af0ac5123dd49ef36436445cccd85650443f181d5a521bdef96408cf2"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "937a4fe08d7c4d4ee71a605088e9f295b51b092129a8fea116cbd128a7df2000"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "ce8577d9c855ef499b3d14307aece14330cf150d3670de8eb49a67f20f43b52f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "2a0a27fadea78a6d075749e25b1f7a6a9b7624d235b6fdb1ffeee683ea3caaa1"
+        }
+      },
+      {
+        "path": "scripts/check-names.allow",
+        "before": {
+          "mode": "100644",
+          "sha256": "d2b78e4eb6246d8efdc13c32ad0e6b5baa2a5f720ca8f317ba37d90711189124"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "ef2d7c593405dfd718d1c515044d25e76daf5062b8cde723de59afcd55c5d7f3"
+        }
+      }
+    ]
+  }
+}

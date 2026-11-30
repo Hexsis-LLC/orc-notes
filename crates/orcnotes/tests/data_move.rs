@@ -191,27 +191,31 @@ mod given_both_folders_hold_a_database {
 mod given_no_old_data_folder {
     use super::*;
 
-    fn act() -> (Env, Run) {
-        let env = Env::new();
-        let run = run(&env, &["--json", "init"]);
-        (env, run)
-    }
+    mod when_the_first_command_runs {
+        use super::*;
 
-    #[test]
-    fn when_the_first_command_runs_then_the_envelope_reports_no_move() {
-        let (_env, run) = act();
-        let envelope: Value = serde_json::from_str(&run.stdout).unwrap();
-        assert_eq!(envelope["data_moved"], Value::Null);
-    }
+        fn act() -> (Env, Run) {
+            let env = Env::new();
+            let run = run(&env, &["--json", "init"]);
+            (env, run)
+        }
 
-    #[test]
-    fn when_the_first_command_runs_then_the_app_data_folder_holds_only_the_new_data_folder() {
-        let (env, _run) = act();
-        assert_inside_root(&env, &env.app_data());
-        let names: Vec<_> = std::fs::read_dir(env.app_data())
-            .unwrap()
-            .map(|item| item.unwrap().file_name())
-            .collect();
-        assert_eq!(names, vec![std::ffi::OsString::from(names::IDENTIFIER)]);
+        #[test]
+        fn then_the_envelope_reports_no_move() {
+            let (_env, run) = act();
+            let envelope: Value = serde_json::from_str(&run.stdout).unwrap();
+            assert_eq!(envelope["data_moved"], Value::Null);
+        }
+
+        #[test]
+        fn then_the_app_data_folder_holds_only_the_new_data_folder() {
+            let (env, _run) = act();
+            assert_inside_root(&env, &env.app_data());
+            let names: Vec<_> = std::fs::read_dir(env.app_data())
+                .unwrap()
+                .map(|item| item.unwrap().file_name())
+                .collect();
+            assert_eq!(names, vec![std::ffi::OsString::from(names::IDENTIFIER)]);
+        }
     }
 }

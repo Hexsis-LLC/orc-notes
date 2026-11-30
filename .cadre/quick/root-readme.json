@@ -1,0 +1,190 @@
+{
+  "schemaVersion": 1,
+  "quickId": "root-readme",
+  "title": "Add a root README for newcomers and record the push-to-main decision for it",
+  "intent": "Add a root README.md that a newcomer can install Orc Notes from and understand, and record the owner's decision to push README changes straight to main in docs/product-decisions.md. Docs-only.",
+  "outcome": "README.md explains what Orc Notes is and who it is for, how to install it with Homebrew and open it the first time while releases are unsigned, that a Linux package is in progress, an agent's first steps (skills install and ack, init, session start --harness, the app), updating, moving from OR Notes, privacy and the data folder, uninstalling (with a warning on --zap), contributing, and the MIT licence. docs/README.md points at it, and docs/product-decisions.md records the owner's decision to push README changes straight to main.",
+  "acceptance": [
+    "README.md leads with what Orc Notes is, then install, then first steps, in plain words with a code block for every command",
+    "Every command and flag in README.md matches the CLI source, the cask template, and docs/operations/install.md",
+    "Every relative link and anchor in README.md, docs/README.md, and docs/product-decisions.md resolves",
+    "docs/product-decisions.md has a dated entry, Push README changes straight to main, quoting the owner and scoped to the root README"
+  ],
+  "affectedPaths": [
+    "README.md",
+    "docs/README.md",
+    "docs/product-decisions.md"
+  ],
+  "verification": [
+    {
+      "check": "CLI commands against a temporary build",
+      "result": "passed",
+      "evidence": "cargo build -p orcnotes, then with HOME, ORCNOTES_DATA_DIR, and CLAUDE_CONFIG_DIR set to scratch folders and a fresh Git repository: skills install, skills ack, init, session start my-work --harness claude-code, and session list each exited 0 with the output README.md describes; update --help lists checks on/off. Sources checked: crates/orcnotes/src/cli.rs, packaging/homebrew/orc-notes.rb.in, docs/operations/install.md, docs/operations/rename-from-or-notes.md, crates/orcnotes-core/src/setup_prompt.rs."
+    },
+    {
+      "check": "Relative links and anchors",
+      "result": "passed",
+      "evidence": "A script resolved every relative Markdown link and heading anchor in README.md, docs/README.md, and docs/product-decisions.md: none missing."
+    },
+    {
+      "check": "scripts/check-names.sh",
+      "result": "passed",
+      "evidence": "Exit 0, no old names found."
+    },
+    {
+      "check": "Prettier on README.md",
+      "result": "passed",
+      "evidence": "prettier --check README.md: All matched files use Prettier code style. task check not run: the change is Markdown-only and touches nothing task check builds or tests."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "c41f04262cbc468e73895d095691efe19c39177d09ed46eeb73d563930e75e42"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "fcbdd0370f4862a1e961accbaf8a5456a9e8a94168b8d898b8e18bac663545b2"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "e8d8c361625dc20fc5b36f5df93be8efbe5f914d1d79562a79d5279888c8c0f7"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "b9a8624129fd8f7f13c9942d736a166643243bc533431b0b4ba0e8a39531ec19"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "38996e8a5895e88a29a24c9766ff3ab203eadebb5708f83328ac217a60823708"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/executions/execution-2026-11-29T18-32-13-212Z.json",
+      "sha256": "f50ab490cdec565c901858dd3e6b82f798255794b14a9a9a3def7c013987abee"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/plan.md",
+      "sha256": "0ad080842a248fd20dde59cd57f7fe92d6896deb4997e2f9133665c9ba59aa83"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/spec.md",
+      "sha256": "1b5e1c50978b5e89ba7ddf072ed3dd36e32717e9ebff32d7d0ee43d1d469d7fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/state.json",
+      "sha256": "2c910259eaa773c315f9cb859b3182f751647705a703d695e2d521025e80d812"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/executions/execution-2026-11-30T08-49-19-055Z.json",
+      "sha256": "3b4a87c102725f831c41ea8ae37468f6b533d4d9d2c9cf4686f44072064b03ad"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/plan.md",
+      "sha256": "21c3ff6fca23b3abbb90ef62f09a8bde8449b68a24da40f26665e205d721e8e2"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/spec.md",
+      "sha256": "940f9b8e16c3a36526256e1c41c6b88e38c4453eed06deadf66f8d34d78f4308"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/state.json",
+      "sha256": "651bb83e1f075f87074baf4db0a45c593de19dc6db544bcccf3af26f287653c8"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/executions/execution-2026-11-30T08-10-49-670Z.json",
+      "sha256": "d7d0334f47987b6a870d48b0098e0df2816c2548fc3c9e5c3a2520b5be21b0d7"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/plan.md",
+      "sha256": "b4caa6c6a20be654f6651a227b69c46c3008d408f5775162b62449480c40b533"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/spec.md",
+      "sha256": "88c0bf804221d5b5fa672b7e25d39e4f0ad46d6dd5e0226561c1e7430ea071fa"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/state.json",
+      "sha256": "8a0e5565bb9dbfe0cfeb898662062d17eae6c7280175343bfa98e5bf5079897e"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-8d7f63b04a3ccf166b61a3c7e5af8719",
+  "product": {
+    "baseCommit": "74ae0df1ddced7bf8d5976896193ec73fe0b940f",
+    "verificationDigest": "8d4869f28d2bdb4000952e0bbe6456b2e7b738b2dc78d13ea6e09a192798edd8",
+    "changes": [
+      {
+        "path": "README.md",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "a69b9bc4b255b32cafe7fa3adb6bbc3d778d1343e7669028127b3b482e84776d"
+        }
+      },
+      {
+        "path": "docs/README.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "52f4d044c2a1b70f1d499be294bdaae9f39eb826dd5c99c1b3d8fd98944a540d"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "acc68c9dc7395a75d6ca6201f3b14bc0d5cbff025ded8266e8e8345ec3179d36"
+        }
+      },
+      {
+        "path": "docs/product-decisions.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "915bacb8c3e88a3143cf7bec5e39c5b1c20055c789f200b77041b9a4b07d9504"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "ce8577d9c855ef499b3d14307aece14330cf150d3670de8eb49a67f20f43b52f"
+        }
+      }
+    ]
+  }
+}

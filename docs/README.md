@@ -2,6 +2,8 @@
 
 Start with [AGENTS.md](../AGENTS.md), then [product-decisions.md](product-decisions.md) and [GLOSSARY.md](../GLOSSARY.md). Delivery itself runs through Cadre, whose project context, workflow, and tracks live in `.cadre/`.
 
+The root [README.md](../README.md) is for people who use Orc Notes: what it is, how to install, update, and remove it, and an agent's first steps. Read it before you change anything a person sees while installing, and keep it in step with [operations/install.md](operations/install.md).
+
 ## Product
 
 - [product/overview.md](product/overview.md): what Orc Notes is and what v1 does: workspaces, sessions, entries, workflows, instructions, maps, checkpoints and friction, the CLI, the desktop app, and distribution. Read before you design or build any part of it.

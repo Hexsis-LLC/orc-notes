@@ -16,6 +16,8 @@ Changed on 2026-11-29: the source isn't public yet. The repository stays private
 
 Changed on 2026-11-29: an HTTP library among OR Notes's dependencies is allowed; what's forbidden is a network request, apart from the update checks and downloads above. Tauri depends on an HTTP client for its Android and iOS builds, which put one into `Cargo.lock` and failed the CLI's test that no HTTP client crate appears there. The owner decided: "The offline check doesn't need to exist as long as we are just not doing any network requests, which we aren't. That's fine. We don't have to have strict rules that an HTTP library can't be in the dependencies." The test is removed; the desktop app's content security policy, capabilities, and ESLint ban on network APIs still guard against requests ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [issue #17](https://github.com/exaby73/or-notes/issues/17)).
 
+Changed on 2026-11-30: the source is public. The owner made the repository public on 2026-11-30, before the 0.3.0 release ([decision](#host-or-notes-on-github)).
+
 ## Build OR Notes as a Tauri desktop app and a Rust CLI over SQLite
 
 Accepted on 2026-11-26. One Rust core library owns the domain and storage, a local SQLite database. A Rust CLI, the interface agents call, and a Tauri 2 desktop app with a React and TypeScript front end, the board people and agents watch, both build on that core. exaby73 asked for the recommended stack and approved this one with the setup plan: it gives agents a single fast-starting CLI binary, keeps the desktop app small, and lets the CLI and the app share one implementation of every rule.
@@ -151,8 +153,10 @@ Changed on 2026-11-29: the repository moved to the Hexsis-LLC organisation, at [
 
 Changed on 2026-11-29: the repository becomes `Hexsis-LLC/orc-notes` with the rename ([decision](#rename-or-notes-to-orc-notes)), and the owner makes it public before the first release, after checking its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
 
-
 Changed on 2026-11-30: the owner renamed the repository to [Hexsis-LLC/orc-notes](https://github.com/Hexsis-LLC/orc-notes); GitHub redirects the old address ([decision](#rename-or-notes-to-orc-notes)).
+
+Changed on 2026-11-30: the owner made the repository public on 2026-11-30, before the [0.3.0 release](https://github.com/Hexsis-LLC/orc-notes/releases/tag/v0.3.0) the same day. This settles when it goes public, the last question this decision left [open](#open).
+
 ## Track issues in GitHub Issues
 
 Accepted on 2026-11-29. Issues live in GitHub Issues at [exaby73/or-notes](https://github.com/exaby73/or-notes/issues), not in local markdown under `.scratch/`. Agents file, triage, and close them with the `gh` CLI, using the triage labels in [triage-labels.md](agents/triage-labels.md). [issue-tracker.md](agents/issue-tracker.md) says how.
@@ -250,6 +254,8 @@ Accepted on 2026-11-29. The owner asked: "In the desktop app view, I don't see t
 
 Accepted on 2026-11-29. The owner said: "I do want the desktop app to be live… without a need for refresh… we should have a manual refresh button, maybe somewhere in the top toolbar…" So every new entry and every change shows in the desktop app with no refresh. As a fallback, a refresh button in the top toolbar and `⌘R` re-read everything the current view shows and give brief, quiet feedback that the refresh ran. The refresh never replaces the live updates, which keep running ([ADR 0008](adr/0008-desktop-app-live-updates.md)). The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
 
+Changed on 2026-11-30: on Linux the refresh shortcut is Ctrl+R in place of ⌘R, and it still never reloads the webview ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
 ## Design the desktop app functionally, with strict alignment
 
 Accepted on 2026-11-29. The owner said: "for the desktop app, we really should use the impeccable scale… I do not want fancy design. I want functional design that looks good, and I'm very, very pedantic on good alignment and good UI principles… minimal but not minimal in the extremities… Maybe some nice gradients, or I don't know if I want really neon colors or not. Probably want more prototypes… I don't want you to go through impeccable like 'give the user a design direction'…" So the desktop app is functional, clean, and uncluttered: minimal, but not stark. The owner is pedantic about alignment and UI principles, so the design keeps one spacing scale, shared edges and baselines, columns that line up across rows, and tabular numerals. The `impeccable` skill's design rules and craft floor guide the work, without its direction interview. Prototypes come first: the owner reviews prototype treatments, and the one the owner picks, with the owner's comments, becomes the design brief. The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
@@ -259,6 +265,8 @@ Accepted on 2026-11-29. The owner said: "for the desktop app, we really should u
 Accepted on 2026-11-29. Of three prototype treatments, the owner picked treatment A, "quiet neutral", with an approving review on the second round of prototypes and the comment "Quiet neutral is the way to go." It's the brief that [Design the desktop app functionally, with strict alignment](#design-the-desktop-app-functionally-with-strict-alignment) asked for: warm greys with one vermilion accent, used only for what needs the human and for focus; Hanken Grotesk for the interface and Fragment Mono for IDs, paths, and references, both bundled; hairline rules and no shadows; and one spacing scale. The prototypes are kept in [design/prototypes/quiet-neutral](design/prototypes/quiet-neutral/README.md), and [design/desktop-app.md](design/desktop-app.md#visual-design) records the values. The owner decided this for the desktop app track ([issue #17](https://github.com/exaby73/or-notes/issues/17)).
 
 Changed on 2026-11-29: the window drops macOS's title bar and puts the traffic lights in the sidebar, as the prototypes show ([decision](#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app)).
+
+Changed on 2026-11-30: the dropped title bar and the traffic lights in the sidebar hold for macOS. On Linux the window keeps the system's decorations ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
 ## Approve the desktop app's first built look
 
@@ -282,11 +290,15 @@ Changed on 2026-11-30: this holds for macOS. On Linux the window keeps the syste
 
 Accepted on 2026-11-29. The owner asked: "In the map view, I want it to work like a canvas. I want to be able to pan and scroll like Figma, similar to how Glass Page does it. You can look at Glass Page's code if you want, since it's also Svelte, but I want there to be scrolling, panning, zooming in, and all that jazz." The workspace map, a session's map, and an entry's own map pan with two fingers, a drag on empty canvas, Space and a drag, and the arrow keys, and zoom between 10% and 400% with a pinch, Cmd and the wheel, Cmd +, Cmd −, and Cmd 0, and Shift 1 to fit. A zoom control in the corner shows the percentage. A map opens fitted, or centred on the entry a link names, and remembers its pan and zoom on this machine, outside any reference. Glass Page was studied for the approach only; OR Notes has its own implementation ([design](design/desktop-app.md#the-map-canvas), [track](https://github.com/exaby73/or-notes/issues/17)).
 
+Changed on 2026-11-30: on Linux, Ctrl takes Cmd's place: Ctrl and the wheel zoom, as do Ctrl +, Ctrl −, and Ctrl 0 ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
+
 ## Open an entry over its place, and come back to it
 
 Accepted on 2026-11-29. After trying the app, the owner said: "On the 'Waiting for you' page from the sidebar, it shows me notes but doesn't allow me to click into that note to go to that specific task in the map in that specific workspace. Kind of seems like an oversight there. I would really want to see it navigate to the map to that task itself and also be able to then go back and look at the position of that task in the map." And: "If I click into something in the map and then I click back out, you should show an animation where the page kind of shrinks into the map item. When you click on the map item, it kind of spawns into the full screen. … the main functional thing that I want with this animation is that it should essentially show the user where they are. It's a visual indicator of what you just opened or where you're coming back from." And: "Also add a small highlight, similar to how in Glass Page, when you open a thread in Glass Page and then you go back, it highlights a thread. It serves the same purpose, but if reduce motion is on, then it still highlights even if the animation doesn't play."
 
 So every Waiting on you item, on its page and on the workspace list, opens its entry by way of the entry's card on the map, centred on it: Back returns to the map with the card highlighted, and Back again to the item, highlighted. Back is ⌘[, the toolbar's back control, or Esc on an entry. Entry detail has Show on map. Opening a card, row, or item grows the new page out of it, and going back shrinks the page into it, in about 220 ms; the place you come back to is highlighted for 1.5 s and announced. With reduced motion, pages switch instantly and the highlight still shows, still. Glass Page was studied for the approach only ([design](design/desktop-app.md#getting-back-to-a-place), [track](https://github.com/exaby73/or-notes/issues/17)).
+
+Changed on 2026-11-30: on Linux, Back is Alt+Left or Ctrl+[ in place of ⌘[, besides the toolbar's back control and Esc on an entry ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
 ## Show every update setting, built and switched off
 
@@ -418,13 +430,17 @@ Changed on 2026-11-30: "installs only through Homebrew" now holds for macOS. Lin
 
 Accepted on 2026-11-30. The owner said: "Remove GitHub CLI from the tool versions. I think that's something that we can keep as a machine dependency, and remove it from ASDF, please. Right now, my global GH CLI does not work because ASDF is picking it up." asdf's `gh` shim, which `scripts/bootstrap.sh` put first on `PATH` through the `github-cli` plugin, shadowed the owner's own `gh` in every folder outside this repository, where it failed with "No version is set for command gh". So GitHub CLI is a machine prerequisite beside asdf and Git: `.tool-versions` no longer pins it, and each machine installs it outside asdf, from [cli.github.com](https://cli.github.com) or with its package manager. `scripts/bootstrap.sh` checks no `gh` version, and refuses when `gh` isn't on `PATH`, or when it still resolves to asdf's shim. This makes an exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf); [setup.md](development/setup.md) says how.
 
+## Push README changes straight to main
+
+Accepted on 2026-11-30. The owner said: "Push direct to main on README stuff." So changes to the root `README.md` are pushed straight to `main` on `Hexsis-LLC/orc-notes`, which has no branch protection, with no pull request; every other change still goes through a pull request and its review ([decision](#review-every-pull-request-with-a-separate-agent)).
+
 ## Release Orc Notes for Arch Linux through the AUR
 
 Accepted on 2026-11-30. The owner said: "Also start on a Linux release as well. Specifically, I want to run this on my Omarchy (Arch) machine." Omarchy is Arch Linux with Hyprland. Asked how it should install, what it should hold, and how it is built, the owner chose, relayed by the orchestrator:
 
 - **"AUR package".** An `orc-notes-bin` AUR package, built from a tarball attached to the same GitHub Release as the macOS build, installs with `yay -S orc-notes-bin` and updates with normal system updates. The app's own updater is off on Linux: it checks for nothing and reaches no network. `orcnotes update` refuses and gives the commands that update the package. The owner said: "I don't have an AUR account yet", so until the package is on the AUR the owner installs it from the PKGBUILD kept in this repository with `makepkg -si`, and publishing to the AUR waits for the account.
 - **"CLI and app together".** One bundle at one version, as on macOS: the Tauri desktop app, the `orcnotes` CLI on `PATH` at `/usr/bin/orcnotes`, and the skill. Linux x86_64 only.
-- **Builds stay local.** Releases are built locally and uploaded with `gh`, with no GitHub Actions ("Upload the build from CLI releases"). The Linux build is made on the owner's Arch machine and attached to the release the Mac build creates.
+- **Builds stay local.** Releases are built locally and uploaded with `gh`, with no GitHub Actions, as the owner decided for the macOS release ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)). The Linux build is made on the owner's Arch machine and attached to the release the Mac build creates.
 
 Asked whether closing the window should quit the app on Linux, the owner said: "It has a status bar (via Dbus)". So on Linux Orc Notes shows a tray icon in the bar, through the StatusNotifierItem protocol, with Show and Quit; closing the window hides it to the icon, and clicking the icon, launching the app again, or opening an `orcnotes://` link shows it. Where no bar hosts the icon, closing quits, so the window never becomes unreachable.
 
@@ -432,5 +448,5 @@ The orchestrator decided the rest under the owner's standing rules: the package 
 
 ## Open
 
-- **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)), and the owner makes it public after a check of its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)); the date isn't set.
+Nothing is open.
 
