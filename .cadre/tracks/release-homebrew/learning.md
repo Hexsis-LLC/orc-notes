@@ -54,3 +54,26 @@ The core-invariant and scope-guard patterns don't apply: this track adds no core
 - The owner's decisions of 2026-11-30 remove CI: no workflow, no `release` environment, no GitHub secret, no Actions billing. Phase 1's workflow, environment, and secret steps are superseded, not reverted: Phase 2 deletes the workflow and its action and rewrites the scripts and docs for a local release. Phase 1's other work (`release-tools`, the cask template, `build-macos.sh`'s checks, ADR 0013) carries forward.
 - The updater's key exists on the owner's Mac under `~/.orcnotes-release/`; only `updater.key.pub` is ever read by a builder. The build passes the private key and password to Tauri through its environment only.
 - `brew install --cask` has `--appdir` but no folder option for `binary` links, so a dry run's CLI link lands in `$(brew --prefix)/bin` until it uninstalls; `try-cask.sh` refuses when that link already exists.
+
+## Phase 2: Release from the owner's Mac
+
+### Inputs read
+
+- Phase 1's learning and Revision 2's notes above; the owner's decisions of 2026-11-30 and the orchestrator's five rulings; the scripts, `release-tools`, the register, ADR 0013, and both operations docs.
+
+### Task observations
+
+- T2.1 (`580ffa9`): the register's release entry gained a 2026-11-30 note quoting the owner; "Build OR Notes as a Tauri desktop app" gained one that releases are built on the owner's Mac. The CI deletion, staged at the time, landed in this commit too.
+- T2.2 and T2.3 (`460a25a`): the scripts are tested through stand-in `gh` and `brew` on `PATH` and a local bare repository for the tap (`TAP_REMOTE`), so no test reaches GitHub or Homebrew. The key tests run with `PATH=/usr/bin:/bin`: if a refusal didn't come, the tools check would stop the script before any build.
+- T2.4 (`201f7c9`): `release.md` rewritten around the command list; a short "The `release` environment" section keeps the anchor the register's 2026-11-29 note links.
+
+### Decisions and corrections
+
+- Tauri gets the key as its file's absolute path, and the password only in the `tauri build` subshell's environment.
+- `publish-release.sh` finds the tag's commit with `gh api repos/<repo>/commits/<tag>`, which resolves annotated and lightweight tags alike.
+- Until the updater has delivered a real update (AC-009, at the release after the first), `brew upgrade --cask --greedy orc-notes` is the fallback, documented in `install.md` (orchestrator's ruling 4).
+
+### Phase completion
+
+- Commit: 201f7c9
+- Human verification: not claimed; Track mode, agent-verified
