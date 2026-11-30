@@ -1,9 +1,9 @@
-//! Signing in, sessions, CSRF tokens, lockouts, and the security headers on
+//! Signing in, sessions, CSRF tokens, and the security headers on
 //! every page (FR-005, FR-008, AC-004).
 
 mod support;
 
-use support::{Reply, Setup, TestService};
+use support::{Reply, TestService};
 
 mod given_no_session {
     use super::*;
@@ -275,216 +275,32 @@ mod given_a_signed_in_admin {
     }
 }
 
-mod given_one_address_guessing_behind_a_proxy {
-    use super::*;
-
-    const GUESSER: &str = "203.0.113.7";
-    const OTHER: &str = "198.51.100.9";
-
-    async fn setup() -> TestService {
-        let service = TestService::start_with(Setup {
-            trust_proxy: true,
-            ..Setup::default()
-        })
-        .await;
-        for _ in 0..5 {
-            service
-                .try_sign_in(&support::wrong_secret(), Some(GUESSER))
-                .await;
-        }
-        service
-    }
-
-    #[tokio::test]
-    async fn when_it_tries_the_right_secret_then_it_is_still_locked() {
-        let service = setup().await;
-
-        let reply = service
-            .try_sign_in(&service.secret.clone(), Some(GUESSER))
-            .await;
-
-        assert!(reply.status == 429 && reply.body.contains("locked for this address"));
-    }
-
-    #[tokio::test]
-    async fn when_another_address_signs_in_then_it_succeeds() {
-        let service = setup().await;
-
-        let reply = service
-            .try_sign_in(&service.secret.clone(), Some(OTHER))
-            .await;
-
-        assert_eq!(reply.status, 303);
-    }
-
-    #[tokio::test]
-    async fn when_15_minutes_pass_then_it_can_sign_in() {
-        let service = setup().await;
-        service.clock.advance(time::Duration::minutes(15));
-
-        let reply = service
-            .try_sign_in(&service.secret.clone(), Some(GUESSER))
-            .await;
-
-        assert_eq!(reply.status, 303);
-    }
-
-    #[tokio::test]
-    async fn when_the_admin_signs_in_from_elsewhere_then_the_overview_reports_the_lockout() {
-        let service = setup().await;
-        let session = service.sign_in_from(Some(OTHER)).await;
-
-        let page = service.get("/", Some(&session.cookie)).await;
-
-        assert!(page.body.contains(&format!("For {GUESSER}")));
-    }
-}
-
-mod given_twenty_wrong_tries_from_many_addresses {
+mod given_twenty_wrong_tries_from_one_address {
     use super::*;
 
     async fn setup() -> TestService {
-        let service = TestService::start_with(Setup {
-            trust_proxy: true,
-            ..Setup::default()
-        })
-        .await;
-        for n in 0..20 {
-            let address = format!("198.51.100.{}", n % 4 + 1);
-            service
-                .try_sign_in(&support::wrong_secret(), Some(&address))
-                .await;
-        }
-        service
-    }
-
-    #[tokio::test]
-    async fn when_a_new_address_tries_the_right_secret_then_it_signs_in() {
-        let service = setup().await;
-
-        let reply = service
-            .try_sign_in(&service.secret.clone(), Some("192.0.2.1"))
-            .await;
-
-        assert_eq!(reply.status, 303);
-    }
-}
-
-mod given_a_locked_address {
-    use super::*;
-
-    const GUESSER: &str = "203.0.113.7";
-
-    async fn setup() -> TestService {
-        let service = TestService::start_with(Setup {
-            trust_proxy: true,
-            ..Setup::default()
-        })
-        .await;
-        for _ in 0..5 {
-            service
-                .try_sign_in(&support::wrong_secret(), Some(GUESSER))
-                .await;
-        }
-        service
-    }
-
-    #[tokio::test]
-    async fn when_the_service_restarts_then_the_address_signs_in() {
-        let mut service = setup().await;
-        service.restart().await;
-
-        let reply = service
-            .try_sign_in(&service.secret.clone(), Some(GUESSER))
-            .await;
-
-        assert_eq!(reply.status, 303);
-    }
-
-    mod when_unlock_runs_beside_the_service {
-        use super::*;
-
-        async fn act() -> (TestService, std::process::Output) {
-            let service = setup().await;
-            let data = service.data.path().to_path_buf();
-            let output = tokio::task::spawn_blocking(move || {
-                std::process::Command::new(env!("CARGO_BIN_EXE_orcnotes-sync"))
-                    .arg("unlock")
-                    .env_clear()
-                    .env("ORCNOTES_SYNC_DATA_DIR", data)
-                    .output()
-                    .expect("the binary runs")
-            })
-            .await
-            .expect("unlock finishes");
-            (service, output)
-        }
-
-        #[tokio::test]
-        async fn then_the_address_signs_in() {
-            let (service, _output) = act().await;
-
-            let reply = service
-                .try_sign_in(&service.secret.clone(), Some(GUESSER))
-                .await;
-
-            assert_eq!(reply.status, 303);
-        }
-
-        #[tokio::test]
-        async fn then_it_says_how_many_lockouts_it_lifted() {
-            let (_service, output) = act().await;
-
-            assert_eq!(
-                String::from_utf8_lossy(&output.stdout).trim(),
-                "Lifted 1 sign-in lockouts."
-            );
-        }
-
-        #[tokio::test]
-        async fn then_the_overview_still_reports_the_lockout() {
-            let (service, _output) = act().await;
-            let session = service.sign_in_from(Some("192.0.2.1")).await;
-
-            let page = service.get("/", Some(&session.cookie)).await;
-
-            assert!(page.body.contains(&format!("For {GUESSER}")));
-        }
-    }
-}
-
-mod given_no_data_folder {
-    #[test]
-    fn when_unlock_runs_then_it_exits_1_naming_the_variable() {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_orcnotes-sync"))
-            .arg("unlock")
-            .env_clear()
-            .output()
-            .expect("the binary runs");
-
-        assert!(
-            output.status.code() == Some(1)
-                && String::from_utf8_lossy(&output.stderr).contains("ORCNOTES_SYNC_DATA_DIR")
-        );
-    }
-}
-
-mod given_no_proxy_trusted {
-    use super::*;
-
-    #[tokio::test]
-    async fn when_a_guesser_varies_x_forwarded_for_then_its_own_address_is_still_locked() {
         let service = TestService::start().await;
-        for n in 0..5 {
-            service
-                .try_sign_in(&support::wrong_secret(), Some(&format!("203.0.113.{n}")))
-                .await;
+        for _ in 0..20 {
+            service.try_sign_in(&support::wrong_secret(), None).await;
         }
+        service
+    }
 
-        let reply = service
-            .try_sign_in(&service.secret.clone(), Some("192.0.2.200"))
-            .await;
+    #[tokio::test]
+    async fn when_that_address_tries_the_right_secret_then_it_signs_in() {
+        let service = setup().await;
 
-        assert_eq!(reply.status, 429);
+        let reply = service.try_sign_in(&service.secret.clone(), None).await;
+
+        assert_eq!(reply.status, 303);
+    }
+
+    #[tokio::test]
+    async fn when_it_tries_a_wrong_secret_again_then_it_is_told_the_secret_is_wrong() {
+        let service = setup().await;
+
+        let reply = service.try_sign_in(&support::wrong_secret(), None).await;
+
+        assert_eq!(reply.status, 401);
     }
 }

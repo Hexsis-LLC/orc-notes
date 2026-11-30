@@ -2,7 +2,7 @@
 //! JavaScript ([ADR 0018](../../../docs/adr/0018-sync-machine-tokens-and-admin-secret.md)).
 //! Pages show machines by name and count only, never any work.
 
-use crate::store::{AddMachineError, Lockout, Machine};
+use crate::store::{AddMachineError, Machine};
 use crate::{AppState, VERSION, api, clock, secrets};
 use askama::Template;
 use axum::Form;
@@ -27,7 +27,6 @@ const STYLESHEET: &str = include_str!("../static/style.css");
 /// A signed-in browser's session, from its cookie.
 struct Admin {
     csrf: String,
-    previous_sign_in_at: Option<String>,
     cookie_hash: String,
 }
 
@@ -61,7 +60,6 @@ fn admin(state: &AppState, headers: &HeaderMap) -> Result<Admin, Response> {
         {
             Ok(Admin {
                 csrf: csrf_for(cookie),
-                previous_sign_in_at: session.previous_sign_in_at,
                 cookie_hash,
             })
         }
@@ -168,13 +166,6 @@ fn sign_in_refused(status: StatusCode, message: String) -> Response {
     (status, render(page)).into_response()
 }
 
-fn lockout_message(lockout: &Lockout) -> String {
-    let until = short_time(&lockout.until);
-    format!(
-        "Sign-in is locked for this address until {until}, after too many wrong tries. The service's operator can lift it by restarting the service or running `orcnotes-sync unlock`."
-    )
-}
-
 /// `POST /sign-in`: checks the admin secret.
 pub async fn sign_in(
     State(state): State<Arc<AppState>>,
@@ -184,19 +175,9 @@ pub async fn sign_in(
 ) -> Response {
     let address = crate::client_address(&state, &headers, peer);
     let now = state.clock.now();
-    match state.store.active_lockout(&address, now) {
-        Ok(Some(lockout)) => {
-            return sign_in_refused(StatusCode::TOO_MANY_REQUESTS, lockout_message(&lockout));
-        }
-        Ok(None) => {}
-        Err(error) => return failed(error),
-    }
     let given = secrets::digest(&form.secret);
     if !secrets::digests_equal(&given, &state.secret_digest) {
-        if let Err(error) = state
-            .store
-            .record_failure(&address, now, &state.lockout_rules)
-        {
+        if let Err(error) = state.store.record_wrong_sign_in(&address, now) {
             return failed(error);
         }
         return sign_in_refused(
@@ -334,7 +315,6 @@ struct OverviewPage {
     csrf_value: String,
     actions: bool,
     machines: Vec<MachineRow>,
-    lockouts: Vec<String>,
     version: &'static str,
     service_id: String,
 }
@@ -345,32 +325,16 @@ pub async fn overview(State(state): State<Arc<AppState>>, headers: HeaderMap) ->
         Ok(admin) => admin,
         Err(response) => return response,
     };
-    let (machines, lockouts, service_id) = match (
-        state.store.machines(),
-        state
-            .store
-            .lockouts_since(admin.previous_sign_in_at.as_deref()),
-        state.store.service_id(),
-    ) {
-        (Ok(machines), Ok(lockouts), Ok(id)) => (machines, lockouts, id),
-        (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => return failed(error),
+    let (machines, service_id) = match (state.store.machines(), state.store.service_id()) {
+        (Ok(machines), Ok(id)) => (machines, id),
+        (Err(error), _) | (_, Err(error)) => return failed(error),
     };
-    let lockouts = lockouts
-        .iter()
-        .map(|lockout| {
-            let from = short_time(&lockout.started_at);
-            let until = short_time(&lockout.until);
-            let address = lockout.address.as_deref().unwrap_or("an unknown address");
-            format!("For {address}, from {from} to {until}, after 5 wrong tries.")
-        })
-        .collect();
     render(OverviewPage {
         title: "Overview",
         csrf_value: admin.csrf.clone(),
         csrf: Some(admin.csrf),
         actions: false,
         machines: rows(&state, machines),
-        lockouts,
         version: VERSION,
         service_id,
     })

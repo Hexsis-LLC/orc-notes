@@ -57,7 +57,7 @@ mod given_a_database_missing_its_connect_tokens {
     }
 }
 
-mod given_a_database_missing_its_lockouts {
+mod given_a_database_missing_its_events {
     use super::*;
 
     #[tokio::test]
@@ -67,7 +67,7 @@ mod given_a_database_missing_its_lockouts {
             .running()
             .state
             .store
-            .execute_for_tests("DROP TABLE lockouts")
+            .execute_for_tests("DROP TABLE events")
             .expect("drops the table");
 
         let reply = service.try_sign_in(&support::wrong_secret(), None).await;

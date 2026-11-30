@@ -1,16 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Overview</h1>
-{% if !lockouts.is_empty() %}
-<section class="notice warning" role="status">
-  <h2>Sign-in was locked since you last signed in</h2>
-  <ul>
-  {% for lockout in lockouts %}
-    <li>{{ lockout }}</li>
-  {% endfor %}
-  </ul>
-</section>
-{% endif %}
 <p>{{ machines.len() }} of 9 machines added. Orc Notes sync {{ version }}.</p>
 {% if machines.is_empty() %}
 <p>No machines yet. <a href="/machines">Add your first machine</a>, then follow its connect instructions.</p>

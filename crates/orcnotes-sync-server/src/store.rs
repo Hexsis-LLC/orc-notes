@@ -1,5 +1,5 @@
 //! The service's SQLite database: its identity, machines, connect tokens,
-//! admin sessions, sign-in failures and lockouts, and events
+//! admin sessions, and events
 //! ([ADR 0017](../../../docs/adr/0017-sync-service-stores-and-relays.md)).
 //!
 //! The database stores hashes of tokens and cookies, never the tokens.
@@ -54,19 +54,6 @@ CREATE TABLE admin_sessions (
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL,
     previous_sign_in_at TEXT
-);
-CREATE TABLE sign_in_failures (
-    id INTEGER PRIMARY KEY,
-    address TEXT NOT NULL,
-    at TEXT NOT NULL
-);
-CREATE INDEX sign_in_failures_at ON sign_in_failures (at);
-CREATE TABLE lockouts (
-    id INTEGER PRIMARY KEY,
-    scope TEXT NOT NULL CHECK (scope IN ('address', 'all')),
-    address TEXT,
-    started_at TEXT NOT NULL,
-    until TEXT NOT NULL
 );
 CREATE TABLE events (
     id INTEGER PRIMARY KEY,
@@ -123,16 +110,6 @@ pub struct AdminSession {
     pub previous_sign_in_at: Option<String>,
 }
 
-/// An active or past lockout of sign-in.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Lockout {
-    /// `address` or `all`.
-    pub scope: String,
-    pub address: Option<String>,
-    pub started_at: String,
-    pub until: String,
-}
-
 /// Why a machine couldn't be added.
 #[derive(Debug, PartialEq, Eq)]
 pub enum AddMachineError {
@@ -151,27 +128,6 @@ impl Store {
     /// schema.
     pub fn open(data_dir: &Path, now: OffsetDateTime) -> Result<Store> {
         Store::open_with(data_dir, now, MIGRATIONS)
-    }
-
-    /// Opens a database that is already at this release's schema, migrating
-    /// and creating nothing, for a command that runs beside the service.
-    pub fn open_current(data_dir: &Path) -> Result<Store> {
-        let path = data_dir.join(DB_FILE);
-        let conn = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        conn.pragma_update(None, "foreign_keys", true)?;
-        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != MIGRATIONS.len() as i64 {
-            return Err(StoreError(format!(
-                "{} is at schema version {version}, but this orcnotes-sync knows version {}. Run the orcnotes-sync that serves this database.",
-                path.display(),
-                MIGRATIONS.len()
-            )));
-        }
-        Ok(Store {
-            conn: Mutex::new(conn),
-            path,
-        })
     }
 
     /// [`Store::open`] with a given list of migrations, so tests can migrate
@@ -498,100 +454,24 @@ impl Store {
         Ok(())
     }
 
-    // Sign-in failures and lockouts -----------------------------------------
+    // Wrong sign-ins ---------------------------------------------------------
 
-    /// The lockout that refuses sign-in from `address` now, if any.
-    pub fn active_lockout(&self, address: &str, now: OffsetDateTime) -> Result<Option<Lockout>> {
-        Ok(self
-            .conn()
-            .query_row(
-                "SELECT scope, address, started_at, until FROM lockouts
-                 WHERE until > ?2 AND (scope = 'all' OR address = ?1)
-                 ORDER BY until DESC LIMIT 1",
-                params![address, clock::format(now)],
-                lockout_row,
-            )
-            .optional()?)
-    }
-
-    /// Records a wrong sign-in from `address`, and locks sign-in from that
-    /// address for `window` once it has made `per_address` wrong tries within
-    /// it. Lockouts are per address only: a lock on everyone would let anyone
-    /// keep the owner out, and with them the only way to remove a leaked
-    /// machine ([ADR 0018](../../../docs/adr/0018-sync-machine-tokens-and-admin-secret.md)).
-    pub fn record_failure(
-        &self,
-        address: &str,
-        now: OffsetDateTime,
-        rules: &LockoutRules,
-    ) -> Result<()> {
+    /// Records a wrong sign-in from `address`. Nothing locks sign-in: the
+    /// owner chose no lockout, so the admin secret's entropy is the defence
+    /// ([ADR 0018](../../../docs/adr/0018-sync-machine-tokens-and-admin-secret.md)).
+    pub fn record_wrong_sign_in(&self, address: &str, now: OffsetDateTime) -> Result<()> {
         let mut conn = self.conn();
         let tx = conn.transaction()?;
-        let at = clock::format(now);
-        tx.execute(
-            "INSERT INTO sign_in_failures (address, at) VALUES (?1, ?2)",
-            params![address, at],
-        )?;
-        insert_event(&tx, &at, "sign_in_failed", None, Some(address), None)?;
-
-        let since = clock::format(now - rules.window);
-        let from_address: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM sign_in_failures WHERE address = ?1 AND at > ?2",
-            params![address, since],
-            |row| row.get(0),
-        )?;
-        let address_locked: bool = tx.query_row(
-            "SELECT EXISTS (SELECT 1 FROM lockouts WHERE scope = 'address' AND address = ?1 AND until > ?2)",
-            params![address, at],
-            |row| row.get(0),
-        )?;
-        if from_address >= rules.per_address && !address_locked {
-            tx.execute(
-                "INSERT INTO lockouts (scope, address, started_at, until) VALUES ('address', ?1, ?2, ?3)",
-                params![address, at, clock::format(now + rules.window)],
-            )?;
-            insert_event(&tx, &at, "lockout", None, Some(address), Some("address"))?;
-        }
-        tx.execute(
-            "DELETE FROM sign_in_failures WHERE at <= ?1",
-            params![since],
+        insert_event(
+            &tx,
+            &clock::format(now),
+            "sign_in_failed",
+            None,
+            Some(address),
+            None,
         )?;
         tx.commit()?;
         Ok(())
-    }
-
-    /// Lifts every active lockout and forgets the wrong tries that led to
-    /// them, as the service does at start and `orcnotes-sync unlock` does on
-    /// demand: the owner's way back in. Past lockouts stay in the overview's
-    /// report, ending now. Returns how many were lifted.
-    pub fn lift_lockouts(&self, now: OffsetDateTime, reason: &str) -> Result<usize> {
-        let mut conn = self.conn();
-        let tx = conn.transaction()?;
-        let at = clock::format(now);
-        let lifted = tx.execute(
-            "UPDATE lockouts SET until = ?1 WHERE until > ?1",
-            params![at],
-        )?;
-        tx.execute("DELETE FROM sign_in_failures", [])?;
-        if lifted > 0 {
-            insert_event(&tx, &at, "lockouts_lifted", None, None, Some(reason))?;
-        }
-        tx.commit()?;
-        Ok(lifted)
-    }
-
-    /// Lockouts that started after `since`, or every one when `since` is
-    /// `None`, oldest first.
-    pub fn lockouts_since(&self, since: Option<&str>) -> Result<Vec<Lockout>> {
-        let conn = self.conn();
-        let mut stmt = conn.prepare(
-            "SELECT scope, address, started_at, until FROM lockouts
-             WHERE ?1 IS NULL OR started_at > ?1 ORDER BY started_at",
-        )?;
-        let rows = stmt
-            .query_map(params![since], lockout_row)?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(rows)
     }
 
     /// Runs SQL on the database, so a test can break it.
@@ -629,24 +509,6 @@ impl Store {
     }
 }
 
-/// When wrong sign-ins lock an address out of sign-in ([ADR 0018](../../../docs/adr/0018-sync-machine-tokens-and-admin-secret.md)).
-#[derive(Debug, Clone)]
-pub struct LockoutRules {
-    /// Wrong tries from one address within `window` that lock it.
-    pub per_address: i64,
-    /// How far back wrong tries count, and how long a lockout lasts.
-    pub window: Duration,
-}
-
-impl Default for LockoutRules {
-    fn default() -> Self {
-        LockoutRules {
-            per_address: 5,
-            window: Duration::minutes(15),
-        }
-    }
-}
-
 const MACHINE_COLUMNS: &str =
     "id, uid, name, slot, version, added_at, connected_at, last_seen_at, removed_at";
 
@@ -661,15 +523,6 @@ fn machine_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Machine> {
         connected_at: row.get(6)?,
         last_seen_at: row.get(7)?,
         removed_at: row.get(8)?,
-    })
-}
-
-fn lockout_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Lockout> {
-    Ok(Lockout {
-        scope: row.get(0)?,
-        address: row.get(1)?,
-        started_at: row.get(2)?,
-        until: row.get(3)?,
     })
 }
 

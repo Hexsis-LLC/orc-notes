@@ -455,7 +455,6 @@ async fn run(
         log: Arc::new(move |line: &str| sink.lock().expect("log lock").push(line.to_string())),
         keep_alive: Duration::from_millis(200),
         before_stream_registers,
-        ..Options::default()
     };
     orcnotes_sync_server::start(config, options)
         .await

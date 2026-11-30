@@ -25,7 +25,7 @@ use crate::clock::Clock;
 use crate::config::Config;
 use crate::limits::Limiter;
 use crate::live::Live;
-use crate::store::{LockoutRules, Store};
+use crate::store::Store;
 use axum::Router;
 use axum::extract::{DefaultBodyLimit, MatchedPath, Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
@@ -71,7 +71,6 @@ pub struct AppState {
     pub trust_proxy: bool,
     pub connects: Limiter,
     pub machine_requests: Limiter,
-    pub lockout_rules: LockoutRules,
     pub log: LogSink,
     pub shutdown: watch::Receiver<bool>,
     pub keep_alive: Duration,
@@ -95,7 +94,6 @@ pub struct Options {
     pub clock: Arc<dyn Clock>,
     pub log: LogSink,
     pub keep_alive: Duration,
-    pub lockout_rules: LockoutRules,
     #[doc(hidden)]
     pub before_stream_registers: Option<StreamHook>,
 }
@@ -106,7 +104,6 @@ impl Default for Options {
             clock: Arc::new(clock::SystemClock),
             log: Arc::new(|line: &str| println!("{line}")),
             keep_alive: KEEP_ALIVE,
-            lockout_rules: LockoutRules::default(),
             before_stream_registers: None,
         }
     }
@@ -156,12 +153,6 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
     check_data_dir(&config.data_dir)?;
     let now = options.clock.now();
     let store = Store::open(&config.data_dir, now).map_err(|error| StartError(error.0))?;
-    // Starting lifts every sign-in lockout, so restarting the service from
-    // the platform is always the owner's way back in.
-    let lifted = store
-        .lift_lockouts(now, "start")
-        .map_err(|error| StartError(error.0))?;
-
     let secret_digest = secrets::digest(config.admin_secret.expose());
     // Random at each start, so nothing stored is derived from the secret: a
     // copy of the database or a backup gives no way to test guesses at it.
@@ -178,7 +169,6 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
         trust_proxy: config.trust_proxy,
         connects: Limiter::new(limits::CONNECTS),
         machine_requests: Limiter::new(limits::MACHINE_REQUESTS),
-        lockout_rules: options.lockout_rules,
         log: options.log,
         shutdown: shutdown_rx.clone(),
         keep_alive: options.keep_alive,
@@ -198,9 +188,6 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
     let addr = listener
         .local_addr()
         .map_err(|error| StartError(format!("orcnotes-sync couldn't read its address: {error}")))?;
-    if lifted > 0 {
-        state.log(&format!("lifted {lifted} sign-in lockouts at start"));
-    }
     state.log(&format!(
         "orcnotes-sync {VERSION} listening on {addr}, data in {}, public at {}",
         config.data_dir.display(),
@@ -253,25 +240,6 @@ where
         result = server => result,
         () = deadline => Ok(()),
     }
-}
-
-/// Lifts every sign-in lockout in the database in `data_dir`, for
-/// `orcnotes-sync unlock`, which runs beside the service. It opens only a
-/// database already at this release's schema and migrates nothing. Returns
-/// how many lockouts it lifted.
-pub fn unlock(data_dir: &Path, now: time::OffsetDateTime) -> Result<usize, StartError> {
-    let path = data_dir.join(store::DB_FILE);
-    if !path.is_file() {
-        return Err(StartError(format!(
-            "There's no database at {}. Set {} to the service's data folder, `/data` in the image.",
-            path.display(),
-            config::DATA_DIR
-        )));
-    }
-    let store = Store::open_current(data_dir).map_err(|error| StartError(error.0))?;
-    store
-        .lift_lockouts(now, "unlock")
-        .map_err(|error| StartError(error.0))
 }
 
 /// The service's routes and middleware.
