@@ -234,7 +234,7 @@ The orchestrator runs these with the owner's go: the Mac's steps on the owner's 
 
 - **The build fails:** nothing was published; fix the cause and build again. The tag can stay.
 - **The upload fails, or the draft is wrong:** delete the draft with `gh release delete v0.4.0 --repo Hexsis-LLC/orc-notes --yes` (the tag stays), fix the cause, and upload again. Nobody's updater sees a draft.
-- **The Linux build fails:** nothing was attached; fix the cause on `main`. If the fix needs a new commit, start again from step 1 with a new tag, as below.
+- **The Linux build fails:** nothing was attached. If the fix needs a new commit, merge it to `main`, then delete the draft and the tag and start again from step 1, as [The build needs a new commit](#if-a-step-fails) below says; the same tag is made again at the new commit.
 - **A Linux upload fails, or the draft holds a wrong Linux file:** run `publish-linux.sh` again, which uploads only what's missing. If it refuses a draft's Linux file, delete that file with the `gh release delete-asset` command it gives, and run it again.
 - **The build needs a new commit:** delete the draft, then the tag (`git push origin :refs/tags/v0.4.0` and `git tag -d v0.4.0`), and start again from step 1. On the Arch machine, delete the tag too, with `git tag -d v0.4.0`.
 - **The release was published without the Linux files:** attach them with step 3: `publish-linux.sh` adds them to a published release too, and changes nothing else.
