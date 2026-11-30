@@ -68,9 +68,19 @@ struct Resolver {
     renamed: Vec<RenamedVariable>,
 }
 
+/// The name of the variable `scripts/release/build-macos.sh` sets to `1`
+/// while it builds the release. A macro, because `option_env!` needs a
+/// literal: both [`RELEASE_MARK`] and the build-time read use it, so the two
+/// can't drift.
+macro_rules! release_mark {
+    () => {
+        "ORCNOTES_RELEASE_BUILD"
+    };
+}
+
 /// The variable `scripts/release/build-macos.sh` sets to `1` while it builds
 /// the release, which the app reads at build time.
-pub const RELEASE_MARK: &str = "ORCNOTES_RELEASE_BUILD";
+pub const RELEASE_MARK: &str = release_mark!();
 
 /// Whether this build may move the data folder from before the rename: only
 /// a release build marked by `scripts/release/build-macos.sh`, wherever that
@@ -82,7 +92,7 @@ pub const RELEASE_MARK: &str = "ORCNOTES_RELEASE_BUILD";
 /// same reason.
 pub fn may_move_data() -> bool {
     may_move(
-        option_env!("ORCNOTES_RELEASE_BUILD") == Some("1"),
+        option_env!(release_mark!()) == Some("1"),
         cfg!(debug_assertions),
         std::env::current_exe().ok().as_deref(),
     )

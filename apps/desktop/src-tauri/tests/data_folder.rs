@@ -132,6 +132,16 @@ mod given_how_the_app_was_built {
         assert!(!may_move_data());
     }
 
+    // The app reads the mark through the macro that also names
+    // `RELEASE_MARK`, so the name the script is checked against is the one
+    // the build reads (#51).
+    #[test]
+    fn then_the_app_reads_the_mark_by_the_name_the_constant_holds() {
+        let state = include_str!("../src/state.rs");
+        assert!(state.contains("option_env!(release_mark!())"));
+        assert!(state.contains("pub const RELEASE_MARK: &str = release_mark!();"));
+    }
+
     #[test]
     fn then_the_release_script_sets_the_mark_the_app_reads() {
         let script = include_str!("../../../../scripts/release/build-macos.sh");
