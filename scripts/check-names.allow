@@ -50,6 +50,7 @@ apps/desktop/src/routes/about/about.svelte.test.ts # tests the moved-data row
 apps/desktop/src-tauri/tauri.conf.json :: ^[[:space:]]*"ornotes"$ # the app registers the old scheme to open old links
 
 # Lines that describe the rename. Each regex covers the old name it allows.
+* :: product-decisions\.md#[a-z0-9-]+ # links to the register's headings, which keep the names of their day (FR-001)
 crates/orcnotes/tests/support/mod.rs :: starts_with\("ORNOTES_"\) # the harness clears any inherited ORNOTES_ variable
 scripts/install-cli.sh :: was `ornotes` before the rename|\$bin/ornotes|every OR Notes build|'<!-- ornotes-skill-version: '|'"ornotes '|closed_quote\}' ornotes # refuses while the old CLI is in ~/.local/bin, by the CLI's rules
 apps/desktop/src/lib/nav/open.ts :: an old OR Notes link|before the rename, ornotes://|'ornotes://' # the router rewrites old links
@@ -71,15 +72,12 @@ apps/desktop/src/routes/about/+page.svelte :: from OR Notes # the moved-data row
 apps/desktop/src/lib/components/DatabaseState.svelte :: OR Notes data # the screens for data from before the rename
 apps/desktop/src-tauri/tests/data_folder.rs # tests of the app finding data from before the rename
 
-# Cadre's live context, which changes only through Cadre's commands. The
-# AC-013 refresh, after the rename merges, renames these; remove each line
-# then, so the check covers them again.
-.cadre/project.json # until the AC-013 refresh
-.cadre/product.md # until the AC-013 refresh
-.cadre/tech-stack.md # until the AC-013 refresh
-.cadre/guidelines.md # until the AC-013 refresh
-.cadre/patterns/actionable-refusals.md # until the AC-013 refresh
-.cadre/patterns/core-invariant-guards.md # until the AC-013 refresh
-.cadre/tracks/desktop-app/** # until the AC-013 refresh archives it
-.cadre/tracks/tracking-health/** # until the AC-013 refresh archives it
-.cadre/tracks/release-homebrew/** # until the AC-013 refresh reseeds it with the new names
+# Cadre's live files, which change only through Cadre's commands. Refresh
+# 20261130 (AC-013) renamed the project and its context files; these wait
+# for a later refresh or archival. Remove each line once its files say Orc
+# Notes, so the check covers them again.
+.cadre/patterns/actionable-refusals.md # until the refresh after PR #50, since release-homebrew's seed pins this pattern's hash
+.cadre/patterns/core-invariant-guards.md # until the refresh after PR #50, which reseeds the tracks that pin this pattern's hash
+.cadre/tracks/desktop-app/** # until the refresh that archives it
+.cadre/tracks/tracking-health/** # until the refresh that archives it
+.cadre/tracks/release-homebrew/** # until PR #50's revise renames it
