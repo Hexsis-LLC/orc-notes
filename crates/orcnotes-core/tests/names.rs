@@ -33,6 +33,16 @@ mod given_the_desktop_apps_tauri_config {
         assert_eq!(tauri_config()["app"]["windows"][0]["title"], names::PRODUCT);
     }
 
+    // The app still opens links from before the rename, gently (FR-007).
+    #[test]
+    fn then_its_deep_links_include_the_old_reference_scheme() {
+        let config = tauri_config();
+        let schemes = config["plugins"]["deep-link"]["desktop"]["schemes"]
+            .as_array()
+            .unwrap();
+        assert!(schemes.iter().any(|scheme| scheme == names::legacy::SCHEME));
+    }
+
     #[test]
     fn then_its_deep_links_include_the_reference_scheme() {
         let config = tauri_config();

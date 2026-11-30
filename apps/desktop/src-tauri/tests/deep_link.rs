@@ -28,6 +28,16 @@ mod given_urls_macos_opened {
         assert_eq!(references(&urls(&forms)), forms);
     }
 
+    // A person may click a link from before the rename; the front end
+    // rewrites it and says links now start orcnotes:// (rename track FR-007).
+    #[test]
+    fn when_an_old_ornotes_reference_comes_then_it_passes_through_for_the_front_end_to_rewrite() {
+        assert_eq!(
+            references(&urls(&["ornotes://ws/entry/e12"])),
+            ["ornotes://ws/entry/e12"]
+        );
+    }
+
     #[test]
     fn when_other_schemes_come_then_they_are_ignored() {
         assert_eq!(

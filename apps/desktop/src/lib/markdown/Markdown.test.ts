@@ -104,6 +104,12 @@ describe('Given link URLs', () => {
 		expect(linkKind('orcnotes://or-notes/entry/e1')).toBe('app');
 	});
 
+	// A link from before the rename routes in the app, which rewrites it
+	// (rename track FR-007).
+	it('Then an old ornotes:// link routes in the app too', () => {
+		expect(linkKind('ornotes://or-notes/entry/e1')).toBe('app');
+	});
+
 	it('When one is mailto:, then it opens externally', () => {
 		expect(linkKind('mailto:owner@example.com')).toBe('external');
 	});

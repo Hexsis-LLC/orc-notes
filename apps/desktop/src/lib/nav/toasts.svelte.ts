@@ -18,7 +18,11 @@ export type Toast = {
 	glyph: IconName;
 	/** Whether it stays until dismissed. */
 	sticky: boolean;
+	/** A button beside the text, such as Copy new link; a toast with one stays until dismissed. */
+	action?: ToastAction;
 };
+
+export type ToastAction = { label: string; run: () => void | Promise<void> };
 
 /** How long a toast shows. */
 export const TOAST_FOR = 2000;
@@ -34,14 +38,20 @@ class Toasts {
 	/** Shows `text`, and announces it. Returns the toast's ID. */
 	show(
 		text: string,
-		{ tone = 'info', glyph, sticky }: { tone?: ToastTone; glyph?: IconName; sticky?: boolean } = {}
+		{
+			tone = 'info',
+			glyph,
+			sticky,
+			action
+		}: { tone?: ToastTone; glyph?: IconName; sticky?: boolean; action?: ToastAction } = {}
 	): number {
 		const toast: Toast = {
 			id: this.#next++,
 			text,
 			tone,
 			glyph: glyph ?? (tone === 'error' ? 'alert' : 'check'),
-			sticky: sticky ?? tone === 'error'
+			sticky: sticky ?? (tone === 'error' || action !== undefined),
+			action
 		};
 		const kept = [...this.items, toast].slice(-MOST_TOASTS);
 		for (const gone of this.items) if (!kept.includes(gone)) this.#clear(gone.id);

@@ -1,8 +1,9 @@
 <!--
 	The toasts (FR-042), in the window's bottom right corner, clear of the
-	map's zoom control on the left. Quiet: one line each, with a glyph and a
-	dismiss button; an error in the accent. They wait while the pointer rests
-	on them. With reduced motion they appear and go with no fade.
+	map's zoom control on the left. Quiet: one line each, with a glyph, an
+	optional action such as Copy new link, and a dismiss button; an error in
+	the accent. They wait while the pointer rests on them. With reduced motion
+	they appear and go with no fade.
 -->
 <script lang="ts">
 	import { toasts } from '$lib/nav/toasts.svelte';
@@ -21,6 +22,12 @@
 			<div class={['toast', toast.tone]} data-toast={toast.tone}>
 				<span class="glyph"><Icon name={toast.glyph} /></span>
 				<span class="text">{toast.text}</span>
+				{#if toast.action}
+					{@const action = toast.action}
+					<button class="action" type="button" onclick={() => void action.run()}>
+						{action.label}
+					</button>
+				{/if}
 				<button
 					class="dismiss"
 					type="button"
@@ -75,6 +82,24 @@
 	.text {
 		min-width: 0;
 		overflow-wrap: anywhere;
+	}
+	.action {
+		flex: none;
+		height: 24px;
+		padding: 0 var(--space-2);
+		border: 1px solid var(--line-2);
+		border-radius: 4px;
+		background: none;
+		color: var(--text);
+		font: var(--type-base);
+		cursor: pointer;
+	}
+	.action:hover {
+		background: var(--hover);
+	}
+	.action:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
 	}
 	.dismiss {
 		flex: none;

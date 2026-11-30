@@ -16,10 +16,13 @@ pub struct OpenReference {
     pub reference: String,
 }
 
-/// The `orcnotes://` references among the URLs macOS opened, as text.
+/// The `orcnotes://` references among the URLs macOS opened, as text, and any
+/// old `ornotes://` one, which the front end rewrites and explains (rename
+/// track FR-007).
 pub fn references(urls: &[Url]) -> Vec<String> {
+    use orcnotes_core::names::{SCHEME, legacy};
     urls.iter()
-        .filter(|url| url.scheme() == orcnotes_core::names::SCHEME)
+        .filter(|url| url.scheme() == SCHEME || url.scheme() == legacy::SCHEME)
         .map(Url::to_string)
         .collect()
 }

@@ -1,4 +1,5 @@
 import { goto } from '$app/navigation';
+import { writeText } from '@tauri-apps/plugin-clipboard-manager';
 import { toasts } from './toasts.svelte';
 import { api, ApiError } from '$lib/api';
 
@@ -18,11 +19,26 @@ export async function openReference(
 			error: new ApiError('INVALID_REFERENCE', 'Paste a reference that starts with orcnotes://.')
 		};
 	}
+	// A link from before the rename to Orc Notes opens the same place, and
+	// the person learns the new form once, with the new link to copy.
+	const rewritten = rewriteOldReference(reference);
 	try {
-		const { route } = await api.resolveReference(reference);
+		const { route } = await api.resolveReference(rewritten ?? reference);
 		// The route is an app path the backend built from a parsed reference.
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		await goto(route);
+		if (rewritten) {
+			toasts.show('That was an old OR Notes link. Links now start orcnotes://.', {
+				glyph: 'link',
+				action: {
+					label: 'Copy new link',
+					run: async () => {
+						await writeText(rewritten);
+						toasts.show('Link copied', { glyph: 'link' });
+					}
+				}
+			});
+		}
 		return { ok: true };
 	} catch (reason) {
 		const error = ApiError.from(reason);
@@ -30,4 +46,14 @@ export async function openReference(
 		toasts.error(`Couldn't open ${reference}: ${error.message}`);
 		return { ok: false, error };
 	}
+}
+
+/**
+ * The same reference with the scheme from before the rename, ornotes://,
+ * replaced by orcnotes://, or null when it doesn't have the old scheme.
+ */
+export function rewriteOldReference(reference: string): string | null {
+	return reference.startsWith('ornotes://')
+		? `orcnotes://${reference.slice('ornotes://'.length)}`
+		: null;
 }

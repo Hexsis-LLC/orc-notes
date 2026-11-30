@@ -20,7 +20,8 @@ export function linkKind(url: string): LinkKind {
 		.trim()
 		.match(/^([a-z][a-z0-9+.-]*):/i)?.[1]
 		?.toLowerCase();
-	if (scheme === 'orcnotes') return 'app';
+	// An old ornotes:// link routes too; the router rewrites it (rename track FR-007).
+	if (scheme === 'orcnotes' || scheme === 'ornotes') return 'app';
 	if (scheme === 'http' || scheme === 'https' || scheme === 'mailto') return 'external';
 	return 'text';
 }
