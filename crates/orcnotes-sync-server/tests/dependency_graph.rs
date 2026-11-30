@@ -1,102 +1,156 @@
-//! The sync service stays out of the CLI's and the app's dependency graphs
-//! (NFR-006, AC-009): neither may depend on it or on its HTTP server.
+//! The sync service stays out of the CLI's, the core's, and the app's
+//! dependency graphs (NFR-006, AC-009): none may reach the service or its HTTP
+//! server.
+//!
+//! The graph comes from `Cargo.lock`, the workspace's resolved graph on every
+//! platform, read as text. It needs no package cache and no network, so it
+//! works on a fresh CI runner, where `cargo metadata --offline` can't resolve
+//! other platforms' crates. The lock file lists dev-dependencies too, so this
+//! is stricter than the normal graph alone.
 
-use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::process::Command;
 
-/// Crates only the service may bring in.
-const SERVICE_ONLY: [&str; 2] = ["orcnotes-sync-server", "axum"];
+const LOCK: &str = include_str!("../../../Cargo.lock");
 
-mod given_the_workspace_metadata {
+/// Crates only the service brings in: the service, its HTTP server and
+/// router, and its templates. A path to any of them from the CLI, the core,
+/// or the app means the service has leaked into them.
+const SERVER_ONLY: [&str; 5] = [
+    "orcnotes-sync-server",
+    "axum",
+    "axum-core",
+    "matchit",
+    "askama",
+];
+
+/// The async runtime and HTTP stack the service runs on. The desktop app
+/// already has them through Tauri, but the CLI and the core must not.
+const ASYNC_SERVER: [&str; 2] = ["tokio", "hyper"];
+
+mod given_the_workspaces_lock_file {
     use super::*;
 
     #[test]
-    fn then_the_cli_depends_on_no_service_crate() {
+    fn then_the_cli_reaches_no_server_crate() {
         let reached = reachable_from("orcnotes");
 
         assert!(
-            SERVICE_ONLY.iter().all(|name| !reached.contains(*name)),
+            SERVER_ONLY
+                .iter()
+                .chain(&ASYNC_SERVER)
+                .all(|name| !reached.contains(*name)),
             "{reached:?}"
         );
     }
 
     #[test]
-    fn then_the_desktop_app_depends_on_no_service_crate() {
-        let reached = reachable_from("orcnotes-desktop");
+    fn then_the_core_reaches_no_server_crate() {
+        let reached = reachable_from("orcnotes-core");
 
-        assert!(SERVICE_ONLY.iter().all(|name| !reached.contains(*name)));
+        assert!(
+            SERVER_ONLY
+                .iter()
+                .chain(&ASYNC_SERVER)
+                .all(|name| !reached.contains(*name)),
+            "{reached:?}"
+        );
     }
 
     #[test]
-    fn then_the_core_depends_on_no_service_crate() {
-        let reached = reachable_from("orcnotes-core");
+    fn then_the_desktop_app_reaches_no_service_crate() {
+        let reached = reachable_from("orcnotes-desktop");
 
-        assert!(SERVICE_ONLY.iter().all(|name| !reached.contains(*name)));
+        assert!(
+            SERVER_ONLY.iter().all(|name| !reached.contains(*name)),
+            "{reached:?}"
+        );
+    }
+
+    #[test]
+    fn then_the_service_itself_reaches_axum() {
+        // Guards the reader: a lock file it couldn't read would find nothing
+        // anywhere, and the tests above would pass for the wrong reason.
+        assert!(reachable_from("orcnotes-sync-server").contains("axum"));
     }
 }
 
-/// The names of every package `root` reaches through normal and build
-/// dependencies, on every target.
+/// A package in the lock file: its name and version.
+type Package = (String, String);
+
+/// The names of every package `root` reaches in `Cargo.lock`, `root` left out.
 fn reachable_from(root: &str) -> HashSet<String> {
-    let output = Command::new(env!("CARGO"))
-        .args(["metadata", "--format-version", "1", "--locked", "--offline"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
-        .expect("cargo metadata runs");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let metadata: Value = serde_json::from_slice(&output.stdout).expect("metadata is JSON");
+    let packages = parse(LOCK);
+    let versions = |name: &str| -> Vec<&String> {
+        packages
+            .keys()
+            .filter(|(n, _)| n == name)
+            .map(|(_, v)| v)
+            .collect()
+    };
+    // A dependency is written `name` when one version is locked, or
+    // `name version` (with a source after it) when several are.
+    let resolve = |entry: &str| -> Package {
+        let mut parts = entry.split(' ');
+        let name = parts.next().expect("a dependency's name").to_string();
+        let version = match parts.next() {
+            Some(version) => version.to_string(),
+            None => {
+                let found = versions(&name);
+                assert_eq!(found.len(), 1, "one locked version of {name}");
+                found[0].clone()
+            }
+        };
+        (name, version)
+    };
 
-    let names: HashMap<&str, &str> = metadata["packages"]
-        .as_array()
-        .expect("packages")
-        .iter()
-        .map(|package| {
-            (
-                package["id"].as_str().expect("an id"),
-                package["name"].as_str().expect("a name"),
-            )
-        })
-        .collect();
-    let nodes: HashMap<&str, Vec<&str>> = metadata["resolve"]["nodes"]
-        .as_array()
-        .expect("nodes")
-        .iter()
-        .map(|node| {
-            let deps = node["deps"]
-                .as_array()
-                .expect("deps")
-                .iter()
-                .filter(|dep| {
-                    dep["dep_kinds"]
-                        .as_array()
-                        .expect("dep kinds")
-                        .iter()
-                        .any(|kind| kind["kind"].is_null() || kind["kind"] == "build")
-                })
-                .map(|dep| dep["pkg"].as_str().expect("a package id"))
-                .collect();
-            (node["id"].as_str().expect("an id"), deps)
-        })
-        .collect();
-
-    let start = names
-        .iter()
-        .find(|(_, name)| **name == root)
-        .map(|(id, _)| *id)
-        .unwrap_or_else(|| panic!("{root} is in the workspace"));
+    let start = {
+        let found = versions(root);
+        assert_eq!(found.len(), 1, "{root} is in the lock file once");
+        (root.to_string(), found[0].clone())
+    };
     let mut seen = HashSet::new();
-    let mut queue = vec![start];
-    while let Some(id) = queue.pop() {
-        if !seen.insert(id) {
+    let mut queue = vec![start.clone()];
+    while let Some(package) = queue.pop() {
+        if !seen.insert(package.clone()) {
             continue;
         }
-        queue.extend(nodes.get(id).into_iter().flatten().copied());
+        let dependencies = packages
+            .get(&package)
+            .unwrap_or_else(|| panic!("{package:?} is in the lock file"));
+        queue.extend(dependencies.iter().map(|entry| resolve(entry)));
     }
-    seen.remove(start);
-    seen.into_iter().map(|id| names[id].to_string()).collect()
+    seen.remove(&start);
+    seen.into_iter().map(|(name, _)| name).collect()
+}
+
+/// Each `[[package]]` in `Cargo.lock` with the dependency entries it lists.
+fn parse(lock: &str) -> HashMap<Package, Vec<String>> {
+    let mut packages = HashMap::new();
+    for block in lock.split("[[package]]").skip(1) {
+        let field = |key: &str| -> String {
+            block
+                .lines()
+                .find_map(|line| line.strip_prefix(&format!("{key} = \"")))
+                .and_then(|rest| rest.strip_suffix('"'))
+                .unwrap_or_else(|| panic!("a package's {key}"))
+                .to_string()
+        };
+        let mut dependencies = Vec::new();
+        let mut in_list = false;
+        for line in block.lines() {
+            let line = line.trim();
+            if line.starts_with("dependencies = [") {
+                in_list = true;
+                continue;
+            }
+            if in_list {
+                if line.starts_with(']') {
+                    break;
+                }
+                dependencies.push(line.trim_end_matches(',').trim_matches('"').to_string());
+            }
+        }
+        packages.insert((field("name"), field("version")), dependencies);
+    }
+    packages
 }
