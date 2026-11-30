@@ -92,6 +92,15 @@ Searched every doc, ADR, dated record, the skill, `README.md`, `AGENTS.md`, and 
 - `scripts/check-names.allow` gains `.cadre/tracks/sync-service/**`, because the track quotes register titles that keep their old names; `task check` failed on the plan commit without it.
 - `Dockerfile.dockerignore` leaves out `rust-toolchain.toml`, so the image's Rust 1.100 builds the binary instead of rustup downloading the pinned 1.100.1 on every build. Docker Hub has no `1.100.1-alpine` tag.
 
+- Review round 1 of PR #68 (two reviews of `aa87abe`), fixed one commit each, each after `task check` passed:
+  - a new connect now closes the machine's streams, and a stream looks its token up again once it registers (a test hook, `Options::before_stream_registers`, places a removal or reconnect there); a stream's end records last seen;
+  - internal errors reach callers as a fixed message and only the log names them (`LoggedError`);
+  - the session fingerprint is random at each start, so nothing stored derives from the secret, and restarting signs browsers out (ADR 0018);
+  - a blank or whitespace-padded secret is refused; graceful shutdown has a 5-second deadline (`serve_with_grace`); `healthcheck` dials `ORCNOTES_SYNC_BIND`, mapping `0.0.0.0` and `::` to loopback;
+  - sign-in lockouts are per address only, and starting the service or `orcnotes-sync unlock` lifts them (ADR 0018 records the trade-off). **This departs from the approved spec:** FR-005 and AC-004 still say twenty wrong tries in an hour lock everyone. The orchestrator asked for the change; the spec needs a Cadre revise to match, which the orchestrator can run with the refresh before phase 2;
+  - deploy: `.env` files left out of the build context; Coolify's Base Directory is `/deploy/sync` with Compose Location `/docker-compose.yml`, per Coolify's Docker Compose docs ("Coolify runs Docker Compose in the base directory"); `ORCNOTES_SYNC_TRUST_PROXY` defaults to true but can be set; the deploy doc gives backup and restore steps that need no shell in the image, the fixes for a buffered stream, and Dokploy's `traefik.me` domains.
+  - The image was built once more through Compose with `--project-directory deploy/sync`, as Coolify runs it: healthy with the default bind and with `ORCNOTES_SYNC_BIND=127.0.0.1`, `healthcheck` and `unlock` exit 0 inside it; containers stopped and the image removed.
+
 ### Reusable pattern candidates
 
 - Start an HTTP service in process on port 0 with a temporary data folder, a shifted clock, and a captured log, and drive it with a real HTTP client (`tests/support/mod.rs`): it tests routing, headers, cookies, streams, and limits together.
