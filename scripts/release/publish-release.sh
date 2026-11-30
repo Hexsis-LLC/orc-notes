@@ -9,9 +9,10 @@
 # on GitHub, into a public repository. Without --publish it uploads the
 # archive, its signature, latest.json, and SHA256SUMS as a draft, which
 # nobody's updater sees, and stops. With --publish it checks the draft holds
-# exactly those files with these SHA256SUMS, then makes it the latest
-# release. If the tag's release is already published with these files, it
-# changes nothing and succeeds, so it can be rerun.
+# exactly those files, downloads each and compares it byte for byte with
+# this build's, then makes the draft the latest release. If the tag's
+# release is already published with these files, it changes nothing and
+# succeeds, so it can be rerun.
 set -euo pipefail
 
 : "${RELEASE_REPOSITORY:=Hexsis-LLC/orc-notes}"
@@ -108,6 +109,17 @@ if state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --
   done
   [ "$(grep -c . <<<"$names")" -eq "${#files[@]}" ] \
     || fail "the draft for $tag holds files beyond the release's own; delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`, then upload again without --publish"
+  # The draft's files must be this build's, byte for byte, not only by name.
+  draft=$(mktemp -d)
+  for file in "${files[@]}"; do
+    name=$(basename "$file")
+    if ! gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern "$name" --dir "$draft" >/dev/null 2>&1 \
+      || ! cmp -s "$draft/$name" "$file"; then
+      rm -rf "$draft"
+      fail "the draft for $tag holds a $name that isn't this build's; delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`, then upload again without --publish"
+    fi
+  done
+  rm -rf "$draft"
   gh release edit "$tag" --repo "$RELEASE_REPOSITORY" --draft=false --latest
   echo "Published $tag as the latest release."
   exit 0

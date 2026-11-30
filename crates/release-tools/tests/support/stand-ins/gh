@@ -9,6 +9,7 @@
 #   release-state    none, draft, or published; missing: none
 #   release-assets   the release's file names, one per line
 #   release-sums     the release's SHA256SUMS
+#   release-files/   the release's other files, by name, for `gh release download --pattern`
 set -euo pipefail
 dir=${STAND_IN_DIR:?}
 printf 'gh %s\n' "$*" >>"$dir/calls"
@@ -46,12 +47,20 @@ case "$1 $2" in
     ;;
   "release download")
     out=.
+    pattern=
     while [ $# -gt 0 ]; do
       [ "$1" = --dir ] && out=$2
+      [ "$1" = --pattern ] && pattern=$2
       shift
     done
-    [ -f "$dir/release-sums" ] || { echo "no assets match" >&2; exit 1; }
-    cp "$dir/release-sums" "$out/SHA256SUMS"
+    if [ -f "$dir/release-files/$pattern" ]; then
+      cp "$dir/release-files/$pattern" "$out/$pattern"
+    elif [ "$pattern" = SHA256SUMS ] && [ -f "$dir/release-sums" ]; then
+      cp "$dir/release-sums" "$out/SHA256SUMS"
+    else
+      echo "no assets match $pattern" >&2
+      exit 1
+    fi
     ;;
   "release create" | "release edit")
     ;;

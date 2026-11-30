@@ -246,6 +246,7 @@ mod given_a_clean_real_build {
 mod given_the_draft_uploaded {
     use super::*;
 
+    /// The draft holds exactly this build's files.
     fn setup() -> Sandbox {
         let sandbox = real_build();
         sandbox.answer("release-state", "draft");
@@ -254,7 +255,36 @@ mod given_the_draft_uploaded {
             "release-assets",
             &format!("{ARCHIVE}\n{ARCHIVE}.sig\nSHA256SUMS\nlatest.json\n"),
         );
+        sandbox.answer(&format!("release-files/{ARCHIVE}"), "archive");
+        sandbox.answer(&format!("release-files/{ARCHIVE}.sig"), "signature");
+        sandbox.answer("release-files/latest.json", "{}");
         sandbox
+    }
+
+    #[test]
+    fn when_the_drafts_archive_differs_then_publish_refuses_naming_it() {
+        let sandbox = setup();
+        sandbox.answer(&format!("release-files/{ARCHIVE}"), "another archive");
+        let result = publish(&sandbox, &["v0.3.0", "--publish"]);
+        assert!(
+            !result.success && result.stderr.contains(ARCHIVE),
+            "{}",
+            result.stderr
+        );
+        assert!(!published(&sandbox));
+    }
+
+    #[test]
+    fn when_the_drafts_manifest_differs_then_publish_refuses_naming_it() {
+        let sandbox = setup();
+        sandbox.answer("release-files/latest.json", "{\"version\": \"9.9.9\"}");
+        let result = publish(&sandbox, &["v0.3.0", "--publish"]);
+        assert!(
+            !result.success && result.stderr.contains("latest.json"),
+            "{}",
+            result.stderr
+        );
+        assert!(!published(&sandbox));
     }
 
     #[test]
