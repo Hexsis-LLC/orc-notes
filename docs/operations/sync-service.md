@@ -65,6 +65,12 @@ Add `ports: ["127.0.0.1:8080:8080"]` to the service, run `docker compose up --bu
 
   The answer holds the machine token. With it, `curl -N -H "Authorization: Bearer ocs_machine_…" https://<your address>/v1/stream` holds the live stream open: the machine shows as Live in the web UI, and a keep-alive line, `:`, arrives every 15 seconds. If the keep-alives arrive in bursts or not at all, the proxy is buffering the stream.
 
+  To stop the buffering, check what sits between you and the service:
+
+  - **Compression.** Coolify's gzip option adds Traefik's `compress` middleware. Turn it off for this service, or, in a Traefik setup of your own, give the middleware `excludedContentTypes: text/event-stream` ([Traefik: compress](https://doc.traefik.io/traefik/v3.4/middlewares/http/compress/)).
+  - **A CDN in front,** such as Cloudflare's proxied ("orange cloud") DNS record. Make the record DNS only, or turn off the CDN's buffering for this host.
+  - **An nginx of your own** in front: set `proxy_buffering off;` for this host. The service already sends `X-Accel-Buffering: no`, which nginx honours by default.
+
 ## Sign-in
 
 - Sign-in lasts 12 hours, or until the service restarts. The cookie works only over HTTPS, or on `localhost`.
