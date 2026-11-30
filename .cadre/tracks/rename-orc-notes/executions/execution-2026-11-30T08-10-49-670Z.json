@@ -4,7 +4,7 @@
   "executionId": "2026-11-30T08-10-49-670Z",
   "trackId": "rename-orc-notes",
   "status": "in_progress",
-  "checkpoint": "approved",
+  "checkpoint": "T7.11:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -1130,7 +1130,7 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -1464,16 +1464,36 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "0c19caf4057748ec972f091834074dad3b3a3d10",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: four tests failed before the fix. They cover a folder inside the old folder at 0600, and the old folder itself at 0300; for each, the advice must be `chmod -R u+rX '<old>'` and never 'move it out', and following it must let the next resolve finish. The fix advises one recursive chmod on the folder being copied from: the ancestor of the unreadable path directly under the app-data folder, which is the old folder or its backup. All four pass, and so do T7.3's tests, updated for the new advice: 73 data_move tests. Clippy is clean.",
+      "approval": "Orchestrator approved revise 5 under standing rule 2 (thread 1eba98bb); track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "`chmod -R u+rX` on the source root works for any unreadable layout: X makes folders enterable without making files executable."
+        ],
+        "failedApproaches": [
+          "Per-file `chmod u+r` advice fails when a folder above the file can't be entered."
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.11 names-check forms.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/data_move.rs",
+            "sha256": "280e6e6697fdd1689c2e2b434fae45dfb10b11cc114ccc6de7f07b22006c09ce"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/data_move.rs",
+            "sha256": "2e63d61dade9db8aa8b83f24cc2a5d5a6c0cbb6bd8cf40ce8132e50d019e4076"
+          }
+        ]
+      }
     },
     "T7.11": {
       "commitGroup": "names-check-forms",
@@ -1483,16 +1503,34 @@
       "dependencies": [
         "P5"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "c84643b7697cd95a4cfe0244b0cb03d1cb0ca0f3",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "Test first: seven new check_names tests failed before the fix: nested Markdown quotes, `&nbsp;` before a wrap, U+00A0 before a wrap, `&#160;`, `&#xa0;`, ` `, and `\\u{a0}`. The fix adds the entity and escape forms to the joiner, lets non-breaking joiners end the first line and the prefix group repeat, and strips both from the join. All 32 tests pass, and the tree passes the check.",
+      "approval": "Orchestrator approved revise 5 under standing rule 2 (thread 1eba98bb); track approval mode, policy v2.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The join strips trailing joiners from the first line and every prefix from the second, so the check and line rules see 'OR Notes'."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T7.12: the orchestrator diffs the push against 03f6040; no further review round.",
+        "sources": [
+          {
+            "path": "scripts/check-names.sh",
+            "sha256": "5facbe1130159a37e6c8bdcc7f909b5fe58220ce189955b4292875cebf91c15d"
+          },
+          {
+            "path": "crates/release-tools/tests/check_names.rs",
+            "sha256": "2531562e2cbea8eb4618eee2f961234b2e4186cf8efd3cf275bf023305bdd5a2"
+          }
+        ]
+      }
     },
     "T7.12": {
       "id": "T7.12",
