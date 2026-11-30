@@ -44,11 +44,19 @@ other_plugin_steps() {
 
 # The CLI was `ornotes` before the rename to Orc Notes, and `task install`
 # put it here. Remove it first: the new CLI refuses writes while it's left.
-if [ -e "$bin/ornotes" ]; then
+# Only a program carrying the skill marker every OR Notes build embeds is the
+# old CLI, and the advice follows the CLI's rules: `cargo uninstall` only for
+# one cargo's records list that isn't a symbolic link, `rm` otherwise.
+old_cli="$bin/ornotes"
+if LC_ALL=C grep -qF '<!-- ornotes-skill-version: ' "$old_cli" 2>/dev/null; then
   # Single-quoted, so the command works pasted whatever the path holds.
   closed_quote="'\\''"
-  quoted_root="'${root//\'/$closed_quote}'"
-  fail "$bin/ornotes is the CLI from before the rename to Orc Notes; remove it with \`cargo uninstall --root $quoted_root ornotes\`, then run \`task install\` again"
+  if [ ! -L "$old_cli" ] && grep -qF '"ornotes ' "$root/.crates2.json" 2>/dev/null; then
+    remove="cargo uninstall --root '${root//\'/$closed_quote}' ornotes"
+  else
+    remove="rm '${old_cli//\'/$closed_quote}'"
+  fi
+  fail "$old_cli is the CLI from before the rename to Orc Notes; remove it with \`$remove\`, then run \`task install\` again"
 fi
 
 # Walk PATH in order: ~/.local/bin must come before any other orcnotes.

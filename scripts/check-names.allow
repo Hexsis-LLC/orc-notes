@@ -51,7 +51,7 @@ apps/desktop/src/routes/about/about.svelte.test.ts # tests the moved-data row, a
 apps/desktop/src-tauri/tauri.conf.json :: ^[[:space:]]*"ornotes"$ # the app registers the old scheme to open old links
 
 # Lines that describe the rename. Each regex covers the old name it allows.
-scripts/install-cli.sh :: was `ornotes` before the rename|\$bin/ornotes|\$quoted_root ornotes # refuses while the old CLI is in ~/.local/bin
+scripts/install-cli.sh :: was `ornotes` before the rename|\$bin/ornotes|every OR Notes build|'<!-- ornotes-skill-version: '|'"ornotes '|closed_quote\}' ornotes # refuses while the old CLI is in ~/.local/bin, by the CLI's rules
 apps/desktop/src/lib/nav/open.ts :: an old OR Notes link|before the rename, ornotes://|'ornotes://' # the router rewrites old links
 apps/desktop/src/lib/nav/deep-links.ts :: an old ornotes:// one|'ornotes://' # the app opens old links
 apps/desktop/src/lib/markdown/parse.ts :: An old ornotes:// link|'ornotes' # old links in Markdown route in the app
