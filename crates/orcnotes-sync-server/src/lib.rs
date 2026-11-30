@@ -73,7 +73,14 @@ pub struct AppState {
     pub log: LogSink,
     pub shutdown: watch::Receiver<bool>,
     pub keep_alive: Duration,
+    /// Runs between a stream's sign-in and its registration, so a test can
+    /// make a removal or a reconnect land there.
+    #[doc(hidden)]
+    pub before_stream_registers: Option<StreamHook>,
 }
+
+/// A test hook on a stream that is about to register.
+pub type StreamHook = Arc<dyn Fn(&AppState, &store::Machine) + Send + Sync>;
 
 impl AppState {
     pub fn log(&self, line: &str) {
@@ -87,6 +94,8 @@ pub struct Options {
     pub log: LogSink,
     pub keep_alive: Duration,
     pub lockout_rules: LockoutRules,
+    #[doc(hidden)]
+    pub before_stream_registers: Option<StreamHook>,
 }
 
 impl Default for Options {
@@ -96,6 +105,7 @@ impl Default for Options {
             log: Arc::new(|line: &str| println!("{line}")),
             keep_alive: KEEP_ALIVE,
             lockout_rules: LockoutRules::default(),
+            before_stream_registers: None,
         }
     }
 }
@@ -165,6 +175,7 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
         log: options.log,
         shutdown: shutdown_rx.clone(),
         keep_alive: options.keep_alive,
+        before_stream_registers: options.before_stream_registers,
     });
 
     let listener = tokio::net::TcpListener::bind((config.bind, config.port))

@@ -256,7 +256,11 @@ mod given_one_address_guessing_behind_a_proxy {
     const OTHER: &str = "198.51.100.9";
 
     async fn setup() -> TestService {
-        let service = TestService::start_with(Setup { trust_proxy: true }).await;
+        let service = TestService::start_with(Setup {
+            trust_proxy: true,
+            ..Setup::default()
+        })
+        .await;
         for _ in 0..5 {
             service
                 .try_sign_in(&support::wrong_secret(), Some(GUESSER))
@@ -314,7 +318,11 @@ mod given_twenty_wrong_tries_from_many_addresses {
     use super::*;
 
     async fn setup() -> TestService {
-        let service = TestService::start_with(Setup { trust_proxy: true }).await;
+        let service = TestService::start_with(Setup {
+            trust_proxy: true,
+            ..Setup::default()
+        })
+        .await;
         for n in 0..20 {
             let address = format!("198.51.100.{}", n % 4 + 1);
             service

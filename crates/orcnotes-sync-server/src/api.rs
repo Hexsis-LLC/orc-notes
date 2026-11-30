@@ -76,6 +76,22 @@ fn version(headers: &HeaderMap) -> Result<Option<String>, Response> {
     }
 }
 
+fn token_unknown() -> Response {
+    error(
+        StatusCode::UNAUTHORIZED,
+        "TOKEN_INVALID",
+        "This machine token isn't known to the service. It may have been replaced by a newer connect; connect the machine again with a new connect token from the web UI.",
+    )
+}
+
+fn removed() -> Response {
+    error(
+        StatusCode::FORBIDDEN,
+        "MACHINE_REMOVED",
+        "This machine was removed in the web UI. Add it again there and connect with the new connect token.",
+    )
+}
+
 /// Finds the machine a request's token belongs to, applies its rate limit,
 /// and records the request.
 fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Machine, Response> {
@@ -90,21 +106,11 @@ fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<Machine, Respon
     };
     let machine = match state.store.machine_by_token(&secrets::hash(token)) {
         Ok(Some(machine)) => machine,
-        Ok(None) => {
-            return Err(error(
-                StatusCode::UNAUTHORIZED,
-                "TOKEN_INVALID",
-                "This machine token isn't known to the service. It may have been replaced by a newer connect; connect the machine again with a new connect token from the web UI.",
-            ));
-        }
+        Ok(None) => return Err(token_unknown()),
         Err(failure) => return Err(store_failed(failure)),
     };
     if machine.removed_at.is_some() {
-        return Err(error(
-            StatusCode::FORBIDDEN,
-            "MACHINE_REMOVED",
-            "This machine was removed in the web UI. Add it again there and connect with the new connect token.",
-        ));
+        return Err(removed());
     }
     let now = state.clock.now();
     if let Err(wait) = state.machine_requests.check(&machine.uid, now) {
@@ -304,6 +310,9 @@ pub async fn stream(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
         Ok(machine) => machine,
         Err(response) => return response,
     };
+    if let Some(hook) = &state.before_stream_registers {
+        hook(&state, &machine);
+    }
     let changes = state.live.subscribe();
     let guard = match state.live.open(machine.id) {
         Ok(guard) => guard,
@@ -322,6 +331,25 @@ pub async fn stream(State(state): State<Arc<AppState>>, headers: HeaderMap) -> R
             );
         }
     };
+    // A removal or a new connect that committed after `authenticate` closed
+    // the machine's streams before this one registered, so look the token up
+    // again now that it has: a stream must never outlive its token.
+    let token_hash = bearer(&headers).map(secrets::hash).unwrap_or_default();
+    match state.store.machine_by_token(&token_hash) {
+        Ok(Some(current)) if current.removed_at.is_some() => {
+            drop(guard);
+            return removed();
+        }
+        Ok(Some(current)) if current.id == machine.id => {}
+        Ok(_) => {
+            drop(guard);
+            return token_unknown();
+        }
+        Err(failure) => {
+            drop(guard);
+            return store_failed(failure);
+        }
+    }
     let first = match hello_body(&state, &machine).and_then(|body| {
         Event::default()
             .event("hello")
