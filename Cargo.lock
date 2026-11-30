@@ -2973,6 +2973,54 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
+name = "orcnotes"
+version = "0.3.0"
+dependencies = [
+ "assert_cmd",
+ "clap",
+ "orcnotes-core",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "orcnotes-core"
+version = "0.3.0"
+dependencies = [
+ "dirs",
+ "percent-encoding",
+ "pulldown-cmark",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "time",
+]
+
+[[package]]
+name = "orcnotes-desktop"
+version = "0.3.0"
+dependencies = [
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "orcnotes-core",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-clipboard-manager",
+ "tauri-plugin-deep-link",
+ "tauri-plugin-opener",
+ "tauri-plugin-updater",
+ "tempfile",
+]
+
+[[package]]
 name = "ordered-multimap"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2990,54 +3038,6 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
-]
-
-[[package]]
-name = "ornotes"
-version = "0.3.0"
-dependencies = [
- "assert_cmd",
- "clap",
- "ornotes-core",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "ornotes-core"
-version = "0.3.0"
-dependencies = [
- "dirs",
- "percent-encoding",
- "pulldown-cmark",
- "rusqlite",
- "serde",
- "serde_json",
- "similar",
- "tempfile",
- "time",
-]
-
-[[package]]
-name = "ornotes-desktop"
-version = "0.3.0"
-dependencies = [
- "objc2",
- "objc2-app-kit",
- "objc2-foundation",
- "ornotes-core",
- "rusqlite",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-clipboard-manager",
- "tauri-plugin-deep-link",
- "tauri-plugin-opener",
- "tauri-plugin-updater",
- "tempfile",
 ]
 
 [[package]]

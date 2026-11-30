@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# Measure the ornotes CLI against the response-time targets of NFR-001 of
+# Measure the orcnotes CLI against the response-time targets of NFR-001 of
 # track tracking-health: with a release build and a workspace of 1,000
 # entries, 5,000 log lines, and about 100,000 settled checkpoint items,
 # reads average under 50 ms and writes under 100 ms, including a write that
 # opens a checkpoint and a `log add` with two follow-ups. Uses a temporary data folder, Claude Code folder, and
-# repository, so it never touches real OR Notes data or the installed skill.
+# repository, so it never touches real Orc Notes data or the installed skill.
 # Builds into CARGO_TARGET_DIR when set. The project's `bench` task runs
 # this. Exits 1 when a target is missed or a timed write didn't take effect.
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
-cargo build --release --quiet -p ornotes
+cargo build --release --quiet -p orcnotes
 TARGET="${CARGO_TARGET_DIR:-target}"
 case "$TARGET" in
   /*) ;;
   *) TARGET="$PWD/$TARGET" ;;
 esac
-BIN="$TARGET/release/ornotes"
+BIN="$TARGET/release/orcnotes"
 
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-export ORNOTES_DATA_DIR="$WORK/data"
+export ORCNOTES_DATA_DIR="$WORK/data"
 export CLAUDE_CONFIG_DIR="$WORK/claude"
 mkdir -p "$WORK/repo/.git"
 cd "$WORK/repo"

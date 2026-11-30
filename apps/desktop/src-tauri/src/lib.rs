@@ -1,4 +1,4 @@
-//! The OR Notes desktop app: a read-only view of what orchestrator agents
+//! The Orc Notes desktop app: a read-only view of what orchestrator agents
 //! track (`docs/design/desktop-app.md`). The commands read through a
 //! read-only store (ADR 0007); only the skill commands write, and only the
 //! skill's file.
@@ -27,13 +27,13 @@ pub fn run() {
     let state = AppState::from_env().unwrap_or_else(|error| {
         // Without an app-data folder there's nothing to read; the commands
         // report the missing database at a placeholder path.
-        eprintln!("[ornotes] {}", error.message);
-        AppState::new(std::env::temp_dir().join("ornotes-missing"), Host::System)
+        eprintln!("[orcnotes] {}", error.message);
+        AppState::new(std::env::temp_dir().join("orcnotes-missing"), Host::System)
     });
     if applog::open(state.dir()).is_ok() {
         applog::line(format!(
-            "OR Notes {} started; data folder {}",
-            ornotes_core::VERSION,
+            "Orc Notes {} started; data folder {}",
+            orcnotes_core::VERSION,
             state.dir().display()
         ));
     }
@@ -45,7 +45,7 @@ pub fn run() {
         .plugin(navigation::plugin());
     // The updater loads only once the release track turns updates on; until
     // then nothing in the app reaches the network (ADR 0007, ADR 0011).
-    if ornotes_core::updates::ENABLED {
+    if orcnotes_core::updates::ENABLED {
         builder = builder.plugin(updater::plugin());
     }
     let app = builder
@@ -77,7 +77,7 @@ pub fn run() {
                                 "NOT CENTRED"
                             };
                             let line = format!("chrome (debug): {verdict} {chrome:?}");
-                            eprintln!("[ornotes] {line}");
+                            eprintln!("[orcnotes] {line}");
                             applog::line(line);
                         }
                     });
@@ -102,7 +102,7 @@ pub fn run() {
         .manage(state)
         .invoke_handler(ipc::handler())
         .build(tauri::generate_context!())
-        .expect("the OR Notes app failed to start");
+        .expect("the Orc Notes app failed to start");
     app.run(|handle, event| {
         // The Dock icon brings a hidden window back.
         if let tauri::RunEvent::Reopen { .. } = event {

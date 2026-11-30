@@ -14,7 +14,7 @@ const card = (name: string, extra: Partial<WorkspaceCard>): WorkspaceCard => ({
 	last_activity_at: minutesAgo(60),
 	open_sessions: 0,
 	waiting_on_human: 0,
-	reference: `ornotes://${name}`,
+	reference: `orcnotes://${name}`,
 	...extra
 });
 
@@ -107,6 +107,6 @@ describe('Given no workspaces', () => {
 	afterEach(() => clearMocks());
 
 	it('Then the list says how a workspace is created', () => {
-		expect(screen.getByText(/ornotes init/)).toBeTruthy();
+		expect(screen.getByText(/orcnotes init/)).toBeTruthy();
 	});
 });

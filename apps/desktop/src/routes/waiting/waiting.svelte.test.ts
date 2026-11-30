@@ -46,7 +46,7 @@ const workspace = (args: Record<string, unknown>) => ({
 	workspace: { name: args.workspace, repo_root: null, created_at: '', last_activity_at: null },
 	sessions: testSessions,
 	workflows: [],
-	reference: `ornotes://${args.workspace}`
+	reference: `orcnotes://${args.workspace}`
 });
 
 const entry = (args: Record<string, unknown>) => ({
@@ -75,8 +75,8 @@ describe('Given entries needing the human in two workspaces', () => {
 	describe('When Waiting on you opens', () => {
 		beforeEach(async () => {
 			// Both workspaces last shown as maps.
-			localStorage.setItem('ornotes.view.or-notes', 'map');
-			localStorage.setItem('ornotes.view.skills', 'map');
+			localStorage.setItem('orcnotes.view.or-notes', 'map');
+			localStorage.setItem('orcnotes.view.skills', 'map');
 			mockBackend({
 				waiting_on_you: () => waiting,
 				workspace,
@@ -168,7 +168,7 @@ describe('Given a workspace last shown as the list, with an entry waiting on you
 
 	describe('When Waiting on you opens', () => {
 		beforeEach(async () => {
-			localStorage.setItem('ornotes.view.or-notes', 'list');
+			localStorage.setItem('orcnotes.view.or-notes', 'list');
 			mockBackend({ waiting_on_you: () => waiting, workspace, entry, human_note: humanNote });
 			render(Page);
 			await settle();

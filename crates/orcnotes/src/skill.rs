@@ -1,0 +1,292 @@
+//! The Orc Notes skill for Claude Code: embedded in the binary and installed
+//! into Claude Code's global skill folder with a marker naming the CLI version
+//! that wrote it and a hash of the skill's content.
+
+pub use orcnotes_core::skill::{
+    CLI_VERSION, CONFIG_DIR_ENV, CONTENT_HASH, Copy, Refresh, install, path, refresh, remove,
+    status,
+};
+use orcnotes_core::store::DATA_DIR_ENV;
+use orcnotes_core::{Error, ErrorCode, Result, detect};
+use std::path::{Path, PathBuf};
+
+/// Refuses a write while the skill isn't in order (FR-006), after
+/// [`refresh`] ran: `SKILL_MISSING` when there's no global copy and no current
+/// per-project copy, `SKILL_REFRESH_FAILED` when the refresh failed,
+/// `SKILL_NEWER_THAN_CLI` when a copy is newer than the CLI, and
+/// `SKILL_PROJECT_COPY_OUTDATED` when a per-project copy isn't current.
+/// Returns the current copy an agent reads: the global one, or else a
+/// per-project one. It reads only files, never the network.
+pub fn check(refresh: &Refresh, cwd: &Path) -> Result<PathBuf> {
+    let global_path = path()?;
+    let global = Copy::read(&global_path);
+    let projects: Vec<(PathBuf, Copy)> = project_paths(cwd)
+        .into_iter()
+        .map(|path| {
+            let copy = Copy::read(&path);
+            (path, copy)
+        })
+        .filter(|(_, copy)| *copy != Copy::Missing)
+        .collect();
+    let current_project = projects
+        .iter()
+        .find(|(_, copy)| *copy == Copy::Current)
+        .map(|(path, _)| path.clone());
+    if global == Copy::Missing && current_project.is_none() {
+        return Err(Error::new(
+            ErrorCode::SkillMissing,
+            format!(
+                "the Orc Notes skill isn't installed at {} and no current per-project copy exists: run `orcnotes skills install`, read the skill, then run `orcnotes skills ack`",
+                global_path.display()
+            ),
+        ));
+    }
+    if let Refresh::Failed { path, cause } = refresh {
+        return Err(Error::new(
+            ErrorCode::SkillRefreshFailed,
+            format!(
+                "couldn't refresh the Orc Notes skill at {} to {CLI_VERSION}: {cause}; fix that, then retry",
+                path.display()
+            ),
+        ));
+    }
+    let newer = std::iter::once((&global_path, &global))
+        .chain(projects.iter().map(|(path, copy)| (path, copy)))
+        .find_map(|(path, copy)| match copy {
+            Copy::Newer(version) => Some((path, version)),
+            _ => None,
+        });
+    if let Some((path, version)) = newer {
+        return Err(Error::new(
+            ErrorCode::SkillNewerThanCli,
+            format!(
+                "the Orc Notes skill at {} is version {version}, newer than this CLI's {CLI_VERSION}, and Orc Notes never downgrades it: install the newer CLI with `task install`, or remove that copy",
+                path.display()
+            ),
+        ));
+    }
+    let outdated: Vec<String> = projects
+        .iter()
+        .filter(|(_, copy)| *copy != Copy::Current)
+        .map(|(path, _)| path.display().to_string())
+        .collect();
+    if !outdated.is_empty() {
+        return Err(Error::new(
+            ErrorCode::SkillProjectCopyOutdated,
+            format!(
+                "the per-project copy of the Orc Notes skill at {} isn't this CLI's {CLI_VERSION} (content {CONTENT_HASH}): replace it with a copy of {}, or remove it, then retry",
+                outdated.join(" and "),
+                global_path.display()
+            ),
+        )
+        .with_details(serde_json::json!({ "paths": outdated })));
+    }
+    Ok(if global == Copy::Current {
+        global_path
+    } else {
+        current_project.unwrap_or(global_path)
+    })
+}
+
+/// Where per-project copies may be: `<root>/.claude/skills/orcnotes/SKILL.md`
+/// in the root of the worktree around `cwd` and in the main worktree's root.
+fn project_paths(cwd: &Path) -> Vec<PathBuf> {
+    let worktree = cwd.canonicalize().ok().and_then(|start| {
+        start
+            .ancestors()
+            .find(|dir| dir.join(".git").exists())
+            .map(Path::to_path_buf)
+    });
+    let main = detect::main_worktree_root(cwd).ok().flatten();
+    let mut roots: Vec<PathBuf> = Vec::new();
+    for root in worktree.into_iter().chain(main) {
+        if !roots.contains(&root) {
+            roots.push(root);
+        }
+    }
+    roots
+        .into_iter()
+        .map(|root| {
+            root.join(".claude")
+                .join("skills")
+                .join(orcnotes_core::names::SKILL)
+                .join("SKILL.md")
+        })
+        .collect()
+}
+
+/// Refuses to run a build that isn't the installed CLI with
+/// `NOT_INSTALLED_CLI`, unless both `ORCNOTES_DATA_DIR` and
+/// `CLAUDE_CONFIG_DIR` are set and non-empty, so such a build only ever
+/// touches the folders they name (FR-005).
+pub fn ensure_installed_cli() -> Result<()> {
+    let on_path = orcnotes_on_path();
+    if is_running(on_path.as_deref()) || is_isolated() {
+        return Ok(());
+    }
+    let running = std::env::current_exe()
+        .map(|exe| exe.display().to_string())
+        .unwrap_or_else(|_| "this orcnotes".to_owned());
+    let found = match &on_path {
+        Some(found) => format!("the `orcnotes` on PATH is {}", found.display()),
+        None => "no `orcnotes` is on PATH".to_owned(),
+    };
+    Err(Error::new(
+        ErrorCode::NotInstalledCli,
+        format!(
+            "{running} isn't the installed CLI ({found}): run the installed `orcnotes`, install this build with `task install`, or set both {DATA_DIR_ENV} and {CONFIG_DIR_ENV} to temporary folders to run it against them"
+        ),
+    ))
+}
+
+/// Whether both folders a build other than the installed CLI needs are set:
+/// `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR`, each non-empty.
+fn is_isolated() -> bool {
+    [DATA_DIR_ENV, CONFIG_DIR_ENV]
+        .into_iter()
+        .all(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+}
+
+/// Whether the running binary is the installed CLI, `on_path`, compared by
+/// canonical path so a symbolic link to it counts. A shim on PATH, such as
+/// asdf's, is a script and not the binary, so the installed binary run by its
+/// own path doesn't count; run through the shim, asdf puts it first on PATH.
+fn is_running(on_path: Option<&Path>) -> bool {
+    let running = std::env::current_exe().and_then(std::fs::canonicalize);
+    match (running, on_path.map(std::fs::canonicalize)) {
+        (Ok(running), Some(Ok(installed))) => running == installed,
+        _ => false,
+    }
+}
+
+/// The first executable `orcnotes` on PATH, as PATH names it, if any.
+fn orcnotes_on_path() -> Option<PathBuf> {
+    let name = format!("orcnotes{}", std::env::consts::EXE_SUFFIX);
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|folder| folder.join(&name))
+        .find(|candidate| is_executable(candidate))
+}
+
+/// Whether a path is a file a shell would run, following symbolic links.
+fn is_executable(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return false;
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        meta.is_file()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::cli::Cli;
+    use clap::CommandFactory;
+    use orcnotes_core::baseline;
+    use orcnotes_core::skill::SKILL;
+
+    // The skill describes the baseline (spec FR-033), so a baseline change
+    // must change the skill too.
+    mod given_the_embedded_skill {
+        use super::*;
+
+        #[test]
+        fn then_it_names_every_baseline_workflow() {
+            let missing: Vec<&str> = baseline::WORKFLOWS
+                .iter()
+                .map(|workflow| workflow.name)
+                .filter(|name| !SKILL.contains(&format!("`{name}`")))
+                .collect();
+            assert!(missing.is_empty(), "missing workflows: {missing:?}");
+        }
+
+        #[test]
+        fn then_it_names_every_baseline_status() {
+            let missing: Vec<String> = baseline::WORKFLOWS
+                .iter()
+                .flat_map(|workflow| workflow.statuses.iter().map(|status| status.name))
+                .filter(|name| !SKILL.contains(&format!("`{name}`")))
+                .map(str::to_owned)
+                .collect();
+            assert!(missing.is_empty(), "missing statuses: {missing:?}");
+        }
+
+        #[test]
+        fn then_it_names_every_top_level_command() {
+            let missing: Vec<String> = Cli::command()
+                .get_subcommands()
+                .map(|command| command.get_name().to_owned())
+                .filter(|name| !SKILL.contains(&format!("orcnotes {name}")))
+                .collect();
+            assert!(missing.is_empty(), "missing commands: {missing:?}");
+        }
+
+        #[test]
+        fn then_its_start_steps_run_init_before_session_list() {
+            let steps = section(SKILL, "## Start of every agent conversation");
+            let init = steps
+                .find("orcnotes init")
+                .expect("the steps name `orcnotes init`");
+            let list = steps
+                .find("orcnotes session list")
+                .expect("the steps name `orcnotes session list`");
+            assert!(
+                init < list,
+                "`orcnotes init` comes after `orcnotes session list`"
+            );
+        }
+
+        #[test]
+        fn then_its_install_steps_name_task_install_into_local_bin() {
+            let steps = section(SKILL, "## The skill itself");
+            assert!(steps.contains("`task install`") && steps.contains("`~/.local/bin`"));
+        }
+    }
+
+    mod given_a_marker_with_a_content_hash {
+        use orcnotes_core::skill::{Marker, marker};
+
+        #[test]
+        fn when_it_is_read_then_it_gives_the_version_and_the_hash() {
+            let text = "body\n<!-- orcnotes-skill-version: 1.2.3 content: abc123 -->\n";
+
+            assert_eq!(
+                marker(text),
+                Some(Marker {
+                    version: "1.2.3",
+                    content: Some("abc123"),
+                })
+            );
+        }
+    }
+
+    mod given_a_marker_without_a_content_hash {
+        use orcnotes_core::skill::{CLI_VERSION, marker};
+
+        fn text() -> String {
+            format!("body\n<!-- orcnotes-skill-version: {CLI_VERSION} -->\n")
+        }
+
+        #[test]
+        fn when_it_is_read_then_it_gives_no_hash() {
+            assert_eq!(marker(&text()).and_then(|found| found.content), None);
+        }
+
+        #[test]
+        fn when_it_is_checked_then_it_is_not_current_even_at_the_cli_version() {
+            assert!(!marker(&text()).unwrap().is_current());
+        }
+    }
+
+    /// The text of a `## ` section of the skill, up to the next one.
+    fn section<'a>(skill: &'a str, heading: &str) -> &'a str {
+        let start = skill.find(heading).expect("the skill has the section");
+        let rest = &skill[start + heading.len()..];
+        &rest[..rest.find("\n## ").unwrap_or(rest.len())]
+    }
+}

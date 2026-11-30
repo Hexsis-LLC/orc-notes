@@ -74,7 +74,7 @@ pub fn handle<R: Runtime>(app: &AppHandle<R>, id: &str) {
 
 /// Builds the app menu.
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
-    let about = MenuItemBuilder::with_id(Item::About.id(), "About OR Notes").build(app)?;
+    let about = MenuItemBuilder::with_id(Item::About.id(), "About Orc Notes").build(app)?;
     let settings = MenuItemBuilder::with_id(Item::Settings.id(), "Settings…")
         .accelerator("CmdOrCtrl+,")
         .build(app)?;
@@ -87,7 +87,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let refresh = MenuItemBuilder::with_id(Item::Refresh.id(), "Refresh")
         .accelerator("CmdOrCtrl+R")
         .build(app)?;
-    let app_menu = SubmenuBuilder::new(app, ornotes_core::names::PRODUCT)
+    let app_menu = SubmenuBuilder::new(app, orcnotes_core::names::PRODUCT)
         .item(&about)
         .separator()
         .item(&settings)

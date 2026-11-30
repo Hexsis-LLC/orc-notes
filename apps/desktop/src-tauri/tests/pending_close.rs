@@ -4,14 +4,14 @@
 
 mod support;
 
-use ornotes_desktop::commands;
+use orcnotes_desktop::commands;
 use serde_json::json;
 use support::every_read;
 
 /// The seeded workspace with its global instruction pending at close in s1.
 fn with_close_pending() -> support::Seeded {
     let seeded = support::seeded();
-    let conn = rusqlite::Connection::open(seeded.dir.path().join("ornotes.db")).unwrap();
+    let conn = rusqlite::Connection::open(seeded.dir.path().join("orcnotes.db")).unwrap();
     let instruction: i64 = seeded.global.trim_start_matches('i').parse().unwrap();
     conn.execute(
         "INSERT INTO pending_instructions (session_id, instruction_id, moment, write_count, due_at)
@@ -33,7 +33,7 @@ mod given_an_instruction_pending_at_close {
             (&status["state"], &status["schema_version"]),
             (
                 &json!("ready"),
-                &json!(ornotes_core::schema::SCHEMA_VERSION)
+                &json!(orcnotes_core::schema::SCHEMA_VERSION)
             )
         );
     }

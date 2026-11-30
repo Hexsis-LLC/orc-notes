@@ -1,10 +1,10 @@
 //! The app's updater (ADR 0011): Tauri's updater plugin, registered only
-//! while `ornotes_core::updates::ENABLED` is on, which it isn't until the
+//! while `orcnotes_core::updates::ENABLED` is on, which it isn't until the
 //! release track. Until then the plugin never loads and nothing here reaches
 //! the network.
 
-use ornotes_core::updates::{self, Release, ReleaseSource};
-use ornotes_core::{Error, ErrorCode};
+use orcnotes_core::updates::{self, Release, ReleaseSource};
+use orcnotes_core::{Error, ErrorCode};
 
 /// Where the app finds releases: the updater plugin's check, which the
 /// release track wires in when it turns updates on. Until then a check never
@@ -13,7 +13,7 @@ use ornotes_core::{Error, ErrorCode};
 pub struct AppReleaseSource;
 
 impl ReleaseSource for AppReleaseSource {
-    fn latest(&self) -> ornotes_core::Result<Release> {
+    fn latest(&self) -> orcnotes_core::Result<Release> {
         Err(Error::new(
             ErrorCode::InvalidInput,
             updates::DISABLED_REASON,

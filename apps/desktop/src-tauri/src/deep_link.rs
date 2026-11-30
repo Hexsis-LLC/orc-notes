@@ -1,4 +1,4 @@
-//! Deep links (ADR 0009, FR-017): macOS opens `ornotes://` references in the
+//! Deep links (ADR 0009, FR-017): macOS opens `orcnotes://` references in the
 //! app. The app brings its window forward and emits `open-reference`, and the
 //! front end routes the reference through the core's `resolve_reference`, as
 //! the Open reference field does. The front end also reads the launch URL
@@ -16,10 +16,10 @@ pub struct OpenReference {
     pub reference: String,
 }
 
-/// The `ornotes://` references among the URLs macOS opened, as text.
+/// The `orcnotes://` references among the URLs macOS opened, as text.
 pub fn references(urls: &[Url]) -> Vec<String> {
     urls.iter()
-        .filter(|url| url.scheme() == ornotes_core::names::SCHEME)
+        .filter(|url| url.scheme() == orcnotes_core::names::SCHEME)
         .map(Url::to_string)
         .collect()
 }

@@ -1,3 +1,3 @@
 fn main() {
-    ornotes_desktop::run();
+    orcnotes_desktop::run();
 }

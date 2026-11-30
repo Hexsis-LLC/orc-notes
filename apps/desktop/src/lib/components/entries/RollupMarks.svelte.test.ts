@@ -22,7 +22,7 @@ const rollup: Rollup = {
 
 describe("Given e4's roll-up with e33 and e40 waiting on you inside", () => {
 	beforeEach(() => {
-		localStorage.setItem('ornotes.view.or-notes', 'map');
+		localStorage.setItem('orcnotes.view.or-notes', 'map');
 		render(RollupMarks, { props: { rollup, workspace: 'or-notes', entry: 'e4' } });
 		flushSync();
 	});
@@ -97,7 +97,7 @@ describe('Given the roll-up on a Kanban card, which is one link', () => {
 
 describe('Given the roll-up on a list row, in a workspace shown as the list', () => {
 	beforeEach(async () => {
-		localStorage.setItem('ornotes.view.or-notes', 'list');
+		localStorage.setItem('orcnotes.view.or-notes', 'list');
 		render(RollupMarks, {
 			props: {
 				rollup,

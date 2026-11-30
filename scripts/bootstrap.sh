@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install every tool .tool-versions pins, through asdf, so a machine with only
-# asdf, Git, and basic Unix tools can set up, build, and test OR Notes. Adds
+# asdf, Git, and basic Unix tools can set up, build, and test Orc Notes. Adds
 # each missing asdf plugin at its pinned commit, installs each pinned version,
 # adds the Rust components, and checks that every pinned tool's commands
 # resolve to asdf's shims. It refuses, and exits 1, whenever something doesn't

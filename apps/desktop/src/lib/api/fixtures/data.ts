@@ -13,7 +13,7 @@ export const workspaces: WorkspaceCard[] = [
 		last_activity_at: minutesAgo(23),
 		open_sessions: 1,
 		waiting_on_human: 2,
-		reference: 'ornotes://or-notes'
+		reference: 'orcnotes://or-notes'
 	},
 	{
 		name: 'skills',
@@ -22,7 +22,7 @@ export const workspaces: WorkspaceCard[] = [
 		last_activity_at: minutesAgo(82),
 		open_sessions: 1,
 		waiting_on_human: 1,
-		reference: 'ornotes://skills'
+		reference: 'orcnotes://skills'
 	},
 	{
 		name: 'reading-list',
@@ -31,7 +31,7 @@ export const workspaces: WorkspaceCard[] = [
 		last_activity_at: minutesAgo(2900),
 		open_sessions: 2,
 		waiting_on_human: 0,
-		reference: 'ornotes://reading-list'
+		reference: 'orcnotes://reading-list'
 	},
 	{
 		name: 'hexsis-site',
@@ -40,7 +40,7 @@ export const workspaces: WorkspaceCard[] = [
 		last_activity_at: null,
 		open_sessions: 0,
 		waiting_on_human: 0,
-		reference: 'ornotes://hexsis-site'
+		reference: 'orcnotes://hexsis-site'
 	}
 ];
 
@@ -371,7 +371,7 @@ export const entries: Record<string, FixtureEntry[]> = {
 		}),
 		entry({
 			id: 'e17',
-			title: 'Propose logging the orchestrate skill in OR Notes',
+			title: 'Propose logging the orchestrate skill in Orc Notes',
 			workflow: 'work',
 			status: 'todo',
 			blocked_by: ['e20'],
@@ -382,7 +382,7 @@ export const entries: Record<string, FixtureEntry[]> = {
 					['created'],
 					'After the session log ships, update exaby73/skills.',
 					'todo',
-					'Propose logging the orchestrate skill in OR Notes'
+					'Propose logging the orchestrate skill in Orc Notes'
 				)
 			]
 		}),
@@ -432,14 +432,14 @@ export const entries: Record<string, FixtureEntry[]> = {
 				v(
 					300,
 					['created'],
-					'The plan needs this before the design pause.\n\nSee `ornotes://or-notes/entry/e4`.',
+					'The plan needs this before the design pause.\n\nSee `orcnotes://or-notes/entry/e4`.',
 					'open',
 					'Decide whether the app shows each session log'
 				),
 				v(
 					95,
 					['status', 'human_note'],
-					'The plan needs this before the design pause.\n\nSee `ornotes://or-notes/entry/e4`.',
+					'The plan needs this before the design pause.\n\nSee `orcnotes://or-notes/entry/e4`.',
 					'asked',
 					'Decide whether the app shows each session log',
 					logNote
@@ -472,7 +472,7 @@ export const entries: Record<string, FixtureEntry[]> = {
 		}),
 		entry({
 			id: 'e28',
-			title: 'Switch my own ornotes install to task install',
+			title: 'Switch my own orcnotes install to task install',
 			workflow: 'work',
 			status: 'todo',
 			blocked_by: ['e31'],
@@ -483,7 +483,7 @@ export const entries: Record<string, FixtureEntry[]> = {
 					['created'],
 					'After #23 merges.',
 					'todo',
-					'Switch my own ornotes install to task install'
+					'Switch my own orcnotes install to task install'
 				)
 			]
 		}),
@@ -534,14 +534,14 @@ export const entries: Record<string, FixtureEntry[]> = {
 				v(
 					1400,
 					['created'],
-					'Out of scope: OR Notes is offline.',
+					'Out of scope: Orc Notes is offline.',
 					'todo',
 					'Try a hosted sync service'
 				),
 				v(
 					1300,
 					['status', 'deleted'],
-					'Out of scope: OR Notes is offline.',
+					'Out of scope: Orc Notes is offline.',
 					'dropped',
 					'Try a hosted sync service',
 					null,
@@ -657,7 +657,7 @@ export const instructions: Instruction[] = [
 		harness: null,
 		cadence: 'start',
 		text: 'Say which session you are in when you resume one.',
-		reference: 'ornotes:///instruction/i1'
+		reference: 'orcnotes:///instruction/i1'
 	},
 	{
 		id: 'i2',
@@ -665,7 +665,7 @@ export const instructions: Instruction[] = [
 		harness: null,
 		cadence: 'close',
 		text: 'Before you close a session, write one log line that says where it ended.',
-		reference: 'ornotes:///instruction/i2'
+		reference: 'orcnotes:///instruction/i2'
 	},
 	{
 		id: 'i3',
@@ -673,7 +673,7 @@ export const instructions: Instruction[] = [
 		harness: 't3-code',
 		cadence: 'every:10',
 		text: 'Unlink merged pull requests from the thread.',
-		reference: 'ornotes:///instruction/i3'
+		reference: 'orcnotes:///instruction/i3'
 	},
 	{
 		id: 'i4',
@@ -681,7 +681,7 @@ export const instructions: Instruction[] = [
 		harness: 'claude-code',
 		cadence: 'start',
 		text: 'Run task setup before you start work in a checkout.',
-		reference: 'ornotes:///instruction/i4'
+		reference: 'orcnotes:///instruction/i4'
 	},
 	{
 		id: 'i6',
@@ -689,7 +689,7 @@ export const instructions: Instruction[] = [
 		harness: null,
 		cadence: 'start',
 		text: 'Deliver every change through Cadre, and read .cadre/workflow.md first.',
-		reference: 'ornotes://or-notes/instruction/i6'
+		reference: 'orcnotes://or-notes/instruction/i6'
 	},
 	{
 		id: 'i7',
@@ -697,6 +697,6 @@ export const instructions: Instruction[] = [
 		harness: null,
 		cadence: 'every:20',
 		text: 'Run task check before you push.',
-		reference: 'ornotes://or-notes/instruction/i7'
+		reference: 'orcnotes://or-notes/instruction/i7'
 	}
 ];

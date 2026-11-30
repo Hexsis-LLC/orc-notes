@@ -1,6 +1,6 @@
 [package]
-name = "ornotes-desktop"
-description = "The OR Notes desktop app, a read-only view of what orchestrator agents track."
+name = "orcnotes-desktop"
+description = "The Orc Notes desktop app, a read-only view of what orchestrator agents track."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -8,18 +8,18 @@ license.workspace = true
 repository.workspace = true
 
 [lib]
-name = "ornotes_desktop"
+name = "orcnotes_desktop"
 path = "src/lib.rs"
 
 [[bin]]
-name = "ornotes-desktop"
+name = "orcnotes-desktop"
 path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "~2.7.6", features = [] }
 
 [dependencies]
-ornotes-core = { path = "../../../crates/ornotes-core" }
+orcnotes-core = { path = "../../../crates/orcnotes-core" }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 tauri = { version = "~2.12.7", features = [] }
 tauri-plugin-clipboard-manager = "~2.5.0"

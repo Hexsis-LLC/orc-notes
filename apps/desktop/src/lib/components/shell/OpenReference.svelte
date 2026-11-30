@@ -1,5 +1,5 @@
 <!--
-	Open reference (Cmd+L): paste an ornotes:// reference and go to what it
+	Open reference (Cmd+L): paste an orcnotes:// reference and go to what it
 	names (FR-018). A reference that's malformed or names nothing shows a
 	clear message, and the current view stays as it was.
 -->

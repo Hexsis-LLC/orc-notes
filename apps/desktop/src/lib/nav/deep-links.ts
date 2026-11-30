@@ -5,7 +5,7 @@ import { onOpenReference } from '$lib/api';
 import { openReference } from './open';
 
 /**
- * Routes every ornotes:// reference macOS opens through the same router as
+ * Routes every orcnotes:// reference macOS opens through the same router as
  * the Open reference field (ADR 0009): the one that launched the app, which
  * arrived before anything listened, then each one opened while it runs.
  * Returns a function that stops it.
@@ -16,7 +16,7 @@ export function listenForDeepLinks(): () => void {
 	void getCurrent()
 		.then((urls) => {
 			for (const url of urls ?? []) {
-				if (url.startsWith('ornotes://')) void openReference(url);
+				if (url.startsWith('orcnotes://')) void openReference(url);
 			}
 		})
 		.catch(() => {});

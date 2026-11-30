@@ -41,7 +41,7 @@
 			<div class="empty">
 				<p>No workspaces yet.</p>
 				<p class="hint">
-					An agent creates one when it runs <code>ornotes init</code> in a repository, and it shows here
+					An agent creates one when it runs <code>orcnotes init</code> in a repository, and it shows here
 					straight away.
 				</p>
 				<a class="add first" href={resolve('/add-project')}><Icon name="plus" />Add a project</a>

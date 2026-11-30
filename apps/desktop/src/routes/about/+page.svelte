@@ -1,9 +1,9 @@
 <!--
 	Settings (FR-036, FR-037): updates, with the update-check switch the CLI
 	shares; the app's, the CLI's, and the skill's versions with their update
-	actions; and About. Updates are built and switched off until OR Notes is
+	actions; and About. Updates are built and switched off until Orc Notes is
 	published, so every action that needs a release is disabled and says why.
-	Changing anything here touches only OR Notes itself (ADR 0007).
+	Changing anything here touches only Orc Notes itself (ADR 0007).
 -->
 <script lang="ts">
 	import { openUrl } from '@tauri-apps/plugin-opener';
@@ -25,7 +25,7 @@
 
 	setCrumbs(() => [{ label: 'Settings' }]);
 
-	// The menu's About OR Notes opens Settings at its About section.
+	// The menu's About Orc Notes opens Settings at its About section.
 	function scrollWhenAsked(section: HTMLElement) {
 		if (page.state.section === 'about') section.scrollIntoView({ block: 'start' });
 	}
@@ -40,8 +40,8 @@
 	);
 
 	function describe(availability: Availability): string {
-		if (availability.state === 'newer') return `OR Notes ${availability.version} is available.`;
-		if (availability.state === 'up_to_date') return 'OR Notes is up to date.';
+		if (availability.state === 'newer') return `Orc Notes ${availability.version} is available.`;
+		if (availability.state === 'up_to_date') return 'Orc Notes is up to date.';
 		return 'No check has run yet.';
 	}
 
@@ -90,7 +90,7 @@
 	<SettingsGroup id="updates-title" title="Updates">
 		<SettingsRow id="auto-check" label="Check for updates automatically">
 			{#snippet value()}
-				<span>At most once a day. The <code>ornotes</code> CLI shares this setting.</span>
+				<span>At most once a day. The <code>orcnotes</code> CLI shares this setting.</span>
 			{/snippet}
 			{#snippet control()}
 				<Switch
@@ -144,7 +144,7 @@
 					</ActionButton>
 				{/snippet}
 			</SettingsRow>
-			<SettingsRow label="ornotes CLI">
+			<SettingsRow label="orcnotes CLI">
 				{#snippet value()}
 					{#if v.cli.found}
 						<span class="v">{v.cli.version ?? 'unknown version'}</span>
@@ -243,7 +243,7 @@
 			<div class="about" {@attach scrollWhenAsked}>
 				<SettingsGroup id="about-title" title="About">
 					<SettingsRow label="Version">
-						{#snippet value()}<span class="v">OR Notes {v.app.version}</span>{/snippet}
+						{#snippet value()}<span class="v">Orc Notes {v.app.version}</span>{/snippet}
 					</SettingsRow>
 					<SettingsRow label="Licence">
 						{#snippet value()}<span>{about.license}</span>{/snippet}

@@ -3,8 +3,8 @@
 
 mod support;
 
-use ornotes_desktop::commands;
-use ornotes_desktop::state::AppState;
+use orcnotes_desktop::commands;
+use orcnotes_desktop::state::AppState;
 use std::path::PathBuf;
 
 /// A state with no database, on a host whose Claude Code folder is
@@ -17,7 +17,7 @@ fn state() -> (tempfile::TempDir, AppState, tempfile::TempDir) {
 
 fn skill_path() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("skills").join("ornotes").join("SKILL.md");
+    let path = dir.path().join("skills").join("orcnotes").join("SKILL.md");
     (dir, path)
 }
 
@@ -32,7 +32,7 @@ mod given_no_installed_skill {
             (&status["installed"], &status["version"]),
             (
                 &serde_json::json!(true),
-                &serde_json::json!(ornotes_core::VERSION)
+                &serde_json::json!(orcnotes_core::VERSION)
             )
         );
     }
@@ -66,7 +66,7 @@ mod given_an_older_installed_skill {
     fn setup() -> (tempfile::TempDir, PathBuf) {
         let (dir, path) = skill_path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(&path, "old\n<!-- ornotes-skill-version: 0.0.1 -->\n").unwrap();
+        std::fs::write(&path, "old\n<!-- orcnotes-skill-version: 0.0.1 -->\n").unwrap();
         (dir, path)
     }
 
@@ -74,7 +74,7 @@ mod given_an_older_installed_skill {
     fn when_it_is_updated_then_it_is_at_the_apps_version() {
         let (_dir, path) = setup();
         let status = commands::skill_update_at("claude-code", &path).unwrap();
-        assert_eq!(status["version"], serde_json::json!(ornotes_core::VERSION));
+        assert_eq!(status["version"], serde_json::json!(orcnotes_core::VERSION));
     }
 
     #[test]

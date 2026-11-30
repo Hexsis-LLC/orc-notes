@@ -30,7 +30,7 @@ describe('Given a workspace with instruction i6 and the work workflow', () => {
 						harness: null,
 						cadence: 'start',
 						text: 'Deliver through Cadre.',
-						reference: 'ornotes://or-notes/instruction/i6'
+						reference: 'orcnotes://or-notes/instruction/i6'
 					}
 				],
 				workflows

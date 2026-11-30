@@ -9,7 +9,7 @@ import svelteConfig from './svelte.config.js';
 // that can open one.
 const networkApis = ['fetch', 'XMLHttpRequest', 'WebSocket', 'EventSource'];
 const networkMessage =
-	'OR Notes makes no network connection (NFR-001); read data through the Tauri commands in src/lib/api.';
+	'Orc Notes makes no network connection (NFR-001); read data through the Tauri commands in src/lib/api.';
 
 export default ts.config(
 	{ ignores: ['.svelte-kit/', 'build/', 'node_modules/', 'src-tauri/'] },

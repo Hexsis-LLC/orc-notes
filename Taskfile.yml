@@ -8,12 +8,12 @@ tasks:
       - ./scripts/install-skills.sh
 
   install:
-    desc: Install the ornotes CLI from this checkout into ~/.local/bin, which must come before any other ornotes on PATH
+    desc: Install the orcnotes CLI from this checkout into ~/.local/bin, which must come before any other orcnotes on PATH
     cmds:
       - ./scripts/install-cli.sh
 
   app:dev:
-    desc: Run the desktop app from this checkout, read-only on your real OR Notes database (see docs/development/desktop-app.md)
+    desc: Run the desktop app from this checkout, read-only on your real Orc Notes database (see docs/development/desktop-app.md)
     dir: apps/desktop
     cmds:
       - pnpm install --frozen-lockfile
@@ -33,7 +33,7 @@ tasks:
       - task: app:check
       - cargo fmt --all --check
       - cargo clippy --locked --workspace --all-targets -- -D warnings
-      - cargo test --locked --workspace --exclude ornotes-desktop
+      - cargo test --locked --workspace --exclude orcnotes-desktop
       # The desktop tests run with every path to real data pointing nowhere.
       - scripts/test-desktop.sh
 

@@ -4,8 +4,8 @@
 //! copies that are out of date, and the About details.
 
 use crate::state::AppState;
-use ornotes_core::skill::{self, Copy};
-use ornotes_core::{skill_ack, updates, workspace};
+use orcnotes_core::skill::{self, Copy};
+use orcnotes_core::{skill_ack, updates, workspace};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -106,7 +106,10 @@ fn copy_name(copy: &Copy) -> &'static str {
 }
 
 /// The skill's status for `harness`, at `path`.
-pub fn skill_status_at(harness: &str, path: &std::path::Path) -> ornotes_core::Result<SkillStatus> {
+pub fn skill_status_at(
+    harness: &str,
+    path: &std::path::Path,
+) -> orcnotes_core::Result<SkillStatus> {
     let status = skill::status_at(path)?;
     Ok(SkillStatus {
         harness: harness.to_owned(),
@@ -153,7 +156,7 @@ pub fn cli_on_login_shell() -> CliVersion {
         .ok()
         .filter(|shell| !shell.is_empty())
         .unwrap_or_else(|| "/bin/zsh".to_owned());
-    let path = output_of(&shell, &["-l", "-c", "command -v ornotes"])
+    let path = output_of(&shell, &["-l", "-c", "command -v orcnotes"])
         .and_then(|found| found.lines().last().map(str::to_owned))
         .filter(|found| PathBuf::from(found).is_absolute());
     let version = path.as_deref().and_then(|found| {
@@ -162,14 +165,14 @@ pub fn cli_on_login_shell() -> CliVersion {
     });
     CliVersion {
         found: path.is_some(),
-        matches: version.as_deref() == Some(ornotes_core::VERSION),
+        matches: version.as_deref() == Some(orcnotes_core::VERSION),
         version,
         path,
     }
 }
 
 /// The per-project copies of the skill in each workspace's repository that
-/// aren't the app's: `<repo>/.claude/skills/ornotes/SKILL.md`, as the CLI
+/// aren't the app's: `<repo>/.claude/skills/orcnotes/SKILL.md`, as the CLI
 /// looks for them. A missing copy isn't listed.
 pub fn project_copies(state: &AppState) -> Vec<ProjectCopy> {
     let workspaces = state.read(|tx| workspace::list(tx)).unwrap_or_default();
@@ -180,7 +183,7 @@ pub fn project_copies(state: &AppState) -> Vec<ProjectCopy> {
             let path = root
                 .join(".claude")
                 .join("skills")
-                .join(ornotes_core::names::SKILL)
+                .join(orcnotes_core::names::SKILL)
                 .join("SKILL.md");
             let copy = Copy::read(&path);
             (!matches!(copy, Copy::Missing | Copy::Current)).then(|| ProjectCopy {
@@ -213,7 +216,7 @@ pub fn app_versions(state: &AppState) -> Versions {
 
 /// Every version, with the CLI and the skills already found.
 pub fn versions_with(state: &AppState, cli: CliVersion, skills: Vec<SkillStatus>) -> Versions {
-    let app = ornotes_core::VERSION;
+    let app = orcnotes_core::VERSION;
     let mismatch = cli.version.as_deref().is_some_and(|version| version != app)
         || skills
             .iter()

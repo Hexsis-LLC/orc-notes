@@ -3,7 +3,7 @@
 //! such as one WebKit's context menu would open in place, is refused, and an
 //! http, https, or mailto one goes to the default app instead.
 
-use ornotes_desktop::navigation::{Decision, app_url, decide};
+use orcnotes_desktop::navigation::{Decision, app_url, decide};
 use tauri::Url;
 
 fn url(text: &str) -> Url {

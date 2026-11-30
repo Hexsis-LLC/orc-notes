@@ -17,7 +17,7 @@ describe('Given a copy link for an entry', () => {
 
 	beforeEach(async () => {
 		backend = mockBackend({
-			build_reference: () => ({ reference: 'ornotes://or-notes/entry/e12' })
+			build_reference: () => ({ reference: 'orcnotes://or-notes/entry/e12' })
 		});
 		render(CopyLink, { props: { target: { kind: 'entry', workspace: 'or-notes', entry: 'e12' } } });
 		await userEvent.click(screen.getByRole('button', { name: /copy link/i }));
@@ -37,7 +37,7 @@ describe('Given a copy link for an entry', () => {
 	});
 
 	it('Then the clipboard holds the reference', () => {
-		expect(backend.clipboard).toEqual(['ornotes://or-notes/entry/e12']);
+		expect(backend.clipboard).toEqual(['orcnotes://or-notes/entry/e12']);
 	});
 
 	it('Then a toast says "Link copied", announced politely', () => {

@@ -18,7 +18,7 @@ describe('Given a workspace last viewed as a map', () => {
 
 describe('Given a stored view the app does not know', () => {
 	it('When the workspace opens, then it opens in the list view', () => {
-		localStorage.setItem('ornotes.view.or-notes', 'gallery');
+		localStorage.setItem('orcnotes.view.or-notes', 'gallery');
 
 		expect(lastView('or-notes')).toBe('list');
 	});
@@ -62,7 +62,7 @@ describe("Given a session's map panned and zoomed to (-120, 40) at 50%", () => {
 
 describe('Given a stored map view that is not a camera', () => {
 	it('When the map opens, then it has no remembered view', () => {
-		localStorage.setItem('ornotes.camera.or-notes', '{"x":0,"y":0,"zoom":"far"}');
+		localStorage.setItem('orcnotes.camera.or-notes', '{"x":0,"y":0,"zoom":"far"}');
 
 		expect(rememberedCamera('or-notes')).toBeNull();
 	});

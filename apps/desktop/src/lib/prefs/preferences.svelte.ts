@@ -9,10 +9,10 @@ import { isCamera, type Camera } from '$lib/components/map/camera';
 export type EntriesView = 'list' | 'map' | 'kanban';
 
 const views: readonly EntriesView[] = ['list', 'map', 'kanban'];
-const viewKey = (workspace: string) => `ornotes.view.${workspace}`;
-const fogKey = 'ornotes.showDismissedFog';
-const mapKeyKey = 'ornotes.showMapKey';
-const cameraKey = (map: string) => `ornotes.camera.${map}`;
+const viewKey = (workspace: string) => `orcnotes.view.${workspace}`;
+const fogKey = 'orcnotes.showDismissedFog';
+const mapKeyKey = 'orcnotes.showMapKey';
+const cameraKey = (map: string) => `orcnotes.camera.${map}`;
 
 function read(key: string): string | null {
 	try {

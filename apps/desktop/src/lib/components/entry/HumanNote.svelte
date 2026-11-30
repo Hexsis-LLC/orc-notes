@@ -78,7 +78,7 @@
 		{#if requested}
 			<p>
 				A person asked for a human note on this entry. An agent writes one with
-				<code>ornotes entry human-note set {entry}</code>.
+				<code>orcnotes entry human-note set {entry}</code>.
 			</p>
 		{:else}
 			<p>No human note yet.</p>

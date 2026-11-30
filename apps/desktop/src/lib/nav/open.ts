@@ -4,7 +4,7 @@ import { api, ApiError } from '$lib/api';
 
 /**
  * The one router every reference goes through: the Open reference field,
- * a deep link, and an ornotes:// link in Markdown (ADR 0009). The core
+ * a deep link, and an orcnotes:// link in Markdown (ADR 0009). The core
  * parses and resolves the reference, then the app goes to its route. On
  * failure the current view stays as it was and the error comes back.
  */
@@ -15,7 +15,7 @@ export async function openReference(
 	if (!reference) {
 		return {
 			ok: false,
-			error: new ApiError('INVALID_REFERENCE', 'Paste a reference that starts with ornotes://.')
+			error: new ApiError('INVALID_REFERENCE', 'Paste a reference that starts with orcnotes://.')
 		};
 	}
 	try {

@@ -3,10 +3,10 @@
 
 mod support;
 
-use ornotes_core::entry::{self, NewEntry};
-use ornotes_core::types::HumanNote;
-use ornotes_core::{Store, session, workspace};
-use ornotes_desktop::commands::{self, FilterArgs, ScopeArgs};
+use orcnotes_core::entry::{self, NewEntry};
+use orcnotes_core::types::HumanNote;
+use orcnotes_core::{Store, session, workspace};
+use orcnotes_desktop::commands::{self, FilterArgs, ScopeArgs};
 use serde_json::{Value, json};
 
 /// The seeded workspace, with e4, asked of the human, inside e3, which is

@@ -6,7 +6,7 @@ export const eventNames = {
 	dataChanged: 'data-changed',
 	/** The person chose Refresh from the app menu (Cmd+R). */
 	refresh: 'refresh',
-	/** macOS opened an ornotes:// reference. */
+	/** macOS opened an orcnotes:// reference. */
 	openReference: 'open-reference',
 	/** The person chose About, Open Reference, or Copy Link from the app menu. */
 	menu: 'menu'

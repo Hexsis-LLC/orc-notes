@@ -4,9 +4,9 @@
 
 mod support;
 
-use ornotes_desktop::commands::{self, FilterArgs, ScopeArgs, SetupArgs, TargetArgs};
-use ornotes_desktop::ipc::COMMANDS;
-use ornotes_desktop::state::AppState;
+use orcnotes_desktop::commands::{self, FilterArgs, ScopeArgs, SetupArgs, TargetArgs};
+use orcnotes_desktop::ipc::COMMANDS;
+use orcnotes_desktop::state::AppState;
 use serde_json::{Value, json};
 
 const MANIFEST: &str = concat!(env!("CARGO_MANIFEST_DIR"));
@@ -175,7 +175,7 @@ mod given_the_content_security_policy {
 /// What a write would change: SQLite's data version as another connection
 /// sees it, every table's row count, and the newest version ID.
 fn fingerprint(dir: &std::path::Path) -> (i64, Vec<(String, i64)>, Option<i64>) {
-    let conn = rusqlite::Connection::open(dir.join("ornotes.db")).unwrap();
+    let conn = rusqlite::Connection::open(dir.join("orcnotes.db")).unwrap();
     let data_version: i64 = conn
         .pragma_query_value(None, "data_version", |row| row.get(0))
         .unwrap();
@@ -224,7 +224,7 @@ fn run_every_read(state: &AppState) {
     let target: TargetArgs =
         serde_json::from_value(json!({"kind": "workspace", "workspace": "ws"})).unwrap();
     let _ = commands::build_reference(&target);
-    let _ = commands::resolve_reference(state, "ornotes://ws/entry/e1");
+    let _ = commands::resolve_reference(state, "orcnotes://ws/entry/e1");
     let _ = commands::setup_prompt(&SetupArgs {
         harness: "claude-code".to_owned(),
         ..Default::default()
@@ -237,7 +237,7 @@ fn run_every_read(state: &AppState) {
 /// Every file the reads may leave in the data folder: the database, and the
 /// index files SQLite keeps beside a WAL database, which a read-only open
 /// creates when they're missing (ADR 0007). No backup, copy, or other file.
-const BESIDE_THE_DATABASE: [&str; 3] = ["ornotes.db", "ornotes.db-shm", "ornotes.db-wal"];
+const BESIDE_THE_DATABASE: [&str; 3] = ["orcnotes.db", "orcnotes.db-shm", "orcnotes.db-wal"];
 
 mod given_a_seeded_database {
     use super::*;

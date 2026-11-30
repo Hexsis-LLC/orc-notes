@@ -10,12 +10,12 @@ import Page from './+page.svelte';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
 
-// The page's history state; the menu's About OR Notes names the About section.
+// The page's history state; the menu's About Orc Notes names the About section.
 const address = vi.hoisted(() => ({ state: {} as { section?: 'about' } }));
 vi.mock('$app/state', () => ({ page: address }));
 
 const disabledReason =
-	"Updates aren't available yet: OR Notes isn't published, so there's no release to check for or download.";
+	"Updates aren't available yet: Orc Notes isn't published, so there's no release to check for or download.";
 
 const updateStatus = (checkForUpdates = true) => ({
 	enabled: false,
@@ -33,7 +33,7 @@ const updateStatus = (checkForUpdates = true) => ({
 
 const skill = (installed: boolean, version: string | null): SkillStatus => ({
 	harness: 'claude-code',
-	path: '/tmp/claude/skills/ornotes/SKILL.md',
+	path: '/tmp/claude/skills/orcnotes/SKILL.md',
 	installed,
 	version,
 	content: installed ? 'abcdef0123456789' : null,
@@ -53,7 +53,7 @@ function backend(
 			project_copies: [
 				{
 					workspace: 'skills',
-					path: '/dev/skills/.claude/skills/ornotes/SKILL.md',
+					path: '/dev/skills/.claude/skills/orcnotes/SKILL.md',
 					copy: 'outdated'
 				}
 			],
@@ -83,7 +83,7 @@ async function show() {
 	flushSync();
 }
 
-const found = { found: true, version: '0.2.0', path: '/usr/local/bin/ornotes' };
+const found = { found: true, version: '0.2.0', path: '/usr/local/bin/orcnotes' };
 
 describe('Given an older skill and a CLI that reports a version', () => {
 	let calls: Backend;
@@ -96,7 +96,7 @@ describe('Given an older skill and a CLI that reports a version', () => {
 	afterEach(() => clearMocks());
 
 	it("Then the screen shows the CLI's version and path", () => {
-		expect(screen.getByText('/usr/local/bin/ornotes')).toBeTruthy();
+		expect(screen.getByText('/usr/local/bin/orcnotes')).toBeTruthy();
 	});
 
 	it("Then the screen shows the skill's path and version", () => {
@@ -116,7 +116,7 @@ describe('Given an older skill and a CLI that reports a version', () => {
 
 		it('Then the screen says agents acknowledge it before their next write', async () => {
 			expect((await screen.findByText(/run/)).textContent).toMatch(
-				/reread the skill and run ornotes skills ack before their next write/
+				/reread the skill and run orcnotes skills ack before their next write/
 			);
 		});
 	});
@@ -210,7 +210,7 @@ describe('Given a skill folder the core refuses to touch', () => {
 	});
 });
 
-describe('Given this build, with updates switched off until OR Notes is published', () => {
+describe('Given this build, with updates switched off until Orc Notes is published', () => {
 	let calls: Backend;
 
 	beforeEach(async () => {
@@ -256,7 +256,7 @@ describe('Given this build, with updates switched off until OR Notes is publishe
 		});
 
 		it('Then the out-of-date project copy is listed with its workspace', () => {
-			expect(screen.getByText('/dev/skills/.claude/skills/ornotes/SKILL.md')).toBeTruthy();
+			expect(screen.getByText('/dev/skills/.claude/skills/orcnotes/SKILL.md')).toBeTruthy();
 		});
 
 		it('Then About names the MIT licence and the repository', () => {
@@ -293,7 +293,7 @@ describe('Given this build, with updates switched off until OR Notes is publishe
 	});
 });
 
-describe('Given About OR Notes chosen from the app menu', () => {
+describe('Given About Orc Notes chosen from the app menu', () => {
 	let scrolled: string[];
 
 	beforeEach(async () => {

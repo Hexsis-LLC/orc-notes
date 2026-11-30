@@ -4,8 +4,8 @@
 
 use crate::error::{CommandError, CommandResult};
 use crate::versions::{self, CliVersion};
-use ornotes_core::read_only::{self, DatabaseStatus, Opened, ReadOnlyStore};
-use ornotes_core::skill;
+use orcnotes_core::read_only::{self, DatabaseStatus, Opened, ReadOnlyStore};
+use orcnotes_core::skill;
 use rusqlite::Transaction;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -27,7 +27,7 @@ pub enum Host {
 
 impl Host {
     /// Where the skill is installed.
-    pub fn skill_path(&self) -> ornotes_core::Result<PathBuf> {
+    pub fn skill_path(&self) -> orcnotes_core::Result<PathBuf> {
         match self {
             Host::System => skill::path(),
             Host::Fixed { claude_config, .. } => Ok(skill::path_in(claude_config)),
@@ -61,11 +61,11 @@ impl AppState {
         }
     }
 
-    /// The state for the data folder the CLI uses, `ORNOTES_DATA_DIR` or the
+    /// The state for the data folder the CLI uses, `ORCNOTES_DATA_DIR` or the
     /// app-data folder, on the person's machine.
     pub fn from_env() -> CommandResult<AppState> {
         Ok(AppState::new(
-            ornotes_core::store::data_dir()?,
+            orcnotes_core::store::data_dir()?,
             Host::System,
         ))
     }
@@ -87,7 +87,7 @@ impl AppState {
     /// open, and refusing with the database's state when it isn't ready.
     pub fn read<T>(
         &self,
-        f: impl FnOnce(&Transaction<'_>) -> ornotes_core::Result<T>,
+        f: impl FnOnce(&Transaction<'_>) -> orcnotes_core::Result<T>,
     ) -> CommandResult<T> {
         let mut guard = self
             .store

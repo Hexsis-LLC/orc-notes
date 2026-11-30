@@ -2,7 +2,7 @@
 //! `refresh` event instead of reloading the webview, and the other items the
 //! front end acts on reach it as a `menu` event naming the item.
 
-use ornotes_desktop::menu::{Item, event_for};
+use orcnotes_desktop::menu::{Item, event_for};
 use serde_json::json;
 
 mod given_the_menu_items {
@@ -66,7 +66,7 @@ mod given_the_menu_items {
 }
 
 mod given_a_data_folder_that_doesnt_exist {
-    use ornotes_desktop::applog;
+    use orcnotes_desktop::applog;
 
     #[test]
     fn when_the_log_opens_then_its_folder_is_the_users_alone() {

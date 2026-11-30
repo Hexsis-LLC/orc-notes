@@ -15,7 +15,7 @@ function cards(...names: string[]): Cards {
 			last_activity_at: null,
 			open_sessions: 0,
 			waiting_on_human: 0,
-			reference: `ornotes://${name}`
+			reference: `orcnotes://${name}`
 		}))
 	};
 }
@@ -151,7 +151,7 @@ describe('Given a live query keyed by the workspace it reads', () => {
 							},
 							sessions: [],
 							workflows: [],
-							reference: 'ornotes://or-notes'
+							reference: 'orcnotes://or-notes'
 						}
 					: new Promise(() => {})
 		});

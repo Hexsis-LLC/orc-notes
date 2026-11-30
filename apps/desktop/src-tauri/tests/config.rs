@@ -14,12 +14,12 @@ mod given_the_tauri_config {
 
     #[test]
     fn then_the_identifier_is_the_one_adr_0002_names() {
-        assert_eq!(config()["identifier"], "com.exaby73.ornotes");
+        assert_eq!(config()["identifier"], "com.hexsis.orcnotes");
     }
 
     #[test]
     fn then_the_product_name_is_or_notes() {
-        assert_eq!(config()["productName"], "OR Notes");
+        assert_eq!(config()["productName"], "Orc Notes");
     }
 
     #[test]
@@ -79,10 +79,10 @@ mod given_the_tauri_config {
     }
 
     #[test]
-    fn then_it_registers_the_ornotes_scheme() {
+    fn then_it_registers_the_orcnotes_scheme() {
         assert_eq!(
             config()["plugins"]["deep-link"]["desktop"]["schemes"],
-            serde_json::json!(["ornotes"])
+            serde_json::json!(["orcnotes"])
         );
     }
 

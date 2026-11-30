@@ -1,0 +1,910 @@
+//! Workspaces: one per repository, or named for work outside any repository
+//! (spec FR-003 to FR-006).
+
+use crate::baseline;
+use crate::clock;
+use crate::detect::Locator;
+use crate::error::{Error, ErrorCode, Result};
+use crate::instruction;
+use crate::session::Session;
+use crate::types::{StalenessRule, UserSaid, slugify, validate_slug};
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::Path;
+
+/// A workspace as agents see it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Workspace {
+    #[serde(skip)]
+    pub id: i64,
+    pub name: String,
+    pub repo_root: Option<String>,
+    pub created_at: String,
+    pub last_activity_at: Option<String>,
+    /// Its idle-after staleness rule: an open session idle longer than this
+    /// is stale (spec FR-041). Shown as a duration such as `3d`, or null.
+    pub idle_after: Option<StalenessRule>,
+}
+
+const SELECT: &str = "SELECT w.id, w.name, w.repo_root, w.created_at,
+        (SELECT MAX(s.last_activity_at) FROM sessions s
+          WHERE s.workspace_id = w.id AND s.deleted_at IS NULL),
+        w.session_idle_after_secs
+     FROM workspaces w";
+
+fn from_row(row: &Row<'_>) -> rusqlite::Result<Workspace> {
+    Ok(Workspace {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        repo_root: row.get(2)?,
+        created_at: row.get(3)?,
+        last_activity_at: row.get(4)?,
+        idle_after: crate::workflow::stored_rule(row.get(5)?),
+    })
+}
+
+/// Sets or, with `None`, clears the workspace's idle-after rule for its
+/// sessions (spec FR-041). Setting the rule it already has, or clearing a
+/// rule it doesn't have, is refused with `NO_CHANGE` (spec FR-029).
+pub fn set_idle_after(
+    conn: &Connection,
+    workspace: &Workspace,
+    rule: Option<StalenessRule>,
+) -> Result<Workspace> {
+    if !apply_idle_after(conn, workspace, rule)? {
+        return Err(
+            Error::new(ErrorCode::NoChange, idle_after_unchanged(workspace, rule))
+                .with_details(serde_json::json!({"workspace": workspace.name, "idle_after": rule})),
+        );
+    }
+    reread(conn, workspace)
+}
+
+/// Stores the idle-after rule `rule`, returning whether it changed.
+fn apply_idle_after(
+    conn: &Connection,
+    workspace: &Workspace,
+    rule: Option<StalenessRule>,
+) -> Result<bool> {
+    let current: Option<i64> = conn.query_row(
+        "SELECT session_idle_after_secs FROM workspaces WHERE id = ?1",
+        [workspace.id],
+        |row| row.get(0),
+    )?;
+    if current == rule.map(StalenessRule::secs) {
+        return Ok(false);
+    }
+    conn.execute(
+        "UPDATE workspaces SET session_idle_after_secs = ?2 WHERE id = ?1",
+        params![workspace.id, rule.map(StalenessRule::secs)],
+    )?;
+    Ok(true)
+}
+
+fn idle_after_unchanged(workspace: &Workspace, rule: Option<StalenessRule>) -> String {
+    match rule {
+        Some(rule) => format!(
+            "the workspace '{}' already has the idle-after rule {rule}; nothing changed",
+            workspace.name
+        ),
+        None => format!(
+            "the workspace '{}' has no idle-after rule to clear; nothing changed",
+            workspace.name
+        ),
+    }
+}
+
+fn reread(conn: &Connection, workspace: &Workspace) -> Result<Workspace> {
+    Ok(conn.query_row(
+        &format!("{SELECT} WHERE w.id = ?1"),
+        [workspace.id],
+        from_row,
+    )?)
+}
+
+/// A workspace threshold that decides when Orc Notes brings something that
+/// slipped back to the agent (ADR 0010). Each is null in the database for its
+/// default, and only the user's words change it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+pub enum Threshold {
+    /// How many log lines may name an entry after its next step last changed
+    /// before the entry is drifting.
+    #[serde(rename = "drift_after")]
+    DriftAfter,
+    /// How many occurrences of a friction key make it pending.
+    #[serde(rename = "friction_after")]
+    FrictionAfter,
+    /// How many session writes after a checkpoint opened make the next one
+    /// due.
+    #[serde(rename = "checkpoint_every")]
+    CheckpointEvery,
+    /// How many seconds must pass after a checkpoint is settled before the
+    /// next one is due.
+    #[serde(rename = "checkpoint_min_interval_secs")]
+    CheckpointMinInterval,
+}
+
+impl Threshold {
+    /// Every threshold, in the order `workspace show` lists them.
+    pub const ALL: [Threshold; 4] = [
+        Threshold::DriftAfter,
+        Threshold::FrictionAfter,
+        Threshold::CheckpointEvery,
+        Threshold::CheckpointMinInterval,
+    ];
+
+    /// Its name, which is its column in `workspaces` and its `setting` in
+    /// `workspace_setting_events`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Threshold::DriftAfter => "drift_after",
+            Threshold::FrictionAfter => "friction_after",
+            Threshold::CheckpointEvery => "checkpoint_every",
+            Threshold::CheckpointMinInterval => "checkpoint_min_interval_secs",
+        }
+    }
+
+    /// The value it has while the workspace hasn't set it: 3 log lines, 3
+    /// occurrences, 10 writes, and 20 minutes.
+    pub fn default_value(self) -> i64 {
+        match self {
+            Threshold::DriftAfter | Threshold::FrictionAfter => 3,
+            Threshold::CheckpointEvery => 10,
+            Threshold::CheckpointMinInterval => 1_200,
+        }
+    }
+
+    /// The `workspace set` flag that sets it.
+    pub fn flag(self) -> &'static str {
+        match self {
+            Threshold::DriftAfter => "--drift-after",
+            Threshold::FrictionAfter => "--friction-after",
+            Threshold::CheckpointEvery => "--checkpoint-every",
+            Threshold::CheckpointMinInterval => "--checkpoint-min-interval",
+        }
+    }
+
+    /// Parses the value given to its flag: a whole number of at least 1, or
+    /// for the checkpoint's minimum interval a duration above zero such as
+    /// `30m`, in seconds. Anything else is refused with `INVALID_INPUT`.
+    pub fn parse(self, text: &str) -> Result<i64> {
+        let flag = self.flag();
+        let value = match self {
+            Threshold::CheckpointMinInterval => crate::clock::parse_duration(text)
+                .map(|duration| duration.whole_seconds())
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidInput,
+                        format!(
+                            "{flag} '{text}' isn't a duration; use a whole number with s, m, h, or d, such as 20m or 1h"
+                        ),
+                    )
+                })?,
+            _ => text.parse::<i64>().map_err(|_| {
+                Error::new(
+                    ErrorCode::InvalidInput,
+                    format!("{flag} '{text}' isn't a whole number; give one of at least 1"),
+                )
+            })?,
+        };
+        self.validate(value)?;
+        Ok(value)
+    }
+
+    /// Refuses a value below 1 with `INVALID_INPUT`.
+    fn validate(self, value: i64) -> Result<()> {
+        if value >= 1 {
+            return Ok(());
+        }
+        let flag = self.flag();
+        let message = match self {
+            Threshold::CheckpointMinInterval => {
+                format!("{flag} must be a duration above zero, such as 20m, not {value}s")
+            }
+            _ => format!("{flag} must be a whole number of at least 1, not {value}"),
+        };
+        Err(Error::new(ErrorCode::InvalidInput, message))
+    }
+
+    fn index(self) -> usize {
+        match self {
+            Threshold::DriftAfter => 0,
+            Threshold::FrictionAfter => 1,
+            Threshold::CheckpointEvery => 2,
+            Threshold::CheckpointMinInterval => 3,
+        }
+    }
+
+    fn parse_stored(text: &str) -> Option<Threshold> {
+        Threshold::ALL.into_iter().find(|t| t.as_str() == text)
+    }
+}
+
+/// A workspace's tracking thresholds, as stored: each is the workspace's own
+/// value or, when it has none, the default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TrackingSettings {
+    stored: [Option<i64>; 4],
+}
+
+impl TrackingSettings {
+    /// The effective value of `threshold`.
+    pub fn get(&self, threshold: Threshold) -> i64 {
+        self.stored[threshold.index()].unwrap_or_else(|| threshold.default_value())
+    }
+
+    /// Whether `threshold` has its default, because the workspace never set it
+    /// or cleared it.
+    pub fn is_default(&self, threshold: Threshold) -> bool {
+        self.stored[threshold.index()].is_none()
+    }
+
+    /// The workspace's own value of `threshold`, or `None` for the default.
+    pub fn stored(&self, threshold: Threshold) -> Option<i64> {
+        self.stored[threshold.index()]
+    }
+
+    pub fn drift_after(&self) -> i64 {
+        self.get(Threshold::DriftAfter)
+    }
+
+    pub fn friction_after(&self) -> i64 {
+        self.get(Threshold::FrictionAfter)
+    }
+
+    pub fn checkpoint_every(&self) -> i64 {
+        self.get(Threshold::CheckpointEvery)
+    }
+
+    pub fn checkpoint_min_interval_secs(&self) -> i64 {
+        self.get(Threshold::CheckpointMinInterval)
+    }
+}
+
+/// The workspace's tracking thresholds (ADR 0010).
+pub fn settings(conn: &Connection, workspace: &Workspace) -> Result<TrackingSettings> {
+    Ok(conn.query_row(
+        "SELECT drift_after, friction_after, checkpoint_every, checkpoint_min_interval_secs
+           FROM workspaces WHERE id = ?1",
+        [workspace.id],
+        |row| {
+            Ok(TrackingSettings {
+                stored: [row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?],
+            })
+        },
+    )?)
+}
+
+/// One recorded change of a threshold: its old and new value (`None` for the
+/// default), the user's words that asked for it, the acting session, and
+/// when.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SettingEvent {
+    pub setting: Threshold,
+    pub old: Option<i64>,
+    pub new: Option<i64>,
+    pub user_said: String,
+    pub session: String,
+    pub at: String,
+}
+
+/// A threshold as `workspace show` presents it: its effective value, whether
+/// it is the default, and its latest recorded change, if any.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ThresholdView {
+    #[serde(skip)]
+    pub threshold: Threshold,
+    pub value: i64,
+    pub default: bool,
+    pub last_change: Option<SettingEvent>,
+}
+
+/// Every threshold of the workspace, in [`Threshold::ALL`]'s order, with its
+/// latest change.
+pub fn threshold_views(conn: &Connection, workspace: &Workspace) -> Result<Vec<ThresholdView>> {
+    let current = settings(conn, workspace)?;
+    let mut stmt = conn.prepare(
+        "SELECT e.setting, e.old_value, e.new_value, e.user_said, s.name, e.at
+           FROM workspace_setting_events e JOIN sessions s ON s.id = e.session_id
+          WHERE e.workspace_id = ?1 AND e.setting = ?2
+          ORDER BY e.id DESC LIMIT 1",
+    )?;
+    Threshold::ALL
+        .into_iter()
+        .map(|threshold| {
+            let last_change = stmt
+                .query_row(params![workspace.id, threshold.as_str()], event_from_row)
+                .optional()?;
+            Ok(ThresholdView {
+                threshold,
+                value: current.get(threshold),
+                default: current.is_default(threshold),
+                last_change,
+            })
+        })
+        .collect()
+}
+
+fn event_from_row(row: &Row<'_>) -> rusqlite::Result<SettingEvent> {
+    let setting: String = row.get(0)?;
+    Ok(SettingEvent {
+        setting: Threshold::parse_stored(&setting).ok_or_else(|| {
+            rusqlite::Error::FromSqlConversionFailure(
+                0,
+                rusqlite::types::Type::Text,
+                format!("unknown workspace setting '{setting}'").into(),
+            )
+        })?,
+        old: row.get(1)?,
+        new: row.get(2)?,
+        user_said: row.get(3)?,
+        session: row.get(4)?,
+        at: row.get(5)?,
+    })
+}
+
+/// A change of one threshold to a value, or with `None` back to its default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ThresholdChange {
+    pub threshold: Threshold,
+    pub value: Option<i64>,
+}
+
+impl ThresholdChange {
+    pub fn new(threshold: Threshold, value: Option<i64>) -> ThresholdChange {
+        ThresholdChange { threshold, value }
+    }
+}
+
+/// What `workspace set` changes: the idle-after rule (`Some(None)` clears
+/// it), any thresholds, and the user's words, which every threshold change
+/// requires.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SettingsChange {
+    pub idle_after: Option<Option<StalenessRule>>,
+    pub thresholds: Vec<ThresholdChange>,
+    pub user_said: Option<UserSaid>,
+}
+
+/// The workspace after [`set_settings`], whether its idle-after rule
+/// changed, and one event per threshold it changed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettingsChanged {
+    pub workspace: Workspace,
+    pub idle_changed: bool,
+    pub settings: TrackingSettings,
+    pub events: Vec<SettingEvent>,
+}
+
+/// Changes the workspace's idle-after rule and thresholds in the acting
+/// session. A threshold change without the user's words, or with a value
+/// below 1, is refused with `INVALID_INPUT`. Each threshold that changes
+/// records a setting event with the user's words. A call is refused as a
+/// whole with `NO_CHANGE`, writing nothing, when any value it gives would
+/// change nothing: the idle-after rule the workspace already has, a
+/// threshold given its current effective value (the default while it has
+/// never been set included), or cleared while at its default. The refusal
+/// names each such flag (ADR 0010).
+pub fn set_settings(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    change: &SettingsChange,
+) -> Result<SettingsChanged> {
+    let user_said = match (&change.user_said, change.thresholds.first()) {
+        (Some(words), _) => Some(words),
+        (None, Some(first)) => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "changing {} needs the user's words that asked for it: pass --user-said <text>",
+                    first.threshold.as_str()
+                ),
+            ));
+        }
+        (None, None) => None,
+    };
+    for threshold in &change.thresholds {
+        if let Some(value) = threshold.value {
+            threshold.threshold.validate(value)?;
+        }
+    }
+
+    let idle_changed = match change.idle_after {
+        Some(rule) => apply_idle_after(conn, workspace, rule)?,
+        None => false,
+    };
+    let before = settings(conn, workspace)?;
+    let unchanged: Vec<&ThresholdChange> = change
+        .thresholds
+        .iter()
+        .filter(|threshold| match threshold.value {
+            Some(value) => before.get(threshold.threshold) == value,
+            None => before.stored(threshold.threshold).is_none(),
+        })
+        .collect();
+    let idle_unchanged = change.idle_after.filter(|_| !idle_changed);
+    if idle_unchanged.is_some() || !unchanged.is_empty() {
+        let given = usize::from(change.idle_after.is_some()) + change.thresholds.len();
+        let named = usize::from(idle_unchanged.is_some()) + unchanged.len();
+        return Err(nothing_changed(
+            workspace,
+            idle_unchanged,
+            &unchanged,
+            &before,
+            named < given,
+        ));
+    }
+    let now = clock::now();
+    let mut events = Vec::new();
+    for threshold in &change.thresholds {
+        let old = before.stored(threshold.threshold);
+        let words = user_said.expect("checked above").as_str();
+        conn.execute(
+            &format!(
+                "UPDATE workspaces SET {} = ?2 WHERE id = ?1",
+                threshold.threshold.as_str()
+            ),
+            params![workspace.id, threshold.value],
+        )?;
+        conn.execute(
+            "INSERT INTO workspace_setting_events
+                 (workspace_id, setting, old_value, new_value, user_said, session_id, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                workspace.id,
+                threshold.threshold.as_str(),
+                old,
+                threshold.value,
+                words,
+                acting.id,
+                now
+            ],
+        )?;
+        events.push(SettingEvent {
+            setting: threshold.threshold,
+            old,
+            new: threshold.value,
+            user_said: words.to_owned(),
+            session: acting.name.clone(),
+            at: now.clone(),
+        });
+    }
+
+    Ok(SettingsChanged {
+        workspace: reread(conn, workspace)?,
+        idle_changed,
+        settings: settings(conn, workspace)?,
+        events,
+    })
+}
+
+/// The `NO_CHANGE` refusal of a `workspace set` that gives values the
+/// workspace already has: `idle_after` (`Some(None)` for no rule) and
+/// `thresholds`. It names each such value and its flag, in `details.flags`
+/// too, and, when the call gave `others` that would change, says to run it
+/// again without the flags named.
+fn nothing_changed(
+    workspace: &Workspace,
+    idle_after: Option<Option<StalenessRule>>,
+    thresholds: &[&ThresholdChange],
+    current: &TrackingSettings,
+    others: bool,
+) -> Error {
+    let mut parts = Vec::new();
+    let mut flags = Vec::new();
+    if let Some(rule) = idle_after {
+        let (part, flag) = match rule {
+            Some(rule) => (
+                format!("the idle-after rule {rule}"),
+                "--idle-after".to_owned(),
+            ),
+            None => (
+                "no idle-after rule".to_owned(),
+                "--clear-idle-after".to_owned(),
+            ),
+        };
+        parts.push(format!("{part} ({flag})"));
+        flags.push(flag);
+    }
+    let mut unchanged = serde_json::Map::new();
+    for threshold in thresholds {
+        let name = threshold.threshold.as_str();
+        let flag = threshold.threshold.flag();
+        let (part, flag) = match threshold.value {
+            Some(value) if current.is_default(threshold.threshold) => {
+                (format!("{name} {value} (the default)"), flag.to_owned())
+            }
+            Some(value) => (format!("{name} {value}"), flag.to_owned()),
+            None => (
+                format!(
+                    "the default {name} ({})",
+                    threshold.threshold.default_value()
+                ),
+                format!("--clear-{}", flag.trim_start_matches("--")),
+            ),
+        };
+        parts.push(format!("{part} ({flag})"));
+        flags.push(flag);
+        unchanged.insert(
+            name.to_owned(),
+            serde_json::json!({
+                "value": current.get(threshold.threshold),
+                "default": current.is_default(threshold.threshold),
+            }),
+        );
+    }
+    let advice = if others {
+        format!(
+            "; nothing was written, so run the command again without {}",
+            flags.join(", ")
+        )
+    } else {
+        "; nothing changed".to_owned()
+    };
+    Error::new(
+        ErrorCode::NoChange,
+        format!(
+            "the workspace '{}' already has {}{advice}",
+            workspace.name,
+            parts.join(", ")
+        ),
+    )
+    .with_details(serde_json::json!({
+        "workspace": workspace.name,
+        "idle_after": idle_after.flatten(),
+        "thresholds": unchanged,
+        "flags": flags,
+    }))
+}
+
+fn path_text(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+/// Finds the workspace a locator names, without creating it.
+pub fn find(conn: &Connection, locator: &Locator) -> Result<Workspace> {
+    match locator {
+        Locator::Repository(root) => conn
+            .query_row(
+                &format!("{SELECT} WHERE w.repo_root = ?1"),
+                [path_text(root)],
+                from_row,
+            )
+            .optional()?
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::WorkspaceNotInitialised,
+                    format!(
+                        "the repository at {} has no Orc Notes workspace yet; run `orcnotes init`",
+                        root.display()
+                    ),
+                )
+            }),
+        Locator::Named(name) => find_by_name(conn, name),
+        Locator::RepositoryNamed { root, name } => {
+            let own = find_by_root(conn, root)?;
+            match own {
+                Some(own) if own.name == *name => Ok(own),
+                own => Err(mismatch(root, name, own.as_ref())),
+            }
+        }
+    }
+}
+
+fn find_by_root(conn: &Connection, root: &Path) -> Result<Option<Workspace>> {
+    Ok(conn
+        .query_row(
+            &format!("{SELECT} WHERE w.repo_root = ?1"),
+            [path_text(root)],
+            from_row,
+        )
+        .optional()?)
+}
+
+/// The refusal for `--workspace` naming another workspace than the
+/// repository's: the override is only for work outside any repository.
+fn mismatch(root: &Path, named: &str, own: Option<&Workspace>) -> Error {
+    let own_text = match own {
+        Some(own) => format!("whose workspace is '{}'", own.name),
+        None => "which has no workspace yet".to_owned(),
+    };
+    Error::new(
+        ErrorCode::WorkspaceMismatch,
+        format!(
+            "--workspace names '{named}', but this folder is inside the repository at {} {own_text}; --workspace is only for work outside any repository, so leave it out here",
+            root.display()
+        ),
+    )
+    .with_details(serde_json::json!({
+        "workspace": named,
+        "repository_workspace": own.map(|own| own.name.clone()),
+        "repo_root": path_text(root),
+    }))
+}
+
+/// Finds a workspace by name.
+pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
+    conn.query_row(&format!("{SELECT} WHERE w.name = ?1"), [name], from_row)
+        .optional()?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::WorkspaceNotFound,
+                format!("no workspace is named '{name}'; run `orcnotes workspace list`, or `orcnotes init --workspace {name}` to create it"),
+            )
+        })
+}
+
+/// Lists every workspace, most recently active first.
+pub fn list(conn: &Connection) -> Result<Vec<Workspace>> {
+    let mut stmt = conn.prepare(&format!(
+        "{SELECT} ORDER BY COALESCE((SELECT MAX(s.last_activity_at) FROM sessions s
+            WHERE s.workspace_id = w.id AND s.deleted_at IS NULL), w.created_at) DESC, w.name"
+    ))?;
+    let rows = stmt.query_map([], from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Where a new workspace's workflows and instructions come from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InitSource {
+    /// The CLI's Baseline.
+    Baseline,
+    /// Nothing.
+    Empty,
+    /// A copy of the named workspace's workflows and workspace instructions.
+    CopyFrom(String),
+}
+
+/// Creates the workspace a locator names, refusing one that exists.
+pub fn init(
+    conn: &Connection,
+    locator: &Locator,
+    name: Option<&str>,
+    source: &InitSource,
+) -> Result<Workspace> {
+    let (name, repo_root) = match locator {
+        Locator::Named(named) => {
+            if let Some(requested) = name
+                && requested != named
+            {
+                return Err(Error::new(
+                    ErrorCode::InvalidInput,
+                    format!(
+                        "--name '{requested}' differs from --workspace '{named}'; give one of them"
+                    ),
+                ));
+            }
+            validate_slug(named, "workspace name")?;
+            if exists_by_name(conn, named)? {
+                return Err(Error::new(
+                    ErrorCode::WorkspaceExists,
+                    format!("a workspace named '{named}' already exists"),
+                ));
+            }
+            (named.clone(), None)
+        }
+        Locator::RepositoryNamed { root, name: named } => {
+            let own = find_by_root(conn, root)?;
+            return Err(match own {
+                Some(own) if own.name == *named => Error::new(
+                    ErrorCode::WorkspaceExists,
+                    format!("this repository already has the workspace '{}'", own.name),
+                ),
+                own => mismatch(root, named, own.as_ref()),
+            });
+        }
+        Locator::Repository(root) => {
+            let root_text = path_text(root);
+            let existing: Option<String> = conn
+                .query_row(
+                    "SELECT name FROM workspaces WHERE repo_root = ?1",
+                    [&root_text],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(existing) = existing {
+                return Err(Error::new(
+                    ErrorCode::WorkspaceExists,
+                    format!("this repository already has the workspace '{existing}'"),
+                ));
+            }
+            let name = match name {
+                Some(requested) => {
+                    validate_slug(requested, "workspace name")?;
+                    if exists_by_name(conn, requested)? {
+                        return Err(Error::new(
+                            ErrorCode::WorkspaceExists,
+                            format!("a workspace named '{requested}' already exists"),
+                        ));
+                    }
+                    requested.to_owned()
+                }
+                None => {
+                    let default = default_name(root);
+                    refuse_taken_default(conn, &default)?;
+                    default
+                }
+            };
+            (name, Some(root_text))
+        }
+    };
+
+    let source_workspace = match source {
+        InitSource::CopyFrom(from) => Some(find_by_name(conn, from)?),
+        _ => None,
+    };
+
+    conn.execute(
+        "INSERT INTO workspaces (name, repo_root, created_at) VALUES (?1, ?2, ?3)",
+        params![name, repo_root, clock::now()],
+    )?;
+    let id = conn.last_insert_rowid();
+
+    match source {
+        InitSource::Baseline => create_baseline(conn, id)?,
+        InitSource::Empty => {}
+        InitSource::CopyFrom(_) => {
+            copy_from(conn, source_workspace.expect("looked up above").id, id)?
+        }
+    }
+    instruction::record_added_in_workspace(conn, id)?;
+
+    conn.query_row(&format!("{SELECT} WHERE w.id = ?1"), [id], from_row)
+        .map_err(Into::into)
+}
+
+fn exists_by_name(conn: &Connection, name: &str) -> Result<bool> {
+    Ok(conn
+        .query_row("SELECT 1 FROM workspaces WHERE name = ?1", [name], |_| {
+            Ok(())
+        })
+        .optional()?
+        .is_some())
+}
+
+fn default_name(root: &Path) -> String {
+    slugify(
+        &root
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+    )
+}
+
+/// Refuses a default name another workspace already has: workspace names
+/// match exactly, and the agent names this one with `--name` instead.
+fn refuse_taken_default(conn: &Connection, name: &str) -> Result<()> {
+    let holder: Option<Option<String>> = conn
+        .query_row(
+            "SELECT repo_root FROM workspaces WHERE name = ?1",
+            [name],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(holder) = holder else {
+        return Ok(());
+    };
+    let by = match &holder {
+        Some(root) => format!("the repository at {root}"),
+        None => "a workspace outside any repository".to_owned(),
+    };
+    Err(Error::new(
+        ErrorCode::WorkspaceNameTaken,
+        format!(
+            "this repository's default workspace name '{name}' is already taken by {by}; pass --name <name> to name this repository's workspace"
+        ),
+    )
+    .with_details(serde_json::json!({"name": name, "repo_root": holder})))
+}
+
+fn create_baseline(conn: &Connection, workspace_id: i64) -> Result<()> {
+    let now = clock::now();
+    for workflow in baseline::WORKFLOWS {
+        conn.execute(
+            "INSERT INTO workflows (workspace_id, name, created_at) VALUES (?1, ?2, ?3)",
+            params![workspace_id, workflow.name, now],
+        )?;
+        let workflow_id = conn.last_insert_rowid();
+        let mut ids = HashMap::new();
+        for (position, status) in workflow.statuses.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO statuses (workflow_id, name, status_group, needs_human, requires_reason, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    workflow_id,
+                    status.name,
+                    status.group.as_str(),
+                    status.needs_human,
+                    status.requires_reason,
+                    position as i64
+                ],
+            )?;
+            ids.insert(status.name, conn.last_insert_rowid());
+        }
+        for transition in workflow.transitions {
+            conn.execute(
+                "INSERT INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    workflow_id,
+                    transition.from.map(|from| ids[from]),
+                    ids[transition.to],
+                    transition.requires_reason
+                ],
+            )?;
+        }
+    }
+    for instruction in baseline::INSTRUCTIONS {
+        conn.execute(
+            "INSERT INTO instructions (layer, workspace_id, cadence, text, created_at, updated_at)
+             VALUES ('workspace', ?1, ?2, ?3, ?4, ?4)",
+            params![workspace_id, instruction.cadence, instruction.text, now],
+        )?;
+    }
+    Ok(())
+}
+
+fn copy_from(conn: &Connection, from: i64, to: i64) -> Result<()> {
+    let now = clock::now();
+    let workflows: Vec<(i64, String)> = {
+        let mut stmt =
+            conn.prepare("SELECT id, name FROM workflows WHERE workspace_id = ?1 ORDER BY id")?;
+        stmt.query_map([from], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    for (old_workflow, name) in workflows {
+        conn.execute(
+            "INSERT INTO workflows (workspace_id, name, created_at) VALUES (?1, ?2, ?3)",
+            params![to, name, now],
+        )?;
+        let new_workflow = conn.last_insert_rowid();
+        let mut ids = HashMap::new();
+        // Each status keeps its marks and its check-within rule.
+        let old_statuses: Vec<i64> = {
+            let mut stmt =
+                conn.prepare("SELECT id FROM statuses WHERE workflow_id = ?1 ORDER BY position")?;
+            stmt.query_map([old_workflow], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        for old_status in old_statuses {
+            conn.execute(
+                "INSERT INTO statuses (workflow_id, name, status_group, needs_human, requires_reason, check_within_secs, position)
+                 SELECT ?2, name, status_group, needs_human, requires_reason, check_within_secs, position
+                   FROM statuses WHERE id = ?1",
+                params![old_status, new_workflow],
+            )?;
+            ids.insert(old_status, conn.last_insert_rowid());
+        }
+        let transitions: Vec<(Option<i64>, i64, bool)> = {
+            let mut stmt = conn.prepare(
+                "SELECT from_status_id, to_status_id, requires_reason FROM transitions
+                  WHERE workflow_id = ?1 ORDER BY id",
+            )?;
+            stmt.query_map([old_workflow], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?
+        };
+        for (from_status, to_status, requires_reason) in transitions {
+            conn.execute(
+                "INSERT INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![
+                    new_workflow,
+                    from_status.map(|id| ids[&id]),
+                    ids[&to_status],
+                    requires_reason
+                ],
+            )?;
+        }
+    }
+    conn.execute(
+        "INSERT INTO instructions (layer, workspace_id, cadence, text, created_at, updated_at)
+         SELECT 'workspace', ?2, cadence, text, ?3, ?3 FROM instructions
+          WHERE layer = 'workspace' AND workspace_id = ?1 AND removed_at IS NULL ORDER BY id",
+        params![from, to, now],
+    )?;
+    Ok(())
+}

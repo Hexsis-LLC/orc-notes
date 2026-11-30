@@ -27,7 +27,7 @@ const body = [
 	'',
 	'![diagram](https://example.com/diagram.png)',
 	'',
-	'[the entry](ornotes://or-notes/entry/e12) and [the docs](https://example.com/docs) and [a trap](javascript:alert(1))'
+	'[the entry](orcnotes://or-notes/entry/e12) and [the docs](https://example.com/docs) and [a trap](javascript:alert(1))'
 ].join('\n');
 
 describe('Given an entry body with hostile Markdown', () => {
@@ -77,7 +77,7 @@ describe('Given an entry body with hostile Markdown', () => {
 		expect(screen.queryByRole('link', { name: 'a trap' })).toBeNull();
 	});
 
-	describe('When the ornotes:// link is activated', () => {
+	describe('When the orcnotes:// link is activated', () => {
 		beforeEach(async () => {
 			await userEvent.click(screen.getByRole('link', { name: 'the entry' }));
 			await new Promise((resolve) => setTimeout(resolve, 0));
@@ -100,8 +100,8 @@ describe('Given an entry body with hostile Markdown', () => {
 });
 
 describe('Given link URLs', () => {
-	it('When one is ornotes://, then it routes in the app', () => {
-		expect(linkKind('ornotes://or-notes/entry/e1')).toBe('app');
+	it('When one is orcnotes://, then it routes in the app', () => {
+		expect(linkKind('orcnotes://or-notes/entry/e1')).toBe('app');
 	});
 
 	it('When one is mailto:, then it opens externally', () => {

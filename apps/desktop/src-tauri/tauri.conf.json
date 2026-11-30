@@ -1,7 +1,7 @@
 {
 	"$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-	"productName": "OR Notes",
-	"identifier": "com.exaby73.ornotes",
+	"productName": "Orc Notes",
+	"identifier": "com.hexsis.orcnotes",
 	"build": {
 		"beforeDevCommand": "pnpm dev",
 		"devUrl": "http://localhost:5173",
@@ -12,7 +12,7 @@
 		"windows": [
 			{
 				"label": "main",
-				"title": "OR Notes",
+				"title": "Orc Notes",
 				"width": 1200,
 				"height": 800,
 				"minWidth": 720,
@@ -49,7 +49,7 @@
 		"deep-link": {
 			"desktop": {
 				"schemes": [
-					"ornotes"
+					"orcnotes"
 				]
 			}
 		}

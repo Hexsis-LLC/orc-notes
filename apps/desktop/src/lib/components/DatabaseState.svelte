@@ -11,22 +11,22 @@
 
 <section class="state" aria-labelledby="database-state-title">
 	{#if status.state === 'missing'}
-		<h1 id="database-state-title">No OR Notes database yet</h1>
+		<h1 id="database-state-title">No Orc Notes database yet</h1>
 		<p>
-			OR Notes keeps its data in <code>{status.path}</code>, which doesn't exist yet. Run
-			<code>ornotes init</code> in a repository to create it. This window picks it up as soon as it exists.
+			Orc Notes keeps its data in <code>{status.path}</code>, which doesn't exist yet. Run
+			<code>orcnotes init</code> in a repository to create it. This window picks it up as soon as it exists.
 		</p>
 	{:else if status.state === 'older'}
 		<h1 id="database-state-title">This database needs an upgrade</h1>
 		<p>
 			It uses schema {status.schema_version}, and this app reads schema {status.app_schema_version}.
-			Run any <code>ornotes</code> command to upgrade it, and the app opens it again by itself.
+			Run any <code>orcnotes</code> command to upgrade it, and the app opens it again by itself.
 		</p>
 	{:else if status.state === 'newer'}
 		<h1 id="database-state-title">This database is newer than the app</h1>
 		<p>
 			It uses schema {status.schema_version}, and this app reads up to schema
-			{status.app_schema_version}. Update OR Notes to read it.
+			{status.app_schema_version}. Update Orc Notes to read it.
 		</p>
 	{/if}
 </section>

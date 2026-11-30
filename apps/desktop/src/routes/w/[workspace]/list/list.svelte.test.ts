@@ -50,7 +50,7 @@ function show(search: string) {
 				workspace: { name: 'or-notes', repo_root: null, created_at: '', last_activity_at: null },
 				sessions: testSessions,
 				workflows: testWorkflows,
-				reference: 'ornotes://or-notes'
+				reference: 'orcnotes://or-notes'
 			}
 		})
 	});

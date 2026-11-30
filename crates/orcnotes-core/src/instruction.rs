@@ -1,0 +1,1565 @@
+//! Instructions: global, harness, and workspace layers, each with a cadence
+//! that says when it is due, and the instructions view (spec FR-024 to
+//! FR-027). Due instructions stay pending in a session until acknowledged,
+//! and hold its writes until then, or, for close instructions a refused close
+//! stored, its next close (ADR 0006).
+
+use crate::clock;
+use crate::error::{Error, ErrorCode, Result};
+use crate::session::{self, Session};
+use crate::types::{Reason, StalenessRule, validate_harness, validate_slug};
+use crate::workflow_reference::{WorkflowReference, workflow_reference};
+use crate::workspace::Workspace;
+use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
+use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
+use serde::{Serialize, Serializer};
+use std::fmt;
+use std::str::FromStr;
+
+/// The layer an instruction belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Layer {
+    /// Every session on the machine.
+    Global,
+    /// Every session in one harness.
+    Harness,
+    /// Every session in one workspace.
+    Workspace,
+}
+
+impl Layer {
+    pub const ALL: [Layer; 3] = [Layer::Global, Layer::Harness, Layer::Workspace];
+
+    /// The stored and JSON form: `global`, `harness`, or `workspace`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Layer::Global => "global",
+            Layer::Harness => "harness",
+            Layer::Workspace => "workspace",
+        }
+    }
+}
+
+impl fmt::Display for Layer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Layer {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self> {
+        Layer::ALL
+            .into_iter()
+            .find(|layer| layer.as_str() == text)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidInput,
+                    format!("'{text}' isn't a layer; use global, harness, or workspace"),
+                )
+            })
+    }
+}
+
+impl FromSql for Layer {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        value
+            .as_str()?
+            .parse()
+            .map_err(|error| FromSqlError::Other(Box::new(error)))
+    }
+}
+
+/// When an instruction is due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Cadence {
+    /// When a session starts or resumes.
+    Start,
+    /// When a session closes, or tries to.
+    Close,
+    /// Every N writes in a session, for N of at least 1.
+    Every(u32),
+    /// At the first write at which at least `writes` writes and at least
+    /// `within` have passed since it last came due in the session, or, the
+    /// first time, since the session's latest start (spec FR-053). Written
+    /// `every:<N>/<duration>`, such as `every:10/30m`, and shown with the
+    /// duration in `unit`, the unit it was written in, so `every:2/60m`
+    /// stays `every:2/60m`.
+    EveryWithin {
+        writes: u32,
+        within: StalenessRule,
+        unit: DurationUnit,
+    },
+}
+
+/// The unit a combined cadence's duration was written in: `s`, `m`, `h`,
+/// or `d`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DurationUnit {
+    Seconds,
+    Minutes,
+    Hours,
+    Days,
+}
+
+impl DurationUnit {
+    pub const ALL: [DurationUnit; 4] = [
+        DurationUnit::Seconds,
+        DurationUnit::Minutes,
+        DurationUnit::Hours,
+        DurationUnit::Days,
+    ];
+
+    /// The suffix it is written with: `s`, `m`, `h`, or `d`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DurationUnit::Seconds => "s",
+            DurationUnit::Minutes => "m",
+            DurationUnit::Hours => "h",
+            DurationUnit::Days => "d",
+        }
+    }
+
+    /// The seconds in one of it.
+    pub fn secs(self) -> i64 {
+        match self {
+            DurationUnit::Seconds => 1,
+            DurationUnit::Minutes => 60,
+            DurationUnit::Hours => 3_600,
+            DurationUnit::Days => 86_400,
+        }
+    }
+
+    /// The unit `duration`, such as `30m`, is written in.
+    fn of(duration: &str) -> Option<DurationUnit> {
+        DurationUnit::ALL
+            .into_iter()
+            .find(|unit| duration.ends_with(unit.as_str()))
+    }
+}
+
+impl Cadence {
+    /// Whether this cadence is due at a moment, for the cadences that depend
+    /// on the moment alone. An `every:<N>/<duration>` cadence depends on
+    /// when it last came due in the session, so this never finds it due;
+    /// [`make_pending`] finds it.
+    pub fn is_due(self, moment: Moment) -> bool {
+        match (self, moment) {
+            (Cadence::Start, Moment::Start) | (Cadence::Close, Moment::Close) => true,
+            (Cadence::Every(n), Moment::Write { count }) => count >= 1 && count % i64::from(n) == 0,
+            _ => false,
+        }
+    }
+}
+
+impl fmt::Display for Cadence {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Cadence::Start => f.write_str("start"),
+            Cadence::Close => f.write_str("close"),
+            Cadence::Every(n) => write!(f, "every:{n}"),
+            Cadence::EveryWithin {
+                writes,
+                within,
+                unit,
+            } => write!(
+                f,
+                "every:{writes}/{}{}",
+                within.secs() / unit.secs(),
+                unit.as_str()
+            ),
+        }
+    }
+}
+
+impl FromStr for Cadence {
+    type Err = Error;
+
+    fn from_str(text: &str) -> Result<Self> {
+        let every = |count: &str| {
+            Some(count)
+                .filter(|count| !count.is_empty() && count.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|count| count.parse::<u32>().ok())
+                .filter(|n| *n >= 1)
+        };
+        let within = |duration: &str| {
+            let unit = DurationUnit::of(duration)?;
+            crate::clock::parse_duration(duration)
+                .and_then(|duration| StalenessRule::from_secs(duration.whole_seconds()).ok())
+                .map(|within| (within, unit))
+        };
+        let parsed = match text {
+            "start" => Some(Cadence::Start),
+            "close" => Some(Cadence::Close),
+            _ => text
+                .strip_prefix("every:")
+                .and_then(|rest| match rest.split_once('/') {
+                    None => every(rest).map(Cadence::Every),
+                    Some((count, duration)) => {
+                        let (within, unit) = within(duration)?;
+                        Some(Cadence::EveryWithin {
+                            writes: every(count)?,
+                            within,
+                            unit,
+                        })
+                    }
+                }),
+        };
+        parsed.ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "'{text}' isn't a cadence; use start, close, every:<N> with N of at least 1, or every:<N>/<duration> with a duration of at least 1s, such as every:10/30m"
+                ),
+            )
+            .with_details(serde_json::json!({
+                "cadence": text,
+                "valid": ["start", "close", "every:<N>", "every:<N>/<duration>"],
+            }))
+        })
+    }
+}
+
+impl Serialize for Cadence {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(self)
+    }
+}
+
+impl FromSql for Cadence {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
+        value
+            .as_str()?
+            .parse()
+            .map_err(|error| FromSqlError::Other(Box::new(error)))
+    }
+}
+
+/// A moment in a session when instructions can be due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Moment {
+    /// The session started or resumed.
+    Start,
+    /// The session made a write, bringing its write count to `count`.
+    Write { count: i64 },
+    /// The session closed, or tried to.
+    Close,
+}
+
+impl Moment {
+    /// The stored and JSON form: `start`, `write`, or `close`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Moment::Start => "start",
+            Moment::Write { .. } => "write",
+            Moment::Close => "close",
+        }
+    }
+}
+
+/// An instruction as agents see it: `{id, layer, harness, cadence, text}`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Instruction {
+    #[serde(skip)]
+    pub row_id: i64,
+    #[serde(skip)]
+    pub workspace_id: Option<i64>,
+    /// The ID agents type, such as `i3`.
+    pub id: String,
+    pub layer: Layer,
+    /// The harness, set only for the harness layer.
+    pub harness: Option<String>,
+    pub cadence: Cadence,
+    pub text: String,
+    /// How it was removed; only a removed instruction carries it, as the
+    /// fields `removed_at`, `removed_reason`, and `removed_session`.
+    #[serde(flatten)]
+    pub removal: Option<Removal>,
+}
+
+/// How an instruction was removed (FR-019).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Removal {
+    pub removed_at: String,
+    pub removed_reason: String,
+    /// The session that removed it; null for a change that named none.
+    pub removed_session: Option<String>,
+}
+
+impl Instruction {
+    /// The layer as text output names it: `global`, `harness <name>`, or
+    /// `workspace` (ADR 0004).
+    pub fn layer_label(&self) -> String {
+        match (&self.layer, &self.harness) {
+            (Layer::Harness, Some(harness)) => format!("harness {harness}"),
+            (layer, _) => layer.as_str().to_owned(),
+        }
+    }
+}
+
+/// The columns [`from_row`] reads, from the `instructions` table unaliased.
+macro_rules! columns {
+    () => {
+        "instructions.id, instructions.layer, instructions.harness, instructions.workspace_id,
+         instructions.cadence, instructions.text, instructions.removed_at,
+         instructions.removed_reason,
+         (SELECT name FROM sessions WHERE sessions.id = instructions.removed_session_id)"
+    };
+}
+
+const SELECT: &str = concat!("SELECT ", columns!(), " FROM instructions");
+
+const ORDER: &str = "ORDER BY CASE layer WHEN 'global' THEN 0 WHEN 'harness' THEN 1 ELSE 2 END, id";
+
+fn from_row(row: &Row<'_>) -> rusqlite::Result<Instruction> {
+    let row_id: i64 = row.get(0)?;
+    Ok(Instruction {
+        row_id,
+        id: format!("i{row_id}"),
+        layer: row.get(1)?,
+        harness: row.get(2)?,
+        workspace_id: row.get(3)?,
+        cadence: row.get(4)?,
+        text: row.get(5)?,
+        removal: match row.get::<_, Option<String>>(6)? {
+            Some(removed_at) => Some(Removal {
+                removed_at,
+                removed_reason: row.get::<_, Option<String>>(7)?.unwrap_or_default(),
+                removed_session: row.get(8)?,
+            }),
+            None => None,
+        },
+    })
+}
+
+fn query(conn: &Connection, filter: &str, params: &[&dyn ToSql]) -> Result<Vec<Instruction>> {
+    let mut stmt = conn.prepare(&format!("{SELECT} WHERE {filter} {ORDER}"))?;
+    let rows = stmt.query_map(params, from_row)?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Parses an instruction ID such as `i3` into its row ID.
+pub fn parse_id(text: &str) -> Result<i64> {
+    text.strip_prefix('i')
+        .filter(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|number| number.parse::<i64>().ok())
+        .filter(|number| *number >= 1)
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidInput,
+                format!("'{text}' isn't an instruction ID; use one such as i3"),
+            )
+        })
+}
+
+fn not_found(id: &str) -> Error {
+    Error::new(
+        ErrorCode::InstructionNotFound,
+        format!("no instruction is {id} here; run `orcnotes instructions list`"),
+    )
+}
+
+/// Finds a live instruction by ID, treating another workspace's instruction
+/// as missing and refusing a removed one, which can't change again.
+pub fn get(conn: &Connection, id: &str, workspace: Option<&Workspace>) -> Result<Instruction> {
+    let row_id = parse_id(id)?;
+    let instruction = conn
+        .query_row(&format!("{SELECT} WHERE id = ?1"), [row_id], from_row)
+        .optional()?
+        .ok_or_else(|| not_found(id))?;
+    if instruction.layer == Layer::Workspace
+        && instruction.workspace_id != workspace.map(|workspace| workspace.id)
+    {
+        return Err(not_found(id));
+    }
+    if let Some(removal) = &instruction.removal {
+        return Err(Error::new(
+            ErrorCode::InstructionNotFound,
+            format!(
+                "{id} was removed ({}), so it can't change; run `orcnotes instructions list --removed` to see removed instructions, or add a new one",
+                removal.removed_reason
+            ),
+        ));
+    }
+    Ok(instruction)
+}
+
+fn validate_text(text: &str) -> Result<&str> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "an instruction's text can't be empty",
+        ));
+    }
+    Ok(text)
+}
+
+/// Adds an instruction, recording an `added` event made by `acting`, if any.
+/// The harness layer needs a harness, the workspace layer a workspace, and
+/// no other layer takes a harness.
+pub fn add(
+    conn: &Connection,
+    layer: Layer,
+    harness: Option<&str>,
+    workspace: Option<&Workspace>,
+    cadence: Cadence,
+    text: &str,
+    acting: Option<&Session>,
+) -> Result<Instruction> {
+    let text = validate_text(text)?;
+    let (harness, workspace_id) = match layer {
+        Layer::Harness => {
+            let harness = harness.ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidInput,
+                    "a harness instruction needs a harness; give --harness <harness>",
+                )
+            })?;
+            validate_harness(harness)?;
+            (Some(harness), None)
+        }
+        Layer::Global | Layer::Workspace if harness.is_some() => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!("a {layer} instruction takes no harness; use --layer harness"),
+            ));
+        }
+        Layer::Global => (None, None),
+        Layer::Workspace => {
+            let workspace = workspace.ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidInput,
+                    "a workspace instruction needs a workspace; run it in a repository or give --workspace",
+                )
+            })?;
+            (None, Some(workspace.id))
+        }
+    };
+    conn.execute(
+        "INSERT INTO instructions (layer, harness, workspace_id, cadence, text, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
+        params![
+            layer.as_str(),
+            harness,
+            workspace_id,
+            cadence.to_string(),
+            text,
+            clock::now()
+        ],
+    )?;
+    let added = conn.query_row(
+        &format!("{SELECT} WHERE id = ?1"),
+        [conn.last_insert_rowid()],
+        from_row,
+    )?;
+    record_event(
+        conn,
+        &Event {
+            instruction: &added,
+            kind: "added",
+            old: None,
+            new: Some(&added),
+            reason: None,
+            details: cadence_start(conn, &added, acting)?,
+            acting,
+        },
+    )?;
+    Ok(added)
+}
+
+/// Changes an instruction's text, cadence, or both, recording an `edited`
+/// event with the old and new text and cadence, made by `acting`, if any.
+pub fn edit(
+    conn: &Connection,
+    id: &str,
+    workspace: Option<&Workspace>,
+    text: Option<&str>,
+    cadence: Option<Cadence>,
+    acting: Option<&Session>,
+) -> Result<Instruction> {
+    let instruction = get(conn, id, workspace)?;
+    if text.is_none() && cadence.is_none() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            "give new text, a new cadence, or both",
+        ));
+    }
+    let text = text.map(validate_text).transpose()?;
+    if text.is_none_or(|text| text == instruction.text)
+        && cadence.is_none_or(|cadence| cadence == instruction.cadence)
+    {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{} already has this text and cadence; nothing changed",
+                instruction.id
+            ),
+        )
+        .with_details(serde_json::json!({"instruction": instruction.id})));
+    }
+    ensure_not_pending_in_open_sessions(conn, &instruction, "edit")?;
+    conn.execute(
+        "UPDATE instructions SET text = COALESCE(?2, text), cadence = COALESCE(?3, cadence),
+                updated_at = ?4 WHERE id = ?1",
+        params![
+            instruction.row_id,
+            text,
+            cadence.map(|cadence| cadence.to_string()),
+            clock::now()
+        ],
+    )?;
+    let edited = conn.query_row(
+        &format!("{SELECT} WHERE id = ?1"),
+        [instruction.row_id],
+        from_row,
+    )?;
+    let details = if edited.cadence == instruction.cadence {
+        None
+    } else {
+        cadence_start(conn, &edited, acting)?
+    };
+    record_event(
+        conn,
+        &Event {
+            instruction: &edited,
+            kind: "edited",
+            old: Some(&instruction),
+            new: Some(&edited),
+            reason: None,
+            details,
+            acting,
+        },
+    )?;
+    Ok(edited)
+}
+
+/// Removes an instruction: marks it removed with its reason and `acting`,
+/// keeping its ID, so it is never due again. An instruction pending in any
+/// open session is refused with `INSTRUCTIONS_PENDING` (see
+/// [`ensure_not_pending_in_open_sessions`]), so removing it can't stand in
+/// for acknowledging it. Any pending rows left can then belong only to
+/// closed or deleted sessions, from data written before that rule; they are
+/// cleared, and the `removed` event lists those sessions (usually none).
+/// Returns the removed instruction.
+pub fn remove(
+    conn: &Connection,
+    id: &str,
+    workspace: Option<&Workspace>,
+    reason: &Reason,
+    acting: Option<&Session>,
+) -> Result<Instruction> {
+    let instruction = get(conn, id, workspace)?;
+    ensure_not_pending_in_open_sessions(conn, &instruction, "remove")?;
+    let pending_in: Vec<String> = {
+        let mut stmt = conn.prepare(
+            "SELECT s.name FROM pending_instructions p JOIN sessions s ON s.id = p.session_id
+              WHERE p.instruction_id = ?1 ORDER BY s.name",
+        )?;
+        stmt.query_map([instruction.row_id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    conn.execute(
+        "DELETE FROM pending_instructions WHERE instruction_id = ?1",
+        [instruction.row_id],
+    )?;
+    let now = clock::now();
+    conn.execute(
+        "UPDATE instructions SET removed_at = ?2, removed_reason = ?3, removed_session_id = ?4,
+                updated_at = ?2 WHERE id = ?1",
+        params![
+            instruction.row_id,
+            now,
+            reason.as_str(),
+            acting.map(|acting| acting.id)
+        ],
+    )?;
+    let removed = conn.query_row(
+        &format!("{SELECT} WHERE id = ?1"),
+        [instruction.row_id],
+        from_row,
+    )?;
+    record_event(
+        conn,
+        &Event {
+            instruction: &removed,
+            kind: "removed",
+            old: Some(&instruction),
+            new: None,
+            reason: Some(reason),
+            details: Some(serde_json::json!({ "sessions": pending_in })),
+            acting,
+        },
+    )?;
+    Ok(removed)
+}
+
+/// Refuses to `verb` (`edit` or `remove`) an instruction while it is pending
+/// in any open, non-deleted session of any workspace, with
+/// `INSTRUCTIONS_PENDING` naming each session: an agent acknowledges a due
+/// instruction, and can't make it stop being due by changing it (spec
+/// FR-016, FR-019). Called before the change, which the pending rows it
+/// reads don't depend on.
+fn ensure_not_pending_in_open_sessions(
+    conn: &Connection,
+    instruction: &Instruction,
+    verb: &str,
+) -> Result<()> {
+    let sessions: Vec<(String, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT s.name, w.name FROM pending_instructions p
+               JOIN sessions s ON s.id = p.session_id
+               JOIN workspaces w ON w.id = s.workspace_id
+              WHERE p.instruction_id = ?1 AND s.closed_at IS NULL AND s.deleted_at IS NULL
+              ORDER BY w.name, s.name",
+        )?;
+        stmt.query_map([instruction.row_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    if sessions.is_empty() {
+        return Ok(());
+    }
+    let listed: Vec<String> = sessions
+        .iter()
+        .map(|(name, workspace)| format!("{name} (workspace '{workspace}')"))
+        .collect();
+    let id = &instruction.id;
+    Err(Error::new(
+        ErrorCode::InstructionsPending,
+        format!(
+            "{id} is pending in the open {} {}, and an instruction that is due is acknowledged, not changed; do what it says and run `orcnotes instructions ack {id} --session <name>` in each session's workspace first, then {verb} it",
+            if sessions.len() == 1 { "session" } else { "sessions" },
+            listed.join(", ")
+        ),
+    )
+    .with_details(serde_json::json!({
+        "instruction": id,
+        "sessions": sessions
+            .iter()
+            .map(|(name, workspace)| serde_json::json!({"name": name, "workspace": workspace}))
+            .collect::<Vec<_>>(),
+    })))
+}
+
+/// The key, in the details of the `added` or `edited` event that gave an
+/// instruction an `every:<N>/<duration>` cadence, of each open session's
+/// write count at that moment, by session row: before the instruction
+/// first comes due in a session that was open then, its writes count from
+/// there ([`due_within`]). It is bookkeeping no read shows.
+const SESSION_WRITE_COUNTS: &str = "session_write_counts";
+
+/// The details of the event that gives `instruction` its cadence: for an
+/// `every:<N>/<duration>` cadence, the write count of each open session it
+/// can apply to (every open session, or the workspace's for a workspace
+/// instruction), under [`SESSION_WRITE_COUNTS`]; for any other cadence,
+/// none. The adding or editing command is itself a session write of
+/// `acting`, counted after its work, so that session's count is recorded as
+/// the count after it: the instruction then waits N writes after the
+/// command, as it does in a session the command didn't act in.
+fn cadence_start(
+    conn: &Connection,
+    instruction: &Instruction,
+    acting: Option<&Session>,
+) -> Result<Option<serde_json::Value>> {
+    if !matches!(instruction.cadence, Cadence::EveryWithin { .. }) {
+        return Ok(None);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT s.id, s.write_count FROM sessions s
+           JOIN instructions i ON i.id = ?1
+          WHERE s.closed_at IS NULL AND s.deleted_at IS NULL
+            AND (i.workspace_id IS NULL OR s.workspace_id = i.workspace_id)",
+    )?;
+    let counts: serde_json::Map<String, serde_json::Value> = stmt
+        .query_map([instruction.row_id], |row| {
+            let session: i64 = row.get(0)?;
+            let count: i64 = row.get(1)?;
+            let after = if acting.is_some_and(|acting| acting.id == session) {
+                count + 1
+            } else {
+                count
+            };
+            Ok((session.to_string(), after.into()))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(Some(serde_json::json!({ SESSION_WRITE_COUNTS: counts })))
+}
+
+/// One change to an instruction, for `instruction_events` (ADR 0005).
+struct Event<'a> {
+    instruction: &'a Instruction,
+    /// `added`, `edited`, or `removed`.
+    kind: &'static str,
+    old: Option<&'a Instruction>,
+    new: Option<&'a Instruction>,
+    reason: Option<&'a Reason>,
+    details: Option<serde_json::Value>,
+    acting: Option<&'a Session>,
+}
+
+fn record_event(conn: &Connection, event: &Event<'_>) -> Result<()> {
+    conn.execute(
+        "INSERT INTO instruction_events
+             (instruction_id, kind, old_text, new_text, old_cadence, new_cadence, reason,
+              details, session_id, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            event.instruction.row_id,
+            event.kind,
+            event.old.map(|old| old.text.as_str()),
+            event.new.map(|new| new.text.as_str()),
+            event.old.map(|old| old.cadence.to_string()),
+            event.new.map(|new| new.cadence.to_string()),
+            event.reason.map(Reason::as_str),
+            event.details.as_ref().map(|details| details.to_string()),
+            event.acting.map(|acting| acting.id),
+            clock::now()
+        ],
+    )?;
+    Ok(())
+}
+
+/// Records an `added` event, made by no session, for each instruction of a
+/// workspace `orcnotes init` just created from the baseline or a copy.
+pub(crate) fn record_added_in_workspace(conn: &Connection, workspace_id: i64) -> Result<()> {
+    conn.execute(
+        "INSERT INTO instruction_events (instruction_id, kind, new_text, new_cadence, at)
+         SELECT id, 'added', text, cadence, ?2 FROM instructions WHERE workspace_id = ?1",
+        params![workspace_id, clock::now()],
+    )?;
+    Ok(())
+}
+
+/// Lists the global instructions, the harness instructions (all, or only
+/// `harness`'s), and `workspace`'s, optionally of one layer; ordered global,
+/// harness, workspace, then by ID. It lists live instructions, or only
+/// removed ones with `removed`.
+pub fn list(
+    conn: &Connection,
+    workspace: Option<&Workspace>,
+    layer: Option<Layer>,
+    harness: Option<&str>,
+    removed: bool,
+) -> Result<Vec<Instruction>> {
+    if let Some(harness) = harness {
+        validate_harness(harness)?;
+    }
+    query(
+        conn,
+        "(layer = 'global'
+           OR (layer = 'harness' AND (?1 IS NULL OR harness = ?1))
+           OR (layer = 'workspace' AND workspace_id = ?2))
+         AND (?3 IS NULL OR layer = ?3)
+         AND (removed_at IS NOT NULL) = ?4",
+        &[
+            &harness,
+            &workspace.map(|workspace| workspace.id),
+            &layer.map(Layer::as_str),
+            &removed,
+        ],
+    )
+}
+
+/// The live instructions that apply to a session in `workspace` and
+/// `harness`: the global ones, `harness`'s, and `workspace`'s, ordered by
+/// layer then ID. A removed instruction never applies, so it is never due.
+pub fn applicable(
+    conn: &Connection,
+    workspace: Option<&Workspace>,
+    harness: Option<&str>,
+) -> Result<Vec<Instruction>> {
+    if let Some(harness) = harness {
+        validate_slug(harness, "harness")?;
+    }
+    query(
+        conn,
+        "(layer = 'global'
+           OR (layer = 'harness' AND harness = ?1)
+           OR (layer = 'workspace' AND workspace_id = ?2))
+         AND removed_at IS NULL",
+        &[&harness, &workspace.map(|workspace| workspace.id)],
+    )
+}
+
+/// The instructions due at a moment in a session in `workspace` and
+/// `harness` (FR-026).
+pub fn due(
+    conn: &Connection,
+    workspace: &Workspace,
+    harness: &str,
+    moment: Moment,
+) -> Result<Vec<Instruction>> {
+    let mut instructions = applicable(conn, Some(workspace), Some(harness))?;
+    instructions.retain(|instruction| instruction.cadence.is_due(moment));
+    Ok(instructions)
+}
+
+/// What `orcnotes instructions` prints: the instructions that apply, grouped
+/// by layer, and the workspace's live workflow reference (FR-027).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct InstructionsView {
+    pub global: Vec<Instruction>,
+    pub harness: Vec<Instruction>,
+    pub workspace: Vec<Instruction>,
+    pub workflows: Vec<WorkflowReference>,
+}
+
+/// The instructions view for a session, or for a harness when `harness` is
+/// given without a session. With no harness, the harness list is empty.
+pub fn view(
+    conn: &Connection,
+    workspace: &Workspace,
+    harness: Option<&str>,
+) -> Result<InstructionsView> {
+    let mut view = InstructionsView {
+        global: Vec::new(),
+        harness: Vec::new(),
+        workspace: Vec::new(),
+        workflows: workflow_reference(conn, workspace)?,
+    };
+    for instruction in applicable(conn, Some(workspace), harness)? {
+        match instruction.layer {
+            Layer::Global => view.global.push(instruction),
+            Layer::Harness => view.harness.push(instruction),
+            Layer::Workspace => view.workspace.push(instruction),
+        }
+    }
+    Ok(view)
+}
+
+/// An instruction pending in a session: due, and not yet acknowledged
+/// (ADR 0006).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PendingInstruction {
+    #[serde(flatten)]
+    pub instruction: Instruction,
+    /// When it came due: `start`, `write`, or `close` (stored by a refused
+    /// `session close`).
+    pub moment: String,
+    /// The session's write count when it came due.
+    pub write_count: i64,
+    pub due_at: String,
+}
+
+/// Makes the instructions due at `moment` pending in `session`, and returns
+/// them. An instruction already pending stays one row, as it first came due.
+/// `Moment::Close` makes nothing pending and returns none: which close
+/// instructions are due depends on the session's acknowledgements
+/// ([`close_due`]), and only a refused `session close` stores them, through
+/// [`make_close_pending`].
+pub fn make_pending(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    moment: Moment,
+) -> Result<Vec<Instruction>> {
+    if moment == Moment::Close {
+        return Ok(Vec::new());
+    }
+    let mut due = due(conn, workspace, &session.harness, moment)?;
+    let write_count = match moment {
+        Moment::Write { count } => {
+            due.extend(due_within(conn, workspace, session, count)?);
+            count
+        }
+        _ => session.write_count,
+    };
+    insert_pending(conn, session, moment, write_count, &due)?;
+    Ok(due)
+}
+
+/// The `every:<N>/<duration>` instructions due at the session write that
+/// brings `session`'s write count to `count`: those not pending in it for
+/// which at least N writes have passed since they last came due in the
+/// session and at least the duration since they were last acknowledged
+/// there. Both are read from the instruction's latest acknowledgement in the
+/// session, its `write_count` (when it came due, or the write that carried
+/// it out with `--for`) and its `acked_at`, unless its cadence was set
+/// after that acknowledgement. Without such an acknowledgement, or with one
+/// from before schema version 5 without a `write_count`, both count from
+/// the later of the session's latest start, resume, or reopen, whose event
+/// keeps the write count it happened at, and the instruction's addition or
+/// latest cadence edit, whose event keeps each open session's write count
+/// then; with no start event, from the session's first write and creation
+/// time (spec FR-053, ADR 0010).
+fn due_within(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    count: i64,
+) -> Result<Vec<Instruction>> {
+    let mut candidates = applicable(conn, Some(workspace), Some(&session.harness))?;
+    candidates.retain(|instruction| matches!(instruction.cadence, Cadence::EveryWithin { .. }));
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let start = latest_start(conn, session)?;
+    let mut pending = conn.prepare(
+        "SELECT 1 FROM pending_instructions WHERE session_id = ?1 AND instruction_id = ?2",
+    )?;
+    let mut acked = conn.prepare(
+        "SELECT write_count, acked_at FROM instruction_acks
+          WHERE session_id = ?1 AND instruction_id = ?2 ORDER BY id DESC LIMIT 1",
+    )?;
+    let mut cadence_set = conn.prepare(
+        "SELECT at, details FROM instruction_events
+          WHERE instruction_id = ?1
+            AND (kind = 'added' OR (kind = 'edited' AND old_cadence IS NOT new_cadence))
+          ORDER BY id DESC LIMIT 1",
+    )?;
+    let mut due = Vec::new();
+    for instruction in candidates {
+        let Cadence::EveryWithin { writes, within, .. } = instruction.cadence else {
+            continue;
+        };
+        if pending.exists(params![session.id, instruction.row_id])? {
+            continue;
+        }
+        let last: Option<(Option<i64>, String)> = acked
+            .query_row(params![session.id, instruction.row_id], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .optional()?;
+        let set: Option<(String, Option<String>)> = cadence_set
+            .query_row([instruction.row_id], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        let (since_count, since_at) = match (last, set) {
+            (Some((Some(write_count), acked_at)), set)
+                if set.as_ref().is_none_or(|(at, _)| *at <= acked_at) =>
+            {
+                (write_count, acked_at)
+            }
+            (_, Some((at, details))) if at > start.1 => (
+                count_at_set(details.as_deref(), session).unwrap_or(start.0),
+                at,
+            ),
+            _ => start.clone(),
+        };
+        if count - since_count >= i64::from(writes) && since_at <= clock::seconds_ago(within.secs())
+        {
+            due.push(instruction);
+        }
+    }
+    Ok(due)
+}
+
+/// The write count `session` had when an instruction's cadence was set, from
+/// that event's `details`, if it was recorded then.
+fn count_at_set(details: Option<&str>, session: &Session) -> Option<i64> {
+    let details: serde_json::Value = serde_json::from_str(details?).ok()?;
+    details
+        .get(SESSION_WRITE_COUNTS)?
+        .get(session.id.to_string())?
+        .as_i64()
+}
+
+/// The write count and time of the session's latest start, resume, or
+/// reopen. An event from before its write count was recorded counts from
+/// the session's first write. A session with no such event, one started
+/// before schema version 3 and never resumed since, counts from its first
+/// write and its creation time.
+fn latest_start(conn: &Connection, session: &Session) -> Result<(i64, String)> {
+    let latest: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT at, details FROM session_events
+              WHERE session_id = ?1 AND kind IN ('started', 'resumed', 'reopened')
+              ORDER BY id DESC LIMIT 1",
+            [session.id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((at, details)) = latest else {
+        return Ok((0, session.created_at.clone()));
+    };
+    let write_count = details
+        .and_then(|details| serde_json::from_str::<serde_json::Value>(&details).ok())
+        .and_then(|details| {
+            details
+                .get(session::START_WRITE_COUNT)
+                .and_then(|count| count.as_i64())
+        })
+        .unwrap_or(0);
+    Ok((write_count, at))
+}
+
+/// Stores `close`, the close instructions a refused `session close` found
+/// unacknowledged (see [`close_due`]), as pending in `session` with the
+/// moment `close`: from then on they hold its next close, though not its
+/// other writes, and can't be removed or edited, until `instructions ack`
+/// clears each (spec FR-017, ADR 0006).
+pub(crate) fn make_close_pending(
+    conn: &Connection,
+    session: &Session,
+    close: &[Instruction],
+) -> Result<()> {
+    insert_pending(conn, session, Moment::Close, session.write_count, close)
+}
+
+fn insert_pending(
+    conn: &Connection,
+    session: &Session,
+    moment: Moment,
+    write_count: i64,
+    instructions: &[Instruction],
+) -> Result<()> {
+    let now = clock::now();
+    for instruction in instructions {
+        conn.execute(
+            "INSERT OR IGNORE INTO pending_instructions
+                 (session_id, instruction_id, moment, write_count, due_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                session.id,
+                instruction.row_id,
+                moment.as_str(),
+                write_count,
+                now
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+/// Counts one session write and makes the `every:<N>` instructions it brings
+/// due pending, returning them. Call it after the write's own work, in the
+/// same transaction, so a refused write counts nothing.
+pub fn count_write(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+) -> Result<Vec<Instruction>> {
+    let count = session::record_write(conn, session.id)?;
+    make_pending(conn, workspace, session, Moment::Write { count })
+}
+
+/// The instructions pending in a session, ordered by layer then ID.
+pub fn pending(conn: &Connection, session: &Session) -> Result<Vec<PendingInstruction>> {
+    let mut stmt = conn.prepare(
+        concat!(
+            "SELECT ",
+            columns!(),
+            ", p.moment, p.write_count, p.due_at
+               FROM pending_instructions p JOIN instructions ON instructions.id = p.instruction_id
+              WHERE p.session_id = ?1
+              ORDER BY CASE instructions.layer WHEN 'global' THEN 0 WHEN 'harness' THEN 1 ELSE 2 END,
+                       instructions.id"
+        ),
+    )?;
+    let rows = stmt.query_map([session.id], |row| {
+        Ok(PendingInstruction {
+            instruction: from_row(row)?,
+            moment: row.get(9)?,
+            write_count: row.get(10)?,
+            due_at: row.get(11)?,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Refuses with `INSTRUCTIONS_PENDING` while any start or write instruction
+/// is pending in the session, listing each in `details.instructions`. Every
+/// session write meets it inside its transaction, before its own work, so a
+/// refused write changes nothing; `instructions ack` skips it. Close
+/// instructions a refused close stored don't hold the session's writes, only
+/// its next close (see [`ensure_none_pending_before_close`]), so an agent can
+/// do what they ask before it acknowledges them (spec FR-016, FR-017).
+pub fn ensure_none_pending(conn: &Connection, session: &Session) -> Result<()> {
+    let pending: Vec<Instruction> = pending(conn, session)?
+        .into_iter()
+        .filter(|pending| pending.moment != Moment::Close.as_str())
+        .map(|pending| pending.instruction)
+        .collect();
+    if pending.is_empty() {
+        return Ok(());
+    }
+    Err(pending_error(session, &pending, "write again"))
+}
+
+/// A command that settles or opens a hold and isn't counted as a write, so
+/// it can't carry out an instruction: `checkpoint settle`, `checkpoint run`,
+/// or `friction settle`. Pending instructions refuse it, and the write that
+/// would carry them out is held until the settling is done, so the way out
+/// is to acknowledge each first (ADR 0006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settling {
+    /// `checkpoint settle`.
+    CheckpointItem,
+    /// `checkpoint run`.
+    CheckpointRun,
+    /// `friction settle`.
+    Friction,
+}
+
+/// Refuses `settling` with `INSTRUCTIONS_PENDING` while any start or write
+/// instruction is pending in the session, as [`ensure_none_pending`] does,
+/// with advice in the order that works: acknowledge each now, run the
+/// command again and settle what holds the session's writes, then do what
+/// each asked (spec FR-043).
+pub fn ensure_none_pending_to_settle(
+    conn: &Connection,
+    session: &Session,
+    settling: Settling,
+) -> Result<()> {
+    let pending: Vec<Instruction> = pending(conn, session)?
+        .into_iter()
+        .filter(|pending| pending.moment != Moment::Close.as_str())
+        .map(|pending| pending.instruction)
+        .collect();
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let name = &session.name;
+    let ack = ack_command(session, &pending);
+    let (what, order) = match settling {
+        Settling::CheckpointItem => (
+            "settle a checkpoint item",
+            format!(
+                "the open checkpoint holds the writes that would carry them out, so acknowledge each now with `{ack}`, then run this command again and settle the checkpoint's other items, and only then do what each says"
+            ),
+        ),
+        Settling::CheckpointRun => (
+            "open a checkpoint",
+            format!(
+                "acknowledge each now with `{ack}`, then run this command again and settle each item of the checkpoint it opens, which holds the session's writes, and only then do what each says"
+            ),
+        ),
+        Settling::Friction => (
+            "settle friction",
+            format!(
+                "the pending friction holds the writes that would carry them out, so acknowledge each now with `{ack}`, then run this command again, and only then do what each says"
+            ),
+        ),
+    };
+    Err(Error::new(
+        ErrorCode::InstructionsPending,
+        format!(
+            "the session '{name}' has instructions to acknowledge before it can {what}: {}; {order} (reads still work)",
+            joined_ids(&pending),
+        ),
+    )
+    .with_details(serde_json::json!({ "instructions": pending })))
+}
+
+/// The one `instructions ack` command that acknowledges every one of
+/// `instructions` in `session`.
+pub(crate) fn ack_command(session: &Session, instructions: &[Instruction]) -> String {
+    let ids: Vec<&str> = instructions
+        .iter()
+        .map(|instruction| instruction.id.as_str())
+        .collect();
+    format!(
+        "orcnotes instructions ack {} --session {}",
+        ids.join(" "),
+        session.name
+    )
+}
+
+/// Refuses `session close` with `INSTRUCTIONS_PENDING` while any instruction
+/// is pending in the session, close instructions an earlier refused close
+/// stored among them, listing each in `details.instructions`.
+pub(crate) fn ensure_none_pending_before_close(conn: &Connection, session: &Session) -> Result<()> {
+    let pending = pending(conn, session)?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let only_close = pending
+        .iter()
+        .all(|pending| pending.moment == Moment::Close.as_str());
+    let pending: Vec<Instruction> = pending
+        .into_iter()
+        .map(|pending| pending.instruction)
+        .collect();
+    Err(close_pending_error(session, &pending, only_close))
+}
+
+/// The close instructions that apply to a session and have no
+/// acknowledgement since its latest start, resume, or reopen, ordered by
+/// layer then ID. Each close attempt computes them; one they refuse stores
+/// them as pending (see `session_work::close`), and acknowledging a stored
+/// one records an acknowledgement this then finds (ADR 0006).
+pub fn close_due(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+) -> Result<Vec<Instruction>> {
+    let since: Option<String> = conn.query_row(
+        "SELECT MAX(at) FROM session_events
+          WHERE session_id = ?1 AND kind IN ('started', 'resumed', 'reopened')",
+        [session.id],
+        |row| row.get(0),
+    )?;
+    let mut acknowledged = conn.prepare(
+        "SELECT 1 FROM instruction_acks
+          WHERE session_id = ?1 AND instruction_id = ?2 AND moment = 'close'
+            AND (?3 IS NULL OR acked_at >= ?3)",
+    )?;
+    let mut due = Vec::new();
+    for instruction in self::due(conn, workspace, &session.harness, Moment::Close)? {
+        if !acknowledged.exists(params![session.id, instruction.row_id, since])? {
+            due.push(instruction);
+        }
+    }
+    Ok(due)
+}
+
+/// The `INSTRUCTIONS_PENDING` refusal for `instructions`, which the session
+/// must acknowledge before it can do `what`.
+pub(crate) fn pending_error(session: &Session, instructions: &[Instruction], what: &str) -> Error {
+    Error::new(
+        ErrorCode::InstructionsPending,
+        format!(
+            "the session '{}' has instructions to acknowledge before it can {what}: {}; do what each says, then run `orcnotes instructions ack <id> --session {}` for each, or name each with `--for <id>` on the write that carries it out (reads still work)",
+            session.name,
+            joined_ids(instructions),
+            session.name
+        ),
+    )
+    .with_details(serde_json::json!({ "instructions": instructions }))
+}
+
+/// The `INSTRUCTIONS_PENDING` refusal of `session close` for `instructions`,
+/// which the session must acknowledge before it closes. When `only_close`,
+/// every one is a close instruction, which holds only the close, so the
+/// session's other writes still work while the agent does what they say.
+pub(crate) fn close_pending_error(
+    session: &Session,
+    instructions: &[Instruction],
+    only_close: bool,
+) -> Error {
+    let name = &session.name;
+    let writes = if only_close {
+        "the session's other writes and reads still work"
+    } else {
+        "reads still work"
+    };
+    Error::new(
+        ErrorCode::InstructionsPending,
+        format!(
+            "the session '{name}' has instructions to acknowledge before it can close: {}; do what each says ({writes}), then run `orcnotes instructions ack <id> --session {name}` for each, then run `orcnotes session close {name}` again",
+            joined_ids(instructions),
+        ),
+    )
+    .with_details(serde_json::json!({ "instructions": instructions }))
+}
+
+fn joined_ids(instructions: &[Instruction]) -> String {
+    instructions
+        .iter()
+        .map(|instruction| instruction.id.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// One acknowledgement of an instruction in a session.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Acknowledgement {
+    pub instruction: Instruction,
+    pub session: String,
+    /// When the instruction came due: `start`, `write`, or `close`.
+    pub moment: String,
+    /// When it came due, for a pending instruction.
+    pub due_at: Option<String>,
+    pub acked_at: String,
+    pub note: Option<String>,
+}
+
+/// Acknowledges instruction `id` in `session`, moving it from the session's
+/// pending instructions to its acknowledgements, a close instruction a
+/// refused close stored among them. It isn't counted as a write, so it never
+/// makes another instruction due. An instruction that isn't pending is
+/// refused with `INSTRUCTION_NOT_PENDING`: a close instruction is pending
+/// only once a `session close` refused over it stored it, so before then
+/// the refusal says to run `session close` (spec FR-016, FR-017).
+pub fn ack(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    id: &str,
+    note: Option<&Reason>,
+) -> Result<Acknowledgement> {
+    let mut acknowledged = ack_many(conn, workspace, session, &[id], note)?;
+    Ok(acknowledged.remove(0))
+}
+
+/// Acknowledges each of the instructions `ids` in `session`, as [`ack`]
+/// does, each with the shared `note`, in the order named. Naming one twice
+/// is refused with `INVALID_INPUT`, and when any named instruction isn't
+/// pending the whole call is refused with `INSTRUCTION_NOT_PENDING`,
+/// listing each such ID in `details.not_pending`, and acknowledges none
+/// (spec FR-050).
+pub fn ack_many(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    ids: &[&str],
+    note: Option<&Reason>,
+) -> Result<Vec<Acknowledgement>> {
+    let named = pending_named(conn, workspace, session, ids)?;
+    let note = note.map(|note| note.as_str().to_owned());
+    named
+        .into_iter()
+        .map(|pending| {
+            remove_pending(conn, session, &pending)?;
+            record_ack(conn, session, pending, note.clone(), None)
+        })
+        .collect()
+}
+
+/// A named instruction's pending row in a session.
+pub(crate) struct Named {
+    instruction: Instruction,
+    moment: String,
+    due_at: String,
+    /// The session's write count when it came due.
+    write_count: i64,
+}
+
+/// The acknowledgements [`take_carried_out`] recorded for the instructions
+/// a session write carries out, which [`record_carried_out`] gives their
+/// evidence once the write is done.
+pub(crate) struct CarriedOut {
+    acks: Vec<i64>,
+}
+
+/// Takes the instructions `ids` that a session write carries out (`--for`)
+/// off the session's pending instructions, so the write passes the pending
+/// check, and acknowledges each before the write's work, in the same
+/// transaction. Each acknowledgement counts the instruction as last due at
+/// the write that carries it out: its `write_count` is the count that write
+/// brings the session to, and its `due_at` is now, so an `every:<N>/<duration>`
+/// instruction doesn't come due again until N more writes and the duration
+/// have passed (spec FR-052, FR-053). [`record_carried_out`] fills in the
+/// evidence once the write is done. Refuses as [`ack_many`] does an ID that
+/// names nothing, one named twice, or one that isn't pending, and with
+/// `INSTRUCTIONS_PENDING`, listing each, while any start or write
+/// instruction pending in the session isn't named.
+pub(crate) fn take_carried_out(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    ids: &[&str],
+) -> Result<CarriedOut> {
+    let named = pending_named(conn, workspace, session, ids)?;
+    let unnamed: Vec<Instruction> = pending(conn, session)?
+        .into_iter()
+        .filter(|pending| pending.moment != Moment::Close.as_str())
+        .filter(|pending| {
+            !named
+                .iter()
+                .any(|named| named.instruction.row_id == pending.instruction.row_id)
+        })
+        .map(|pending| pending.instruction)
+        .collect();
+    if !unnamed.is_empty() {
+        return Err(pending_error(session, &unnamed, "write again"));
+    }
+    let this_write: i64 = conn.query_row(
+        "SELECT write_count + 1 FROM sessions WHERE id = ?1",
+        [session.id],
+        |row| row.get(0),
+    )?;
+    let now = clock::now();
+    let mut acks = Vec::new();
+    for pending in named {
+        remove_pending(conn, session, &pending)?;
+        let due_at_this_write = Named {
+            write_count: this_write,
+            due_at: now.clone(),
+            ..pending
+        };
+        record_ack(conn, session, due_at_this_write, None, None)?;
+        acks.push(conn.last_insert_rowid());
+    }
+    Ok(CarriedOut { acks })
+}
+
+/// Gives each acknowledgement [`take_carried_out`] recorded `evidence`, what
+/// the write that carried it out did.
+pub(crate) fn record_carried_out(
+    conn: &Connection,
+    carried: CarriedOut,
+    evidence: &serde_json::Value,
+) -> Result<()> {
+    let evidence = evidence.to_string();
+    for ack in carried.acks {
+        conn.execute(
+            "UPDATE instruction_acks SET evidence = ?2 WHERE id = ?1",
+            params![ack, evidence],
+        )?;
+    }
+    Ok(())
+}
+
+/// Finds the pending row of each named instruction in `session`, in the
+/// order named, refusing an ID that names nothing, one named twice
+/// (`INVALID_INPUT`), and, listing every one, those not pending
+/// (`INSTRUCTION_NOT_PENDING`).
+fn pending_named(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    ids: &[&str],
+) -> Result<Vec<Named>> {
+    let mut instructions: Vec<Instruction> = Vec::new();
+    for id in ids {
+        let instruction = get(conn, id, Some(workspace))?;
+        if instructions
+            .iter()
+            .any(|named| named.row_id == instruction.row_id)
+        {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "{} is named more than once; name each instruction once",
+                    instruction.id
+                ),
+            )
+            .with_details(serde_json::json!({ "instruction": instruction.id })));
+        }
+        instructions.push(instruction);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT moment, due_at, write_count FROM pending_instructions
+          WHERE session_id = ?1 AND instruction_id = ?2",
+    )?;
+    let mut named = Vec::new();
+    let mut not_pending = Vec::new();
+    for instruction in instructions {
+        let row: Option<(String, String, i64)> = stmt
+            .query_row(params![session.id, instruction.row_id], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .optional()?;
+        match row {
+            Some((moment, due_at, write_count)) => named.push(Named {
+                instruction,
+                moment,
+                due_at,
+                write_count,
+            }),
+            None => not_pending.push(instruction),
+        }
+    }
+    if !not_pending.is_empty() {
+        return Err(not_pending_error(
+            conn,
+            workspace,
+            session,
+            &not_pending,
+            ids.len(),
+        )?);
+    }
+    Ok(named)
+}
+
+/// Deletes one named instruction's pending row in the session.
+fn remove_pending(conn: &Connection, session: &Session, named: &Named) -> Result<()> {
+    conn.execute(
+        "DELETE FROM pending_instructions WHERE session_id = ?1 AND instruction_id = ?2",
+        params![session.id, named.instruction.row_id],
+    )?;
+    Ok(())
+}
+
+/// Records the acknowledgement of one named instruction whose pending row
+/// [`remove_pending`] deleted, with its note and `evidence`, if any.
+fn record_ack(
+    conn: &Connection,
+    session: &Session,
+    named: Named,
+    note: Option<String>,
+    evidence: Option<&serde_json::Value>,
+) -> Result<Acknowledgement> {
+    let Named {
+        instruction,
+        moment,
+        due_at,
+        write_count,
+    } = named;
+    let due_at = Some(due_at);
+    let acked_at = clock::now();
+    conn.execute(
+        "INSERT INTO instruction_acks
+             (session_id, instruction_id, moment, due_at, acked_at, note, evidence, write_count)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            session.id,
+            instruction.row_id,
+            moment,
+            due_at,
+            acked_at,
+            note,
+            evidence.map(|evidence| evidence.to_string()),
+            write_count
+        ],
+    )?;
+    Ok(Acknowledgement {
+        instruction,
+        session: session.name.clone(),
+        moment,
+        due_at,
+        acked_at,
+        note,
+    })
+}
+
+/// The `INSTRUCTION_NOT_PENDING` refusal for `not_pending`, the named
+/// instructions that aren't pending, of `named` named in all, listing each
+/// in `details.not_pending`. A close instruction the session has yet to
+/// acknowledge becomes pending only when a close is refused over it, so for
+/// one the refusal says to run `session close`.
+fn not_pending_error(
+    conn: &Connection,
+    workspace: &Workspace,
+    session: &Session,
+    not_pending: &[Instruction],
+    named: usize,
+) -> Result<Error> {
+    let name = &session.name;
+    let close_due = close_due(conn, workspace, session)?;
+    let close_to_come: Vec<&Instruction> = not_pending
+        .iter()
+        .filter(|instruction| {
+            instruction.cadence == Cadence::Close
+                && close_due.iter().any(|due| due.row_id == instruction.row_id)
+        })
+        .collect();
+    let close_advice = |id: &str| {
+        format!(
+            "{id} is a close instruction that isn't pending in the session '{name}' yet: it becomes pending only when `orcnotes session close {name}` is refused over it; run `orcnotes session close {name}` first, do what that refusal asks, and once a close is refused over {id}, acknowledge it"
+        )
+    };
+    let message = match (named, not_pending, close_to_come.as_slice()) {
+        (1, [instruction], [_]) => close_advice(&instruction.id),
+        (1, [instruction], _) => format!(
+            "{} isn't pending in the session '{name}', so there is nothing to acknowledge; run `orcnotes instructions pending --session {name}` to see what is",
+            instruction.id
+        ),
+        _ => {
+            let mut message = format!(
+                "{} {} pending in the session '{name}', so none of the {named} instructions named was acknowledged; name only pending ones (run `orcnotes instructions pending --session {name}` to see them)",
+                joined_ids(not_pending),
+                if not_pending.len() == 1 {
+                    "isn't"
+                } else {
+                    "aren't"
+                },
+            );
+            for instruction in close_to_come {
+                message.push_str(". ");
+                message.push_str(&close_advice(&instruction.id));
+            }
+            message
+        }
+    };
+    Ok(
+        Error::new(ErrorCode::InstructionNotPending, message).with_details(serde_json::json!({
+            "not_pending": not_pending
+                .iter()
+                .map(|instruction| instruction.id.as_str())
+                .collect::<Vec<_>>(),
+        })),
+    )
+}

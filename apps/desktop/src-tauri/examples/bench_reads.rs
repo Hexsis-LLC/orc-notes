@@ -2,24 +2,24 @@
 //! workspace (desktop-app spec AC-027): 1,000 entries, 10,000 versions, and 20
 //! sessions, one of which holds 200 top-level entries. Each command runs 20
 //! times after one warm-up run, and must average under 50 ms. It seeds a
-//! temporary data folder through the core, so it never touches real OR Notes
+//! temporary data folder through the core, so it never touches real Orc Notes
 //! data. `scripts/bench-desktop.sh` runs it with a release build; it exits 1
 //! when a command misses the target or fails.
 //!
 //! With `--seed <dir>`, it only seeds the reference workspace into `dir`,
 //! which must be empty or missing, so a person can open it in the app with
-//! `ORNOTES_DATA_DIR=<dir>` and check NFR-005's interaction targets by hand.
+//! `ORCNOTES_DATA_DIR=<dir>` and check NFR-005's interaction targets by hand.
 
-use ornotes_core::detect::Locator;
-use ornotes_core::entry::{self, EntryEdit, NewEntry};
-use ornotes_core::next_step::NextStep;
-use ornotes_core::types::HumanNote;
-use ornotes_core::workspace::{self, InitSource};
-use ornotes_core::{Store, fog, log, session};
-use ornotes_desktop::commands::{self, FilterArgs, ScopeArgs};
-use ornotes_desktop::error::CommandResult;
-use ornotes_desktop::state::{AppState, Host};
-use ornotes_desktop::versions::CliVersion;
+use orcnotes_core::detect::Locator;
+use orcnotes_core::entry::{self, EntryEdit, NewEntry};
+use orcnotes_core::next_step::NextStep;
+use orcnotes_core::types::HumanNote;
+use orcnotes_core::workspace::{self, InitSource};
+use orcnotes_core::{Store, fog, log, session};
+use orcnotes_desktop::commands::{self, FilterArgs, ScopeArgs};
+use orcnotes_desktop::error::CommandResult;
+use orcnotes_desktop::state::{AppState, Host};
+use orcnotes_desktop::versions::CliVersion;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -58,7 +58,7 @@ fn seed(dir: &Path) {
             )?;
             let sessions = (0..SESSIONS)
                 .map(|n| session::start(tx, &ws, &session_name(n), "claude-code"))
-                .collect::<ornotes_core::Result<Vec<_>>>()?;
+                .collect::<orcnotes_core::Result<Vec<_>>>()?;
             let per_other = (ENTRIES - BIG_SESSION_ENTRIES).div_ceil(SESSIONS - 1);
             for n in 1..=ENTRIES {
                 let (s, index) = if n <= BIG_SESSION_ENTRIES {
@@ -224,7 +224,7 @@ fn reads() -> Vec<(&'static str, Read)> {
         ),
         (
             "resolve_reference",
-            Box::new(|s| commands::resolve_reference(s, "ornotes://bench/entry/e500")),
+            Box::new(|s| commands::resolve_reference(s, "orcnotes://bench/entry/e500")),
         ),
     ]
 }

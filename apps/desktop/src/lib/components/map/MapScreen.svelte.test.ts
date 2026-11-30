@@ -19,7 +19,7 @@ const context = () =>
 			workspace: { name: 'ws', repo_root: null, created_at: '', last_activity_at: null },
 			sessions: testSessions,
 			workflows: testWorkflows,
-			reference: 'ornotes://ws'
+			reference: 'orcnotes://ws'
 		}
 	});
 
@@ -161,7 +161,7 @@ describe('Given a session with open fog f1 and dismissed fog f2 with the reason 
 		});
 
 		it('Then the toggle stays on when the map opens again', () => {
-			expect(localStorage.getItem('ornotes.showDismissedFog')).toBe('true');
+			expect(localStorage.getItem('orcnotes.showDismissedFog')).toBe('true');
 		});
 	});
 });

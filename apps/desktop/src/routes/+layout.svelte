@@ -50,7 +50,7 @@
 		(cards.value?.workspaces ?? []).map((w) => ({ name: w.name, count: w.waiting_on_human }))
 	);
 
-	// macOS opened an ornotes:// reference: route it like the field does (ADR 0009).
+	// macOS opened an orcnotes:// reference: route it like the field does (ADR 0009).
 	onMount(listenForDeepLinks);
 	// Containers that take focus ring only after keyboard input.
 	onMount(followModality);
@@ -60,7 +60,7 @@
 	// shortcuts do in the window.
 	onMount(() =>
 		listenForMenu({
-			// About OR Notes opens Settings at its About section; Settings… (⌘,) at the top.
+			// About Orc Notes opens Settings at its About section; Settings… (⌘,) at the top.
 			about: () => void goto(resolve('/about'), { state: { section: 'about' } }),
 			settings: () => void goto(resolve('/about')),
 			'open-reference': () => (focusOpenReference += 1),

@@ -3,10 +3,10 @@
 
 mod support;
 
-use ornotes_core::Store;
-use ornotes_core::detect::Locator;
-use ornotes_core::workspace::{self, InitSource};
-use ornotes_desktop::watcher;
+use orcnotes_core::Store;
+use orcnotes_core::detect::Locator;
+use orcnotes_core::workspace::{self, InitSource};
+use orcnotes_desktop::watcher;
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -103,8 +103,8 @@ mod given_the_watcher_on_a_database_that_is_replaced {
             let other = replacement(dir.path(), "two");
 
             std::fs::rename(
-                other.path().join("ornotes.db"),
-                dir.path().join("ornotes.db"),
+                other.path().join("orcnotes.db"),
+                dir.path().join("orcnotes.db"),
             )
             .unwrap();
 
@@ -122,7 +122,7 @@ mod given_the_watcher_on_a_database_that_is_replaced {
             let mut watcher = watcher::Watcher::new(dir.path());
             watcher.poll();
 
-            std::fs::remove_file(dir.path().join("ornotes.db")).unwrap();
+            std::fs::remove_file(dir.path().join("orcnotes.db")).unwrap();
 
             assert!(watcher.poll());
         }
@@ -131,7 +131,7 @@ mod given_the_watcher_on_a_database_that_is_replaced {
 
 mod given_the_app_reading_a_database_that_is_replaced {
     use super::*;
-    use ornotes_desktop::commands;
+    use orcnotes_desktop::commands;
 
     mod when_another_database_is_renamed_over_it {
         use super::*;
@@ -144,8 +144,8 @@ mod given_the_app_reading_a_database_that_is_replaced {
             commands::workspaces(&state).unwrap();
             let other = replacement(dir.path(), "two");
             std::fs::rename(
-                other.path().join("ornotes.db"),
-                dir.path().join("ornotes.db"),
+                other.path().join("orcnotes.db"),
+                dir.path().join("orcnotes.db"),
             )
             .unwrap();
 
@@ -170,7 +170,7 @@ mod given_the_app_reading_a_database_that_is_replaced {
             let (state, _home) = support::state(dir.path());
             commands::workspaces(&state).unwrap();
 
-            std::fs::remove_file(dir.path().join("ornotes.db")).unwrap();
+            std::fs::remove_file(dir.path().join("orcnotes.db")).unwrap();
 
             assert_eq!(
                 commands::workspaces(&state).unwrap_err().code,

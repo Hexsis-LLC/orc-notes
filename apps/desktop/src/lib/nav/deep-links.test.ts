@@ -6,16 +6,16 @@ import { listenForDeepLinks } from './deep-links';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
-describe('Given the app launched from ornotes://ws/entry/e1', () => {
+describe('Given the app launched from orcnotes://ws/entry/e1', () => {
 	let stop: () => void;
 
 	beforeEach(async () => {
 		mockIPC(
 			(command, args) => {
-				if (command === 'plugin:deep-link|get_current') return ['ornotes://ws/entry/e1'];
+				if (command === 'plugin:deep-link|get_current') return ['orcnotes://ws/entry/e1'];
 				if (command === 'resolve_reference') {
 					const reference = (args as { reference: string }).reference;
-					return { route: reference === 'ornotes://ws/entry/e1' ? '/w/ws/entry/e1' : '/' };
+					return { route: reference === 'orcnotes://ws/entry/e1' ? '/w/ws/entry/e1' : '/' };
 				}
 				return null;
 			},
