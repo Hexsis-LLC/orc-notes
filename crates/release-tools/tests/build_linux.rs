@@ -1,0 +1,501 @@
+//! scripts/release/build-linux.sh, run in a temporary Git repository with
+//! stand-ins for `cargo`, `pnpm`, `uname`, `readelf`, `ldconfig`, `pacman`,
+//! `desktop-file-validate`, and `pkg-config`, so no test builds or installs
+//! anything (release-arch-linux FR-010, FR-011, NFR-006, AC-009):
+//! - only a real release carries the release mark;
+//! - the package's `depends` must be exactly what the binaries link, plus
+//!   the reviewed extras;
+//! - the tarball holds exactly what the package installs;
+//! - each refusal comes before anything is built.
+
+mod support;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use support::{Run, Sandbox, git, run};
+
+const STAND_INS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/support/linux-build-stand-ins"
+);
+
+/// The libraries the stand-in binaries link, and the package owning each,
+/// matching packaging/aur/PKGBUILD.in's depends.
+const OWNERS: &str = "libcairo.so.2=cairo
+libdbus-1.so.3=dbus
+libgdk_pixbuf-2.0.so.0=gdk-pixbuf2
+libglib-2.0.so.0=glib2
+libc.so.6=glibc
+libgtk-3.so.0=gtk3
+libgcc_s.so.1=libgcc
+libsoup-3.0.so.0=libsoup3
+libwebkit2gtk-4.1.so.0=webkit2gtk-4.1
+";
+
+/// A repository holding the build script and the files it packages,
+/// committed, with the stand-ins' answers in the sandbox.
+fn repository() -> (Sandbox, PathBuf) {
+    let sandbox = Sandbox::new();
+    let repo = sandbox.path().join("repo");
+    let copy = |path: &str| {
+        let to = repo.join(path);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(Path::new(support::ROOT).join(path), to).unwrap();
+    };
+    for path in [
+        "scripts/release/build-linux.sh",
+        "packaging/aur/PKGBUILD.in",
+        "packaging/aur/SRCINFO.in",
+        "packaging/linux/com.hexsis.orcnotes.desktop",
+        "LICENSE",
+        "apps/desktop/src-tauri/icons/32x32.png",
+        "apps/desktop/src-tauri/icons/128x128.png",
+        "apps/desktop/src-tauri/icons/128x128@2x.png",
+        "apps/desktop/src-tauri/icons/icon.png",
+    ] {
+        copy(path);
+    }
+    std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "A release"]);
+    sandbox.answer("owners", OWNERS);
+    sandbox.answer(
+        "needed-orcnotes-desktop",
+        &OWNERS
+            .lines()
+            .map(|line| line.split('=').next().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n"),
+    );
+    sandbox.answer("needed-orcnotes", "libc.so.6\nlibgcc_s.so.1\n");
+    (sandbox, repo)
+}
+
+fn build(sandbox: &Sandbox, repo: &Path, env: &[(&str, &str)]) -> Run {
+    let command = sandbox.command(&repo.join("scripts/release/build-linux.sh"), &[]);
+    build_with(command, repo, env)
+}
+
+/// Runs the build under `umask`, through a wrapper that sets it and then
+/// runs the script with bash.
+#[cfg(target_os = "linux")]
+fn build_under_umask(sandbox: &Sandbox, repo: &Path, umask: &str, env: &[(&str, &str)]) -> Run {
+    let wrapper = sandbox.path().join("with-umask");
+    std::fs::write(&wrapper, "umask \"$1\"\nshift\nexec bash \"$@\"\n").unwrap();
+    let script = repo.join("scripts/release/build-linux.sh");
+    let command = sandbox.command(&wrapper, &[umask, script.to_str().unwrap()]);
+    build_with(command, repo, env)
+}
+
+fn build_with(mut command: Command, repo: &Path, env: &[(&str, &str)]) -> Run {
+    command
+        .current_dir(repo)
+        .env(
+            "PATH",
+            format!("{STAND_INS}:{}", std::env::var("PATH").unwrap()),
+        )
+        .env("RELEASE_TOOLS", env!("CARGO_BIN_EXE_release-tools"));
+    for (name, value) in env {
+        command.env(name, value);
+    }
+    run(command)
+}
+
+// Used only by the whole builds below, which run on Linux only, so they are
+// gated with them: on macOS, clippy's -D warnings would fail on dead code.
+#[cfg(target_os = "linux")]
+const DRY_RUN: &[(&str, &str)] = &[("RELEASE_DRY_RUN", "1")];
+
+#[cfg(target_os = "linux")]
+fn out(repo: &Path) -> PathBuf {
+    repo.join("target/release-bundle-linux")
+}
+
+#[cfg(target_os = "linux")]
+fn version() -> &'static str {
+    release_tools::WORKSPACE_VERSION
+}
+
+#[cfg(target_os = "linux")]
+fn asset() -> String {
+    format!("Orc.Notes_{}_linux_x86_64.tar.gz", version())
+}
+
+/// The SHA-256 of a file, as sha256sum prints it.
+#[cfg(target_os = "linux")]
+fn sha256(path: &Path) -> String {
+    let output = Command::new("sha256sum").arg(path).output().unwrap();
+    String::from_utf8(output.stdout)
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+// A whole build runs on Linux only: it needs GNU tar and sha256sum, as the
+// Linux release does.
+#[cfg(target_os = "linux")]
+mod given_a_dry_run {
+    use super::*;
+
+    fn act() -> (Sandbox, PathBuf, Run) {
+        let (sandbox, repo) = repository();
+        let result = build(&sandbox, &repo, DRY_RUN);
+        (sandbox, repo, result)
+    }
+
+    #[test]
+    fn then_it_builds() {
+        let (_sandbox, _repo, result) = act();
+        assert!(result.success, "{}", result.stderr);
+    }
+
+    // Pinned: the tarball holds exactly what the package installs (FR-011).
+    #[test]
+    fn then_the_tarball_holds_exactly_what_the_package_installs() {
+        let (_sandbox, repo, _result) = act();
+        let listing = Command::new("tar")
+            .args(["-tzf"])
+            .arg(out(&repo).join(asset()))
+            .output()
+            .unwrap();
+        let mut files: Vec<String> = String::from_utf8(listing.stdout)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.ends_with('/'))
+            .map(str::to_owned)
+            .collect();
+        files.sort();
+        let top = format!("orc-notes-{}", version());
+        assert_eq!(
+            files,
+            [
+                "LICENSE",
+                "com.hexsis.orcnotes.desktop",
+                "icons/128x128.png",
+                "icons/256x256.png",
+                "icons/32x32.png",
+                "icons/512x512.png",
+                "orc-notes",
+                "orcnotes",
+            ]
+            .map(|file| format!("{top}/{file}"))
+        );
+    }
+
+    #[test]
+    fn then_the_checksum_file_names_the_tarball_with_its_digest() {
+        let (_sandbox, repo, _result) = act();
+        let sums = std::fs::read_to_string(out(&repo).join("SHA256SUMS-linux-x86_64")).unwrap();
+        let digest = sha256(&out(&repo).join(asset()));
+        assert_eq!(sums, format!("{digest}  {}\n", asset()));
+    }
+
+    #[test]
+    fn then_the_pkgbuild_names_the_version_and_the_tarball_s_digest() {
+        let (_sandbox, repo, _result) = act();
+        let pkgbuild = std::fs::read_to_string(out(&repo).join("aur/PKGBUILD")).unwrap();
+        let digest = sha256(&out(&repo).join(asset()));
+        assert_eq!(
+            (
+                pkgbuild.contains(&format!("\npkgver={}\n", version())),
+                pkgbuild.contains(&format!("sha256sums_x86_64=('{digest}')"))
+            ),
+            (true, true)
+        );
+    }
+
+    #[test]
+    fn then_the_srcinfo_names_the_tarball_s_digest() {
+        let (_sandbox, repo, _result) = act();
+        let srcinfo = std::fs::read_to_string(out(&repo).join("aur/.SRCINFO")).unwrap();
+        let digest = sha256(&out(&repo).join(asset()));
+        assert!(srcinfo.contains(&format!("sha256sums_x86_64 = {digest}")));
+    }
+
+    #[test]
+    fn then_the_build_record_says_it_is_a_dry_run_of_linux() {
+        let (_sandbox, repo, _result) = act();
+        let record = std::fs::read_to_string(out(&repo).join("build-info")).unwrap();
+        assert!(
+            record.contains("platform=linux-x86_64\n") && record.contains("dry_run=true\n"),
+            "{record}"
+        );
+    }
+}
+
+// Even when the shell already sets the mark, a dry run is never marked: the
+// script unsets it (review #61). A whole build runs on Linux only.
+#[cfg(target_os = "linux")]
+#[test]
+fn given_the_release_mark_set_in_the_shell_when_building_a_dry_run_then_the_app_is_built_without_it()
+ {
+    let (sandbox, repo) = repository();
+    build(
+        &sandbox,
+        &repo,
+        &[("RELEASE_DRY_RUN", "1"), ("ORCNOTES_RELEASE_BUILD", "1")],
+    );
+    let seen = std::fs::read_to_string(sandbox.path().join("tauri-build")).unwrap();
+    assert!(seen.contains("ORCNOTES_RELEASE_BUILD=unset"), "{seen}");
+}
+
+// The tarball is the same bytes whatever the umask, so the digest the
+// PKGBUILD names doesn't depend on the shell it was built in (review #61).
+#[cfg(target_os = "linux")]
+#[test]
+fn given_one_commit_when_it_is_built_under_two_umasks_then_the_tarballs_digest_is_the_same() {
+    let (sandbox, repo) = repository();
+    let digest_under = |umask: &str| {
+        let result = build_under_umask(&sandbox, &repo, umask, DRY_RUN);
+        assert!(result.success, "{}", result.stderr);
+        sha256(&out(&repo).join(asset()))
+    };
+    let usual = digest_under("022");
+    let strict = digest_under("077");
+    assert_eq!(usual, strict);
+}
+
+#[cfg(target_os = "linux")]
+mod given_a_release_from_a_clean_tree {
+    use super::*;
+
+    fn act() -> (Sandbox, PathBuf, Run) {
+        let (sandbox, repo) = repository();
+        let result = build(&sandbox, &repo, &[]);
+        (sandbox, repo, result)
+    }
+
+    #[test]
+    fn then_it_builds() {
+        let (_sandbox, _repo, result) = act();
+        assert!(result.success, "{}", result.stderr);
+    }
+
+    #[test]
+    fn then_the_app_carries_the_release_mark() {
+        let (sandbox, _repo, _result) = act();
+        let seen = std::fs::read_to_string(sandbox.path().join("tauri-build")).unwrap();
+        assert!(seen.contains("ORCNOTES_RELEASE_BUILD=1"), "{seen}");
+    }
+
+    #[test]
+    fn then_the_build_record_says_it_is_a_clean_release() {
+        let (_sandbox, repo, _result) = act();
+        let record = std::fs::read_to_string(out(&repo).join("build-info")).unwrap();
+        assert!(
+            record.contains("clean=true\n") && record.contains("dry_run=false\n"),
+            "{record}"
+        );
+    }
+}
+
+// The package's depends must be what the binaries link, plus the reviewed
+// extras, so a library added or dropped can't go unnoticed (FR-010).
+#[cfg(target_os = "linux")]
+mod given_depends_that_dont_match_the_binaries {
+    use super::*;
+
+    #[test]
+    fn when_the_app_links_a_library_no_dependency_owns_then_it_refuses_naming_the_package() {
+        let (sandbox, repo) = repository();
+        sandbox.answer("owners", &format!("{OWNERS}libnotify.so.4=libnotify\n"));
+        let needed =
+            std::fs::read_to_string(sandbox.path().join("needed-orcnotes-desktop")).unwrap();
+        sandbox.answer(
+            "needed-orcnotes-desktop",
+            &format!("{needed}\nlibnotify.so.4\n"),
+        );
+        let result = build(&sandbox, &repo, DRY_RUN);
+        assert!(
+            !result.success && result.stderr.contains("depends lacks libnotify"),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_a_dependency_owns_no_library_the_binaries_link_then_it_refuses_naming_it() {
+        let (sandbox, repo) = repository();
+        let needed =
+            std::fs::read_to_string(sandbox.path().join("needed-orcnotes-desktop")).unwrap();
+        sandbox.answer(
+            "needed-orcnotes-desktop",
+            &needed.replace("libdbus-1.so.3", ""),
+        );
+        let result = build(&sandbox, &repo, DRY_RUN);
+        assert!(
+            !result.success && result.stderr.contains("depends lists dbus"),
+            "{}",
+            result.stderr
+        );
+    }
+}
+
+/// Whether the build ran: a refusal comes before the app is built.
+fn built(sandbox: &Sandbox) -> bool {
+    sandbox.path().join("tauri-build").exists()
+}
+
+#[test]
+fn given_uncommitted_changes_when_building_a_release_then_it_refuses_before_building() {
+    let (sandbox, repo) = repository();
+    std::fs::write(repo.join("LICENSE"), "changed\n").unwrap();
+    let result = build(&sandbox, &repo, &[]);
+    assert_eq!(
+        (
+            result.success,
+            result.stderr.contains("uncommitted changes"),
+            built(&sandbox)
+        ),
+        (false, true, false),
+        "{}",
+        result.stderr
+    );
+}
+
+// Only RELEASE_DRY_RUN=1 asks for a dry run, and only an empty value for a
+// release: any other value, such as "true", must not quietly give a marked
+// build, since the mark lets an installed app move user data (review #61).
+#[test]
+fn given_release_dry_run_set_to_true_when_building_then_it_refuses_before_building() {
+    let (sandbox, repo) = repository();
+    let result = build(&sandbox, &repo, &[("RELEASE_DRY_RUN", "true")]);
+    assert_eq!(
+        (
+            result.success,
+            result.stderr.contains("RELEASE_DRY_RUN is \"true\""),
+            built(&sandbox)
+        ),
+        (false, true, false),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
+fn given_macos_when_building_then_it_refuses_naming_linux_x86_64() {
+    let (sandbox, repo) = repository();
+    let result = build(
+        &sandbox,
+        &repo,
+        &[("RELEASE_DRY_RUN", "1"), ("STAND_IN_UNAME_S", "Darwin")],
+    );
+    assert_eq!(
+        (
+            result.success,
+            result.stderr.contains("only on Linux x86_64"),
+            built(&sandbox)
+        ),
+        (false, true, false),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
+fn given_arm64_linux_when_building_then_it_refuses_naming_linux_x86_64() {
+    let (sandbox, repo) = repository();
+    let result = build(
+        &sandbox,
+        &repo,
+        &[("RELEASE_DRY_RUN", "1"), ("STAND_IN_UNAME_M", "aarch64")],
+    );
+    assert_eq!(
+        (
+            result.success,
+            result.stderr.contains("only on Linux x86_64"),
+            built(&sandbox)
+        ),
+        (false, true, false),
+        "{}",
+        result.stderr
+    );
+}
+
+/// Whether the build's tool check can pass here: it needs sha256sum, which
+/// Linux and macOS 14 and later have. Without it, the tests of refusals past
+/// that check skip, saying so.
+fn sha256sum_on_path() -> bool {
+    let found = std::env::var_os("PATH").is_some_and(|path| {
+        std::env::split_paths(&path).any(|dir| dir.join("sha256sum").is_file())
+    });
+    if !found {
+        eprintln!(
+            "sha256sum isn't on PATH, so the build stops at its tool check and this refusal isn't reached"
+        );
+    }
+    found
+}
+
+#[test]
+fn given_webkitgtk_missing_when_building_then_it_names_the_pacman_command_and_builds_nothing() {
+    if !sha256sum_on_path() {
+        return;
+    }
+    let (sandbox, repo) = repository();
+    let result = build(
+        &sandbox,
+        &repo,
+        &[
+            ("RELEASE_DRY_RUN", "1"),
+            ("STAND_IN_MISSING_MODULES", "webkit2gtk-4.1"),
+        ],
+    );
+    assert_eq!(
+        (
+            result.success,
+            result
+                .stderr
+                .contains("`sudo pacman -S --needed webkit2gtk-4.1`"),
+            built(&sandbox)
+        ),
+        (false, true, false),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
+fn given_an_invalid_desktop_file_when_building_then_it_refuses_before_building() {
+    if !sha256sum_on_path() {
+        return;
+    }
+    let (sandbox, repo) = repository();
+    let result = build(
+        &sandbox,
+        &repo,
+        &[("RELEASE_DRY_RUN", "1"), ("STAND_IN_DESKTOP_INVALID", "1")],
+    );
+    assert_eq!(
+        (
+            result.success,
+            result.stderr.contains("desktop-file-validate refuses"),
+            built(&sandbox)
+        ),
+        (false, true, false),
+        "{}",
+        result.stderr
+    );
+}
+
+#[test]
+fn given_an_output_folder_outside_target_when_building_then_it_refuses() {
+    let (sandbox, repo) = repository();
+    let result = build(
+        &sandbox,
+        &repo,
+        &[("RELEASE_DRY_RUN", "1"), ("RELEASE_OUT", "dist")],
+    );
+    assert_eq!(
+        (
+            result.success,
+            result.stderr.contains("must be a folder under target/")
+        ),
+        (false, true),
+        "{}",
+        result.stderr
+    );
+}

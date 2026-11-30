@@ -85,3 +85,5 @@ apps/desktop/src-tauri/tests/data_folder.rs # tests of the app finding data from
 .cadre/tracks/tracking-health/** # until the refresh that archives it
 .cadre/tracks/release-homebrew/** # until PR #50's revise renames it
 docs/adr/0014-linux-release.md :: x-scheme-handler/ornotes # the desktop file registers the old scheme so old links still open, as tauri.conf.json does
+packaging/linux/com.hexsis.orcnotes.desktop :: x-scheme-handler/ornotes # the desktop file registers the old scheme so old links still open, as tauri.conf.json does
+crates/release-tools/tests/desktop_file.rs :: x-scheme-handler/ornotes # the test pins the old scheme the desktop file registers

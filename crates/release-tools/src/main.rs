@@ -3,7 +3,7 @@
 //! standard output, or its refusal on standard error with exit code 1.
 
 use clap::{Parser, Subcommand};
-use release_tools::{WORKSPACE_VERSION, cask, manifest, signature, version};
+use release_tools::{WORKSPACE_VERSION, aur, cask, manifest, signature, version};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -44,6 +44,24 @@ enum Command {
         #[arg(long)]
         template: PathBuf,
         /// The archive's SHA-256 digest.
+        #[arg(long)]
+        sha256: String,
+    },
+    /// Print the AUR package's PKGBUILD rendered from its template.
+    Pkgbuild {
+        /// The PKGBUILD template, packaging/aur/PKGBUILD.in.
+        #[arg(long)]
+        template: PathBuf,
+        /// The Linux tarball's SHA-256 digest.
+        #[arg(long)]
+        sha256: String,
+    },
+    /// Print the AUR package's .SRCINFO rendered from its template.
+    Srcinfo {
+        /// The .SRCINFO template, packaging/aur/SRCINFO.in.
+        #[arg(long)]
+        template: PathBuf,
+        /// The Linux tarball's SHA-256 digest.
         #[arg(long)]
         sha256: String,
     },
@@ -91,6 +109,16 @@ fn run(command: Command) -> Result<String, String> {
         Command::Cask { template, sha256 } => {
             let template = read_text(&template)?;
             cask::render(&template, WORKSPACE_VERSION, &sha256).map_err(|error| error.to_string())
+        }
+        Command::Pkgbuild { template, sha256 } => {
+            let template = read_text(&template)?;
+            aur::render_pkgbuild(&template, WORKSPACE_VERSION, &sha256)
+                .map_err(|error| error.to_string())
+        }
+        Command::Srcinfo { template, sha256 } => {
+            let template = read_text(&template)?;
+            aur::render_srcinfo(&template, WORKSPACE_VERSION, &sha256)
+                .map_err(|error| error.to_string())
         }
         Command::VerifySignature {
             public_key_file,

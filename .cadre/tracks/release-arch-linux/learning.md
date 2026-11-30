@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":2,"planRevision":2,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"}]}
+{"schemaVersion":1,"specRevision":3,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -179,3 +179,43 @@ The core-invariant and scope-guard patterns don't apply. This track adds no core
 
 - Commit: `df2c944`
 - Human verification: track approval mode; the render check above; `task check` passes on Linux.
+
+## Phase 5: The Linux release build and the dry run
+
+### Inputs read
+
+- Phase 2's learning (this phase's declared dependency) and phase 4's; `scripts/release/build-macos.sh`; `crates/release-tools/src/{main,lib,cask}.rs`; `crates/release-tools/tests/{cask,build_macos,support/mod}.rs`; `packaging/homebrew/orc-notes.rb.in`; makepkg's `--printsrcinfo` output; the Arch Wiki's PKGBUILD and `.SRCINFO` guidelines.
+
+### Task observations
+
+- Revision 3 (`7fc1afa`) dropped `libayatana-appindicator` from FR-012, and the new execution is `2026-11-30T14-04-40-996Z`.
+- T5.1 and T5.2 (`df9616a`):
+  - `release-tools pkgbuild` and `srcinfo` render `packaging/aur/PKGBUILD.in` and `SRCINFO.in`. The `.SRCINFO` template was derived from makepkg's own output, and a Linux test checks the two match byte for byte.
+  - The `depends` came from `readelf -d` and `pacman -Qo`. On this Arch, `libgcc_s.so.1` belongs to `libgcc` (gcc-libs is split).
+  - The desktop file has `StartupWMClass=com.hexsis.orcnotes`.
+- T5.3 (`99876e9`): `build-linux.sh` and 17 tests with stand-ins. The first commit failed `task check` on the names check (`tests/desktop_file.rs`, untracked when the check last ran) and on clippy (an unused import), and was amended before it was recorded or pushed.
+- T5.4 (`5320260`): `dry-run-linux.sh` passed on this machine:
+  - the real release binaries' `depends` matched;
+  - makepkg validated the sha256 and built `orc-notes-bin-0.3.0-1`;
+  - the package holds the 8 expected files;
+  - the `.SRCINFO` matched makepkg's;
+  - the packaged `orcnotes --version` was right;
+  - `pacman -Q` was unchanged;
+  - only the text files were left behind.
+
+  No system package was missing.
+
+### Decisions and corrections
+
+- Run `task check` before committing. A file is only names-checked once Git tracks it, so a check run before `git add` can pass a file the commit then fails on.
+- The tarball is reproducible: `tar --sort=name`, owner 0, and the commit's time.
+- The release PKGBUILD names the GitHub URL. The dry run rewrites `source_x86_64` to the local tarball and leaves the sha256 check on.
+
+### Reusable pattern candidates
+
+- None.
+
+### Phase completion
+
+- Commit: `5320260`
+- Human verification: track approval mode; the dry run above; `task check` passes on Linux.

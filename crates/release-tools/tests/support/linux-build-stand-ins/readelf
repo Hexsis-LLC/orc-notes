@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# A stand-in for readelf: `-h` reports an x86-64 ELF64 binary, and `-d` the
+# NEEDED libraries listed in $STAND_IN_DIR/needed-<binary's name>, one per line.
+set -euo pipefail
+case "$1" in
+  -h) printf '  Class:                             ELF64\n  Machine:                           Advanced Micro Devices X86-64\n' ;;
+  -d) while read -r so || [ -n "${so:-}" ]; do
+        [ -n "$so" ] && printf ' 0x0000000000000001 (NEEDED)             Shared library: [%s]\n' "$so"
+      done <"${STAND_IN_DIR:?}/needed-$(basename "$2")" ;;
+  *) echo "stand-in readelf: unexpected call: $*" >&2; exit 2 ;;
+esac
