@@ -998,13 +998,29 @@ fn folder_facts(folder: &Path, database: &str) -> serde_json::Value {
 
 /// Both folders hold a database. After a commit (`backup` given), keeping
 /// the new one moves the old folder to the journal's backup name when that's
-/// free, so the next run finishes the move there.
+/// free, so the next run finishes the move there and leaves the marker.
+/// Without a journal no run would, so keeping the new one also leaves a plain
+/// file at the old path, and an old binary stops there instead of starting
+/// an empty database.
 fn conflict(paths: &Paths, backup: Option<&Path>) -> Error {
     let old_aside = match backup {
         Some(backup) if !backup.exists() => backup.to_path_buf(),
         _ => set_aside(&paths.old),
     };
-    let keep_new = format!("mv {} {}", shell_quote(&paths.old), shell_quote(&old_aside));
+    let mut keep_new = format!("mv {} {}", shell_quote(&paths.old), shell_quote(&old_aside));
+    if backup.is_none() {
+        let marker = format!(
+            "{} keeps its data in {}; the folder from before the rename that was here is at {}.",
+            names::PRODUCT,
+            paths.new.display(),
+            old_aside.display()
+        );
+        keep_new.push_str(&format!(
+            " && printf '%s\\n' {} > {}",
+            shell_quote(Path::new(&marker)),
+            shell_quote(&paths.old)
+        ));
+    }
     let keep_old = format!(
         "mv {} {}",
         shell_quote(&paths.new),
