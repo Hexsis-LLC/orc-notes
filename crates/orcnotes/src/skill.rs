@@ -223,8 +223,12 @@ pub fn ensure_no_leftovers(cwd: &Path) -> Result<()> {
     Err(Error::new(
         ErrorCode::LegacyInstallFound,
         format!(
-            "{} from before the rename to {} {} left, and an agent following it would run the old {} CLI: run {}, then retry",
-            if leftovers.len() == 1 { "this" } else { "these" },
+            "{} from before the rename to {} {} still installed, so an agent could still run the old {} CLI or follow its skill: run {}, then retry",
+            if leftovers.len() == 1 {
+                "an old install"
+            } else {
+                "old installs"
+            },
             orcnotes_core::names::PRODUCT,
             if leftovers.len() == 1 { "is" } else { "are" },
             legacy::CLI,
