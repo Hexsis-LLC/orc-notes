@@ -13,9 +13,6 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// The Homebrew command that installs Orc Notes with the CLI inside it.
-const BREW_INSTALL: &str = "brew install --cask hexsis-llc/tap/orc-notes";
-
 pub fn run(args: &UpdateArgs) -> CommandResult {
     // Where the system package manager updates Orc Notes, the app has no
     // updater to hand off to and nothing checks for updates, so both refuse
@@ -33,17 +30,7 @@ pub fn run(args: &UpdateArgs) -> CommandResult {
 /// the package, in order, in the message and in `details.commands`.
 fn from_package_manager(checks: bool) -> Error {
     let commands = updates::PACKAGE_UPDATE_COMMANDS;
-    let listed = match commands {
-        [only] => format!("`{only}`"),
-        [rest @ .., last] => format!(
-            "{}, then `{last}`",
-            rest.iter()
-                .map(|command| format!("`{command}`"))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        [] => String::new(),
-    };
+    let listed = updates::listed(commands);
     let message = if checks {
         format!(
             "on Linux nothing checks for updates, so there are no update checks to turn on or off: the system package manager updates {PRODUCT}. When the user wants the newest release, ask them to run {listed}, which install it, the app and `{CLI}` together"
@@ -155,8 +142,9 @@ fn bundle() -> Result<PathBuf> {
         Error::new(
             ErrorCode::NotBundledCli,
             format!(
-                "this {CLI} at {} isn't inside the {PRODUCT} app, so there's no app to hand the update to; install {PRODUCT} with `{BREW_INSTALL}` and run its `{CLI}`, or, for a build from a checkout, pull and run `task install`",
-                exe.display()
+                "this {CLI} at {} isn't inside the {PRODUCT} app, so there's no app to hand the update to; install {PRODUCT} with `{}` and run its `{CLI}`, or, for a build from a checkout, pull and run `task install`",
+                exe.display(),
+                updates::BREW_INSTALL
             ),
         )
     })

@@ -339,7 +339,7 @@ What to do for each code the strict CLI and 0.3.0 added:
 
 | Code | What to do |
 | --- | --- |
-| `NOT_INSTALLED_CLI` | Run the installed `orcnotes`, the first on PATH. To try another build, set both `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` to temporary folders. When the package's `orcnotes` on Linux refuses because another `orcnotes` comes first on PATH, tell the user, and with their say run the commands in `details.commands`, in order. Ask the user to run any that starts with `sudo`, since it asks for their password; don't run it yourself. Then retry. |
+| `NOT_INSTALLED_CLI` | Run the installed `orcnotes`, the first on PATH. When none is on PATH, Orc Notes isn't installed: tell the user to install it as the message says. To try another build, set both `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` to temporary folders. When the package's `orcnotes` on Linux refuses because another `orcnotes` comes first on PATH, tell the user, and with their say run the commands in `details.commands`, in order. Ask the user to run any that starts with `sudo`, since it asks for their password; don't run it yourself. Then retry. |
 | `ENV_VAR_RENAMED` | Orc Notes was OR Notes, and its variables lost the `ORNOTES_` prefix: run the `export` and `unset` lines the message gives, which keep each value under its `ORCNOTES_` name, then retry. |
 | `DATA_MOVE_FAILED` | The data folder from before the rename couldn't be moved, or the move couldn't finish; nothing was lost, and the message says whether anything changed. Fix the cause the message names, then retry: a move that couldn't finish finishes then. |
 | `DATA_FOLDERS_CONFLICT` | Both the old and the new data folder hold a database. Tell the user, and with their say run the command the message gives that sets one aside, then retry. |
@@ -350,7 +350,7 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `REFERENCE_SCHEME_RENAMED` | References now start `orcnotes://`: run the command the message gives, which is yours with the reference rewritten. |
 | `SKILL_MISSING` | Run `orcnotes skills install`, read the skill, then `orcnotes skills ack`. |
 | `SKILL_REFRESH_FAILED` | Fix the cause the message names, then retry. |
-| `SKILL_NEWER_THAN_CLI` | The skill copy is from a newer CLI, and Orc Notes never downgrades it: tell the user to install the newer CLI. |
+| `SKILL_NEWER_THAN_CLI` | The skill copy is from a newer CLI, and Orc Notes never downgrades it: tell the user to get the newer CLI as the message says, with `orcnotes update` on macOS or the `orc-notes-bin` package's commands on Linux, or to remove that copy. |
 | `SKILL_PROJECT_COPY_OUTDATED` | Replace or remove the per-project copy in `details.paths`, then retry. |
 | `SKILL_ACK_REQUIRED` | Reread this skill, then run `orcnotes skills ack`. |
 | `HARNESS_UNKNOWN` | Use `claude-code`, `codex`, or `t3-code`. |
@@ -387,4 +387,6 @@ What to do for each code the strict CLI and 0.3.0 added:
 
 `orcnotes skills install` writes this skill into Claude Code's global skill folder, `orcnotes skills status` compares the installed copy with the CLI and says whether it is acknowledged (JSON `acknowledged`), and `orcnotes skills remove` deletes it, after which writes are refused until it's installed again. The installed copy ends with a marker naming the CLI version and a hash of the skill's content. The installed CLI, the `orcnotes` on your PATH, refreshes the copy when either differs, then holds every write with `SKILL_ACK_REQUIRED` until you reread it and run `orcnotes skills ack`. Reads, `skills install`, and `skills status` always pass the skill gate; `skills ack` needs a current copy. A build that isn't the installed CLI refuses every command unless both `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` are set.
 
-To install the CLI from a checkout of Orc Notes, run `task install`. It installs `orcnotes` into `~/.local/bin`, and refuses unless that folder is on your PATH ahead of any other `orcnotes`.
+Orc Notes installs the app and the CLI together. On macOS 13 Ventura or later, `brew install --cask hexsis-llc/tap/orc-notes` puts the app in `/Applications` and `orcnotes` on your PATH. Releases aren't signed by Apple yet, so the user must allow the app once before it or `orcnotes` runs, as https://github.com/Hexsis-LLC/orc-notes#open-it-the-first-time says. On Arch Linux, the `orc-notes-bin` package installs both; until it's on the AUR, it's built from the repository's PKGBUILD with `makepkg -si`.
+
+Contributors install the CLI from a checkout of Orc Notes with `task install` instead. It installs `orcnotes` into `~/.local/bin`, and refuses unless that folder is on your PATH ahead of any other `orcnotes`.
