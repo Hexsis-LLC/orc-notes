@@ -115,7 +115,9 @@
 			// Any window's install ending reloads the status here too, so a
 			// reopened Settings leaves Installing… for Restart or Update.
 			onUpdateFinished(() => {
-				progress = null;
+				// The page that started the install keeps its progress until
+				// installUpdate ends, so its stage never steps back.
+				if (!asked) progress = null;
 				void updates.refetch();
 			})
 		].map((pending) => pending.catch(() => null));

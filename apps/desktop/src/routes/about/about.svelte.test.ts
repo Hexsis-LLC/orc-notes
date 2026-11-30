@@ -661,3 +661,44 @@ describe('Given an update whose install fails', () => {
 function updateStage(): string {
 	return document.getElementById('update-stage')?.textContent ?? '';
 }
+
+describe('Given Update app pressed, and the download done before the install ends', () => {
+	let stages: string[];
+
+	beforeEach(async () => {
+		stages = [];
+		backend(found, skill(true, '0.2.0'), {
+			install_update: async () => {
+				await emit('update-progress', { downloaded: 100, total: 100 });
+				await settle();
+				flushSync();
+				await emit('update-finished', { installed: '0.3.1', error: null });
+				await settle();
+				flushSync();
+				return { installed: '0.3.1' };
+			}
+		});
+		await show();
+		const region = document.getElementById('update-stage')!;
+		new MutationObserver(() => stages.push(region.textContent ?? '')).observe(region, {
+			childList: true,
+			characterData: true,
+			subtree: true
+		});
+		await userEvent.click(screen.getByRole('button', { name: 'Update app' }));
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	// The page that started the install never flashes back a stage.
+	it('Then the stages run forward, never back to Downloading after Installing', () => {
+		const installing = stages.indexOf('Installing…');
+
+		expect([
+			installing >= 0,
+			stages.slice(installing).some((stage) => stage.startsWith('Downloading'))
+		]).toEqual([true, false]);
+	});
+});
