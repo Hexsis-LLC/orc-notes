@@ -585,7 +585,7 @@ mod given_the_envelopes {
 
     // The envelope keys are the contract every agent parses first.
     #[test]
-    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_and_session()
+    fn then_a_success_envelope_has_exactly_ok_data_instructions_friction_due_checkpoint_notices_session_and_data_moved()
      {
         let env = Env::with_session();
 
@@ -598,6 +598,7 @@ mod given_the_envelopes {
             [
                 "checkpoint",
                 "data",
+                "data_moved",
                 "friction_due",
                 "instructions",
                 "notices",
@@ -616,7 +617,7 @@ mod given_the_envelopes {
 
         assert_eq!(
             shape(&envelope),
-            "{checkpoint:_,error:{code:_,details:_,message:_},friction_due:[],instructions:[],notices:[],ok:_,session:_}"
+            "{checkpoint:_,data_moved:_,error:{code:_,details:_,message:_},friction_due:[],instructions:[],notices:[],ok:_,session:_}"
         );
     }
 

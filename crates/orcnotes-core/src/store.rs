@@ -22,19 +22,27 @@ pub const DATABASE_FILE: &str = crate::names::DATABASE_FILE;
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The data folder: `ORCNOTES_DATA_DIR` when set, else the OS app-data folder
-/// joined with [`APP_IDENTIFIER`].
+/// joined with [`APP_IDENTIFIER`], after moving the data folder from before
+/// the rename into it ([`crate::data_move`]).
 pub fn data_dir() -> Result<PathBuf> {
+    data_dir_resolving_move().map(|(dir, _)| dir)
+}
+
+/// [`data_dir`], and what the move did when this call moved the data
+/// folder from before the rename, for the notice that reports it. With
+/// `ORCNOTES_DATA_DIR` set nothing moves.
+pub fn data_dir_resolving_move() -> Result<(PathBuf, Option<crate::data_move::DataMoved>)> {
     if let Some(dir) = std::env::var_os(DATA_DIR_ENV).filter(|dir| !dir.is_empty()) {
-        return Ok(PathBuf::from(dir));
+        return Ok((PathBuf::from(dir), None));
     }
-    dirs::data_dir()
-        .map(|dir| dir.join(APP_IDENTIFIER))
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::Io,
-                format!("couldn't find the app-data folder; set {DATA_DIR_ENV} to choose one"),
-            )
-        })
+    let base = dirs::data_dir().ok_or_else(|| {
+        Error::new(
+            ErrorCode::Io,
+            format!("couldn't find the app-data folder; set {DATA_DIR_ENV} to choose one"),
+        )
+    })?;
+    let moved = crate::data_move::resolve(&base)?;
+    Ok((base.join(APP_IDENTIFIER), moved))
 }
 
 /// An open Orc Notes database.

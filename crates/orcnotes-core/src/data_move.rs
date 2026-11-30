@@ -1,0 +1,460 @@
+//! The one-time move of the data folder from before the rename to Orc Notes
+//! (rename track FR-004, FR-005, ADR 0012).
+//!
+//! OR Notes kept its data in `<app-data>/com.exaby73.ornotes/ornotes.db`;
+//! Orc Notes keeps it in `<app-data>/com.hexsis.orcnotes/orcnotes.db`. The
+//! first CLI command or app start that finds the old folder holding a
+//! database, and the new one holding none, moves it:
+//!
+//! 1. copies the database with `VACUUM INTO`, which reads the WAL too, and
+//!    checks the copy with `PRAGMA integrity_check`;
+//! 2. copies every other file, keeping any the new folder already holds;
+//! 3. writes [`MOVED_RECORD`] in the new folder;
+//! 4. renames the old folder to `<old>.backup-<stamp>`, untouched, as the
+//!    backup;
+//! 5. leaves a plain file at the old path saying where the data went, so an
+//!    old `ornotes` binary stops instead of starting a second, empty
+//!    database there.
+//!
+//! A failure at any step undoes what the move did and leaves the old folder
+//! exactly as it was. Once the old path is a plain file or doesn't exist,
+//! resolving costs one `stat`.
+
+use crate::clock;
+use crate::error::{Error, ErrorCode, Result};
+use crate::names::{self, legacy};
+use rusqlite::Connection;
+use serde::Serialize;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// The file in the new data folder that records the move.
+pub const MOVED_RECORD: &str = "moved-from-ornotes.json";
+
+/// The lock file, inside the new folder, that one move holds at a time.
+const LOCK_FILE: &str = ".move-from-ornotes.lock";
+
+/// The scratch folder, inside the new folder, the database is copied through.
+const SCRATCH_DIR: &str = ".move-from-ornotes.scratch";
+
+/// How long a move waits for another process's move before refusing.
+const LOCK_WAIT: Duration = Duration::from_secs(10);
+
+/// What a move did, for the notice that reports it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DataMoved {
+    /// The old data folder, now a plain file.
+    pub from: PathBuf,
+    /// The new data folder.
+    pub to: PathBuf,
+    /// The old folder, renamed and untouched.
+    pub backup: PathBuf,
+}
+
+/// A step of the move, named in a `DATA_MOVE_FAILED` refusal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Lock,
+    CopyDatabase,
+    CheckCopy,
+    CopyFiles,
+    Record,
+    Backup,
+    Marker,
+}
+
+impl Step {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Step::Lock => "lock",
+            Step::CopyDatabase => "copy_database",
+            Step::CheckCopy => "check_copy",
+            Step::CopyFiles => "copy_files",
+            Step::Record => "record",
+            Step::Backup => "backup",
+            Step::Marker => "marker",
+        }
+    }
+}
+
+/// Moves the old data folder under `base`, the OS app-data folder, when it
+/// holds a database and the new one doesn't, and says what moved.
+pub fn resolve(base: &Path) -> Result<Option<DataMoved>> {
+    resolve_with(base, None)
+}
+
+/// [`resolve`], failing after `step` as if it had failed there, for the tests
+/// that check a failed move leaves everything as it was.
+#[doc(hidden)]
+pub fn resolve_failing_at(base: &Path, step: Step) -> Result<Option<DataMoved>> {
+    resolve_with(base, Some(step))
+}
+
+fn resolve_with(base: &Path, fail_at: Option<Step>) -> Result<Option<DataMoved>> {
+    let old = base.join(legacy::IDENTIFIER);
+    if !holds_old_database(&old)? {
+        return Ok(None);
+    }
+    let new = base.join(names::IDENTIFIER);
+    let mut undo = Undo::default();
+    let result = locked_move(&old, &new, &mut undo, fail_at);
+    if result.is_err() {
+        undo.run();
+    }
+    result
+}
+
+/// Whether `old` is a folder holding the old database: one `stat` when it
+/// isn't a folder.
+fn holds_old_database(old: &Path) -> Result<bool> {
+    match fs::symlink_metadata(old) {
+        Ok(meta) if meta.is_dir() => Ok(old.join(legacy::DATABASE_FILE).is_file()),
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn locked_move(
+    old: &Path,
+    new: &Path,
+    undo: &mut Undo,
+    fail_at: Option<Step>,
+) -> Result<Option<DataMoved>> {
+    let fail = |step: Step, error: Error| failed(step, old, new, error);
+    if !new.exists() {
+        create_private_dir(new).map_err(|error| fail(Step::Lock, error))?;
+        undo.created_dir = Some(new.to_path_buf());
+    }
+    let lock_path = new.join(LOCK_FILE);
+    let lock = lock(&lock_path).map_err(|error| fail(Step::Lock, error))?;
+    if undo.created_dir.is_none() {
+        undo.created_files.push(lock_path.clone());
+    }
+    inject(fail_at, Step::Lock).map_err(|error| fail(Step::Lock, error))?;
+    // Another process may have moved it while this one waited.
+    if !holds_old_database(old)? {
+        drop(lock);
+        let _ = fs::remove_file(&lock_path);
+        return Ok(None);
+    }
+    let new_database = new.join(names::DATABASE_FILE);
+    if new_database.exists() {
+        return Err(conflict(old, new));
+    }
+
+    copy_database(&old.join(legacy::DATABASE_FILE), &new_database, undo)
+        .and_then(|()| inject(fail_at, Step::CopyDatabase))
+        .map_err(|error| fail(Step::CopyDatabase, error))?;
+    check_copy(&new_database)
+        .and_then(|()| inject(fail_at, Step::CheckCopy))
+        .map_err(|error| fail(Step::CheckCopy, error))?;
+    copy_files(old, new, undo)
+        .and_then(|()| inject(fail_at, Step::CopyFiles))
+        .map_err(|error| fail(Step::CopyFiles, error))?;
+
+    let backup = backup_path(old);
+    let moved = DataMoved {
+        from: old.to_path_buf(),
+        to: new.to_path_buf(),
+        backup: backup.clone(),
+    };
+    write_record(new, &moved, undo)
+        .and_then(|()| inject(fail_at, Step::Record))
+        .map_err(|error| fail(Step::Record, error))?;
+    fs::rename(old, &backup)
+        .map_err(Error::from)
+        .map_err(|error| fail(Step::Backup, error))?;
+    undo.renamed = Some((backup.clone(), old.to_path_buf()));
+    inject(fail_at, Step::Backup).map_err(|error| fail(Step::Backup, error))?;
+    write_marker(&moved)
+        .and_then(|()| inject(fail_at, Step::Marker))
+        .map_err(|error| fail(Step::Marker, error))?;
+
+    drop(lock);
+    let _ = fs::remove_file(&lock_path);
+    Ok(Some(moved))
+}
+
+/// Takes the move's lock, waiting up to [`LOCK_WAIT`] for another process's
+/// move. The OS releases it when the process ends, so a crash leaves no
+/// stale lock.
+fn lock(path: &Path) -> Result<File> {
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)?;
+    let started = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(fs::TryLockError::WouldBlock) if started.elapsed() < LOCK_WAIT => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err(Error::new(
+                    ErrorCode::DataMoveFailed,
+                    "another Orc Notes process held the move's lock for too long",
+                ));
+            }
+            Err(fs::TryLockError::Error(error)) => return Err(error.into()),
+        }
+    }
+}
+
+/// Copies the database into `target` in WAL mode without opening the old
+/// one: SQLite writes read marks into a WAL database's shared-memory file even
+/// for a read-only reader, and the old folder must stay byte for byte as it
+/// was. So the database and its WAL are copied as files into a scratch
+/// folder, SQLite recovers the WAL there, and `VACUUM INTO` writes the copy.
+fn copy_database(source: &Path, target: &Path, undo: &mut Undo) -> Result<()> {
+    let new = target.parent().unwrap_or(target);
+    let scratch = new.join(SCRATCH_DIR);
+    fs::create_dir(&scratch)?;
+    undo.created_files.push(scratch.clone());
+    let scratch_database = scratch.join("database.db");
+    fs::copy(source, &scratch_database)?;
+    let wal = PathBuf::from(format!("{}-wal", source.display()));
+    if wal.is_file() {
+        fs::copy(&wal, scratch.join("database.db-wal"))?;
+    }
+    let reader = Connection::open(&scratch_database)?;
+    undo.created_files.push(target.to_path_buf());
+    reader.execute("VACUUM INTO ?1", [target.to_string_lossy().into_owned()])?;
+    drop(reader);
+    fs::remove_dir_all(&scratch)?;
+    let copy = Connection::open(target)?;
+    copy.pragma_update(None, "journal_mode", "WAL")?;
+    for suffix in ["-wal", "-shm"] {
+        undo.created_files
+            .push(PathBuf::from(format!("{}{suffix}", target.display())));
+    }
+    Ok(())
+}
+
+fn check_copy(target: &Path) -> Result<()> {
+    let copy = Connection::open(target)?;
+    let result: String = copy.pragma_query_value(None, "integrity_check", |row| row.get(0))?;
+    if result == "ok" {
+        Ok(())
+    } else {
+        Err(Error::new(
+            ErrorCode::DataMoveFailed,
+            format!("the copy failed SQLite's integrity check: {result}"),
+        ))
+    }
+}
+
+/// Copies every file in `old` except the database and its journal files
+/// into `new`, keeping any file `new` already holds.
+fn copy_files(old: &Path, new: &Path, undo: &mut Undo) -> Result<()> {
+    let skip = [
+        legacy::DATABASE_FILE.to_owned(),
+        format!("{}-wal", legacy::DATABASE_FILE),
+        format!("{}-shm", legacy::DATABASE_FILE),
+        format!("{}-journal", legacy::DATABASE_FILE),
+    ];
+    copy_tree(old, new, &skip, undo)
+}
+
+fn copy_tree(from: &Path, to: &Path, skip: &[String], undo: &mut Undo) -> Result<()> {
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if skip.iter().any(|skipped| name == skipped.as_str()) {
+            continue;
+        }
+        let target = to.join(&name);
+        if target.exists() {
+            continue;
+        }
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
+            fs::create_dir(&target)?;
+            undo.created_files.push(target.clone());
+            copy_tree(&entry.path(), &target, &[], undo)?;
+        } else if kind.is_file() {
+            fs::copy(entry.path(), &target)?;
+            undo.created_files.push(target);
+        }
+    }
+    Ok(())
+}
+
+fn write_record(new: &Path, moved: &DataMoved, undo: &mut Undo) -> Result<()> {
+    let record = serde_json::json!({
+        "from": moved.from,
+        "to": moved.to,
+        "backup": moved.backup,
+        "moved_at": clock::now(),
+        "version": names::VERSION,
+    });
+    let path = new.join(MOVED_RECORD);
+    undo.created_files.push(path.clone());
+    let mut text = serde_json::to_string_pretty(&record)?;
+    text.push('\n');
+    fs::write(path, text)?;
+    Ok(())
+}
+
+fn write_marker(moved: &DataMoved) -> Result<()> {
+    let text = format!(
+        "{product} moved the data in this folder to\n  {to}\non {at}, and kept the folder, untouched, as\n  {backup}\n\nThis file stands where the folder was so that the `{old_cli}` CLI from before\nthe rename stops instead of starting a new, empty database here. Use the\n`{cli}` CLI and the {product} app.\n",
+        product = names::PRODUCT,
+        to = moved.to.display(),
+        at = clock::now(),
+        backup = moved.backup.display(),
+        old_cli = legacy::CLI,
+        cli = names::CLI,
+    );
+    fs::write(&moved.from, text)?;
+    Ok(())
+}
+
+/// `<old>.backup-<stamp>`, or with `-2`, `-3`, … when that name is taken.
+fn backup_path(old: &Path) -> PathBuf {
+    let stamp: String = clock::now().chars().filter(char::is_ascii_digit).collect();
+    let name = format!("{}.backup-{stamp}", legacy::IDENTIFIER);
+    let parent = old.parent().unwrap_or(old);
+    let mut candidate = parent.join(&name);
+    let mut attempt = 2;
+    while candidate.exists() {
+        candidate = parent.join(format!("{name}-{attempt}"));
+        attempt += 1;
+    }
+    candidate
+}
+
+fn create_private_dir(dir: &Path) -> Result<()> {
+    fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+fn inject(fail_at: Option<Step>, step: Step) -> Result<()> {
+    if fail_at == Some(step) {
+        Err(Error::new(ErrorCode::Io, "injected failure"))
+    } else {
+        Ok(())
+    }
+}
+
+fn shell_quote(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', r"'\''"))
+}
+
+fn failed(step: Step, old: &Path, new: &Path, cause: Error) -> Error {
+    let advice = match step {
+        Step::Lock => format!(
+            "another Orc Notes process may be moving it: quit the Orc Notes app and any running `{}` command, then retry",
+            names::CLI
+        ),
+        Step::CheckCopy => format!(
+            "the original is untouched; check it with `sqlite3 {} 'PRAGMA integrity_check'`, then retry",
+            shell_quote(&old.join(legacy::DATABASE_FILE))
+        ),
+        _ => format!(
+            "check that the disk holding {} has free space and that you can write to it, then retry",
+            shell_quote(new.parent().unwrap_or(new))
+        ),
+    };
+    Error::new(
+        ErrorCode::DataMoveFailed,
+        format!(
+            "couldn't move the data folder from before the rename, {}, to {} ({} failed: {}); nothing changed: {advice}",
+            old.display(),
+            new.display(),
+            step.as_str(),
+            cause.message,
+        ),
+    )
+    .with_details(serde_json::json!({
+        "step": step.as_str(),
+        "from": old,
+        "to": new,
+    }))
+}
+
+fn folder_facts(folder: &Path, database: &str) -> serde_json::Value {
+    let meta = fs::metadata(folder.join(database)).ok();
+    serde_json::json!({
+        "path": folder,
+        "database_bytes": meta.as_ref().map(fs::Metadata::len),
+        "database_modified": meta
+            .and_then(|meta| meta.modified().ok())
+            .map(|time| time::OffsetDateTime::from(time).to_string()),
+    })
+}
+
+fn conflict(old: &Path, new: &Path) -> Error {
+    let stamp: String = clock::now().chars().filter(char::is_ascii_digit).collect();
+    let keep_new = format!(
+        "mv {} {}",
+        shell_quote(old),
+        shell_quote(&PathBuf::from(format!(
+            "{}.set-aside-{stamp}",
+            old.display()
+        )))
+    );
+    let keep_old = format!(
+        "mv {} {}",
+        shell_quote(new),
+        shell_quote(&PathBuf::from(format!(
+            "{}.set-aside-{stamp}",
+            new.display()
+        )))
+    );
+    Error::new(
+        ErrorCode::DataFoldersConflict,
+        format!(
+            "both the data folder from before the rename, {}, and the new one, {}, hold a database, so neither is moved or merged: ask the user which to keep, then keep the new one with `{keep_new}`, or move the old one in with `{keep_old}`, and retry",
+            old.display(),
+            new.display(),
+        ),
+    )
+    .with_details(serde_json::json!({
+        "old": folder_facts(old, legacy::DATABASE_FILE),
+        "new": folder_facts(new, names::DATABASE_FILE),
+        "keep_new": keep_new,
+        "keep_old": keep_old,
+    }))
+}
+
+/// What a failed move undoes, in reverse.
+#[derive(Default)]
+struct Undo {
+    created_dir: Option<PathBuf>,
+    created_files: Vec<PathBuf>,
+    renamed: Option<(PathBuf, PathBuf)>,
+}
+
+impl Undo {
+    fn run(self) {
+        if let Some((backup, old)) = &self.renamed {
+            if old.is_file() {
+                let _ = fs::remove_file(old);
+            }
+            let _ = fs::rename(backup, old);
+        }
+        match &self.created_dir {
+            Some(dir) => {
+                let _ = fs::remove_dir_all(dir);
+            }
+            None => {
+                for path in self.created_files.iter().rev() {
+                    if path.is_dir() {
+                        let _ = fs::remove_dir_all(path);
+                    } else {
+                        let _ = fs::remove_file(path);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -105,14 +105,47 @@ impl Env {
     }
 
     pub fn command(&self, dir: &Path) -> Command {
+        let mut command = self.command_with_home(dir);
+        command.env("ORCNOTES_DATA_DIR", &self.data);
+        command
+    }
+
+    /// A command with `HOME` (and `XDG_DATA_HOME`) inside the temporary root
+    /// and no `ORCNOTES_DATA_DIR`, so the CLI resolves its data folder the
+    /// way an installed one does, under [`Env::home`] (rename track NFR-001).
+    pub fn command_with_home(&self, dir: &Path) -> Command {
         let mut command = Command::cargo_bin("orcnotes").unwrap();
         command
             .current_dir(dir)
-            .env("ORCNOTES_DATA_DIR", &self.data)
+            .env("HOME", self.home())
+            .env("XDG_DATA_HOME", self.app_data())
             .env("CLAUDE_CONFIG_DIR", &self.claude)
             .env("PATH", &self.bin)
+            .env_remove("ORCNOTES_DATA_DIR")
             .env_remove("ORCNOTES_SESSION");
+        // A variable left in the developer's shell from before the rename
+        // would refuse every run with ENV_VAR_RENAMED.
+        for (name, _) in std::env::vars_os() {
+            if name.to_string_lossy().starts_with("ORNOTES_") {
+                command.env_remove(name);
+            }
+        }
         command
+    }
+
+    /// The temporary home every run gets.
+    pub fn home(&self) -> PathBuf {
+        self.root.path().join("home")
+    }
+
+    /// The OS app-data folder under [`Env::home`], where an installed CLI
+    /// keeps its data folder.
+    pub fn app_data(&self) -> PathBuf {
+        if cfg!(target_os = "macos") {
+            self.home().join("Library/Application Support")
+        } else {
+            self.home().join(".local/share")
+        }
     }
 
     /// Acknowledges every close instruction that applies to `session`, so

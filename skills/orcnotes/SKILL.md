@@ -284,8 +284,8 @@ Instructions come in three layers: global (every session on this machine), harne
 A command meets these checks in order, and the first that fails refuses it, so settle the holds in this order:
 
 1. `ENV_VAR_RENAMED`, for every command: an environment variable still has the old `ORNOTES_` prefix from before the rename to Orc Notes.
-2. `DATA_MOVE_FAILED` or `DATA_FOLDERS_CONFLICT`, for every command, while the data folder from before the rename can't be moved.
-3. `NOT_INSTALLED_CLI`: run the installed `orcnotes`.
+2. `NOT_INSTALLED_CLI`: run the installed `orcnotes`.
+3. `DATA_MOVE_FAILED` or `DATA_FOLDERS_CONFLICT`, for every command, while the data folder from before the rename can't be moved.
 4. `LEGACY_INSTALL_FOUND`, for every write, while an old `ornotes` binary or skill copy is left.
 5. The skill gate, for every write: `SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`, then `SKILL_ACK_REQUIRED`.
 6. `INSTRUCTIONS_PENDING`, for every session write while a start or write instruction is pending in the session, and for `session close` while any is.

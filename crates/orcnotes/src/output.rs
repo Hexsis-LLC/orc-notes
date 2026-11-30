@@ -7,6 +7,7 @@
 
 use orcnotes_core::checkpoint::{CheckpointDue, ItemKind, ways_text};
 use orcnotes_core::clock;
+use orcnotes_core::data_move::DataMoved;
 use orcnotes_core::friction::{self, FrictionDue};
 use orcnotes_core::instruction::Instruction;
 use orcnotes_core::{Error, ErrorCode};
@@ -86,14 +87,24 @@ pub type CommandResult = Result<Output, Failure>;
 /// When standard output can't be written, such as a pipe whose reader has
 /// gone, it exits 1 and says so on standard error, even when the command
 /// already committed (FR-010).
-pub fn emit(result: CommandResult, json: bool, notices: &[String]) -> ExitCode {
-    match print_result(result, json, notices) {
+pub fn emit(
+    result: CommandResult,
+    json: bool,
+    notices: &[String],
+    data_moved: Option<&DataMoved>,
+) -> ExitCode {
+    match print_result(result, json, notices, data_moved) {
         Ok(code) => code,
         Err(error) => output_failed(&error),
     }
 }
 
-fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Result<ExitCode> {
+fn print_result(
+    result: CommandResult,
+    json: bool,
+    notices: &[String],
+    data_moved: Option<&DataMoved>,
+) -> io::Result<ExitCode> {
     match result {
         Ok(output) => {
             let mut out = String::new();
@@ -106,6 +117,7 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                     "checkpoint": output.checkpoint,
                     "notices": notices,
                     "session": output.session,
+                    "data_moved": data_moved,
                 });
                 push_line(&mut out, &envelope.to_string());
             } else {
@@ -150,6 +162,7 @@ fn print_result(result: CommandResult, json: bool, notices: &[String]) -> io::Re
                     &failure.instructions,
                     notices,
                     failure.session.as_deref(),
+                    data_moved,
                 );
                 write_stdout(&format!("{envelope}\n"))?;
             } else {
@@ -240,6 +253,7 @@ pub fn error_envelope(
     instructions: &[Instruction],
     notices: &[String],
     session: Option<&str>,
+    data_moved: Option<&DataMoved>,
 ) -> Value {
     json!({
         "ok": false,
@@ -253,6 +267,7 @@ pub fn error_envelope(
         "checkpoint": null,
         "notices": notices,
         "session": session,
+        "data_moved": data_moved,
     })
 }
 
@@ -265,8 +280,10 @@ pub fn session_line(session: &str) -> String {
 pub fn usage_error(message: &str, json: bool) -> ExitCode {
     if json {
         let error = Error::new(ErrorCode::Usage, message.trim().to_owned());
-        if let Err(failure) = write_stdout(&format!("{}\n", error_envelope(&error, &[], &[], None)))
-        {
+        if let Err(failure) = write_stdout(&format!(
+            "{}\n",
+            error_envelope(&error, &[], &[], None, None)
+        )) {
             return output_failed(&failure);
         }
     } else {

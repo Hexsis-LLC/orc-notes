@@ -38,8 +38,25 @@ fn main() -> ExitCode {
     // Before anything else, so a build that isn't the installed CLI never
     // reads or writes real data (FR-005). `--help` and `--version` return above.
     if let Err(error) = skill::ensure_installed_cli() {
-        return output::emit(Err(error.into()), cli.json, &[]);
+        return output::emit(Err(error.into()), cli.json, &[], None);
     }
+    // Only the installed CLI, or a build pointed at other folders, reaches
+    // the data folder, so a branch build never moves the real one (rename
+    // track FR-004). The command that moves it says so once.
+    let (data_moved, mut notices) = match orcnotes_core::store::data_dir_resolving_move() {
+        Ok((_, Some(moved))) => {
+            let notice = format!(
+                "moved your data from before the rename to {}, from {}; the untouched original is at {}",
+                moved.to.display(),
+                moved.from.display(),
+                moved.backup.display()
+            );
+            (Some(moved), vec![notice])
+        }
+        Ok((_, None)) => (None, Vec::new()),
+        Err(error) => return output::emit(Err(error.into()), cli.json, &[], None),
+    };
+    let data_moved = data_moved.as_ref();
     // An argument passed and ignored is refused (FR-011).
     if cli.session.is_some()
         && let Some(why) = cli.command.refuses_session()
@@ -48,7 +65,7 @@ fn main() -> ExitCode {
             orcnotes_core::ErrorCode::InvalidInput,
             format!("--session isn't used here: {why}; run the command without --session"),
         );
-        return output::emit(Err(error.into()), cli.json, &[]);
+        return output::emit(Err(error.into()), cli.json, &notices, data_moved);
     }
     // `--for` only means something to a session write (FR-052).
     if !cli.carry_out.is_empty()
@@ -63,7 +80,7 @@ fn main() -> ExitCode {
             orcnotes_core::ErrorCode::InvalidInput,
             format!("--for isn't used here: {why}; run the command without --for"),
         );
-        return output::emit(Err(error.into()), cli.json, &[]);
+        return output::emit(Err(error.into()), cli.json, &notices, data_moved);
     }
     let mut ctx = context::Context::new(&cli, cli::command_name(&matches));
     let kind = cli.command.kind();
@@ -79,11 +96,11 @@ fn main() -> ExitCode {
             .and_then(|copy| commands::skills::ensure_acknowledged(&mut ctx, &copy))
     {
         // The refusal stands in for the refresh's notice.
-        return output::emit(Err(error.into()), cli.json, &[]);
+        return output::emit(Err(error.into()), cli.json, &notices, data_moved);
     }
     let acknowledged = matches!(refresh, skill::Refresh::Refreshed(_))
         && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
-    let notices: Vec<String> = refresh.notice(acknowledged).into_iter().collect();
+    notices.extend(refresh.notice(acknowledged));
     let result = commands::run(&cli.command, &mut ctx);
-    output::emit(result, cli.json, &notices)
+    output::emit(result, cli.json, &notices, data_moved)
 }
