@@ -129,7 +129,9 @@ node -e '
 # Marks this build as the release's: only a marked build may move the data
 # folder from before the rename (apps/desktop/src-tauri/src/state.rs), so a
 # bundle from a plain `tauri build` never moves real data. The mark comes from
-# this script alone, wherever it runs, never from a CI variable.
+# this script alone, wherever it runs, never from a CI variable. A dry run is
+# marked too, so opening its bundle on a Mac whose old data folder still holds
+# a database moves that data (docs/operations/release.md, Dry runs).
 export ORCNOTES_RELEASE_BUILD=1
 (cd "$app_dir" && pnpm tauri build --ci --target universal-apple-darwin --bundles app --config "$out/tauri.release.conf.json")
 
