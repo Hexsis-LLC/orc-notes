@@ -24,8 +24,8 @@
     "operation": null
   },
   "lastRefresh": {
-    "refreshPath": "refreshes/refresh-20261130b.md",
-    "commit": "op:refresh-80f2643c217ed41e3bf71a310be7fff4"
+    "refreshPath": "refreshes/refresh-20261130c.md",
+    "commit": "op:refresh-8fabf35acb4a35826b020d196c6fceff"
   },
   "history": [
     {
@@ -118,6 +118,12 @@
       "action": "refresh",
       "commit": "op:refresh-80f2643c217ed41e3bf71a310be7fff4",
       "refreshPath": "refreshes/refresh-20261130b.md",
+      "selectedTracks": []
+    },
+    {
+      "action": "refresh",
+      "commit": "op:refresh-8fabf35acb4a35826b020d196c6fceff",
+      "refreshPath": "refreshes/refresh-20261130c.md",
       "selectedTracks": []
     }
   ]
