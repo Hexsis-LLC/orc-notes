@@ -58,11 +58,11 @@ mod given_settings_missing_or_invalid {
     }
 
     #[test]
-    fn when_the_secret_is_31_characters_then_it_is_refused() {
+    fn when_the_secret_is_63_characters_then_it_is_refused() {
         let mut env = valid();
         env.insert(
             "ORCNOTES_SYNC_ADMIN_SECRET",
-            secrets::random_hex()[..31].to_string(),
+            secrets::random_hex()[..63].to_string(),
         );
 
         let error = config_from(&env).expect_err("refused");
@@ -70,15 +70,36 @@ mod given_settings_missing_or_invalid {
         assert!(
             error
                 .0
-                .contains("is 31 characters long; it must be at least 32"),
+                .contains("is 63 characters long; it must be at least 64"),
             "{error}"
         );
     }
 
     #[test]
-    fn when_the_secret_is_32_spaces_then_it_is_refused_as_blank() {
+    fn when_the_secret_is_63_characters_then_the_refusal_gives_the_command() {
         let mut env = valid();
-        env.insert("ORCNOTES_SYNC_ADMIN_SECRET", " ".repeat(32));
+        env.insert(
+            "ORCNOTES_SYNC_ADMIN_SECRET",
+            secrets::random_hex()[..63].to_string(),
+        );
+
+        let error = config_from(&env).expect_err("refused");
+
+        assert!(error.0.contains("`openssl rand -hex 32`"), "{error}");
+    }
+
+    #[test]
+    fn when_the_secret_is_64_characters_then_it_is_accepted() {
+        let mut env = valid();
+        env.insert("ORCNOTES_SYNC_ADMIN_SECRET", secrets::random_hex());
+
+        assert!(config_from(&env).is_ok());
+    }
+
+    #[test]
+    fn when_the_secret_is_64_spaces_then_it_is_refused_as_blank() {
+        let mut env = valid();
+        env.insert("ORCNOTES_SYNC_ADMIN_SECRET", " ".repeat(64));
 
         let error = config_from(&env).expect_err("refused");
 

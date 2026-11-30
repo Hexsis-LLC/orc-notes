@@ -13,8 +13,10 @@ pub const BIND: &str = "ORCNOTES_SYNC_BIND";
 pub const TRUST_PROXY: &str = "ORCNOTES_SYNC_TRUST_PROXY";
 pub const BACKUP_KEEP: &str = "ORCNOTES_SYNC_BACKUP_KEEP";
 
-/// The shortest admin secret the service accepts, in characters.
-pub const SECRET_MIN_CHARS: usize = 32;
+/// The shortest admin secret the service accepts, in characters. Sign-in
+/// never locks, so the secret's entropy is the whole defence against
+/// guessing: 64 characters is what `openssl rand -hex 32` makes, 256 bits.
+pub const SECRET_MIN_CHARS: usize = 64;
 pub const DEFAULT_PORT: u16 = 8080;
 pub const DEFAULT_BACKUP_KEEP: usize = 7;
 
@@ -64,12 +66,12 @@ impl Config {
         let secret = var(ADMIN_SECRET).unwrap_or_default();
         if secret.is_empty() {
             return Err(ConfigError(format!(
-                "{ADMIN_SECRET} isn't set. Set it to a random secret of at least {SECRET_MIN_CHARS} characters, such as the output of `openssl rand -hex 32`; you sign in to the web UI with it."
+                "{ADMIN_SECRET} isn't set. Set it to the output of `openssl rand -hex 32`, at least {SECRET_MIN_CHARS} random characters; you sign in to the web UI with it."
             )));
         }
         if secret.trim().is_empty() {
             return Err(ConfigError(format!(
-                "{ADMIN_SECRET} is blank. Set it to a random secret of at least {SECRET_MIN_CHARS} characters, such as the output of `openssl rand -hex 32`."
+                "{ADMIN_SECRET} is blank. Set it to the output of `openssl rand -hex 32`, at least {SECRET_MIN_CHARS} random characters."
             )));
         }
         if secret.trim() != secret {
@@ -80,7 +82,7 @@ impl Config {
         let chars = secret.chars().count();
         if chars < SECRET_MIN_CHARS {
             return Err(ConfigError(format!(
-                "{ADMIN_SECRET} is {chars} characters long; it must be at least {SECRET_MIN_CHARS}. Set it to a longer random secret, such as the output of `openssl rand -hex 32`."
+                "{ADMIN_SECRET} is {chars} characters long; it must be at least {SECRET_MIN_CHARS}, because sign-in never locks and the secret alone keeps guessing out. Set it to the output of `openssl rand -hex 32`, which is 64 random hex characters."
             )));
         }
 

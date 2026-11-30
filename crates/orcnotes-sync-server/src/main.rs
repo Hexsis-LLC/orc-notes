@@ -14,7 +14,7 @@ use std::time::Duration;
 const USAGE: &str = "Usage: orcnotes-sync <serve|healthcheck|--version|--help>
 
   serve        Run the sync service. Settings come from the environment:
-                 ORCNOTES_SYNC_ADMIN_SECRET  required, at least 32 characters
+                 ORCNOTES_SYNC_ADMIN_SECRET  required, at least 64 characters: openssl rand -hex 32
                  ORCNOTES_SYNC_PUBLIC_URL    required, the https:// address machines use
                  ORCNOTES_SYNC_DATA_DIR      required, the folder for its database and backups
                  ORCNOTES_SYNC_PORT          default 8080
