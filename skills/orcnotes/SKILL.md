@@ -319,6 +319,8 @@ Orc Notes updates as one app, with the CLI inside it: the app checks for a newer
 - `orcnotes update` hands the update to the Orc Notes app the CLI is inside, which downloads, verifies, and installs it, then asks the user to restart. It prints the version it hands off from and to (`{handed_off, from, to}` in JSON; `to` is null before the app's first check). Tell the user the app is updating; don't restart it yourself.
 - `orcnotes update checks on` or `off` turns update checks on or off, the switch the app's Settings shares. Change it only when the user asks.
 
+On Linux the system package manager updates Orc Notes, the app and the CLI together, and nothing checks for updates. `orcnotes update` and `orcnotes update checks` refuse with `UPDATES_FROM_PACKAGE_MANAGER`, and `details.commands` lists the commands that update the package, in order. Only the user can run them, since they install a system package: pass them on as they are, and don't run them yourself.
+
 ## References
 
 `orcnotes link` builds an `orcnotes://` reference: `orcnotes link workspace`, `orcnotes link session <name>`, `orcnotes link entry <entry> [--version <n> | --human-note]`, `orcnotes link compare <entry> <from> <to>`, `orcnotes link view` with the `entry list` filters, or `orcnotes link instruction <instruction>`. `orcnotes show <reference>` prints what a reference names, from any folder. Pass references to the user, and open the ones the user gives you.
@@ -343,6 +345,7 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `DATA_FOLDERS_CONFLICT` | Both the old and the new data folder hold a database. Tell the user, and with their say run the command the message gives that sets one aside, then retry. |
 | `LEGACY_INSTALL_FOUND` | An `ornotes` binary or skill copy from before the rename is left. Run each removal command in `details.items`, then retry. Reads and the `skills` commands still work. |
 | `UPDATES_OFF` | Update checks are off. If the user wants the update, run `orcnotes update checks on`, then `orcnotes update`. |
+| `UPDATES_FROM_PACKAGE_MANAGER` | On Linux the system package manager updates Orc Notes. Ask the user to run the commands in `details.commands`, in order; don't run them yourself. Then carry on with your work. |
 | `NOT_BUNDLED_CLI` | This `orcnotes` isn't inside the Orc Notes app, such as a build from a checkout, so there's no app to hand the update to. Tell the user: Orc Notes installs with `brew install --cask hexsis-llc/tap/orc-notes`, and a checkout build updates by pulling and running `task install`. |
 | `REFERENCE_SCHEME_RENAMED` | References now start `orcnotes://`: run the command the message gives, which is yours with the reference rewritten. |
 | `SKILL_MISSING` | Run `orcnotes skills install`, read the skill, then `orcnotes skills ack`. |

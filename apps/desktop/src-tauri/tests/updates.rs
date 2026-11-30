@@ -29,6 +29,9 @@ impl ReleaseSource for Counting {
     }
 }
 
+// The app's own updater checks only on macOS; on Linux the system package
+// manager updates the app (release-arch-linux FR-006).
+#[cfg(target_os = "macos")]
 mod given_this_build {
     use super::*;
 
@@ -94,6 +97,9 @@ mod given_this_build {
     }
 }
 
+// The app's own updater checks only on macOS; on Linux the system package
+// manager updates the app (release-arch-linux FR-006).
+#[cfg(target_os = "macos")]
 mod given_update_checks_off {
     use super::*;
 
@@ -315,4 +321,75 @@ fn given_no_install_when_the_update_status_is_read_then_it_shows_none() {
         commands::update_status(&seeded.state).unwrap()["install"],
         json!({"state": "idle"})
     );
+}
+
+// On Linux the system package manager updates the app: nothing is checked,
+// so no release source is ever asked, and the status gives the commands
+// that update the package (release-arch-linux FR-006, AC-006).
+#[cfg(target_os = "linux")]
+mod given_linux {
+    use super::*;
+
+    mod when_check_now_is_pressed {
+        use super::*;
+
+        fn act() -> (
+            Result<serde_json::Value, orcnotes_desktop::error::CommandError>,
+            usize,
+        ) {
+            let seeded = support::seeded();
+            let source = Counting {
+                asked: Cell::new(0),
+            };
+            let result = commands::check_for_updates_with(&seeded.state, &source);
+            (result, source.asked.get())
+        }
+
+        #[test]
+        fn then_it_is_refused_with_updates_from_package_manager() {
+            assert_eq!(act().0.unwrap_err().code, "UPDATES_FROM_PACKAGE_MANAGER");
+        }
+
+        #[test]
+        fn then_no_release_is_asked_for() {
+            assert_eq!(act().1, 0);
+        }
+    }
+
+    #[test]
+    fn when_the_automatic_check_runs_then_no_release_is_asked_for() {
+        let seeded = support::seeded();
+        let source = Counting {
+            asked: Cell::new(0),
+        };
+        commands::automatic_check_with(&seeded.state, &source, time::OffsetDateTime::now_utc())
+            .unwrap();
+        assert_eq!(source.asked.get(), 0);
+    }
+
+    mod when_the_update_status_is_read {
+        use super::*;
+
+        fn act() -> serde_json::Value {
+            let seeded = support::seeded();
+            commands::update_status(&seeded.state).unwrap()
+        }
+
+        #[test]
+        fn then_the_app_cannot_update_itself_and_says_the_package_manager_does() {
+            let status = act();
+            assert_eq!(
+                (status["enabled"].clone(), status["delivery"].clone()),
+                (json!(false), json!("package_manager"))
+            );
+        }
+
+        #[test]
+        fn then_it_gives_the_commands_that_update_the_package() {
+            assert_eq!(
+                act()["package_update_commands"],
+                json!(updates::PACKAGE_UPDATE_COMMANDS)
+            );
+        }
+    }
 }

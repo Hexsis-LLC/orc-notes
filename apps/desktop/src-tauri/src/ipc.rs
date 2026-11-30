@@ -5,7 +5,7 @@
 use crate::commands::{self, FilterArgs, ScopeArgs, SetupArgs, TargetArgs};
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
-use crate::updater::{self, AppReleaseSource};
+use crate::updater;
 use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
@@ -229,7 +229,10 @@ pub async fn set_update_check(state: State<'_, AppState>, enabled: bool) -> Comm
 #[tauri::command(rename_all = "snake_case")]
 pub async fn check_for_updates<R: Runtime>(app: AppHandle<R>) -> CommandResult {
     tauri::async_runtime::spawn_blocking(move || {
-        let source = AppReleaseSource::new(app.clone());
+        #[cfg(target_os = "macos")]
+        let source = updater::AppReleaseSource::new(app.clone());
+        #[cfg(not(target_os = "macos"))]
+        let source = updater::NoReleaseSource;
         commands::check_for_updates_with(&app.state::<AppState>(), &source)
     })
     .await
@@ -242,6 +245,9 @@ pub async fn check_for_updates<R: Runtime>(app: AppHandle<R>) -> CommandResult {
 /// this version is the newest. It never restarts the app.
 #[tauri::command(rename_all = "snake_case")]
 pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> CommandResult {
+    if orcnotes_core::updates::DELIVERY == orcnotes_core::updates::Delivery::PackageManager {
+        return Err(updater::from_package_manager());
+    }
     let status = commands::update_status(&app.state::<AppState>())?;
     if let Some(reason) = status["reason"].as_str() {
         return Err(CommandError::new("UPDATES_OFF", reason));

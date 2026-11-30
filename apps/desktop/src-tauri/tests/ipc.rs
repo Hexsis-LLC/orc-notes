@@ -131,7 +131,8 @@ mod given_a_name_no_command_has {
 
 // An install that fails, here because a mock app has no updater plugin,
 // resets the install's state, so a second attempt is allowed (review round
-// 2).
+// 2). Only macOS installs updates itself.
+#[cfg(target_os = "macos")]
 #[test]
 fn given_an_install_that_failed_when_another_is_asked_for_then_it_is_tried_again_not_refused() {
     let seeded = support::seeded();
@@ -146,6 +147,7 @@ fn given_an_install_that_failed_when_another_is_asked_for_then_it_is_tried_again
 
 // Every open Settings, not only the one that asked, hears that an install
 // ended, so a reopened one leaves "Installing…" (review round 2, M).
+#[cfg(target_os = "macos")]
 #[test]
 fn given_an_install_that_fails_then_it_says_it_finished_with_its_failure() {
     use std::sync::{Arc, Mutex};
@@ -160,4 +162,22 @@ fn given_an_install_that_fails_then_it_says_it_finished_with_its_failure() {
     let _ = invoke(&webview, "install_update", json!({}));
     let heard: Value = serde_json::from_str(&heard.lock().unwrap()[0]).unwrap();
     assert!(heard["error"].is_string(), "{heard}");
+}
+
+// On Linux the system package manager installs each release, so Update app
+// is refused with the commands that update the package (release-arch-linux
+// FR-006).
+#[cfg(target_os = "linux")]
+#[test]
+fn given_linux_when_an_install_is_asked_for_then_it_is_refused_with_the_package_commands() {
+    let seeded = support::seeded();
+    let (_app, webview) = webview(seeded.state);
+    let error = invoke(&webview, "install_update", json!({})).unwrap_err();
+    assert_eq!(
+        (error["code"].clone(), error["details"]["commands"].clone()),
+        (
+            json!("UPDATES_FROM_PACKAGE_MANAGER"),
+            json!(orcnotes_core::updates::PACKAGE_UPDATE_COMMANDS)
+        )
+    );
 }
