@@ -35,6 +35,8 @@ esac
 token=$(sed -n 's/^cask "\(.*\)" do$/\1/p' "$cask_file")
 version=$(sed -n 's/^  version "\(.*\)"$/\1/p' "$cask_file")
 [ -n "$token" ] && [ -n "$version" ] || fail "$cask_file isn't a rendered cask: it has no \`cask \"…\" do\` or \`version \"…\"\` line"
+[ "$token" = orc-notes ] \
+  || fail "$cask_file is the cask \"$token\", not orc-notes; this tap update pushes only Orc Notes's cask, rendered by \`scripts/release/build-macos.sh\`"
 if grep -q '{{' "$cask_file"; then
   fail "$cask_file still holds a placeholder; render it with \`release-tools cask\`"
 fi

@@ -190,3 +190,19 @@ fn given_a_cask_whose_digest_the_release_doesnt_list_when_pushing_then_it_refuse
     );
     assert_eq!(tap_log(&sandbox).lines().count(), 1);
 }
+
+#[test]
+fn given_a_cask_for_another_token_when_pushing_then_it_refuses_naming_orc_notes() {
+    let sandbox = with_tap();
+    sandbox.answer(
+        "orc-notes.rb",
+        &CASK.replace("cask \"orc-notes\"", "cask \"other\""),
+    );
+    let result = update(&sandbox, &["--push"]);
+    assert!(
+        !result.success && result.stderr.contains("orc-notes"),
+        "{}",
+        result.stderr
+    );
+    assert_eq!(tap_log(&sandbox).lines().count(), 1);
+}
