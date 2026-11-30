@@ -267,9 +267,14 @@ mod given_a_release_from_a_clean_tree {
     }
 
     #[test]
-    fn then_the_app_carries_the_release_mark() {
-        let (sandbox, _repo, result) = act();
+    fn then_it_builds() {
+        let (_sandbox, _repo, result) = act();
         assert!(result.success, "{}", result.stderr);
+    }
+
+    #[test]
+    fn then_the_app_carries_the_release_mark() {
+        let (sandbox, _repo, _result) = act();
         let seen = std::fs::read_to_string(sandbox.path().join("tauri-build")).unwrap();
         assert!(seen.contains("ORCNOTES_RELEASE_BUILD=1"), "{seen}");
     }
