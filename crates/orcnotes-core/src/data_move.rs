@@ -6,19 +6,29 @@
 //! first CLI command or app start that finds the old folder holding a
 //! database, and the new one holding none, moves it:
 //!
-//! 1. copies the database with `VACUUM INTO`, which reads the WAL too, and
-//!    checks the copy with `PRAGMA integrity_check`;
-//! 2. copies every other file, keeping any the new folder already holds;
-//! 3. writes [`MOVED_RECORD`] in the new folder;
-//! 4. renames the old folder to `<old>.backup-<stamp>`, untouched, as the
+//! 1. locks [`LOCK_FILE`] in the parent folder, so one move runs at a time;
+//! 2. claims the new folder with `create_dir`, so it removes only a folder
+//!    it made, and clears what an interrupted move left there;
+//! 3. refuses while any process holds SQLite's locks on the old database,
+//!    and notes its size and modification time, and its WAL's;
+//! 4. copies the database with `VACUUM INTO`, which reads the WAL too, to a
+//!    temporary name, checks the copy with `PRAGMA integrity_check`, and
+//!    only then renames it into place;
+//! 5. copies every other file, keeping any the new folder already holds;
+//! 6. writes [`MOVED_RECORD`] in the new folder;
+//! 7. renames the old folder to `<old>.backup-<stamp>`, untouched, as the
 //!    backup;
-//! 5. leaves a plain file at the old path saying where the data went, so an
+//! 8. leaves a plain file at the old path saying where the data went, so an
 //!    old `ornotes` binary stops instead of starting a second, empty
 //!    database there.
 //!
+//! The old database must be unchanged after the copy and after the rename.
 //! A failure at any step undoes what the move did and leaves the old folder
-//! exactly as it was. Once the old path is a plain file or doesn't exist,
-//! resolving costs one `stat`.
+//! exactly as it was, or, if putting it back fails, says where everything
+//! is. A run killed partway leaves an in-progress file, so the next run
+//! clears its leftovers, or finishes it once the backup exists. An old
+//! folder that is a symbolic link is refused, not skipped. Once the old
+//! path is a plain file, resolving costs one `stat`.
 
 use crate::clock;
 use crate::error::{Error, ErrorCode, Result};
