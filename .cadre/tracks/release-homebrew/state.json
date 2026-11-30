@@ -4,7 +4,7 @@
   "title": "Release Orc Notes through Homebrew",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "ready",
+  "checkpoint": "executing",
   "revision": 3,
   "dependencies": [],
   "commits": {
@@ -13,7 +13,25 @@
     "dependencyContext": "op:revise-57751a3772ed5e67f303011dc9348e40"
   },
   "artifactProgress": [],
-  "operation": null,
+  "operation": {
+    "action": "implement",
+    "checkpoint": "approved",
+    "baseCommit": "bb7565e3dac8a2ceca200060c21e53b1ab129cd2",
+    "expectedCommit": "cadre(implement): start release-homebrew",
+    "approvedArtifacts": [
+      "executions/execution-2026-11-30T08-49-19-055Z.json",
+      "state.json"
+    ],
+    "artifactProgress": [],
+    "approvedAt": "2026-11-30T08:49:19.055Z",
+    "executionId": "2026-11-30T08-49-19-055Z",
+    "journal": "executions/execution-2026-11-30T08-49-19-055Z.json",
+    "mode": "sequential",
+    "approvalMode": "track",
+    "approvalPolicyVersion": 2,
+    "graphDigest": "8f38510968ca95a95e0e185b28bc38a8ed7f075e64d45ad2350c516afba29ca3",
+    "planRevision": 3
+  },
   "lastExecution": {
     "executionId": "2026-11-30T07-09-31-964Z",
     "journal": "executions/execution-2026-11-30T07-09-31-964Z.json",
