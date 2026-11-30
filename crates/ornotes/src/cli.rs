@@ -10,7 +10,7 @@ use ornotes_core::types::StatusGroup;
 /// OR Notes: where orchestrator agents track everything they have committed
 /// to, so nothing slips.
 #[derive(Debug, Parser)]
-#[command(name = "ornotes", version, about)]
+#[command(name = ornotes_core::names::CLI, version, about)]
 pub struct Cli {
     /// Print one JSON object instead of text.
     #[arg(long, global = true)]
@@ -1572,4 +1572,14 @@ pub fn command_name(matches: &clap::ArgMatches) -> String {
         current = sub;
     }
     names.join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    // The binary's name comes from the Cargo manifest, which can't read
+    // `names`; this keeps the two together (rename track FR-002).
+    #[test]
+    fn given_the_cli_binary_then_its_name_is_the_named_cli() {
+        assert_eq!(env!("CARGO_BIN_NAME"), ornotes_core::names::CLI);
+    }
 }

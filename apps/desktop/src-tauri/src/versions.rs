@@ -180,7 +180,7 @@ pub fn project_copies(state: &AppState) -> Vec<ProjectCopy> {
             let path = root
                 .join(".claude")
                 .join("skills")
-                .join("ornotes")
+                .join(ornotes_core::names::SKILL)
                 .join("SKILL.md");
             let copy = Copy::read(&path);
             (!matches!(copy, Copy::Missing | Copy::Current)).then(|| ProjectCopy {

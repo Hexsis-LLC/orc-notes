@@ -87,7 +87,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let refresh = MenuItemBuilder::with_id(Item::Refresh.id(), "Refresh")
         .accelerator("CmdOrCtrl+R")
         .build(app)?;
-    let app_menu = SubmenuBuilder::new(app, "OR Notes")
+    let app_menu = SubmenuBuilder::new(app, ornotes_core::names::PRODUCT)
         .item(&about)
         .separator()
         .item(&settings)

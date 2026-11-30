@@ -10,13 +10,13 @@ use std::time::Duration;
 
 /// The app identifier the database folder is named after, shared with the
 /// desktop app.
-pub const APP_IDENTIFIER: &str = "com.exaby73.ornotes";
+pub const APP_IDENTIFIER: &str = crate::names::IDENTIFIER;
 
 /// The environment variable that replaces the data folder.
-pub const DATA_DIR_ENV: &str = "ORNOTES_DATA_DIR";
+pub const DATA_DIR_ENV: &str = crate::names::DATA_DIR_ENV;
 
 /// The database's file name inside the data folder.
-pub const DATABASE_FILE: &str = "ornotes.db";
+pub const DATABASE_FILE: &str = crate::names::DATABASE_FILE;
 
 /// How long a command waits for another writer before giving up.
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);

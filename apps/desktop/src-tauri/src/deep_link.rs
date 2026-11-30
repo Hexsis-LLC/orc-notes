@@ -19,7 +19,7 @@ pub struct OpenReference {
 /// The `ornotes://` references among the URLs macOS opened, as text.
 pub fn references(urls: &[Url]) -> Vec<String> {
     urls.iter()
-        .filter(|url| url.scheme() == "ornotes")
+        .filter(|url| url.scheme() == ornotes_core::names::SCHEME)
         .map(Url::to_string)
         .collect()
 }

@@ -109,7 +109,7 @@ fn project_paths(cwd: &Path) -> Vec<PathBuf> {
         .map(|root| {
             root.join(".claude")
                 .join("skills")
-                .join("ornotes")
+                .join(ornotes_core::names::SKILL)
                 .join("SKILL.md")
         })
         .collect()

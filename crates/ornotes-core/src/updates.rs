@@ -27,7 +27,7 @@ pub const DISABLED_REASON: &str = "Updates aren't available yet: OR Notes isn't 
 
 /// The GitHub repository whose releases carry each bundle: the app, the CLI,
 /// and the skill at one version.
-pub const RELEASE_REPOSITORY: &str = "exaby73/or-notes";
+pub const RELEASE_REPOSITORY: &str = crate::names::REPOSITORY;
 
 /// The repository's page.
 pub const REPOSITORY_URL: &str = "https://github.com/exaby73/or-notes";
