@@ -8,7 +8,7 @@ An **Orchestrator** coordinating several pieces of work at once loses track of s
 
 Orc Notes tracks commitments. It is not documentation, which stays with Cadre and docs-governance. Only the orchestrator writes to it; it records what its **Subagents** did.
 
-Orc Notes runs on the user's machine. Its only network traffic is checking for and downloading updates, which a setting turns off. It writes no files into repositories, isn't Git-based, and has no team sharing.
+Orc Notes runs on the user's machine. Its network traffic is checking for and downloading updates, which a setting turns off, and, only on a machine the owner connects, syncing with a sync service the owner hosts ([Sync](#sync)). It writes no files into repositories, isn't Git-based, and has no team sharing.
 
 ## Workspaces and Sessions
 
@@ -87,7 +87,7 @@ Orc Notes runs on the user's machine. Its only network traffic is checking for a
 - It keeps no state between calls and never needs the desktop app running. Its settings, including the update-check switch it shares with the desktop app, and the desktop app's last update check, which the CLI reads, live in the app-data folder.
 - `orcnotes link` builds **References** (`orcnotes://` links) to a workspace, session, entry, version, comparison, or filtered view, and `orcnotes show` opens them.
 - It writes the Orc Notes skill into the global skill folders of Claude Code and Codex and refreshes it on the first run after the CLI is upgraded. It refuses writes while the skill is missing, failed to refresh, would be downgraded, or is older in a copy installed inside the project, and after a refresh until the agent rereads the skill and runs `orcnotes skills ack`. A build that isn't the installed CLI runs only against other folders.
-- It makes no network request. At most once a day the desktop app checks for a newer release, and the CLI reads what the app found. `orcnotes update` hands the update to the desktop app's updater, which installs the new bundle, CLI included. No refusal ever depends on the network. In 0.3.0 the CLI doesn't yet tell agents about a newer release; the agent acknowledging each newer version once ([decision](../product-decisions.md#ship-one-bundle-from-github-releases-macos-first)) comes with the agent-skills track ([pull request #41](https://github.com/Hexsis-LLC/orc-notes/pull/41)).
+- It makes no network request of its own, except that, on a machine the owner connects to their sync service, it sends its writes there, from phase 2 of the `sync-service` track ([Sync](#sync)). At most once a day the desktop app checks for a newer release, and the CLI reads what the app found. `orcnotes update` hands the update to the desktop app's updater, which installs the new bundle, CLI included. No refusal ever depends on the network. In 0.3.0 the CLI doesn't yet tell agents about a newer release; the agent acknowledging each newer version once ([decision](../product-decisions.md#ship-one-bundle-from-github-releases-macos-first)) comes with the agent-skills track ([pull request #41](https://github.com/Hexsis-LLC/orc-notes/pull/41)).
 
 ## The desktop app
 
@@ -104,6 +104,16 @@ Orc Notes runs on the user's machine. Its only network traffic is checking for a
 - Its design is functional, clean, and uncluttered, minimal but not stark, with strict alignment: one spacing scale, shared edges and baselines, columns that line up across rows, and tabular numerals.
 - In v1 it changes no session, entry, or instruction and sends no notifications. It does manage Orc Notes itself: the skill, the CLI and app versions, and updates. On macOS it updates itself, and closing its window leaves it running, as macOS apps do. On Linux the system package manager updates it, and closing its window hides it to a tray icon in the bar, or quits it where no bar hosts one.
 
+## Sync
+
+Sync is being built in phases by the Cadre track `sync-service` ([decision](../product-decisions.md#build-sync-to-the-approved-plan)); this section describes where it leads.
+
+- The owner's own machines sync through one small service the owner hosts with Docker Compose, such as on Coolify or Dokploy ([operations/sync-service.md](../operations/sync-service.md)). There is no hosted Orc Notes service and no account.
+- Sync is opt-in: a machine sends nothing until the owner adds it in the service's web UI and connects it with its one-time token. A machine that isn't connected works offline exactly as before.
+- Each write commits on its own machine first, then sends its change at once, and queues it when the service doesn't answer. The app keeps a live connection, so another machine's change shows within about a second.
+- Every machine replays every change in the service's order through the same rules the CLI enforces. A change that no longer fits holds the session that wrote it until its agent settles it.
+- What belongs to a machine stays on it: its global and harness instructions, its global friction policies, its settings, and its skill copy. Other machines see the first three read-only, labelled.
+
 ## Distribution
 
 - One bundle, at one version: the desktop app, the CLI inside it, and the skill. v1 has no install without the app.
@@ -116,7 +126,7 @@ Orc Notes runs on the user's machine. Its only network traffic is checking for a
 
 ## Out of scope for v1
 
-- Any network feature beyond updates: accounts, sync, sharing, telemetry.
+- Any network feature beyond updates and opt-in sync between the owner's own machines: accounts, a hosted service, team sharing, telemetry.
 - Editing work, or notifications, in the desktop app.
 - An MCP server.
 - Built-in wayfinder ticket types or processes.

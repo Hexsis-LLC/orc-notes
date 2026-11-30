@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Remove {{ machine }}?</h1>
+<p>Removing {{ machine }} stops its token at once and closes its live connection. Its slot, {{ slot }}, becomes free for the next machine you add. Orc Notes on {{ machine }} keeps all its data, and its CLI refuses writes until you disconnect it or connect it again.</p>
+<form method="post" action="/machines/{{ id }}/remove" class="row">
+  <input type="hidden" name="csrf" value="{{ csrf_value }}">
+  <button type="submit" class="danger">Remove {{ machine }}</button>
+  <a href="/machines">Cancel</a>
+</form>
+{% endblock %}

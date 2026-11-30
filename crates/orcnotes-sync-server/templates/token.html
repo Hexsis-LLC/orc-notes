@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Connect {{ machine }}</h1>
+<p class="notice warning" role="status">This page shows the connect token once. It works once, until {{ expires }}. If you leave without using it, make a new one from Machines.</p>
+<h2>Connect token</h2>
+<pre class="token"><code>{{ token }}</code></pre>
+{% include "connect_steps.html" %}
+<p><a href="/machines">Back to Machines</a></p>
+{% endblock %}

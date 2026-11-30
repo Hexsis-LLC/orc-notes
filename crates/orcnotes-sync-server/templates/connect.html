@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Connect a machine</h1>
+<p>Machines connect to this service at <code>{{ public_url }}</code>.</p>
+<ol>
+  <li>On <a href="/machines">Machines</a>, add the machine with a name. The service shows a connect token once. It works once, within an hour.</li>
+  <li>On that machine, connect with the token, from the CLI or from the app, as below.</li>
+  <li>The machine swaps the connect token for its own token, which only it holds. It shows as Live here while its app is running.</li>
+</ol>
+<h2>From the CLI</h2>
+<pre><code>orcnotes sync connect {{ public_url }} --token ocs_connect_…</code></pre>
+<h2>From the app</h2>
+<p>Open Settings › Sync, enter the address <code>{{ public_url }}</code> and the connect token, and choose Connect.</p>
+<p class="hint">These come with the Orc Notes release that adds sync to your machines. To check the service now, open <code>{{ public_url }}/healthz</code>, which answers <code>ok</code>.</p>
+<h2>Lost a token, or removed a machine?</h2>
+<p>Make a new connect token for the machine from Machines; using it replaces the machine's old token. A machine you removed must be added again.</p>
+{% endblock %}

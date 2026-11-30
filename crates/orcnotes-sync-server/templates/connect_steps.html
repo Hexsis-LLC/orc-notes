@@ -1,0 +1,6 @@
+<h2>From the CLI</h2>
+<p>On {{ machine }}, run:</p>
+<pre><code>orcnotes sync connect {{ public_url }} --token {{ token }}</code></pre>
+<h2>From the app</h2>
+<p>In Orc Notes on {{ machine }}, open Settings › Sync, enter the address <code>{{ public_url }}</code> and the connect token, and choose Connect.</p>
+<p class="hint">The CLI's <code>orcnotes sync</code> commands and the app's Settings › Sync come with the Orc Notes release that adds sync to your machines. Until then, you can check that the token works with <code>curl -X POST -H "Authorization: Bearer {{ token }}" {{ public_url }}/v1/connect</code>, which uses the token up: make a new one for the machine afterwards.</p>

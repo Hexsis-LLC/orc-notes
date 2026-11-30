@@ -23,6 +23,7 @@ The root [README.md](../README.md) is for people who use Orc Notes: what it is, 
 
 - [operations/install.md](operations/install.md): how people install Orc Notes: on macOS with Homebrew, opening it the first time while releases are unsigned; on Arch Linux as `orc-notes-bin`, with the tray icon; and how each updates and is removed. Read before you change the cask, the PKGBUILD, the release, or anything a person sees while installing.
 - [operations/rename-from-or-notes.md](operations/rename-from-or-notes.md): how a machine that ran OR Notes moves to Orc Notes (the data folder's one-time move and its backup, removing old installs, renaming variables, updating stored instructions), and how to go back. Read before you upgrade such a machine.
+- [operations/sync-service.md](operations/sync-service.md): how the owner deploys the sync service their machines sync through, on Coolify, Dokploy, or Docker Compose, and backs it up, restores, upgrades, and changes its secret. Read before you deploy it or change `deploy/sync/` or `crates/orcnotes-sync-server/`.
 - [operations/release.md](operations/release.md): how a release is built on the owner's Mac and Arch machine, checked, and published, the updater's key it signs with, both dry runs, the AUR account, and what must be true before the first release. Read before you change `scripts/release/`, `crates/release-tools/`, or `packaging/`, or cut a release.
 
 ## Development

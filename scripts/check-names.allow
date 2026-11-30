@@ -8,6 +8,7 @@
 .cadre/refreshes/** # dated records of Cadre's refreshes
 .cadre/quick/** # dated records of quick changes
 .cadre/tracks/release-arch-linux/** # the Linux release's track names the old scheme the desktop file registers and the old data folder the move looks for
+.cadre/tracks/sync-service/** # the sync track quotes the register's decision titles, which keep the names of their day
 .cadre/tracks.md :: Rename OR Notes to Orc Notes # the rename track's title
 docs/adr/0001-sqlite-for-workspace-data-and-history.md # a dated record from before the rename: it keeps its text above its dated amendment notes
 docs/adr/0002-storage-location-and-schema-shape.md # a dated record from before the rename: it keeps its text above its dated amendment notes

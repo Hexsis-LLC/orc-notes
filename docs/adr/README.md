@@ -18,3 +18,7 @@ Each ADR records an engineering choice that is hard to reverse and had real alte
 | [0012](0012-rename-to-orc-notes.md) | Rename to Orc Notes: one source for names, the data-folder move, and old installs | Accepted |
 | [0013](0013-release-pipeline.md) | Release one universal, ad-hoc signed bundle with a static updater manifest and a Homebrew tap | Accepted |
 | [0014](0014-linux-release.md) | Release Orc Notes for Linux as a tarball and an AUR `-bin` package | Accepted |
+| [0015](0015-sync-operations-and-ids.md) | Sync operations in an envelope, ordered by the service, with global IDs and short IDs by slot | Accepted |
+| [0016](0016-sync-transport.md) | Stream from the sync service with Server-Sent Events and send with HTTPS POST | Accepted |
+| [0017](0017-sync-service-stores-and-relays.md) | The sync service stores and relays operations and never runs the rules | Accepted |
+| [0018](0018-sync-machine-tokens-and-admin-secret.md) | Give each machine its own token, and guard the web UI with an admin secret | Accepted |

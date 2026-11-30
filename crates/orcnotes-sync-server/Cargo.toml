@@ -1,0 +1,41 @@
+[package]
+name = "orcnotes-sync-server"
+description = "The Orc Notes sync service, which the owner hosts to sync their own machines."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "orcnotes_sync_server"
+
+[[bin]]
+name = "orcnotes-sync"
+path = "src/main.rs"
+
+[dependencies]
+askama = "0.16.1"
+axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "matched-path", "query", "tokio"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+getrandom = "0.4.3"
+hyper = { version = "1.13.0", features = ["http1", "server"] }
+hyper-util = { version = "0.1.21", features = ["server", "service", "tokio"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.2"
+subtle = "2.6.1"
+time = { version = "0.3.55", features = ["formatting", "macros", "parsing"] }
+tokio = { version = "1.54.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+uuid = { version = "1.29.3", features = ["v7"] }
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# Raw connections for the slow-client tests.
+tokio = { version = "1.54.1", features = ["io-util"] }
+reqwest = { version = "0.13.5", default-features = false }
+serde_json = "1.0.154"
+tempfile = "3.27.0"

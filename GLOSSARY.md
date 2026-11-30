@@ -122,6 +122,24 @@ _Avoid_: Plan, roadmap, tree
 A known unknown on a **Map**, belonging to one **Session** and attached to any **Entry** or to its session's top level: just a title. It ends in one of two ways: promoted into an **Entry**, a child of the entry it was attached to, or dismissed with a reason, which keeps it in history.
 _Avoid_: Placeholder, stub, todo
 
+### Sync
+
+**Machine**:
+One computer with Orc Notes installed, such as the owner's laptop. A machine connected to the **Sync service** has its own name, ID, slot, and token; a name-only machine is just a name that `--runs-on` can use.
+_Avoid_: Device, host, node, client
+
+**Sync service**:
+The program the owner hosts, `orcnotes-sync`, that numbers, stores, and passes on each **Machine**'s **Operations**, with a small web UI for the owner. It never runs the rules; the machines do.
+_Avoid_: Server (alone), cloud, backend, relay
+
+**Operation**:
+One CLI write, recorded by what it means, such as "add entry e71 titled …", which a **Machine** sends to the **Sync service** and every other machine replays through the same rules.
+_Avoid_: Event, change set, patch, message
+
+**Sync conflict**:
+An **Operation** that no longer fits once the operations ahead of it in the **Sync service**'s order are applied. It holds the **Session** that wrote it until its agent settles it.
+_Avoid_: Merge conflict, clash (in code), collision
+
 ### Referencing
 
 **Reference**:

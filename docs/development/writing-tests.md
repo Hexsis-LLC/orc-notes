@@ -22,7 +22,7 @@ Some lists must fail on any addition, because an addition needs a person to revi
 
 - the commands, flags, and machine-readable output fields the CLI offers agents, which agents depend on;
 - the fields an export returns;
-- the network origins Orc Notes may reach, which the offline-only decision limits to update checks and downloads.
+- the network origins Orc Notes may reach, which the offline-only decision limits to update checks and downloads, and the sync service a machine is connected to.
 
 ## Delete the tests of a removed feature
 
