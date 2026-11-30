@@ -67,6 +67,16 @@ impl Config {
                 "{ADMIN_SECRET} isn't set. Set it to a random secret of at least {SECRET_MIN_CHARS} characters, such as the output of `openssl rand -hex 32`; you sign in to the web UI with it."
             )));
         }
+        if secret.trim().is_empty() {
+            return Err(ConfigError(format!(
+                "{ADMIN_SECRET} is blank. Set it to a random secret of at least {SECRET_MIN_CHARS} characters, such as the output of `openssl rand -hex 32`."
+            )));
+        }
+        if secret.trim() != secret {
+            return Err(ConfigError(format!(
+                "{ADMIN_SECRET} starts or ends with spaces or line breaks. Set it without them, such as the output of `openssl rand -hex 32`; a sign-in form wouldn't keep them."
+            )));
+        }
         let chars = secret.chars().count();
         if chars < SECRET_MIN_CHARS {
             return Err(ConfigError(format!(

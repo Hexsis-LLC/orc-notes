@@ -76,6 +76,55 @@ mod given_settings_missing_or_invalid {
     }
 
     #[test]
+    fn when_the_secret_is_32_spaces_then_it_is_refused_as_blank() {
+        let mut env = valid();
+        env.insert("ORCNOTES_SYNC_ADMIN_SECRET", " ".repeat(32));
+
+        let error = config_from(&env).expect_err("refused");
+
+        assert!(
+            error.0.contains("ORCNOTES_SYNC_ADMIN_SECRET is blank"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn when_the_secret_has_a_trailing_line_break_then_it_is_refused() {
+        let mut env = valid();
+        env.insert(
+            "ORCNOTES_SYNC_ADMIN_SECRET",
+            format!("{}\n", secrets::random_hex()),
+        );
+
+        let error = config_from(&env).expect_err("refused");
+
+        assert!(
+            error
+                .0
+                .contains("starts or ends with spaces or line breaks"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn when_the_secret_has_leading_spaces_then_it_is_refused() {
+        let mut env = valid();
+        env.insert(
+            "ORCNOTES_SYNC_ADMIN_SECRET",
+            format!("  {}", secrets::random_hex()),
+        );
+
+        let error = config_from(&env).expect_err("refused");
+
+        assert!(
+            error
+                .0
+                .contains("starts or ends with spaces or line breaks"),
+            "{error}"
+        );
+    }
+
+    #[test]
     fn when_the_public_url_is_missing_then_the_refusal_names_it() {
         let mut env = valid();
         env.remove("ORCNOTES_SYNC_PUBLIC_URL");
