@@ -164,8 +164,10 @@ describe('Given e12 opened from its item, and Back to a page that no longer hold
 	});
 });
 
-describe('Given e12 opened from its item, and Back to a reused page whose read is held back', () => {
+describe('Given e12 opened from a reused page, whose next read will be held back', () => {
 	let stop: () => void;
+	let query: LiveQuery<string>;
+	let release = () => {};
 
 	beforeEach(async () => {
 		motion(false);
@@ -173,8 +175,6 @@ describe('Given e12 opened from its item, and Back to a reused page whose read i
 		// The page is reused, still showing what it read for another view.
 		document.body.innerHTML = `<div data-screen><ol></ol></div>`;
 		let reads = 0;
-		let release = () => {};
-		let query: LiveQuery<string>;
 		stop = $effect.root(() => {
 			query = live(() => {
 				reads += 1;
@@ -185,14 +185,6 @@ describe('Given e12 opened from its item, and Back to a reused page whose read i
 		flushSync();
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		trail.left(addressOf(location), key, label);
-		// Back reads the page's data again, slower than a few frames.
-		void query!.refetch();
-		const back = comeBack();
-		await new Promise((resolve) => setTimeout(resolve, 150));
-		document.querySelector('ol')!.innerHTML =
-			`<li data-place="${key}" data-place-label="${label}"><a href="/w/or-notes/entry/e12">Pick a design</a></li>`;
-		release();
-		await back;
 	});
 
 	afterEach(async () => {
@@ -201,7 +193,17 @@ describe('Given e12 opened from its item, and Back to a reused page whose read i
 		clearMocks();
 	});
 
-	describe('When the read arrives with the place', () => {
+	describe('When Back reads the page again, slower than a few frames, and the read arrives with the place', () => {
+		beforeEach(async () => {
+			void query.refetch();
+			const back = comeBack();
+			await new Promise((resolve) => setTimeout(resolve, 150));
+			document.querySelector('ol')!.innerHTML =
+				`<li data-place="${key}" data-place-label="${label}"><a href="/w/or-notes/entry/e12">Pick a design</a></li>`;
+			release();
+			await back;
+		});
+
 		it('Then the place is highlighted and "Back to e12, Pick a design" is announced', () => {
 			expect([
 				document.querySelector('[data-place]')!.hasAttribute('data-returned'),

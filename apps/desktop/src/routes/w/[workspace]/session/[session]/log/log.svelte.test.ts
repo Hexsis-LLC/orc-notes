@@ -124,32 +124,25 @@ describe("Given s1's Log tab on screen", () => {
 			]).toEqual(['s2 log', 0, true]);
 		});
 	});
-});
 
-describe("Given s1's Log tab on screen, when a live read then fails", () => {
-	beforeEach(async () => {
-		at('s1');
-		backend = mockBackend({ session_log: () => ({ lines: three, next_before: null }) });
-		render(Page);
-		await settle();
-		flushSync();
-		backend.set({
-			session_log: () => {
-				throw { code: 'IO', message: 'The database is busy.', details: null };
-			}
+	describe('When a live read then fails', () => {
+		beforeEach(async () => {
+			backend.set({
+				session_log: () => {
+					throw { code: 'IO', message: 'The database is busy.', details: null };
+				}
+			});
+			await emitDataChanged();
+			await settle();
+			flushSync();
 		});
-		await emitDataChanged();
-		await settle();
-		flushSync();
-	});
 
-	afterEach(() => clearMocks());
-
-	it('Then it says the read failed above the lines it read before', () => {
-		expect([
-			screen.getByText(/Couldn't read the latest: The database is busy\./) !== null,
-			texts().length
-		]).toEqual([true, 3]);
+		it('Then it says the read failed above the lines it read before', () => {
+			expect([
+				screen.getByText(/Couldn't read the latest: The database is busy\./) !== null,
+				texts().length
+			]).toEqual([true, 3]);
+		});
 	});
 });
 
