@@ -1,45 +1,132 @@
 #!/usr/bin/env bash
-# Publish a built release as a GitHub Release (docs/operations/release.md).
+# Publish a built release as a GitHub Release, from the owner's Mac with the
+# owner's own `gh` login (docs/operations/release.md).
 #
-#   scripts/release/publish-release.sh <release out dir> <tag>
+#   scripts/release/publish-release.sh <release out dir> <tag>             upload a draft
+#   scripts/release/publish-release.sh <release out dir> <tag> --publish   make the draft the latest release
 #
-# Needs `gh` with GH_TOKEN and GH_REPO set. It creates the release as a draft
-# with every file, then publishes it as the latest, so the updater never sees
-# a release without its manifest. If the tag's release is already published
-# with the same SHA256SUMS, it changes nothing and succeeds, so the publish
-# job can be rerun after a later step fails; any other existing release is
-# refused.
+# It publishes only a clean, real build (not a dry run) of the tag's commit
+# on GitHub, into a public repository. Without --publish it uploads the
+# archive, its signature, latest.json, and SHA256SUMS as a draft, which
+# nobody's updater sees, and stops. With --publish it checks the draft holds
+# exactly those files, downloads each and compares it byte for byte with
+# this build's, then makes the draft the latest release. If the tag's
+# release is already published with these files, it changes nothing and
+# succeeds, so it can be rerun.
 set -euo pipefail
+
+: "${RELEASE_REPOSITORY:=Hexsis-LLC/orc-notes}"
 
 fail() {
   echo "publish-release: $*" >&2
   exit 1
 }
 
-[ $# -eq 2 ] || fail "usage: publish-release.sh <release out dir> <tag>"
+usage="usage: publish-release.sh <release out dir> <tag> [--publish]"
+[ $# -eq 2 ] || [ $# -eq 3 ] || fail "$usage"
 out=$1
 tag=$2
-version=${tag#v}
-[ -f "$out/SHA256SUMS" ] && [ -f "$out/latest.json" ] || fail "$out isn't a built release: it has no SHA256SUMS or latest.json"
-archive=$(ls "$out"/*_universal.app.tar.gz)
+publish=false
+case "${3:-}" in
+  "") ;;
+  --publish) publish=true ;;
+  *) fail "unknown option $3; $usage" ;;
+esac
+[ -d "$out" ] || fail "$out isn't a folder; $usage"
 
-if state=$(gh release view "$tag" --json isDraft --jq '.isDraft' 2>/dev/null); then
-  if [ "$state" = true ]; then
-    fail "a draft release for $tag exists from an earlier attempt; delete it with \`gh release delete $tag --yes\` (the tag stays), then rerun this job"
+# --- The build: a clean, real build of this tag's version. ---
+
+record="$out/build-info"
+[ -f "$record" ] \
+  || fail "$out has no build-info, so it isn't a release build; build it with \`scripts/release/build-macos.sh\` on the tag's commit"
+field() {
+  sed -n "s/^$1=//p" "$record"
+}
+version=$(field version)
+commit=$(field commit)
+[ "$(field dry_run)" = false ] \
+  || fail "$out is a dry run's build, signed with a throwaway key; build the release with \`scripts/release/build-macos.sh\` without RELEASE_DRY_RUN"
+[ "$(field clean)" = true ] \
+  || fail "$out was built from a tree with uncommitted changes; commit or discard them, check out the tag, and build again"
+[ -n "$version" ] && [ -n "$commit" ] || fail "$record has no version or commit; build again with \`scripts/release/build-macos.sh\`"
+[ "$tag" = "v$version" ] \
+  || fail "the build is version $version, so its tag is v$version, not $tag"
+
+archive="$out/Orc.Notes_${version}_universal.app.tar.gz"
+files=("$archive" "$archive.sig" "$out/latest.json" "$out/SHA256SUMS")
+for file in "${files[@]}"; do
+  [ -f "$file" ] || fail "$file is missing; build again with \`scripts/release/build-macos.sh\`"
+done
+
+# --- GitHub: logged in, public, and the tag at the built commit. ---
+
+gh auth status >/dev/null 2>&1 \
+  || fail "\`gh\` isn't logged in to GitHub; run \`gh auth login\`, then run this again"
+visibility=$(gh repo view "$RELEASE_REPOSITORY" --json visibility --jq .visibility) \
+  || fail "can't read $RELEASE_REPOSITORY with \`gh\`; check \`gh auth status\` can reach it"
+[ "$visibility" = PUBLIC ] \
+  || fail "$RELEASE_REPOSITORY is private, so installed apps couldn't download the release; it must be made public first (docs/operations/release.md#before-the-first-release)"
+tag_commit=$(gh api "repos/$RELEASE_REPOSITORY/commits/$tag" --jq .sha 2>/dev/null) \
+  || fail "the tag $tag isn't on GitHub; push it with \`git push origin $tag\`, then run this again"
+[ "$tag_commit" = "$commit" ] \
+  || fail "the tag $tag on GitHub is at $tag_commit, but this build is of $commit; check out $tag and build again"
+
+# --- The release. ---
+
+sums_match() {
+  local downloaded
+  downloaded=$(mktemp -d)
+  if ! gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern SHA256SUMS --dir "$downloaded" >/dev/null 2>&1; then
+    rm -rf "$downloaded"
+    return 2
   fi
-  published=$(mktemp -d)
-  trap 'rm -rf "$published"' EXIT
-  gh release download "$tag" --pattern SHA256SUMS --dir "$published" \
-    || fail "the published release $tag has no SHA256SUMS; check it by hand before releasing again"
-  if cmp -s "$published/SHA256SUMS" "$out/SHA256SUMS"; then
-    echo "$tag is already published with these files; nothing to do."
+  local result=0
+  cmp -s "$downloaded/SHA256SUMS" "$out/SHA256SUMS" || result=1
+  rm -rf "$downloaded"
+  return $result
+}
+
+if state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null); then
+  if [ "$state" = false ]; then
+    if sums_match; then
+      echo "$tag is already published with these files; nothing to do."
+      exit 0
+    fi
+    fail "$tag is already published with other files; release a new version instead of replacing one people may have installed"
+  fi
+  # A draft exists.
+  if ! sums_match; then
+    fail "a draft release for $tag holds other files, from an earlier attempt; delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\` (the tag stays), then run this again"
+  fi
+  if ! $publish; then
+    echo "The draft for $tag already holds these files. Check it, then run this again with --publish."
     exit 0
   fi
-  fail "$tag is already published with other files; tag a new version instead of replacing a release people may have installed"
+  names=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name')
+  for file in "${files[@]}"; do
+    grep -qxF "$(basename "$file")" <<<"$names" \
+      || fail "the draft for $tag has no $(basename "$file"); delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`, then upload again without --publish"
+  done
+  [ "$(grep -c . <<<"$names")" -eq "${#files[@]}" ] \
+    || fail "the draft for $tag holds files beyond the release's own; delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`, then upload again without --publish"
+  # The draft's files must be this build's, byte for byte, not only by name.
+  draft=$(mktemp -d)
+  for file in "${files[@]}"; do
+    name=$(basename "$file")
+    if ! gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern "$name" --dir "$draft" >/dev/null 2>&1 \
+      || ! cmp -s "$draft/$name" "$file"; then
+      rm -rf "$draft"
+      fail "the draft for $tag holds a $name that isn't this build's; delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`, then upload again without --publish"
+    fi
+  done
+  rm -rf "$draft"
+  gh release edit "$tag" --repo "$RELEASE_REPOSITORY" --draft=false --latest
+  echo "Published $tag as the latest release."
+  exit 0
 fi
 
-gh release create "$tag" --draft --verify-tag \
-  --title "Orc Notes $version" --generate-notes \
-  "$archive" "$archive.sig" "$out/latest.json" "$out/SHA256SUMS"
-gh release edit "$tag" --draft=false --latest
-echo "Published $tag."
+$publish && fail "there's no draft release for $tag to publish; upload it first by running this without --publish"
+
+gh release create "$tag" --repo "$RELEASE_REPOSITORY" --draft --verify-tag \
+  --title "Orc Notes $version" --generate-notes "${files[@]}"
+echo "Uploaded $tag as a draft. Check it, then run this again with --publish."

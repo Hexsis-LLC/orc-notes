@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# A stand-in for cargo in build-macos.sh's tests: it builds nothing, and
+# answers the release-tools subcommands with fixed output.
+set -euo pipefail
+case "$1" in
+  metadata)
+    echo '{"packages":[{"name":"orcnotes","targets":[{"kind":["bin"],"name":"orcnotes"}]}]}'
+    ;;
+  build)
+    target=
+    while [ $# -gt 0 ]; do
+      [ "$1" = --target ] && target=$2
+      shift
+    done
+    mkdir -p "target/$target/release"
+    printf '#!/bin/sh\necho "orcnotes 0.3.0"\n' >"target/$target/release/orcnotes"
+    chmod +x "target/$target/release/orcnotes"
+    ;;
+  run)
+    case " $* " in
+      *" -- version "*) echo 0.3.0 ;;
+      *" -- verify-signature "*) echo "signed by the app's update key" ;;
+      *" -- manifest "*) echo '{}' ;;
+      *" -- cask "*) printf 'cask "orc-notes" do\n  version "0.3.0"\n  sha256 "x"\nend\n' ;;
+      *) echo "stand-in cargo: unexpected run: $*" >&2; exit 2 ;;
+    esac
+    ;;
+  *) echo "stand-in cargo: unexpected call: $*" >&2; exit 2 ;;
+esac

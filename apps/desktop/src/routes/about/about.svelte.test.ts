@@ -4,31 +4,59 @@ import { flushSync } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SkillStatus } from '$lib/api';
 import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
+import { emit } from '@tauri-apps/api/event';
 import { settle } from '$lib/testing/entries';
 import { toasts } from '$lib/nav/toasts.svelte';
+import { testPage } from '$lib/testing/page.svelte';
 import Page from './+page.svelte';
 
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
 
-// The page's history state; the menu's About Orc Notes names the About section.
-const address = vi.hoisted(() => ({ state: {} as { section?: 'about' } }));
-vi.mock('$app/state', () => ({ page: address }));
+// The page's history state, reactive as SvelteKit's: the menu's About Orc
+// Notes names the About section, and `orcnotes://app/update` the Updates
+// section with an update asked for. replaceState sets it as SvelteKit does.
+vi.mock('$app/state', async () => ({
+	page: (await import('$lib/testing/page.svelte')).testPage
+}));
+vi.mock('$app/navigation', async () => {
+	const { testPage } = await import('$lib/testing/page.svelte');
+	return {
+		replaceState: vi.fn((_url: string, state: Record<string, unknown>) => {
+			testPage.state = state;
+		})
+	};
+});
+const address = testPage;
 
-const disabledReason =
-	"Updates aren't available yet: Orc Notes isn't published, so there's no release to check for or download.";
+const checksOffReason =
+	'Update checks are off. Turn on Check for updates automatically, or run `orcnotes update checks on`.';
 
-const updateStatus = (checkForUpdates = true) => ({
-	enabled: false,
-	reason: disabledReason,
+type Availability =
+	{ state: 'unknown' } | { state: 'up_to_date' } | { state: 'newer'; version: string };
+
+type Install =
+	| { state: 'idle' }
+	| { state: 'installing'; downloaded: number; total: number | null }
+	| { state: 'installed'; version: string };
+
+const updateStatus = (
+	checkForUpdates = true,
+	availability: Availability = { state: 'newer', version: '0.3.1' },
+	install: Install = { state: 'idle' }
+) => ({
+	enabled: true,
+	reason: checkForUpdates ? null : checksOffReason,
 	settings: {
 		check_for_updates: checkForUpdates,
 		last_checked_at: null,
-		latest_release: null,
+		last_attempted_at: null,
+		latest_release: availability.state === 'newer' ? availability.version : null,
 		acknowledged_releases: []
 	},
 	settings_path: '/data/settings.json',
-	availability: { state: 'unknown' },
-	repository: 'Hexsis-LLC/orc-notes'
+	availability,
+	repository: 'Hexsis-LLC/orc-notes',
+	install
 });
 
 const skill = (installed: boolean, version: string | null): SkillStatus => ({
@@ -45,8 +73,9 @@ function backend(
 	status: SkillStatus,
 	extra: Parameters<typeof mockBackend>[0] = {}
 ) {
+	// The app keeps the install's state, as the core does (review M5).
+	let install: Install = { state: 'idle' };
 	return mockBackend({
-		...extra,
 		app_versions: () => ({
 			app: { version: '0.2.0' },
 			cli,
@@ -66,16 +95,22 @@ function backend(
 			},
 			mismatch: false
 		}),
-		update_status: () => updateStatus(),
+		update_status: () => updateStatus(true, undefined, install),
 		set_update_check: (args) => updateStatus(Boolean(args.enabled)),
 		check_for_updates: () => ({
-			check: { outcome: 'disabled', reason: disabledReason },
+			check: { outcome: 'checked', availability: { state: 'newer', version: '0.3.1' } },
 			status: updateStatus()
 		}),
+		install_update: () => {
+			install = { state: 'installed', version: '0.3.1' };
+			return { installed: '0.3.1' };
+		},
+		restart_app: () => null,
 		reveal_data_folder: () => null,
 		skill_install: () => skill(true, '0.2.0'),
 		skill_update: () => skill(true, '0.2.0'),
-		skill_remove: () => skill(false, null)
+		skill_remove: () => skill(false, null),
+		...extra
 	});
 }
 
@@ -212,7 +247,7 @@ describe('Given a skill folder the core refuses to touch', () => {
 	});
 });
 
-describe('Given this build, with updates switched off until Orc Notes is published', () => {
+describe('Given update checks on and Orc Notes 0.3.1 out', () => {
 	let calls: Backend;
 
 	beforeEach(async () => {
@@ -223,25 +258,16 @@ describe('Given this build, with updates switched off until Orc Notes is publish
 	afterEach(() => clearMocks());
 
 	describe('When Settings opens', () => {
-		it('Then Check now is disabled, described by the reason', () => {
-			const button = screen.getByRole('button', { name: 'Check now' }) as HTMLButtonElement;
-			const reason = document.getElementById(button.getAttribute('aria-describedby') ?? '');
-
-			expect([button.disabled, reason?.textContent]).toEqual([true, disabledReason]);
+		it('Then the status says 0.3.1 is available', () => {
+			expect(screen.queryByText('Orc Notes 0.3.1 is available.')).not.toBeNull();
 		});
 
-		it('Then updating the app and the CLI are disabled, described by the reason', () => {
-			const buttons = ['Update app', 'Update CLI'].map(
+		it('Then Check now and Update app are enabled', () => {
+			const buttons = ['Check now', 'Update app'].map(
 				(name) => screen.getByRole('button', { name }) as HTMLButtonElement
 			);
-			const described = buttons.map(
-				(b) => document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent
-			);
 
-			expect([
-				buttons.map((b) => b.disabled),
-				described.every((d) => d?.includes(disabledReason))
-			]).toEqual([[true, true], true]);
+			expect(buttons.map((b) => b.disabled)).toEqual([false, false]);
 		});
 
 		it('Then the automatic check switch shows on, as the shared settings say', () => {
@@ -266,6 +292,33 @@ describe('Given this build, with updates switched off until Orc Notes is publish
 				screen.queryByText('MIT') !== null,
 				screen.getByRole('link', { name: 'github.com/Hexsis-LLC/orc-notes' }).getAttribute('href')
 			]).toEqual([true, 'https://github.com/Hexsis-LLC/orc-notes']);
+		});
+	});
+
+	describe('When Update app is pressed', () => {
+		beforeEach(async () => {
+			await userEvent.click(screen.getByRole('button', { name: 'Update app' }));
+			await settle();
+			flushSync();
+		});
+
+		it('Then the app installs the update', () => {
+			expect(calls.calls.map((c) => c.command)).toContain('install_update');
+		});
+
+		it("Then it asks the person to restart, and doesn't restart by itself", () => {
+			expect([
+				screen.queryByRole('button', { name: 'Restart Orc Notes' }) !== null,
+				calls.calls.some((c) => c.command === 'restart_app')
+			]).toEqual([true, false]);
+		});
+
+		describe('When Restart Orc Notes is pressed', () => {
+			beforeEach(() => userEvent.click(screen.getByRole('button', { name: 'Restart Orc Notes' })));
+
+			it('Then the app restarts', () => {
+				expect(calls.calls.map((c) => c.command)).toContain('restart_app');
+			});
 		});
 	});
 
@@ -342,5 +395,346 @@ describe('Given data the move from OR Notes brought into the data folder', () =>
 		it('Then it says where the untouched original is kept', () => {
 			expect(screen.getByText(backup)).toBeTruthy();
 		});
+	});
+});
+
+describe('Given update checks turned off', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), { update_status: () => updateStatus(false) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('When Settings opens, then Check now and Update app are disabled, described by the reason', () => {
+		const buttons = ['Check now', 'Update app'].map(
+			(name) => screen.getByRole('button', { name }) as HTMLButtonElement
+		);
+		const described = buttons.map(
+			(b) => document.getElementById(b.getAttribute('aria-describedby') ?? '')?.textContent
+		);
+
+		expect([buttons.map((b) => b.disabled), described]).toEqual([
+			[true, true],
+			[checksOffReason, checksOffReason]
+		]);
+	});
+});
+
+describe('Given Orc Notes up to date', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () => updateStatus(true, { state: 'up_to_date' })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('When Settings opens, then Update app is disabled', () => {
+		const button = screen.getByRole('button', { name: 'Update app' }) as HTMLButtonElement;
+
+		expect(button.disabled).toBe(true);
+	});
+});
+
+describe('Given Settings opened by orcnotes://app/update, as `orcnotes update` hands off', () => {
+	let calls: Backend;
+
+	beforeEach(async () => {
+		address.state = { section: 'updates', update: true };
+		vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+		calls = backend(found, skill(true, '0.2.0'));
+		await show();
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => {
+		address.state = {};
+		vi.restoreAllMocks();
+		clearMocks();
+	});
+
+	it('When Settings opens, then the app installs the update without a press', () => {
+		expect(calls.calls.filter((c) => c.command === 'install_update').length).toBe(1);
+	});
+
+	it('When the install finishes, then it asks the person to restart', () => {
+		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
+	});
+});
+
+describe('Given Settings opened again while an update downloads', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () =>
+				updateStatus(true, undefined, { state: 'installing', downloaded: 40, total: 100 })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it shows the download so far', () => {
+		expect(screen.queryByText('40%')).not.toBeNull();
+	});
+
+	// A screen reader hears each stage once, not every percent.
+	it('Then the live region names the stage, not the percentage', () => {
+		const stage = updateStage();
+
+		expect([stage.includes('Downloading the update'), stage.includes('%')]).toEqual([true, false]);
+	});
+
+	it('Then Update app is disabled', () => {
+		const button = screen.getByRole('button', { name: 'Update app' }) as HTMLButtonElement;
+
+		expect(button.disabled).toBe(true);
+	});
+});
+
+describe('Given Settings opened again after an update installed', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () => updateStatus(true, undefined, { state: 'installed', version: '0.3.1' })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it asks the person to restart', () => {
+		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
+	});
+});
+
+describe('Given an update downloading, 40 of 100 bytes', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () =>
+				updateStatus(true, undefined, { state: 'installing', downloaded: 40, total: 100 })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then a progress bar shows 40 of 100', () => {
+		const bar = screen.getByRole('progressbar') as HTMLProgressElement;
+
+		expect([bar.value, bar.max]).toEqual([40, 100]);
+	});
+
+	it('Then the progress is in the Updates group', () => {
+		const group = screen.getByRole('heading', { name: 'Updates' }).closest('section');
+
+		expect(group?.contains(screen.getByRole('progressbar'))).toBe(true);
+	});
+});
+
+describe('Given an update downloaded and installing', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () =>
+				updateStatus(true, undefined, { state: 'installing', downloaded: 100, total: 100 })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says it is installing', () => {
+		expect(screen.queryByText('Installing…')).not.toBeNull();
+	});
+});
+
+describe("Given an update installed and the versions that can't be read", () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () => updateStatus(true, undefined, { state: 'installed', version: '0.3.1' }),
+			app_versions: () => {
+				throw { code: 'IO', message: 'no versions' };
+			}
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it still asks the person to restart', () => {
+		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
+	});
+});
+
+describe('Given Settings already open when orcnotes://app/update arrives', () => {
+	let calls: Backend;
+
+	beforeEach(async () => {
+		vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+		calls = backend(found, skill(true, '0.2.0'));
+		await show();
+		address.state = { section: 'updates', update: true };
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => {
+		address.state = {};
+		vi.restoreAllMocks();
+		clearMocks();
+	});
+
+	it('Then the app installs the update', () => {
+		expect(calls.calls.filter((c) => c.command === 'install_update').length).toBe(1);
+	});
+
+	// So going Back to this history entry doesn't install it again.
+	it('Then the request is cleared from the history entry', () => {
+		expect(address.state.update).not.toBe(true);
+	});
+});
+
+describe('Given Settings reopened while another window installs an update', () => {
+	let install: Install;
+
+	beforeEach(async () => {
+		install = { state: 'installing', downloaded: 100, total: 100 };
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () => updateStatus(true, undefined, install)
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	describe('When the install finishes', () => {
+		beforeEach(async () => {
+			install = { state: 'installed', version: '0.3.1' };
+			await emit('update-finished', { installed: '0.3.1', error: null });
+			await settle();
+			flushSync();
+		});
+
+		it('Then it asks the person to restart', () => {
+			expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
+		});
+	});
+
+	describe('When the install fails', () => {
+		beforeEach(async () => {
+			install = { state: 'idle' };
+			await emit('update-finished', { installed: null, error: 'the download failed' });
+			await settle();
+			flushSync();
+		});
+
+		it('Then Update app is enabled again', () => {
+			const button = screen.getByRole('button', { name: 'Update app' }) as HTMLButtonElement;
+
+			expect(button.disabled).toBe(false);
+		});
+	});
+});
+
+describe('Given an update whose install fails', () => {
+	beforeEach(async () => {
+		toasts.clear();
+		backend(found, skill(true, '0.2.0'), {
+			install_update: () => {
+				throw { code: 'IO', message: 'the download failed' };
+			}
+		});
+		await show();
+		await userEvent.click(screen.getByRole('button', { name: 'Update app' }));
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the live region says the update failed', () => {
+		expect(updateStage()).toContain('failed');
+	});
+
+	// Announced once: an alert or an error toast as well would say it again.
+	it('Then nothing else announces the failure', () => {
+		expect([
+			screen.queryAllByRole('alert').map((alert) => alert.textContent),
+			toasts.items.map((toast) => toast.text)
+		]).toEqual([[], []]);
+	});
+});
+
+/** The Update row's live region: the install's stage. */
+function updateStage(): string {
+	return document.getElementById('update-stage')?.textContent ?? '';
+}
+
+describe('Given Update app pressed, and the download done before the install ends', () => {
+	let stages: string[];
+
+	beforeEach(async () => {
+		stages = [];
+		backend(found, skill(true, '0.2.0'), {
+			install_update: async () => {
+				await emit('update-progress', { downloaded: 100, total: 100 });
+				await settle();
+				flushSync();
+				await emit('update-finished', { installed: '0.3.1', error: null });
+				await settle();
+				flushSync();
+				return { installed: '0.3.1' };
+			}
+		});
+		await show();
+		const region = document.getElementById('update-stage')!;
+		new MutationObserver(() => stages.push(region.textContent ?? '')).observe(region, {
+			childList: true,
+			characterData: true,
+			subtree: true
+		});
+		await userEvent.click(screen.getByRole('button', { name: 'Update app' }));
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	// The page that started the install never flashes back a stage.
+	it('Then the stages run forward, never back to Downloading after Installing', () => {
+		const installing = stages.indexOf('Installing…');
+
+		expect([
+			installing >= 0,
+			stages.slice(installing).some((stage) => stage.startsWith('Downloading'))
+		]).toEqual([true, false]);
+	});
+});
+
+describe('Given an install that ends while Settings opens, before it listens', () => {
+	beforeEach(async () => {
+		// The first read sees the install under way; it ends straight after,
+		// and its event goes to nobody.
+		let reads = 0;
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () =>
+				updateStatus(
+					true,
+					undefined,
+					reads++ === 0
+						? { state: 'installing', downloaded: 100, total: 100 }
+						: { state: 'installed', version: '0.3.1' }
+				)
+		});
+		await show();
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it reads the status again once it listens, and asks the person to restart', () => {
+		expect(screen.queryByRole('button', { name: 'Restart Orc Notes' })).not.toBeNull();
 	});
 });

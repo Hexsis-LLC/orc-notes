@@ -244,3 +244,33 @@ fn assert_refused(text: &str) {
     let error = reference::parse(text).unwrap_err();
     assert_eq!(error.code, ErrorCode::InvalidReference, "{text}");
 }
+
+// The app-update hand-off (release-homebrew FR-011) sits outside the
+// workspace namespace, so no workspace's reference can be taken for it.
+mod given_the_update_hand_off_link {
+    use super::*;
+    use orcnotes_core::names::UPDATE_LINK;
+
+    #[test]
+    fn then_it_is_no_reference() {
+        assert_eq!(
+            reference::parse(UPDATE_LINK).unwrap_err().code,
+            ErrorCode::InvalidReference
+        );
+    }
+
+    #[test]
+    fn then_a_workspace_named_update_still_has_a_workspace_reference() {
+        assert_eq!(
+            reference::parse("orcnotes://update").unwrap(),
+            Reference::new("update", Target::Workspace)
+        );
+    }
+
+    #[test]
+    fn then_it_differs_from_the_reference_of_a_workspace_named_app_or_update() {
+        let references =
+            ["app", "update"].map(|name| Reference::new(name, Target::Workspace).to_string());
+        assert!(!references.contains(&UPDATE_LINK.to_owned()));
+    }
+}

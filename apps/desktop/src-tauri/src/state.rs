@@ -115,6 +115,7 @@ pub struct AppState {
     host: Host,
     blocked: Mutex<Option<Blocked>>,
     resolver: Option<Resolver>,
+    install: crate::updater::Installs,
 }
 
 impl AppState {
@@ -126,7 +127,14 @@ impl AppState {
             host,
             blocked: Mutex::new(None),
             resolver: None,
+            install: crate::updater::Installs::default(),
         }
+    }
+
+    /// The app's update install: whether one is running or waits for a
+    /// restart.
+    pub fn install(&self) -> &crate::updater::Installs {
+        &self.install
     }
 
     /// The state for the default data folder under the OS app-data folder
@@ -151,6 +159,7 @@ impl AppState {
             host,
             blocked: Mutex::new(blocked),
             resolver: Some(resolver),
+            install: crate::updater::Installs::default(),
         }
     }
 

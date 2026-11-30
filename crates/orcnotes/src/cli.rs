@@ -81,6 +81,9 @@ pub enum Command {
     /// Install and acknowledge the Orc Notes skill for Claude Code.
     #[command(subcommand)]
     Skills(SkillsCommand),
+    /// Hand the update to the Orc Notes app this CLI is inside, or turn
+    /// update checks on or off.
+    Update(UpdateArgs),
 }
 
 /// What a command does to Orc Notes, which decides the checks it meets
@@ -91,9 +94,10 @@ pub enum Kind {
     Read,
     /// Changes the database; meets the skill gate first.
     Write,
-    /// Manages the skill itself (`skills install`, `skills status`, `skills
-    /// ack`, and `skills remove`), so the skill gate never blocks the command
-    /// that clears it.
+    /// Manages Orc Notes itself: the skill (`skills install`, `skills
+    /// status`, `skills ack`, and `skills remove`), so the skill gate never
+    /// blocks the command that clears it, and updates (`update`), which
+    /// touch no workspace.
     Skills,
 }
 
@@ -191,6 +195,9 @@ impl Command {
                 | SkillsCommand::Status
                 | SkillsCommand::Ack
                 | SkillsCommand::Remove => Kind::Skills,
+            },
+            Command::Update(args) => match &args.command {
+                None | Some(UpdateCommand::Checks { .. }) => Kind::Skills,
             },
         }
     }
@@ -309,6 +316,9 @@ impl Command {
                 | SkillsCommand::Ack
                 | SkillsCommand::Remove => uses(false),
             },
+            Command::Update(args) => match &args.command {
+                None | Some(UpdateCommand::Checks { .. }) => uses(false),
+            },
         }
     }
 }
@@ -424,6 +434,9 @@ impl Command {
                 | SkillsCommand::Status
                 | SkillsCommand::Ack
                 | SkillsCommand::Remove => takes(false),
+            },
+            Command::Update(args) => match &args.command {
+                None | Some(UpdateCommand::Checks { .. }) => takes(false),
             },
         }
     }
@@ -1487,6 +1500,28 @@ pub enum SkillsCommand {
     Ack,
     /// Remove the skill from Claude Code's global skill folder.
     Remove,
+}
+
+#[derive(Debug, Args)]
+pub struct UpdateArgs {
+    #[command(subcommand)]
+    pub command: Option<UpdateCommand>,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum UpdateCommand {
+    /// Turn update checks on or off; the app shares this switch.
+    Checks {
+        /// `on` or `off`.
+        state: Switch,
+    },
+}
+
+/// An on-or-off switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum Switch {
+    On,
+    Off,
 }
 
 fn parse_cadence(text: &str) -> Result<Cadence, String> {

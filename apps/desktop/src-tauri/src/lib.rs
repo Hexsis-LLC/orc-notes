@@ -52,10 +52,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         // The webview loads only the app's own pages (ADR 0007).
         .plugin(navigation::plugin());
-    // The updater loads only once the release track turns updates on; until
-    // then nothing in the app reaches the network (ADR 0007, ADR 0011).
+    // The updater: the only part of the app that reaches the network, in
+    // Rust, never from the webview (ADR 0007, ADR 0011).
     if orcnotes_core::updates::ENABLED {
-        builder = builder.plugin(updater::plugin());
+        builder = builder.plugin(updater::plugin()).manage(updater::Loaded);
     }
     let app = builder
         .menu(menu::build)
@@ -98,6 +98,28 @@ pub fn run() {
             watcher::spawn(dir, move || {
                 let _ = handle.emit("data-changed", ());
             });
+            // The automatic update check: it asks only while update checks
+            // are on, at most once a day, and only records what it found.
+            if orcnotes_core::updates::ENABLED {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    loop {
+                        let source = updater::AppReleaseSource::new(handle.clone());
+                        let checked = commands::automatic_check_with(
+                            &handle.state::<AppState>(),
+                            &source,
+                            time::OffsetDateTime::now_utc(),
+                        );
+                        if let Err(error) = checked {
+                            applog::line(format!(
+                                "automatic update check failed: {}",
+                                error.message
+                            ));
+                        }
+                        std::thread::sleep(std::time::Duration::from_secs(60 * 60));
+                    }
+                });
+            }
             // The reference that launched the app, then each one opened later
             // (ADR 0009).
             if let Ok(Some(urls)) = app.deep_link().get_current() {

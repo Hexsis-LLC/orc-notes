@@ -101,6 +101,8 @@ mod given_every_command_name {
             .iter()
             .copied()
             .filter(|cmd| !cmd.starts_with("skill_"))
+            // Restarting would restart the test itself.
+            .filter(|cmd| *cmd != "restart_app")
             .filter(|cmd| {
                 invoke(&webview, cmd, json!({}))
                     .err()
@@ -121,4 +123,37 @@ mod given_a_name_no_command_has {
         let error = invoke(&webview, "drop_everything", json!({})).unwrap_err();
         assert!(error.to_string().contains("not found"), "{error}");
     }
+}
+
+// An install that fails, here because a mock app has no updater plugin,
+// resets the install's state, so a second attempt is allowed (review round
+// 2).
+#[test]
+fn given_an_install_that_failed_when_another_is_asked_for_then_it_is_tried_again_not_refused() {
+    let seeded = support::seeded();
+    let (_app, webview) = webview(seeded.state);
+    let first = invoke(&webview, "install_update", json!({}));
+    let second = invoke(&webview, "install_update", json!({}));
+    assert_eq!(
+        (first.is_err(), second.unwrap_err()["code"].clone()),
+        (true, json!("IO"))
+    );
+}
+
+// Every open Settings, not only the one that asked, hears that an install
+// ended, so a reopened one leaves "Installing…" (review round 2, M).
+#[test]
+fn given_an_install_that_fails_then_it_says_it_finished_with_its_failure() {
+    use std::sync::{Arc, Mutex};
+    use tauri::Listener;
+    let seeded = support::seeded();
+    let (app, webview) = webview(seeded.state);
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let log = heard.clone();
+    app.listen(orcnotes_desktop::updater::FINISHED_EVENT, move |event| {
+        log.lock().unwrap().push(event.payload().to_owned());
+    });
+    let _ = invoke(&webview, "install_update", json!({}));
+    let heard: Value = serde_json::from_str(&heard.lock().unwrap()[0]).unwrap();
+    assert!(heard["error"].is_string(), "{heard}");
 }

@@ -1,14 +1,26 @@
 <!--
 	Settings (FR-036, FR-037): updates, with the update-check switch the CLI
 	shares; the app's, the CLI's, and the skill's versions with their update
-	actions; and About. Updates are built and switched off until Orc Notes is
-	published, so every action that needs a release is disabled and says why.
-	Changing anything here touches only Orc Notes itself (ADR 0007).
+	actions; and About. Update app downloads, verifies, and installs the newest
+	release, then asks the person to restart (release-homebrew FR-010); the
+	CLI inside the app updates with it. `orcnotes update` opens Settings with
+	`orcnotes://app/update`, which starts the install (FR-011). While update checks
+	are off, every update action is disabled and says why. Changing anything
+	here touches only Orc Notes itself (ADR 0007).
 -->
 <script lang="ts">
 	import { openUrl } from '@tauri-apps/plugin-opener';
+	import { onMount, untrack } from 'svelte';
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, ApiError, live, type Availability } from '$lib/api';
+	import {
+		api,
+		ApiError,
+		live,
+		onUpdateFinished,
+		onUpdateProgress,
+		type Availability
+	} from '$lib/api';
 	import SkillManager from '$lib/components/about/SkillManager.svelte';
 	import { mismatchMessage } from '$lib/components/about/versions';
 	import ActionButton from '$lib/components/settings/ActionButton.svelte';
@@ -32,14 +44,96 @@
 		if (page.state.section === 'about') section.scrollIntoView({ block: 'start' });
 	}
 
+	// `orcnotes://app/update` brings Settings to Updates and starts the
+	// install once the status shows nothing stops it, whether Settings opens
+	// for it or is already open (review M4). The request is cleared from the
+	// history entry first, so going Back to it doesn't install again.
+	function scrollToUpdates(section: HTMLElement) {
+		if (page.state.section === 'updates') section.scrollIntoView({ block: 'start' });
+	}
+	// An effect on purpose: the hand-off is a navigation that must start an install, which no $derived can express.
+	$effect(() => {
+		if (page.state.update !== true) return;
+		untrack(() => {
+			replaceState('', { ...page.state, update: false });
+			void installWhenAllowed();
+		});
+	});
+
+	async function installWhenAllowed() {
+		try {
+			const status = await api.updateStatus();
+			if (!status.reason && status.install.state === 'idle') await installUpdate();
+		} catch (reason) {
+			updateError = ApiError.from(reason).message;
+		}
+	}
+
 	let skillMessage = $state<{ kind: 'ack' | 'error'; text: string } | null>(null);
 	let updateError = $state<string | null>(null);
+	/** Whether this page asked for the install that's running. */
+	let asked = $state(false);
+	/** The download's progress, as the app reports it while it runs. */
+	let progress = $state<{ downloaded: number; total: number | null } | null>(null);
+	// The app keeps the install's state, so Settings opened again mid-install
+	// or after it shows the progress or the restart (review M5).
+	let install = $derived(updates.value?.install ?? { state: 'idle' as const });
+	let installing = $derived(
+		asked || install.state === 'installing'
+			? (progress ??
+					(install.state === 'installing'
+						? { downloaded: install.downloaded, total: install.total }
+						: { downloaded: 0, total: null }))
+			: null
+	);
+	let percent = $derived(
+		installing?.total
+			? Math.min(100, Math.round((installing.downloaded / installing.total) * 100))
+			: null
+	);
+	let installed = $derived(install.state === 'installed' ? install.version : null);
+	/** Why this page's last install failed, until another starts. */
+	let failed = $state<string | null>(null);
+	let downloaded = $derived(
+		installing !== null && installing.total !== null && installing.downloaded >= installing.total
+	);
+	/** The install's stage, which the live region announces as it changes. */
+	let stage = $derived(
+		installed
+			? `Orc Notes ${installed} is installed. Restart to use it.`
+			: installing
+				? downloaded
+					? 'Installing…'
+					: 'Downloading the update…'
+				: failed
+					? `The update failed: ${failed}`
+					: ''
+	);
+	onMount(() => {
+		const stops = [
+			onUpdateProgress((reported) => (progress = reported)),
+			// Any window's install ending reloads the status here too, so a
+			// reopened Settings leaves Installing… for Restart or Update.
+			onUpdateFinished(() => {
+				// The page that started the install keeps its progress until
+				// installUpdate ends, so its stage never steps back.
+				if (!asked) progress = null;
+				void updates.refetch();
+			})
+		].map((pending) => pending.catch(() => null));
+		// An install that ended while these were being registered sent its
+		// event to nobody, so read the status again once both listen.
+		void Promise.all(stops).then(() => updates.refetch());
+		// Stopping fails only when the IPC behind it is already gone.
+		return () => {
+			for (const stop of stops) void stop.then((unlisten) => unlisten?.()).catch(() => {});
+		};
+	});
 
 	let mismatch = $derived(versions.value ? mismatchMessage(versions.value) : null);
-	/** Why updating the app or the CLI is off, when it is. */
-	let releaseReason = $derived(
-		updates.value && !updates.value.enabled ? updates.value.reason : null
-	);
+	/** Why nothing will be checked or installed, when nothing will. */
+	let releaseReason = $derived(updates.value?.reason ?? null);
+	let newer = $derived(updates.value?.availability.state === 'newer');
 
 	function describe(availability: Availability): string {
 		if (availability.state === 'newer') return `Orc Notes ${availability.version} is available.`;
@@ -71,6 +165,36 @@
 		}
 	}
 
+	async function installUpdate() {
+		updateError = null;
+		failed = null;
+		asked = true;
+		progress = null;
+		try {
+			const result = await api.installUpdate();
+			toasts.show(
+				result.installed
+					? `Orc Notes ${result.installed} is installed; restart to use it`
+					: 'Orc Notes is up to date'
+			);
+		} catch (reason) {
+			// Only the Update row's live region announces the failure, once.
+			failed = ApiError.from(reason).message;
+		} finally {
+			await updates.refetch();
+			asked = false;
+			progress = null;
+		}
+	}
+
+	async function restart() {
+		try {
+			await api.restartApp();
+		} catch (reason) {
+			toasts.error(`Couldn't restart Orc Notes: ${ApiError.from(reason).message}`);
+		}
+	}
+
 	async function reveal() {
 		try {
 			await api.revealDataFolder();
@@ -89,62 +213,92 @@
 		<p class="sub">Couldn't read the versions: {versions.error.message}</p>
 	{/if}
 
-	<SettingsGroup id="updates-title" title="Updates">
-		<SettingsRow id="auto-check" label="Check for updates automatically">
-			{#snippet value()}
-				<span>At most once a day. The <code>orcnotes</code> CLI shares this setting.</span>
-			{/snippet}
-			{#snippet control()}
-				<Switch
-					labelledby="auto-check"
-					checked={updates.value?.settings.check_for_updates ?? true}
-					disabled={!updates.value}
-					onchange={(on) => void setCheck(on)}
-				/>
-			{/snippet}
-		</SettingsRow>
-		<SettingsRow label="Status">
-			{#snippet value()}
-				<span id="update-reason" class={{ off: releaseReason }}>
-					{#if releaseReason}{releaseReason}{:else if updates.value}{describe(
-							updates.value.availability
-						)}{/if}
-				</span>
-			{/snippet}
-		</SettingsRow>
-		<SettingsRow label="Last checked">
-			{#snippet value()}
-				{#if updates.value?.settings.last_checked_at}
-					<RelativeTime iso={updates.value.settings.last_checked_at} />
-				{:else}
-					<span>Never</span>
-				{/if}
-			{/snippet}
-			{#snippet control()}
-				<ActionButton
-					disabled={!updates.value?.enabled}
-					describedby={releaseReason ? 'update-reason' : undefined}
-					onclick={() => void checkNow()}
-				>
-					Check now
-				</ActionButton>
-			{/snippet}
-			{#snippet note()}
-				{#if updateError}<span role="alert">{updateError}</span>{/if}
-			{/snippet}
-		</SettingsRow>
-	</SettingsGroup>
+	<div class="updates" {@attach scrollToUpdates}>
+		<SettingsGroup id="updates-title" title="Updates">
+			<SettingsRow id="auto-check" label="Check for updates automatically">
+				{#snippet value()}
+					<span>At most once a day. The <code>orcnotes</code> CLI shares this setting.</span>
+				{/snippet}
+				{#snippet control()}
+					<Switch
+						labelledby="auto-check"
+						checked={updates.value?.settings.check_for_updates ?? true}
+						disabled={!updates.value}
+						onchange={(on) => void setCheck(on)}
+					/>
+				{/snippet}
+			</SettingsRow>
+			<SettingsRow label="Status">
+				{#snippet value()}
+					<span id="update-reason" class={{ off: releaseReason }}>
+						{#if releaseReason}{releaseReason}{:else if updates.value}{describe(
+								updates.value.availability
+							)}{/if}
+					</span>
+				{/snippet}
+			</SettingsRow>
+			<SettingsRow label="Last checked">
+				{#snippet value()}
+					{#if updates.value?.settings.last_checked_at}
+						<RelativeTime iso={updates.value.settings.last_checked_at} />
+					{:else}
+						<span>Never</span>
+					{/if}
+				{/snippet}
+				{#snippet control()}
+					<ActionButton
+						disabled={!updates.value || releaseReason !== null}
+						describedby={releaseReason ? 'update-reason' : undefined}
+						onclick={() => void checkNow()}
+					>
+						Check now
+					</ActionButton>
+				{/snippet}
+				{#snippet note()}
+					{#if updateError}<span role="alert">{updateError}</span>{/if}
+				{/snippet}
+			</SettingsRow>
+			<SettingsRow label="Update">
+				{#snippet value()}
+					<!-- Only the stage is announced, never each percent. -->
+					<span id="update-stage" class="stage" role="status">{stage}</span>
+					{#if installing && !downloaded}
+						<span class="installing">
+							<progress
+								aria-label="Update download"
+								max={installing.total ?? undefined}
+								value={installing.total ? installing.downloaded : undefined}
+							></progress>
+							{#if percent !== null}<span>{percent}%</span>{/if}
+						</span>
+					{:else if !installed && !installing && !failed}
+						<span>
+							Downloads, verifies, and installs the newest release, with the CLI inside it.
+						</span>
+					{/if}
+				{/snippet}
+				{#snippet control()}
+					{#if installed}
+						<ActionButton primary onclick={() => void restart()}>Restart Orc Notes</ActionButton>
+					{:else}
+						<ActionButton
+							disabled={!newer || releaseReason !== null || installing !== null}
+							describedby={releaseReason ? 'update-reason' : undefined}
+							onclick={() => void installUpdate()}
+						>
+							Update app
+						</ActionButton>
+					{/if}
+				{/snippet}
+			</SettingsRow>
+		</SettingsGroup>
+	</div>
 
 	{#if versions.value}
 		{@const v = versions.value}
 		<SettingsGroup id="versions-title" title="Versions">
 			<SettingsRow label="Desktop app">
 				{#snippet value()}<span class="v">{v.app.version}</span>{/snippet}
-				{#snippet control()}
-					<ActionButton disabled describedby={releaseReason ? 'release-reason' : undefined}>
-						Update app
-					</ActionButton>
-				{/snippet}
 			</SettingsRow>
 			<SettingsRow label="orcnotes CLI">
 				{#snippet value()}
@@ -156,11 +310,6 @@
 					{:else}
 						<span>Not found on your login shell's <code>PATH</code></span>
 					{/if}
-				{/snippet}
-				{#snippet control()}
-					<ActionButton disabled describedby={releaseReason ? 'release-reason' : undefined}>
-						{v.cli.found ? 'Update CLI' : 'Install CLI'}
-					</ActionButton>
 				{/snippet}
 				{#snippet note()}
 					{#if v.cli.path}<span class="path">{v.cli.path}</span>{/if}
@@ -232,11 +381,6 @@
 			</SettingsRow>
 			{#snippet footer()}
 				{#if mismatch}<p role="note">{mismatch}</p>{/if}
-				{#if releaseReason}
-					<p id="release-reason">
-						Updating the app and the CLI needs a published release. {releaseReason}
-					</p>
-				{/if}
 			{/snippet}
 		</SettingsGroup>
 
@@ -310,6 +454,14 @@
 	.sub {
 		margin: 0;
 		color: var(--text-3);
+	}
+	.installing {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-2);
+	}
+	.installing progress {
+		width: 120px;
 	}
 	.v {
 		color: var(--text);

@@ -46,17 +46,22 @@ const skill: SkillStatus = {
 const updateSettings = {
 	check_for_updates: true,
 	last_checked_at: null as string | null,
+	last_attempted_at: null as string | null,
 	latest_release: null as string | null,
 	acknowledged_releases: [] as string[]
 };
 const updateStatus = () => ({
-	enabled: false,
-	reason:
-		"Updates aren't available yet: Orc Notes isn't published, so there's no release to check for or download.",
+	enabled: true,
+	reason: updateSettings.check_for_updates
+		? null
+		: 'Update checks are off. Turn on Check for updates automatically, or run `orcnotes update checks on`.',
 	settings: { ...updateSettings },
 	settings_path: '~/Library/Application Support/com.hexsis.orcnotes/settings.json',
-	availability: { state: 'unknown' as const },
-	repository: 'Hexsis-LLC/orc-notes'
+	availability: updateSettings.latest_release
+		? { state: 'up_to_date' as const }
+		: { state: 'unknown' as const },
+	repository: 'Hexsis-LLC/orc-notes',
+	install: { state: 'idle' as const }
 });
 
 class Refusal {
@@ -586,10 +591,18 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		updateSettings.check_for_updates = Boolean(enabled);
 		return updateStatus();
 	},
-	check_for_updates: () => ({
-		check: { outcome: 'disabled', reason: updateStatus().reason },
-		status: updateStatus()
-	}),
+	check_for_updates: () => {
+		if (!updateSettings.check_for_updates)
+			return { check: { outcome: 'off' }, status: updateStatus() };
+		updateSettings.last_checked_at = new Date().toISOString();
+		updateSettings.latest_release = APP_VERSION;
+		return {
+			check: { outcome: 'checked', availability: { state: 'up_to_date' } },
+			status: updateStatus()
+		};
+	},
+	install_update: () => ({ installed: null }),
+	restart_app: () => null,
 	reveal_data_folder: () => null,
 	data_move_record: () => null,
 	'plugin:clipboard-manager|write_text': () => null

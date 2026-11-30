@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# A stand-in for codesign: every signature verifies.
+exit 0

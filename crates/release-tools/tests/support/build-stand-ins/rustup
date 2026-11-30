@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# A stand-in for rustup: both macOS targets are installed.
+printf 'aarch64-apple-darwin\nx86_64-apple-darwin\n'

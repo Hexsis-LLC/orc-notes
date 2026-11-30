@@ -310,7 +310,14 @@ A refusal never blocks the only command that clears it:
 - `entry status`, `entry workflow`, `entry move`, `entry touch`, and `entry next` (or `entry edit` with a new next step) on an overdue entry skip check 9 for it, and check 8 too, so an entry that went overdue after the checkpoint opened can be resolved.
 - `entry next`, and any write that gives its subject a new next step, skips `NEXT_STEP_REQUIRED` and `ENTRY_DRIFTING` for that entry; finishing it skips both. Repeating its next step and owner gives none and is held.
 - Only `entry next` itself also skips check 8 for its entry, so an entry that started drifting or lost its next step while a checkpoint is open can always be given one. Any other write that carries `--next-step` (`entry edit`, `entry status`, `entry workflow`, `entry restore`, a follow-up) stays held by `CHECKPOINT_PENDING` unless its entry is a pending item's subject: run `entry next` first, settle the checkpoint, then make the other change.
-- `skills install` and `skills status` skip the skill gate, and `skills ack` skips `SKILL_ACK_REQUIRED`. Reads are never held.
+- `skills install` and `skills status` skip the skill gate, and `skills ack` skips `SKILL_ACK_REQUIRED`. `update` and `update checks` skip the skill gate too. Reads are never held.
+
+## Updates
+
+Orc Notes updates as one app, with the CLI inside it: the app checks for a newer release at most once a day, and the CLI never reaches the network.
+
+- `orcnotes update` hands the update to the Orc Notes app the CLI is inside, which downloads, verifies, and installs it, then asks the user to restart. It prints the version it hands off from and to (`{handed_off, from, to}` in JSON; `to` is null before the app's first check). Tell the user the app is updating; don't restart it yourself.
+- `orcnotes update checks on` or `off` turns update checks on or off, the switch the app's Settings shares. Change it only when the user asks.
 
 ## References
 
@@ -335,6 +342,8 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `DATA_MOVE_FAILED` | The data folder from before the rename couldn't be moved, or the move couldn't finish; nothing was lost, and the message says whether anything changed. Fix the cause the message names, then retry: a move that couldn't finish finishes then. |
 | `DATA_FOLDERS_CONFLICT` | Both the old and the new data folder hold a database. Tell the user, and with their say run the command the message gives that sets one aside, then retry. |
 | `LEGACY_INSTALL_FOUND` | An `ornotes` binary or skill copy from before the rename is left. Run each removal command in `details.items`, then retry. Reads and the `skills` commands still work. |
+| `UPDATES_OFF` | Update checks are off. If the user wants the update, run `orcnotes update checks on`, then `orcnotes update`. |
+| `NOT_BUNDLED_CLI` | This `orcnotes` isn't inside the Orc Notes app, such as a build from a checkout, so there's no app to hand the update to. Tell the user: Orc Notes installs with `brew install --cask hexsis-llc/tap/orc-notes`, and a checkout build updates by pulling and running `task install`. |
 | `REFERENCE_SCHEME_RENAMED` | References now start `orcnotes://`: run the command the message gives, which is yours with the reference rewritten. |
 | `SKILL_MISSING` | Run `orcnotes skills install`, read the skill, then `orcnotes skills ack`. |
 | `SKILL_REFRESH_FAILED` | Fix the cause the message names, then retry. |
@@ -365,7 +374,7 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `REASON_REQUIRED` | Run the command again with `--reason <text>`. |
 | `HUMAN_NOTE_REQUIRED` | Run it again with `--human-note-file`, `--human-note`, or `--human-notes <path>` covering every entry listed, each note in the [required shape](#human-notes). |
 | `HUMAN_NOTE_INVALID` | Nothing was written. Rewrite the note in the [required shape](#human-notes), fixing each heading the message names, then run the command again. |
-| `NO_CHANGE` | It already is that way and nothing was written: check the current state and move on. |
+| `NO_CHANGE` | It already is that way and nothing was written: check the current state and move on. For `orcnotes update`, Orc Notes is already the newest release the app found: carry on, and run `orcnotes update` again after the time the refusal gives, when the app has checked again. When it gives no time, the app hasn't checked for over a day: if a newer release matters, ask the user to open Orc Notes or use Settings > Check now, then run `orcnotes update` again. |
 | `REGROUP_CHANGES_DONE` | Move the listed entries with `entry status` first, or add a new status instead. |
 | `NO_PATH_TO_DONE` | Add a transition toward a done status first (or `--from any --to <done status>`). |
 | `ENTRIES_OVERDUE` | Resolve each listed entry: `entry status`, `entry workflow`, `entry move`, `entry next`, or `entry touch --note`; `entry next` first for one with no next step, or that drifts. |

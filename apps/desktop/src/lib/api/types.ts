@@ -209,12 +209,19 @@ export type DataMoveRecord = {
 export type UpdateSettings = {
 	check_for_updates: boolean;
 	last_checked_at: string | null;
+	last_attempted_at: string | null;
 	latest_release: string | null;
 	acknowledged_releases: string[];
 };
 
 export type Availability =
 	{ state: 'unknown' } | { state: 'up_to_date' } | { state: 'newer'; version: string };
+
+/** Where the app's update install stands, kept by the app (release-homebrew FR-010). */
+export type Install =
+	| { state: 'idle' }
+	| { state: 'installing'; downloaded: number; total: number | null }
+	| { state: 'installed'; version: string };
 
 /** Whether this build can update, and what the last check found (FR-037). */
 export type UpdateStatus = {
@@ -224,6 +231,7 @@ export type UpdateStatus = {
 	settings_path: string;
 	availability: Availability;
 	repository: string;
+	install: Install;
 };
 
 export type UpdateCheck =

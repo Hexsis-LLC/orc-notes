@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# A stand-in for Homebrew in try-cask.sh's tests. It installs nothing: it
+# answers from files in $STAND_IN_DIR and logs each call to
+# $STAND_IN_DIR/calls.
+#
+#   prefix/          the Homebrew prefix `brew --prefix` prints
+#   repository/      the folder `brew --repository` prints
+#   installed        exists: orc-notes is installed
+#   install-fails    exists: `brew install` fails
+#   install-waits    exists: `brew install` takes two seconds, time to press Ctrl-C
+#   taps             the taps `brew tap` lists
+#   formulae         the formulae `brew list --formula` lists
+#   uninstall-removes  formulae `brew uninstall` also removes, as autoremove would
+#
+# `brew install --appdir=<folder>` makes a stand-in app there and links its
+# CLI into the prefix's bin, as the real cask would; `brew uninstall` removes
+# both.
+set -euo pipefail
+dir=${STAND_IN_DIR:?}
+printf 'brew %s\n' "$*" >>"$dir/calls"
+
+case "$1" in
+  --prefix) echo "$dir/prefix" ;;
+  --repository) echo "$dir/repository" ;;
+  --cache) echo "${HOMEBREW_CACHE:-$dir/cache}/orc-notes--0.3.0.tar.gz" ;;
+  list)
+    case "$2" in
+      --formula) cat "$dir/formulae" 2>/dev/null || true ;;
+      *) [ -e "$dir/installed" ] ;;
+    esac
+    ;;
+  tap) cat "$dir/taps" 2>/dev/null || true ;;
+  tap-new) mkdir -p "$dir/repository/Library/Taps/${3%/*}/homebrew-${3#*/}" ;;
+  style | trust | untrust | audit | untap) ;;
+  install)
+    [ ! -e "$dir/install-fails" ] || { echo "Error: the stand-in install failed" >&2; exit 1; }
+    [ ! -e "$dir/install-waits" ] || sleep 2
+    appdir=
+    for arg in "$@"; do
+      case "$arg" in --appdir=*) appdir=${arg#--appdir=} ;; esac
+    done
+    [ -n "$appdir" ] || { echo "stand-in brew: install without --appdir" >&2; exit 2; }
+    cli="$appdir/Orc Notes.app/Contents/MacOS/orcnotes"
+    mkdir -p "${cli%/*}" "$dir/prefix/bin"
+    printf '#!/bin/sh\necho "$HOME" >"%s/cli-home"\necho "orcnotes 0.3.0"\n' "$dir" >"$cli"
+    chmod +x "$cli"
+    ln -s "$cli" "$dir/prefix/bin/orcnotes"
+    echo "$appdir" >"$dir/appdir"
+    printf 'install with HOMEBREW_CACHE=%s\n' "${HOMEBREW_CACHE:-unset}" >>"$dir/calls"
+    mkdir -p "${HOMEBREW_CACHE:-$dir/cache}"
+    echo download >"${HOMEBREW_CACHE:-$dir/cache}/orc-notes--0.3.0.tar.gz"
+    touch "$dir/installed"
+    ;;
+  uninstall)
+    printf 'uninstall with HOMEBREW_NO_AUTOREMOVE=%s\n' "${HOMEBREW_NO_AUTOREMOVE:-unset}" >>"$dir/calls"
+    appdir=$(cat "$dir/appdir")
+    rm -rf "$appdir/Orc Notes.app" "$dir/prefix/bin/orcnotes" "$dir/installed"
+    # As Homebrew's autoremove would, if it ran.
+    if [ -f "$dir/uninstall-removes" ]; then
+      grep -vxF -f "$dir/uninstall-removes" "$dir/formulae" >"$dir/formulae.left" || true
+      mv "$dir/formulae.left" "$dir/formulae"
+    fi
+    ;;
+  *) echo "stand-in brew: unexpected call: $*" >&2; exit 2 ;;
+esac

@@ -87,7 +87,7 @@ Orc Notes runs on the user's machine. Its only network traffic is checking for a
 - It keeps no state between calls and never needs the desktop app running. Its settings, including the update-check switch it shares with the desktop app, and the desktop app's last update check, which the CLI reads, live in the app-data folder.
 - `orcnotes link` builds **References** (`orcnotes://` links) to a workspace, session, entry, version, comparison, or filtered view, and `orcnotes show` opens them.
 - It writes the Orc Notes skill into the global skill folders of Claude Code and Codex and refreshes it on the first run after the CLI is upgraded. It refuses writes while the skill is missing, failed to refresh, would be downgraded, or is older in a copy installed inside the project, and after a refresh until the agent rereads the skill and runs `orcnotes skills ack`. A build that isn't the installed CLI runs only against other folders.
-- It makes no network request. At most once a day the desktop app checks for a newer release, and the CLI reads what the app found; the agent acknowledges each newer version once and passes it on. `orcnotes update` hands it to the desktop app's updater, which installs the new bundle, CLI included. No refusal ever depends on the network.
+- It makes no network request. At most once a day the desktop app checks for a newer release, and the CLI reads what the app found. `orcnotes update` hands the update to the desktop app's updater, which installs the new bundle, CLI included. No refusal ever depends on the network. In 0.3.0 the CLI doesn't yet tell agents about a newer release; the agent acknowledging each newer version once ([decision](../product-decisions.md#ship-one-bundle-from-github-releases-macos-first)) comes with the agent-skills track ([pull request #41](https://github.com/Hexsis-LLC/orc-notes/pull/41)).
 
 ## The desktop app
 
@@ -109,7 +109,7 @@ Orc Notes runs on the user's machine. Its only network traffic is checking for a
 - One bundle, at one version: the desktop app, the CLI inside it, and the skill. v1 has no install without the app.
 - It installs only through Homebrew, from the Hexsis tap: `brew install --cask hexsis-llc/tap/orc-notes`. The cask puts the app in `/Applications` and links the CLI onto the user's PATH from inside the app, and the app updates itself ([operations/install.md](../operations/install.md)).
 - Releases are unsigned for now: macOS asks the person to allow the app the first time they open it.
-- Releases come from GitHub Releases, so the repository must be public before the first one.
+- Releases are built on the owner's Mac and published to GitHub Releases, so the repository must be public before the first one ([operations/release.md](../operations/release.md)).
 - macOS first; Linux and Windows later.
 - MIT licence.
 

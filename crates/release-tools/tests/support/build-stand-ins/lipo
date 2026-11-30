@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# A stand-in for lipo: -create writes the output, -archs says universal.
+set -euo pipefail
+case "$1" in
+  -create)
+    while [ $# -gt 0 ]; do
+      [ "$1" = -output ] && { cp /bin/echo "$2"; }
+      shift
+    done
+    ;;
+  -archs) echo "x86_64 arm64" ;;
+  *) echo "stand-in lipo: unexpected call: $*" >&2; exit 2 ;;
+esac

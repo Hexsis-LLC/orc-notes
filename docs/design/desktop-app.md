@@ -122,10 +122,10 @@ A toast confirms an action that has no result of its own on screen ([decision](.
 
 Settings lays out like a macOS settings pane: a heading over each group, a bordered box of rows, the label on the left in one 200 px column, the value in the next, and the control on the right ([decision](../product-decisions.md#show-every-update-setting-built-and-switched-off)).
 
-- **Updates:** "Check for updates automatically", the switch the CLI shares, written to the data folder's `settings.json`; the status, which today says plainly that updates aren't available because Orc Notes isn't published; when the last check ran; and Check now, disabled with that reason as its description.
-- **Versions:** the desktop app, with Update app; the `orcnotes` CLI on the login shell's `PATH`, its path, and whether it matches the app, with Install CLI or Update CLI; the Claude Code skill's version, content hash, whether an agent has acknowledged it, and its path, with Install, Update, and Remove, which work today from the bundled copy; and each workspace repository's per-project copy that's out of date. Update app and the CLI's action need a release, so they're disabled, and the group's footer gives the reason they're described by.
+- **Updates:** "Check for updates automatically", the switch the CLI shares, written to the data folder's `settings.json`; the status: whether a newer release is available, or, while update checks are off, the reason; when the last check ran; Check now, disabled with that reason while checks are off; and Update, whose Update app downloads, verifies, and installs a newer release with a progress bar, says Installing… once the download is done, then offers Restart Orc Notes and never restarts by itself.
+- **Versions:** the desktop app's version; the `orcnotes` CLI on the login shell's `PATH`, its path, and whether it matches the app, which updates with the app; the Claude Code skill's version, content hash, whether an agent has acknowledged it, and its path, with Install, Update, and Remove, which work today from the bundled copy; and each workspace repository's per-project copy that's out of date. Update app is enabled while a newer release is available and update checks are on. `orcnotes://app/update`, which `orcnotes update` opens, brings Settings to Updates and starts Update app.
 - **About:** the version, the MIT licence, the repository (opened in the browser), and the data folder, with Reveal in Finder.
-- Updates are built and switched off ([ADR 0011](../adr/0011-desktop-app-updater.md)): nothing on this screen reaches the network.
+- Updates are switched on ([ADR 0011](../adr/0011-desktop-app-updater.md)): only Check now, the automatic daily check, and Update app reach the network, in Rust.
 
 ## The command contract
 
@@ -205,9 +205,11 @@ type Instruction = {
 | `skill_install` | `{ harness }` | The `skills` entry for that harness after the install. |
 | `skill_update` | `{ harness }` | The `skills` entry after the update. |
 | `skill_remove` | `{ harness }` | The `skills` entry after the removal. |
-| `update_status` | none | `{ enabled: boolean, reason: string \| null, settings: { check_for_updates: boolean; last_checked_at; latest_release; acknowledged_releases: string[] }, settings_path, availability: { state: 'unknown' \| 'up_to_date' } \| { state: 'newer'; version }, repository }` from `orcnotes_core::updates` |
+| `update_status` | none | `{ enabled: boolean, reason: string \| null, settings: { check_for_updates: boolean; last_checked_at; last_attempted_at; latest_release; acknowledged_releases: string[] }, settings_path, availability: { state: 'unknown' \| 'up_to_date' } \| { state: 'newer'; version }, repository, install: { state: 'idle' } \| { state: 'installing'; downloaded; total } \| { state: 'installed'; version } }` from `orcnotes_core::updates`, with `install` from the app, which keeps the one install's state so a Settings opened again shows its progress or the restart |
 | `set_update_check` | `{ enabled: boolean }` | The `update_status` result after writing the switch to `settings.json`. |
-| `check_for_updates` | none | `{ check: { outcome: 'disabled'; reason } \| { outcome: 'off' } \| { outcome: 'not_due' } \| { outcome: 'checked'; availability }, status }`. While updates are switched off it's always `disabled`, and nothing is asked. |
+| `check_for_updates` | none | `{ check: { outcome: 'disabled'; reason } \| { outcome: 'off' } \| { outcome: 'not_due' } \| { outcome: 'checked'; availability }, status }`. While update checks are off it's `off`, and nothing is asked. |
+| `install_update` | none | `{ installed: string \| null }`: the version installed, or null when this is the newest. Refused with `UPDATES_OFF` while update checks are off, `UPDATE_IN_PROGRESS` while an install runs, and `UPDATE_INSTALLED` while one waits for a restart. Emits `update-progress` (`{ downloaded, total }`) while it downloads. |
+| `restart_app` | none | Restarts the app; the person asks for it after an install. |
 | `reveal_data_folder` | none | `null`, after Finder shows the data folder. |
 
 The app shows no overdue or stale state. One that's added comes from `orcnotes_core::staleness`, which measures overdue from `entries.checked_at`, never from `updated_at`.
@@ -227,7 +229,9 @@ A failed command rejects with `{ code: string, message: string, details: object 
 | `data-changed` | none | Another process committed to the database, or it appeared, changed schema, or was replaced: deleted, or another file renamed over it, which the app notices by the file's device and inode (ADR 0008). The visible view fetches its data again, keeping filters, scroll, and focus. |
 | `refresh` | none | The person asked for a manual refresh from the app menu (`Cmd+R`). The front end treats the toolbar button the same way. |
 | `menu` | `{ item: 'about' \| 'settings' \| 'open-reference' \| 'copy-link' }` | The person chose About Orc Notes, Settings… (`Cmd+,`), Open Reference (`Cmd+L`), or Copy Link (`Cmd+Shift+C`) from the app menu. A menu shortcut takes its key before the webview sees it, so the front end does here what the shortcut does in the window. |
-| `open-reference` | `{ reference: string }` | macOS opened an `orcnotes://` reference (ADR 0009). The front end routes it as the Open reference field does. The reference that launched the app arrives before the front end listens, so the front end also reads it once with the deep-link plugin's `getCurrent`. |
+| `open-reference` | `{ reference: string }` | macOS opened an `orcnotes://` reference (ADR 0009). The front end routes it as the Open reference field does, except `orcnotes://app/update`, which opens Settings at Updates and starts Update app. The reference that launched the app arrives before the front end listens, so the front end also reads it once with the deep-link plugin's `getCurrent`. |
+| `update-progress` | `{ downloaded: number, total: number \| null }` | `install_update` downloaded more of the update; Settings shows the percentage. |
+| `update-finished` | `{ installed: string \| null, error: string \| null }` | An install ended, installed or failed. Every open Settings reloads `update_status`, so one reopened during the install leaves Installing… for Restart or Update app. |
 
 ## Visual design
 

@@ -1,4 +1,4 @@
-//! `release-tools`: the release workflow's checks and renderers
+//! `release-tools`: the release scripts' checks and renderers
 //! (docs/operations/release.md). Each subcommand prints its result on
 //! standard output, or its refusal on standard error with exit code 1.
 

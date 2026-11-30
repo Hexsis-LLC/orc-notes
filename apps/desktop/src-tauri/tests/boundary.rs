@@ -42,7 +42,7 @@ mod given_the_registered_commands {
 
     // Pinned: every command is a door through the read-only boundary.
     #[test]
-    fn then_they_are_exactly_the_contracts_27() {
+    fn then_they_are_exactly_the_contracts_29() {
         assert_eq!(
             COMMANDS,
             [
@@ -71,6 +71,8 @@ mod given_the_registered_commands {
                 "update_status",
                 "set_update_check",
                 "check_for_updates",
+                "install_update",
+                "restart_app",
                 "reveal_data_folder",
                 "data_move_record",
             ]
@@ -205,7 +207,8 @@ fn fingerprint(dir: &std::path::Path) -> (i64, Vec<(String, i64)>, Option<i64>) 
 }
 
 /// Runs every command except the skill ones, which write only the skill's
-/// file.
+/// file, and the update ones, which write only the settings file and reach
+/// the network.
 fn run_every_read(state: &AppState) {
     let _ = commands::database_status(state);
     let _ = commands::workspaces(state);
@@ -232,7 +235,6 @@ fn run_every_read(state: &AppState) {
     });
     let _ = commands::app_versions(state);
     let _ = commands::update_status(state);
-    let _ = commands::check_for_updates(state);
 }
 
 /// Every file the reads may leave in the data folder: the database, and the

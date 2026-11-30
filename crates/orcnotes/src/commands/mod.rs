@@ -11,6 +11,7 @@ pub mod map;
 pub mod reference;
 pub mod session;
 pub mod skills;
+pub mod update;
 pub mod workflow;
 pub mod workspace;
 
@@ -50,5 +51,6 @@ fn dispatch(command: &Command, ctx: &mut Context) -> CommandResult {
         Command::Link(command) => reference::link(command, ctx),
         Command::Show(args) => reference::show(args, ctx),
         Command::Skills(command) => skills::run(command, ctx),
+        Command::Update(args) => update::run(args),
     }
 }

@@ -213,6 +213,8 @@ const ALLOWED_COMMANDS = new Set([
 	'update_status',
 	'set_update_check',
 	'check_for_updates',
+	'install_update',
+	'restart_app',
 	'reveal_data_folder',
 	'data_move_record',
 	'plugin:clipboard-manager|write_text',

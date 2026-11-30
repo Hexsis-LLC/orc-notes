@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
-# Put a rendered cask into the Homebrew tap (docs/operations/release.md).
+# Put a rendered cask into the Homebrew tap, from the owner's Mac with the
+# owner's own `gh` login (docs/operations/release.md).
 #
 #   scripts/release/update-tap.sh <cask file>           show what would change
 #   scripts/release/update-tap.sh <cask file> --push    commit and push it
 #
-# Without --push it reads the tap if HOMEBREW_TAP_TOKEN is set, and only
-# prints; it never writes to the tap. With --push it needs
-# HOMEBREW_TAP_TOKEN, a token that can write the tap's contents, and pushes
-# one commit, "<cask> <version>", to the tap's default branch. Pushing a cask
-# the tap already holds changes nothing and succeeds, so a rerun is safe.
+# Git reaches GitHub over HTTPS with `gh auth git-credential` as its only
+# credential helper, so no token appears in a URL, the clone's
+# configuration, a file, or the process list. With --push it commits
+# "<cask> <version>" with the owner's Git identity to the tap's default
+# branch. Pushing a cask the tap already holds changes nothing and succeeds,
+# so it can be rerun.
 set -euo pipefail
 
 : "${TAP_REPOSITORY:=Hexsis-LLC/homebrew-tap}"
+: "${TAP_REMOTE:=https://github.com/$TAP_REPOSITORY.git}"
+: "${RELEASE_REPOSITORY:=Hexsis-LLC/orc-notes}"
 
 fail() {
   echo "update-tap: $*" >&2
   exit 1
 }
 
-[ $# -ge 1 ] || fail "usage: update-tap.sh <cask file> [--push]"
+[ $# -ge 1 ] && [ $# -le 2 ] || fail "usage: update-tap.sh <cask file> [--push]"
 cask_file=$1
 push=false
 case "${2:-}" in
@@ -26,36 +30,53 @@ case "${2:-}" in
   --push) push=true ;;
   *) fail "unknown option $2; the only option is --push" ;;
 esac
-[ -f "$cask_file" ] || fail "$cask_file doesn't exist"
+[ -f "$cask_file" ] || fail "$cask_file doesn't exist; build the release with \`scripts/release/build-macos.sh\`, which writes orc-notes.rb"
 
 token=$(sed -n 's/^cask "\(.*\)" do$/\1/p' "$cask_file")
 version=$(sed -n 's/^  version "\(.*\)"$/\1/p' "$cask_file")
 [ -n "$token" ] && [ -n "$version" ] || fail "$cask_file isn't a rendered cask: it has no \`cask \"…\" do\` or \`version \"…\"\` line"
-grep -q '{{' "$cask_file" && fail "$cask_file still holds a placeholder; render it with \`release-tools cask\`"
-
-if [ -z "${HOMEBREW_TAP_TOKEN:-}" ]; then
-  $push && fail "HOMEBREW_TAP_TOKEN isn't set; pushing to $TAP_REPOSITORY needs a token that can write its contents (docs/operations/release.md#secrets)"
-  echo "HOMEBREW_TAP_TOKEN isn't set, so the tap wasn't read. Casks/$token.rb would be:"
-  cat "$cask_file"
-  exit 0
+[ "$token" = orc-notes ] \
+  || fail "$cask_file is the cask \"$token\", not orc-notes; this tap update pushes only Orc Notes's cask, rendered by \`scripts/release/build-macos.sh\`"
+if grep -q '{{' "$cask_file"; then
+  fail "$cask_file still holds a placeholder; render it with \`release-tools cask\`"
 fi
+
+gh auth status >/dev/null 2>&1 \
+  || fail "\`gh\` isn't logged in to GitHub; run \`gh auth login\`, then run this again"
+# The cask must name an archive people can download: the release for its
+# version is published, and its SHA256SUMS gives the cask's digest for the
+# archive.
+sha256=$(sed -n 's/^  sha256 "\(.*\)"$/\1/p' "$cask_file")
+[ -n "$sha256" ] || fail "$cask_file has no \`sha256 \"…\"\` line; render it with \`release-tools cask\`"
+tag="v$version"
+state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) \
+  || fail "$RELEASE_REPOSITORY has no release $tag; publish it first with \`scripts/release/publish-release.sh <release out dir> $tag\` and then with --publish"
+[ "$state" = false ] \
+  || fail "the release $tag is still a draft; publish it first with \`scripts/release/publish-release.sh <release out dir> $tag --publish\`"
+sums=$(mktemp -d)
+gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern SHA256SUMS --dir "$sums" >/dev/null 2>&1 \
+  || { rm -rf "$sums"; fail "can't download the release $tag's SHA256SUMS; check it on GitHub"; }
+# Only the archive's own line counts.
+archive="Orc.Notes_${version}_universal.app.tar.gz"
+published=$(awk -v name="$archive" '$2 == name { print $1 }' "$sums/SHA256SUMS")
+rm -rf "$sums"
+[ -n "$published" ] \
+  || fail "the release $tag's SHA256SUMS lists no $archive; check the release on GitHub"
+[ "$published" = "$sha256" ] \
+  || fail "the cask's sha256 is $sha256, but the release's SHA256SUMS gives $archive's as $published: the cask is from another build, such as a rebuild after publishing. Render it from the published release with \`cargo run --quiet --locked -p release-tools -- cask --template packaging/homebrew/orc-notes.rb.in --sha256 $published > $cask_file\`, then run this again"
+
+gh repo view "$TAP_REPOSITORY" --json name >/dev/null 2>&1 \
+  || fail "the tap $TAP_REPOSITORY doesn't exist, or \`gh\` can't see it; create it with \`gh repo create $TAP_REPOSITORY --public --add-readme --description \"Homebrew tap for Hexsis software\"\`, then run this again"
+
+# Git with gh's login as its only credential helper.
+tap_git() {
+  git -c credential.helper= -c 'credential.helper=!gh auth git-credential' "$@"
+}
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-# The token goes through an askpass helper, so it never appears in a URL,
-# the remote's configuration, or the process list.
-cat >"$work/askpass" <<'EOF'
-#!/bin/sh
-case "$1" in
-  Username*) echo x-access-token ;;
-  *) echo "$HOMEBREW_TAP_TOKEN" ;;
-esac
-EOF
-chmod 700 "$work/askpass"
-export GIT_ASKPASS="$work/askpass" GIT_TERMINAL_PROMPT=0
-
-git clone --quiet --depth 1 "https://github.com/$TAP_REPOSITORY.git" "$work/tap" \
-  || fail "can't clone $TAP_REPOSITORY; check that it exists and that the token can read it"
+tap_git clone --quiet --depth 1 "$TAP_REMOTE" "$work/tap" \
+  || fail "can't clone $TAP_REPOSITORY; check that \`gh auth status\` shows a login that can read it"
 mkdir -p "$work/tap/Casks"
 cp "$cask_file" "$work/tap/Casks/$token.rb"
 
@@ -67,11 +88,11 @@ if git diff --cached --quiet; then
 fi
 git --no-pager diff --cached
 if ! $push; then
-  echo "Not pushed: rerun with --push to commit this to $TAP_REPOSITORY."
+  echo "Not pushed: run this again with --push to commit it to $TAP_REPOSITORY."
   exit 0
 fi
-git -c user.name="github-actions[bot]" \
-  -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-  commit --quiet -m "$token $version"
-git push --quiet origin HEAD || fail "can't push to $TAP_REPOSITORY; check that the token can write its contents"
+git commit --quiet -m "$token $version" \
+  || fail "can't commit to the tap; set your Git identity with \`git config --global user.name\` and \`git config --global user.email\`"
+tap_git push --quiet origin HEAD \
+  || fail "can't push to $TAP_REPOSITORY; check that \`gh auth status\` shows a login that can write to it"
 echo "Pushed $token $version to $TAP_REPOSITORY."

@@ -1,0 +1,947 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-11-30T07-09-31-964Z",
+  "trackId": "release-homebrew",
+  "status": "superseded",
+  "checkpoint": "superseded-by-revision",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 2,
+  "planCommit": "7b536659214f61b0f9ad5af7bd81aa2d853f72b4",
+  "planSource": ".cadre/tracks/release-homebrew/plan.md",
+  "graphDigest": "8bf9d659261d23bbcd17b96096f0c9dade85b0bdbea08663fdddf824d491c33f",
+  "baseCommit": "7b536659214f61b0f9ad5af7bd81aa2d853f72b4",
+  "startedAt": "2026-11-30T07:09:31.964Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c33a07bf1c05a797f6850021e116ac2e2dfdd0e9",
+      "mergeCommit": "c33a07bf1c05a797f6850021e116ac2e2dfdd0e9",
+      "verification": "All Phase 1 tasks complete at c33a07b; task check passed (1,979 tests).",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decision",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "367082878bae4b607cfb8a1f0ea1d7637815b6e7",
+      "mergeCommit": null,
+      "verification": "Reviewed the release entry and its Changed notes on Ship one bundle, Host OR Notes on GitHub, Build OR Notes as a Tauri desktop app, and the Open question (c4aaa0d) against FR-001. Added the owner's answers as a dated Changed note, and a Changed note on Give agents a CLI and nothing else for the CLI no longer checking. Agreement search (git grep over docs, AGENTS.md, GLOSSARY.md, skills, .cadre context) found overview.md's CLI update-check line contradicting 'only the app goes online'; amended it. Link and anchor check: 0 bad.",
+      "approval": "Track approval mode (persisted, policy v2); owner approved the track and its answers on 2026-11-29, relayed by the orchestrator under rule 1.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The owner's answers are recorded as a Changed note on the release decision now, so T2.6 only adds the note on 'Show every update setting' and amends ADR 0011.",
+          "The CLI's own update check is gone from the overview and the 'Give agents a CLI' decision gained a Changed note."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": ".cadre/product.md, tech-stack.md, and guidelines.md still describe GitHub Releases without Homebrew or the app-only check; the Cadre refresh before Phase 4 updates them.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "1136cc4e513e17974fff3737840dd074ac39ba6e01d4bd6124384a3d5c3e347b"
+          },
+          {
+            "path": "docs/product/overview.md",
+            "sha256": "d4e30b00351bb0991bb2d7030a90e590c99ec2a6f1737c87c393741a033b0fe6"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "tools",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "cab156f24563baf0e7d5fb89f90d86c42bcd7f3b",
+      "mergeCommit": null,
+      "verification": "Reviewed crates/release-tools against FR-002, FR-005, FR-009, NFR-004: tag check refuses non-matching and v-less tags; manifest lists darwin-aarch64, darwin-x86_64 and -app forms, refuses non-UTC dates, non-https URLs, multi-line signatures; cask requires exactly {{version}} and {{sha256}}; signature check decodes Tauri's base64 minisign key and sig, refuses another key and a changed archive (fixtures from a throwaway key). Gap found and fixed: the manifest and cask subcommands' file-reading paths were untested; added CLI tests (cab156f). cargo test -p release-tools: 46 passed, 0 failed; clippy -D warnings clean.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "release-tools reads the workspace version from CARGO_PKG_VERSION, so the tag check needs no name of any package."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 2 points --public-key-file at packaging/updater/update-key.pub, which the app embeds.",
+        "sources": [
+          {
+            "path": "crates/release-tools/tests/cli.rs",
+            "sha256": "d9ba3c4154a4c776885277c48298677f88339cc1bc9f2e57dce6a0aa74c079b3"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "tools",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "cab156f24563baf0e7d5fb89f90d86c42bcd7f3b",
+      "mergeCommit": null,
+      "verification": "Reviewed packaging/homebrew/orc-notes.rb.in against FR-002 and FR-003: universal archive URL, name, desc, homepage, livecheck github_latest, auto_updates true, depends_on macos :ventura, app, binary from inside the bundle, zap of data/caches/saved state/WebKit (deletes data only on --zap, as the owner chose), caveats with Open Anyway and the xattr fallback. Rendered it and ran brew style (no offenses) and brew audit --cask --strict (exit 0) in a throwaway local tap, then untapped and untrusted it.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "depends_on macos uses :ventura, the form brew style requires, not '>= :ventura'."
+        ],
+        "failedApproaches": [
+          "Running brew style on the cask outside a tap applies Homebrew's own repository rules (Sorbet sigils); it must run inside a tap."
+        ],
+        "openQuestions": [],
+        "nextAction": "try-cask.sh repeats style and audit on every runner dry run.",
+        "sources": [
+          {
+            "path": "packaging/homebrew/orc-notes.rb.in",
+            "sha256": "218ed1a5b1606cabda4055f2fab11b602fe32fcce3b1c6b3764d371097de88ae"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "commitGroup": "workflow",
+      "id": "T1.4",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "dde405e80a1526546ac453fe53c816dec6c03c1d",
+      "mergeCommit": null,
+      "verification": "Reviewed release.yml, setup-macos-build, build-macos.sh, try-cask.sh, publish-release.sh, update-tap.sh against FR-004 to FR-008 and NFR-001 to NFR-003: triggers; dry-run/build/publish jobs with release environment only on build and publish; actions pinned by SHA; contents:write only on publish; asdf via bootstrap.sh; refusals; throwaway key and local tap install in the dry run; draft-then-publish with a safe rerun; token via askpass. Fixed three findings (dde405e): a manual run on a tag could take the release path (now always a dry run), RELEASE_OUT was deleted unchecked (now must be under target/ without ..; both refusals exercised), notes.md leaked into the release output (now a temp file). YAML parses; bash -n passes. Dry run: the runner dry run on release-dry-run/desktop-app was refused by GitHub billing; the local dry run of build-macos.sh against PR #22 passed end to end on 2026-11-29 (universal app and CLI, codesign strict, CLI reports 0.3.0, update signature verified, manifest with four keys, cask). The guard and notes changes since then don't touch the build steps. try-cask.sh and publish-release.sh have not run anywhere yet.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Two approvals per release: build and publish both name the release environment; publish combines the GitHub Release and the tap so the owner approves twice, not three times.",
+          "publish-release.sh skips an already published release with identical SHA256SUMS so the publish job can be rerun after a tap failure."
+        ],
+        "failedApproaches": [
+          "A runner dry run: GitHub refused to start any job for billing reasons."
+        ],
+        "openQuestions": [
+          "Whether an empty-string environment expression would have allowed one job for both paths; avoided by separate dry-run and build jobs."
+        ],
+        "nextAction": "T3.2 runs the first runner dry run on main once billing is fixed; it is the first run of try-cask.sh. publish-release.sh first runs at the 0.3.0 tag.",
+        "sources": [
+          {
+            "path": ".github/workflows/release.yml",
+            "sha256": "10e8d72037a68386d0a80725a1002947d19ceed705875635fb635e9641fb9d19"
+          },
+          {
+            "path": "scripts/release/build-macos.sh",
+            "sha256": "efe9da064228b2d8deafe746527c6162f5a995d72dda0e92939a9e828c633b3b"
+          },
+          {
+            "path": "scripts/release/publish-release.sh",
+            "sha256": "dcf91c371eb5e3f59e7a1f7ccd50d86e71d3692ded0f2fa971c2c2ff5ab5b3e5"
+          }
+        ]
+      }
+    },
+    "T1.5": {
+      "commitGroup": "docs",
+      "id": "T1.5",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c33a07bf1c05a797f6850021e116ac2e2dfdd0e9",
+      "mergeCommit": null,
+      "verification": "Reviewed docs/operations/release.md (parts, published files, refusals, dry runs including that a manual run is always dry, the release environment with exact setup steps, each secret with exact gh secret set --env release commands, the order before the first release, cutting a release with both approvals, recovery, signing later) and docs/operations/install.md (install, first open with Open Anyway, the xattr fallback, updates, removal and what --zap deletes) against FR-003, FR-008, FR-012; both indexed in docs/README.md. Wrote ADR 0013 with the alternatives (tauri-action, .dmg, CLI formula, separate architecture builds, one approval) and listed it in docs/adr/README.md (c33a07b). Link and anchor check over the five files: 0 bad. AC-004's owner confirmation that the secret steps are followable comes at T3.1.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "ADR 0013 is numbered after the ADRs planned by #22 (0007-0011) and the rename (0012), so docs/adr/ has a gap from 0007 to 0012 on main until those merge."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "If PR #41 numbers its ADRs 0007 and 0008 as its plan says, they collide with #22's; whoever merges second renumbers."
+        ],
+        "nextAction": "Phase 2 (after #22 and the rename) amends ADR 0011 and adds the note on 'Show every update setting'.",
+        "sources": [
+          {
+            "path": "docs/adr/0013-release-pipeline.md",
+            "sha256": "baedcf2966f55d92d60ea6166cc3b5945603848dfdfc335d0da647507ad86c27"
+          },
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "24eb70f2131c1c92636f8b482ecbb9469164127cba28c45a5790a008a23cba0a"
+          },
+          {
+            "path": "docs/operations/install.md",
+            "sha256": "aebe8f0c02fe3d99ba64505c499510ad2b91d08226cc34449028417f59d44739"
+          }
+        ]
+      }
+    },
+    "T1.6": {
+      "id": "T1.6",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3",
+        "T1.4",
+        "T1.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c33a07bf1c05a797f6850021e116ac2e2dfdd0e9",
+      "mergeCommit": null,
+      "verification": "Read the register entry and its Changed notes, docs/operations/release.md, and docs/operations/install.md against the spec; read the workflow and scripts; cargo test -p release-tools passed; task check passed at c33a07b (1,979 tests, 0 failed). Dry run: the local build of PR #22 merged with this branch passed end to end on 2026-11-29; the runner dry run (and so try-cask.sh) is still blocked by GitHub billing and runs at T3.2.",
+      "approval": "Track approval mode (persisted, policy v2): phase verification performed by the agent; no human approval claimed.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "201f7c9",
+      "mergeCommit": "201f7c9",
+      "verification": "All Phase 2 tasks complete at 201f7c9; task check passed (Vitest 624, Rust 3,308, 0 failed).",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "local-decision",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "580ffa9",
+      "mergeCommit": null,
+      "verification": "PR #22 is merged into main (c577992); the branch stacks on origin/feat/rename-and-release (cfda678) with the final names. task setup passed; task check passed at 82e719a (Vitest 624, Rust 3,265, 0 failed). Changed note on the release entry quotes the owner's 2026-11-30 words; a note on 'Build OR Notes as a Tauri desktop app' says releases are built on the owner's Mac. Agreement search (git grep for GitHub Actions, release.yml, HOMEBREW_TAP_TOKEN, release environment, TAURI_SIGNING, billing): the overview's Distribution line amended; release.md, ADR 0013, the scripts, and release-tools' doc comments are T2.2 to T2.4's; .cadre/tech-stack.md still says GitHub Releases, which stays true; the Cadre refresh before Phase 5 covers it.",
+      "approval": "Track approval mode (persisted, policy v2); revision 2 approved by the orchestrator under the owner's 2026-11-30 decisions.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The release entry's main text keeps its GitHub Actions paragraph; the 2026-11-30 Changed note supersedes it, as the register keeps text and adds notes."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2: scripts test-first.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "local-scripts",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "460a25a",
+      "mergeCommit": null,
+      "verification": "Given/When/Then tests with stand-in gh and a local bare repository for the tap: publish_release.rs (18: dry-run, dirty, missing record, tag version, logged out, private, tag missing, tag at another commit, draft upload with every file and no build record, leftover draft, published same and other, --publish happy, differing sums, missing file, no draft), update_tap.rs (8: missing tap names gh repo create, logged out names gh auth login, placeholder, show leaves tap, push commits orc-notes 0.3.0 with the cask, through gh, rerun adds nothing), build_key.rs (6: key in shell refused, default and override key paths named, missing password file named, no secret printed, another public key refused for a real release). cargo test -p release-tools: all pass.",
+      "approval": "Track approval mode (persisted, policy v2); revision 2 approved by the orchestrator, rulings 1 to 3 of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "build-macos.sh passes TAURI_SIGNING_PRIVATE_KEY as the key file's absolute path and the password from its file, both only in the tauri build's environment.",
+          "publish-release.sh checks the tag's commit with gh api repos/<repo>/commits/<tag>."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.4: delete CI (already in 580ffa9), rewrite release.md, amend ADR 0013.",
+        "sources": [
+          {
+            "path": "scripts/release/build-macos.sh",
+            "sha256": "1def8e6a82b094ccd5c9d6a4d958b136f3e7139303072934f02141aaf66e6bb1"
+          },
+          {
+            "path": "scripts/release/publish-release.sh",
+            "sha256": "351ec27a8f61b15cd664a703f3cb1264691ab2ef1174de74748aad271dbf01db"
+          },
+          {
+            "path": "scripts/release/update-tap.sh",
+            "sha256": "b26801832318b25ce5fb3adc3a64ccb82709361128221c68a7317208857d086c"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "local-scripts",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "460a25a",
+      "mergeCommit": null,
+      "verification": "try_cask.rs with a stand-in brew (11: already installed refused before install, existing bin link named, leftover tap names brew untap, failing install still untaps and untrusts, happy path installs with --appdir into a temporary folder never /Applications, runs the CLI with a temporary HOME, leaves nothing in the prefix's bin, untaps). try-cask.sh traps EXIT, INT, and TERM. dry-run.sh makes a throwaway key in a temporary folder and runs build-macos.sh with RELEASE_DRY_RUN=1 then try-cask.sh; it runs for real in T4.1.",
+      "approval": "Track approval mode (persisted, policy v2); orchestrator's ruling 5 of 2026-11-30 (trap cleanup on Ctrl-C and failure).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Homebrew's trust list lives in ~/.homebrew/trust.json; try-cask trusts the throwaway cask and untrusts it on the way out."
+        ],
+        "failedApproaches": [
+          "A temporary folder named Applications matched the test's /Applications guard; it's named apps."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.4",
+        "sources": [
+          {
+            "path": "scripts/release/try-cask.sh",
+            "sha256": "518bbcab81729cc4929eee68048336890d5d042a8e057ecbeeacd4d6e483ab5c"
+          },
+          {
+            "path": "scripts/release/dry-run.sh",
+            "sha256": "97ac79e26df2791e3e4c31e99a74bdb8df64a84288110fd5d81b09ba8eb414b9"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "commitGroup": "local-docs",
+      "id": "T2.4",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "201f7c9",
+      "mergeCommit": null,
+      "verification": ".github/workflows/release.yml and .github/actions/setup-macos-build deleted (nothing else used them; .github is now empty); the deletion landed in 580ffa9 with T2.1's register note because it was staged then. release.md rewritten for the local release with every command in order; ADR 0013 amended with a dated note; install.md gains the brew upgrade --greedy fallback (orchestrator ruling 4); docs/README.md entry updated. A release.md section keeps the #the-release-environment anchor the register links. Link and anchor check over the touched docs: 0 bad. task check passed at 201f7c9: Vitest 624, Rust 3,308, 0 failed.",
+      "approval": "Track approval mode (persisted, policy v2); revision 2 and the orchestrator's rulings of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The release environment section stays as a one-paragraph note so the register's 2026-11-29 link resolves."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 3: the updater on.",
+        "sources": [
+          {
+            "path": "docs/operations/release.md",
+            "sha256": "8f87607c22c1ea7380f24bb6bfb7dec9aabf55af6d9d12a1573a847600a3cb6e"
+          },
+          {
+            "path": "docs/adr/0013-release-pipeline.md",
+            "sha256": "d0966f97870ada454233375d072ece9835e684af0efc450c1c942b2b8c720541"
+          },
+          {
+            "path": "docs/operations/install.md",
+            "sha256": "a106c9fbb2f698f3cc9eba59085f56b5b8d42b580c4354073fedad8d758f91f3"
+          }
+        ]
+      }
+    },
+    "T2.5": {
+      "id": "T2.5",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "201f7c9",
+      "mergeCommit": null,
+      "verification": "Agent-verified in track mode: the register's 2026-11-30 note read against the owner's words; release.md's command list read against the scripts; cargo test -p release-tools passes (publish, tap, key, try-cask tests with stand-ins); task check passed at 201f7c9 (Vitest 624, Rust 3,308). Human verification not claimed.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "753d83a",
+      "mergeCommit": "753d83a",
+      "verification": "All Phase 3 tasks complete at 753d83a; task check passed (Vitest 633, Rust 3,327, 0 failed).",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "updater",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c9af41a",
+      "mergeCommit": null,
+      "verification": "packaging/updater/update-key.pub is a copy of ~/.orcnotes-release/updater.key.pub (152 bytes, minisign key F564685F5516E2CE); only the .pub file was read. updates::UPDATER_PUBLIC_KEY include_str!s it; UPDATER_ENDPOINT is the latest release's latest.json. Tests: the core's key equals the committed file; tauri.conf.json's plugins.updater pubkey and endpoints equal the core's.",
+      "approval": "Track approval mode (persisted, policy v2); revision 2, owner's decision 3 of 2026-11-30.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The key and endpoint are in tauri.conf.json too, because the plugin requires pubkey in its config when it loads."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.2",
+        "sources": [
+          {
+            "path": "packaging/updater/update-key.pub",
+            "sha256": "b380b7f9bf6607fae32fdf0510e5767f2fddeb15023ddf0984d327dfa27cef1d"
+          },
+          {
+            "path": "crates/orcnotes-core/src/updates.rs",
+            "sha256": "9b22ebde614bfa7a266207fc8b1a9e915595b8521fe5a73a538e0d16bcab9bc6"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "commitGroup": "updater",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "c9af41a",
+      "mergeCommit": null,
+      "verification": "ENABLED is true; status.reason only when checks are off (CHECKS_OFF_REASON). AppReleaseSource asks the plugin's check on a blocking thread; automatic_check_with runs hourly and asks at most once a day (test: twice in a day asks once; off asks none). install_update downloads, verifies, installs with update-progress events, refuses UPDATES_OFF; restart_app restarts on request. The app manages updater::Loaded with the plugin; without it the commands refuse. Boundary, capability, and IPC pins updated (29 commands). Settings: Update app enabled for a newer release, progress, Restart Orc Notes; autofixer clean. CSP unchanged, no remote origin in the webview. task check passed at 753d83a: Vitest 633, Rust 3,327, 0 failed.",
+      "approval": "Track approval mode (persisted, policy v2); revision 2 and the orchestrator's ruling 4 (no launch-based AC-005 check).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "check_for_updates left the read-only boundary test: it writes settings.json and may reach the network."
+        ],
+        "failedApproaches": [
+          "Starting the install from an $effect; the autofixer advised against state writes there, so it starts from onMount."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.3, T3.4",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/updater.rs",
+            "sha256": "ed7124380e6bd15eab0538ff726230493f0272c6556c0dbf4ae26bccbfe15812"
+          },
+          {
+            "path": "apps/desktop/src-tauri/src/ipc.rs",
+            "sha256": "2832a05b336db6be9a37fe1c80bb20d7807506466640247adb2c62c4e6e42bb9"
+          },
+          {
+            "path": "apps/desktop/src/routes/about/+page.svelte",
+            "sha256": "f0cfff66de91a504cf62eeabffe0e0f7e65950e29dcc152a17feb20907ef8f8a"
+          }
+        ]
+      }
+    },
+    "T3.3": {
+      "commitGroup": "update-handoff",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "bf17d18",
+      "mergeCommit": null,
+      "verification": "The front end routes orcnotes://update (launch URL and while running) to Settings at Updates with {update: true}, never to resolve_reference; Settings starts install_update once on open and offers Restart Orc Notes. Tests: deep-links.test.ts (routes to /about with the state, not resolved as a reference); about.svelte.test.ts (installs without a press, then asks to restart, never restarts by itself). Nothing touches a session or entry: install_update and restart_app manage the app only. Formatted in 4893c08 and 753d83a; task check passed at 753d83a.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The hand-off link is handled in the front end's deep-link router, before references."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "A workspace named update has the reference orcnotes://update, which the app now reads as the hand-off; raised with the orchestrator."
+        ],
+        "nextAction": "T3.5",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/deep-links.ts",
+            "sha256": "ca05611da90ee1141be310e8bc37c986b5299a8764bdfa4f1465590532f4d35a"
+          }
+        ]
+      }
+    },
+    "T3.4": {
+      "commitGroup": "update-handoff",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "bf17d18",
+      "mergeCommit": null,
+      "verification": "orcnotes update (Kind::Skills, no workspace, no network) opens orcnotes://update with `open -a <the app the CLI is inside>` and returns {handed_off, from, to}; orcnotes update checks on|off sets the shared switch. Refusals: NOT_BUNDLED_CLI (names brew install --cask hexsis-llc/tap/orc-notes), UPDATES_OFF (advice orcnotes update checks on, proven by a test that runs it and retries), NO_CHANGE (names the version found). 11 tests in crates/orcnotes/tests/update.rs with the CLI hard-linked into a temporary Orc Notes.app and a stand-in open. Codes added before STALE_SESSIONS; contract pins, skill (Updates section, error rows, refusal order), docs/development/cli.md, and ADR 0004 updated. task check passed at 753d83a.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "orcnotes update checks on|off was added as the runnable advice FR-011 allows for UPDATES_OFF."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "The overview says the agent acknowledges each newer release once; the CLI doesn't, and revision 2's FR-011 dropped it; raised with the orchestrator."
+        ],
+        "nextAction": "T3.5",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/commands/update.rs",
+            "sha256": "8148749b91dcf40bcd1f2a3278fbd9cfab2bcfe316691d6722cf80da3f400cf1"
+          }
+        ]
+      }
+    },
+    "T3.5": {
+      "commitGroup": "update-docs",
+      "id": "T3.5",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.3",
+        "T3.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2b10456",
+      "mergeCommit": null,
+      "verification": "Changed note on 'Show every update setting, built and switched off' (switched on); dated notes on ADR 0011 and ADR 0007; docs/design/desktop-app.md Settings, command table (install_update, restart_app), and events (update-progress, orcnotes://update). The overview's CLI line already names orcnotes update. Agreement search (switched off, isn't published, RELEASE_TRACK_SETS, DISABLED_REASON, orcnotes update) over docs, skill, and the app: every current doc amended or agrees; ADR 0011's title keeps its text under the note. Link and anchor check: 0 bad.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Phase 4: the dry run.",
+        "sources": [
+          {
+            "path": "docs/adr/0011-desktop-app-updater.md",
+            "sha256": "c5caa41553ea65931c40599f6cac5fa92f812983db372c6d8e661c0bd7b7713b"
+          },
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "42e8eaabf5b651be8815af690c5752e5985c527b76de1916135a254fb811dc04"
+          }
+        ]
+      }
+    },
+    "T3.6": {
+      "id": "T3.6",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "753d83a",
+      "mergeCommit": null,
+      "verification": "Agent-verified in track mode: the counting-source and once-a-day tests read; orcnotes update run from a CLI inside a temporary Orc Notes.app and from a plain build, with temporary HOME, ORCNOTES_DATA_DIR, and CLAUDE_CONFIG_DIR, through every refusal (crates/orcnotes/tests/update.rs); no built app launched. task check passed at 753d83a: Vitest 633, Rust 3,327, 0 failed. Human verification not claimed.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9b1db7d",
+      "mergeCommit": "9b1db7d",
+      "verification": "All Phase 4 tasks complete at 9b1db7d; the local dry run passed; the secrets scan is clean; task check passed (Vitest 633, Rust 3,328, 0 failed).",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "dry-run",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "337aa75",
+      "mergeCommit": null,
+      "verification": "scripts/release/dry-run.sh passed end to end on the owner's Mac with the final names, at 95aee6d plus the try-cask fix now in 337aa75: universal app and CLI (x86_64 arm64), codesign --verify --deep --strict, update signature verified with the throwaway key, latest.json with darwin-aarch64, darwin-x86_64, and both -app keys, SHA256SUMS verified, cask 0.3.0 with the archive's digest, brew style clean, brew audit --cask --strict clean, install into a temporary --appdir with /opt/homebrew/bin/orcnotes linking into the bundle, clean uninstall. Gatekeeper: rejected (expected, unsigned). Quarantined CLI: blocked (Killed: 9 on run 1, waited past the 30 s alarm on run 2). Afterwards brew taps, bin, Caskroom, Cellar, and ~/.homebrew/trust.json matched before-snapshots; nothing in /Applications; the app was never opened. Run 1 found two faults, fixed with tests in 337aa75: audit of a file:// URL, and autoremove of 3 orphaned formulae (icu4c@78, libgit2, llhttp). task check passed at 9b1db7d (after merging origin/main 298084d, no file changes): Vitest 633, Rust 3,328, 0 failed.",
+      "approval": "Track approval mode (persisted, policy v2); the orchestrator's ruling 5 (trap cleanup and the report that nothing is left).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "dry-run.sh deletes the marked bundle it built; only the release files in target/release-dry-run stay."
+        ],
+        "failedApproaches": [
+          "Auditing the cask after pointing its URL at file://: audit reads it as unversioned."
+        ],
+        "openQuestions": [
+          "Whether the owner wants icu4c@78, libgit2, and llhttp reinstalled; nothing installed depended on them."
+        ],
+        "nextAction": "Phase 5: the orchestrator's outward steps with the owner's go.",
+        "sources": [
+          {
+            "path": "scripts/release/try-cask.sh",
+            "sha256": "3492dc77cabee866a5793d8379afbd1e41062fd4f4f53e797e5ff5b01717ac9b"
+          },
+          {
+            "path": "scripts/release/dry-run.sh",
+            "sha256": "77632d403f5365722c29ed89b90e446e5488b4e1cdeebe704ec668d3271e383f"
+          },
+          {
+            "path": "docs/operations/install.md",
+            "sha256": "f78422326ff8b98771acaa957405210afbb39964dc84f5e202c080f8378c0141"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "commitGroup": "secrets-scan",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "2ce4bca",
+      "mergeCommit": null,
+      "verification": "gitleaks 8.30.1 pinned in .tool-versions; scripts/bootstrap.sh names its plugin (jmcvetta/asdf-gitleaks at 0cc0d7ef27a70041f12707aa0c5586a1ed4f1fbe) and command; setup.md lists it; bootstrap installed it. Scan of a mirror clone (7 branches, 24 pull-request refs, no tags): 516 non-merge commits, the rest being 64 merges; 0 findings; plus the 9 unpushed commits of feat/release-local: 0 findings. Record: docs/qualification/secrets-scan-2026-11-30.md (counts and paths only), listed in docs/README.md; release.md gives the command to rerun on the day.",
+      "approval": "Track approval mode (persisted, policy v2); owner's answer 5 of 2026-11-29 (gitleaks through asdf).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Merge commits add no content, so gitleaks' 516 commits cover all 580 reachable ones."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "Rerun the scan on the day the repository goes public (Phase 5).",
+        "sources": [
+          {
+            "path": "docs/qualification/secrets-scan-2026-11-30.md",
+            "sha256": "8da498c85e56ee40ae744c37bfc763a7c749c94200d064902df9622cd138710c"
+          },
+          {
+            "path": "scripts/bootstrap.sh",
+            "sha256": "6461d0008986a750313452a1f7cdf4c744ace74b8decf4b90653b2b98932a70d"
+          },
+          {
+            "path": ".tool-versions",
+            "sha256": "253a88260bff64acfd5a93309095d920af4fe83b8787d4085bbe56eb868f62d5"
+          }
+        ]
+      }
+    },
+    "T4.3": {
+      "id": "T4.3",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P3",
+        "T4.1",
+        "T4.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "9b1db7d",
+      "mergeCommit": null,
+      "verification": "Agent-verified in track mode: the dry run's log read, including brew style, brew audit --cask --strict, and Gatekeeper's assessment; the throwaway tap and every Homebrew directory checked against snapshots afterwards; the scan's record read. task check passed at 9b1db7d: Vitest 633, Rust 3,328, 0 failed. Human verification not claimed.",
+      "approval": "Track approval mode (persisted, policy v2).",
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "first-release",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.2": {
+      "commitGroup": "first-release",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.3": {
+      "commitGroup": "first-release",
+      "id": "T5.3",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.2"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T5.4": {
+      "id": "T5.4",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "P4",
+        "T5.1",
+        "T5.2",
+        "T5.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T6.1": {
+      "id": "T6.1",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

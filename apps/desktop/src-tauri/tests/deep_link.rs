@@ -49,3 +49,19 @@ mod given_urls_macos_opened {
         );
     }
 }
+
+// The front end recognises the app-update hand-off `orcnotes update` opens
+// by the core's own link (release-homebrew FR-011).
+#[test]
+fn given_the_front_ends_deep_link_router_then_it_names_the_cores_update_link() {
+    let router = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../src/lib/nav/deep-links.ts"
+    ))
+    .unwrap();
+    assert!(
+        router.contains(&format!("'{}'", orcnotes_core::names::UPDATE_LINK)),
+        "deep-links.ts doesn't name {}",
+        orcnotes_core::names::UPDATE_LINK
+    );
+}

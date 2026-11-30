@@ -4,6 +4,17 @@ status: accepted
 
 # Release pipeline: one universal build, ad-hoc signing, a static updater manifest, and the tap
 
+> Amended on 2026-11-30: there is no CI; releases are built and published from the owner's Mac ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap), [operations/release.md](../operations/release.md)). This replaces, below:
+>
+> - **The build, "A release-only config overlay":** `createUpdaterArtifacts` is now false. `build-macos.sh` archives the app itself and signs the archive in a separate `tauri signer sign --app-version` step, so the signing key reaches only the signer, never the app's build.
+> - **The build, "Tools from asdf":** no CI installs asdf; the owner's Mac has the tools `.tool-versions` pins, through `scripts/bootstrap.sh`.
+> - **Publishing, "Three jobs":** `publish-release.sh` uploads a draft and, with `--publish`, checks each of the draft's files against the build byte for byte before making it the latest release; `update-tap.sh` pushes the cask with the owner's `gh` login only once that release is published and its `SHA256SUMS` lists the cask's digest. `dry-run.sh` and `try-cask.sh` replace the `dry-run` job: an unmarked build with a throwaway key, installed from a throwaway tap into a temporary app folder.
+> - **Publishing, "A protected environment":** there is no `release` environment and no GitHub secret. The build reads the updater key from the owner's files (`~/.orcnotes-release/`) and refuses one left in the shell; a real release needs a clean tree and the committed public key, and publishing refuses a dry run's build or one whose commit isn't the tag's. The owner approves each release by giving the go for its commands.
+> - **Publishing, "Safe reruns":** unchanged in effect, now properties of the scripts rather than jobs.
+> - **Considered Options, "tauri-action" and "One approval per release":** moot without CI.
+>
+> The build's universal app, its ad-hoc signing and checks, the updater's manifest and keys, and the tap are unchanged.
+
 Orc Notes ships as one bundle at one version (the desktop app, the `orcnotes` CLI inside it, and the skill), installed only through the Homebrew cask `orc-notes` in `Hexsis-LLC/homebrew-tap`, and updated by the app's Tauri updater from GitHub Releases. Releases are unsigned for now ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)). This ADR records how the release is built and published, which is hard to change once installed apps depend on it: the updater's manifest address, its platform keys, and its signing key are fixed in every copy people have. [operations/release.md](../operations/release.md) is the runbook.
 
 ## The build
