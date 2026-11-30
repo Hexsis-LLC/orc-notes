@@ -2990,6 +2990,8 @@ name = "orcnotes-core"
 version = "0.3.0"
 dependencies = [
  "dirs",
+ "libc",
+ "nix",
  "percent-encoding",
  "pulldown-cmark",
  "rusqlite",

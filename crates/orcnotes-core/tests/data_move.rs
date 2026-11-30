@@ -522,3 +522,53 @@ mod given_a_move_that_was_interrupted {
         );
     }
 }
+
+// The database changing while it's copied (review B2) is refused, and the
+// old folder is left as it was.
+mod given_the_old_database_changing_during_the_move {
+    use super::*;
+
+    #[test]
+    fn when_it_changes_after_the_copy_then_the_move_is_refused_and_undone() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        let error = data_move::resolve_changing_during_copy(base.path()).unwrap_err();
+        assert_eq!(error.code, ErrorCode::DataMoveFailed);
+        assert!(base.old().join(legacy::DATABASE_FILE).is_file());
+        assert!(!base.new_folder().exists());
+    }
+}
+
+// Another process with the old database open (review B2) refuses the move,
+// naming what to stop. It needs the sqlite3 command to hold the lock from a
+// second process, and says so when it's missing.
+mod given_another_process_using_the_old_database {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn when_the_move_runs_then_it_is_refused_until_that_process_stops() {
+        let base = Base::new();
+        drop(base.with_old_folder());
+        let Ok(mut holder) = std::process::Command::new("sqlite3")
+            .arg(base.old().join(legacy::DATABASE_FILE))
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+        else {
+            eprintln!("skipped: no sqlite3 command to hold the database open");
+            return;
+        };
+        let stdin = holder.stdin.as_mut().unwrap();
+        writeln!(stdin, "SELECT count(*) FROM kept;").unwrap();
+        stdin.flush().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let refused = data_move::resolve(base.path());
+        holder.kill().unwrap();
+        holder.wait().unwrap();
+        let error = refused.unwrap_err();
+        assert_eq!(error.code, ErrorCode::DataMoveFailed);
+        assert!(error.message.contains("in use"), "{}", error.message);
+        assert!(base.old().is_dir());
+    }
+}

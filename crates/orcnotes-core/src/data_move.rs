@@ -88,24 +88,46 @@ impl Step {
 /// Moves the old data folder under `base`, the OS app-data folder, when it
 /// holds a database and the new one doesn't, and says what moved.
 pub fn resolve(base: &Path) -> Result<Option<DataMoved>> {
-    resolve_with(base, None, LOCK_WAIT)
+    resolve_with(base, Hooks::default(), LOCK_WAIT)
+}
+
+/// Test hooks that make a move fail or see its database change.
+#[derive(Debug, Clone, Copy, Default)]
+struct Hooks {
+    fail_at: Option<Step>,
+    change_after_copy: bool,
+}
+
+/// [`resolve`], with the old database written to right after it was copied,
+/// as an old CLI still running would, for the tests of that refusal.
+#[doc(hidden)]
+pub fn resolve_changing_during_copy(base: &Path) -> Result<Option<DataMoved>> {
+    let hooks = Hooks {
+        change_after_copy: true,
+        ..Hooks::default()
+    };
+    resolve_with(base, hooks, LOCK_WAIT)
 }
 
 /// [`resolve`], waiting at most `wait` for another run's lock, for the tests
 /// of a run that gives up waiting.
 #[doc(hidden)]
 pub fn resolve_waiting_at_most(base: &Path, wait: Duration) -> Result<Option<DataMoved>> {
-    resolve_with(base, None, wait)
+    resolve_with(base, Hooks::default(), wait)
 }
 
 /// [`resolve`], failing after `step` as if it had failed there, for the tests
 /// that check a failed move leaves everything as it was.
 #[doc(hidden)]
 pub fn resolve_failing_at(base: &Path, step: Step) -> Result<Option<DataMoved>> {
-    resolve_with(base, Some(step), LOCK_WAIT)
+    let hooks = Hooks {
+        fail_at: Some(step),
+        ..Hooks::default()
+    };
+    resolve_with(base, hooks, LOCK_WAIT)
 }
 
-fn resolve_with(base: &Path, fail_at: Option<Step>, wait: Duration) -> Result<Option<DataMoved>> {
+fn resolve_with(base: &Path, hooks: Hooks, wait: Duration) -> Result<Option<DataMoved>> {
     let old = base.join(legacy::IDENTIFIER);
     let new = base.join(names::IDENTIFIER);
     if !holds_old_database(&old)? {
@@ -125,11 +147,20 @@ fn resolve_with(base: &Path, fail_at: Option<Step>, wait: Duration) -> Result<Op
     let lock =
         lock(&base.join(LOCK_FILE), wait).map_err(|error| failed(Step::Lock, &old, &new, error))?;
     let mut undo = Undo::default();
-    let result = locked_move(&old, &new, &mut undo, fail_at);
+    let result = locked_move(&old, &new, &mut undo, hooks);
+    // Undo under the lock, and say so when putting things back failed: the
+    // refusal must never claim nothing changed when something did.
+    let result = match result {
+        Err(error) => {
+            let backup = undo.renamed.as_ref().map(|(backup, _)| backup.clone());
+            match undo.run() {
+                Ok(()) => Err(error),
+                Err(problem) => Err(undo_failed(&old, &new, backup.as_deref(), &error, &problem)),
+            }
+        }
+        moved => moved,
+    };
     drop(lock);
-    if result.is_err() {
-        undo.run();
-    }
     result
 }
 
@@ -144,12 +175,8 @@ fn holds_old_database(old: &Path) -> Result<bool> {
     }
 }
 
-fn locked_move(
-    old: &Path,
-    new: &Path,
-    undo: &mut Undo,
-    fail_at: Option<Step>,
-) -> Result<Option<DataMoved>> {
+fn locked_move(old: &Path, new: &Path, undo: &mut Undo, hooks: Hooks) -> Result<Option<DataMoved>> {
+    let fail_at = hooks.fail_at;
     let fail = |step: Step, error: Error| failed(step, old, new, error);
     inject(fail_at, Step::Lock).map_err(|error| fail(Step::Lock, error))?;
     // Another process may have moved it while this one waited.
@@ -171,6 +198,12 @@ fn locked_move(
     if new_database.exists() {
         return Err(conflict(old, new));
     }
+    // An OR Notes process with the old database open could write to it
+    // during the copy, or to the backup after the rename, and the write would
+    // be lost: refuse while any holds SQLite's locks on it.
+    let old_database = old.join(legacy::DATABASE_FILE);
+    ensure_not_in_use(&old_database)?;
+    let before = Fingerprint::of(&old_database)?;
     let in_progress = new.join(IN_PROGRESS);
     fs::write(&in_progress, format!("{}\n", clock::now()))
         .map_err(|error| fail(Step::Lock, error.into()))?;
@@ -186,6 +219,11 @@ fn locked_move(
     copy_files(old, new, undo)
         .and_then(|()| inject(fail_at, Step::CopyFiles))
         .map_err(|error| fail(Step::CopyFiles, error))?;
+    if hooks.change_after_copy {
+        let mut file = File::options().append(true).open(&old_database)?;
+        std::io::Write::write_all(&mut file, b"\0")?;
+    }
+    ensure_unchanged(&old_database, &before).map_err(|error| fail(Step::CopyFiles, error))?;
 
     let backup = backup_path(old);
     let moved = DataMoved {
@@ -201,6 +239,8 @@ fn locked_move(
         .map_err(|error| fail(Step::Backup, error))?;
     undo.renamed = Some((backup.clone(), old.to_path_buf()));
     inject(fail_at, Step::Backup).map_err(|error| fail(Step::Backup, error))?;
+    ensure_unchanged(&backup.join(legacy::DATABASE_FILE), &before)
+        .map_err(|error| fail(Step::Backup, error))?;
     write_marker(&moved)
         .and_then(|()| inject(fail_at, Step::Marker))
         .map_err(|error| fail(Step::Marker, error))?;
@@ -428,6 +468,139 @@ fn make_private(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The size and last change of the old database and its WAL, to tell
+/// whether anything wrote to them while they were copied.
+#[derive(Debug, PartialEq, Eq)]
+struct Fingerprint(Vec<Option<(u64, std::time::SystemTime)>>);
+
+impl Fingerprint {
+    fn of(database: &Path) -> Result<Fingerprint> {
+        let mut facts = Vec::new();
+        for path in [
+            database.to_path_buf(),
+            PathBuf::from(format!("{}-wal", database.display())),
+        ] {
+            facts.push(match fs::metadata(&path) {
+                Ok(meta) => Some((meta.len(), meta.modified()?)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error.into()),
+            });
+        }
+        Ok(Fingerprint(facts))
+    }
+}
+
+fn ensure_unchanged(database: &Path, before: &Fingerprint) -> Result<()> {
+    if Fingerprint::of(database)? == *before {
+        Ok(())
+    } else {
+        Err(Error::new(
+            ErrorCode::DataMoveFailed,
+            format!(
+                "something wrote to the database from before the rename while it was copied, so the copy would miss it; quit any {} app and stop every `{}` command, then retry",
+                legacy::PRODUCT,
+                legacy::CLI
+            ),
+        ))
+    }
+}
+
+/// SQLite's lock bytes: in the database file, the pending, reserved, and
+/// shared bytes a connection locks during a transaction; in a WAL database's
+/// shared-memory file, the slots and the byte every open connection holds a
+/// read lock on for as long as it is open.
+const DATABASE_LOCKS: (i64, i64) = (0x4000_0000, 512);
+const WAL_INDEX_LOCKS: (i64, i64) = (120, 9);
+
+/// Refuses while another process holds SQLite's locks on the old database
+/// or its WAL index, which `fcntl(F_GETLK)` reads without opening the
+/// database or taking a lock.
+fn ensure_not_in_use(database: &Path) -> Result<()> {
+    let shm = PathBuf::from(format!("{}-shm", database.display()));
+    for (path, (start, len)) in [
+        (database.to_path_buf(), DATABASE_LOCKS),
+        (shm, WAL_INDEX_LOCKS),
+    ] {
+        if let Some(pid) = lock_holder(&path, start, len)? {
+            return Err(Error::new(
+                ErrorCode::DataMoveFailed,
+                format!(
+                    "the database from before the rename, {}, is in use by process {pid}, so moving it now could lose that process's writes; quit any {} app and stop every `{}` command, then retry",
+                    database.display(),
+                    legacy::PRODUCT,
+                    legacy::CLI
+                ),
+            )
+            .with_details(serde_json::json!({ "step": "in_use", "pid": pid })));
+        }
+    }
+    Ok(())
+}
+
+/// The process holding a lock that conflicts with a write lock on `len`
+/// bytes at `start` of `path`, if any.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn lock_holder(path: &Path, start: i64, len: i64) -> Result<Option<i32>> {
+    use nix::fcntl::{FcntlArg, fcntl};
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let mut probe = libc::flock {
+        l_start: start,
+        l_len: len,
+        l_pid: 0,
+        l_type: libc::F_WRLCK as libc::c_short,
+        l_whence: libc::SEEK_SET as libc::c_short,
+    };
+    fcntl(&file, FcntlArg::F_GETLK(&mut probe)).map_err(|error| {
+        Error::new(
+            ErrorCode::Io,
+            format!("couldn't check {}'s locks: {error}", path.display()),
+        )
+    })?;
+    Ok((probe.l_type != libc::F_UNLCK as libc::c_short).then_some(probe.l_pid))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn lock_holder(_path: &Path, _start: i64, _len: i64) -> Result<Option<i32>> {
+    Ok(None)
+}
+
+/// A failed move whose undo couldn't put everything back, with the exact
+/// way to restore the untouched backup.
+fn undo_failed(
+    old: &Path,
+    new: &Path,
+    backup: Option<&Path>,
+    error: &Error,
+    problem: &str,
+) -> Error {
+    let restore = match backup {
+        Some(backup) => format!(
+            "your data is untouched in {}; restore it with `rm -f {}`, then `mv {} {}`, then retry",
+            backup.display(),
+            shell_quote(old),
+            shell_quote(backup),
+            shell_quote(old)
+        ),
+        None => format!(
+            "check {} and {} before retrying",
+            old.display(),
+            new.display()
+        ),
+    };
+    Error::new(
+        ErrorCode::DataMoveFailed,
+        format!(
+            "the move from before the rename failed ({}) and then {problem}, so things are not as they were: {restore}",
+            error.message
+        ),
+    )
+    .with_details(serde_json::json!({ "step": "undo", "from": old, "to": new, "backup": backup }))
+}
+
 fn inject(fail_at: Option<Step>, step: Step) -> Result<()> {
     if fail_at == Some(step) {
         Err(Error::new(ErrorCode::Io, "injected failure"))
@@ -526,12 +699,19 @@ struct Undo {
 }
 
 impl Undo {
-    fn run(self) {
+    /// Puts things back, or says what it couldn't put back.
+    fn run(self) -> std::result::Result<(), String> {
         if let Some((backup, old)) = &self.renamed {
             if old.is_file() {
                 let _ = fs::remove_file(old);
             }
-            let _ = fs::rename(backup, old);
+            if let Err(error) = fs::rename(backup, old) {
+                return Err(format!(
+                    "couldn't rename {} back to {} ({error})",
+                    backup.display(),
+                    old.display()
+                ));
+            }
         }
         match &self.created_dir {
             Some(dir) => {
@@ -547,5 +727,6 @@ impl Undo {
                 }
             }
         }
+        Ok(())
     }
 }

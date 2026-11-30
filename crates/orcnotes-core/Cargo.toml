@@ -21,6 +21,12 @@ similar = "3.2.1"
 tempfile = "3.27.0"
 time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
 
+# Reading SQLite's file locks on the old database before the move from OR
+# Notes, without opening it (rename track, review B2).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+nix = { version = "0.32.0", features = ["fs"] }
+
 [lints]
 workspace = true
 
