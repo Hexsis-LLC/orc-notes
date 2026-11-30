@@ -402,6 +402,10 @@ Changed on 2026-11-30: the owner changed how releases are built and published, r
 
 Accepted on 2026-11-30. The owner said: "Remove GitHub CLI from the tool versions. I think that's something that we can keep as a machine dependency, and remove it from ASDF, please. Right now, my global GH CLI does not work because ASDF is picking it up." asdf's `gh` shim, which `scripts/bootstrap.sh` put first on `PATH` through the `github-cli` plugin, shadowed the owner's own `gh` in every folder outside this repository, where it failed with "No version is set for command gh". So GitHub CLI is a machine prerequisite beside asdf and Git: `.tool-versions` no longer pins it, and each machine installs it outside asdf, from [cli.github.com](https://cli.github.com) or with its package manager. `scripts/bootstrap.sh` checks no `gh` version, and refuses when `gh` isn't on `PATH`, or when it still resolves to asdf's shim. This makes an exception to [Manage all project tooling with asdf](#manage-all-project-tooling-with-asdf); [setup.md](development/setup.md) says how.
 
+## Push README changes straight to main
+
+Accepted on 2026-11-30. The owner said: "Push direct to main on README stuff." So changes to the root `README.md` are pushed straight to `main` on `Hexsis-LLC/orc-notes`, which has no branch protection, with no pull request; every other change still goes through a pull request and its review ([decision](#review-every-pull-request-with-a-separate-agent)).
+
 ## Open
 
 - **When the repository goes public:** it must be public before the first release ([decision](#ship-one-bundle-from-github-releases-macos-first)), and the owner makes it public after a check of its history for secrets ([decision](#release-orc-notes-unsigned-through-our-own-homebrew-tap)); the date isn't set.
