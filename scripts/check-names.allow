@@ -1,0 +1,55 @@
+# Where a name from before the rename to Orc Notes may stay (rename track
+# FR-012). scripts/check-names.sh reads it; its header says the format.
+# Every line says why. Prefer a line rule to a whole file.
+
+# Records of their day, which keep the names they were written with.
+.cadre/** # Cadre's archives, receipts, and journals are history, its context files change only through an approved refresh (AC-013), and the rename's tracks name what they rename
+docs/adr/** # dated records: each keeps its text above its dated amendment notes
+docs/product-decisions.md # the owner's register: Accepted paragraphs keep the names of their day, with dated Changed notes
+docs/design/prototypes/** # the prototypes the owner reviewed, kept as they were
+
+# Code and docs whose job is the rename.
+scripts/check-names.sh # the check names the patterns it looks for
+scripts/check-names.allow # this list names what it allows
+docs/operations/rename-from-or-notes.md # the runbook for leaving OR Notes
+crates/orcnotes-core/src/names.rs # names::legacy holds every old name the code still recognises
+crates/orcnotes-core/src/data_move.rs # moves the old data folder, which its docs and marker text name
+crates/orcnotes-core/src/renamed.rs # refuses old variables and references
+crates/orcnotes-core/tests/data_move.rs # tests of the move build an old data folder
+crates/orcnotes-core/tests/renamed.rs # tests of old variables and references
+crates/orcnotes/tests/data_move.rs # tests of the move build an old data folder
+crates/orcnotes/tests/old_inputs.rs # tests of ENV_VAR_RENAMED and REFERENCE_SCHEME_RENAMED
+crates/orcnotes/tests/old_installs.rs # tests of LEGACY_INSTALL_FOUND build old installs
+crates/orcnotes/tests/support/mod.rs # the harness clears any inherited ORNOTES_ variable
+scripts/install-cli.sh # refuses while the old CLI is in ~/.local/bin
+apps/desktop/src/lib/nav/open.ts # the router rewrites old links
+apps/desktop/src/lib/nav/deep-links.ts # the app opens old links
+apps/desktop/src/lib/markdown/parse.ts # old links in Markdown route in the app
+apps/desktop/src/lib/components/DataMovedNotice.svelte # says the data moved from OR Notes
+apps/desktop/src-tauri/src/deep_link.rs # the app opens old links
+apps/desktop/src-tauri/tests/config.rs # pins the old scheme the app registers
+apps/desktop/src-tauri/tests/data_move_record.rs # the record names the old folder
+apps/desktop/src-tauri/tests/deep_link.rs # tests of old links
+apps/desktop/src/lib/nav/deep-links.test.ts # tests of old links
+apps/desktop/src/lib/markdown/Markdown.test.ts # tests of old links in Markdown
+apps/desktop/src/lib/components/shell/Toaster.svelte.test.ts # tests the old-link toast
+apps/desktop/src/routes/workspaces.svelte.test.ts # tests the moved-data notice
+apps/desktop/src/routes/about/about.svelte.test.ts # tests the moved-data row, and the repository until T6.1
+apps/desktop/src-tauri/tauri.conf.json :: ^[[:space:]]*"ornotes"$ # the app registers the old scheme to open old links
+
+# Lines that describe the rename.
+crates/orcnotes/src/skill.rs :: LEGACY_INSTALL_FOUND|OR Notes wrote|old `ornotes|old CLI # the leftovers check names what it looks for
+skills/orcnotes/SKILL.md :: called OR Notes|from OR Notes|was OR Notes|the rename|old `ornotes|An `ornotes`|ENV_VAR_RENAMED|LEGACY_INSTALL_FOUND # the skill explains the move from OR Notes
+docs/development/cli.md :: was OR Notes|from OR Notes|the rename # the upgrade from 0.2.x says what OR Notes was
+docs/development/setup.md :: the rename # removing the old CLI under asdf
+docs/README.md :: ran OR Notes # indexes the runbook for leaving OR Notes
+apps/desktop/src-tauri/src/commands.rs :: from OR Notes # the command that reads the move's record
+apps/desktop/src/lib/api/types.ts :: from OR Notes # the move's record type
+apps/desktop/src/lib/prefs/preferences.svelte.ts :: from OR Notes # the moved-data notice's preference
+apps/desktop/src/routes/+page.svelte :: from OR Notes # shows the moved-data notice
+apps/desktop/src/routes/about/+page.svelte :: from OR Notes # the moved-data row in Settings
+
+# Until the owner renames the repository to Hexsis-LLC/orc-notes; T6.1
+# changes these and removes both lines.
+* :: (exaby73|Hexsis-LLC)/or-notes # the repository keeps its old address until the owner renames it (T6.1)
+docs/development/setup.md :: ^cd or-notes$ # the clone's folder, beside the clone URL (T6.1)

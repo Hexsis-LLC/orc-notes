@@ -17,7 +17,7 @@ mod given_a_new_repository {
             let mut test = TestStore::new();
             let id = test
                 .store
-                .write(|tx| workspace::init(tx, &repo("or_notes"), None, &InitSource::Baseline))
+                .write(|tx| workspace::init(tx, &repo("orc_notes"), None, &InitSource::Baseline))
                 .unwrap()
                 .id;
             (test, id)
@@ -28,9 +28,9 @@ mod given_a_new_repository {
             let (mut test, _) = act();
             let found = test
                 .store
-                .read(|tx| workspace::find(tx, &repo("or_notes")))
+                .read(|tx| workspace::find(tx, &repo("orc_notes")))
                 .unwrap();
-            assert_eq!(found.name, "or-notes");
+            assert_eq!(found.name, "orc-notes");
         }
 
         // The Baseline is a contract with the skill, so it is pinned exactly.

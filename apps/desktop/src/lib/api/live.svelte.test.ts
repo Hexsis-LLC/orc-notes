@@ -31,7 +31,7 @@ describe('Given a live query over the workspaces', () => {
 	let stop: () => void;
 
 	beforeEach(async () => {
-		backend = mockBackend({ workspaces: () => cards('or-notes') });
+		backend = mockBackend({ workspaces: () => cards('orc-notes') });
 		stop = $effect.root(() => {
 			query = live(() => api.workspaces());
 		});
@@ -46,7 +46,7 @@ describe('Given a live query over the workspaces', () => {
 	});
 
 	it('Then it holds the first result', () => {
-		expect(query.value?.workspaces.map((w) => w.name)).toEqual(['or-notes']);
+		expect(query.value?.workspaces.map((w) => w.name)).toEqual(['orc-notes']);
 	});
 
 	it('Then it has finished loading', () => {
@@ -55,13 +55,13 @@ describe('Given a live query over the workspaces', () => {
 
 	describe('When the backend reports a data change', () => {
 		beforeEach(async () => {
-			backend.set({ workspaces: () => cards('or-notes', 'skills') });
+			backend.set({ workspaces: () => cards('orc-notes', 'skills') });
 			await emitDataChanged();
 			await settle();
 		});
 
 		it('Then it holds the new result', () => {
-			expect(query.value?.workspaces.map((w) => w.name)).toEqual(['or-notes', 'skills']);
+			expect(query.value?.workspaces.map((w) => w.name)).toEqual(['orc-notes', 'skills']);
 		});
 	});
 
@@ -107,7 +107,7 @@ describe('Given a live query over the workspaces', () => {
 		});
 
 		it('Then it keeps the last good value', () => {
-			expect(query.value?.workspaces.map((w) => w.name)).toEqual(['or-notes']);
+			expect(query.value?.workspaces.map((w) => w.name)).toEqual(['orc-notes']);
 		});
 	});
 });
@@ -116,7 +116,7 @@ describe('Given a live query that was stopped', () => {
 	let backend: Backend;
 
 	beforeEach(async () => {
-		backend = mockBackend({ workspaces: () => cards('or-notes') });
+		backend = mockBackend({ workspaces: () => cards('orc-notes') });
 		const stop = $effect.root(() => {
 			live(() => api.workspaces());
 		});
@@ -136,26 +136,26 @@ describe('Given a live query that was stopped', () => {
 describe('Given a live query keyed by the workspace it reads', () => {
 	let query: LiveQuery<Awaited<ReturnType<typeof api.workspace>>>;
 	let stop: () => void;
-	const route = $state({ workspace: 'or-notes' });
+	const route = $state({ workspace: 'orc-notes' });
 
 	beforeEach(async () => {
 		mockBackend({
 			workspace: ({ workspace }) =>
-				workspace === 'or-notes'
+				workspace === 'orc-notes'
 					? {
 							workspace: {
-								name: 'or-notes',
+								name: 'orc-notes',
 								repo_root: null,
 								created_at: '',
 								last_activity_at: null
 							},
 							sessions: [],
 							workflows: [],
-							reference: 'orcnotes://or-notes'
+							reference: 'orcnotes://orc-notes'
 						}
 					: new Promise(() => {})
 		});
-		route.workspace = 'or-notes';
+		route.workspace = 'orc-notes';
 		stop = $effect.root(() => {
 			query = live(() => api.workspace(route.workspace), { key: () => route.workspace });
 		});
@@ -185,7 +185,7 @@ describe('Given a live query whose read fails after a success', () => {
 	let stop: () => void;
 
 	beforeEach(async () => {
-		backend = mockBackend({ workspaces: () => cards('or-notes') });
+		backend = mockBackend({ workspaces: () => cards('orc-notes') });
 		stop = $effect.root(() => {
 			live(() => api.workspaces());
 		});
@@ -211,7 +211,7 @@ describe('Given a live query whose read fails after a success', () => {
 
 	describe('When the read succeeds again', () => {
 		beforeEach(async () => {
-			backend.set({ workspaces: () => cards('or-notes') });
+			backend.set({ workspaces: () => cards('orc-notes') });
 			await emitDataChanged();
 			await settle();
 		});

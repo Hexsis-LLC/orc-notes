@@ -30,7 +30,7 @@ mod given_the_app_s_own_pages {
     #[test]
     fn then_tauri_localhost_loads() {
         assert_eq!(
-            decide(&url("tauri://localhost/w/or-notes/list"), &mac(), None),
+            decide(&url("tauri://localhost/w/orc-notes/list"), &mac(), None),
             Decision::Load
         );
     }

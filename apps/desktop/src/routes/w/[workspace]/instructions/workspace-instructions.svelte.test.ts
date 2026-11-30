@@ -6,7 +6,7 @@ import { settle, testWorkflows } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
 vi.mock('$app/state', () => ({
-	page: { params: { workspace: 'or-notes' }, url: new URL('http://app/w/or-notes/instructions') }
+	page: { params: { workspace: 'orc-notes' }, url: new URL('http://app/w/orc-notes/instructions') }
 }));
 
 const workflows = [
@@ -30,7 +30,7 @@ describe('Given a workspace with instruction i6 and the work workflow', () => {
 						harness: null,
 						cadence: 'start',
 						text: 'Deliver through Cadre.',
-						reference: 'orcnotes://or-notes/instruction/i6'
+						reference: 'orcnotes://orc-notes/instruction/i6'
 					}
 				],
 				workflows

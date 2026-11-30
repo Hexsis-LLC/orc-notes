@@ -112,7 +112,7 @@ pub fn validate_name(text: &str, what: &str) -> Result<()> {
 }
 
 /// Turns a folder name into a workspace slug, such as `Orc Notes` into
-/// `or-notes`.
+/// `orc-notes`.
 pub fn slugify(text: &str) -> String {
     let mut slug = String::new();
     for c in text.chars() {

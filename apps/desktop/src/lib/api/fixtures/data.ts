@@ -7,13 +7,13 @@ export const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISO
 
 export const workspaces: WorkspaceCard[] = [
 	{
-		name: 'or-notes',
+		name: 'orc-notes',
 		repo_root: '~/dev/hexsis/internal/or_notes',
 		created_at: minutesAgo(4000),
 		last_activity_at: minutesAgo(23),
 		open_sessions: 1,
 		waiting_on_human: 2,
-		reference: 'orcnotes://or-notes'
+		reference: 'orcnotes://orc-notes'
 	},
 	{
 		name: 'skills',
@@ -234,7 +234,7 @@ Option 1. The review found nothing left to fix.
 Say \`ship\` or list your changes in the skills-refresh chat.`;
 
 export const entries: Record<string, FixtureEntry[]> = {
-	'or-notes': [
+	'orc-notes': [
 		entry({
 			id: 'e4',
 			title: 'Desktop app track (Tauri + SvelteKit, read-only)',
@@ -432,14 +432,14 @@ export const entries: Record<string, FixtureEntry[]> = {
 				v(
 					300,
 					['created'],
-					'The plan needs this before the design pause.\n\nSee `orcnotes://or-notes/entry/e4`.',
+					'The plan needs this before the design pause.\n\nSee `orcnotes://orc-notes/entry/e4`.',
 					'open',
 					'Decide whether the app shows each session log'
 				),
 				v(
 					95,
 					['status', 'human_note'],
-					'The plan needs this before the design pause.\n\nSee `orcnotes://or-notes/entry/e4`.',
+					'The plan needs this before the design pause.\n\nSee `orcnotes://orc-notes/entry/e4`.',
 					'asked',
 					'Decide whether the app shows each session log',
 					logNote
@@ -578,7 +578,7 @@ export const entries: Record<string, FixtureEntry[]> = {
 };
 
 export const fog: Record<string, FogItem[]> = {
-	'or-notes': [
+	'orc-notes': [
 		{
 			id: 'f1',
 			title: 'Does the app need a menu bar extra?',
@@ -631,7 +631,7 @@ export const fog: Record<string, FogItem[]> = {
 };
 
 export const logLines: Record<string, LogLine[]> = {
-	'or-notes/orchestrator': Array.from({ length: 130 }, (_, i) => {
+	'orc-notes/orchestrator': Array.from({ length: 130 }, (_, i) => {
 		const samples: [string, string[]][] = [
 			['Owner picked treatment A, quiet neutral, for the desktop app.', ['e30']],
 			['Approved the desktop-app revise under rule 4: a Log tab on each session.', ['e23']],
@@ -689,7 +689,7 @@ export const instructions: Instruction[] = [
 		harness: null,
 		cadence: 'start',
 		text: 'Deliver every change through Cadre, and read .cadre/workflow.md first.',
-		reference: 'orcnotes://or-notes/instruction/i6'
+		reference: 'orcnotes://orc-notes/instruction/i6'
 	},
 	{
 		id: 'i7',
@@ -697,6 +697,6 @@ export const instructions: Instruction[] = [
 		harness: null,
 		cadence: 'every:20',
 		text: 'Run task check before you push.',
-		reference: 'orcnotes://or-notes/instruction/i7'
+		reference: 'orcnotes://orc-notes/instruction/i7'
 	}
 ];

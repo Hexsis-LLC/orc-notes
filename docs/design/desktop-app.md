@@ -276,7 +276,7 @@ A unit test checks that every text colour reaches 4.5:1 on every surface it's se
 
 - A control's name contains the text it shows (WCAG's Label in Name): the refresh button is "Refresh ⌘R", a version link is "v2", and a roll-up's done of total is "1/4 inside done: show what's inside e4".
 - What only a glyph or a number shows is named in visually hidden text (`.visually-hidden`), not `aria-label` on a `span`, which assistive technology ignores: "2 waiting on you inside", "1 open fog", "3 blocked inside".
-- Each human note is a region named for its entry, "Note for you on or-notes e30", so Waiting on you's notes are told apart. A note's `##` sections are headings one level under "Note for you".
+- Each human note is a region named for its entry, "Note for you on orc-notes e30", so Waiting on you's notes are told apart. A note's `##` sections are headings one level under "Note for you".
 
 ### Icons and glyphs
 

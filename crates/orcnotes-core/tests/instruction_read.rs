@@ -298,7 +298,7 @@ mod given_the_instruction_reference_forms {
         fn then_it_round_trips() {
             let forms = [
                 Reference::new("", Target::Instruction("i3".to_owned())),
-                Reference::new("or-notes", Target::Instruction("i6".to_owned())),
+                Reference::new("orc-notes", Target::Instruction("i6".to_owned())),
             ];
             let parsed: Vec<Reference> = forms
                 .iter()

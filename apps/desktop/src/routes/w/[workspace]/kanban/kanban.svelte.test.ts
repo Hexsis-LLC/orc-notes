@@ -6,11 +6,11 @@ import { workspaceContext } from '$lib/components/workspace/context';
 import { settle, summary, testSessions, testWorkflows } from '$lib/testing/entries';
 import Page from './+page.svelte';
 
-const state = vi.hoisted(() => ({ url: new URL('http://app/w/or-notes/kanban') }));
+const state = vi.hoisted(() => ({ url: new URL('http://app/w/orc-notes/kanban') }));
 vi.mock('$app/state', () => ({
 	page: {
 		get params() {
-			return { workspace: 'or-notes' };
+			return { workspace: 'orc-notes' };
 		},
 		get url() {
 			return state.url;
@@ -26,14 +26,14 @@ const entries = [
 ];
 
 async function show(search: string) {
-	state.url = new URL(`http://app/w/or-notes/kanban${search}`);
+	state.url = new URL(`http://app/w/orc-notes/kanban${search}`);
 	render(Page, {
 		context: workspaceContext({
 			value: {
-				workspace: { name: 'or-notes', repo_root: null, created_at: '', last_activity_at: null },
+				workspace: { name: 'orc-notes', repo_root: null, created_at: '', last_activity_at: null },
 				sessions: testSessions,
 				workflows: testWorkflows,
-				reference: 'orcnotes://or-notes'
+				reference: 'orcnotes://orc-notes'
 			}
 		})
 	});

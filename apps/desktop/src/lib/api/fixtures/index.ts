@@ -529,7 +529,7 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		list(String(workspace));
 		return {
 			instructions:
-				workspace === 'or-notes' ? instructions.filter((i) => i.layer === 'workspace') : [],
+				workspace === 'orc-notes' ? instructions.filter((i) => i.layer === 'workspace') : [],
 			workflows
 		};
 	},

@@ -27,7 +27,7 @@ const body = [
 	'',
 	'![diagram](https://example.com/diagram.png)',
 	'',
-	'[the entry](orcnotes://or-notes/entry/e12) and [the docs](https://example.com/docs) and [a trap](javascript:alert(1))'
+	'[the entry](orcnotes://orc-notes/entry/e12) and [the docs](https://example.com/docs) and [a trap](javascript:alert(1))'
 ].join('\n');
 
 describe('Given an entry body with hostile Markdown', () => {
@@ -36,7 +36,7 @@ describe('Given an entry body with hostile Markdown', () => {
 
 	beforeEach(() => {
 		goto.mockReset();
-		backend = mockBackend({ resolve_reference: () => ({ route: '/w/or-notes/entry/e12' }) });
+		backend = mockBackend({ resolve_reference: () => ({ route: '/w/orc-notes/entry/e12' }) });
 		container = render(Markdown, { source: body }).container;
 	});
 
@@ -84,7 +84,7 @@ describe('Given an entry body with hostile Markdown', () => {
 		});
 
 		it('Then the app routes it', () => {
-			expect(goto).toHaveBeenCalledWith('/w/or-notes/entry/e12');
+			expect(goto).toHaveBeenCalledWith('/w/orc-notes/entry/e12');
 		});
 	});
 
@@ -101,13 +101,13 @@ describe('Given an entry body with hostile Markdown', () => {
 
 describe('Given link URLs', () => {
 	it('When one is orcnotes://, then it routes in the app', () => {
-		expect(linkKind('orcnotes://or-notes/entry/e1')).toBe('app');
+		expect(linkKind('orcnotes://orc-notes/entry/e1')).toBe('app');
 	});
 
 	// A link from before the rename routes in the app, which rewrites it
 	// (rename track FR-007).
 	it('Then an old ornotes:// link routes in the app too', () => {
-		expect(linkKind('ornotes://or-notes/entry/e1')).toBe('app');
+		expect(linkKind('ornotes://orc-notes/entry/e1')).toBe('app');
 	});
 
 	it('When one is mailto:, then it opens externally', () => {

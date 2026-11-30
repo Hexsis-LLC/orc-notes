@@ -14,7 +14,7 @@ import { addressOf, trail } from './places';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(() => Promise.resolve()) }));
 
-const key = 'or-notes/e12';
+const key = 'orc-notes/e12';
 const label = 'e12, Pick a design';
 
 /** The screen the pages change in, and e12's item on Waiting on you. */
@@ -23,7 +23,7 @@ function waitingPage() {
 		<div data-screen>
 			<ol>
 				<li data-place="${key}" data-place-label="${label}">
-					<a href="/w/or-notes/entry/e12" data-via="/w/or-notes/map?focus=e12">Pick a design</a>
+					<a href="/w/orc-notes/entry/e12" data-via="/w/orc-notes/map?focus=e12">Pick a design</a>
 				</li>
 			</ol>
 		</div>`;
@@ -78,8 +78,8 @@ describe("Given e12's item on Waiting on you", () => {
 
 		it("Then it opens e12's place on the map, and then e12 over it", () => {
 			expect(vi.mocked(goto).mock.calls.map(([to]) => to)).toEqual([
-				'/w/or-notes/map?focus=e12',
-				'/w/or-notes/entry/e12'
+				'/w/orc-notes/map?focus=e12',
+				'/w/orc-notes/entry/e12'
 			]);
 		});
 
@@ -199,7 +199,7 @@ describe('Given e12 opened from a reused page, whose next read will be held back
 			const back = comeBack();
 			await new Promise((resolve) => setTimeout(resolve, 150));
 			document.querySelector('ol')!.innerHTML =
-				`<li data-place="${key}" data-place-label="${label}"><a href="/w/or-notes/entry/e12">Pick a design</a></li>`;
+				`<li data-place="${key}" data-place-label="${label}"><a href="/w/orc-notes/entry/e12">Pick a design</a></li>`;
 			release();
 			await back;
 		});
@@ -330,17 +330,17 @@ function leave(crumbs: { label: string; id?: string }[]) {
 describe('Given the list, then e4 opened from it', () => {
 	beforeEach(() => {
 		arriveAt(3, 'enter');
-		leave([{ label: 'or-notes' }, { label: 'List' }]);
+		leave([{ label: 'orc-notes' }, { label: 'List' }]);
 		arriveAt(4, 'link');
 	});
 
 	it('When the toolbar renders, then Back names the list', () => {
-		expect(journey.backLabel).toBe('or-notes · List');
+		expect(journey.backLabel).toBe('orc-notes · List');
 	});
 
 	describe('When Back returns to the list', () => {
 		beforeEach(() => {
-			leave([{ label: 'or-notes' }, { id: 'e4', label: 'Desktop app track' }]);
+			leave([{ label: 'orc-notes' }, { id: 'e4', label: 'Desktop app track' }]);
 			arriveAt(3, 'popstate');
 		});
 

@@ -25,8 +25,8 @@ describe('Given the Open reference field', () => {
 		goto.mockReset();
 		mockBackend({
 			resolve_reference: ({ reference }) => {
-				if (reference === 'orcnotes://or-notes/entry/e12') {
-					return { route: '/w/or-notes/entry/e12' };
+				if (reference === 'orcnotes://orc-notes/entry/e12') {
+					return { route: '/w/orc-notes/entry/e12' };
 				}
 				throw {
 					code: 'INVALID_REFERENCE',
@@ -44,10 +44,10 @@ describe('Given the Open reference field', () => {
 	});
 
 	describe('When a valid reference is opened', () => {
-		beforeEach(() => open('orcnotes://or-notes/entry/e12'));
+		beforeEach(() => open('orcnotes://orc-notes/entry/e12'));
 
 		it('Then the app goes to its route', () => {
-			expect(goto).toHaveBeenCalledWith('/w/or-notes/entry/e12');
+			expect(goto).toHaveBeenCalledWith('/w/orc-notes/entry/e12');
 		});
 	});
 

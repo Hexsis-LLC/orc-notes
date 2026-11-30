@@ -26,11 +26,12 @@ tasks:
       - task: app:fmt
 
   check:
-    desc: Check the front end, then check formatting, run clippy with warnings denied, and run every test
+    desc: Check the front end, check that no name from before the rename to Orc Notes is left, then check formatting, run clippy with warnings denied, and run every test
     cmds:
       # The desktop app's Rust crate embeds the built front end, so the front
       # end's checks and build run before any cargo step.
       - task: app:check
+      - ./scripts/check-names.sh
       - cargo fmt --all --check
       - cargo clippy --locked --workspace --all-targets -- -D warnings
       - cargo test --locked --workspace --exclude orcnotes-desktop

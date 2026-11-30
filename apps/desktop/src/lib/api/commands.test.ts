@@ -48,13 +48,13 @@ describe('Given a backend', () => {
 	describe('When the session log is read with a cursor', () => {
 		beforeEach(async () => {
 			backend = mockBackend({ session_log: () => ({ lines: [], next_before: null }) });
-			await api.sessionLog('or-notes', 'orchestrator', 42);
+			await api.sessionLog('orc-notes', 'orchestrator', 42);
 		});
 
 		it('Then the command gets the workspace, session, and cursor', () => {
 			expect(backend.calls[0]).toEqual({
 				command: 'session_log',
-				args: { workspace: 'or-notes', session: 'orchestrator', before: 42 }
+				args: { workspace: 'orc-notes', session: 'orchestrator', before: 42 }
 			});
 		});
 	});
@@ -68,7 +68,7 @@ describe('Given a backend', () => {
 					throw { code: 'ENTRY_NOT_FOUND', message: 'No entry e9.', details: { entry: 'e9' } };
 				}
 			});
-			failure = await api.entry('or-notes', 'e9').catch((reason: unknown) => reason);
+			failure = await api.entry('orc-notes', 'e9').catch((reason: unknown) => reason);
 		});
 
 		it('Then it rejects with an ApiError', () => {

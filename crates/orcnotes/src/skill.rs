@@ -300,7 +300,7 @@ fn leftovers(cwd: &Path) -> Result<Vec<Leftover>> {
     Ok(found)
 }
 
-/// Every executable named `ornotes` in a PATH folder, once each.
+/// Every old `ornotes` executable in a PATH folder, once each.
 fn old_binaries_on_path() -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     let Some(path) = std::env::var_os("PATH") else {
@@ -315,8 +315,8 @@ fn old_binaries_on_path() -> Vec<PathBuf> {
     found
 }
 
-/// When `binary` is asdf's `ornotes` shim, the install folders of the asdf
-/// Rusts whose `bin` holds an `ornotes`, which may be none for a stale shim.
+/// When `binary` is asdf's shim for the old `ornotes`, the install folders of
+/// the asdf Rusts whose `bin` holds one, which may be none for a stale shim.
 fn asdf_rust_roots(binary: &Path) -> Option<Vec<PathBuf>> {
     let data = std::env::var_os("ASDF_DATA_DIR")
         .filter(|dir| !dir.is_empty())
@@ -341,8 +341,8 @@ fn asdf_rust_roots(binary: &Path) -> Option<Vec<PathBuf>> {
     Some(roots)
 }
 
-/// `~/.local` when `binary` is `~/.local/bin/ornotes`, where `task install`
-/// put the old CLI with `cargo install`.
+/// `~/.local` when `binary` is the old CLI at `~/.local/bin/ornotes`, which
+/// `task install` put there with `cargo install`.
 fn cargo_install_root(binary: &Path) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
     let root = PathBuf::from(home).join(".local");

@@ -41,7 +41,7 @@ const sections = [
 describe('Given a human note in the six-section shape', () => {
 	describe('When it shows under a level-2 "Note for you"', () => {
 		beforeEach(() => {
-			render(HumanNote, { note, workspace: 'or-notes', entry: 'e30', session: 'orchestrator' });
+			render(HumanNote, { note, workspace: 'orc-notes', entry: 'e30', session: 'orchestrator' });
 		});
 
 		it('Then its six sections are level-3 headings, in order', () => {
@@ -55,7 +55,7 @@ describe('Given a human note in the six-section shape', () => {
 		beforeEach(() => {
 			render(HumanNote, {
 				note,
-				workspace: 'or-notes',
+				workspace: 'orc-notes',
 				entry: 'e30',
 				session: 'orchestrator',
 				level: 4

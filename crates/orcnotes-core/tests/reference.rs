@@ -7,27 +7,27 @@ mod given_a_reference_of_each_form {
 
     fn setup() -> Vec<Reference> {
         vec![
-            Reference::new("or-notes", Target::Workspace),
-            Reference::new("or-notes", Target::Session("Ship it ✓ 50%".to_owned())),
-            Reference::new("or-notes", Target::Entry("e12".to_owned())),
+            Reference::new("orc-notes", Target::Workspace),
+            Reference::new("orc-notes", Target::Session("Ship it ✓ 50%".to_owned())),
+            Reference::new("orc-notes", Target::Entry("e12".to_owned())),
             Reference::new(
-                "or-notes",
+                "orc-notes",
                 Target::Version {
                     entry: "e12".to_owned(),
                     version: 3,
                 },
             ),
             Reference::new(
-                "or-notes",
+                "orc-notes",
                 Target::Compare {
                     entry: "e12".to_owned(),
                     from: 1,
                     to: 3,
                 },
             ),
-            Reference::new("or-notes", Target::HumanNote("e12".to_owned())),
-            Reference::new("or-notes", Target::View(ViewFilter::default())),
-            Reference::new("or-notes", Target::View(every_filter())),
+            Reference::new("orc-notes", Target::HumanNote("e12".to_owned())),
+            Reference::new("orc-notes", Target::View(ViewFilter::default())),
+            Reference::new("orc-notes", Target::View(every_filter())),
         ]
     }
 
@@ -51,22 +51,22 @@ mod given_the_adr_0003_forms {
 
     #[test]
     fn when_a_workspace_reference_is_built_then_it_is_the_workspace_form() {
-        let built = Reference::new("or-notes", Target::Workspace).to_string();
+        let built = Reference::new("orc-notes", Target::Workspace).to_string();
 
-        assert_eq!(built, "orcnotes://or-notes");
+        assert_eq!(built, "orcnotes://orc-notes");
     }
 
     #[test]
     fn when_a_human_note_reference_is_built_then_it_is_the_human_note_form() {
-        let built = Reference::new("or-notes", Target::HumanNote("e12".to_owned())).to_string();
+        let built = Reference::new("orc-notes", Target::HumanNote("e12".to_owned())).to_string();
 
-        assert_eq!(built, "orcnotes://or-notes/entry/e12/human-note");
+        assert_eq!(built, "orcnotes://orc-notes/entry/e12/human-note");
     }
 
     #[test]
     fn when_a_version_reference_is_built_then_it_is_the_version_form() {
         let built = Reference::new(
-            "or-notes",
+            "orc-notes",
             Target::Version {
                 entry: "e12".to_owned(),
                 version: 3,
@@ -74,13 +74,13 @@ mod given_the_adr_0003_forms {
         )
         .to_string();
 
-        assert_eq!(built, "orcnotes://or-notes/entry/e12/version/3");
+        assert_eq!(built, "orcnotes://orc-notes/entry/e12/version/3");
     }
 
     #[test]
     fn when_a_comparison_reference_is_built_then_it_is_the_compare_form() {
         let built = Reference::new(
-            "or-notes",
+            "orc-notes",
             Target::Compare {
                 entry: "e12".to_owned(),
                 from: 1,
@@ -89,16 +89,16 @@ mod given_the_adr_0003_forms {
         )
         .to_string();
 
-        assert_eq!(built, "orcnotes://or-notes/entry/e12/compare/1..3");
+        assert_eq!(built, "orcnotes://orc-notes/entry/e12/compare/1..3");
     }
 
     #[test]
     fn when_a_view_with_every_filter_is_built_then_its_filters_are_in_the_fixed_order() {
-        let built = Reference::new("or-notes", Target::View(every_filter())).to_string();
+        let built = Reference::new("orc-notes", Target::View(every_filter())).to_string();
 
         assert_eq!(
             built,
-            "orcnotes://or-notes/entries?session=s1&workflow=work&status=needs-human&group=waiting&needs-human=true&parent=e1&text=ship%20it&all=true&deleted=true"
+            "orcnotes://orc-notes/entries?session=s1&workflow=work&status=needs-human&group=waiting&needs-human=true&parent=e1&text=ship%20it&all=true&deleted=true"
         );
     }
 }
@@ -108,9 +108,10 @@ mod given_a_session_name_with_spaces_and_unicode {
 
     #[test]
     fn when_its_reference_is_built_then_the_name_is_percent_encoded() {
-        let built = Reference::new("or-notes", Target::Session("Ship it ✓".to_owned())).to_string();
+        let built =
+            Reference::new("orc-notes", Target::Session("Ship it ✓".to_owned())).to_string();
 
-        assert_eq!(built, "orcnotes://or-notes/session/Ship%20it%20%E2%9C%93");
+        assert_eq!(built, "orcnotes://orc-notes/session/Ship%20it%20%E2%9C%93");
     }
 }
 
@@ -124,7 +125,7 @@ mod given_a_view_with_false_flags {
             ..ViewFilter::default()
         };
 
-        let built = Reference::new("or-notes", Target::View(filter)).to_string();
+        let built = Reference::new("orc-notes", Target::View(filter)).to_string();
 
         assert!(!built.contains("all="));
     }
@@ -135,14 +136,15 @@ mod given_well_formed_reference_text {
 
     #[test]
     fn when_one_with_a_trailing_slash_is_parsed_then_it_names_the_entry() {
-        let parsed = reference::parse("orcnotes://or-notes/entry/e12/").unwrap();
+        let parsed = reference::parse("orcnotes://orc-notes/entry/e12/").unwrap();
 
         assert_eq!(parsed.target, Target::Entry("e12".to_owned()));
     }
 
     #[test]
     fn when_a_view_with_filters_out_of_order_is_parsed_then_it_has_those_filters() {
-        let parsed = reference::parse("orcnotes://or-notes/entries?group=done&session=s1").unwrap();
+        let parsed =
+            reference::parse("orcnotes://orc-notes/entries?group=done&session=s1").unwrap();
 
         assert_eq!(
             parsed.target,
@@ -160,27 +162,27 @@ mod given_malformed_reference_text {
 
     #[test]
     fn when_one_with_the_wrong_scheme_is_parsed_then_it_is_refused() {
-        assert_refused("https://or-notes/entry/e12");
+        assert_refused("https://orc-notes/entry/e12");
     }
 
     #[test]
     fn when_one_with_an_unknown_path_is_parsed_then_it_is_refused() {
-        assert_refused("orcnotes://or-notes/fog/f1");
+        assert_refused("orcnotes://orc-notes/fog/f1");
     }
 
     #[test]
     fn when_one_naming_entry_e0_is_parsed_then_it_is_refused() {
-        assert_refused("orcnotes://or-notes/entry/e0");
+        assert_refused("orcnotes://orc-notes/entry/e0");
     }
 
     #[test]
     fn when_one_comparing_a_single_version_is_parsed_then_it_is_refused() {
-        assert_refused("orcnotes://or-notes/entry/e12/compare/3");
+        assert_refused("orcnotes://orc-notes/entry/e12/compare/3");
     }
 
     #[test]
     fn when_one_naming_version_0_is_parsed_then_it_is_refused() {
-        assert_refused("orcnotes://or-notes/entry/e12/version/0");
+        assert_refused("orcnotes://orc-notes/entry/e12/version/0");
     }
 
     #[test]
@@ -190,37 +192,37 @@ mod given_malformed_reference_text {
 
     #[test]
     fn when_one_with_two_trailing_slashes_is_parsed_then_it_is_refused() {
-        assert_refused("orcnotes://or-notes/entry/e12//");
+        assert_refused("orcnotes://orc-notes/entry/e12//");
     }
 
     #[test]
     fn when_one_with_an_unknown_filter_is_parsed_then_it_is_refused() {
-        assert_refused("orcnotes://or-notes/entries?colour=red");
+        assert_refused("orcnotes://orc-notes/entries?colour=red");
     }
 
     #[test]
     fn when_one_with_a_repeated_filter_is_parsed_then_it_is_refused() {
-        assert_refused("orcnotes://or-notes/entries?status=todo&status=done");
+        assert_refused("orcnotes://orc-notes/entries?status=todo&status=done");
     }
 
     #[test]
     fn when_one_with_a_non_boolean_flag_is_parsed_then_it_is_refused() {
-        assert_refused("orcnotes://or-notes/entries?all=yes");
+        assert_refused("orcnotes://orc-notes/entries?all=yes");
     }
 
     #[test]
     fn when_one_with_an_unknown_group_is_parsed_then_it_is_refused() {
-        assert_refused("orcnotes://or-notes/entries?group=blocked");
+        assert_refused("orcnotes://orc-notes/entries?group=blocked");
     }
 
     #[test]
     fn when_one_with_a_malformed_percent_escape_is_parsed_then_it_is_refused() {
-        assert_refused("orcnotes://or-notes/session/s%2");
+        assert_refused("orcnotes://orc-notes/session/s%2");
     }
 
     #[test]
     fn when_one_with_filters_on_an_entry_is_parsed_then_it_is_refused() {
-        assert_refused("orcnotes://or-notes/entry/e12?all=true");
+        assert_refused("orcnotes://orc-notes/entry/e12?all=true");
     }
 }
 

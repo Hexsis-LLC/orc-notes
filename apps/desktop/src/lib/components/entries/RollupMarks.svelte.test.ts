@@ -22,8 +22,8 @@ const rollup: Rollup = {
 
 describe("Given e4's roll-up with e33 and e40 waiting on you inside", () => {
 	beforeEach(() => {
-		localStorage.setItem('orcnotes.view.or-notes', 'map');
-		render(RollupMarks, { props: { rollup, workspace: 'or-notes', entry: 'e4' } });
+		localStorage.setItem('orcnotes.view.orc-notes', 'map');
+		render(RollupMarks, { props: { rollup, workspace: 'orc-notes', entry: 'e4' } });
 		flushSync();
 	});
 
@@ -49,17 +49,17 @@ describe("Given e4's roll-up with e33 and e40 waiting on you inside", () => {
 			expect(links.map((a) => [a.textContent, a.getAttribute('href'), a.dataset.via])).toEqual([
 				[
 					'e33Pick a design treatment',
-					'/w/or-notes/entry/e33',
-					'/w/or-notes/map/entry/e12?focus=e33'
+					'/w/orc-notes/entry/e33',
+					'/w/orc-notes/map/entry/e12?focus=e33'
 				],
-				['e40Name the release', '/w/or-notes/entry/e40', '/w/or-notes/map/entry/e4?focus=e40']
+				['e40Name the release', '/w/orc-notes/entry/e40', '/w/orc-notes/map/entry/e4?focus=e40']
 			]);
 		});
 
 		it("Then each item is the entry's place, for the trail back", () => {
 			expect(
 				[...document.querySelectorAll<HTMLElement>('.list .item')].map((i) => i.dataset.place)
-			).toEqual(['or-notes/e33', 'or-notes/e40']);
+			).toEqual(['orc-notes/e33', 'orc-notes/e40']);
 		});
 	});
 
@@ -80,7 +80,7 @@ describe("Given e4's roll-up with e33 and e40 waiting on you inside", () => {
 describe('Given the roll-up on a Kanban card, which is one link', () => {
 	beforeEach(() => {
 		render(RollupMarks, {
-			props: { rollup, workspace: 'or-notes', entry: 'e4', interactive: false }
+			props: { rollup, workspace: 'orc-notes', entry: 'e4', interactive: false }
 		});
 		flushSync();
 	});
@@ -97,13 +97,13 @@ describe('Given the roll-up on a Kanban card, which is one link', () => {
 
 describe('Given the roll-up on a list row, in a workspace shown as the list', () => {
 	beforeEach(async () => {
-		localStorage.setItem('orcnotes.view.or-notes', 'list');
+		localStorage.setItem('orcnotes.view.orc-notes', 'list');
 		render(RollupMarks, {
 			props: {
 				rollup,
-				workspace: 'or-notes',
+				workspace: 'orc-notes',
 				entry: 'e4',
-				insideHref: '/w/or-notes/list?parent=e4'
+				insideHref: '/w/orc-notes/list?parent=e4'
 			}
 		});
 		flushSync();
@@ -113,13 +113,13 @@ describe('Given the roll-up on a list row, in a workspace shown as the list', ()
 
 	it("Then its done of total opens the list of e4's children, a level inside it", () => {
 		expect(screen.getByRole('link', { name: /show what's inside e4$/ }).getAttribute('href')).toBe(
-			'/w/or-notes/list?parent=e4'
+			'/w/orc-notes/list?parent=e4'
 		);
 	});
 
 	it('Then each waiting entry opens through the list, where Back lands on its row', () => {
 		expect(
 			[...document.querySelectorAll<HTMLAnchorElement>('.list a')].map((a) => a.dataset.via)
-		).toEqual(['/w/or-notes/list', '/w/or-notes/list']);
+		).toEqual(['/w/orc-notes/list', '/w/orc-notes/list']);
 	});
 });
