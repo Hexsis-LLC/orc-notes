@@ -45,6 +45,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const BODY_LIMIT: usize = 64 * 1024;
 /// How long a request other than the live stream may take.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a stopping service waits for open connections to finish.
+pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 /// How often the live stream sends a keep-alive.
 pub const KEEP_ALIVE: Duration = Duration::from_secs(15);
 
@@ -204,23 +206,45 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
     ));
 
     let app = router(Arc::clone(&state));
-    let mut stop = shutdown_rx;
-    let task = tokio::spawn(async move {
-        axum::serve(
-            listener,
-            app.into_make_service_with_connect_info::<SocketAddr>(),
-        )
-        .with_graceful_shutdown(async move {
-            let _ = stop.wait_for(|stopped| *stopped).await;
-        })
-        .await
-    });
+    let mut stop = shutdown_rx.clone();
+    let server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        let _ = stop.wait_for(|stopped| *stopped).await;
+    })
+    .into_future();
+    let task = tokio::spawn(serve_with_grace(server, shutdown_rx, SHUTDOWN_GRACE));
     Ok(Running {
         addr,
         state,
         shutdown: shutdown_tx,
         task,
     })
+}
+
+/// Runs `server` until it ends, but no longer than `grace` after `stop`
+/// fires: a client that stops reading its stream can hold a graceful shutdown
+/// open, and `SIGTERM` must still stop the service.
+pub async fn serve_with_grace<F>(
+    server: F,
+    mut stop: watch::Receiver<bool>,
+    grace: Duration,
+) -> std::io::Result<()>
+where
+    F: std::future::Future<Output = std::io::Result<()>>,
+{
+    let deadline = async move {
+        if stop.wait_for(|stopped| *stopped).await.is_err() {
+            std::future::pending::<()>().await;
+        }
+        tokio::time::sleep(grace).await;
+    };
+    tokio::select! {
+        result = server => result,
+        () = deadline => Ok(()),
+    }
 }
 
 /// The service's routes and middleware.
