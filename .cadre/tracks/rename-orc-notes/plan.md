@@ -2,10 +2,10 @@
 
 - Track: `rename-orc-notes`
 - Spec revision: 3
-- Plan revision: 3
+- Plan revision: 4
 - Status: approved
 
-Revision 2 changes no task: it brings the spec in line with what the owner's rule-5 approvals and PR #44's reviews A and B changed (FR-004, FR-005, FR-007, FR-008, FR-009, FR-012; `revisions/revision-2.md`). Their fixes landed in Phase 6's commit group `repository`, before T6.1 and T6.2 were recorded. Revision 3 changes no task either: it records the fixes of PR #44's review round 2, the data move rebuilt as a state machine with one commit point, the release-build mark, and the stricter names check (FR-004, FR-005, FR-008, FR-012, NFR-002, NFR-003, AC-005; `revisions/revision-3.md`). They landed on the branch after T6.1 and T6.2 were recorded.
+Revision 2 changes no task: it brings the spec in line with what the owner's rule-5 approvals and PR #44's reviews A and B changed (FR-004, FR-005, FR-007, FR-008, FR-009, FR-012; `revisions/revision-2.md`). Their fixes landed in Phase 6's commit group `repository`, before T6.1 and T6.2 were recorded. Revision 3 changes no task either: it records the fixes of PR #44's review round 2, the data move rebuilt as a state machine with one commit point, the release-build mark, and the stricter names check (FR-004, FR-005, FR-008, FR-012, NFR-002, NFR-003, AC-005; `revisions/revision-3.md`). They landed on the branch after T6.1 and T6.2 were recorded. Revision 4 adds Phase 7, the fixes of review round 3, which the owner chose to merge PR #44 without and track in issue #51 (they must land before the first Homebrew release), and makes the track-level verification Phase 8. The spec is unchanged: each fix makes the code meet FR-004, FR-005, FR-012, AC-005, or NFR-004 as written.
 
 Phase 1 records the owner's decision in the register now, in the planning pull request (`feat/rename-and-release`), and has no prerequisite. Every later phase starts only after PRs #22 and #38 have merged into `main` and the track branch has merged `main` (T2.1 checks and stops otherwise). Phase 2 does the mechanical rename behind one names module, so every later phase works on the new names. After Phase 2, two lanes run in parallel: **Lane A, the core and CLI** (Phase 3: the data-folder move and the strict refusals) and **Lane B, the desktop app** (Phase 4). Phase 5 (docs, ADRs, and the names check) joins both lanes. Phase 6 is the cutover: the repository rename, which the owner does, and the owner's machine. Before Phase 6's verification, the orchestrator runs a Cadre refresh that renames `.cadre/product.md`, `.cadre/guidelines.md`, `.cadre/tech-stack.md`, and the project's name, since a refresh needs no worker running; until then this spec overrides those files' names. Every refusal follows `.cadre/patterns/actionable-refusals.md`, every guard `.cadre/patterns/core-invariant-guards.md`, and every test `docs/development/writing-tests.md` and the `gwt-tester` skill. Every Svelte change uses the `svelte` MCP server and `svelte-autofixer`. Every phase ends with `task check` passing on its tree, and on the merged tree after the lanes join.
 
@@ -147,19 +147,58 @@ The repository is `Hexsis-LLC/orc-notes`, the owner's machine runs Orc Notes on 
 
 - Phase completion commit: pending
 
-## Phase 7: Track-level User Manual Verification
+## Phase 7: Review round 3 remediation (#51)
+
+- Phase dependencies: P5
+
+### Outcome
+
+The nine findings of PR #44's review round 3 (reviews 6108336800 and 6108272287), merged unfixed by the owner's choice and tracked in issue #51, are fixed test-first, one commit each, before the first Homebrew release. Manual verification: a separate agent reviews the diff, with the data move in full; `task check` passes.
+
+- [ ] T7.1 After the conflict's `keep_new` advice sends the next run down the old-path-missing branch, copy the other files from the backup before writing the record, so a move interrupted before step 7 still carries `settings.json`, the migration backups, and `logs/` over; test it by killing after the commit, changing the old database, following `keep_new`, and resolving (#51 Medium, review 6108336800; FR-004, AC-005).
+  - Task dependencies: none
+  - Commit group: data-keep-new-files
+- [ ] T7.2 Make the no-journal conflict's `keep_new` advice also leave a plain file at the old path, so an old binary stops there; assert the old path is a file in the CLI test (#51; FR-004).
+  - Task dependencies: none
+  - Commit group: conflict-marker
+- [ ] T7.3 Name an unreadable file that stops the move after its commit, in the message and `details.path`, with advice to make it readable (`chmod u+r`) or move it out, instead of the disk's (#51; FR-004, NFR-004).
+  - Task dependencies: none
+  - Commit group: unreadable-file
+- [ ] T7.4 Create the new data folder at `0700` in the same call, so a kill right after it can't leave it readable by others (#51; FR-004).
+  - Task dependencies: none
+  - Commit group: private-folder
+- [ ] T7.5 Add a stop between a copied file's temporary name and its rename, with a test that fails if a file appears at its own name before it's whole, and a test that runs the conflict's `keep_old` advice (#51; NFR-002, NFR-004).
+  - Task dependencies: none
+  - Commit group: move-tests
+- [ ] T7.6 Catch old names split across Rust `///` and `//!` doc comments or Markdown `>` quotes, or joined by a non-breaking space or `&nbsp;`, with tests (#51, review 6108272287; FR-012).
+  - Task dependencies: none
+  - Commit group: names-check
+- [ ] T7.7 Name the release mark once, in a `release_mark!()` macro both `RELEASE_MARK` and the build-time `option_env!` use, with a test (#51; FR-004).
+  - Task dependencies: none
+  - Commit group: release-mark
+- [ ] T7.8 Warn in `docs/operations/release.md` and `build-macos.sh` that a dry-run bundle is marked and moves real data if opened where the old data is (#51; FR-004).
+  - Task dependencies: none
+  - Commit group: dry-run-warning
+- [ ] T7.9 Name Orc Notes in `scripts/bootstrap.sh`'s header and drop its names-check allowlist rule (#51; FR-012).
+  - Task dependencies: none
+  - Commit group: bootstrap-name
+- [ ] T7.10 User Manual Verification
+
+- Phase completion commit: pending
+
+## Phase 8: Track-level User Manual Verification
 
 ### Outcome
 
 The human verifies the complete track against the approved specification and acceptance criteria, including AC-012 on the owner's machine and AC-013 after the Cadre refresh.
 
-- [ ] T7.1 User Manual Verification
+- [ ] T8.1 User Manual Verification
 
 - Phase completion commit: pending
 
 ## Approval
 
-The owner approved the specification and this plan on 2026-11-29. Revision 2 is approved by the orchestrator under standing rule 2, as review remediation within the approved scope. Revision 3 is approved by the orchestrator under standing rule 2, as remediation of review round 2.
+The owner approved the specification and this plan on 2026-11-29. Revision 2 is approved by the orchestrator under standing rule 2, as review remediation within the approved scope. Revision 3 is approved by the orchestrator under standing rule 2, as remediation of review round 2. Revision 4 is approved by the orchestrator under standing rule 2, as remediation of review round 3 (issue #51).
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->
