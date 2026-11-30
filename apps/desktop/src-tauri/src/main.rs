@@ -1,3 +1,19 @@
 fn main() {
+    // WebKitGTK's DMABUF renderer crashes the window on some graphics setups,
+    // so on Linux the app turns it off unless the person set the variable
+    // (src/webkit.rs, ADR 0014). This comes first, before `run` starts any
+    // thread, because setting a variable isn't thread-safe.
+    #[cfg(target_os = "linux")]
+    {
+        use orcnotes_desktop::webkit::{DMABUF_RENDERER, dmabuf_default};
+        if let Some(value) = dmabuf_default(std::env::var_os(DMABUF_RENDERER).as_deref()) {
+            // SAFETY: no other thread exists yet, so nothing reads or writes
+            // the environment while it changes.
+            #[allow(unsafe_code)]
+            unsafe {
+                std::env::set_var(DMABUF_RENDERER, value)
+            };
+        }
+    }
     orcnotes_desktop::run();
 }

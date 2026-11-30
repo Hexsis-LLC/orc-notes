@@ -17,6 +17,7 @@ pub mod tray;
 pub mod updater;
 pub mod versions;
 pub mod watcher;
+pub mod webkit;
 
 use state::{AppState, Host};
 use tauri::{Emitter, Manager};
