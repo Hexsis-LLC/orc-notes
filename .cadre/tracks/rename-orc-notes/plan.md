@@ -1,11 +1,11 @@
 # Plan: Rename OR Notes to Orc Notes
 
 - Track: `rename-orc-notes`
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 - Status: approved
 
-Revision 2 changes no task: it brings the spec in line with what the owner's rule-5 approvals and PR #44's reviews A and B changed (FR-004, FR-005, FR-007, FR-008, FR-009, FR-012; `revisions/revision-2.md`). Their fixes landed in Phase 6's commit group `repository`, before T6.1 and T6.2 were recorded.
+Revision 2 changes no task: it brings the spec in line with what the owner's rule-5 approvals and PR #44's reviews A and B changed (FR-004, FR-005, FR-007, FR-008, FR-009, FR-012; `revisions/revision-2.md`). Their fixes landed in Phase 6's commit group `repository`, before T6.1 and T6.2 were recorded. Revision 3 changes no task either: it records the fixes of PR #44's review round 2, the data move rebuilt as a state machine with one commit point, the release-build mark, and the stricter names check (FR-004, FR-005, FR-008, FR-012, NFR-002, NFR-003, AC-005; `revisions/revision-3.md`). They landed on the branch after T6.1 and T6.2 were recorded.
 
 Phase 1 records the owner's decision in the register now, in the planning pull request (`feat/rename-and-release`), and has no prerequisite. Every later phase starts only after PRs #22 and #38 have merged into `main` and the track branch has merged `main` (T2.1 checks and stops otherwise). Phase 2 does the mechanical rename behind one names module, so every later phase works on the new names. After Phase 2, two lanes run in parallel: **Lane A, the core and CLI** (Phase 3: the data-folder move and the strict refusals) and **Lane B, the desktop app** (Phase 4). Phase 5 (docs, ADRs, and the names check) joins both lanes. Phase 6 is the cutover: the repository rename, which the owner does, and the owner's machine. Before Phase 6's verification, the orchestrator runs a Cadre refresh that renames `.cadre/product.md`, `.cadre/guidelines.md`, `.cadre/tech-stack.md`, and the project's name, since a refresh needs no worker running; until then this spec overrides those files' names. Every refusal follows `.cadre/patterns/actionable-refusals.md`, every guard `.cadre/patterns/core-invariant-guards.md`, and every test `docs/development/writing-tests.md` and the `gwt-tester` skill. Every Svelte change uses the `svelte` MCP server and `svelte-autofixer`. Every phase ends with `task check` passing on its tree, and on the merged tree after the lanes join.
 
@@ -159,7 +159,7 @@ The human verifies the complete track against the approved specification and acc
 
 ## Approval
 
-The owner approved the specification and this plan on 2026-11-29. Revision 2 is approved by the orchestrator under standing rule 2, as review remediation within the approved scope.
+The owner approved the specification and this plan on 2026-11-29. Revision 2 is approved by the orchestrator under standing rule 2, as review remediation within the approved scope. Revision 3 is approved by the orchestrator under standing rule 2, as remediation of review round 2.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

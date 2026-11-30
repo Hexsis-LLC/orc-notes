@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":2,"planRevision":2,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"},{"path":"patterns/core-invariant-guards.md","sha256":"7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":3,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"},{"path":"patterns/core-invariant-guards.md","sha256":"7a71457e731df41da27d66271132227620b0f542b8c36d2a9527618e0ead79e2"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 2
-- Plan revision: 2
+- Spec revision: 3
+- Plan revision: 3
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -169,6 +169,9 @@ None.
 - Reviews A and B were fixed between T6.1 and the group's recording, test-first and one commit each. Review A: `1b967ad` (only an installed release build of the app moves the data), `a7c0a7b` (the app's `blocked` state), `71fd0c7` (the names check: any case, binary files, line rules allow only what they match), `c79c9ef`, `99d8d37`, `bea088c`, `8b5b250`, `7ee97c8`, `8103fdd`, `1c62596`, `e1e7679`. Review B: `9621704` (the lock in the parent folder; the folder claimed with `create_dir`), `c2d306a` (recovery from an interrupted move), `30bef82` (refuse while the old database is in use or changes; a failed undo reported truthfully), `f4e52d2` (a symbolic-linked old folder refused), `a7831ed` (only an `ornotes` OR Notes built is named), `761763a`. `8e48164` and `bace875` follow up. Spec revision 2 records what they change.
 - T6.2 (`bace875`): `task bench` passed. CLI reads average 9.4 ms and writes 10.9 ms; every desktop read command averages under 6 ms. Against `main` on the same machine (Phase 5's numbers), reads are 6 to 9% slower and writes about 10% faster, within NFR-003's 10%. PR #41 is still an open draft: it didn't land first, so its track is revised to the new names before it's implemented (FR-011).
 
+- Review round 2 (reviews 6107775555 and 6107773963) found two more crash windows in the move: a stale in-progress file made the next run delete the real `orcnotes.db`, and torn files from an interrupted file copy were kept. Rather than patch them, `06c128e` rebuilt the move as a state machine with one commit point (renaming the fsynced, checked copy to `orcnotes.db`): only temporary names before it, no deletes after it, every state shown by the file system. Tests kill it at each of ten points and run it again. `fabc2dc` lets only a build `scripts/release/build-macos.sh` marked move data; `95ec8b0` resolves once at startup; `b513dc7` gives `task install` the CLI's removal rules; `f8ce138` catches camelCase, split, and path names; `cfda678` finishes the repository rename's notes.
+- The CLI bench after round 2, three alternating runs on the same machine: this branch at `6d61469`, with the move's second `stat`, read 8.8, 9.0, and 10.9 ms and wrote 13.5, 12.2, and 13.8 ms; `main` read 9.7, 9.3, and 12.3 ms and wrote 12.5, 13.8, and 14.6 ms. All were well under 50 and 100 ms, and within the runs' own spread of each other. NFR-003 keeps only those absolute targets from revision 3: the orchestrator dropped the comparison with 0.3.0's numbers, which agents had written, not the owner.
+
 ### Decisions and corrections
 
 - Phase 5's rule that `or-notes` is flagged only when it doesn't continue a word let `dev-or-notes` and other spellings through; `71fd0c7` replaced it (FR-012, revision 2). Links to the runbook and to the register's rename entry are now explicit allowlist line rules.
@@ -178,6 +181,8 @@ None.
 
 - A concurrency test that passes before the fix proves nothing: the first two-runs-at-once tests passed vacuously and were replaced with contract tests (the lock is kept in the parent; a waiter that gives up leaves the other run's folder alone).
 - Run the names check after `git add`: it reads tracked files only, so a new file escapes it until staged.
+- A move across a crash needs a state machine with one commit point from the start: two rounds of patches to an in-progress flag each left a window where the next run deleted real data. Name every crash point and test each by killing there and running again.
+- A test can emulate a kill with `std::panic::resume_unwind`: no cleanup code runs and locks drop, and the panic hook stays quiet.
 
 ### Phase completion
 
