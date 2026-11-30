@@ -44,6 +44,7 @@
 	function scrollToUpdates(section: HTMLElement) {
 		if (page.state.section === 'updates') section.scrollIntoView({ block: 'start' });
 	}
+	// An effect on purpose: the hand-off is a navigation that must start an install, which no $derived can express.
 	$effect(() => {
 		if (page.state.update !== true) return;
 		untrack(() => {
