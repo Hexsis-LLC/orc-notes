@@ -415,3 +415,60 @@ async fn machine_id(service: &TestService, session: &Session) -> String {
         .take_while(|c| *c != '/')
         .collect()
 }
+
+mod given_two_machines_one_holding_a_stream {
+    use super::*;
+
+    mod when_the_other_reconnects_with_a_new_connect_token {
+        use super::*;
+
+        async fn act() -> (TestService, String, support::Stream) {
+            let service = TestService::start().await;
+            let session = service.sign_in().await;
+            let (_mac_id, mac_token) = service.connected_machine(&session, "MacBook").await;
+            let (arch_id, _arch_token) = service.connected_machine(&session, "omarchy").await;
+            let mut mac_stream = service.open_stream(&mac_token).await;
+            mac_stream
+                .next_event("hello", std::time::Duration::from_secs(5))
+                .await
+                .expect("the stream opens");
+            let reply = service
+                .post_form(
+                    &format!("/machines/{arch_id}/token"),
+                    Some(&session.cookie),
+                    &[("csrf", &session.csrf)],
+                )
+                .await;
+            let connect = support::connect_token_in(&reply.body).expect("a token");
+            service.connect(&connect).await;
+            (service, mac_token, mac_stream)
+        }
+
+        #[tokio::test]
+        async fn then_the_first_machines_stream_still_delivers_events() {
+            let (_service, _mac_token, mut mac_stream) = act().await;
+
+            let event = mac_stream
+                .next_event("machines", std::time::Duration::from_secs(5))
+                .await;
+
+            assert!(event.is_some());
+        }
+
+        #[tokio::test]
+        async fn then_the_first_machine_is_still_live() {
+            let (service, mac_token, _mac_stream) = act().await;
+            let id = service
+                .machine_get("/v1/hello", &mac_token, None)
+                .await
+                .json()["machine"]["id"]
+                .as_str()
+                .expect("an ID")
+                .to_string();
+
+            let seen = service.machine_seen_by(&mac_token, &id).await;
+
+            assert_eq!(seen["status"], "live");
+        }
+    }
+}
