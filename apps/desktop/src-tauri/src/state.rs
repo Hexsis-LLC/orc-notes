@@ -13,19 +13,27 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Where the app looks outside its data folder, for Settings: the Claude
-/// Code folder that holds the skill, and the CLI on the login shell's
-/// `PATH`. Tests give a fixed host, so none reaches the person's machine.
+/// Code folder that holds the skill, the CLI on the login shell's `PATH`,
+/// and the file manager that shows the data folder. Tests give a fixed
+/// host, so none reaches the person's machine or opens anything on their
+/// desktop.
 #[derive(Debug, Clone)]
 pub enum Host {
-    /// The person's machine: `CLAUDE_CONFIG_DIR` or `~/.claude`, and the CLI
-    /// the login shell finds.
+    /// The person's machine: `CLAUDE_CONFIG_DIR` or `~/.claude`, the CLI
+    /// the login shell finds, and the system's file manager.
     System,
-    /// A Claude Code folder at `claude_config`, and `cli` as the CLI found.
+    /// A Claude Code folder at `claude_config`, `cli` as the CLI found, and
+    /// `revealed` recording each folder shown instead of opening it.
     Fixed {
         claude_config: PathBuf,
         cli: CliVersion,
+        revealed: Revealed,
     },
 }
+
+/// The folders a fixed host was asked to show, in order.
+#[derive(Debug, Clone, Default)]
+pub struct Revealed(std::sync::Arc<Mutex<Vec<PathBuf>>>);
 
 impl Host {
     /// Where the skill is installed.
@@ -41,6 +49,35 @@ impl Host {
         match self {
             Host::System => versions::cli_on_login_shell(),
             Host::Fixed { cli, .. } => cli.clone(),
+        }
+    }
+
+    /// Shows `path` in the file manager: the system's, which on Linux it
+    /// asks over the session bus, or, for a fixed host, records it.
+    pub fn reveal(&self, path: &Path) -> CommandResult<()> {
+        match self {
+            Host::System => tauri_plugin_opener::reveal_item_in_dir(path)
+                .map_err(|error| CommandError::new("IO", error.to_string())),
+            Host::Fixed { revealed, .. } => {
+                revealed
+                    .0
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(path.to_path_buf());
+                Ok(())
+            }
+        }
+    }
+
+    /// The folders a fixed host was asked to show; none for the system.
+    pub fn revealed(&self) -> Vec<PathBuf> {
+        match self {
+            Host::System => Vec::new(),
+            Host::Fixed { revealed, .. } => revealed
+                .0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone(),
         }
     }
 }

@@ -21,6 +21,7 @@ pub fn host(claude_config: &Path) -> Host {
     Host::Fixed {
         claude_config: claude_config.to_path_buf(),
         cli: CliVersion::not_found(),
+        revealed: Default::default(),
     }
 }
 
