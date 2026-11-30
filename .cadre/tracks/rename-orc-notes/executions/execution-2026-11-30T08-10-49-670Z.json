@@ -4,7 +4,7 @@
   "executionId": "2026-11-30T08-10-49-670Z",
   "trackId": "rename-orc-notes",
   "status": "in_progress",
-  "checkpoint": "T7.11:completed",
+  "checkpoint": "P7:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -1130,15 +1130,15 @@
       "dependencies": [
         "P5"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "2ca18465ed40ddbc3280e831e1666c090bbe1b86",
+      "mergeCommit": "2ca18465ed40ddbc3280e831e1666c090bbe1b86",
+      "verification": "All Phase 7 tasks complete at 2ca1846, which PR #52 merged into main as 0aa66cd. T7.1 to T7.11 fixed issue #51 and review 6108650818, one commit each. T7.12 was verified by the orchestrator's diff, and task check passed.",
+      "approval": "Orchestrator (thread 1eba98bb) merged PR #52; track approval mode, policy v2.",
       "blocker": null
     },
     "T7.1": {
@@ -1550,15 +1550,15 @@
         "T7.10",
         "T7.11"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "2ca18465ed40ddbc3280e831e1666c090bbe1b86",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "PR #52's verification. A separate agent's review 6108650818 of 30b03c7 found 0 High, 0 Medium and 2 Low, and verified all nine #51 findings fixed. T7.10 and T7.11 fixed the two Lows. The orchestrator diffed 03f6040..2ca1846: only those two fixes changed outside .cadre/, and the chmod -R target is right. It then merged PR #52 as 0aa66cd and closed #51. task check passed at 2ca1846.",
+      "approval": "Orchestrator (thread 1eba98bb) verified the diff and asked for T7.12 to be recorded as verified by it; track approval mode, policy v2.",
       "blocker": null
     },
     "P8": {
