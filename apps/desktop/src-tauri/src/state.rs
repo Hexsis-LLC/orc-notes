@@ -73,9 +73,10 @@ struct Resolver {
 pub const RELEASE_MARK: &str = "ORCNOTES_RELEASE_BUILD";
 
 /// Whether this build may move the data folder from before the rename: only
-/// a release the pipeline built, running from an app bundle. A debug or
-/// development build (`task app:dev`), or a release bundle built from a
-/// checkout and copied into `/Applications` to test deep links, never moves
+/// a release build marked by `scripts/release/build-macos.sh`, wherever that
+/// script runs, running from an app bundle. A debug or development build
+/// (`task app:dev`), or a bundle from a plain `tauri build` copied into
+/// `/Applications` to test deep links, never moves
 /// the real folder under an old CLI still in use (rename track, reviews
 /// round 1 and 2). The CLI's move comes after `NOT_INSTALLED_CLI` for the
 /// same reason.
@@ -87,8 +88,8 @@ pub fn may_move_data() -> bool {
     )
 }
 
-/// [`may_move_data`]'s decision from its inputs: whether the release
-/// pipeline marked the build, whether it is a debug build, and where the
+/// [`may_move_data`]'s decision from its inputs: whether the release script
+/// marked the build, whether it is a debug build, and where the
 /// running executable is.
 pub fn may_move(release_mark: bool, debug: bool, exe: Option<&Path>) -> bool {
     release_mark

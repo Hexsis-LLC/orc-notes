@@ -166,7 +166,8 @@ node -e '
 (cd "$app_dir" && pnpm install --frozen-lockfile)
 # Marks this build as the release's: only a marked build may move the data
 # folder from before the rename (apps/desktop/src-tauri/src/state.rs), so a
-# bundle built from a checkout never moves real data.
+# bundle from a plain `tauri build` never moves real data. The mark comes from
+# this script alone, wherever it runs, never from a CI variable.
 export ORCNOTES_RELEASE_BUILD=1
 # Tauri reads the key from its file's path; the password goes only into the
 # build's environment, never onto a command line or into output.
