@@ -190,3 +190,47 @@ mod given_an_uninstall_that_removes_another_formula {
         assert!(!result.stderr.contains("icu4c@78"), "{}", result.stderr);
     }
 }
+
+mod given_ctrl_c_during_the_install {
+    use super::*;
+
+    fn act() -> (Sandbox, std::process::ExitStatus) {
+        let sandbox = dry_run();
+        sandbox.answer("install-waits", "");
+        let out = sandbox.path().join("out");
+        let mut child = sandbox
+            .command(&script("try-cask.sh"), &[out.to_str().unwrap()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        while !called(&sandbox, "brew install") {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let interrupted = std::process::Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(interrupted.success());
+        let status = child.wait().unwrap();
+        (sandbox, status)
+    }
+
+    #[test]
+    fn then_it_stops_with_a_failure() {
+        let (_, status) = act();
+        assert!(!status.success());
+    }
+
+    #[test]
+    fn then_it_still_uninstalls_untrusts_and_untaps() {
+        let (sandbox, _) = act();
+        assert!(
+            called(&sandbox, "brew uninstall")
+                && called(&sandbox, "brew untrust")
+                && called(&sandbox, "brew untap"),
+            "{}",
+            sandbox.calls()
+        );
+    }
+}

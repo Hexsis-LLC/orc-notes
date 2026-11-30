@@ -7,6 +7,7 @@
 #   repository/      the folder `brew --repository` prints
 #   installed        exists: orc-notes is installed
 #   install-fails    exists: `brew install` fails
+#   install-waits    exists: `brew install` takes two seconds, time to press Ctrl-C
 #   taps             the taps `brew tap` lists
 #   formulae         the formulae `brew list --formula` lists
 #   uninstall-removes  formulae `brew uninstall` also removes, as autoremove would
@@ -32,6 +33,7 @@ case "$1" in
   style | trust | untrust | audit | untap) ;;
   install)
     [ ! -e "$dir/install-fails" ] || { echo "Error: the stand-in install failed" >&2; exit 1; }
+    [ ! -e "$dir/install-waits" ] || sleep 2
     appdir=
     for arg in "$@"; do
       case "$arg" in --appdir=*) appdir=${arg#--appdir=} ;; esac

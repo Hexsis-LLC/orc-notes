@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# A stand-in for pnpm in build-macos.sh's tests, run from apps/desktop.
+# `tauri build` makes a stand-in app bundle and records what it saw in
+# $STAND_IN_DIR/tauri-build; `tauri signer sign` writes a signature and
+# records what it saw in $STAND_IN_DIR/tauri-sign.
+set -euo pipefail
+dir=${STAND_IN_DIR:?}
+seen() {
+  for name in ORCNOTES_RELEASE_BUILD TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; do
+    if [ -n "${!name+set}" ]; then printf '%s=%s\n' "$name" "${!name}"; else printf '%s=unset\n' "$name"; fi
+  done
+  printf 'args: %s\n' "$*"
+}
+case "$1 ${2:-} ${3:-}" in
+  "install --frozen-lockfile "*) ;;
+  "tauri build "*)
+    seen "$@" >"$dir/tauri-build"
+    app="../../target/universal-apple-darwin/release/bundle/macos/Orc Notes.app"
+    mkdir -p "$app/Contents/MacOS"
+    cat >"$app/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>CFBundleExecutable</key><string>orcnotes-desktop</string></dict></plist>
+PLIST
+    printf '#!/bin/sh\n' >"$app/Contents/MacOS/orcnotes-desktop"
+    printf '#!/bin/sh\necho "orcnotes 0.3.0"\n' >"$app/Contents/MacOS/orcnotes"
+    chmod +x "$app/Contents/MacOS/"*
+    ;;
+  "tauri signer sign")
+    seen "$@" >"$dir/tauri-sign"
+    for file; do :; done
+    echo signature >"$file.sig"
+    ;;
+  *) echo "stand-in pnpm: unexpected call: $*" >&2; exit 2 ;;
+esac
