@@ -163,6 +163,7 @@ The core-invariant and scope-guard patterns don't apply. This track adds no core
 
 - **After the phase, `24a59e3`, at the orchestrator's request:**
   - Tauri went from 2.12 to 2.13, which was checked against Tauri's changelog: it adds no network behaviour, brings gtk 0.19, webkit2gtk 3, wry 0.58, tao 0.38, and tray-icon 0.27, and adds five crates, ksni (Unlicense) and four under MIT OR Apache-2.0.
+    - Review #60 round 1 (notes): with `tauri-plugin-single-instance` from T4.4, this track adds six crates in all. ksni is under the Unlicense, so #47's licence allow-list, when it lands, must allow `Unlicense`.
   - The `linux-ksni` tray delivers `TrayIconEvent::Click`, so a left click shows the window, as FR-019 first said. The owner's "Menu is fine" fallback isn't needed, and the FR-019 revise is dropped.
   - The tray no longer uses libayatana-appindicator, so FR-012's reviewed extra `libayatana-appindicator` is no longer needed. That is a spec change for Phase 5 (T5.2) through Cadre.
   - Without a session bus, ksni's tray fails to build. `setup` now logs that and goes on, where before the app panicked at startup.
@@ -219,3 +220,33 @@ The core-invariant and scope-guard patterns don't apply. This track adds no core
 
 - Commit: `5320260`
 - Human verification: track approval mode; the dry run above; `task check` passes on Linux.
+
+## Phase 6: Upload to the release, and the AUR
+
+### Inputs read
+
+- Phase 5's learning (this phase's declared dependency); FR-014, FR-015, NFR-003, NFR-005, AC-011, and AC-012; ADR 0014; `scripts/release/{publish-release,update-tap,build-linux,dry-run-linux}.sh`; `crates/release-tools/tests/{publish_release,manifest,aur,support/mod}.rs`; the stand-in `gh`; `.cadre/patterns/actionable-refusals.md`.
+
+### Task observations
+
+- T6.1 and T6.2 (`6044984`):
+  - `publish-linux.sh` checks the local `SHA256SUMS-linux-x86_64` against the tarball, then every Linux file the release already holds, before any upload. It uploads only what's missing, without `--clobber`, and downloads each upload back to compare it.
+  - The stand-in `gh` gained `release upload`, which stores each file the way GitHub would, and `upload-corrupts`, so the check after uploading is tested against real bytes.
+  - `publish-release.sh --publish` accepts the Mac's four files plus the Linux pair, both or neither. When one is there without the other, the refusal names `publish-linux.sh`, which uploads only what's missing. Any other extra file keeps today's refusal text. The digest check uses `sha256sum`, or `shasum -a 256` on the Mac.
+  - `manifest.rs` already pinned exactly four `darwin` keys; its comment now gives the Linux reason.
+- T6.3 (`c29a561`): `update-aur.sh` reads the AUR remote from `AUR_REMOTE`. The tests point it at a local bare repository standing in for the AUR, and at a missing path for the no-access refusal, so no stand-in `git` was needed. `--push` checks access with `git ls-remote` under `ssh -o BatchMode=yes`, so a missing key fails at once instead of prompting.
+- Mutation checks: dropping each guard (the byte check after uploading, the never-replace rule, the published check, the digest check) failed exactly its tests. A first attempt left a shell syntax error, which failed every test; it was redone so that only the guard changed.
+
+### Decisions and corrections
+
+- **For Phase 7 (T7.2):** `update-aur.sh --push`'s refusal points at `docs/operations/release.md` under the heading "Set up the AUR account", so `release.md` must use that heading.
+- When a mutation check fails every test, check the mutated script still parses (`bash -n`) before reading anything into it.
+
+### Reusable pattern candidates
+
+- None.
+
+### Phase completion
+
+- Commit: `c29a561`
+- Human verification: track approval mode; `cargo test -p release-tools` and `task check` pass on Linux; nothing was uploaded, published, or pushed.
