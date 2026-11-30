@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-4b4fa7b2330d282c344cae00ffd1fb57",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "89367fa05b481884dd2bb1502adea4f8ba694d37dcb39d8045e5fa075b62751b",
+  "baseCommit": "a784a6d8ca9f613a66366ab0b8f6443a05bacc77",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/archive/.quick/gh-machine-dependency.json",
+      "sha256": "9a9ad442e6faf919b2e604abe1c33f9864fdbbbdd40cf30387158f5015bb1d08"
+    },
+    {
+      "path": ".cadre/archive/.quick/gh-shim-by-marker.json",
+      "sha256": "ec6e51bcac6868f814ed86597ecc6e50494022870e3827e3cbb35a68ca7f4057"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "d0fb89e07c4782bcbcd25ad93430f7b48a6d7261af3543de2c3e6bb7ab357a99"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "6d27994942e4f94548f4aead0ed9a18dae0d56ee7aeff54289bc20432dd8b647"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "04c0c445aafbce32a711d46d7073343f224a496633c789c2816cfdcc0e43d51c"
+    },
+    {
+      "path": ".cadre/quick/gh-machine-dependency.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/quick/gh-shim-by-marker.json",
+      "sha256": null
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261130.md",
+      "sha256": "d2aa7c1fb0d4efe1e551f92c101ca7e85a022b4bb66c86a53747eae7898233a6"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "456548384645a59739efe35f60a3796b498db42d5fd5aefb7ea0b68bc92d033c"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "44a8a7e69208354b9716fd5719b3ce319aee8c95e748b8706e76e70ad2c62e7c"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/state.json",
+      "sha256": "f92c248ec5b060c8b4abda9e1a8d8ffdad0e032fcf792c9bf23a7dbf79dbfd32"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/state.json",
+      "sha256": "e6beceeb5e36dc6601a6132d07fea4519cf61200e1ebe85bcea21cee4b535fd6"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/state.json",
+      "sha256": "4febfa2ac781be07456628f81c9c0056ab01f73511d5eaf5ce5dbaacd06938f8"
+    }
+  ]
+}

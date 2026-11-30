@@ -1,0 +1,50 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-80f2643c217ed41e3bf71a310be7fff4",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "fdf1275fb7805179ffa6b58eb6cf256e73a36cac20ca9812b5d15e1577b4236f",
+  "baseCommit": "5c74bbfa38c84b9767ebc078dab2744ca8c3c49c",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "19c63e5734773bc83ccc9d7525b5b39c21c677d7a84e198c1342c89eccb02c68"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "e8d8c361625dc20fc5b36f5df93be8efbe5f914d1d79562a79d5279888c8c0f7"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "f39633e27795a270d5e8a7b35a56573d636f6b1b1d555bf500db8ffd478ab230"
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261130b.md",
+      "sha256": "f2889cf53d411d6345e26dd89021f37583354e8a053a47e5ca400dca16d3e522"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "38996e8a5895e88a29a24c9766ff3ab203eadebb5708f83328ac217a60823708"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "44a8a7e69208354b9716fd5719b3ce319aee8c95e748b8706e76e70ad2c62e7c"
+    },
+    {
+      "path": ".cadre/tracks/desktop-app/state.json",
+      "sha256": "171b326b0e76136c9cc5a59e38600b03919a37ef2b7bd15ecf568c4b965577c0"
+    },
+    {
+      "path": ".cadre/tracks/release-homebrew/state.json",
+      "sha256": "13b05820576fdb460b3e37995dea3bdf2c9ae686a10709bc159d00983bc20cf4"
+    },
+    {
+      "path": ".cadre/tracks/rename-orc-notes/state.json",
+      "sha256": "78d8206fd3206310b8d27f768b2f1454a4422e05321e97a49f751f523c4c4556"
+    }
+  ]
+}
