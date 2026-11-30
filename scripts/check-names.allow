@@ -7,7 +7,6 @@
 .cadre/receipts/** # Cadre's receipts are history
 .cadre/refreshes/** # dated records of Cadre's refreshes
 .cadre/quick/** # dated records of quick changes
-.cadre/tracks/rename-orc-notes/** # the rename's track names what it renames
 .cadre/tracks/release-arch-linux/** # the Linux release's track names the old scheme the desktop file registers and the old data folder the move looks for
 .cadre/tracks/sync-service/** # the sync track quotes the register's decision titles, which keep the names of their day
 .cadre/tracks.md :: Rename OR Notes to Orc Notes # the rename track's title
@@ -76,14 +75,11 @@ apps/desktop/src/lib/components/DatabaseState.svelte :: OR Notes data # the scre
 apps/desktop/src-tauri/tests/data_folder.rs # tests of the app finding data from before the rename
 
 # Cadre's live files, which change only through Cadre's commands. Refresh
-# 20261130 (AC-013) renamed the project and its context files; these wait
-# for a later refresh or archival. Remove each line once its files say Orc
-# Notes, so the check covers them again.
-.cadre/patterns/actionable-refusals.md # until the refresh after PR #50, since release-homebrew's seed pins this pattern's hash
-.cadre/patterns/core-invariant-guards.md # until the refresh after PR #50, which reseeds the tracks that pin this pattern's hash
-.cadre/tracks/desktop-app/** # until the refresh that archives it
-.cadre/tracks/tracking-health/** # until the refresh that archives it
-.cadre/tracks/release-homebrew/** # until PR #50's revise renames it
+# 20261130 (AC-013) renamed the project and its context files, and refresh
+# 20261130d renamed the patterns and archived desktop-app, rename-orc-notes,
+# and release-homebrew. Remove each line once its files say Orc Notes, so the
+# check covers them again.
+.cadre/tracks/tracking-health/** # until the refresh that archives it, which waits for its review cycle to be recorded
 docs/adr/0014-linux-release.md :: x-scheme-handler/ornotes # the desktop file registers the old scheme so old links still open, as tauri.conf.json does
 packaging/linux/com.hexsis.orcnotes.desktop :: x-scheme-handler/ornotes # the desktop file registers the old scheme so old links still open, as tauri.conf.json does
 crates/release-tools/tests/desktop_file.rs :: x-scheme-handler/ornotes # the test pins the old scheme the desktop file registers

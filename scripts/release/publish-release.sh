@@ -10,7 +10,10 @@
 # archive, its signature, latest.json, and SHA256SUMS as a draft, which
 # nobody's updater sees, and stops. With --publish it checks the draft holds
 # exactly those files, downloads each and compares it byte for byte with
-# this build's, then makes the draft the latest release. If the tag's
+# this build's, then makes the draft the latest release. The draft may also
+# hold the Linux tarball and SHA256SUMS-linux-x86_64, both or neither, which
+# scripts/release/publish-linux.sh attaches; then the tarball's digest must
+# be the one that file gives. If the tag's
 # release is already published with these files, it changes nothing and
 # succeeds, so it can be rerun.
 set -euo pipefail
@@ -107,8 +110,22 @@ if state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --
     grep -qxF "$(basename "$file")" <<<"$names" \
       || fail "the draft for $tag has no $(basename "$file"); delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`, then upload again without --publish"
   done
-  [ "$(grep -c . <<<"$names")" -eq "${#files[@]}" ] \
-    || fail "the draft for $tag holds files beyond the release's own; delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`, then upload again without --publish"
+  # Beyond the Mac's files, the draft may hold exactly the Linux pair that
+  # scripts/release/publish-linux.sh attaches, and nothing else.
+  linux_tarball="Orc.Notes_${version}_linux_x86_64.tar.gz"
+  linux_sums=SHA256SUMS-linux-x86_64
+  extras=$(grep -vxF -e "$(basename "$archive")" -e "$(basename "$archive").sig" -e latest.json -e SHA256SUMS <<<"$names" || true)
+  linux=false
+  case "$(sort <<<"$extras" | paste -sd ' ' -)" in
+    "") ;;
+    "$linux_tarball $linux_sums" | "$linux_sums $linux_tarball") linux=true ;;
+    "$linux_tarball" | "$linux_sums")
+      fail "the draft for $tag holds $extras without the other Linux file; attach both with \`scripts/release/publish-linux.sh <release out dir> $tag\` on the Arch machine, which uploads only what's missing, then run this again"
+      ;;
+    *)
+      fail "the draft for $tag holds files beyond the release's own; delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`, then upload again without --publish"
+      ;;
+  esac
   # The draft's files must be this build's, byte for byte, not only by name.
   draft=$(mktemp -d)
   for file in "${files[@]}"; do
@@ -119,6 +136,24 @@ if state=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --
       fail "the draft for $tag holds a $name that isn't this build's; delete it with \`gh release delete $tag --repo $RELEASE_REPOSITORY --yes\`, then upload again without --publish"
     fi
   done
+  # The Linux tarball must be the one its checksum file, and so the PKGBUILD,
+  # gives.
+  if $linux; then
+    for name in "$linux_tarball" "$linux_sums"; do
+      gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern "$name" --dir "$draft" >/dev/null 2>&1 \
+        || { rm -rf "$draft"; fail "can't download the draft's $name; check the draft for $tag on GitHub"; }
+    done
+    listed=$(awk -v name="$linux_tarball" '$2 == name { print $1 }' "$draft/$linux_sums")
+    if command -v sha256sum >/dev/null; then
+      actual=$(sha256sum "$draft/$linux_tarball" | awk '{ print $1 }')
+    else
+      actual=$(shasum -a 256 "$draft/$linux_tarball" | awk '{ print $1 }')
+    fi
+    if [ "$listed" != "$actual" ]; then
+      rm -rf "$draft"
+      fail "the draft for $tag holds a $linux_tarball whose digest $actual isn't the one its $linux_sums gives; delete both with \`gh release delete-asset $tag $linux_tarball --repo $RELEASE_REPOSITORY --yes\` and \`gh release delete-asset $tag $linux_sums --repo $RELEASE_REPOSITORY --yes\`, attach them again with \`scripts/release/publish-linux.sh <release out dir> $tag\` on the Arch machine, then run this again"
+    fi
+  fi
   rm -rf "$draft"
   gh release edit "$tag" --repo "$RELEASE_REPOSITORY" --draft=false --latest
   echo "Published $tag as the latest release."
