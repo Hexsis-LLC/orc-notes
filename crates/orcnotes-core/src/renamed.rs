@@ -119,3 +119,27 @@ pub fn rewritten_reference(text: &str) -> Option<String> {
 pub fn shell_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
+
+/// Whether this process can create and remove files in `dir`, so advice
+/// to remove one there needs no `sudo`.
+#[cfg(unix)]
+pub fn can_write(dir: &std::path::Path) -> bool {
+    use nix::unistd::{AccessFlags, access};
+    access(dir, AccessFlags::W_OK | AccessFlags::X_OK).is_ok()
+}
+
+#[cfg(not(unix))]
+pub fn can_write(_dir: &std::path::Path) -> bool {
+    true
+}
+
+/// Whether the program at `path` was built by OR Notes: every OR Notes
+/// build embeds the old skill's marker, so a program that lacks it is
+/// someone else's, whatever its name.
+pub fn built_by_or_notes(path: &std::path::Path) -> bool {
+    let Ok(bytes) = std::fs::read(path) else {
+        return false;
+    };
+    let marker = legacy::SKILL_MARKER_PREFIX.as_bytes();
+    bytes.windows(marker.len()).any(|window| window == marker)
+}

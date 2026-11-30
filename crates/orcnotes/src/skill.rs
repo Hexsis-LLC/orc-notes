@@ -3,6 +3,7 @@
 //! that wrote it and a hash of the skill's content.
 
 use orcnotes_core::names::legacy;
+use orcnotes_core::renamed;
 pub use orcnotes_core::skill::{
     CLI_VERSION, CONFIG_DIR_ENV, CONTENT_HASH, Copy, Refresh, install, path, refresh, remove,
     status,
@@ -244,6 +245,11 @@ fn leftovers(cwd: &Path) -> Result<Vec<Leftover>> {
     let mut found = Vec::new();
     for binary in old_binaries_on_path() {
         let remove = if let Some(roots) = asdf_rust_roots(&binary) {
+            // The shim is asdf's script; the binaries behind it say whether
+            // it is the old CLI.
+            if roots.is_empty() {
+                continue;
+            }
             // A shim `asdf reshim rust` recreates from the binary under an
             // asdf Rust: remove each such binary, then the shim.
             let mut steps: Vec<String> = roots
@@ -258,14 +264,19 @@ fn leftovers(cwd: &Path) -> Result<Vec<Leftover>> {
                 .collect();
             steps.push("asdf reshim rust".to_owned());
             steps.join(" && ")
+        } else if !renamed::built_by_or_notes(&binary) {
+            // Someone else's program that happens to share the name.
+            continue;
         } else if let Some(root) = cargo_install_root(&binary) {
             format!(
                 "cargo uninstall --root {} {}",
                 shell_quote(&root),
                 legacy::CLI
             )
-        } else {
+        } else if binary.parent().is_some_and(renamed::can_write) {
             format!("rm {}", shell_quote(&binary))
+        } else {
+            format!("sudo rm {}", shell_quote(&binary))
         };
         found.push(Leftover {
             kind: "binary",
@@ -333,7 +344,10 @@ fn asdf_rust_roots(binary: &Path) -> Option<Vec<PathBuf>> {
         .map(|entries| {
             entries
                 .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-                .filter(|root| is_executable(&root.join("bin").join(legacy::CLI)))
+                .filter(|root| {
+                    let binary = root.join("bin").join(legacy::CLI);
+                    is_executable(&binary) && renamed::built_by_or_notes(&binary)
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -346,7 +360,24 @@ fn asdf_rust_roots(binary: &Path) -> Option<Vec<PathBuf>> {
 fn cargo_install_root(binary: &Path) -> Option<PathBuf> {
     let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
     let root = PathBuf::from(home).join(".local");
-    (binary == root.join("bin").join(legacy::CLI)).then_some(root)
+    let is_link = std::fs::symlink_metadata(binary).is_ok_and(|meta| meta.file_type().is_symlink());
+    (binary == root.join("bin").join(legacy::CLI) && !is_link && cargo_lists_old_cli(&root))
+        .then_some(root)
+}
+
+/// Whether cargo's records under `root` list the old CLI, so `cargo
+/// uninstall` can remove it: `.crates2.json` keys start with the package name.
+fn cargo_lists_old_cli(root: &Path) -> bool {
+    let prefix = format!("{} ", legacy::CLI);
+    std::fs::read_to_string(root.join(".crates2.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|records| {
+            records["installs"]
+                .as_object()
+                .map(|installs| installs.keys().any(|key| key.starts_with(&prefix)))
+        })
+        .unwrap_or(false)
 }
 
 fn carries_old_marker(file: &Path) -> bool {
