@@ -24,8 +24,8 @@
     "operation": null
   },
   "lastRefresh": {
-    "refreshPath": "refreshes/refresh-20261130d.md",
-    "commit": "op:refresh-9e3ecdb3b59470aa6edad986b1b71e00"
+    "refreshPath": "refreshes/refresh-20261201.md",
+    "commit": "op:refresh-ffba28e23a0ffb5a355641e194da285e"
   },
   "history": [
     {
@@ -135,6 +135,12 @@
         "rename-orc-notes",
         "release-homebrew"
       ]
+    },
+    {
+      "action": "refresh",
+      "commit": "op:refresh-ffba28e23a0ffb5a355641e194da285e",
+      "refreshPath": "refreshes/refresh-20261201.md",
+      "selectedTracks": []
     }
   ]
 }

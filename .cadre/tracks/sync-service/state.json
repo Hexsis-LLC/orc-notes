@@ -10,7 +10,7 @@
   "commits": {
     "spec": "op:revise-7b2c962a0d894d9db970d1b30d0dbcde",
     "plan": "op:revise-7b2c962a0d894d9db970d1b30d0dbcde",
-    "dependencyContext": "op:revise-7b2c962a0d894d9db970d1b30d0dbcde"
+    "dependencyContext": "op:refresh-ffba28e23a0ffb5a355641e194da285e"
   },
   "artifactProgress": [],
   "operation": {
@@ -72,6 +72,10 @@
     {
       "action": "revise",
       "commit": "op:revise-7b2c962a0d894d9db970d1b30d0dbcde"
+    },
+    {
+      "action": "refresh",
+      "commit": "op:refresh-ffba28e23a0ffb5a355641e194da285e"
     }
   ]
 }
