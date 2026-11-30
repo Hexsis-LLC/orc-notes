@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# A stand-in for `pacman -Qoq <path>`: the package $STAND_IN_DIR/owners names
+# for the library at that path. It installs nothing.
+set -euo pipefail
+[ "${1:-}" = -Qoq ] || { echo "stand-in pacman: unexpected call: $*" >&2; exit 2; }
+so=$(basename "$2")
+owner=$(sed -n "s/^${so//./\\.}=//p" "${STAND_IN_DIR:?}/owners")
+[ -n "$owner" ] && echo "$owner" || { echo "error: No package owns $2" >&2; exit 1; }

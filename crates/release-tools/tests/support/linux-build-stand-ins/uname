@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# A stand-in for uname: Linux x86_64 unless $STAND_IN_UNAME_S or _M says otherwise.
+case "${1:-}" in
+  -s) echo "${STAND_IN_UNAME_S:-Linux}" ;;
+  -m) echo "${STAND_IN_UNAME_M:-x86_64}" ;;
+  *) exec /usr/bin/uname "$@" ;;
+esac

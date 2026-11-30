@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# A stand-in for desktop-file-validate: valid unless $STAND_IN_DESKTOP_INVALID is set.
+[ -z "${STAND_IN_DESKTOP_INVALID:-}" ] || { echo "$1: error: invalid"; exit 1; }

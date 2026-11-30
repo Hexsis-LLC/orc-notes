@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# A stand-in for cargo in build-linux.sh's tests: `build` makes a stand-in CLI
+# that reports the workspace version, and `run -p release-tools -- …` runs
+# the real release-tools the tests built ($RELEASE_TOOLS).
+set -euo pipefail
+case "$1" in
+  build)
+    mkdir -p target/release
+    printf '#!/bin/sh\necho "orcnotes %s"\n' "$("$RELEASE_TOOLS" version)" >target/release/orcnotes
+    chmod +x target/release/orcnotes
+    ;;
+  run)
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+    shift
+    exec "$RELEASE_TOOLS" "$@"
+    ;;
+  *) echo "stand-in cargo: unexpected call: $*" >&2; exit 2 ;;
+esac
