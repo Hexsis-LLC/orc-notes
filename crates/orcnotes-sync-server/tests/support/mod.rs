@@ -33,6 +33,8 @@ pub struct TestService {
 pub struct Setup {
     pub trust_proxy: bool,
     pub before_stream_registers: Option<orcnotes_sync_server::StreamHook>,
+    pub header_read_timeout: Option<Duration>,
+    pub max_connections: Option<usize>,
 }
 
 impl TestService {
@@ -45,15 +47,8 @@ impl TestService {
         let secret = secrets::random_hex();
         let clock = Arc::new(ShiftedClock::default());
         let log = Arc::new(Mutex::new(Vec::new()));
-        let running = run(
-            &data,
-            &secret,
-            setup.trust_proxy,
-            &clock,
-            &log,
-            setup.before_stream_registers,
-        )
-        .await;
+        let trust_proxy = setup.trust_proxy;
+        let running = run(&data, &secret, &clock, &log, setup).await;
         TestService {
             base: format!("http://{}", running.addr),
             running: Some(running),
@@ -62,7 +57,7 @@ impl TestService {
             log,
             client: client(),
             data,
-            trust_proxy: setup.trust_proxy,
+            trust_proxy,
         }
     }
 
@@ -79,15 +74,11 @@ impl TestService {
         if let Some(running) = self.running.take() {
             running.stop().await.expect("the service stops");
         }
-        let running = run(
-            &self.data,
-            &secret,
-            self.trust_proxy,
-            &self.clock,
-            &self.log,
-            None,
-        )
-        .await;
+        let setup = Setup {
+            trust_proxy: self.trust_proxy,
+            ..Setup::default()
+        };
+        let running = run(&self.data, &secret, &self.clock, &self.log, setup).await;
         self.base = format!("http://{}", running.addr);
         self.running = Some(running);
         self.secret = secret;
@@ -431,11 +422,11 @@ fn encode(text: &str) -> String {
 async fn run(
     data: &TempDir,
     secret: &str,
-    trust_proxy: bool,
     clock: &Arc<ShiftedClock>,
     log: &Arc<Mutex<Vec<String>>>,
-    before_stream_registers: Option<orcnotes_sync_server::StreamHook>,
+    setup: Setup,
 ) -> Running {
+    let trust_proxy = setup.trust_proxy;
     let data_dir = data.path().to_string_lossy().to_string();
     let secret = secret.to_string();
     let config = Config::from_env(|name| match name {
@@ -454,7 +445,13 @@ async fn run(
         clock: Arc::clone(clock) as Arc<dyn orcnotes_sync_server::clock::Clock>,
         log: Arc::new(move |line: &str| sink.lock().expect("log lock").push(line.to_string())),
         keep_alive: Duration::from_millis(200),
-        before_stream_registers,
+        header_read_timeout: setup
+            .header_read_timeout
+            .unwrap_or(orcnotes_sync_server::HEADER_READ_TIMEOUT),
+        max_connections: setup
+            .max_connections
+            .unwrap_or(orcnotes_sync_server::MAX_CONNECTIONS),
+        before_stream_registers: setup.before_stream_registers,
     };
     orcnotes_sync_server::start(config, options)
         .await

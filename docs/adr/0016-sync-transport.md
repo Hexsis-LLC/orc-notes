@@ -13,6 +13,7 @@ The owner decided that both the app and the CLI talk to the sync service: each w
 - The service sends a keep-alive comment every 15 seconds. The app treats 40 seconds of silence as a dropped connection and reconnects after 1, 2, 4 … up to 30 seconds.
 - Each stream wakes from a signal the service raises after each commit, then reads what's new from the database. The database is the only source, so a slow or briefly disconnected client misses nothing.
 - A machine holds at most 4 streams, and the service 64.
+- The service serves each connection with hyper's HTTP/1 directly, not through `axum::serve`, which sets no timer: a connection whose request headers don't arrive within 30 seconds, or that stays idle that long between requests, is closed, so a slow client can't hold it open where the port is published without a proxy in front. At most 512 connections are served at once, and more wait to be accepted.
 - The stream works only if every proxy between the machine and the service passes each event on as it comes. A proxy that buffers or compresses the response, such as Traefik's `compress` middleware without `text/event-stream` excluded, a CDN in front, or nginx with `proxy_buffering` on, holds events back and can make the app's 40-second silence rule drop a healthy stream. The service sends `X-Accel-Buffering: no`; [operations/sync-service.md](../operations/sync-service.md#check-it) says how to check a deployment and fix each case, and phase 1's manual check measures it through Traefik.
 
 ## Sends: HTTPS POST

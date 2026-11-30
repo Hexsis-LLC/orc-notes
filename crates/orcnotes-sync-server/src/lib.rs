@@ -47,6 +47,13 @@ pub const BODY_LIMIT: usize = 64 * 1024;
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a stopping service waits for open connections to finish.
 pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
+/// How long a connection may take to send a request's headers, so a client
+/// that sends them slowly, or not at all, can't hold a connection open.
+pub const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// How many connections the service serves at once: at most 64 are live
+/// streams, so this leaves room for the web UI and machines' requests while
+/// bounding what a flood of connections can take.
+pub const MAX_CONNECTIONS: usize = 512;
 /// How often the live stream sends a keep-alive.
 pub const KEEP_ALIVE: Duration = Duration::from_secs(15);
 
@@ -95,6 +102,11 @@ pub struct Options {
     pub clock: Arc<dyn Clock>,
     pub log: LogSink,
     pub keep_alive: Duration,
+    /// How long a connection may take to send a request's headers, and stay
+    /// idle between requests.
+    pub header_read_timeout: Duration,
+    /// How many connections the service serves at once; more wait.
+    pub max_connections: usize,
     #[doc(hidden)]
     pub before_stream_registers: Option<StreamHook>,
 }
@@ -105,6 +117,8 @@ impl Default for Options {
             clock: Arc::new(clock::SystemClock),
             log: Arc::new(|line: &str| println!("{line}")),
             keep_alive: KEEP_ALIVE,
+            header_read_timeout: HEADER_READ_TIMEOUT,
+            max_connections: MAX_CONNECTIONS,
             before_stream_registers: None,
         }
     }
@@ -203,15 +217,13 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
     ));
 
     let app = router(Arc::clone(&state));
-    let mut stop = shutdown_rx.clone();
-    let server = axum::serve(
+    let server = serve(
         listener,
-        app.into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(async move {
-        let _ = stop.wait_for(|stopped| *stopped).await;
-    })
-    .into_future();
+        app,
+        shutdown_rx.clone(),
+        options.header_read_timeout,
+        options.max_connections,
+    );
     let task = tokio::spawn(serve_with_grace(server, shutdown_rx, SHUTDOWN_GRACE));
     Ok(Running {
         addr,
@@ -219,6 +231,69 @@ pub async fn start(config: Config, options: Options) -> Result<Running, StartErr
         shutdown: shutdown_tx,
         task,
     })
+}
+
+/// Accepts connections and serves each with hyper's HTTP/1, which gives up on
+/// a connection whose headers don't arrive within `header_read_timeout`, so a
+/// slow client can't hold it open; `axum::serve` sets no such timer. At most
+/// `max_connections` are served at once; more wait to be accepted. When `stop`
+/// fires, it stops accepting and asks each connection to finish its response.
+async fn serve(
+    listener: tokio::net::TcpListener,
+    app: Router,
+    mut stop: watch::Receiver<bool>,
+    header_read_timeout: Duration,
+    max_connections: usize,
+) -> std::io::Result<()> {
+    let permits = Arc::new(tokio::sync::Semaphore::new(max_connections));
+    let mut connections = tokio::task::JoinSet::new();
+    loop {
+        let permit = tokio::select! {
+            permit = Arc::clone(&permits).acquire_owned() => permit.expect("the semaphore stays open"),
+            () = stopped(&mut stop) => break,
+        };
+        let (stream, peer) = tokio::select! {
+            accepted = listener.accept() => match accepted {
+                Ok(accepted) => accepted,
+                Err(_) => {
+                    // Out of file descriptors and the like: wait a moment
+                    // rather than spin.
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+            },
+            () = stopped(&mut stop) => break,
+        };
+        let _ = stream.set_nodelay(true);
+        let service = hyper_util::service::TowerToHyperService::new(
+            app.clone()
+                .layer(axum::Extension(axum::extract::ConnectInfo(peer))),
+        );
+        let mut stop = stop.clone();
+        connections.spawn(async move {
+            let _permit = permit;
+            let connection = hyper::server::conn::http1::Builder::new()
+                .timer(hyper_util::rt::TokioTimer::new())
+                .header_read_timeout(header_read_timeout)
+                .serve_connection(hyper_util::rt::TokioIo::new(stream), service);
+            tokio::pin!(connection);
+            tokio::select! {
+                _ = connection.as_mut() => {}
+                () = stopped(&mut stop) => {
+                    connection.as_mut().graceful_shutdown();
+                    let _ = connection.await;
+                }
+            }
+        });
+        while connections.try_join_next().is_some() {}
+    }
+    while connections.join_next().await.is_some() {}
+    Ok(())
+}
+
+/// Waits until `stop` fires, or its sender is gone.
+async fn stopped(stop: &mut watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stopped| *stopped).await;
 }
 
 /// Runs `server` until it ends, but no longer than `grace` after `stop`
@@ -425,7 +500,7 @@ async fn nightly_backups(state: Arc<AppState>, data_dir: std::path::PathBuf, kee
         let wait = (next - now).try_into().unwrap_or(Duration::from_secs(60));
         tokio::select! {
             _ = tokio::time::sleep(wait) => {}
-            _ = stop.wait_for(|stopped| *stopped) => return,
+            () = stopped(&mut stop) => return,
         }
         match backup::run(&state.store, &data_dir, keep, state.clock.now()) {
             Ok(path) => state.log(&format!("backup written to {}", path.display())),
