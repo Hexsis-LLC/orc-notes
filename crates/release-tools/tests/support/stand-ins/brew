@@ -22,7 +22,7 @@ printf 'brew %s\n' "$*" >>"$dir/calls"
 case "$1" in
   --prefix) echo "$dir/prefix" ;;
   --repository) echo "$dir/repository" ;;
-  --cache) echo "$dir/cache/orc-notes--0.3.0.tar.gz" ;;
+  --cache) echo "${HOMEBREW_CACHE:-$dir/cache}/orc-notes--0.3.0.tar.gz" ;;
   list)
     case "$2" in
       --formula) cat "$dir/formulae" 2>/dev/null || true ;;
@@ -46,8 +46,9 @@ case "$1" in
     chmod +x "$cli"
     ln -s "$cli" "$dir/prefix/bin/orcnotes"
     echo "$appdir" >"$dir/appdir"
-    mkdir -p "$dir/cache"
-    echo download >"$dir/cache/orc-notes--0.3.0.tar.gz"
+    printf 'install with HOMEBREW_CACHE=%s\n' "${HOMEBREW_CACHE:-unset}" >>"$dir/calls"
+    mkdir -p "${HOMEBREW_CACHE:-$dir/cache}"
+    echo download >"${HOMEBREW_CACHE:-$dir/cache}/orc-notes--0.3.0.tar.gz"
     touch "$dir/installed"
     ;;
   uninstall)

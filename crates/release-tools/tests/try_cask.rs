@@ -169,6 +169,23 @@ mod given_a_dry_run_that_installs {
         );
     }
 
+    // Homebrew's own cache is never written, not even for a moment.
+    #[test]
+    fn then_it_installs_with_a_cache_of_its_own() {
+        let (sandbox, _) = act();
+        let install = sandbox
+            .calls()
+            .lines()
+            .find(|line| line.starts_with("install with HOMEBREW_CACHE="))
+            .unwrap_or_default()
+            .to_owned();
+        assert!(
+            !install.ends_with("=unset") && !install.is_empty(),
+            "{}",
+            sandbox.calls()
+        );
+    }
+
     #[test]
     fn then_it_untaps_the_throwaway_tap() {
         let (sandbox, _) = act();
