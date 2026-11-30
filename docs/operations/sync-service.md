@@ -131,7 +131,12 @@ Then copy `~/orcnotes-sync-backups` to another machine or to storage of your own
    ```
 
    A backup still in the volume can be restored the same way, from `/data/backups/`. The `chown` keeps the file owned by the service's user, 65532, or the service can't write it.
-3. Start the service. Machines connected after the backup was taken must be added again.
+3. Start the service, and before you trust it, bring its machines back in line with what you've done since the backup was taken. **A restore brings back every token the backup knew, including ones you have since revoked.**
+   - Remove again, on Machines, every machine you removed since the backup was taken. Until you do, its old token works again.
+   - Make a new connect token, and connect the machine with it, for every machine whose token you replaced since the backup was taken. That stops the old token again.
+   - Add again every machine you added since the backup was taken.
+
+   If you're unsure what changed, make a new connect token for every machine and reconnect each one: that replaces every machine token the backup brought back.
 
 ## Upgrade
 
