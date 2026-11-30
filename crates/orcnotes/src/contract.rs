@@ -162,5 +162,7 @@ mod tests {
         "orcnotes skills status",
         "orcnotes skills ack",
         "orcnotes skills remove",
+        "orcnotes update",
+        "orcnotes update checks <state>",
     ];
 }

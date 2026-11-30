@@ -24,6 +24,8 @@ status: accepted
 
 > Amended on 2026-11-30: with the rename to Orc Notes the CLI is `orcnotes`, and these codes are new: `ENV_VAR_RENAMED`, `DATA_MOVE_FAILED`, `DATA_FOLDERS_CONFLICT`, `LEGACY_INSTALL_FOUND`, and `REFERENCE_SCHEME_RENAMED`. Every envelope, success or error, gains `data_moved`: `{from, to, backup}` on the one command that moved the data folder from before the rename, which also prints one `notice:` line, and `null` otherwise ([decision](../product-decisions.md#rename-or-notes-to-orc-notes), [ADR 0012](0012-rename-to-orc-notes.md)).
 
+> Amended on 2026-11-30: the release track adds the command `orcnotes update`, which hands the update to the Orc Notes app the CLI is inside and returns `{handed_off, from, to}`, and `orcnotes update checks on|off`, which returns `{check_for_updates}`; and two codes, listed before `STALE_SESSIONS`: `UPDATES_OFF`, while update checks are off, and `NOT_BUNDLED_CLI`, for a CLI outside an Orc Notes app. `NO_CHANGE` also refuses `orcnotes update` when the app's last check found nothing newer. All are additions ([decision](../product-decisions.md#release-orc-notes-unsigned-through-our-own-homebrew-tap)).
+
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 
 ## Text

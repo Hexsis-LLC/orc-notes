@@ -93,3 +93,43 @@ describe('Given the app launched from an old OR Notes link, ornotes://ws/entry/e
 		});
 	});
 });
+
+describe('Given the app launched from orcnotes://update, as `orcnotes update` opens it', () => {
+	let stop: () => void;
+	const resolved: string[] = [];
+
+	beforeEach(async () => {
+		mockIPC(
+			(command, args) => {
+				if (command === 'plugin:deep-link|get_current') return ['orcnotes://update'];
+				if (command === 'resolve_reference') {
+					resolved.push((args as { reference: string }).reference);
+					return { route: '/' };
+				}
+				return null;
+			},
+			{ shouldMockEvents: true }
+		);
+		stop = listenForDeepLinks();
+		await settle();
+	});
+
+	afterEach(() => {
+		stop();
+		clearMocks();
+		vi.mocked(goto).mockClear();
+		resolved.length = 0;
+	});
+
+	describe('When deep links start being listened for', () => {
+		it('Then Settings opens at Updates, asked to install the update', () => {
+			expect(vi.mocked(goto).mock.calls.map((call) => [call[0], call[1]])).toEqual([
+				['/about', { state: { section: 'updates', update: true } }]
+			]);
+		});
+
+		it("Then it isn't routed as a reference", () => {
+			expect(resolved).toEqual([]);
+		});
+	});
+});

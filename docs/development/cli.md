@@ -85,6 +85,10 @@ Track `tracking-health` ends with a manual check on the orchestrator's real data
 
 A database that an earlier build of 0.2.0 already moved to version 3 migrates to version 4 the same way on the first command, with an `orcnotes.db.backup-v3-<time>` file beside it; each entry's staleness clock starts from when it last changed. That earlier build then refuses the database with `DATABASE_TOO_NEW`, so replace it too.
 
+## Updates
+
+The CLI never reaches the network. `orcnotes update` reads what the app's last update check wrote to `settings.json` in the data folder and, when the CLI is inside `Orc Notes.app`, opens `orcnotes://update` with that app, which installs the update; a build from a checkout refuses with `NOT_BUNDLED_CLI` and updates with `git pull` and `task install`. `orcnotes update checks on|off` sets the switch the app's Settings shares. Its tests (`crates/orcnotes/tests/update.rs`) copy the built CLI into a temporary `Orc Notes.app` and put a stand-in `open` first on `PATH`, so no app launches.
+
 ## Change the contract
 
 The commands, flags, JSON fields, and error codes are pinned by `crates/orcnotes/src/contract.rs` and `crates/orcnotes/tests/contract.rs`. A failing contract test means the change alters what agents depend on: update the pinned list only when that's intended, update the skill, and get the owner's approval for a breaking change. `crates/orcnotes/tests/skill_text.rs` checks that the skill names every top-level command, the subcommands 0.3.0 added, no fixed instruction ID, every error code from `NOT_INSTALLED_CLI` to `STALE_SESSIONS` in `ErrorCode::ALL` (the strict CLI's and 0.3.0's), `orcnotes checkpoint run` for checking that nothing slipped, and the command that removes the every-10 instruction.
