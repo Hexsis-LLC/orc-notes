@@ -250,3 +250,31 @@ The core-invariant and scope-guard patterns don't apply. This track adds no core
 
 - Commit: `c29a561`
 - Human verification: track approval mode; `cargo test -p release-tools` and `task check` pass on Linux; nothing was uploaded, published, or pushed.
+
+## Phase 7: Docs and the final checks
+
+### Inputs read
+
+- Phases 3, 4, and 6's learning (this phase's declared dependencies); FR-014 to FR-019 and FR-017; ADR 0014; the decision register's Linux entry; `docs/operations/{install,release}.md`, `docs/development/{setup,desktop-app,cli}.md`, `docs/design/desktop-app.md`, `docs/README.md`, the root `README.md`, `docs/product/overview.md`, `skills/orcnotes/SKILL.md`; the code each new sentence describes (`crates/orcnotes-core/src/updates.rs`, `crates/orcnotes/src/skill.rs`, `apps/desktop/src/lib/nav/shortcuts.ts`, `src/lib/components/{shortcut.ts,Shortcut.svelte}`, `src/routes/{+layout.svelte,about/+page.svelte}`, `src-tauri/src/lib.rs`, `src-tauri/tests/single_instance.rs`); the `docs-governance` skill.
+
+### Task observations
+
+- T7.1 and T7.2 (`d74f10a`): `install.md` became "Install Orc Notes", with macOS and Arch Linux sections and a shared section on installing the skill. `release.md` gained the Linux parts, every Linux refusal, "The Linux dry run", "Set up the AUR account" (the heading `update-aur.sh --push` names), the Linux steps after the Mac's draft, and recovery. `setup.md`, both desktop-app docs, `docs/README.md`, and the root `README.md` followed. The headings that scripts and the register link to are unchanged, and every relative link and anchor in the changed files resolves.
+- The agreement search found the overview, the skill, and ADRs 0011 to 0013 already agreeing, from phases 1 and 3.
+- Two claims were corrected against the code before the commit: Linux shortcut hints read "Ctrl+Shift+C" (`Shortcut.svelte` joins with +), and `single_instance.rs` pins the second launch's wiring rather than running one.
+- The names check refused `release.md` naming the old scheme; the row now says "the two link schemes the app opens".
+- T7.3: at `d74f10a`, `dry-run-linux.sh` passed (makepkg built `orc-notes-bin 0.3.0-1`; the `pacman -T` check found nothing missing; `pacman -Q` unchanged; only the text files left), and `task check` passed on Linux. The macOS `task check` is the orchestrator's, on the pull request.
+
+### Decisions and corrections
+
+- Correction: this machine has no `~/.local/share/com.hexsis.orcnotes`. Earlier reports that "the data folder's timestamp is unchanged" meant it was absent before and after each run; no run created it.
+- Review #62 round 2 (`013dbf6`, `b17c5b0`): a failed download after an upload now says the file was uploaded; the stand-in `gh` gained `upload-unreadable` and `upload-publishes`, and a test proves the advice reads the release's state again.
+
+### Reusable pattern candidates
+
+- None.
+
+### Phase completion
+
+- Commit: `d74f10a`
+- Human verification: track approval mode; the docs read against the spec; the dry run and `task check` pass on Linux; the macOS `task check` runs on the pull request.
