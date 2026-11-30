@@ -139,6 +139,7 @@ Then copy `~/orcnotes-sync-backups` to another machine or to storage of your own
    - Remove again, on Machines, every machine you removed since the backup was taken. Until you do, its old token works again.
    - Make a new connect token, and connect the machine with it, for every machine whose token you replaced since the backup was taken. That stops the old token again.
    - Add again every machine you added since the backup was taken.
+   - Make a new connect token, and reconnect with it, every machine that connected since the backup was taken. A backup taken within an hour before a machine's first connect still holds that connect token as unused and unexpired, so the restore makes it work once more; a new connect token replaces it.
 
    If you're unsure what changed, make a new connect token for every machine and reconnect each one: that replaces every machine token the backup brought back.
 
