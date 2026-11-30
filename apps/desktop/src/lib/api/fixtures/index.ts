@@ -46,6 +46,7 @@ const skill: SkillStatus = {
 const updateSettings = {
 	check_for_updates: true,
 	last_checked_at: null as string | null,
+	last_attempted_at: null as string | null,
 	latest_release: null as string | null,
 	acknowledged_releases: [] as string[]
 };

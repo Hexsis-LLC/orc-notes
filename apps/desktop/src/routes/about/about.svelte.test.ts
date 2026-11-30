@@ -32,6 +32,7 @@ const updateStatus = (
 	settings: {
 		check_for_updates: checkForUpdates,
 		last_checked_at: null,
+		last_attempted_at: null,
 		latest_release: availability.state === 'newer' ? availability.version : null,
 		acknowledged_releases: []
 	},

@@ -209,6 +209,7 @@ export type DataMoveRecord = {
 export type UpdateSettings = {
 	check_for_updates: boolean;
 	last_checked_at: string | null;
+	last_attempted_at: string | null;
 	latest_release: string | null;
 	acknowledged_releases: string[];
 };

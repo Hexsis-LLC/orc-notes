@@ -67,6 +67,10 @@ pub struct Settings {
     /// When the last check finished, as stored text.
     #[serde(default)]
     pub last_checked_at: Option<String>,
+    /// When the last check that couldn't reach the release source ran, so
+    /// the next automatic one waits a day after it too.
+    #[serde(default)]
+    pub last_attempted_at: Option<String>,
     /// The newest release the last check found.
     #[serde(default)]
     pub latest_release: Option<String>,
@@ -84,6 +88,7 @@ impl Default for Settings {
         Settings {
             check_for_updates: true,
             last_checked_at: None,
+            last_attempted_at: None,
             latest_release: None,
             acknowledged_releases: Vec::new(),
         }
@@ -196,18 +201,18 @@ pub fn availability(current: &str, latest: Option<&str>) -> Availability {
     }
 }
 
-/// Whether an automatic check is due at `now`: the switch is on and no check
-/// has run in the last day. A last-checked time that can't be read counts
-/// as never.
+/// Whether an automatic check is due at `now`: the switch is on and no
+/// check has run, or failed, in the last day. A time that can't be read
+/// counts as never.
 pub fn is_due(settings: &Settings, now: OffsetDateTime) -> bool {
     if !settings.check_for_updates {
         return false;
     }
-    match settings
-        .last_checked_at
-        .as_deref()
-        .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok())
-    {
+    let parsed = |at: &Option<String>| {
+        at.as_deref()
+            .and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok())
+    };
+    match parsed(&settings.last_checked_at).max(parsed(&settings.last_attempted_at)) {
         Some(last) => now - last >= CHECK_EVERY,
         None => true,
     }
@@ -290,7 +295,16 @@ pub fn check_when(
     if !by_hand && !is_due(&settings, now) {
         return Ok(Check::NotDue);
     }
-    let release = source.latest()?;
+    let release = match source.latest() {
+        Ok(release) => release,
+        Err(error) => {
+            change(path, |settings| {
+                settings.last_attempted_at = Some(clock::format(now));
+                true
+            })?;
+            return Err(error);
+        }
+    };
     change(path, |settings| {
         settings.last_checked_at = Some(clock::format(now));
         settings.latest_release = Some(release.version.clone());
@@ -584,6 +598,47 @@ mod tests {
             let source = Counting::new("0.3.0");
             let outcome = check_when(true, &path, &source, "0.2.0", false, NOW).unwrap();
             assert_eq!((outcome, source.asked.get()), (Check::NotDue, 0));
+        }
+    }
+
+    /// A release source that can't be reached, counting how often it's asked.
+    struct Unreachable {
+        asked: Cell<usize>,
+    }
+
+    impl ReleaseSource for Unreachable {
+        fn latest(&self) -> Result<Release> {
+            self.asked.set(self.asked.get() + 1);
+            Err(Error::new(ErrorCode::Io, "offline"))
+        }
+    }
+
+    mod given_an_automatic_check_that_failed_an_hour_ago {
+        use super::*;
+
+        fn act() -> usize {
+            let dir = folder();
+            let path = settings_path(dir.path());
+            let source = Unreachable {
+                asked: Cell::new(0),
+            };
+            let _ = check_when(true, &path, &source, "0.3.0", false, NOW);
+            let _ = check_when(
+                true,
+                &path,
+                &source,
+                "0.3.0",
+                false,
+                NOW + time::Duration::HOUR,
+            );
+            source.asked.get()
+        }
+
+        // A failed attempt waits a day too, so an offline Mac isn't asked
+        // every hour.
+        #[test]
+        fn when_the_next_automatic_check_comes_then_no_source_is_asked() {
+            assert_eq!(act(), 1);
         }
     }
 
