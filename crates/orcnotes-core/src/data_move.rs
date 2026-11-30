@@ -40,6 +40,11 @@ pub const LOCK_FILE: &str = ".com.hexsis.orcnotes.move.lock";
 /// The scratch folder, inside the new folder, the database is copied through.
 const SCRATCH_DIR: &str = ".move-from-ornotes.scratch";
 
+/// The file, in the new folder, that says a move has started and not
+/// finished: written first and removed last, so a run killed partway leaves
+/// it, and the next run knows what it finds is that run's leftovers.
+const IN_PROGRESS: &str = ".move-from-ornotes.in-progress";
+
 /// How long a move waits for another process's move before refusing.
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 
@@ -102,10 +107,19 @@ pub fn resolve_failing_at(base: &Path, step: Step) -> Result<Option<DataMoved>> 
 
 fn resolve_with(base: &Path, fail_at: Option<Step>, wait: Duration) -> Result<Option<DataMoved>> {
     let old = base.join(legacy::IDENTIFIER);
+    let new = base.join(names::IDENTIFIER);
     if !holds_old_database(&old)? {
+        // A run killed after renaming the old folder, before leaving the
+        // marker file, left its in-progress file: finish it. This costs a
+        // second `stat` only while no old folder or marker exists.
+        if !old.exists() && new.join(IN_PROGRESS).exists() {
+            let _lock = lock(&base.join(LOCK_FILE), wait)
+                .map_err(|error| failed(Step::Lock, &old, &new, error))?;
+            finish_after_backup(&old, &new)
+                .map_err(|error| failed(Step::Marker, &old, &new, error))?;
+        }
         return Ok(None);
     }
-    let new = base.join(names::IDENTIFIER);
     // The lock comes first: a run that gives up waiting has made nothing, so
     // it has nothing to undo.
     let lock =
@@ -151,15 +165,22 @@ fn locked_move(
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(fail(Step::Lock, error.into())),
     }
+    // What an interrupted run left is its own, never data to keep.
+    clear_interrupted(new).map_err(|error| fail(Step::Lock, error))?;
     let new_database = new.join(names::DATABASE_FILE);
     if new_database.exists() {
         return Err(conflict(old, new));
     }
+    let in_progress = new.join(IN_PROGRESS);
+    fs::write(&in_progress, format!("{}\n", clock::now()))
+        .map_err(|error| fail(Step::Lock, error.into()))?;
+    undo.created_files.push(in_progress.clone());
 
-    copy_database(&old.join(legacy::DATABASE_FILE), &new_database, undo)
-        .and_then(|()| inject(fail_at, Step::CopyDatabase))
+    let copy = copy_database(&old.join(legacy::DATABASE_FILE), new, undo)
+        .and_then(|copy| inject(fail_at, Step::CopyDatabase).map(|()| copy))
         .map_err(|error| fail(Step::CopyDatabase, error))?;
-    check_copy(&new_database)
+    check_copy(&copy)
+        .and_then(|()| place_copy(&copy, &new_database, undo))
         .and_then(|()| inject(fail_at, Step::CheckCopy))
         .map_err(|error| fail(Step::CheckCopy, error))?;
     copy_files(old, new, undo)
@@ -183,6 +204,7 @@ fn locked_move(
     write_marker(&moved)
         .and_then(|()| inject(fail_at, Step::Marker))
         .map_err(|error| fail(Step::Marker, error))?;
+    let _ = fs::remove_file(&in_progress);
 
     Ok(Some(moved))
 }
@@ -214,13 +236,14 @@ fn lock(path: &Path, wait: Duration) -> Result<File> {
     }
 }
 
-/// Copies the database into `target` in WAL mode without opening the old
-/// one: SQLite writes read marks into a WAL database's shared-memory file even
-/// for a read-only reader, and the old folder must stay byte for byte as it
-/// was. So the database and its WAL are copied as files into a scratch
-/// folder, SQLite recovers the WAL there, and `VACUUM INTO` writes the copy.
-fn copy_database(source: &Path, target: &Path, undo: &mut Undo) -> Result<()> {
-    let new = target.parent().unwrap_or(target);
+/// Copies the database into the scratch folder in WAL mode, without opening
+/// the old one, and returns the copy's path: SQLite writes read marks into a
+/// WAL database's shared-memory file even for a read-only reader, and the old
+/// folder must stay byte for byte as it was. So the database and its WAL are
+/// copied as files, SQLite recovers the WAL there, and `VACUUM INTO` writes
+/// the copy under a temporary name, which only [`place_copy`] renames into
+/// place, so a killed run never leaves a half-written `orcnotes.db`.
+fn copy_database(source: &Path, new: &Path, undo: &mut Undo) -> Result<PathBuf> {
     let scratch = new.join(SCRATCH_DIR);
     fs::create_dir(&scratch)?;
     undo.created_files.push(scratch.clone());
@@ -230,17 +253,76 @@ fn copy_database(source: &Path, target: &Path, undo: &mut Undo) -> Result<()> {
     if wal.is_file() {
         fs::copy(&wal, scratch.join("database.db-wal"))?;
     }
+    let copy = scratch.join("copy.db");
     let reader = Connection::open(&scratch_database)?;
-    undo.created_files.push(target.to_path_buf());
-    reader.execute("VACUUM INTO ?1", [target.to_string_lossy().into_owned()])?;
+    reader.execute("VACUUM INTO ?1", [copy.to_string_lossy().into_owned()])?;
     drop(reader);
-    fs::remove_dir_all(&scratch)?;
-    let copy = Connection::open(target)?;
-    copy.pragma_update(None, "journal_mode", "WAL")?;
+    let writer = Connection::open(&copy)?;
+    writer.pragma_update(None, "journal_mode", "WAL")?;
+    drop(writer);
+    Ok(copy)
+}
+
+/// Renames the checked copy to its final name and removes the scratch folder.
+fn place_copy(copy: &Path, target: &Path, undo: &mut Undo) -> Result<()> {
+    undo.created_files.push(target.to_path_buf());
     for suffix in ["-wal", "-shm"] {
         undo.created_files
             .push(PathBuf::from(format!("{}{suffix}", target.display())));
     }
+    fs::rename(copy, target)?;
+    if let Some(scratch) = copy.parent() {
+        fs::remove_dir_all(scratch)?;
+    }
+    Ok(())
+}
+
+/// Removes what a run killed partway left in the new folder: its scratch
+/// folder always, and, while its in-progress file is there, the database,
+/// journal, and record it wrote, so this run starts over from the old
+/// folder, which that run never changed.
+fn clear_interrupted(new: &Path) -> Result<()> {
+    let scratch = new.join(SCRATCH_DIR);
+    if scratch.exists() {
+        fs::remove_dir_all(&scratch)?;
+    }
+    let in_progress = new.join(IN_PROGRESS);
+    if in_progress.exists() {
+        for name in [
+            names::DATABASE_FILE.to_owned(),
+            format!("{}-wal", names::DATABASE_FILE),
+            format!("{}-shm", names::DATABASE_FILE),
+            MOVED_RECORD.to_owned(),
+        ] {
+            let path = new.join(name);
+            if path.exists() {
+                fs::remove_file(path)?;
+            }
+        }
+        fs::remove_file(in_progress)?;
+    }
+    Ok(())
+}
+
+/// Finishes a move killed after it renamed the old folder: writes the marker
+/// file the record describes and removes the in-progress file.
+fn finish_after_backup(old: &Path, new: &Path) -> Result<()> {
+    let record: serde_json::Value = serde_json::from_slice(&fs::read(new.join(MOVED_RECORD))?)?;
+    let backup = record["backup"]
+        .as_str()
+        .map(PathBuf::from)
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::DataMoveFailed,
+                "the move's record names no backup",
+            )
+        })?;
+    write_marker(&DataMoved {
+        from: old.to_path_buf(),
+        to: new.to_path_buf(),
+        backup,
+    })?;
+    fs::remove_file(new.join(IN_PROGRESS))?;
     Ok(())
 }
 

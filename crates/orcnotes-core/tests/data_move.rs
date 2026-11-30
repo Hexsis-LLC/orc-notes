@@ -458,3 +458,67 @@ mod given_a_new_folder_that_already_existed {
         );
     }
 }
+
+// An interrupted move (review B1): what it left behind never blocks the next
+// one, and a half-written copy is never offered as the one to keep.
+mod given_a_move_that_was_interrupted {
+    use super::*;
+
+    fn interrupted(base: &Base, leave_partial_database: bool) {
+        std::fs::create_dir_all(base.new_folder().join(".move-from-ornotes.scratch")).unwrap();
+        std::fs::write(
+            base.new_folder()
+                .join(".move-from-ornotes.scratch")
+                .join("copy.db"),
+            b"half",
+        )
+        .unwrap();
+        std::fs::write(base.new_folder().join(".move-from-ornotes.in-progress"), "").unwrap();
+        if leave_partial_database {
+            std::fs::write(base.new_folder().join(names::DATABASE_FILE), b"SQLite fo").unwrap();
+        }
+    }
+
+    #[test]
+    fn when_its_scratch_folder_is_left_then_the_next_resolve_moves_the_data() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        interrupted(&base, false);
+        assert!(data_move::resolve(base.path()).unwrap().is_some());
+        assert_eq!(
+            titles(&base.new_folder().join(names::DATABASE_FILE)),
+            vec!["first", "second", "third"]
+        );
+    }
+
+    #[test]
+    fn when_a_half_written_database_is_left_then_it_is_replaced_not_kept() {
+        let base = Base::new();
+        let _conn = base.with_old_folder();
+        interrupted(&base, true);
+        assert!(data_move::resolve(base.path()).unwrap().is_some());
+        assert_eq!(
+            titles(&base.new_folder().join(names::DATABASE_FILE)),
+            vec!["first", "second", "third"]
+        );
+    }
+
+    #[test]
+    fn when_it_stopped_after_the_backup_then_the_next_resolve_writes_the_marker() {
+        let base = Base::new();
+        let conn = base.with_old_folder();
+        drop(conn);
+        // A whole move, then undo only its last step, as a kill would leave it.
+        let moved = data_move::resolve(base.path()).unwrap().unwrap();
+        std::fs::remove_file(&moved.from).unwrap();
+        std::fs::write(base.new_folder().join(".move-from-ornotes.in-progress"), "").unwrap();
+        data_move::resolve(base.path()).unwrap();
+        assert!(base.old().is_file());
+        assert!(
+            !base
+                .new_folder()
+                .join(".move-from-ornotes.in-progress")
+                .exists()
+        );
+    }
+}
