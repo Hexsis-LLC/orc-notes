@@ -148,6 +148,20 @@ The core-invariant and scope-guard patterns don't apply. This track adds no core
 - **For Phase 5:** Hyprland reports the window's class (Wayland app ID) as `orcnotes-desktop`, the binary's name, not `com.hexsis.orcnotes`. Installed as `/usr/bin/orc-notes` it would be `orc-notes`. The desktop file needs a matching `StartupWMClass`, or the app sets its program name to `com.hexsis.orcnotes` before GTK starts.
 - A screenshot of the window's region caught another app behind it, because Orc Notes had already exited, with the owner's account details. It was deleted at once. Render checks now record liveness and the window list only, never a screenshot of the screen.
 
+- **The owner's answers, relayed on 2026-11-30:**
+  - WebKit: "App sets it itself". `df2c944` sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` first thing in `main` on Linux, unless the person set it (any value is kept). The rule is the pure function `webkit::dmabuf_default`. The register and ADR 0014 record it.
+  - Tray click: "Menu is fine", so FR-019 and the owner's check change through a Cadre revise after this phase.
+- **Render check at `df2c944`** (debug build, temporary folders, logging stand-in openers, no session bus, no screen capture):
+  - nothing set: the process and the window are up after 4 s;
+  - the person's own `0` kept: Error 71, which is expected, since the app keeps their value;
+  - the person's own `1` kept: up;
+  - nothing set, with the session's GPU variables also removed: up.
+
+  Nothing was opened on any run. The data folder held only `orcnotes-desktop.log` and `webview`.
+- **For Phase 7 (T7.1):** `install.md`'s Arch section keeps one troubleshooting line about hybrid graphics. It says the app now sets `WEBKIT_DISABLE_DMABUF_RENDERER=1` itself, that a blank or crashing window on such laptops is a known WebKitGTK problem, and that a person can keep their own value by setting the variable themselves. It links tauri-apps/tauri#10702.
+- Standing rule from the orchestrator: no screenshot or screen capture of any kind on the owner's machine. Rendering is checked by process and window state only.
+
 ### Phase completion
 
-- Pending: the WebKit decision, then T4.6.
+- Commit: `df2c944`
+- Human verification: track approval mode; the render check above; `task check` passes on Linux.
