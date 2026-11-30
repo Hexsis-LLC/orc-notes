@@ -10,7 +10,11 @@
 # Stage 1: a static binary. Rust on Alpine links against musl, statically.
 # The image's toolchain builds it: Dockerfile.dockerignore leaves out
 # rust-toolchain.toml, so the build doesn't download the pinned toolchain.
-FROM rust:1.100-alpine3.24 AS build
+# rust:1.100-alpine3.24 (Rust 1.100.0; Docker Hub publishes no 1.100.1
+# tag), pinned by digest so a rebuild of the same commit gets the same
+# compiler. To bump: docker buildx imagetools inspect rust:<tag>, then
+# replace the digest and this comment.
+FROM rust:1.100-alpine3.24@sha256:8d0e82abfdf9a38071e07cabc5afba4ddbe077631a80e4e742a760c38beadc33 AS build
 RUN apk add --no-cache gcc musl-dev
 WORKDIR /src
 COPY . .
@@ -22,7 +26,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 # Stage 2: only the binary, on an image with no shell or package manager,
 # running as distroless's non-root user, 65532.
-FROM gcr.io/distroless/static-debian13:nonroot
+# gcr.io/distroless/static-debian13:nonroot, pinned by digest; bump it the
+# same way.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 COPY --from=build /out/orcnotes-sync /orcnotes-sync
 COPY --from=build --chown=65532:65532 /out/data /data
 USER 65532:65532

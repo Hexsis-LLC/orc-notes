@@ -65,3 +65,18 @@ mod given_the_compose_file {
         );
     }
 }
+
+mod given_the_dockerfile {
+    const DOCKERFILE: &str = include_str!("../../../deploy/sync/Dockerfile");
+
+    #[test]
+    fn then_every_base_image_is_pinned_by_digest() {
+        let unpinned: Vec<&str> = DOCKERFILE
+            .lines()
+            .filter(|line| line.starts_with("FROM "))
+            .filter(|line| !line.contains("@sha256:"))
+            .collect();
+
+        assert!(unpinned.is_empty(), "{unpinned:?}");
+    }
+}
