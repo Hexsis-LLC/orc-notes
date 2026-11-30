@@ -6,17 +6,17 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":1,"planRevision":1,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"}]}
+{"schemaVersion":1,"specRevision":2,"planRevision":2,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"25492e7b8588c3941d78d1c30646b131978fecbd1fcced38839bb3e045f5b6e6"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
-- Spec revision: 1
-- Plan revision: 1
+- Spec revision: 2
+- Plan revision: 2
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
-| `patterns/actionable-refusals.md` | `orcnotes update` adds `UPDATES_OFF`, `NOT_BUNDLED_CLI`, and `NO_CHANGE` refusals; the release scripts and workflow refuse with messages a person or agent acts on. | Quote exact backticked commands (`brew install --cask hexsis-llc/tap/orc-notes`, the command that turns update checks on) an agent can run from where it stands; never let a refusal block the command that clears it; prove each CLI refusal's advice with a test that runs it and retries `orcnotes update`. The release scripts' messages name the file, secret, or command to fix. |
+| `patterns/actionable-refusals.md` | `orcnotes update` adds `UPDATES_OFF`, `NOT_BUNDLED_CLI`, and `NO_CHANGE` refusals; the release scripts refuse with messages a person or agent acts on. | Quote exact backticked commands (`brew install --cask hexsis-llc/tap/orc-notes`, the command that turns update checks on) an agent can run from where it stands; never let a refusal block the command that clears it; prove each CLI refusal's advice with a test that runs it and retries `orcnotes update`. The release scripts' messages name the file, secret, or command to fix. |
 
 The core-invariant and scope-guard patterns don't apply: this track adds no core rule over sessions, entries, or workflows, and no bulk guard.
 <!-- cadre:pattern-seed:end -->
@@ -48,3 +48,9 @@ The core-invariant and scope-guard patterns don't apply: this track adds no core
 
 - Commit: c33a07bf1c05a797f6850021e116ac2e2dfdd0e9
 - Human verification: not claimed; Track mode, agent-verified
+
+## Revision 2: release from the owner's Mac
+
+- The owner's decisions of 2026-11-30 remove CI: no workflow, no `release` environment, no GitHub secret, no Actions billing. Phase 1's workflow, environment, and secret steps are superseded, not reverted: Phase 2 deletes the workflow and its action and rewrites the scripts and docs for a local release. Phase 1's other work (`release-tools`, the cask template, `build-macos.sh`'s checks, ADR 0013) carries forward.
+- The updater's key exists on the owner's Mac under `~/.orcnotes-release/`; only `updater.key.pub` is ever read by a builder. The build passes the private key and password to Tauri through its environment only.
+- `brew install --cask` has `--appdir` but no folder option for `binary` links, so a dry run's CLI link lands in `$(brew --prefix)/bin` until it uninstalls; `try-cask.sh` refuses when that link already exists.
