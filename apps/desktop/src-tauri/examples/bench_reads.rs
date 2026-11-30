@@ -259,6 +259,7 @@ fn main() -> ExitCode {
         Host::Fixed {
             claude_config: dir.path().join("claude"),
             cli: CliVersion::not_found(),
+            revealed: Default::default(),
         },
     );
 

@@ -598,8 +598,7 @@ pub fn data_move_record(state: &AppState) -> CommandResult {
 
 /// Shows the data folder in Finder (FR-036).
 pub fn reveal_data_folder(state: &AppState) -> CommandResult {
-    tauri_plugin_opener::reveal_item_in_dir(state.dir())
-        .map_err(|error| CommandError::new("IO", error.to_string()))?;
+    state.host().reveal(state.dir())?;
     Ok(Value::Null)
 }
 
