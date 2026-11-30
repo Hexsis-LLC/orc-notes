@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "sync-service",
+  "title": "Sync the owner's machines through a self-hosted service",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-d9ff539655729eeb6f35f50b4184c940",
+    "plan": "op:track-d9ff539655729eeb6f35f50b4184c940",
+    "dependencyContext": "op:track-d9ff539655729eeb6f35f50b4184c940"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-d9ff539655729eeb6f35f50b4184c940"
+    }
+  ]
+}
