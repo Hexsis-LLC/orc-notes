@@ -311,6 +311,25 @@ fn given_uncommitted_changes_when_building_a_release_then_it_refuses_before_buil
     );
 }
 
+// Only RELEASE_DRY_RUN=1 asks for a dry run, and only an empty value for a
+// release: any other value, such as "true", must not quietly give a marked
+// build, since the mark lets an installed app move user data (review #61).
+#[test]
+fn given_release_dry_run_set_to_true_when_building_then_it_refuses_before_building() {
+    let (sandbox, repo) = repository();
+    let result = build(&sandbox, &repo, &[("RELEASE_DRY_RUN", "true")]);
+    assert_eq!(
+        (
+            result.success,
+            result.stderr.contains("RELEASE_DRY_RUN is \"true\""),
+            built(&sandbox)
+        ),
+        (false, true, false),
+        "{}",
+        result.stderr
+    );
+}
+
 #[test]
 fn given_macos_when_building_then_it_refuses_naming_linux_x86_64() {
     let (sandbox, repo) = repository();
