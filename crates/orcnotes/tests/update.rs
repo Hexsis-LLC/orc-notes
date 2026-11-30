@@ -54,7 +54,6 @@ impl Bundle {
         self.app.join("Contents/MacOS/orcnotes")
     }
 
-    /// Writes what the app's last check found.
     /// Writes what the app's last check, an hour ago, found.
     fn app_found(&self, version: &str) {
         self.app_found_seconds_ago(version, 3600);
