@@ -13,6 +13,7 @@ pub mod macos;
 pub mod menu;
 pub mod navigation;
 pub mod state;
+pub mod tray;
 pub mod updater;
 pub mod versions;
 pub mod watcher;
@@ -78,10 +79,17 @@ pub fn run() {
     let app = builder
         .on_menu_event(|handle, event| menu::handle(handle, event.id().as_ref()))
         .on_window_event(|window, event| {
-            // Closing the window hides it; the app keeps running (FR-020).
+            // Closing the window hides it and the app keeps running (FR-020),
+            // on Linux only while a bar shows the tray icon to bring it back;
+            // otherwise the app quits (release-arch-linux FR-019).
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                match tray::close_action(cfg!(target_os = "linux"), tray::host_registered) {
+                    tray::CloseAction::Hide => {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
+                    tray::CloseAction::Quit => window.app_handle().exit(0),
+                }
             }
         })
         .setup(|app| {
@@ -101,6 +109,9 @@ pub fn run() {
                 None => window,
             };
             window.build()?;
+            // The tray icon that brings the window back on Linux.
+            #[cfg(target_os = "linux")]
+            tray::build(app.handle())?;
             // macOS places the window controls in a unified toolbar band.
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {

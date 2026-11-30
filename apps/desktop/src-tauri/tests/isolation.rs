@@ -29,6 +29,7 @@ const REAL_MACHINE: &[&str] = &[
     "\"DBUS_SESSION_BUS_ADDRESS\"",
     "home_dir",
     "reveal_item_in_dir",
+    "tray::host_registered",
 ];
 
 /// Every test source in this folder but this one, which names the list.
