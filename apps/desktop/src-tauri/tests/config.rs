@@ -18,7 +18,7 @@ mod given_the_tauri_config {
     }
 
     #[test]
-    fn then_the_product_name_is_or_notes() {
+    fn then_the_product_name_is_orc_notes() {
         assert_eq!(config()["productName"], "Orc Notes");
     }
 
