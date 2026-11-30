@@ -94,28 +94,47 @@ assets=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# Whether the release's file `name` holds this build's bytes.
+# Whether the release's file `name` holds this build's bytes: 0 when it
+# does, 1 when its bytes differ, 2 when it can't be downloaded, which says
+# nothing about its bytes.
 same_as_build() {
   local name=$1 into
   into=$(mktemp -d "$work/download.XXXXXX")
   gh release download "$tag" --repo "$RELEASE_REPOSITORY" --pattern "$name" --dir "$into" >/dev/null 2>&1 \
-    && cmp -s "$into/$name" "$out/$name"
+    || return 2
+  cmp -s "$into/$name" "$out/$name"
 }
 
-# What to do about a release file with other bytes than this build's.
+# What to do about a release file with other bytes than this build's. The
+# release may have been published since this run began, so the advice reads
+# its state again: a published file is never deleted.
 other_bytes() {
-  local name=$1
-  if $draft; then
+  local name=$1 now
+  now=$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json isDraft --jq .isDraft 2>/dev/null) \
+    || fail "the release $tag holds a $name that isn't this build's, and its state can't be read now; check the release on GitHub"
+  if [ "$now" = true ]; then
     fail "the draft release $tag holds a $name that isn't this build's; delete it with \`gh release delete-asset $tag $name --repo $RELEASE_REPOSITORY --yes\`, then run this again"
   fi
   fail "the published release $tag holds a $name that isn't this build's, and a published file is never replaced; release a new version instead"
+}
+
+# Stops unless the release's file `name` is this build's, with advice for
+# what it found.
+require_same() {
+  local name=$1 status=0
+  same_as_build "$name" || status=$?
+  case $status in
+    0) ;;
+    1) other_bytes "$name" ;;
+    *) fail "can't download $name from the release $tag to compare it with this build's, so nothing was changed; check \`gh auth status\` and the release on GitHub, then run this again" ;;
+  esac
 }
 
 # Every check before any upload: a release file with other bytes stops it all.
 missing=()
 for name in "${names[@]}"; do
   if grep -qxF "$name" <<<"$assets"; then
-    same_as_build "$name" || other_bytes "$name"
+    require_same "$name"
   else
     missing+=("$name")
   fi
@@ -134,7 +153,7 @@ gh release upload "$tag" --repo "$RELEASE_REPOSITORY" "${uploads[@]}" \
 
 # Each uploaded file, downloaded back, must be this build's byte for byte.
 for name in "${missing[@]}"; do
-  same_as_build "$name" || other_bytes "$name"
+  require_same "$name"
 done
 
 kind=published

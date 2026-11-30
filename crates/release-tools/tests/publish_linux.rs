@@ -406,6 +406,42 @@ mod given_the_macs_draft {
     }
 }
 
+// A failed download says nothing about the file's bytes, so its refusal
+// advises neither deleting a file that may be right nor releasing a new
+// version (review #62).
+mod given_a_release_whose_tarball_cant_be_downloaded {
+    use super::*;
+
+    fn act(state: &str) -> Run {
+        let sandbox = released(state);
+        holding(&sandbox, TARBALL, TARBALL_BYTES);
+        std::fs::remove_file(sandbox.path().join(format!("release-files/{TARBALL}"))).unwrap();
+        publish(&sandbox, "v0.3.0")
+    }
+
+    #[test]
+    fn when_publishing_to_the_draft_then_it_refuses_naming_the_failed_download() {
+        let result = act("draft");
+        assert!(
+            !result.success && result.stderr.contains(&format!("can't download {TARBALL}")),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_publishing_to_the_draft_then_it_advises_no_delete() {
+        let result = act("draft");
+        assert!(!result.stderr.contains("delete-asset"), "{}", result.stderr);
+    }
+
+    #[test]
+    fn when_publishing_to_the_published_release_then_it_advises_no_new_version() {
+        let result = act("published");
+        assert!(!result.stderr.contains("new version"), "{}", result.stderr);
+    }
+}
+
 mod given_the_published_release {
     use super::*;
 
