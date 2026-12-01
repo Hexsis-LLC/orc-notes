@@ -171,8 +171,8 @@
 				<ActionButton disabled={busy} onclick={() => void disconnect()}>Disconnect</ActionButton>
 			{/snippet}
 			{#snippet note()}
-				{#if error}<span role="alert">{error}</span>{:else}This machine forgets its token and works
-					offline as before.{/if}
+				{#if error}<span role="alert">{error}</span>{:else}Disconnecting pauses sync: this machine
+					forgets its token and keeps recording its writes, to send when it connects again.{/if}
 			{/snippet}
 		</SettingsRow>
 	{:else if status.value}
@@ -250,6 +250,12 @@
 			<SettingsRow label="Last disconnected">
 				{#snippet value()}
 					<span>From {last.service_url} <RelativeTime iso={last.at} />: {last.reason}</span>
+				{/snippet}
+				{#snippet note()}
+					{#if last.paused}
+						Paused: this machine keeps recording its writes, to send when it connects again to the
+						same service. Connecting to another service shares every workspace there afresh.
+					{/if}
 				{/snippet}
 			</SettingsRow>
 		{/if}

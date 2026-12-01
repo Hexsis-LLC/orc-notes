@@ -1843,11 +1843,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync disconnect",
-        "{disconnected:{at:_,machine_name:_,reason:_,service_url:_}}",
+        "{disconnected:{at:_,machine_name:_,paused:_,reason:_,service_url:_}}",
     ),
     (
         "sync status (not connected)",
-        "{connected:_,connection:_,last_disconnect:{at:_,machine_name:_,reason:_,service_url:_},machines:[],queued:_,reach:_,service:_}",
+        "{connected:_,connection:_,last_disconnect:{at:_,machine_name:_,paused:_,reason:_,service_url:_},machines:[],queued:_,reach:_,service:_}",
     ),
 ];
 

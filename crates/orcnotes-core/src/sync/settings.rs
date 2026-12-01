@@ -64,6 +64,11 @@ pub struct Disconnect {
     pub service_url: String,
     /// The name it had there.
     pub machine_name: String,
+    /// The connection it paused (owner decision "Disconnecting is a
+    /// pause"): the machine keeps writing as it, in its slot, and records
+    /// every write to send when it connects again to the same service.
+    #[serde(default)]
+    pub paused: Option<Connection>,
 }
 
 /// Everything `sync.json` holds.
@@ -172,10 +177,16 @@ impl Files {
     }
 }
 
-/// The connected machine this one writes as, and the machines it knows, or
-/// `None` when it isn't connected.
+/// The connected machine this one writes as, and the machines it knows: its
+/// connection's, or, while it's disconnected, the connection it paused,
+/// so its writes are still recorded and numbered in its slot. `None` when
+/// it has never connected.
 pub fn writer(files: &Files) -> Result<Option<crate::sync::scope::Writer>> {
-    Ok(files.connection()?.as_ref().map(writer_of))
+    let settings = files.read()?;
+    let paused = settings
+        .last_disconnect
+        .and_then(|disconnect| disconnect.paused);
+    Ok(settings.connection.or(paused).as_ref().map(writer_of))
 }
 
 /// The writer a connection makes this machine.

@@ -4,6 +4,7 @@
 
 use crate::{Client, Failure, Hello, INTERACTIVE, ServiceUrl, Timeouts};
 use orcnotes_core::clock;
+use orcnotes_core::sync::outbox::Backlog;
 use orcnotes_core::sync::settings::{self, Connection, Disconnect, Files, Machine, Service};
 use orcnotes_core::sync::snapshot::Preview;
 use orcnotes_core::types::Reason;
@@ -142,6 +143,7 @@ pub fn connect_with(
     // connect to this service finds the share made and shares nothing twice.
     // A machine with no database has nothing to share, and connecting never
     // creates one.
+    let backlog = backlog(&current, &connection);
     let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
     let shared = if database.exists() {
         orcnotes_core::Store::open(files.dir()).and_then(|mut store| {
@@ -150,6 +152,7 @@ pub fn connect_with(
                 &connection.service.id,
                 settings::writer_of(&connection),
                 shown,
+                &backlog,
             )
         })
     } else {
@@ -188,6 +191,28 @@ pub fn connect_with(
         renumbered: shared.renumbered,
         backup: shared.backup,
     })
+}
+
+/// What becomes of the operations this machine recorded since it was last
+/// connected (owner decision "Disconnecting is a pause"): the same machine
+/// on the same service keeps them to send; the same service, after the
+/// admin removed this machine and added it again, sends them as the new
+/// machine; another service drops them, since connecting there shares
+/// every workspace afresh.
+fn backlog(current: &settings::Settings, now: &Connection) -> Backlog {
+    let before = current.connection.as_ref().or(current
+        .last_disconnect
+        .as_ref()
+        .and_then(|disconnect| disconnect.paused.as_ref()));
+    match before {
+        None => Backlog::Keep,
+        Some(before) if before.service.id != now.service.id => Backlog::Drop,
+        Some(before) if before.machine.id == now.machine.id => Backlog::Keep,
+        Some(before) => Backlog::Adopt {
+            from: before.machine.id.clone(),
+            to: now.machine.id.clone(),
+        },
+    }
 }
 
 /// The error of a connect that failed after the service took the connect
@@ -400,8 +425,9 @@ pub fn disconnect(files: &Files, reason: &str) -> Result<Disconnect> {
     let disconnect = Disconnect {
         at: clock::now(),
         reason: reason.as_str().to_owned(),
-        service_url: connection.service.url,
-        machine_name: connection.machine.name,
+        service_url: connection.service.url.clone(),
+        machine_name: connection.machine.name.clone(),
+        paused: Some(connection),
     };
     files.remove_token()?;
     files.write(&settings::Settings {

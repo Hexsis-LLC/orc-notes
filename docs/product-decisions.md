@@ -553,7 +553,7 @@ The Cadre track `desktop-layout-linux` carries this out ([spec](../.cadre/tracks
 
 ## Share every workspace when a machine connects
 
-Accepted on 2026-12-01. Asked how a workspace made before a machine connects should join sync, the owner chose "Share all on connect": "Connecting a machine sends a snapshot of every workspace it has." So connecting records a snapshot of each workspace on the machine, once per sync service, with its entries, sessions, log, and history, to send ahead of the operations that follow, which then have a starting point on the owner's other machines. A workspace made while the machine is connected records its own creation instead. Because this sends every workspace's work, `orcnotes sync connect` is refused with `SYNC_SHARE_UNCONFIRMED`, naming the workspaces, until `--share-workspaces` says the user agreed, and Settings › Sync names them before its Connect and share. Global and harness instructions stay on their machine. This narrows [Sync only between the owner's own machines, opt-in](#sync-only-between-the-owners-own-machines-opt-in) ([ADR 0019](adr/0019-typed-sync-operations.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
+Accepted on 2026-12-01. Asked how a workspace made before a machine connects should join sync, the owner chose "Share all on connect": "Connecting a machine sends a snapshot of every workspace it has." So connecting records a snapshot of each workspace on the machine, once per sync service (across a pause, [decision](#treat-disconnecting-as-a-pause)), with its entries, sessions, log, and history, to send ahead of the operations that follow, which then have a starting point on the owner's other machines. A workspace made while the machine is connected records its own creation instead. Because this sends every workspace's work, `orcnotes sync connect` is refused with `SYNC_SHARE_UNCONFIRMED`, naming the workspaces, until `--share-workspaces` says the user agreed, and Settings › Sync names them before its Connect and share. Global and harness instructions stay on their machine. This narrows [Sync only between the owner's own machines, opt-in](#sync-only-between-the-owners-own-machines-opt-in) ([ADR 0019](adr/0019-typed-sync-operations.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
 
 ## Accept the sync service's deploy check with two parts waived
 
@@ -562,6 +562,17 @@ Accepted on 2026-12-01. The deploy check of the sync service's phase 1 (the Cadr
 ## Let the app renumber instructions when it connects
 
 Accepted on 2026-12-01. Connecting a machine gives some of its instructions new numbers, once, so its global and harness instructions never share a number with synced ones ([ADR 0003](adr/0003-references-and-ids.md)). Asked whether the app's Connect may do that, though the app changes no instruction otherwise, the owner chose "Allow it, shown first", relayed by the orchestrator. So Settings › Sync lists every instruction connecting will renumber, old number to new, beside the workspaces it will share, and Connect and share does exactly that, once, refused if it would do anything else. An old number then answers with a pointer to the new one (`INSTRUCTION_RENUMBERED`). It's a one-time exception to [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work), tied to connecting; the app still changes no work ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
+
+## Treat disconnecting as a pause
+
+Accepted on 2026-12-02. Asked what disconnecting a machine from its sync service should mean for the writes it makes afterwards, the owner chose "A pause": "The machine keeps recording its writes while disconnected and sends them all when it reconnects to the same service, like going offline. It keeps its slot and identity." So `orcnotes sync disconnect` and Settings › Sync's Disconnect forget the machine's token but keep the connection they paused. The machine keeps writing as itself, numbering in its slot, and records every write in its outbox. Connecting again to the same service as the same machine keeps them, to send in phase 3, and shares nothing twice.
+
+The rest was decided by the orchestrator under the owner's standing rules:
+
+- **Removed and added again:** the admin's re-added machine has a new identity, so connecting as it sends the paused machine's unsent writes as the new machine, counted from 1. Each machine counts its own operations (`machine_seq`).
+- **Another service:** connecting to a different service is a fresh first connect. It shares every workspace there, and drops the writes still unsent to the old service, since the new snapshots already carry what they did.
+
+This narrows [Share every workspace when a machine connects](#share-every-workspace-when-a-machine-connects), whose "once per sync service" now holds across a pause ([ADR 0015](adr/0015-sync-operations-and-ids.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
 
 ## Open
 

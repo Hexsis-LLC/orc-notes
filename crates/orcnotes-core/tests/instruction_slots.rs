@@ -292,7 +292,14 @@ mod given_instructions_made_before_the_machine_connected {
     }
 
     fn connect(before: &mut Before) -> snapshot::Shared {
-        snapshot::share_all(&mut before.test.test.store, "svc", writer(3), None).unwrap()
+        snapshot::share_all(
+            &mut before.test.test.store,
+            "svc",
+            writer(3),
+            None,
+            &orcnotes_core::sync::outbox::Backlog::Keep,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -357,8 +364,14 @@ mod given_instructions_made_before_the_machine_connected {
         let mut before = setup();
         connect(&mut before);
 
-        let again =
-            snapshot::share_all(&mut before.test.test.store, "svc", writer(3), None).unwrap();
+        let again = snapshot::share_all(
+            &mut before.test.test.store,
+            "svc",
+            writer(3),
+            None,
+            &orcnotes_core::sync::outbox::Backlog::Keep,
+        )
+        .unwrap();
 
         assert!(again.renumbered.is_empty(), "{:?}", again.renumbered);
     }
@@ -483,9 +496,14 @@ mod given_instructions_made_before_the_machine_connected {
         let mut shown = before.test.read(|tx| snapshot::preview(tx, None));
         shown.renumbered.pop();
 
-        let refused =
-            snapshot::share_all(&mut before.test.test.store, "svc", writer(3), Some(&shown))
-                .unwrap_err();
+        let refused = snapshot::share_all(
+            &mut before.test.test.store,
+            "svc",
+            writer(3),
+            Some(&shown),
+            &orcnotes_core::sync::outbox::Backlog::Keep,
+        )
+        .unwrap_err();
 
         assert_eq!(refused.code.as_str(), "SYNC_SHARE_UNCONFIRMED");
     }
@@ -504,7 +522,14 @@ mod given_a_workspace_shared_by_a_machine_whose_globals_had_higher_numbers {
         for _ in 3..=13 {
             a.write(|tx| add(tx, Layer::Global, None));
         }
-        snapshot::share_all(&mut a.test.store, "svc", writer(1), None).unwrap();
+        snapshot::share_all(
+            &mut a.test.store,
+            "svc",
+            writer(1),
+            None,
+            &orcnotes_core::sync::outbox::Backlog::Keep,
+        )
+        .unwrap();
         a
     }
 

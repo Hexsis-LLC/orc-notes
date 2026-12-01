@@ -293,3 +293,27 @@ describe('Given a connected machine whose instructions connecting renumbered', (
 		).toContain('i3 → i10');
 	});
 });
+
+describe('Given a machine whose last disconnect paused it', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...notConnected,
+				last_disconnect: {
+					at: '2026-12-02T10:00:00.000Z',
+					reason: 'Travelling.',
+					service_url: 'https://sync.example.com',
+					machine_name: 'mac',
+					paused: connection
+				}
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says the machine keeps recording its writes', () => {
+		expect(screen.getByText(/keeps recording its writes/)).toBeTruthy();
+	});
+});

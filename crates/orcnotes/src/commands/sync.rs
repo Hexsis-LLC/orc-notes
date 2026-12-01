@@ -73,8 +73,11 @@ pub fn run(command: &SyncCommand) -> CommandResult {
             Ok(Output::new(
                 json!({ "disconnected": disconnect_json(&disconnect) }),
                 format!(
-                    "Disconnected this machine, {}, from {}, and forgot its token. Orc Notes works here offline as before; to connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.",
-                    disconnect.machine_name, disconnect.service_url, disconnect.service_url
+                    "Disconnected this machine, {}, from {}, and forgot its token. It's paused, not gone: it keeps recording its writes, in its slot, to send when it connects again to {}, as it was; connecting to another service shares every workspace there afresh instead. To connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.",
+                    disconnect.machine_name,
+                    disconnect.service_url,
+                    disconnect.service_url,
+                    disconnect.service_url
                 ),
             ))
         }
@@ -92,6 +95,13 @@ fn status(files: &Files) -> CommandResult {
                     clock::age(&last.at),
                     last.reason
                 ));
+                if last.paused.is_some() {
+                    text.push_str(&format!(
+                        "\nPaused: it keeps recording its writes, {} queued so far, to send when it connects again to {}.",
+                        queued()?,
+                        last.service_url
+                    ));
+                }
             }
             Ok(Output::new(
                 json!({
@@ -255,5 +265,6 @@ fn disconnect_json(disconnect: &Disconnect) -> Value {
         "reason": disconnect.reason,
         "service_url": disconnect.service_url,
         "machine_name": disconnect.machine_name,
+        "paused": disconnect.paused.is_some(),
     })
 }

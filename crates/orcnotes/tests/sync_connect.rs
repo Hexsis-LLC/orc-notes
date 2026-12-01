@@ -764,3 +764,169 @@ fn given_a_token_left_without_a_connection_when_it_disconnects_then_the_token_is
 
     assert!(!env.data.join("sync-token").exists());
 }
+
+/// Owner decision "Disconnecting is a pause": a disconnected machine keeps
+/// recording its writes, as it, to send when it connects again.
+mod given_a_machine_that_disconnected_after_sharing_a_workspace {
+    use super::*;
+
+    fn outbox(env: &Env) -> Vec<Value> {
+        let mut store = orcnotes_core::Store::open(&env.data).unwrap();
+        store
+            .read(orcnotes_core::sync::outbox::all)
+            .unwrap()
+            .into_iter()
+            .map(|envelope| serde_json::to_value(envelope).unwrap())
+            .collect()
+    }
+
+    /// The service, the environment, the machine's ID on the service, and
+    /// the operation of `machine add box`, a write made while disconnected.
+    fn setup() -> (SyncService, Env, String) {
+        let (service, env, uid, token) = added("mac");
+        env.ok(&["init"]);
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        env.ok(&["sync", "disconnect", "--reason", "Travelling."]);
+        env.ok(&["machine", "add", "box", "--reason", "A build box."]);
+        (service, env, uid)
+    }
+
+    fn paused_write(env: &Env) -> Value {
+        outbox(env)
+            .into_iter()
+            .find(|envelope| envelope["kind"] == "machine.add")
+            .unwrap()
+    }
+
+    #[test]
+    fn when_it_writes_then_the_write_is_recorded_to_send() {
+        let (_service, env, _) = setup();
+        assert_eq!(paused_write(&env)["kind"], "machine.add");
+    }
+
+    #[test]
+    fn when_it_writes_then_the_write_is_recorded_as_this_machine() {
+        let (_service, env, uid) = setup();
+        assert_eq!(paused_write(&env)["machine"], uid.as_str());
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_it_says_it_is_paused() {
+        let (_service, env, _) = setup();
+        let status = env.json(&["sync", "status"]);
+        assert_eq!(status["data"]["last_disconnect"]["paused"], true);
+    }
+
+    mod when_it_connects_again_to_the_same_service_as_the_same_machine {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Value) {
+            let (service, env, uid) = setup();
+            let connected = env.json(&[
+                "sync",
+                "connect",
+                &service.url(),
+                "--token",
+                &service.new_token(&uid),
+                "--share-workspaces",
+            ]);
+            (service, env, connected)
+        }
+
+        #[test]
+        fn then_it_shares_nothing_twice() {
+            let (_service, _env, connected) = act();
+            assert_eq!(connected["data"]["shared"], serde_json::json!([]));
+        }
+
+        #[test]
+        fn then_the_paused_write_still_waits_to_be_sent() {
+            let (_service, env, _) = act();
+            assert_eq!(paused_write(&env)["kind"], "machine.add");
+        }
+    }
+
+    mod when_the_admin_removed_it_and_added_it_again {
+        use super::*;
+
+        /// The new machine's ID, and the outbox after it connects.
+        fn act() -> (String, Vec<Value>) {
+            let (service, env, uid) = setup();
+            service.remove(&uid);
+            let (again, token) = service.add_machine("mac");
+            env.ok(&[
+                "sync",
+                "connect",
+                &service.url(),
+                "--token",
+                &token,
+                "--share-workspaces",
+            ]);
+            (again, outbox(&env))
+        }
+
+        #[test]
+        fn then_the_paused_write_is_sent_as_the_new_machine() {
+            let (again, outbox) = act();
+            let paused = outbox
+                .iter()
+                .find(|envelope| envelope["kind"] == "machine.add")
+                .unwrap();
+            assert_eq!(paused["machine"], again.as_str());
+        }
+
+        #[test]
+        fn then_the_new_machine_counts_from_1() {
+            let (again, outbox) = act();
+            let mut seqs: Vec<i64> = outbox
+                .iter()
+                .filter(|envelope| envelope["machine"] == again.as_str())
+                .map(|envelope| envelope["machine_seq"].as_i64().unwrap())
+                .collect();
+            seqs.sort_unstable();
+            assert_eq!(seqs, (1..=seqs.len() as i64).collect::<Vec<_>>());
+        }
+    }
+
+    mod when_it_connects_to_another_service {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let (_service, env, _) = setup();
+            let other = SyncService::start();
+            let (_, token) = other.add_machine("mac");
+            let connected = env.json(&[
+                "sync",
+                "connect",
+                &other.url(),
+                "--token",
+                &token,
+                "--share-workspaces",
+            ]);
+            (env, connected)
+        }
+
+        #[test]
+        fn then_it_shares_every_workspace_there_afresh() {
+            let (_env, connected) = act();
+            assert_eq!(connected["data"]["shared"], serde_json::json!(["repo"]));
+        }
+
+        #[test]
+        fn then_the_paused_write_isnt_sent_there() {
+            let (env, _) = act();
+            assert!(
+                !outbox(&env)
+                    .iter()
+                    .any(|envelope| envelope["kind"] == "machine.add")
+            );
+        }
+    }
+}

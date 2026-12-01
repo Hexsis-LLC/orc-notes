@@ -321,6 +321,8 @@ export type SyncStatus = {
 		reason: string;
 		service_url: string;
 		machine_name: string;
+		/** The connection it paused: it keeps recording its writes, as that machine, to send when it connects again. */
+		paused: SyncConnection | null;
 	} | null;
 	stream: SyncStream;
 	machines: SyncMachine[];
