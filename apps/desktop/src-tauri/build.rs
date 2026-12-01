@@ -35,6 +35,9 @@ const COMMANDS: &[&str] = &[
     "data_move_record",
     "platform",
     "quit_app",
+    "sync_status",
+    "sync_connect",
+    "sync_disconnect",
 ];
 
 fn main() {

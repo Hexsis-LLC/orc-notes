@@ -11,7 +11,7 @@
 pub mod connection;
 pub mod stream;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -131,7 +131,7 @@ fn is_loopback(host: &str) -> bool {
 }
 
 /// The service as it describes itself.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServiceView {
     pub id: String,
     pub version: String,
@@ -140,7 +140,7 @@ pub struct ServiceView {
 }
 
 /// This machine, as the service knows it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThisMachine {
     pub id: String,
     pub name: String,
@@ -148,7 +148,7 @@ pub struct ThisMachine {
 }
 
 /// A machine and its status, as the service reports it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MachineView {
     pub id: String,
     pub name: String,
@@ -162,7 +162,7 @@ pub struct MachineView {
 }
 
 /// `GET /v1/hello`'s answer, and the stream's `hello` event.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hello {
     pub service: ServiceView,
     pub machine: ThisMachine,

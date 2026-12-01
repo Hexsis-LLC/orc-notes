@@ -113,6 +113,14 @@ function backend(
 		skill_install: () => skill(true, '0.2.0'),
 		skill_update: () => skill(true, '0.2.0'),
 		skill_remove: () => skill(false, null),
+		sync_status: () => ({
+			connected: false,
+			connection: null,
+			last_disconnect: null,
+			stream: { state: 'off' },
+			machines: [],
+			service_version: null
+		}),
 		...extra
 	});
 }

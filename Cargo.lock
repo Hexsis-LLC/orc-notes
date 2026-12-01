@@ -3076,6 +3076,8 @@ dependencies = [
  "objc2-app-kit",
  "objc2-foundation",
  "orcnotes-core",
+ "orcnotes-sync-client",
+ "orcnotes-sync-server",
  "rusqlite",
  "serde",
  "serde_json",
@@ -3088,6 +3090,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "time",
+ "tokio",
  "zbus",
 ]
 

@@ -280,3 +280,49 @@ export type SetupOptions = {
 	session: string | null;
 	repository_rule: boolean;
 };
+
+/** A machine the sync service knows, as it last reported it (sync-service FR-013). */
+export type SyncMachine = {
+	id: string;
+	name: string;
+	slot: number;
+	version: string | null;
+	status: 'live' | 'seen' | 'never_connected';
+	last_seen: string | null;
+	/** Whether it's this machine. */
+	this: boolean;
+};
+
+/** This machine's connection, as `sync.json` holds it. */
+export type SyncConnection = {
+	service: { url: string; id: string };
+	machine: { id: string; name: string; slot: number };
+	machines: { id: string; name: string; slot: number }[];
+	connected_at: string;
+	/** When the service said the admin removed this machine. */
+	removed_at: string | null;
+};
+
+/** Where the app's live stream to the sync service stands. */
+export type SyncStream =
+	| { state: 'off' }
+	| { state: 'connecting' }
+	| { state: 'live'; since: string }
+	| { state: 'retrying'; why: string; retry_in_seconds: number }
+	| { state: 'removed' }
+	| { state: 'token_replaced' };
+
+/** `sync_status`: the connection and what the app's sync worker knows. */
+export type SyncStatus = {
+	connected: boolean;
+	connection: SyncConnection | null;
+	last_disconnect: {
+		at: string;
+		reason: string;
+		service_url: string;
+		machine_name: string;
+	} | null;
+	stream: SyncStream;
+	machines: SyncMachine[];
+	service_version: string | null;
+};

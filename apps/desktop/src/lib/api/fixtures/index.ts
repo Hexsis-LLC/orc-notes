@@ -633,6 +633,15 @@ const handlers: Record<string, (args: Args) => unknown> = {
 	data_move_record: () => null,
 	platform: () => ({ platform: fixturePlatform }),
 	quit_app: () => null,
+	// A machine that isn't connected to a sync service.
+	sync_status: () => ({
+		connected: false,
+		connection: null,
+		last_disconnect: null,
+		stream: { state: 'off' },
+		machines: [],
+		service_version: null
+	}),
 	'plugin:clipboard-manager|write_text': () => null
 };
 

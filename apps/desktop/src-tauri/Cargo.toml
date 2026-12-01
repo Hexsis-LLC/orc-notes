@@ -20,6 +20,7 @@ tauri-build = { version = "~2.8.0", features = [] }
 
 [dependencies]
 orcnotes-core = { path = "../../../crates/orcnotes-core" }
+orcnotes-sync-client = { path = "../../../crates/orcnotes-sync-client" }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 tauri = { version = "~2.13.0", features = [] }
 tauri-plugin-clipboard-manager = "~2.5.0"
@@ -48,11 +49,15 @@ zbus = "~5.19.0"
 glib = "~0.22.11"
 
 [dev-dependencies]
+# The sync worker's tests start the phase 1 service in process
+# (sync-service FR-013); dev-dependencies never reach the app's build.
+orcnotes-sync-server = { path = "../../../crates/orcnotes-sync-server" }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 serde_json = "1.0.154"
 time = "0.3.55"
 tauri = { version = "~2.13.0", features = ["test"] }
 tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
 
 # The workspace's lints, except that `unsafe_code` is denied rather than
 # forbidden: the macOS window chrome (src/macos.rs) must call AppKit through

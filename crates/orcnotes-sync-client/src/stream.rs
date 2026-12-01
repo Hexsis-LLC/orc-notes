@@ -22,6 +22,15 @@ pub struct Event {
     pub id: Option<String>,
 }
 
+/// What the stream sent next.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Item {
+    /// An event.
+    Event(Event),
+    /// A keep-alive comment, which only says the stream is still there.
+    KeepAlive,
+}
+
 /// An open stream.
 pub struct EventStream {
     lines: BufReader<ureq::BodyReader<'static>>,
@@ -62,10 +71,10 @@ pub fn open(
 }
 
 impl EventStream {
-    /// The next event, `Ok(None)` when the service closed the stream, or an
-    /// error when the connection dropped or stayed silent too long.
-    /// Keep-alive comments are read and skipped.
-    pub fn next_event(&mut self) -> Result<Option<Event>, Failure> {
+    /// The next event or keep-alive, `Ok(None)` when the service closed the
+    /// stream, or an error when the connection dropped or stayed silent too
+    /// long.
+    pub fn next_item(&mut self) -> Result<Option<Item>, Failure> {
         let mut event = String::new();
         let mut data: Vec<String> = Vec::new();
         let mut id = None;
@@ -82,7 +91,7 @@ impl EventStream {
             let line = line.trim_end_matches(['\r', '\n']);
             if line.is_empty() {
                 if any {
-                    return Ok(Some(Event {
+                    return Ok(Some(Item::Event(Event {
                         event: if event.is_empty() {
                             "message".to_owned()
                         } else {
@@ -90,11 +99,14 @@ impl EventStream {
                         },
                         data: data.join("\n"),
                         id,
-                    }));
+                    })));
                 }
                 continue;
             }
             if line.starts_with(':') {
+                if !any {
+                    return Ok(Some(Item::KeepAlive));
+                }
                 continue;
             }
             let (field, value) = match line.split_once(':') {

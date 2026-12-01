@@ -185,8 +185,9 @@ describe.each(views)('Given $name with the sample data', (view) => {
 
 /**
  * The commands a control may reach (AC-006): reading work, building and
- * resolving references, and the app's own settings, skill copy, and data
- * folder. None changes a session, an entry, a fog item, or an instruction.
+ * resolving references, and the app's own settings, skill copy, data
+ * folder, and sync connection. None changes a session, an entry, a fog
+ * item, or an instruction.
  */
 const ALLOWED_COMMANDS = new Set([
 	'database_status',
@@ -218,6 +219,9 @@ const ALLOWED_COMMANDS = new Set([
 	'restart_app',
 	'reveal_data_folder',
 	'data_move_record',
+	'sync_status',
+	'sync_connect',
+	'sync_disconnect',
 	'plugin:clipboard-manager|write_text',
 	'plugin:opener|open_url',
 	'plugin:deep-link|get_current',

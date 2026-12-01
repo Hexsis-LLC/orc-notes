@@ -1,0 +1,208 @@
+import { render, screen } from '@testing-library/svelte';
+import userEvent from '@testing-library/user-event';
+import { emit } from '@tauri-apps/api/event';
+import { flushSync } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { SyncStatus } from '$lib/api';
+import { clearMocks, mockBackend, type Backend } from '$lib/api/testing';
+import { settle } from '$lib/testing/entries';
+import SyncSettings from './SyncSettings.svelte';
+
+const notConnected: SyncStatus = {
+	connected: false,
+	connection: null,
+	last_disconnect: null,
+	stream: { state: 'off' },
+	machines: [],
+	service_version: null
+};
+
+const connection = {
+	service: { url: 'https://sync.example.com', id: 'svc' },
+	machine: { id: 'm1', name: 'mac', slot: 1 },
+	machines: [],
+	connected_at: '2026-12-01T10:00:00.000Z',
+	removed_at: null
+};
+
+const live = (others: SyncStatus['machines'] = []): SyncStatus => ({
+	connected: true,
+	connection,
+	last_disconnect: null,
+	stream: { state: 'live', since: '2026-12-01T10:00:01.000Z' },
+	machines: [
+		{
+			id: 'm1',
+			name: 'mac',
+			slot: 1,
+			version: '0.4.0',
+			status: 'live',
+			last_seen: null,
+			this: true
+		},
+		...others
+	],
+	service_version: '0.4.0'
+});
+
+const omarchy = {
+	id: 'm2',
+	name: 'omarchy',
+	slot: 2,
+	version: '0.4.0',
+	status: 'live' as const,
+	last_seen: null,
+	this: false
+};
+
+async function show() {
+	render(SyncSettings);
+	await settle();
+	flushSync();
+}
+
+describe('Given a machine that isn’t connected', () => {
+	let backend: Backend;
+
+	beforeEach(async () => {
+		backend = mockBackend({
+			sync_status: () => notConnected,
+			sync_connect: () => live()
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then Connect waits for an address and a token', () => {
+		expect((screen.getByRole('button', { name: 'Connect' }) as HTMLButtonElement).disabled).toBe(
+			true
+		);
+	});
+
+	describe('When the address and token are entered and Connect is pressed', () => {
+		beforeEach(async () => {
+			const user = userEvent.setup();
+			await user.type(
+				screen.getByRole('textbox', { name: 'Service address' }),
+				'https://sync.example.com'
+			);
+			await user.type(screen.getByLabelText('Connect token'), 'ocs_connect_abc');
+			await user.click(screen.getByRole('button', { name: 'Connect' }));
+			await settle();
+		});
+
+		it('Then the app connects with that address and token', () => {
+			expect(backend.calls.find((call) => call.command === 'sync_connect')?.args).toEqual({
+				url: 'https://sync.example.com',
+				token: 'ocs_connect_abc'
+			});
+		});
+	});
+});
+
+describe('Given a connect the app refuses', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => notConnected,
+			sync_connect: () => {
+				throw { code: 'SYNC_TOKEN_INVALID', message: 'Make a new connect token.', details: null };
+			}
+		});
+		await show();
+		const user = userEvent.setup();
+		await user.type(
+			screen.getByRole('textbox', { name: 'Service address' }),
+			'https://sync.example.com'
+		);
+		await user.type(screen.getByLabelText('Connect token'), 'ocs_connect_used');
+		await user.click(screen.getByRole('button', { name: 'Connect' }));
+		await settle();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it shows why', () => {
+		expect(screen.getByRole('alert').textContent).toContain('Make a new connect token.');
+	});
+});
+
+describe('Given a connected machine whose stream is live', () => {
+	let backend: Backend;
+
+	beforeEach(async () => {
+		backend = mockBackend({
+			sync_status: () => live([omarchy]),
+			sync_disconnect: () => notConnected
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says this machine is live', () => {
+		expect(screen.getByRole('status').textContent).toContain('Live');
+	});
+
+	it('Then it lists the other machine', () => {
+		expect(screen.getByText('omarchy')).toBeTruthy();
+	});
+
+	it('Then it offers no connect form', () => {
+		expect(screen.queryByRole('button', { name: 'Connect' })).toBeNull();
+	});
+
+	describe('When Disconnect is pressed', () => {
+		beforeEach(async () => {
+			await userEvent.setup().click(screen.getByRole('button', { name: 'Disconnect' }));
+			await settle();
+		});
+
+		it('Then the app disconnects with a reason', () => {
+			const call = backend.calls.find((made) => made.command === 'sync_disconnect');
+			expect(String(call?.args.reason).length).toBeGreaterThan(0);
+		});
+	});
+});
+
+describe('Given a connected machine whose stream is retrying', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({
+				...live(),
+				stream: { state: 'retrying', why: 'the connection failed', retry_in_seconds: 4 }
+			})
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says when it tries again', () => {
+		expect(screen.getByRole('status').textContent).toContain('trying again in 4s');
+	});
+});
+
+describe('Given the worker reports a change', () => {
+	let calls: number;
+
+	beforeEach(async () => {
+		calls = 0;
+		mockBackend({
+			sync_status: () => {
+				calls += 1;
+				return calls === 1 ? live() : live([omarchy]);
+			}
+		});
+		await show();
+		await emit('sync-changed');
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the machines are read again', () => {
+		expect(screen.getByText('omarchy')).toBeTruthy();
+	});
+});

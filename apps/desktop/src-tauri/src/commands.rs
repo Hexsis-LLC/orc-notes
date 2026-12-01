@@ -1,9 +1,11 @@
 //! The app's commands as plain functions over [`AppState`], one per command
 //! in the contract (`docs/design/desktop-app.md`). Every one reads through
 //! the read-only store except Orc Notes' own management: the three skill
-//! commands, which write only the skill's file, and the update-check
-//! switch, which writes only the shared settings file (ADR 0007). `ipc.rs`
-//! wraps each as a Tauri command.
+//! commands, which write only the skill's file, the update-check switch,
+//! which writes only the shared settings file, and `sync_connect` and
+//! `sync_disconnect`, which write only the sync connection's files in the
+//! data folder, through the same code as `orcnotes sync` (ADR 0007).
+//! `ipc.rs` wraps each as a Tauri command.
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
@@ -681,4 +683,42 @@ pub fn skill_remove(state: &AppState, harness: &str) -> CommandResult {
 pub fn skill_remove_at(harness: &str, path: &Path) -> CommandResult {
     skill::remove(path)?;
     value(versions::skill_status_at(harness, path)?)
+}
+
+/// This machine's sync connection and what the app's sync worker knows:
+/// the live stream's state and every machine's status (sync-service
+/// FR-013). It reads the connection's files and the worker's state only,
+/// and makes no request.
+pub fn sync_status(state: &AppState) -> CommandResult {
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    let settings = files.read()?;
+    let live = state.sync().live();
+    Ok(json!({
+        "connected": settings.connection.is_some(),
+        "connection": settings.connection,
+        "last_disconnect": settings.last_disconnect,
+        "stream": live.stream,
+        "machines": live.machines,
+        "service_version": live.service_version,
+    }))
+}
+
+/// Connects this machine to the sync service at `url` with a connect token
+/// from its web UI, through the same code as `orcnotes sync connect`, and
+/// wakes the sync worker. It writes only `sync.json` and `sync-token` in the
+/// data folder (ADR 0007).
+pub fn sync_connect(state: &AppState, url: &str, token: &str) -> CommandResult {
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    orcnotes_sync_client::connection::connect(&files, url, token)?;
+    state.sync().settings_changed(true);
+    sync_status(state)
+}
+
+/// Disconnects this machine, as `orcnotes sync disconnect` does, and tells
+/// the sync worker to drop its stream.
+pub fn sync_disconnect(state: &AppState, reason: &str) -> CommandResult {
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    orcnotes_sync_client::connection::disconnect(&files, reason)?;
+    state.sync().settings_changed(false);
+    sync_status(state)
 }
