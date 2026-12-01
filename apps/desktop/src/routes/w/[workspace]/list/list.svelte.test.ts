@@ -166,3 +166,66 @@ describe('Given e8 and e9 inside e7, which is inside e6', () => {
 		});
 	});
 });
+
+// desktop-layout-linux FR-022: an empty list says which of three cases it is.
+describe('Given a workspace with no entries', () => {
+	beforeEach(async () => {
+		mockBackend({ entries: () => ({ entries: [], fog: [] }) });
+		show('');
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the list says the workspace has none yet', () => {
+		expect(screen.getByText('No entries in this workspace yet.')).toBeTruthy();
+	});
+});
+
+describe('Given a workspace whose every entry is done', () => {
+	beforeEach(async () => {
+		mockBackend({
+			entries: ({ filter }) => ({
+				entries: (filter as Filter).all ? [summary('e4', { status_group: 'done' })] : [],
+				fog: []
+			})
+		});
+		show('');
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the list says every entry is done', () => {
+		expect(screen.getByText('Every entry here is done.')).toBeTruthy();
+	});
+
+	it('Then it links to the list with done entries shown', () => {
+		expect(screen.getByRole('link', { name: 'Show done entries' }).getAttribute('href')).toContain(
+			'all=true'
+		);
+	});
+});
+
+describe('Given entries that a filter the person set matches none of', () => {
+	beforeEach(async () => {
+		mockBackend({
+			entries: ({ filter }) => ({ entries: (filter as Filter).text ? [] : all, fog: [] })
+		});
+		show('?text=nothing-like-this');
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the list says no entries match the filters', () => {
+		expect(screen.getByText('No entries match these filters.')).toBeTruthy();
+	});
+
+	it('Then it offers to clear the filters', () => {
+		expect(screen.getByRole('link', { name: 'Clear the filters' })).toBeTruthy();
+	});
+});

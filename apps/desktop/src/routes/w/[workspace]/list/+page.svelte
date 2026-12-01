@@ -10,7 +10,7 @@
 	import { getWorkspace } from '$lib/components/workspace/context';
 	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
 	import { chainTo, childrenLineage, type Link } from '$lib/nav/lineage';
-	import { filterFromParams } from '$lib/nav/filter';
+	import { filterFromParams, filterToSearch } from '$lib/nav/filter';
 
 	const workspace = getWorkspace();
 	let name = $derived(page.params.workspace ?? '');
@@ -20,7 +20,14 @@
 	const result = live(
 		async () => {
 			const ws = page.params.workspace ?? '';
-			const listed = await api.entries(ws, filterFromParams(page.url.searchParams));
+			const asked = filterFromParams(page.url.searchParams);
+			const listed = await api.entries(ws, asked);
+			// The default view leaves out done entries, so an empty one says
+			// whether the workspace has none at all or only done ones (FR-022).
+			const anyDone =
+				listed.entries.length === 0 && Object.keys(asked).length === 0
+					? (await api.entries(ws, { all: true })).entries.length > 0
+					: false;
 			const needing = listed.entries.filter((e) => e.needs_human && !e.deleted);
 			const notes = await Promise.all(
 				needing.filter((e) => e.has_human_note).map((e) => api.humanNote(ws, e.id))
@@ -33,7 +40,7 @@
 			const links: Record<string, Link> = parent
 				? Object.fromEntries((await api.entries(ws, { all: true })).entries.map((e) => [e.id, e]))
 				: {};
-			return { entries: listed.entries, leads, links };
+			return { entries: listed.entries, leads, links, anyDone };
 		},
 		{ key: () => page.params.workspace }
 	);
@@ -81,9 +88,21 @@
 		<p class="empty">Couldn't read the entries: {result.error.message}</p>
 	{:else if result.value && entries.length === 0}
 		<div class="empty">
-			<p>No entries match these filters.</p>
 			{#if filtered}
+				<p>No entries match these filters.</p>
 				<a href={resolve('/w/[workspace]/list', { workspace: name })}>Clear the filters</a>
+			{:else if result.value.anyDone}
+				<p>Every entry here is done.</p>
+				<!-- The list's route, resolved, with the all filter. -->
+				<!-- eslint-disable svelte/no-navigation-without-resolve -->
+				<a
+					href={resolve('/w/[workspace]/list', { workspace: name }) + filterToSearch({ all: true })}
+				>
+					Show done entries
+				</a>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+			{:else}
+				<p>No entries in this workspace yet.</p>
 			{/if}
 		</div>
 	{:else if result.value}
