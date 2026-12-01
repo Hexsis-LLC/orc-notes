@@ -324,7 +324,8 @@ fn machine_share(
 ) -> Result<MachineShare> {
     let instructions: Vec<String> = {
         let mut stmt = conn.prepare(
-            "SELECT 'i' || number FROM instructions WHERE workspace_id IS NULL ORDER BY number",
+            "SELECT 'i' || number FROM instructions
+              WHERE workspace_id IS NULL AND removed_at IS NULL ORDER BY number",
         )?;
         stmt.query_map([], |row| row.get::<_, String>(0))?
             .collect::<rusqlite::Result<_>>()?

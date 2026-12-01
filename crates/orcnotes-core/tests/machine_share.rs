@@ -173,3 +173,14 @@ mod given_another_machines_share {
         assert_eq!(machine, "0193a1b2-0000-7000-8000-000000000009");
     }
 }
+
+#[test]
+fn given_a_removed_global_instruction_when_connecting_is_previewed_then_it_isnt_listed() {
+    let mut test = machine();
+    let reason = orcnotes_core::types::Reason::new("Not needed.", "reason").unwrap();
+    test.write(|tx| instruction::remove(tx, "i1", None, &reason, None));
+
+    let shown = test.read(|tx| snapshot::preview(tx, None)).machine;
+
+    assert_eq!(shown.instructions, ["i20"]);
+}
