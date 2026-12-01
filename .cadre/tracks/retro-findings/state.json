@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "retro-findings",
+  "title": "Retro findings of 2026-12-01",
+  "type": "feature",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-62be875dd0a448415e275b7e800476c4",
+    "plan": "op:track-62be875dd0a448415e275b7e800476c4",
+    "dependencyContext": "op:track-62be875dd0a448415e275b7e800476c4"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-62be875dd0a448415e275b7e800476c4"
+    }
+  ]
+}
