@@ -15,7 +15,9 @@ const notConnected: SyncStatus = {
 	stream: { state: 'off' },
 	machines: [],
 	service_version: null,
-	to_share: []
+	to_share: [],
+	to_renumber: [],
+	renumbered: []
 };
 
 const connection = {
@@ -44,7 +46,9 @@ const live = (others: SyncStatus['machines'] = []): SyncStatus => ({
 		...others
 	],
 	service_version: '0.4.0',
-	to_share: []
+	to_share: [],
+	to_renumber: [],
+	renumbered: []
 });
 
 const omarchy = {
@@ -98,7 +102,8 @@ describe('Given a machine that isn’t connected', () => {
 			expect(backend.calls.find((call) => call.command === 'sync_connect')?.args).toEqual({
 				url: 'https://sync.example.com',
 				token: 'ocs_connect_abc',
-				share: true
+				workspaces: [],
+				renumber: []
 			});
 		});
 	});
@@ -224,5 +229,67 @@ describe('Given a machine with workspaces that isn\u2019t connected', () => {
 
 	it('Then its button says it shares them', () => {
 		expect(screen.getByRole('button', { name: 'Connect and share' })).toBeTruthy();
+	});
+});
+
+describe('Given a machine whose instructions connecting renumbers', () => {
+	let backend: Backend;
+
+	beforeEach(async () => {
+		backend = mockBackend({
+			sync_status: () => ({
+				...notConnected,
+				to_share: ['orc-notes'],
+				to_renumber: [{ from: 'i3', to: 'i10' }]
+			}),
+			sync_connect: () => live()
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it lists each instruction, old number to new', () => {
+		expect(
+			screen.getByRole('list', { name: 'Instructions renumbered on connect' }).textContent
+		).toContain('i3 → i10');
+	});
+
+	describe('When Connect and share is pressed', () => {
+		beforeEach(async () => {
+			const user = userEvent.setup();
+			await user.type(
+				screen.getByRole('textbox', { name: 'Service address' }),
+				'https://sync.example.com'
+			);
+			await user.type(screen.getByLabelText('Connect token'), 'ocs_connect_abc');
+			await user.click(screen.getByRole('button', { name: 'Connect and share' }));
+			await settle();
+		});
+
+		it('Then it connects sharing and renumbering exactly what it listed', () => {
+			const call = backend.calls.find((made) => made.command === 'sync_connect');
+			expect([call?.args.workspaces, call?.args.renumber]).toEqual([
+				['orc-notes'],
+				[{ from: 'i3', to: 'i10' }]
+			]);
+		});
+	});
+});
+
+describe('Given a connected machine whose instructions connecting renumbered', () => {
+	beforeEach(async () => {
+		mockBackend({
+			sync_status: () => ({ ...live(), renumbered: [{ from: 'i3', to: 'i10' }] })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it lists each instruction, old number to new', () => {
+		expect(
+			screen.getByRole('list', { name: 'Instructions renumbered on connect' }).textContent
+		).toContain('i3 → i10');
 	});
 });

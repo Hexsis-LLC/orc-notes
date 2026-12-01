@@ -327,4 +327,11 @@ export type SyncStatus = {
 	service_version: string | null;
 	/** The workspaces connecting would share, by name; empty once connected. */
 	to_share: string[];
+	/** The instructions connecting would renumber first; empty once connected. */
+	to_renumber: Renumbered[];
+	/** The instructions connecting renumbered, old number to now; empty until connected. */
+	renumbered: Renumbered[];
 };
+
+/** An instruction connecting gives a new number (ADR 0003). */
+export type Renumbered = { from: string; to: string };

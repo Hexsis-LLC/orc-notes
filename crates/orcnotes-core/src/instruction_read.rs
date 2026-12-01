@@ -96,13 +96,20 @@ pub fn workspace_instructions(
 /// harness one; a removed or missing instruction is `INSTRUCTION_NOT_FOUND`.
 /// Workspace instructions are numbered per workspace, so `i<N>` is looked up
 /// in the workspace `within` names first, then among global and harness
-/// instructions; with no workspace, a number only one instruction has.
+/// instructions; with no workspace, a number only one instruction has. A
+/// short ID (`exact` false) whose instruction connecting renumbered is
+/// refused with `INSTRUCTION_RENUMBERED`; a full reference (`exact` true)
+/// names whatever holds the number now.
 fn find(
     conn: &Connection,
     id: &str,
     within: Option<i64>,
+    exact: bool,
 ) -> Result<(Instruction, Option<Workspace>)> {
     let number = instruction::parse_id(id)?;
+    if !exact {
+        instruction::ensure_current(conn, number, within)?;
+    }
     let holders: Vec<Option<i64>> = {
         let mut stmt = conn.prepare("SELECT workspace_id FROM instructions WHERE number = ?1")?;
         stmt.query_map([number], |r| r.get(0))?
@@ -128,7 +135,7 @@ fn find(
             .find(|workspace| workspace.id == workspace_row),
         None => None,
     };
-    let found = instruction::get(conn, id, workspace.as_ref())?;
+    let found = instruction::get_number(conn, number, workspace.as_ref())?;
     Ok((found, workspace))
 }
 
@@ -139,7 +146,7 @@ pub fn reference_of(conn: &Connection, id: &str) -> Result<Reference> {
 
 /// [`reference_of`], looking `id` up in the workspace `within` first.
 pub fn reference_of_in(conn: &Connection, id: &str, within: Option<i64>) -> Result<Reference> {
-    let (found, workspace) = find(conn, id, within)?;
+    let (found, workspace) = find(conn, id, within, false)?;
     let host = workspace.map(|w| w.name).unwrap_or_default();
     Ok(Reference::new(host, Target::Instruction(found.id)))
 }
@@ -162,7 +169,7 @@ pub fn resolve(conn: &Connection, reference: &Reference) -> Result<Instruction> 
             .find(|workspace| workspace.name == reference.workspace)
             .map(|workspace| workspace.id)
     };
-    let (found, workspace) = find(conn, id, within)?;
+    let (found, workspace) = find(conn, id, within, true)?;
     let expected = workspace.map(|w| w.name).unwrap_or_default();
     if expected != reference.workspace {
         return Err(Error::new(

@@ -4,7 +4,9 @@
 	the app's live connection holds and every machine's status, and
 	disconnect. Every request is made by the app's Rust side, through the
 	same code as `orcnotes sync`; this page only asks it (ADR 0007). It
-	changes no work: only this machine's connection.
+	changes no work but once: connecting shares every workspace and renumbers
+	the instructions it must, both listed here first, and sends exactly what
+	was listed (owner decision "Let the app renumber when it connects").
 -->
 <script lang="ts">
 	import { onMount } from 'svelte';
@@ -31,6 +33,9 @@
 	let connection = $derived(status.value?.connection ?? null);
 	let canConnect = $derived(url.trim() !== '' && token.trim() !== '' && !busy);
 	let toShare = $derived(status.value?.to_share ?? []);
+	let toRenumber = $derived(status.value?.to_renumber ?? []);
+	let renumbered = $derived(status.value?.renumbered ?? []);
+	let shares = $derived(toShare.length > 0 || toRenumber.length > 0);
 	let others = $derived((status.value?.machines ?? []).filter((machine) => !machine.this));
 
 	function streamText(stream: SyncStream): string {
@@ -62,8 +67,9 @@
 		busy = true;
 		error = null;
 		try {
-			// The form says which workspaces connecting shares before it's pressed.
-			const connected = await api.syncConnect(url.trim(), token.trim(), true);
+			// The form lists what connecting shares and renumbers before it's
+			// pressed, and the connect is refused if that has changed since.
+			const connected = await api.syncConnect(url.trim(), token.trim(), toShare, toRenumber);
 			token = '';
 			toasts.show(`Connected as ${connected.connection?.machine.name ?? 'this machine'}`);
 			void status.refetch();
@@ -143,6 +149,20 @@
 				{/if}
 			{/snippet}
 		</SettingsRow>
+		{#if renumbered.length > 0}
+			<SettingsRow label="Renumbered on connect">
+				{#snippet value()}
+					<ul class="moves" aria-label="Instructions renumbered on connect">
+						{#each renumbered as moved (moved.from)}
+							<li><span class="id">{moved.from}</span> → <span class="id">{moved.to}</span></li>
+						{/each}
+					</ul>
+				{/snippet}
+				{#snippet note()}
+					An old number answers with its new one.
+				{/snippet}
+			</SettingsRow>
+		{/if}
 		<SettingsRow label="Connection">
 			{#snippet value()}
 				<span>Connected <RelativeTime iso={connection.connected_at} />.</span>
@@ -187,7 +207,7 @@
 				{/snippet}
 				{#snippet control()}
 					<ActionButton primary type="submit" disabled={!canConnect}>
-						{toShare.length > 0 ? 'Connect and share' : 'Connect'}
+						{shares ? 'Connect and share' : 'Connect'}
 					</ActionButton>
 				{/snippet}
 				{#snippet note()}
@@ -206,6 +226,22 @@
 							Connecting shares every workspace on this machine with your sync service, with all
 							their work and history: {toShare.join(', ')}.
 						</span>
+					{/snippet}
+				</SettingsRow>
+			{/if}
+			{#if toRenumber.length > 0}
+				<SettingsRow label="Renumbered on connect">
+					{#snippet value()}
+						<ul id="sync-renumber" class="moves" aria-label="Instructions renumbered on connect">
+							{#each toRenumber as moved (moved.from)}
+								<li><span class="id">{moved.from}</span> → <span class="id">{moved.to}</span></li>
+							{/each}
+						</ul>
+					{/snippet}
+					{#snippet note()}
+						Connecting gives these instructions new numbers first, once, so this machine's own
+						instructions never share a number with synced ones. It backs the database up before, and
+						the old numbers then answer with the new ones.
 					{/snippet}
 				</SettingsRow>
 			{/if}
@@ -241,10 +277,15 @@
 		color: var(--text-3);
 		overflow-wrap: anywhere;
 	}
-	.machines {
+	.machines,
+	.moves {
 		margin: 0;
 		padding: 0;
 		list-style: none;
+	}
+	.id {
+		font: var(--type-id);
+		color: var(--text);
 	}
 	.machines li {
 		display: flex;

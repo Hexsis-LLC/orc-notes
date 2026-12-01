@@ -175,17 +175,20 @@ impl Files {
 /// The connected machine this one writes as, and the machines it knows, or
 /// `None` when it isn't connected.
 pub fn writer(files: &Files) -> Result<Option<crate::sync::scope::Writer>> {
+    Ok(files.connection()?.as_ref().map(writer_of))
+}
+
+/// The writer a connection makes this machine.
+pub fn writer_of(connection: &Connection) -> crate::sync::scope::Writer {
     let machine = |machine: &Machine| crate::sync::scope::Machine {
         gid: machine.id.clone(),
         name: machine.name.clone(),
         slot: machine.slot,
     };
-    Ok(files
-        .connection()?
-        .map(|connection| crate::sync::scope::Writer {
-            this: machine(&connection.machine),
-            known: connection.machines.iter().map(machine).collect(),
-        }))
+    crate::sync::scope::Writer {
+        this: machine(&connection.machine),
+        known: connection.machines.iter().map(machine).collect(),
+    }
 }
 
 /// The refusal for a write on a machine the admin removed (FR-012).

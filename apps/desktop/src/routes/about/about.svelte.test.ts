@@ -120,7 +120,9 @@ function backend(
 			stream: { state: 'off' },
 			machines: [],
 			service_version: null,
-			to_share: []
+			to_share: [],
+			to_renumber: [],
+			renumbered: []
 		}),
 		...extra
 	});

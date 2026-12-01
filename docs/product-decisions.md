@@ -135,6 +135,8 @@ Changed on 2026-11-29: the app also shows instructions, read-only, and changes n
 
 Changed on 2026-11-30: on a connected machine, the app applies other machines' changes to the database through a separate sync worker, holds a live connection to the owner's sync service, and connects and disconnects from Settings › Sync. People still change no work in it ([decision](#sync-from-the-app-and-the-cli), [ADR 0007](adr/0007-desktop-app-read-only-boundary.md)).
 
+Changed on 2026-12-01: connecting from Settings › Sync may renumber instructions, once, after listing each one: a one-time exception tied to connecting ([decision](#let-the-app-renumber-instructions-when-it-connects)).
+
 ## Install and update the skill from the CLI
 
 Accepted on 2026-11-28. The CLI writes the OR Notes skill into the global skill folders of Claude Code and Codex, refreshes it after the CLI is upgraded, and warns when a copy installed inside a project is older. The skill is also published from this repository, for anyone who installs it per project.
@@ -539,6 +541,10 @@ Accepted on 2026-12-01. Asked how a workspace made before a machine connects sho
 ## Accept the sync service's deploy check with two parts waived
 
 Accepted on 2026-12-01. The deploy check of the sync service's phase 1 (the Cadre track `sync-service`, T1.8, AC-011) checked the service on Dokploy at `https://orc.ex3.dev`, but not a five-minute hold of the live stream or the refusal of a removed machine. Asked whether to accept it, the owner chose "Accept as passed": "Record the deploy check as passed with those two parts waived on your say; the automated tests cover the removal refusal." So T1.8 counts as passed, with those two parts waived rather than checked; the refusal after removal is covered by tests that start the service in process. The track's learning records the waiver, since Cadre's execution record of a completed task can't be amended ([PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
+
+## Let the app renumber instructions when it connects
+
+Accepted on 2026-12-01. Connecting a machine gives some of its instructions new numbers, once, so its global and harness instructions never share a number with synced ones ([ADR 0003](adr/0003-references-and-ids.md)). Asked whether the app's Connect may do that, though the app changes no instruction otherwise, the owner chose "Allow it, shown first", relayed by the orchestrator. So Settings › Sync lists every instruction connecting will renumber, old number to new, beside the workspaces it will share, and Connect and share does exactly that, once, refused if it would do anything else. An old number then answers with a pointer to the new one (`INSTRUCTION_RENUMBERED`). It's a one-time exception to [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work), tied to connecting; the app still changes no work ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
 
 ## Open
 

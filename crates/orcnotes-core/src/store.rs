@@ -127,6 +127,23 @@ impl Store {
         &self.path
     }
 
+    /// Copies the database beside itself, as `orcnotes.db.backup-<label>-<time>`,
+    /// before a change that can't be undone by a later write, such as
+    /// renumbering instructions when the machine connects. Run outside a
+    /// write: `VACUUM INTO` refuses to run in a transaction.
+    pub fn back_up(&self, label: &str) -> Result<PathBuf> {
+        let stamp: String = clock::system_now()
+            .chars()
+            .filter(|c| c.is_ascii_digit())
+            .collect();
+        let dir = self.path.parent().unwrap_or_else(|| Path::new("."));
+        copy_to_new_file(
+            &self.conn,
+            dir,
+            &format!("{DATABASE_FILE}.backup-{label}-{stamp}"),
+        )
+    }
+
     /// The underlying connection, for reads outside a command transaction.
     pub fn connection(&self) -> &Connection {
         &self.conn

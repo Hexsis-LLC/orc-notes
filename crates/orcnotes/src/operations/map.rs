@@ -77,6 +77,7 @@ impl Naming<'_> {
 
     fn instruction(&self, id: &str) -> Result<Ref> {
         let number = orcnotes_core::instruction::parse_id(id)?;
+        orcnotes_core::instruction::ensure_current(self.conn, number, self.workspace)?;
         self.one(
             "SELECT gid FROM instructions WHERE number = ?1
                AND (workspace_id = ?2 OR workspace_id IS NULL)

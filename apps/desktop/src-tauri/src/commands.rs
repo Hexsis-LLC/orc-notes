@@ -692,14 +692,30 @@ pub fn skill_remove_at(harness: &str, path: &Path) -> CommandResult {
 pub fn sync_status(state: &AppState) -> CommandResult {
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
     let settings = files.read()?;
-    // What connecting would share, so Settings › Sync says so first, read
-    // through the app's read-only store.
-    let to_share = if settings.connection.is_none() {
-        state
-            .read(|tx| orcnotes_core::sync::snapshot::unshared(tx, None))
-            .unwrap_or_default()
+    // What connecting would share and renumber, so Settings › Sync says so
+    // first, and what it renumbered, once connected, read through the app's
+    // read-only store. A database that isn't there, or isn't at this
+    // schema, which connecting refuses, has none; a read that fails says
+    // so rather than showing nothing.
+    let readable = {
+        let status = state.status()?;
+        status.state != orcnotes_core::read_only::DatabaseState::Missing
+            && status.schema_version == Some(orcnotes_core::schema::SCHEMA_VERSION)
+    };
+    let (preview, renumbered) = if !readable {
+        (
+            orcnotes_core::sync::snapshot::Preview::default(),
+            Vec::new(),
+        )
+    } else if settings.connection.is_none() {
+        let preview = state.read(|tx| orcnotes_core::sync::snapshot::preview(tx, None))?;
+        (preview, Vec::new())
     } else {
-        Vec::new()
+        let renumbered = state.read(|tx| orcnotes_core::instruction::renumbered(tx))?;
+        (
+            orcnotes_core::sync::snapshot::Preview::default(),
+            renumbered,
+        )
     };
     let live = state.sync().live();
     Ok(json!({
@@ -709,18 +725,28 @@ pub fn sync_status(state: &AppState) -> CommandResult {
         "stream": live.stream,
         "machines": live.machines,
         "service_version": live.service_version,
-        "to_share": to_share,
+        "to_share": preview.workspaces,
+        "to_renumber": preview.renumbered,
+        "renumbered": renumbered,
     }))
 }
 
 /// Connects this machine to the sync service at `url` with a connect token
 /// from its web UI, through the same code as `orcnotes sync connect`, and
-/// wakes the sync worker. It writes only `sync.json` and `sync-token` in the
-/// data folder (ADR 0007).
-pub fn sync_connect(state: &AppState, url: &str, token: &str, share: bool) -> CommandResult {
-    // Connecting records each workspace's snapshot through the core's store,
-    // which would migrate an older database; the app leaves that to the CLI
-    // (ADR 0007).
+/// wakes the sync worker. `workspaces` and `renumber` are what Settings ›
+/// Sync showed connecting would share and renumber; a connect that would do
+/// anything else is refused with `SYNC_SHARE_UNCONFIRMED`. Besides
+/// `sync.json` and `sync-token`, connecting writes the database once: each
+/// workspace's snapshot, and the renumbering, after a backup (ADR 0007).
+pub fn sync_connect(
+    state: &AppState,
+    url: &str,
+    token: &str,
+    workspaces: Vec<String>,
+    renumber: Vec<orcnotes_core::instruction::Renumbered>,
+) -> CommandResult {
+    // Connecting writes through the core's store, which would migrate an
+    // older database; the app leaves that to the CLI (ADR 0007).
     let status = state.status()?;
     if matches!(
         status.state,
@@ -741,7 +767,16 @@ pub fn sync_connect(state: &AppState, url: &str, token: &str, share: bool) -> Co
         ));
     }
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
-    orcnotes_sync_client::connection::connect(&files, url, token, share)?;
+    let shown = orcnotes_core::sync::snapshot::Preview {
+        workspaces,
+        renumbered: renumber,
+    };
+    orcnotes_sync_client::connection::connect(
+        &files,
+        url,
+        token,
+        orcnotes_sync_client::connection::Share::Shown(shown),
+    )?;
     state.sync().settings_changed(true);
     sync_status(state)
 }

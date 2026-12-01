@@ -1484,6 +1484,7 @@ mod given_the_error_codes {
                 "SYNC_SHARE_UNCONFIRMED",
                 "WORKSPACE_NOT_LINKED",
                 "MACHINE_UNKNOWN",
+                "INSTRUCTION_RENUMBERED",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",

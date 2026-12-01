@@ -950,7 +950,9 @@ mod given_an_operation_naming_an_entry_of_its_workspace {
         .unwrap();
 
         assert!(
-            refused.message.contains("isn't in the operation's workspace"),
+            refused
+                .message
+                .contains("isn't in the operation's workspace"),
             "{}",
             refused.message
         );

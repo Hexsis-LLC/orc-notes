@@ -641,7 +641,9 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		stream: { state: 'off' },
 		machines: [],
 		service_version: null,
-		to_share: []
+		to_share: [],
+		to_renumber: [],
+		renumbered: []
 	}),
 	'plugin:clipboard-manager|write_text': () => null
 };

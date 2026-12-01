@@ -695,4 +695,14 @@ CREATE TABLE sync_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+
+CREATE TABLE instruction_renumbers (
+    id INTEGER PRIMARY KEY,
+    workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,
+    from_number INTEGER NOT NULL,
+    instruction_id INTEGER NOT NULL REFERENCES instructions(id) ON DELETE CASCADE,
+    renumbered_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX instruction_renumbers_from
+    ON instruction_renumbers(IFNULL(workspace_id, 0), from_number);
 "#;

@@ -19,7 +19,12 @@ pub fn run(command: &SyncCommand) -> CommandResult {
             token,
             share_workspaces,
         } => {
-            let connected = connection::connect(&files, url, token, *share_workspaces)?;
+            let share = if *share_workspaces {
+                connection::Share::Everything
+            } else {
+                connection::Share::Unconfirmed
+            };
+            let connected = connection::connect(&files, url, token, share)?;
             let shared = if connected.shared.is_empty() {
                 String::new()
             } else {
@@ -32,13 +37,21 @@ pub fn run(command: &SyncCommand) -> CommandResult {
                 String::new()
             } else {
                 format!(
-                    " It renumbered these instructions, so this machine's global and harness ones stay out of the numbers synced workspaces use: {}.",
+                    " It renumbered these instructions, so this machine's global and harness ones stay out of the numbers synced workspaces use: {}; an old ID is refused with INSTRUCTION_RENUMBERED, naming the new one.{}",
                     connected
                         .renumbered
                         .iter()
                         .map(|moved| format!("{} is now {}", moved.from, moved.to))
                         .collect::<Vec<_>>()
-                        .join(", ")
+                        .join(", "),
+                    connected
+                        .backup
+                        .as_ref()
+                        .map(|backup| format!(
+                            " It backed the database up first, to {}.",
+                            backup.display()
+                        ))
+                        .unwrap_or_default()
                 )
             };
             let connection = &connected.connection;

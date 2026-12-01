@@ -589,6 +589,22 @@ mod given_a_machine_with_a_global_instruction_from_before_it_connects {
     }
 
     #[test]
+    fn when_its_old_id_is_used_after_connecting_then_it_is_refused_naming_the_new_one() {
+        let (_service, env, before, connected) = act();
+        let now = connected["data"]["renumbered"][0]["to"].clone();
+
+        let refused = env.json(&["instructions", "edit", &before, "--text", "Check again."]);
+
+        assert_eq!(
+            (
+                refused["error"]["code"].clone(),
+                refused["error"]["details"]["now"].clone()
+            ),
+            (serde_json::json!("INSTRUCTION_RENUMBERED"), now)
+        );
+    }
+
+    #[test]
     fn when_it_connects_then_the_instructions_number_ends_in_0() {
         let (_service, env, _, _) = act();
 
@@ -599,6 +615,77 @@ mod given_a_machine_with_a_global_instruction_from_before_it_connects {
             .unwrap()
             .to_owned();
         assert!(id.ends_with('0'), "{id}");
+    }
+}
+
+mod given_a_machine_whose_share_fails {
+    use super::*;
+
+    /// A machine with a workspace and a global instruction, whose outbox
+    /// refuses every operation, so sharing fails after the service has taken
+    /// the connect token.
+    fn act() -> (SyncService, Env, Value, String) {
+        let (service, env, _, token) = added("mac");
+        env.ok(&["init"]);
+        let added = env.json(&[
+            "instructions",
+            "add",
+            "Check the board.",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        let id = added["data"]["instruction"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        env.sql(
+            "CREATE TRIGGER refuse_outbox BEFORE INSERT ON sync_outbox
+             BEGIN SELECT RAISE(ABORT, 'the outbox is refusing'); END;",
+        );
+        let refused = env.json(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        (service, env, refused, id)
+    }
+
+    #[test]
+    fn when_it_connects_then_it_is_refused() {
+        let (_service, _env, refused, _) = act();
+        assert_eq!(refused["ok"], false);
+    }
+
+    #[test]
+    fn when_it_connects_then_the_refusal_says_the_connect_token_is_used_up() {
+        let (_service, _env, refused, _) = act();
+        let message = refused["error"]["message"].as_str().unwrap();
+        assert!(message.contains("that token is used up"), "{message}");
+    }
+
+    #[test]
+    fn when_it_connects_then_it_stays_unconnected() {
+        let (_service, env, _, _) = act();
+        let status = env.json(&["sync", "status"]);
+        assert_eq!(status["data"]["connected"], false);
+    }
+
+    #[test]
+    fn when_it_connects_then_no_token_is_left() {
+        let (_service, env, _, _) = act();
+        assert!(!env.data.join("sync-token").exists());
+    }
+
+    #[test]
+    fn when_it_connects_then_its_instruction_keeps_its_number() {
+        let (_service, env, _, id) = act();
+        let listed = env.json(&["instructions", "list", "--layer", "global"]);
+        assert_eq!(listed["data"]["instructions"][0]["id"], id.as_str());
     }
 }
 

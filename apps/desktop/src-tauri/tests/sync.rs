@@ -70,7 +70,7 @@ fn connected() -> Connected {
     let service = SyncService::start();
     let (uid, token) = service.add_machine("mac");
     let (dir, home, state) = app();
-    commands::sync_connect(&state, &service.url(), &token, true).unwrap();
+    commands::sync_connect(&state, &service.url(), &token, Vec::new(), Vec::new()).unwrap();
     Connected {
         service,
         uid,
@@ -257,9 +257,14 @@ mod given_a_connected_machine {
         let connected = connected();
         let token = connected.service.new_token(&connected.uid);
 
-        let refused =
-            commands::sync_connect(&connected.state, &connected.service.url(), &token, true)
-                .unwrap_err();
+        let refused = commands::sync_connect(
+            &connected.state,
+            &connected.service.url(),
+            &token,
+            Vec::new(),
+            Vec::new(),
+        )
+        .unwrap_err();
 
         assert_eq!(refused.code, "SYNC_ALREADY_CONNECTED");
     }
@@ -276,8 +281,13 @@ mod given_the_app_following_a_machine_that_isnt_connected {
         start_following(&state);
         std::thread::sleep(orcnotes_desktop::watcher::INTERVAL * 2);
 
-        orcnotes_sync_client::connection::connect(&cli_files(&state), &service.url(), &token, true)
-            .unwrap();
+        orcnotes_sync_client::connection::connect(
+            &cli_files(&state),
+            &service.url(),
+            &token,
+            orcnotes_sync_client::connection::Share::Everything,
+        )
+        .unwrap();
 
         let live = wait_for(&state, is_live);
         assert!(is_live(&live), "{live:?}");
@@ -328,8 +338,13 @@ mod given_the_app_following_a_connected_machine {
         orcnotes_sync_client::connection::disconnect(&files, "Removed on the service.").unwrap();
         let (_uid, token) = connected.service.add_machine("mac-again");
 
-        orcnotes_sync_client::connection::connect(&files, &connected.service.url(), &token, true)
-            .unwrap();
+        orcnotes_sync_client::connection::connect(
+            &files,
+            &connected.service.url(),
+            &token,
+            orcnotes_sync_client::connection::Share::Everything,
+        )
+        .unwrap();
 
         let live = wait_for(&connected.state, is_live);
         assert!(is_live(&live), "{live:?}");
@@ -460,4 +475,82 @@ mod given_a_stream_that_opens_then_closes_before_its_hello {
             "{live:?}"
         );
     }
+}
+
+/// Adds the workspace `orc-notes` to the state's database, as the CLI does.
+fn with_workspace(state: &AppState) {
+    let mut store = orcnotes_core::Store::open(state.dir()).unwrap();
+    store
+        .write(|tx| {
+            orcnotes_core::workspace::init(
+                tx,
+                &orcnotes_core::detect::Locator::Named("orc-notes".to_owned()),
+                None,
+                &orcnotes_core::workspace::InitSource::Empty,
+            )
+        })
+        .unwrap();
+}
+
+mod given_a_machine_with_a_workspace_that_isnt_connected {
+    use super::*;
+
+    fn setup() -> (SyncService, String, TempDir, TempDir, AppState) {
+        let service = SyncService::start();
+        let (_uid, token) = service.add_machine("mac");
+        let (dir, home, state) = app();
+        with_workspace(&state);
+        (service, token, dir, home, state)
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_it_lists_the_workspace_connecting_shares() {
+        let (_service, _token, _dir, _home, state) = setup();
+
+        let status = commands::sync_status(&state).unwrap();
+
+        assert_eq!(status["to_share"], serde_json::json!(["orc-notes"]));
+    }
+
+    #[test]
+    fn when_it_connects_listing_nothing_then_it_is_refused_as_unconfirmed() {
+        let (service, token, _dir, _home, state) = setup();
+
+        let refused =
+            commands::sync_connect(&state, &service.url(), &token, Vec::new(), Vec::new())
+                .unwrap_err();
+
+        assert_eq!(refused.code, "SYNC_SHARE_UNCONFIRMED");
+    }
+
+    #[test]
+    fn when_it_connects_listing_what_it_was_shown_then_it_connects() {
+        let (service, token, _dir, _home, state) = setup();
+
+        let status = commands::sync_connect(
+            &state,
+            &service.url(),
+            &token,
+            vec!["orc-notes".to_owned()],
+            Vec::new(),
+        )
+        .unwrap();
+
+        assert_eq!(status["connected"], true);
+    }
+}
+
+#[test]
+fn given_a_database_it_cant_read_when_its_status_is_read_then_it_says_so() {
+    let (_dir, _home, state) = app();
+    with_workspace(&state);
+    let raw =
+        rusqlite::Connection::open(state.dir().join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+    raw.execute_batch("PRAGMA foreign_keys = OFF; DROP TABLE instructions;")
+        .unwrap();
+    drop(raw);
+
+    let status = commands::sync_status(&state);
+
+    assert!(status.is_err());
 }

@@ -263,7 +263,10 @@ mod given_instructions_made_before_the_machine_connected {
     }
 
     fn connect(before: &mut Before) -> snapshot::Shared {
-        snapshot::share_all(&mut before.test.test.store, "svc", writer(3)).unwrap()
+        snapshot::share_all(&mut before.test.test.store, "svc", writer(3), None, || {
+            Ok(())
+        })
+        .unwrap()
     }
 
     #[test]
@@ -287,13 +290,14 @@ mod given_instructions_made_before_the_machine_connected {
     }
 
     #[test]
-    fn when_it_connects_in_slot_3_then_a_workspace_instruction_ending_in_0_ends_in_3() {
+    fn when_it_connects_in_slot_3_then_a_workspace_instruction_ending_in_0_takes_the_next_number_not_ending_in_0()
+     {
         let mut before = setup();
 
         connect(&mut before);
 
         let moved = before.workspace_ending_in_0;
-        assert_eq!(number_of(&mut before.test, moved), "i33");
+        assert_eq!(number_of(&mut before.test, moved), "i31");
     }
 
     #[test]
@@ -318,7 +322,7 @@ mod given_instructions_made_before_the_machine_connected {
         };
         assert_eq!(
             shared.renumbered,
-            vec![moved("i1", "i20"), moved("i2", "i30"), moved("i10", "i33")]
+            vec![moved("i1", "i20"), moved("i2", "i30"), moved("i10", "i31")]
         );
     }
 
@@ -327,8 +331,121 @@ mod given_instructions_made_before_the_machine_connected {
         let mut before = setup();
         connect(&mut before);
 
-        let again = snapshot::share_all(&mut before.test.test.store, "svc", writer(3)).unwrap();
+        let again =
+            snapshot::share_all(&mut before.test.test.store, "svc", writer(3), None, || {
+                Ok(())
+            })
+            .unwrap();
 
         assert!(again.renumbered.is_empty(), "{:?}", again.renumbered);
+    }
+
+    #[test]
+    fn when_it_connects_then_it_renumbers_what_the_preview_showed() {
+        let mut before = setup();
+        let shown = before
+            .test
+            .read(|tx| snapshot::preview(tx, None))
+            .renumbered;
+
+        let shared = connect(&mut before);
+
+        assert_eq!(shared.renumbered, shown);
+    }
+
+    #[test]
+    fn when_it_connects_then_it_backs_the_database_up_first() {
+        let mut before = setup();
+
+        let shared = connect(&mut before);
+
+        assert!(shared.backup.is_some_and(|backup| backup.exists()));
+    }
+
+    #[test]
+    fn when_an_old_number_is_used_after_connecting_then_it_is_refused_naming_the_new_one() {
+        let mut before = setup();
+        connect(&mut before);
+        let workspace = before.test.workspace.clone();
+
+        let refused = before
+            .test
+            .write_err(|tx| instruction::get(tx, "i1", Some(&workspace)));
+
+        assert_eq!(
+            (
+                refused.code.as_str(),
+                refused.details.unwrap()["now"].clone()
+            ),
+            ("INSTRUCTION_RENUMBERED", serde_json::json!("i20"))
+        );
+    }
+
+    #[test]
+    fn when_another_machines_instruction_takes_an_old_number_then_the_short_id_is_still_refused() {
+        let mut before = setup();
+        connect(&mut before);
+        receive(&mut before.test, 1);
+        let workspace = before.test.workspace.clone();
+
+        let refused = before
+            .test
+            .write_err(|tx| instruction::get(tx, "i1", Some(&workspace)));
+
+        assert_eq!(refused.code.as_str(), "INSTRUCTION_RENUMBERED");
+    }
+
+    #[test]
+    fn when_the_settings_cant_be_written_then_nothing_is_renumbered() {
+        let mut before = setup();
+
+        let failed =
+            snapshot::share_all(&mut before.test.test.store, "svc", writer(3), None, || {
+                Err(orcnotes_core::Error::new(
+                    orcnotes_core::ErrorCode::Io,
+                    "the settings couldn't be written",
+                ))
+            });
+
+        let global = before.global;
+        assert_eq!(
+            (failed.is_err(), number_of(&mut before.test, global)),
+            (true, "i1".to_owned())
+        );
+    }
+
+    #[test]
+    fn when_the_settings_cant_be_written_then_no_snapshot_is_recorded() {
+        let mut before = setup();
+
+        let _ = snapshot::share_all(&mut before.test.test.store, "svc", writer(3), None, || {
+            Err(orcnotes_core::Error::new(
+                orcnotes_core::ErrorCode::Io,
+                "the settings couldn't be written",
+            ))
+        });
+
+        let queued = before
+            .test
+            .read(|tx| Ok(orcnotes_core::sync::outbox::all(tx)?.len()));
+        assert_eq!(queued, 0);
+    }
+
+    #[test]
+    fn when_what_was_shown_left_out_a_renumbering_then_connecting_is_refused() {
+        let mut before = setup();
+        let mut shown = before.test.read(|tx| snapshot::preview(tx, None));
+        shown.renumbered.pop();
+
+        let refused = snapshot::share_all(
+            &mut before.test.test.store,
+            "svc",
+            writer(3),
+            Some(&shown),
+            || Ok(()),
+        )
+        .unwrap_err();
+
+        assert_eq!(refused.code.as_str(), "SYNC_SHARE_UNCONFIRMED");
     }
 }

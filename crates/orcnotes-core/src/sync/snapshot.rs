@@ -534,51 +534,122 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
     Ok(())
 }
 
+/// What connecting shares and renumbers, shown before it does it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Preview {
+    /// The workspaces whose snapshots it records, by name.
+    pub workspaces: Vec<String>,
+    /// The instructions it gives new numbers first.
+    pub renumbered: Vec<crate::instruction::Renumbered>,
+}
+
 /// What connecting shared: the workspaces whose snapshots it recorded, by
-/// name, and the instructions it renumbered first.
+/// name, the instructions it renumbered first, and the backup it took before
+/// renumbering.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shared {
     pub workspaces: Vec<String>,
     pub renumbered: Vec<crate::instruction::Renumbered>,
+    pub backup: Option<std::path::PathBuf>,
+}
+
+/// This machine's workspaces not yet shared with `service` (every workspace
+/// when `service` is `None`, as before a connect), as rows: ID, global ID,
+/// and name, in name order.
+fn unshared_rows(conn: &Connection, service: Option<&str>) -> Result<Vec<(i64, String, String)>> {
+    let rows: Vec<(i64, String, String)> = {
+        let mut stmt = conn.prepare("SELECT id, gid, name FROM workspaces ORDER BY name")?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut unshared = Vec::new();
+    for (id, gid, name) in rows {
+        let done = match service {
+            Some(service) => conn
+                .query_row(
+                    "SELECT 1 FROM sync_state WHERE key = ?1",
+                    [format!("shared:{service}:{gid}")],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some(),
+            None => false,
+        };
+        if !done {
+            unshared.push((id, gid, name));
+        }
+    }
+    Ok(unshared)
+}
+
+/// What connecting to `service` would share and renumber, changing nothing.
+/// Before a connect the service isn't known, so `None` counts every
+/// workspace; connecting again to a service shares only what it hasn't.
+pub fn preview(conn: &Connection, service: Option<&str>) -> Result<Preview> {
+    let rows = unshared_rows(conn, service)?;
+    let sharing: Vec<i64> = rows.iter().map(|(id, ..)| *id).collect();
+    Ok(Preview {
+        workspaces: rows.into_iter().map(|(_, _, name)| name).collect(),
+        renumbered: crate::instruction::plan_renumbering(conn, &sharing)?,
+    })
 }
 
 /// Records a snapshot of every workspace this machine has that it hasn't
 /// shared with the service `service`, in the outbox, in one write by the
 /// connected machine `writer`. Before it takes them, it moves this machine's
-/// instructions into the numbers its slot owns
-/// ([`crate::instruction::fit_to_slot`]).
+/// instructions out of the numbers synced workspaces use
+/// ([`crate::instruction::renumber_for_sync`]), after backing the database
+/// up when it moves any.
+///
+/// `shown`, when given, is what the person was shown before connecting:
+/// a workspace or a renumbering it doesn't list is refused, and nothing is
+/// written. `finish` runs last, inside the same transaction, so connecting
+/// writes its settings only when the share commits, and a `finish` that
+/// fails undoes the share.
 pub fn share_all(
     store: &mut crate::Store,
     service: &str,
     writer: crate::sync::scope::Writer,
+    shown: Option<&Preview>,
+    finish: impl FnOnce() -> Result<()>,
 ) -> Result<Shared> {
     use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Writer};
+    let planned = preview(store.connection(), Some(service))?;
+    let backup = if planned.renumbered.is_empty() {
+        None
+    } else {
+        Some(store.back_up("renumber")?)
+    };
     store.set_writer(Some(writer.clone()));
+    let mut finish = Some(finish);
     store.write(|tx| {
-        let workspaces: Vec<(i64, String, String)> = {
-            let mut stmt = tx.prepare("SELECT id, gid, name FROM workspaces ORDER BY id")?;
-            stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-                .collect::<rusqlite::Result<_>>()?
-        };
-        let mut to_share = Vec::new();
-        for (id, gid, name) in workspaces {
-            let key = format!("shared:{service}:{gid}");
-            let done = tx
-                .query_row(
-                    "SELECT 1 FROM sync_state WHERE key = ?1",
-                    [&key],
-                    |_| Ok(()),
+        let to_share = unshared_rows(tx, Some(service))?;
+        let sharing: Vec<i64> = to_share.iter().map(|(id, ..)| *id).collect();
+        let renumbered = crate::instruction::renumber_for_sync(tx, &sharing)?;
+        if let Some(shown) = shown {
+            let unshown: Vec<&str> = to_share
+                .iter()
+                .map(|(_, _, name)| name.as_str())
+                .filter(|name| !shown.workspaces.iter().any(|shown| shown == name))
+                .chain(
+                    renumbered
+                        .iter()
+                        .filter(|moved| !shown.renumbered.contains(moved))
+                        .map(|moved| moved.from.as_str()),
                 )
-                .optional()?
-                .is_some();
-            if !done {
-                to_share.push((id, gid, name, key));
+                .collect();
+            if !unshown.is_empty() {
+                return Err(Error::new(
+                    ErrorCode::SyncShareUnconfirmed,
+                    format!(
+                        "connecting would also share or renumber what wasn't shown first: {}; nothing was changed on this machine",
+                        unshown.join(", ")
+                    ),
+                ));
             }
         }
-        let sharing: Vec<i64> = to_share.iter().map(|(id, ..)| *id).collect();
-        let renumbered = crate::instruction::fit_to_slot(tx, writer.this.slot, &sharing)?;
         let mut shared = Vec::new();
-        for (id, gid, name, key) in to_share {
+        for (id, gid, name) in to_share {
             let body = Body {
                 v: operation::BODY_VERSION,
                 session: None,
@@ -610,13 +681,17 @@ pub fn share_all(
             )?;
             tx.execute(
                 "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
-                rusqlite::params![key, crate::clock::now()],
+                rusqlite::params![format!("shared:{service}:{gid}"), crate::clock::now()],
             )?;
             shared.push(name);
         }
+        if let Some(finish) = finish.take() {
+            finish()?;
+        }
         Ok(Shared {
             workspaces: shared,
-            renumbered,
+            renumbered: renumbered.clone(),
+            backup: backup.clone(),
         })
     })
 }
@@ -624,26 +699,8 @@ pub fn share_all(
 /// The names of the workspaces connecting to `service` would share: every
 /// workspace this machine has that it hasn't shared with it.
 pub fn unshared(conn: &Connection, service: Option<&str>) -> Result<Vec<String>> {
-    let mut stmt = conn.prepare("SELECT gid, name FROM workspaces ORDER BY name")?;
-    let rows: Vec<(String, String)> = stmt
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<rusqlite::Result<_>>()?;
-    let mut names = Vec::new();
-    for (gid, name) in rows {
-        let done = match service {
-            Some(service) => conn
-                .query_row(
-                    "SELECT 1 FROM sync_state WHERE key = ?1",
-                    [format!("shared:{service}:{gid}")],
-                    |_| Ok(()),
-                )
-                .optional()?
-                .is_some(),
-            None => false,
-        };
-        if !done {
-            names.push(name);
-        }
-    }
-    Ok(names)
+    Ok(unshared_rows(conn, service)?
+        .into_iter()
+        .map(|(_, _, name)| name)
+        .collect())
 }
