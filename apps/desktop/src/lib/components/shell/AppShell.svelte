@@ -13,8 +13,11 @@
 		$props();
 
 	/**
-	 * Keeps Tab in the open drawer: past its last control, Tab wraps to its
-	 * first, and Shift+Tab the other way, as a modal does (FR-005).
+	 * Keeps Tab in the open drawer, as a modal does (FR-005): Tab and
+	 * Shift+Tab move through the drawer's own controls and wrap at its ends.
+	 * The drawer moves focus itself, because macOS WebKit's Tab skips links
+	 * and buttons unless the person turned keyboard navigation on, which
+	 * would send focus out of the drawer to the page behind it.
 	 */
 	function keepFocus(event: KeyboardEvent) {
 		if (!drawer.open || event.key !== 'Tab') return;
@@ -23,15 +26,12 @@
 				'a[href], button:not(:disabled), input:not(:disabled), select, textarea, [tabindex="0"]'
 			)
 		];
-		const first = controls[0];
-		const last = controls.at(-1);
-		if (event.shiftKey && document.activeElement === first) {
-			event.preventDefault();
-			last?.focus();
-		} else if (!event.shiftKey && document.activeElement === last) {
-			event.preventDefault();
-			first?.focus();
-		}
+		if (controls.length === 0) return;
+		event.preventDefault();
+		const at = controls.indexOf(document.activeElement as HTMLElement);
+		const step = event.shiftKey ? -1 : 1;
+		const next = at === -1 ? (event.shiftKey ? controls.length - 1 : 0) : at + step;
+		controls[(next + controls.length) % controls.length].focus();
 	}
 </script>
 
