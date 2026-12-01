@@ -124,11 +124,19 @@ impl EventStream {
     }
 }
 
+/// Why a read failed: silence, which ureq reports as its own timeout
+/// inside the I/O error, or a dropped connection.
 fn silence_or(error: std::io::Error) -> String {
-    match error.kind() {
-        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => {
-            "the stream went silent".to_owned()
-        }
-        _ => format!("the stream dropped: {error}"),
+    let timed_out = matches!(
+        error.kind(),
+        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+    ) || error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<ureq::Error>())
+        .is_some_and(|inner| matches!(inner, ureq::Error::Timeout(_)));
+    if timed_out {
+        "the stream went silent".to_owned()
+    } else {
+        format!("the stream dropped: {error}")
     }
 }

@@ -145,12 +145,19 @@ pub fn run() {
                     });
                 });
             }
-            // Every commit, from the CLI or anywhere, reaches the views (ADR 0008).
+            // Every commit, from the CLI or anywhere, reaches the views (ADR
+            // 0008), and the sync worker follows a connect or a disconnect
+            // made with the CLI (sync-service FR-013).
             let handle = app.handle().clone();
             let dir = app.state::<AppState>().dir().to_path_buf();
-            watcher::spawn(dir, move || {
-                let _ = handle.emit("data-changed", ());
-            });
+            let sync = app.state::<AppState>().sync().clone();
+            watcher::spawn(
+                dir,
+                move || {
+                    let _ = handle.emit("data-changed", ());
+                },
+                move |held| sync.settings_files_changed(held),
+            );
             // The sync worker holds the live stream on a connected machine,
             // and tells Settings › Sync when what it knows changes
             // (sync-service FR-013).

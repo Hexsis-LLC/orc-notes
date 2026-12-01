@@ -4,6 +4,8 @@ status: accepted
 
 # Stream from the sync service with Server-Sent Events and send with HTTPS POST
 
+> Amended on 2026-12-01: the waits start again from 1 second only after a stream that was proven, by its `hello` or by sending anything after staying up longer than the silence limit. A stream that opens and drops before then counts as a failed attempt, so a service or proxy that accepts the stream and closes it at once is retried with growing waits, not every second (review round 1 of [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
+
 The owner decided that both the app and the CLI talk to the sync service: each write sends its change at once, best-effort, and a change that can't be sent is queued; the app keeps a live connection ([decision](../product-decisions.md#sync-from-the-app-and-the-cli)). This records how they talk to it. The service side of the stream is built in phase 1 of the Cadre track `sync-service`; the clients in its phases 2 and 3 ([spec](../../.cadre/tracks/sync-service/spec.md)).
 
 ## The live stream: Server-Sent Events

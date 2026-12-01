@@ -35,9 +35,13 @@ mod given_the_watcher_on_a_database {
             let dir = tempfile::tempdir().unwrap();
             init(dir.path(), "one");
             let (tx, rx) = mpsc::channel();
-            watcher::spawn(dir.path().to_path_buf(), move || {
-                let _ = tx.send(());
-            });
+            watcher::spawn(
+                dir.path().to_path_buf(),
+                move || {
+                    let _ = tx.send(());
+                },
+                |_| {},
+            );
             std::thread::sleep(watcher::INTERVAL * 2);
 
             init(dir.path(), "two");
@@ -177,5 +181,44 @@ mod given_the_app_reading_a_database_that_is_replaced {
                 "DATABASE_MISSING"
             );
         }
+    }
+}
+
+mod given_the_watcher_on_a_data_folder_with_sync_settings {
+    use super::*;
+
+    fn setup() -> (tempfile::TempDir, watcher::Watcher) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("sync.json"), "{}").unwrap();
+        let mut watcher = watcher::Watcher::new(dir.path());
+        watcher.poll_settings();
+        (dir, watcher)
+    }
+
+    #[test]
+    fn when_nothing_changes_then_nothing_is_reported() {
+        let (_dir, mut watcher) = setup();
+
+        let changed = watcher.poll_settings();
+
+        assert_eq!(changed, None);
+    }
+
+    #[test]
+    fn when_a_token_is_written_then_the_change_is_reported() {
+        let (dir, mut watcher) = setup();
+
+        std::fs::write(dir.path().join("sync-token"), "token").unwrap();
+
+        assert!(watcher.poll_settings().is_some());
+    }
+
+    #[test]
+    fn when_the_settings_are_removed_then_the_change_is_reported() {
+        let (dir, mut watcher) = setup();
+
+        std::fs::remove_file(dir.path().join("sync.json")).unwrap();
+
+        assert!(watcher.poll_settings().is_some());
     }
 }

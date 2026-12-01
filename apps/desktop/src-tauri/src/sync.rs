@@ -7,6 +7,11 @@
 //!
 //! On a machine that isn't connected it waits and makes no request. Phase 2
 //! moves no work: the stream brings machines' statuses only.
+//!
+//! It follows the settings files, not only the app's own commands: the
+//! data-folder watcher tells it when `sync.json` or `sync-token` changed,
+//! so a connect or a disconnect made with the CLI opens or drops its stream
+//! too ([`SyncWorker::settings_files_changed`]).
 
 use orcnotes_core::clock;
 use orcnotes_core::sync::settings::Files;
@@ -14,6 +19,7 @@ use orcnotes_sync_client::connection;
 use orcnotes_sync_client::stream::{self, Item};
 use orcnotes_sync_client::{Failure, Hello, MachineView, ServiceUrl};
 use serde::Serialize;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
@@ -28,6 +34,21 @@ pub fn backoff(attempt: u32) -> Duration {
         .checked_shl(attempt.saturating_sub(1))
         .unwrap_or(u64::MAX);
     Duration::from_secs(seconds).min(MAX_BACKOFF)
+}
+
+/// What the sync settings in the data folder `dir` hold, summed up: a hash
+/// of `sync.json` and `sync-token`, a missing file counting as different
+/// from an empty one. Two reads that give the same sum read the same
+/// settings.
+pub fn settings_held(dir: &Path) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    for file in [
+        orcnotes_core::sync::settings::SETTINGS_FILE,
+        orcnotes_core::sync::settings::TOKEN_FILE,
+    ] {
+        std::fs::read(dir.join(file)).ok().hash(&mut hasher);
+    }
+    hasher.finish()
 }
 
 /// Where the live stream stands.
@@ -77,6 +98,9 @@ struct Shared {
     /// dropping its stream and reading the settings again.
     generation: Mutex<u64>,
     wake: Condvar,
+    /// What the settings held when the worker last read them, as
+    /// [`settings_held`] sums them up.
+    acted_on: Mutex<Option<u64>>,
 }
 
 /// A handle on the worker, shared by its thread and the commands.
@@ -112,6 +136,20 @@ impl SyncWorker {
                 },
                 ..Live::default()
             };
+        }
+        let mut generation = self.shared.generation.lock().expect("sync generation lock");
+        *generation += 1;
+        self.shared.wake.notify_all();
+    }
+
+    /// Tells the worker the settings files now hold `held`, as the
+    /// data-folder watcher sums them up. When that isn't what the worker
+    /// last read, as after a connect or a disconnect made with the CLI, it
+    /// drops any stream and reads them again; the app's own connect and
+    /// disconnect have already told it, so their writes change nothing.
+    pub fn settings_files_changed(&self, held: u64) {
+        if *self.shared.acted_on.lock().expect("sync settings lock") == Some(held) {
+            return;
         }
         let mut generation = self.shared.generation.lock().expect("sync generation lock");
         *generation += 1;
@@ -159,19 +197,26 @@ impl SyncWorker {
     /// runs whenever what it knows changes, so the app can tell the
     /// webview.
     pub fn spawn(&self, dir: &Path, on_change: impl Fn() + Send + 'static) {
+        self.spawn_with(dir, stream::SILENCE, on_change);
+    }
+
+    /// [`SyncWorker::spawn`], counting a stream silent for `silence` as
+    /// dropped instead of [`stream::SILENCE`], for tests.
+    pub fn spawn_with(&self, dir: &Path, silence: Duration, on_change: impl Fn() + Send + 'static) {
         let worker = self.clone();
         let dir = dir.to_path_buf();
         std::thread::Builder::new()
             .name("orcnotes-sync".to_owned())
-            .spawn(move || worker.run(&dir, &on_change))
+            .spawn(move || worker.run(&dir, silence, &on_change))
             .expect("the sync worker's thread starts");
     }
 
-    fn run(&self, dir: &Path, on_change: &dyn Fn()) {
+    fn run(&self, dir: &Path, silence: Duration, on_change: &dyn Fn()) {
         let files = Files::in_dir(dir);
         let mut attempt = 0u32;
         loop {
             let seen = self.generation();
+            *self.shared.acted_on.lock().expect("sync settings lock") = Some(settings_held(dir));
             let connection = files.connection().ok().flatten();
             let token = files.token().ok().flatten();
             let (Some(connection), Some(token)) = (connection, token) else {
@@ -191,7 +236,7 @@ impl SyncWorker {
                 continue;
             };
             self.set(on_change, |live| live.stream = Stream::Connecting);
-            let ended = self.hold(&url, &token, seen, on_change);
+            let ended = self.hold(&url, &token, seen, silence, on_change);
             match ended {
                 Ended::SettingsChanged => {
                     attempt = 0;
@@ -215,6 +260,13 @@ impl SyncWorker {
                     attempt = 1;
                     self.retry(why, attempt, seen, on_change);
                 }
+                Ended::Unproven(why) => {
+                    crate::applog::line(format!(
+                        "sync: the stream dropped before it was proven: {why}"
+                    ));
+                    attempt += 1;
+                    self.retry(why, attempt, seen, on_change);
+                }
                 Ended::Failed(why) => {
                     attempt += 1;
                     self.retry(why, attempt, seen, on_change);
@@ -235,16 +287,25 @@ impl SyncWorker {
     }
 
     /// Opens the stream and reads it until it ends or the settings change.
-    fn hold(&self, url: &ServiceUrl, token: &str, seen: u64, on_change: &dyn Fn()) -> Ended {
-        let mut events = match stream::open(
-            url,
-            token,
-            orcnotes_sync_client::INTERACTIVE,
-            stream::SILENCE,
-        ) {
+    /// A stream that ends before it's proven, by a `hello` or by sending
+    /// anything after staying up longer than `silence`, ends as
+    /// [`Ended::Unproven`], so a service or proxy that accepts the stream and
+    /// drops it straight away is retried with growing waits.
+    fn hold(
+        &self,
+        url: &ServiceUrl,
+        token: &str,
+        seen: u64,
+        silence: Duration,
+        on_change: &dyn Fn(),
+    ) -> Ended {
+        let mut events = match stream::open(url, token, orcnotes_sync_client::INTERACTIVE, silence)
+        {
             Ok(events) => events,
-            Err(failure) => return Ended::from_failure(failure, false),
+            Err(failure) => return Ended::from_failure(failure, Opened::No),
         };
+        let opened = std::time::Instant::now();
+        let mut proven = false;
         crate::applog::line(format!("sync: live with {}", url.as_str()));
         self.set(on_change, |live| {
             live.stream = Stream::Live {
@@ -255,10 +316,20 @@ impl SyncWorker {
             if self.generation() != seen {
                 return Ended::SettingsChanged;
             }
-            match events.next_item() {
+            let item = events.next_item();
+            if matches!(item, Ok(Some(_))) && opened.elapsed() > silence {
+                proven = true;
+            }
+            let ended = if proven {
+                Opened::Proven
+            } else {
+                Opened::Unproven
+            };
+            match item {
                 Ok(Some(Item::KeepAlive)) => {}
                 Ok(Some(Item::Event(event))) => match event.event.as_str() {
                     "hello" => {
+                        proven = true;
                         if let Ok(hello) = serde_json::from_str::<Hello>(&event.data) {
                             self.set(on_change, |live| {
                                 live.machines = hello.machines;
@@ -274,11 +345,29 @@ impl SyncWorker {
                     }
                     _ => {}
                 },
-                Ok(None) => return Ended::WasLive("the service closed the stream".to_owned()),
-                Err(failure) => return Ended::from_failure(failure, true),
+                Ok(None) => {
+                    let why = "the service closed the stream".to_owned();
+                    return match ended {
+                        Opened::Proven => Ended::WasLive(why),
+                        _ => Ended::Unproven(why),
+                    };
+                }
+                Err(failure) => return Ended::from_failure(failure, ended),
             }
         }
     }
+}
+
+/// How far a stream got before it ended.
+#[derive(Clone, Copy)]
+enum Opened {
+    /// It never opened.
+    No,
+    /// It opened, but sent no `hello` and stayed up no longer than the
+    /// silence limit.
+    Unproven,
+    /// It sent a `hello`, or stayed up past the silence limit.
+    Proven,
 }
 
 /// Why a stream ended.
@@ -286,19 +375,22 @@ enum Ended {
     SettingsChanged,
     Removed,
     TokenReplaced,
-    /// It was live, then dropped: reconnect after the shortest wait.
+    /// It was proven live, then dropped: reconnect after the shortest wait.
     WasLive(String),
+    /// It opened, then dropped before it was proven: wait longer each time.
+    Unproven(String),
     /// It couldn't open.
     Failed(String),
 }
 
 impl Ended {
-    fn from_failure(failure: Failure, was_live: bool) -> Ended {
-        match failure {
-            Failure::Refused { code, .. } if code == "MACHINE_REMOVED" => Ended::Removed,
-            Failure::Refused { code, .. } if code == "TOKEN_INVALID" => Ended::TokenReplaced,
-            other if was_live => Ended::WasLive(other.to_string()),
-            other => Ended::Failed(other.to_string()),
+    fn from_failure(failure: Failure, opened: Opened) -> Ended {
+        match (failure, opened) {
+            (Failure::Refused { code, .. }, _) if code == "MACHINE_REMOVED" => Ended::Removed,
+            (Failure::Refused { code, .. }, _) if code == "TOKEN_INVALID" => Ended::TokenReplaced,
+            (other, Opened::Proven) => Ended::WasLive(other.to_string()),
+            (other, Opened::Unproven) => Ended::Unproven(other.to_string()),
+            (other, Opened::No) => Ended::Failed(other.to_string()),
         }
     }
 }
