@@ -172,6 +172,17 @@ pub fn recorded_so_far() -> Option<Recorded> {
     )
 }
 
+/// Whether the write in progress replays another write's operation, whose
+/// rows were named by global ID and checked before it ran.
+pub fn replaying() -> bool {
+    CURRENT.with(|current| {
+        matches!(
+            current.borrow().as_ref().map(|scope| &scope.source),
+            Some(Source::Replay { .. })
+        )
+    })
+}
+
 /// When the write in progress is applied here, if one is in progress.
 pub fn applied_at() -> Option<String> {
     CURRENT.with(|current| {

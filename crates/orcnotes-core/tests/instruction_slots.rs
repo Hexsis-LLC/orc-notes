@@ -58,6 +58,35 @@ fn receive(test: &mut TestWorkspace, number: i64) -> i64 {
     })
 }
 
+/// A workspace this machine received from another, as applying its
+/// snapshot leaves it, holding an instruction numbered `number`: the
+/// workspace, and the instruction's row.
+fn in_received_workspace(test: &mut TestWorkspace, number: i64) -> (Workspace, i64) {
+    use orcnotes_core::detect::Locator;
+    let received = test.write(|tx| {
+        orcnotes_core::workspace::init(
+            tx,
+            &Locator::Named("received".to_owned()),
+            None,
+            &InitSource::Empty,
+        )
+    });
+    let id = received.id;
+    let row = test.write(|tx| {
+        tx.execute(
+            "UPDATE workspaces SET received_at = 't' WHERE id = ?1",
+            [id],
+        )?;
+        tx.execute(
+            "INSERT INTO instructions (layer, workspace_id, cadence, text, number, created_at, updated_at)
+             VALUES ('workspace', ?1, 'start', 'Theirs.', ?2, 't', 't')",
+            rusqlite::params![id, number],
+        )?;
+        Ok(tx.last_insert_rowid())
+    });
+    (received, row)
+}
+
 fn number_of(test: &mut TestWorkspace, row: i64) -> String {
     test.read(|tx| {
         Ok(tx.query_row(
@@ -382,17 +411,73 @@ mod given_instructions_made_before_the_machine_connected {
     }
 
     #[test]
-    fn when_another_machines_instruction_takes_an_old_number_then_the_short_id_is_still_refused() {
+    fn when_an_old_global_number_is_used_outside_any_workspace_then_it_is_refused() {
         let mut before = setup();
         connect(&mut before);
-        receive(&mut before.test, 1);
-        let workspace = before.test.workspace.clone();
 
-        let refused = before
-            .test
-            .write_err(|tx| instruction::get(tx, "i1", Some(&workspace)));
+        let refused = before.test.write_err(|tx| instruction::get(tx, "i1", None));
 
         assert_eq!(refused.code.as_str(), "INSTRUCTION_RENUMBERED");
+    }
+
+    #[test]
+    fn when_an_instruction_of_the_workspace_takes_an_old_global_number_then_it_is_found() {
+        let mut before = setup();
+        connect(&mut before);
+        let received = receive(&mut before.test, 1);
+        let workspace = before.test.workspace.clone();
+
+        let found = before
+            .test
+            .read(|tx| instruction::get(tx, "i1", Some(&workspace)));
+
+        assert_eq!(found.row_id, received);
+    }
+
+    #[test]
+    fn when_an_old_global_number_is_used_in_a_workspace_received_since_then_it_is_found_there() {
+        let mut before = setup();
+        connect(&mut before);
+        let received = in_received_workspace(&mut before.test, 1);
+
+        let found = before
+            .test
+            .read(|tx| instruction::get(tx, "i1", Some(&received.0)));
+
+        assert_eq!(found.row_id, received.1);
+    }
+
+    #[test]
+    fn when_an_old_global_number_is_used_in_a_received_workspace_without_it_then_it_isnt_refused() {
+        let mut before = setup();
+        connect(&mut before);
+        let (received, _) = in_received_workspace(&mut before.test, 7);
+
+        let missing = before
+            .test
+            .write_err(|tx| instruction::get(tx, "i1", Some(&received)));
+
+        assert_eq!(missing.code.as_str(), "INSTRUCTION_NOT_FOUND");
+    }
+
+    #[test]
+    fn when_a_replay_names_an_old_number_then_it_isnt_refused() {
+        let mut before = setup();
+        connect(&mut before);
+        let workspace = before.test.workspace.id;
+
+        let replayed = before.test.test.store.read(|tx| {
+            orcnotes_core::sync::scope::replay(
+                "op".to_owned(),
+                "t".to_owned(),
+                "t".to_owned(),
+                Some(writer(2)),
+                orcnotes_core::sync::scope::Recorded::default(),
+                || instruction::ensure_current(tx, 1, Some(workspace)),
+            )
+        });
+
+        assert!(replayed.is_ok(), "{replayed:?}");
     }
 
     #[test]

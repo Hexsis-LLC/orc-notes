@@ -430,23 +430,38 @@ pub fn renumbered(conn: &Connection) -> Result<Vec<Renumbered>> {
 }
 
 /// Refuses the short ID `i<number>` when connecting renumbered the
-/// instruction it named, here: in `workspace`, or among global and harness
-/// instructions, which every workspace sees. The refusal names the
-/// instruction's number now, `INSTRUCTION_RENUMBERED`; a full reference
-/// reaches whatever holds the number now.
+/// instruction it named, here, with `INSTRUCTION_RENUMBERED` and the
+/// instruction's number now. A move in a workspace counts in that
+/// workspace. A global or harness instruction's move counts outside any
+/// workspace, and in a workspace only where the old number can still mean
+/// it: one this machine held when it renumbered, not one it received from
+/// another machine, and only while no instruction of the workspace has the
+/// number. A replay names its rows by global ID, checked before it runs, so
+/// it's never refused; a full reference names whatever holds the number now.
 pub fn ensure_current(conn: &Connection, number: i64, workspace: Option<i64>) -> Result<()> {
-    let moved: Option<(i64, Option<i64>)> = conn
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
+    let moved: Option<i64> = conn
         .query_row(
-            "SELECT i.number, r.workspace_id FROM instruction_renumbers r
+            "SELECT i.number FROM instruction_renumbers r
              JOIN instructions i ON i.id = r.instruction_id
-             WHERE r.from_number = ?1 AND (r.workspace_id IS NULL OR r.workspace_id = ?2)
+             WHERE r.from_number = ?1
+               AND (r.workspace_id = ?2
+                    OR (r.workspace_id IS NULL
+                        AND (?2 IS NULL
+                             OR (EXISTS (SELECT 1 FROM workspaces w
+                                          WHERE w.id = ?2 AND w.received_at IS NULL)
+                                 AND NOT EXISTS (SELECT 1 FROM instructions o
+                                                  WHERE o.workspace_id = ?2 AND o.number = ?1
+                                                    AND o.removed_at IS NULL)))))
              ORDER BY r.workspace_id IS NULL LIMIT 1",
             params![number, workspace],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| row.get(0),
         )
         .optional()?;
     match moved {
-        Some((now, _)) => Err(Error::new(
+        Some(now) => Err(Error::new(
             ErrorCode::InstructionRenumbered,
             format!(
                 "i{number} is now i{now}: connecting this machine to a sync service renumbered it, so its global and harness instructions and synced ones never share a number; use i{now}"
