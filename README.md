@@ -99,7 +99,7 @@ Sync keeps your machines, such as a Mac and a Linux box, up to date with each ot
 
 ### Deploy the sync service
 
-You need a server with Docker, and a domain of your own with HTTPS: machines connect only over HTTPS. If Cloudflare serves your domain's DNS, make the service's record **DNS only** (grey cloud); a proxied record needs SSL/TLS set to Full (strict), and then the service's rate limits count Cloudflare's address rather than yours. Make the secret you'll sign in with, on your own machine, and keep it:
+You need a server with Docker, and a domain of your own with HTTPS: machines connect only over HTTPS. If Cloudflare serves your domain's DNS, make the service's record **DNS only** (grey cloud); a proxied record needs its certificate made while the record is still DNS only, and SSL/TLS set to Full (strict), and then the service counts connects by Cloudflare's address rather than yours ([guide](docs/operations/sync-service.md)). Make the secret you'll sign in with, on your own machine, and keep it:
 
 ```sh
 openssl rand -hex 32
