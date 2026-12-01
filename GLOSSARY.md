@@ -50,7 +50,7 @@ _Avoid_: Reminder, promise, action item
 
 **Version**:
 The state of an **Entry** after one change. Every change makes a new version, which can carry the reason for the change, and past versions can be read and compared.
-_Avoid_: Revision, snapshot
+_Avoid_: Revision, snapshot (which means a **Workspace snapshot**, never an entry's state)
 
 ### How work moves
 
@@ -133,7 +133,7 @@ The program the owner hosts, `orcnotes-sync`, that numbers, stores, and passes o
 _Avoid_: Server (alone), cloud, backend, relay
 
 **Operation**:
-One CLI write, recorded by what it means, such as "add entry e71 titled …", which a **Machine** sends to the **Sync service** and every other machine replays through the same rules.
+One CLI write, recorded by what it means, such as "add entry e71 titled …", which a **Machine** sends to the **Sync service** and every other machine replays through the same rules; or one of the shares connecting records, a **Workspace snapshot** or a **Machine share**.
 _Avoid_: Event, change set, patch, message
 
 **Slot**:
@@ -144,8 +144,16 @@ _Avoid_: Machine number, index
 The ID every synced row has beside its short ID or name, the same on every **Machine**, which **Operations** name rows by. It's a UUID version 7.
 _Avoid_: UUID (alone), remote ID, sync ID
 
+**Workspace snapshot**:
+The **Operation** connecting records, once per **Sync service**, for each workspace a **Machine** already has, carrying its rows and their history, so the operations that follow have a starting point on the owner's other machines.
+_Avoid_: Snapshot (alone), dump, export
+
+**Machine share**:
+The **Operation** connecting records, once per **Sync service**, carrying a **Machine**'s own global and harness instructions and global friction policies, for other machines to show read-only, labelled. They apply only on the machine that shared them.
+_Avoid_: Machine snapshot (outside code), global sync
+
 **Outbox**:
-The **Operations** a connected **Machine** has recorded and not yet sent to the **Sync service**, kept in its database.
+The **Operations** a **Machine** has recorded and not yet sent to the **Sync service**, kept in its database. A disconnected machine keeps adding to it, to send when it connects again to the same service.
 _Avoid_: Queue (alone), pending changes
 
 **Sync conflict**:
