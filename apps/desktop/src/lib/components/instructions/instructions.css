@@ -1,6 +1,7 @@
 /* Shared by the Instructions screen and a workspace's Instructions tab. */
 .instructions {
 	--instruction-cols: 48px minmax(0, 1fr) 168px var(--control);
+	container: instructions / inline-size;
 	flex: 1;
 	min-height: 0;
 	overflow: auto;
@@ -21,11 +22,15 @@
 	font: 500 12px/16px var(--font-ui);
 	color: var(--text-3);
 }
+/* A group's heading wraps its read-only note onto a line of its own when
+   narrow, and stays one 40 px row otherwise. */
 .instructions .group {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
-	gap: var(--space-2);
-	height: var(--row);
+	align-content: center;
+	column-gap: var(--space-2);
+	min-height: var(--row);
 	margin: var(--space-4) 0 0;
 	padding: 0 var(--gutter);
 	font: 600 13px/20px var(--font-ui);
@@ -51,4 +56,12 @@
 	padding: 10px var(--gutter);
 	color: var(--text-3);
 	border-bottom: 1px solid var(--line);
+}
+
+/* At a phone's width each instruction stacks its cadence under its text,
+   so the column header goes (FR-014). */
+@container instructions (max-width: 559.98px) {
+	.instructions .head {
+		display: none;
+	}
 }

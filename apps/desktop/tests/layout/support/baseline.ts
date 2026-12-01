@@ -5,10 +5,6 @@
 import type { Platform } from './open';
 
 const broken: Record<string, string> = {
-	'the Instructions screen': 'P3',
-	'the list': 'P3',
-	'the activity feed': 'P3',
-	"a workspace's Instructions tab": 'P3',
 	'an entry': 'P3',
 	"an entry's human note": 'P3'
 };

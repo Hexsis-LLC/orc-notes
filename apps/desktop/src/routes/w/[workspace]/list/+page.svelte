@@ -148,7 +148,13 @@
 		border-bottom: 1px solid var(--line);
 		font: 500 12px/16px var(--font-ui);
 		color: var(--text-3);
+	} /* At a phone's width the rows stack, so the column header goes. */
+	@container entry-list (max-width: 479.98px) {
+		.head {
+			display: none;
+		}
 	}
+
 	.age {
 		text-align: right;
 	}

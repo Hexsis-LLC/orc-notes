@@ -152,9 +152,6 @@
 				'queue';
 			grid-template-rows: none;
 		}
-		.queue h2 {
-			margin-top: var(--space-5);
-		}
 	}
 	/* The title, its count, and Add a project on one line; when narrow, the
 	   count goes under the title. */

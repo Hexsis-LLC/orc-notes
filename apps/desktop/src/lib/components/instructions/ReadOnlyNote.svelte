@@ -8,6 +8,8 @@
 </span>
 
 <style>
+	/* At the right of its header line, or on a line of its own when the
+	   header wraps. */
 	.ro {
 		margin-left: auto;
 		display: flex;
