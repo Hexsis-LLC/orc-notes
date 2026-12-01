@@ -77,6 +77,23 @@ mod given_a_host_that_never_answers {
                 "{explained}"
             );
         }
+
+        #[test]
+        fn then_the_log_says_the_connect_timed_out() {
+            let diagnosed = updater::diagnose(&act().into());
+
+            assert!(diagnosed.starts_with("connect, timeout"), "{diagnosed}");
+        }
+
+        #[test]
+        fn then_the_log_names_the_host_without_the_signed_url() {
+            let diagnosed = updater::diagnose(&act().into());
+
+            assert!(
+                diagnosed.contains(Host::NAME) && !diagnosed.contains("Signature"),
+                "{diagnosed}"
+            );
+        }
     }
 }
 
@@ -177,7 +194,8 @@ impl Host {
     fn new(addresses: &[SocketAddr]) -> Host {
         Host {
             url: format!(
-                "http://{}:{}/update.tar.gz",
+                // A query like the signed one GitHub redirects a download to.
+                "http://{}:{}/update.tar.gz?X-Amz-Signature=secret",
                 Host::NAME,
                 addresses[0].port()
             ),

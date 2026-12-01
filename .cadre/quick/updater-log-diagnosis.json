@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "quickId": "updater-log-diagnosis",
+  "title": "Log a failed update's details without its signed URL",
+  "intent": "Log the details of a failed update check or install for diagnosis: the step, the kind of failure, the host, and the full error chain, without the signed URL or its query, keeping the person's message for Settings (PR #76 review, Low).",
+  "outcome": "updater::diagnose describes a failed update request for the app log: its kinds (connect, timeout, request, body, decode, redirect, status), the host, and every cause in the chain, with reqwest's URL removed at each level. The install logs \"the update's <step> failed: …\" for its setup, check, and download or install. AppReleaseSource::latest logs \"the update check failed: …\", which covers the automatic check in lib.rs and Check now. explain stays the person's message.",
+  "acceptance": [
+    "A failed connect is logged with its kinds, connect and timeout.",
+    "The log names the host and leaves out the signed URL's path and query."
+  ],
+  "affectedPaths": [
+    "apps/desktop/src-tauri/src/updater.rs",
+    "apps/desktop/src-tauri/tests/updater_client.rs"
+  ],
+  "verification": [
+    {
+      "check": "scripts/test-desktop.sh --test updater_client",
+      "result": "passed",
+      "evidence": "10 passed, including then_the_log_says_the_connect_timed_out and then_the_log_names_the_host_without_the_signed_url."
+    },
+    {
+      "check": "Mutation: without_url returns reqwest's message with the URL",
+      "result": "passed",
+      "evidence": "then_the_log_names_the_host_without_the_signed_url failed (the log then held ?X-Amz-Signature=secret), then passed again once restored. With the URL removed, the line reads: connect, timeout, request error from release-assets.test: error sending request: client error (Connect): tcp connect error: deadline has elapsed."
+    },
+    {
+      "check": "cargo fmt --all --check and cargo clippy -p orcnotes-desktop --all-targets -D warnings",
+      "result": "passed",
+      "evidence": "Both clean."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "5daa8fababdff625234950cb71df1febf9aa7e4bb87c345a83edddb6002685c7"
+    },
+    {
+      "path": ".cadre/quick/updater-connect-timeout.json",
+      "sha256": "98839a746aae6f018cc5ffdd2bfd1b4d286b51f7114ada9b64651e24a73eb57d"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T17-14-44-384Z.json",
+      "sha256": "ec6aac0b8ef2be13185dd6b00b65ab96373dd257a51a597cf11c1ac63485d70f"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/plan.md",
+      "sha256": "ac9820212e96f07111ac9fde35216a098ccec38070ddf9537279ec5b5b08c5c9"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/spec.md",
+      "sha256": "2761a0f5bc8dbaff17d02283a59acc195515dd36b7c400e35671b294f6518767"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "6ea454743e5388d07860470bbbda478fa97b686d5c255d9abfc419add10861fc"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-11-30T19-55-25-272Z.json",
+      "sha256": "454ef444711fd8f308138f9e335c4b0b3fabb8dfd431a99315820971e35a63bf"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "f0a06f5d42f2864f28eb158a1d0f38d2488da9236f24088faed43e2c1c3cf5ec"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "e542e3cc5ab9d2e74c56a2d922210d34de047897c235d1115b248f678f576b1c"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "40f7d8abc1b815d0f6bf9e5f7f90ef909869a4fcc1eaa825ea67c408b7fff39b"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "updater-connect-timeout"
+  ],
+  "operation": "op:quick-7abff76ef950fc2d8b01892a0db19dea",
+  "product": {
+    "baseCommit": "aac38e40946938a6546f71e3e2cb328263f4dd8b",
+    "verificationDigest": "c0b155cc59c6646b11416c9f10e6e705984b38e3db824fda41abb36adcb98fdd",
+    "changes": [
+      {
+        "path": "apps/desktop/src-tauri/src/updater.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "cd73bb342ab6b1ca608c034d971bb80aada4013a5cb0117f09034ab487500b1b"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c0a54812840d94b18b187dd9c91151c6bdeac6788bc79a946a69ef3426ca9f92"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/updater_client.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "c74b5ab87673baec0fb494a2dfc324397e123ae84908531adb83ea53ee090306"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "6bdc4f04052fe9828f90d3416f5d5138af6b1f2719b53db383b02ff9095fe113"
+        }
+      }
+    ]
+  }
+}

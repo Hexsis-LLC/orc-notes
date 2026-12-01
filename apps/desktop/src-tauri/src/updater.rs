@@ -16,7 +16,7 @@ use serde::Serialize;
 
 #[cfg(target_os = "macos")]
 pub use with_plugin::{
-    AppReleaseSource, Loaded, TIMEOUTS, Timeouts, client, explain, install, plugin,
+    AppReleaseSource, Loaded, TIMEOUTS, Timeouts, client, diagnose, explain, install, plugin,
 };
 #[cfg(not(target_os = "macos"))]
 pub use without_plugin::{NoReleaseSource, install};
@@ -222,11 +222,61 @@ mod with_plugin {
         format!("{what}. Check your internet connection, then {retry} to try again")
     }
 
+    /// What the app log keeps of a failed update request, to diagnose it:
+    /// the kind of failure, the host, and every cause in the chain, without
+    /// the request's URL, whose path and query hold a signed download link.
+    pub fn diagnose(error: &tauri_plugin_updater::Error) -> String {
+        let tauri_plugin_updater::Error::Reqwest(error) = error else {
+            return error.to_string();
+        };
+        let kinds = [
+            ("connect", error.is_connect()),
+            ("timeout", error.is_timeout()),
+            ("request", error.is_request()),
+            ("body", error.is_body()),
+            ("decode", error.is_decode()),
+            ("redirect", error.is_redirect()),
+            ("status", error.is_status()),
+        ];
+        let kinds: Vec<_> = kinds
+            .iter()
+            .filter(|(_, is)| *is)
+            .map(|(kind, _)| *kind)
+            .collect();
+        let host = error
+            .url()
+            .and_then(|url| url.host_str())
+            .unwrap_or("an unknown host");
+        let mut chain = vec![without_url(error)];
+        let mut cause = std::error::Error::source(error);
+        while let Some(source) = cause {
+            chain.push(match source.downcast_ref::<reqwest::Error>() {
+                Some(inner) => without_url(inner),
+                None => source.to_string(),
+            });
+            cause = source.source();
+        }
+        format!(
+            "{} error from {host}: {}",
+            if kinds.is_empty() {
+                "other".to_owned()
+            } else {
+                kinds.join(", ")
+            },
+            chain.join(": ")
+        )
+    }
+
+    /// `error`'s own message, without the URL reqwest appends to it.
+    fn without_url(error: &reqwest::Error) -> String {
+        let url = error.url().map(|url| format!(" for url ({url})"));
+        error.to_string().replace(&url.unwrap_or_default(), "")
+    }
+
     /// The most specific cause in `error`'s chain, without its URL.
     fn innermost(error: &reqwest::Error) -> String {
         let Some(mut cause) = std::error::Error::source(error) else {
-            let url = error.url().map(|url| format!(" for url ({url})"));
-            return error.to_string().replace(&url.unwrap_or_default(), "");
+            return without_url(error);
         };
         while let Some(source) = cause.source() {
             cause = source;
@@ -261,8 +311,10 @@ mod with_plugin {
                 return Err(failed(NOT_LOADED));
             }
             let updater = updater(&self.app).map_err(failed)?;
-            let found = tauri::async_runtime::block_on(updater.check())
-                .map_err(|error| failed(explain(&error, "press Check now")))?;
+            let found = tauri::async_runtime::block_on(updater.check()).map_err(|error| {
+                crate::applog::line(format!("the update check failed: {}", diagnose(&error)));
+                failed(explain(&error, "press Check now"))
+            })?;
             // No update means the newest release is the one running.
             Ok(Release {
                 version: found
@@ -288,20 +340,24 @@ mod with_plugin {
     async fn download_and_install<R: Runtime>(
         app: &AppHandle<R>,
     ) -> Result<Option<String>, CommandError> {
-        let failed = |error: tauri_plugin_updater::Error| {
-            CommandError::new(
-                "IO",
-                format!(
-                    "couldn't install the update: {}",
-                    explain(&error, "press Update app")
-                ),
-            )
+        // The log keeps the details; the person gets what to do.
+        let failed = |step: &'static str| {
+            move |error: tauri_plugin_updater::Error| {
+                crate::applog::line(format!("the update's {step} failed: {}", diagnose(&error)));
+                CommandError::new(
+                    "IO",
+                    format!(
+                        "couldn't install the update: {}",
+                        explain(&error, "press Update app")
+                    ),
+                )
+            }
         };
         if !loaded(app) {
             return Err(CommandError::new("IO", NOT_LOADED));
         }
-        let updater = updater(app).map_err(failed)?;
-        let found = updater.check().await.map_err(failed)?;
+        let updater = updater(app).map_err(failed("setup"))?;
+        let found = updater.check().await.map_err(failed("check"))?;
         // The install's check is a check like any other: the CLI reads it.
         let latest = found
             .as_ref()
@@ -331,7 +387,7 @@ mod with_plugin {
                 || {},
             )
             .await
-            .map_err(failed)?;
+            .map_err(failed("download or install"))?;
         crate::applog::line(format!(
             "installed Orc Notes {version}; waiting for a restart"
         ));
