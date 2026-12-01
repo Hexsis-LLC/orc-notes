@@ -34,10 +34,14 @@ pub struct Snapshot {
     /// Who takes the next step.
     #[serde(default)]
     pub next_by: Option<NextBy>,
+    /// The entry's checklist items, in number order. Versions written before
+    /// schema version 7 have none and read as empty (ADR 0021).
+    #[serde(default)]
+    pub checklist: Vec<crate::checklist::ChecklistItem>,
 }
 
 /// The field names a snapshot comparison reports, in order.
-pub const FIELDS: [&str; 13] = [
+pub const FIELDS: [&str; 14] = [
     "title",
     "body",
     "workflow",
@@ -51,6 +55,7 @@ pub const FIELDS: [&str; 13] = [
     "deleted",
     "next_step",
     "next_by",
+    "checklist",
 ];
 
 impl Snapshot {
@@ -105,9 +110,11 @@ pub fn snapshot(conn: &Connection, entry_row: i64) -> Result<Snapshot> {
                 next_by: row
                     .get::<_, Option<String>>(10)?
                     .and_then(|by| by.parse().ok()),
+                checklist: Vec::new(),
             })
         },
     )?;
+    snapshot.checklist = crate::checklist::items(conn, entry_row)?;
     snapshot.blocked_by = numbers(
         conn,
         "SELECT t.number FROM links l JOIN entries t ON t.id = l.target_id

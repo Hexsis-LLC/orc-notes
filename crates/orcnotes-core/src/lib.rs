@@ -7,6 +7,7 @@
 
 pub mod baseline;
 pub mod carry_out;
+pub mod checklist;
 pub mod checkpoint;
 pub mod clock;
 pub mod data_move;

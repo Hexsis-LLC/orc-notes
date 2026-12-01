@@ -64,6 +64,9 @@ pub struct Entry {
     pub runs_on: Option<String>,
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,
+    /// Its checklist items, in number order, empty for an entry with none
+    /// (retro-findings FR-013).
+    pub checklist: Vec<crate::checklist::ChecklistItem>,
     /// How many log lines count toward its drift: those naming it since its
     /// next step last changed, or 0 when it can't drift. For text output
     /// only: `--json` gives `drifting`, the read contract of ADR 0010.
@@ -95,6 +98,9 @@ pub struct EntrySummary {
     pub next_step_changed_at: Option<String>,
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,
+    /// How many of its checklist items are open, ticked, and waived, or
+    /// `None` for an entry with none (retro-findings FR-013).
+    pub checklist: Option<crate::checklist::ChecklistCounts>,
     /// How many log lines count toward its drift, as [`Entry::drift_count`]
     /// gives it; for text output only.
     #[serde(skip_serializing)]
@@ -187,6 +193,7 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         next_step_changed_at,
         runs_on,
         drifting: drift.is_drifting(),
+        checklist: snapshot.checklist,
         drift_count: drift.count,
         version,
         created_at,
@@ -1032,6 +1039,7 @@ pub(crate) fn ensure_finish_checks(conn: &Connection, row: i64) -> Result<()> {
         return Ok(());
     }
     ensure_finished_entries_hold_no_fog(conn, &[row])?;
+    crate::checklist::ensure_none_open(conn, &[row])?;
     ensure_finished_entry_not_blocked(conn, row)?;
     ensure_finished_entry_children_finished(conn, row)
 }
@@ -1056,6 +1064,7 @@ pub(crate) fn ensure_finish_checks_all(conn: &Connection, rows: &[i64]) -> Resul
             .collect::<rusqlite::Result<_>>()?
     };
     ensure_finished_entries_hold_no_fog(conn, &finished)?;
+    crate::checklist::ensure_none_open(conn, &finished)?;
     ensure_none_held_back(
         conn,
         &finished,
@@ -2120,7 +2129,11 @@ pub(crate) static SUMMARY_SELECT: std::sync::LazyLock<String> = std::sync::LazyL
     format!(
         "SELECT e.number, e.title, w.name, st.name, st.status_group, st.needs_human, s.name,
         p.number, e.deleted_at IS NOT NULL, e.version, e.updated_at, e.human_note IS NOT NULL,
-        e.next_step, e.next_by, e.next_step_changed_at, {}
+        e.next_step, e.next_by, e.next_step_changed_at, {},
+        (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id),
+        (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'open'),
+        (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'ticked'),
+        (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'waived')
    FROM entries e
    JOIN workflows w ON w.id = e.workflow_id
    JOIN statuses st ON st.id = e.status_id
@@ -2150,6 +2163,11 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
             .and_then(|by| by.parse().ok()),
         next_step_changed_at: row.get(14)?,
         drifting: drift.is_drifting(),
+        checklist: (row.get::<_, i64>(17)? > 0).then_some(crate::checklist::ChecklistCounts {
+            open: row.get(18)?,
+            ticked: row.get(19)?,
+            waived: row.get(20)?,
+        }),
         drift_count: drift.count,
         version: row.get(9)?,
         updated_at: row.get(10)?,
