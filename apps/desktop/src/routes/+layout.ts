@@ -1,5 +1,5 @@
 import { api } from '$lib/api';
-import { setPlatform } from '$lib/platform';
+import { currentPlatform, setPlatform } from '$lib/platform';
 
 // A single-page app inside Tauri's webview: nothing renders on a server and
 // nothing is prerendered (FR-001).
@@ -23,6 +23,6 @@ export async function load() {
 	// The platform picks the shortcuts and how they read, so it's known
 	// before anything renders; without an answer the app keeps macOS's.
 	const reported = await api.platform().catch(() => null);
-	if (reported) setPlatform(reported.platform);
+	setPlatform(reported?.platform ?? currentPlatform());
 	return {};
 }

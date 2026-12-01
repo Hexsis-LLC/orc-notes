@@ -13,12 +13,15 @@
 
 	let {
 		children,
+		toggle,
 		waitingCount = 0,
 		waitingError = null,
 		workspaces = [],
 		version = null
 	}: {
 		children?: Snippet;
+		/** The drawer's Menu button, while the sidebar is a drawer. */
+		toggle?: Snippet;
 		waitingCount?: number;
 		/** Why Waiting on you couldn't be read, so no count isn't taken for none. */
 		waitingError?: string | null;
@@ -38,10 +41,15 @@
 	}
 </script>
 
-<aside class="side" aria-label="App">
-	<!-- The traffic lights sit here, level with the toolbar; it drags the window. -->
-	<div class="lights" data-tauri-drag-region></div>
-	{#if children}{@render children()}{/if}
+<aside class="side" id="sidebar" aria-label="App">
+	<!-- The top band, level with the toolbar, which drags the window. On macOS
+	     the traffic lights sit in it and Open reference comes below; elsewhere
+	     Open reference sits in it. As a drawer, its Menu button sits where the
+	     toolbar's does. -->
+	<div class="head" data-tauri-drag-region>
+		{#if toggle}<div class="toggle">{@render toggle()}</div>{/if}
+		{#if children}<div class="find">{@render children()}</div>{/if}
+	</div>
 
 	<nav class="nav" aria-label="Main">
 		{#each main as item (item.route)}
@@ -118,10 +126,36 @@
 		background: var(--side);
 		border-right: 1px solid var(--line);
 	}
-	/* The band macOS places the traffic lights in: the unified toolbar's height. */
-	.lights {
-		height: var(--titlebar);
+	/* The top band, as tall as the toolbar. Open reference (a 32 px field)
+	   centres on the toolbar's centre line. */
+	.head {
 		flex: none;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr);
+		grid-template-areas: 'toggle find';
+		min-height: var(--titlebar);
+	}
+	.toggle {
+		grid-area: toggle;
+		align-self: center;
+		margin: 0 var(--space-2) 0 calc(var(--toolbar-start) - var(--space-3));
+	}
+	.find {
+		grid-area: find;
+		margin-top: calc((var(--titlebar) - 32px) / 2);
+	}
+	/* On macOS the band holds the traffic lights, which the system places
+	   in it, so Open reference comes below it. */
+	:global(:root[data-platform='macos']) .head {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: var(--titlebar) auto;
+		grid-template-areas: 'toggle' 'find';
+	}
+	:global(:root[data-platform='macos']) .toggle {
+		justify-self: start;
+	}
+	:global(:root[data-platform='macos']) .find {
+		margin-top: 0;
 	}
 	.nav {
 		display: flex;

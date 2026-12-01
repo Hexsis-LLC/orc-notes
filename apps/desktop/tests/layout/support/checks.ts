@@ -50,7 +50,9 @@ function findProblems(scrollBoxes: string[]): string[] {
 	// as the filter bar's selects, isn't, though it takes the clicks.
 	const shown = (element: Element): boolean => {
 		if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
-		if (getComputedStyle(element).clipPath !== 'none') return false;
+		// Clipped away, as `.visually-hidden` text is, for assistive technology only.
+		for (let clip: Element | null = element; clip; clip = clip.parentElement)
+			if (getComputedStyle(clip).clipPath !== 'none') return false;
 		const box = element.getBoundingClientRect();
 		return box.width > 1 && box.height > 1;
 	};

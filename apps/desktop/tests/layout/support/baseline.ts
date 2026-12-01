@@ -4,8 +4,6 @@
 // passes, so none is left behind. Phase 7 leaves this list empty.
 import type { Platform } from './open';
 
-// Every view also scrolls the page by 1 px at every width (FR-018), which the
-// shell's phase fixes with the rest of the shell.
 const broken: Record<string, string> = {
 	'the workspace cards': 'P3',
 	'Waiting on you': 'P3',
@@ -21,12 +19,7 @@ const broken: Record<string, string> = {
 	"a workspace's Instructions tab": 'P3',
 	"a session's Log tab": 'P3',
 	'an entry': 'P3',
-	"an entry's human note": 'P3',
-	'a past version': 'P3',
-	'a comparison': 'P3',
-	'the missing database screen': 'P2',
-	'the older database screen': 'P2',
-	'the newer database screen': 'P2'
+	"an entry's human note": 'P3'
 };
 
 /** The phase that fixes this view on this platform, or null when it passes. */
