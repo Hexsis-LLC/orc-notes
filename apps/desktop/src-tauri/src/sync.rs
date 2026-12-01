@@ -142,18 +142,40 @@ impl SyncWorker {
         self.shared.wake.notify_all();
     }
 
-    /// Tells the worker the settings files now hold `held`, as the
+    /// Tells the worker the settings files in `dir` now hold `held`, as the
     /// data-folder watcher sums them up. When that isn't what the worker
     /// last read, as after a connect or a disconnect made with the CLI, it
-    /// drops any stream and reads them again; the app's own connect and
-    /// disconnect have already told it, so their writes change nothing.
-    pub fn settings_files_changed(&self, held: u64) {
+    /// shows at once what the files now say, `Connecting`, `Removed`, or
+    /// `Off`, as [`SyncWorker::settings_changed`] does, then drops any
+    /// stream and reads them again. The app's own connect and disconnect
+    /// have already told it, so their writes change nothing. It returns
+    /// whether what the worker shows changed, for the app to tell the
+    /// webview.
+    pub fn settings_files_changed(&self, dir: &Path, held: u64) -> bool {
         if *self.shared.acted_on.lock().expect("sync settings lock") == Some(held) {
-            return;
+            return false;
         }
+        let files = Files::in_dir(dir);
+        let connection = files.connection().ok().flatten();
+        let stream = match connection {
+            Some(connection) if connection.removed_at.is_some() => Stream::Removed,
+            Some(_) if files.token().ok().flatten().is_some() => Stream::Connecting,
+            _ => Stream::Off,
+        };
+        let changed = {
+            let mut live = self.shared.live.lock().expect("sync state lock");
+            let now = Live {
+                stream,
+                ..Live::default()
+            };
+            let changed = *live != now;
+            *live = now;
+            changed
+        };
         let mut generation = self.shared.generation.lock().expect("sync generation lock");
         *generation += 1;
         self.shared.wake.notify_all();
+        changed
     }
 
     fn generation(&self) -> u64 {

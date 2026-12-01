@@ -29,10 +29,13 @@ fn start_worker(state: &AppState) {
 fn start_following(state: &AppState) {
     start_worker(state);
     let sync = state.sync().clone();
+    let dir = state.dir().to_path_buf();
     orcnotes_desktop::watcher::spawn(
         state.dir().to_path_buf(),
         || {},
-        move |held| sync.settings_files_changed(held),
+        move |held| {
+            sync.settings_files_changed(&dir, held);
+        },
     );
 }
 
@@ -553,4 +556,36 @@ fn given_a_database_it_cant_read_when_its_status_is_read_then_it_says_so() {
     let status = commands::sync_status(&state);
 
     assert!(status.is_err());
+}
+
+mod given_a_live_worker_whose_machine_the_cli_disconnects {
+    use super::*;
+
+    /// A live worker, the machine disconnected with the CLI, and the
+    /// watcher's report of the change.
+    fn act() -> (Connected, bool) {
+        let connected = connected();
+        start_worker(&connected.state);
+        wait_for(&connected.state, is_live);
+        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
+            .unwrap();
+        let dir = connected.state.dir().to_path_buf();
+        let changed = connected
+            .state
+            .sync()
+            .settings_files_changed(&dir, orcnotes_desktop::sync::settings_held(&dir));
+        (connected, changed)
+    }
+
+    #[test]
+    fn when_the_watcher_reports_it_then_the_stream_shows_off_at_once() {
+        let (connected, _) = act();
+        assert_eq!(connected.state.sync().live().stream, Stream::Off);
+    }
+
+    #[test]
+    fn when_the_watcher_reports_it_then_it_says_what_it_shows_changed() {
+        let (_, changed) = act();
+        assert!(changed);
+    }
 }

@@ -149,14 +149,20 @@ pub fn run() {
             // 0008), and the sync worker follows a connect or a disconnect
             // made with the CLI (sync-service FR-013).
             let handle = app.handle().clone();
+            let settings_handle = app.handle().clone();
             let dir = app.state::<AppState>().dir().to_path_buf();
+            let settings_dir = dir.clone();
             let sync = app.state::<AppState>().sync().clone();
             watcher::spawn(
                 dir,
                 move || {
                     let _ = handle.emit("data-changed", ());
                 },
-                move |held| sync.settings_files_changed(held),
+                move |held| {
+                    if sync.settings_files_changed(&settings_dir, held) {
+                        let _ = settings_handle.emit("sync-changed", ());
+                    }
+                },
             );
             // The sync worker holds the live stream on a connected machine,
             // and tells Settings › Sync when what it knows changes
