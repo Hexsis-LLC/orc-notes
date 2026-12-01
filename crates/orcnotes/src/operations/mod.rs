@@ -488,6 +488,22 @@ pub fn replay(
         );
     }
     if let Operation::WorkspaceSnapshot(body) = operation {
+        // A snapshot's rows are at its writer's schema; until snapshots of
+        // other schemas are migrated on arrival, only this schema's apply
+        // (ADR 0019).
+        if envelope.schema != orcnotes_core::schema::SCHEMA_VERSION {
+            return (
+                store,
+                Err(Error::new(
+                    ErrorCode::Storage,
+                    format!(
+                        "a snapshot at schema {} can't be applied at schema {}",
+                        envelope.schema,
+                        orcnotes_core::schema::SCHEMA_VERSION
+                    ),
+                )),
+            );
+        }
         // A snapshot is of the workspace its envelope names, and no other.
         if body.args.workspace_gid() != envelope.workspace.as_deref() {
             return (

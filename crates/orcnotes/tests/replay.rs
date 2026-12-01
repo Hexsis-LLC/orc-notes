@@ -851,6 +851,21 @@ mod given_a_workspace_with_work_from_before_its_machine_connected {
     }
 
     #[test]
+    fn when_its_snapshot_is_from_another_schema_then_replaying_it_is_refused() {
+        let (_service, _env, mut operations) = recorded_after_sharing();
+        operations[0].schema -= 1;
+
+        let (_dir, replayed) = replayed(&operations[..1]);
+
+        assert!(
+            replayed
+                .as_ref()
+                .is_err_and(|why| why.contains("can't be applied at schema")),
+            "{replayed:?}"
+        );
+    }
+
+    #[test]
     fn when_it_connects_then_its_first_operation_is_the_workspaces_snapshot() {
         let (_service, _env, operations) = recorded_after_sharing();
         assert_eq!(operations[0].operation.kind(), "workspace.snapshot");
