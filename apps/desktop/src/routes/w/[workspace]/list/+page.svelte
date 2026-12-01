@@ -65,7 +65,11 @@
 			.map((group) => ({ group, entries: entries.filter((e) => e.status_group === group) }))
 			.filter((g) => g.entries.length > 0)
 	);
-	let filtered = $derived(Object.keys(filter).length > 0);
+	/**
+	 * Whether the person's filters narrow the entries, beyond showing done
+	 * (`all`) or deleted ones, which only widen what an empty list covered.
+	 */
+	let narrowed = $derived(Object.keys(filter).some((key) => key !== 'all' && key !== 'deleted'));
 </script>
 
 <FilterBar
@@ -88,9 +92,13 @@
 		<p class="empty">Couldn't read the entries: {result.error.message}</p>
 	{:else if result.value && entries.length === 0}
 		<div class="empty">
-			{#if filtered}
+			{#if narrowed}
 				<p>No entries match these filters.</p>
 				<a href={resolve('/w/[workspace]/list', { workspace: name })}>Clear the filters</a>
+			{:else if filter.deleted}
+				<p>No deleted entries in this workspace.</p>
+			{:else if filter.all}
+				<p>No entries in this workspace yet.</p>
 			{:else if result.value.anyDone}
 				<p>Every entry here is done.</p>
 				<!-- The list's route, resolved, with the all filter. -->

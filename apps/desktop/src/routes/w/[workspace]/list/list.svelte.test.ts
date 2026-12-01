@@ -229,3 +229,33 @@ describe('Given entries that a filter the person set matches none of', () => {
 		expect(screen.getByRole('link', { name: 'Clear the filters' })).toBeTruthy();
 	});
 });
+
+describe('Given a workspace with no entries, opened with done entries shown', () => {
+	beforeEach(async () => {
+		mockBackend({ entries: () => ({ entries: [], fog: [] }) });
+		show('?all=true');
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the list says the workspace has none yet, not that filters match none', () => {
+		expect(screen.getByText('No entries in this workspace yet.')).toBeTruthy();
+	});
+});
+
+describe('Given a workspace with no deleted entries, opened with deleted entries shown', () => {
+	beforeEach(async () => {
+		mockBackend({ entries: () => ({ entries: [], fog: [] }) });
+		show('?deleted=true');
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then the list says there are no deleted entries', () => {
+		expect(screen.getByText('No deleted entries in this workspace.')).toBeTruthy();
+	});
+});
