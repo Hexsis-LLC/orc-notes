@@ -2,7 +2,8 @@
 //! an address that never answers is left for the next one in seconds, not
 //! macOS's 75, and a read timeout that fails a download that stops sending
 //! but never one that arrives slowly. Every server here listens on loopback;
-//! nothing leaves the machine.
+//! nothing leaves the machine. Only the macOS app updates itself, so these
+//! tests run only on macOS; Linux, and CI, never run them.
 
 #![cfg(target_os = "macos")]
 
@@ -213,9 +214,19 @@ fn fetch_json(host: &Host, timeouts: Timeouts) -> Result<serde_json::Value, reqw
 /// An address on loopback that never answers. macOS routes all of 127/8 to
 /// `lo0` but gives it only 127.0.0.1, so a connection to 127.0.0.2 sits in
 /// SYN_SENT, as the one to GitHub's dead address did, without leaving the
-/// machine.
+/// machine. It checks that first, since a Mac with 127.0.0.2 aliased on
+/// `lo0` refuses the connection at once, and the tests would then test no
+/// timeout.
 fn never_answers(port: u16) -> SocketAddr {
-    SocketAddr::from(([127, 0, 0, 2], port))
+    let address = SocketAddr::from(([127, 0, 0, 2], port));
+    match TcpStream::connect_timeout(&address, Duration::from_millis(200)) {
+        Err(error) if error.kind() == std::io::ErrorKind::TimedOut => address,
+        answered => panic!(
+            "{address} answered ({answered:?}), but these tests need a loopback address that \
+             never answers. Is 127.0.0.2 aliased on lo0? `ifconfig lo0` shows it, and \
+             `sudo ifconfig lo0 -alias 127.0.0.2` removes it."
+        ),
+    }
 }
 
 /// Serves every connection on a new loopback port with `respond`, after
