@@ -134,7 +134,7 @@ describe.each(views)('Given $name with the sample data', (view) => {
 			}
 		});
 
-		it('Then no command it reaches changes a session, an entry, a fog item, or an instruction', () => {
+		it('Then no command it reaches changes a session, an entry, or a fog item', () => {
 			expect([...commands].filter((c) => !ALLOWED_COMMANDS.has(c))).toEqual([]);
 		});
 
@@ -191,8 +191,10 @@ describe.each(views)('Given $name with the sample data', (view) => {
 /**
  * The commands a control may reach (AC-006): reading work, building and
  * resolving references, and the app's own settings, skill copy, data
- * folder, and sync connection. None changes a session, an entry, a fog
- * item, or an instruction.
+ * folder, and sync connection. None changes a session, an entry, or a
+ * fog item; `sync_connect` renumbers instructions once, as Settings › Sync
+ * lists first (ADR 0007, decision "Let the app renumber instructions when
+ * it connects").
  */
 const ALLOWED_COMMANDS = new Set([
 	'database_status',
