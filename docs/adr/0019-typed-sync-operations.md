@@ -23,9 +23,9 @@ The format is costly to change once machines send it in phase 3. This records th
   - the acting session, and the instructions `--for` carried out;
   - `new`, the global IDs and short-ID numbers its new rows took, in order;
   - `writer`, the writing machine's name and slot, and the machines it knew;
-  - `expect`, what must still be true to apply it as written;
-  - `effects`, the holds the writer judged.
-- **Each body has its own version.** All are 1 so far. A reader refuses a version it doesn't know, and readers for earlier versions are kept.
+  - `expect`, what must still be true to apply it as written: an `Expect`, typed by the check it makes, such as an entry move's old status, a rename's old name, or an instruction's old text and cadence, naming each row by global ID;
+  - `effects`, the holds the writer judged: `Effects`, the instructions it made pending, the checkpoints it opened, and the friction it made pending, naming each row by global ID. Replay compares them by global ID alone, so a rename since doesn't make them differ.
+- **Each body has its own version.** All are 1 so far. Adding a field to a kind, or to its `expect`, bumps that kind's `v`. A reader refuses a version it doesn't know, and readers for earlier versions are kept. It also refuses an envelope that carries any field it doesn't know (`Envelope::from_json` reads it, writes it again, and refuses any difference), since applying it without that field would apply something other than what was written.
 
 ## Recording and replaying
 

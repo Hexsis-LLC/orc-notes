@@ -406,6 +406,28 @@ pub struct Envelope {
     pub operation: Operation,
 }
 
+impl Envelope {
+    /// Reads an envelope from its JSON, refusing one that carries a field
+    /// this build doesn't know, anywhere in it: a writer that adds a field to
+    /// a kind bumps that kind's body `v` (ADR 0019), so a field this build
+    /// would drop means the operation isn't the one it would apply. It reads
+    /// the envelope, writes it again, and refuses any difference.
+    pub fn from_json(text: &str) -> crate::error::Result<Envelope> {
+        let received: Value = serde_json::from_str(text)?;
+        let envelope: Envelope = serde_json::from_value(received.clone())?;
+        if serde_json::to_value(&envelope)? != received {
+            return Err(crate::error::Error::new(
+                crate::error::ErrorCode::Storage,
+                format!(
+                    "the operation {} carries fields this build doesn't know, so it can't be applied as written",
+                    envelope.op
+                ),
+            ));
+        }
+        Ok(envelope)
+    }
+}
+
 impl Operation {
     /// The kind, as the envelope's `kind` field names it.
     pub fn kind(&self) -> String {
@@ -1645,6 +1667,37 @@ mod tests {
         let sent = envelope(Operation::CheckpointRun(body(Nothing {})));
         let text = serde_json::to_string(&sent).unwrap();
         assert_eq!(serde_json::from_str::<Envelope>(&text).unwrap(), sent);
+    }
+
+    #[test]
+    fn given_an_envelope_when_it_is_read_from_its_json_then_it_is_unchanged() {
+        let sent = envelope(Operation::WorkflowCreate(body(WorkflowCreate {
+            name: "review".to_owned(),
+        })));
+        let text = serde_json::to_string(&sent).unwrap();
+        assert_eq!(Envelope::from_json(&text).unwrap(), sent);
+    }
+
+    #[test]
+    fn given_a_body_with_a_field_its_kind_doesnt_have_when_it_is_read_then_it_is_refused() {
+        let mut value =
+            serde_json::to_value(envelope(Operation::WorkflowCreate(body(WorkflowCreate {
+                name: "review".to_owned(),
+            }))))
+            .unwrap();
+        value["body"]["color"] = "blue".into();
+        assert!(Envelope::from_json(&value.to_string()).is_err());
+    }
+
+    #[test]
+    fn given_an_expect_with_a_field_it_doesnt_have_when_it_is_read_then_it_is_refused() {
+        let mut value =
+            serde_json::to_value(envelope(Operation::WorkflowCreate(body(WorkflowCreate {
+                name: "review".to_owned(),
+            }))))
+            .unwrap();
+        value["body"]["expect"]["since"] = "t".into();
+        assert!(Envelope::from_json(&value.to_string()).is_err());
     }
 
     #[test]

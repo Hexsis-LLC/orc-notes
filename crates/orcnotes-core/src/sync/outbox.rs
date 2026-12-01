@@ -101,5 +101,6 @@ pub fn record_with_op(
 pub fn all(tx: &Transaction<'_>) -> Result<Vec<crate::sync::operation::Envelope>> {
     let mut stmt = tx.prepare("SELECT envelope FROM sync_outbox ORDER BY id")?;
     let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-    rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
+    rows.map(|row| crate::sync::operation::Envelope::from_json(&row?))
+        .collect()
 }
