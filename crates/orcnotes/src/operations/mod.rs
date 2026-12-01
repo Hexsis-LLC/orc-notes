@@ -23,11 +23,13 @@ use crate::cli::{
     Command, EntryChangeArgs, EntryCommand, FogCommand, HumanNoteArgs, HumanNoteCommand,
     StatusCommand, WorkflowCommand,
 };
-use orcnotes_core::sync::operation::{Envelope, Operation, Writer as WriterInfo};
+use orcnotes_core::sync::operation::{
+    CheckpointEffect, CheckpointItemEffect, Effects, Envelope, Expect, FrictionEffect, Operation,
+    PendingEffect, Ref, Writer as WriterInfo,
+};
 use orcnotes_core::sync::scope::{self, Recorded};
 use orcnotes_core::{Error, ErrorCode, Result};
 use rusqlite::{Transaction, params};
-use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -183,65 +185,77 @@ impl Before {
     }
 
     /// The holds the write raised, as the operation's `effects` carry them.
-    pub fn effects(&self, tx: &Transaction<'_>) -> Result<Value> {
+    pub fn effects(&self, tx: &Transaction<'_>) -> Result<Effects> {
         let mut pending = Vec::new();
         {
             let mut stmt = tx.prepare(
-                "SELECT p.session_id, p.instruction_id, s.gid, i.number, p.moment, p.write_count, p.due_at
+                "SELECT p.session_id, p.instruction_id, s.gid, s.name, i.gid, i.number,
+                        p.moment, p.write_count, p.due_at
                    FROM pending_instructions p
                    JOIN sessions s ON s.id = p.session_id
                    JOIN instructions i ON i.id = p.instruction_id
-                  ORDER BY s.gid, i.number",
+                  ORDER BY s.gid, i.gid",
             )?;
             let rows = stmt.query_map([], |row| {
                 Ok((
                     (row.get::<_, i64>(0)?, row.get::<_, i64>(1)?),
-                    json!({
-                        "session": row.get::<_, String>(2)?,
-                        "instruction": format!("i{}", row.get::<_, i64>(3)?),
-                        "moment": row.get::<_, String>(4)?,
-                        "write_count": row.get::<_, i64>(5)?,
-                        "due_at": row.get::<_, String>(6)?,
-                    }),
+                    PendingEffect {
+                        session: Ref {
+                            gid: row.get(2)?,
+                            was: row.get(3)?,
+                        },
+                        instruction: Ref {
+                            gid: row.get(4)?,
+                            was: format!("i{}", row.get::<_, i64>(5)?),
+                        },
+                        moment: row.get(6)?,
+                        write_count: row.get(7)?,
+                        due_at: row.get(8)?,
+                    },
                 ))
             })?;
             for row in rows {
-                let (key, value) = row?;
+                let (key, effect) = row?;
                 if !self.pending.contains(&key) {
-                    pending.push(value);
+                    pending.push(effect);
                 }
             }
         }
         let mut checkpoints = Vec::new();
         {
             let mut stmt = tx.prepare(
-                "SELECT c.id, c.gid, s.gid, c.number, c.opened_by, c.opened_write_count, c.opened_at
+                "SELECT c.id, c.gid, s.gid, s.name, c.number, c.opened_by, c.opened_write_count,
+                        c.opened_at
                    FROM checkpoints c JOIN sessions s ON s.id = c.session_id
                   WHERE c.id > ?1 ORDER BY c.id",
             )?;
             let rows = stmt.query_map([self.checkpoint], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
-                    json!({
-                        "gid": row.get::<_, String>(1)?,
-                        "session": row.get::<_, String>(2)?,
-                        "number": row.get::<_, i64>(3)?,
-                        "opened_by": row.get::<_, String>(4)?,
-                        "opened_write_count": row.get::<_, i64>(5)?,
-                        "opened_at": row.get::<_, String>(6)?,
-                    }),
+                    CheckpointEffect {
+                        gid: row.get(1)?,
+                        session: Ref {
+                            gid: row.get(2)?,
+                            was: row.get(3)?,
+                        },
+                        number: row.get(4)?,
+                        opened_by: row.get(5)?,
+                        opened_write_count: row.get(6)?,
+                        opened_at: row.get(7)?,
+                        items: Vec::new(),
+                    },
                 ))
             })?;
             for row in rows {
                 let (id, mut checkpoint) = row?;
-                checkpoint["items"] = Value::Array(items(tx, id)?);
+                checkpoint.items = items(tx, id)?;
                 checkpoints.push(checkpoint);
             }
         }
-        let mut friction = Vec::new();
+        let mut friction_pending = Vec::new();
         {
             let mut stmt = tx.prepare(
-                "SELECT k.id, k.key, k.pending_session_id, s.gid
+                "SELECT k.id, k.key, k.pending_session_id, s.gid, s.name
                    FROM friction_keys k LEFT JOIN sessions s ON s.id = k.pending_session_id
                   ORDER BY k.key",
             )?;
@@ -251,24 +265,31 @@ impl Before {
                     row.get::<_, String>(1)?,
                     row.get::<_, Option<i64>>(2)?,
                     row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
                 ))
             })?;
             for row in rows {
-                let (id, key, pending, session) = row?;
+                let (id, key, pending, gid, name) = row?;
                 if pending.is_some() && self.friction.get(&id) != Some(&pending) {
-                    friction.push(json!({"key": key, "session": session}));
+                    friction_pending.push(FrictionEffect {
+                        key,
+                        session: gid.map(|gid| Ref {
+                            gid,
+                            was: name.unwrap_or_default(),
+                        }),
+                    });
                 }
             }
         }
-        Ok(json!({
-            "pending": pending,
-            "checkpoints": checkpoints,
-            "friction_pending": friction,
-        }))
+        Ok(Effects {
+            pending,
+            checkpoints,
+            friction_pending,
+        })
     }
 }
 
-fn items(tx: &Transaction<'_>, checkpoint: i64) -> Result<Vec<Value>> {
+fn items(tx: &Transaction<'_>, checkpoint: i64) -> Result<Vec<CheckpointItemEffect>> {
     let mut stmt = tx.prepare(
         "SELECT ci.gid, ci.number, ci.kind,
                 (SELECT gid FROM entries WHERE id = ci.entry_id),
@@ -278,15 +299,15 @@ fn items(tx: &Transaction<'_>, checkpoint: i64) -> Result<Vec<Value>> {
            FROM checkpoint_items ci WHERE ci.checkpoint_id = ?1 ORDER BY ci.number",
     )?;
     let rows = stmt.query_map([checkpoint], |row| {
-        Ok(json!({
-            "gid": row.get::<_, String>(0)?,
-            "number": row.get::<_, i64>(1)?,
-            "kind": row.get::<_, String>(2)?,
-            "entry": row.get::<_, Option<String>>(3)?,
-            "fog": row.get::<_, Option<String>>(4)?,
-            "log_line": row.get::<_, Option<String>>(5)?,
-            "details": row.get::<_, Option<String>>(6)?,
-        }))
+        Ok(CheckpointItemEffect {
+            gid: row.get(0)?,
+            number: row.get(1)?,
+            kind: row.get(2)?,
+            entry: row.get(3)?,
+            fog: row.get(4)?,
+            log_line: row.get(5)?,
+            details: row.get(6)?,
+        })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -298,7 +319,7 @@ fn items(tx: &Transaction<'_>, checkpoint: i64) -> Result<Vec<Value>> {
 pub struct Draft {
     pub operation: Result<Option<Operation>>,
     pub workspace: Option<String>,
-    pub expect: Value,
+    pub expect: Expect,
     pub before: Before,
 }
 
@@ -355,7 +376,7 @@ pub fn record(tx: &Transaction<'_>, draft: Draft) -> Result<()> {
 /// What a replay checks its holds against.
 #[derive(Debug, Clone)]
 pub struct Replaying {
-    pub effects: Value,
+    pub effects: Effects,
     /// The workspace the operation acts in, by global ID.
     pub workspace_gid: Option<String>,
     /// The workspace's name and Git remote, when the operation creates it.
@@ -372,46 +393,31 @@ pub struct Replaying {
 pub fn reconcile(tx: &Transaction<'_>, replaying: &Replaying, before: &Before) -> Result<()> {
     let mine = before.effects(tx)?;
     let recorded = &replaying.effects;
-    let without_gids = |effects: &Value| -> Value {
-        let mut effects = effects.clone();
-        if let Some(checkpoints) = effects["checkpoints"].as_array_mut() {
-            for checkpoint in checkpoints {
-                checkpoint["gid"] = Value::Null;
-                if let Some(items) = checkpoint["items"].as_array_mut() {
-                    for item in items {
-                        item["gid"] = Value::Null;
-                    }
-                }
-            }
-        }
-        effects
-    };
-    if without_gids(&mine) != without_gids(recorded) {
+    if mine.judged() != recorded.judged() {
         return Err(Error::new(
             ErrorCode::Storage,
             format!(
-                "replaying an operation raised other holds than it recorded: {mine} instead of {recorded}"
+                "replaying an operation raised other holds than it recorded: {} instead of {}",
+                serde_json::to_string(&mine).unwrap_or_default(),
+                serde_json::to_string(recorded).unwrap_or_default()
             ),
         ));
     }
-    for checkpoint in recorded["checkpoints"].as_array().into_iter().flatten() {
+    for checkpoint in &recorded.checkpoints {
         let id: i64 = tx.query_row(
             "SELECT c.id FROM checkpoints c JOIN sessions s ON s.id = c.session_id
               WHERE s.gid = ?1 AND c.number = ?2",
-            params![
-                checkpoint["session"].as_str(),
-                checkpoint["number"].as_i64()
-            ],
+            params![checkpoint.session.gid, checkpoint.number],
             |row| row.get(0),
         )?;
         tx.execute(
             "UPDATE checkpoints SET gid = ?2 WHERE id = ?1",
-            params![id, checkpoint["gid"].as_str()],
+            params![id, checkpoint.gid],
         )?;
-        for item in checkpoint["items"].as_array().into_iter().flatten() {
+        for item in &checkpoint.items {
             tx.execute(
                 "UPDATE checkpoint_items SET gid = ?3 WHERE checkpoint_id = ?1 AND number = ?2",
-                params![id, item["number"].as_i64(), item["gid"].as_str()],
+                params![id, item.number, item.gid],
             )?;
         }
     }

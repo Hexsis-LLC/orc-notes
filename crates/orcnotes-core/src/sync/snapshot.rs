@@ -669,8 +669,8 @@ pub fn share_all(
                         })
                         .collect(),
                 },
-                expect: Value::Null,
-                effects: Value::Null,
+                expect: Default::default(),
+                effects: Default::default(),
             };
             // One operation per workspace, each with its own ID.
             crate::sync::outbox::record_with_op(

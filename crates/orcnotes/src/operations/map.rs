@@ -267,8 +267,8 @@ impl Naming<'_> {
                 slot: 0,
                 known: Vec::new(),
             },
-            expect: Value::Null,
-            effects: Value::Null,
+            expect: Default::default(),
+            effects: Default::default(),
         })
     }
 }

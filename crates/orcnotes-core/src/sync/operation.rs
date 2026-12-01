@@ -209,10 +209,156 @@ pub struct Body<T> {
     /// The machine that wrote, by name and slot, and the machines it knew.
     pub writer: Writer,
     /// What must still be true to apply it as written.
-    pub expect: Value,
+    #[serde(default)]
+    pub expect: Expect,
     /// The holds the writing machine raised: instructions it made pending,
     /// checkpoints it opened, friction it made pending.
-    pub effects: Value,
+    #[serde(default)]
+    pub effects: Effects,
+}
+
+/// What a write expects still to be true where it's applied (ADR 0015), read
+/// on the writing machine just before it ran, naming rows by global ID.
+/// Phases 4 and 5 of the `sync-service` track check it on replay.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "check", rename_all = "snake_case")]
+pub enum Expect {
+    /// Nothing beyond the rows the body names.
+    #[default]
+    Nothing,
+    /// An entry's move (`entry status`, `entry workflow`): the status it
+    /// moved from, and whether the move finishes it.
+    EntryMove {
+        entry: Ref,
+        from: StatusRef,
+        finishes: bool,
+    },
+    /// A workflow's rename: the workflow, by its name before.
+    WorkflowRename { workflow: Ref },
+    /// A status's rename: the status, by its name before.
+    StatusRename { status: StatusRef },
+    /// A workspace's settings before `workspace set`.
+    WorkspaceSettings {
+        idle_after_secs: Option<i64>,
+        drift_after: Option<i64>,
+        friction_after: Option<i64>,
+        checkpoint_every: Option<i64>,
+        checkpoint_min_interval_secs: Option<i64>,
+    },
+    /// An instruction's text and cadence before an edit or a removal.
+    Instruction {
+        instruction: Ref,
+        text: String,
+        cadence: String,
+    },
+    /// A friction policy's mode before it's set or cleared; none when there
+    /// was no policy.
+    FrictionPolicy {
+        kind: String,
+        scope: String,
+        mode: Option<String>,
+    },
+}
+
+/// The holds a write raised on the machine that wrote it, which replay must
+/// raise too, naming rows by global ID.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Effects {
+    /// Instructions it made pending.
+    pub pending: Vec<PendingEffect>,
+    /// Checkpoints it opened, with the global IDs the writer gave them.
+    pub checkpoints: Vec<CheckpointEffect>,
+    /// Friction it made pending.
+    pub friction_pending: Vec<FrictionEffect>,
+}
+
+impl Effects {
+    /// The holds as two machines compare them: by global ID alone, without
+    /// the names their rows had where each judged them, and without the
+    /// checkpoints' own global IDs, which replay gives after.
+    pub fn judged(&self) -> Effects {
+        let bare = |r: &Ref| Ref {
+            gid: r.gid.clone(),
+            was: String::new(),
+        };
+        Effects {
+            pending: self
+                .pending
+                .iter()
+                .map(|pending| PendingEffect {
+                    session: bare(&pending.session),
+                    instruction: bare(&pending.instruction),
+                    ..pending.clone()
+                })
+                .collect(),
+            checkpoints: self
+                .checkpoints
+                .iter()
+                .map(|checkpoint| CheckpointEffect {
+                    gid: String::new(),
+                    session: bare(&checkpoint.session),
+                    items: checkpoint
+                        .items
+                        .iter()
+                        .map(|item| CheckpointItemEffect {
+                            gid: String::new(),
+                            ..item.clone()
+                        })
+                        .collect(),
+                    ..checkpoint.clone()
+                })
+                .collect(),
+            friction_pending: self
+                .friction_pending
+                .iter()
+                .map(|friction| FrictionEffect {
+                    key: friction.key.clone(),
+                    session: friction.session.as_ref().map(bare),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// An instruction a write made pending in a session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingEffect {
+    pub session: Ref,
+    pub instruction: Ref,
+    pub moment: String,
+    pub write_count: i64,
+    pub due_at: String,
+}
+
+/// A checkpoint a write opened.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointEffect {
+    pub gid: String,
+    pub session: Ref,
+    pub number: i64,
+    pub opened_by: String,
+    pub opened_write_count: i64,
+    pub opened_at: String,
+    pub items: Vec<CheckpointItemEffect>,
+}
+
+/// One item of a checkpoint a write opened; its subject by global ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointItemEffect {
+    pub gid: String,
+    pub number: i64,
+    pub kind: String,
+    pub entry: Option<String>,
+    pub fog: Option<String>,
+    pub log_line: Option<String>,
+    pub details: Option<String>,
+}
+
+/// Friction a write made pending in a session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrictionEffect {
+    pub key: String,
+    pub session: Option<Ref>,
 }
 
 /// New rows' global IDs and numbers, in order.
@@ -277,8 +423,8 @@ pub struct Common<'a> {
     pub carry_out: &'a Vec<Ref>,
     pub new: &'a New,
     pub writer: &'a Writer,
-    pub expect: &'a Value,
-    pub effects: &'a Value,
+    pub expect: &'a Expect,
+    pub effects: &'a Effects,
 }
 
 impl Operation {
@@ -750,7 +896,7 @@ impl Operation {
     /// Fills in what a write learns only once it has run: its new rows'
     /// IDs and numbers, the machine that wrote, what it expected, and the
     /// holds it raised.
-    pub fn fill(&mut self, new: New, writer: Writer, expect: Value, effects: Value) {
+    pub fn fill(&mut self, new: New, writer: Writer, expect: Expect, effects: Effects) {
         match self {
             Operation::WorkspaceCreate(body) => {
                 body.new = new;
@@ -1464,8 +1610,8 @@ mod tests {
                 slot: 1,
                 known: Vec::new(),
             },
-            expect: Value::Null,
-            effects: Value::Null,
+            expect: Expect::Nothing,
+            effects: Effects::default(),
         }
     }
 

@@ -1183,6 +1183,55 @@ mod given_a_connected_machine {
     }
 
     #[test]
+    fn when_an_entry_moves_then_it_expects_its_old_status_by_global_id() {
+        let connected = connected();
+        let gid: String = {
+            let store = Store::open(&connected.env.data).unwrap();
+            store
+                .connection()
+                .query_row(
+                    "SELECT st.gid FROM entries e JOIN statuses st ON st.id = e.status_id
+                      WHERE 'e' || e.number = ?1",
+                    [&connected.ids["build"]],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "status",
+            "{build}",
+            "doing",
+            "--next-step",
+            "Go.",
+            "--next-by",
+            "agent",
+        ]);
+
+        assert_eq!(
+            last(&connected.env)["body"]["expect"]["from"]["status"]["gid"],
+            gid.as_str()
+        );
+    }
+
+    #[test]
+    fn when_a_session_starts_then_its_pending_instruction_is_named_by_global_id() {
+        let connected = connected();
+
+        connected.run(&["session", "start", "s2", "--harness", "codex"]);
+
+        let pending = &last(&connected.env)["body"]["effects"]["pending"][0];
+        assert!(
+            pending["instruction"]["gid"]
+                .as_str()
+                .is_some_and(|gid| gid.len() == 36)
+        );
+    }
+
+    #[test]
     fn when_an_instruction_is_edited_then_it_expects_its_old_text() {
         let connected = connected();
         let added = connected.run(&[
