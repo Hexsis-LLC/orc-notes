@@ -482,6 +482,16 @@ pub fn replay(
         );
     }
     if let Operation::WorkspaceSnapshot(body) = operation {
+        // A snapshot is of the workspace its envelope names, and no other.
+        if body.args.workspace_gid() != envelope.workspace.as_deref() {
+            return (
+                store,
+                Err(Error::new(
+                    ErrorCode::Storage,
+                    "a snapshot's workspace isn't the one its operation names",
+                )),
+            );
+        }
         let result = store.write_unscoped(|tx| {
             scope::replay(
                 envelope.op.clone(),
@@ -494,7 +504,27 @@ pub fn replay(
         });
         return (store, result);
     }
-    let replayed = match map::command_of(store.connection(), operation) {
+    // The rows an operation names must sit in its workspace: the one its
+    // envelope names, or, for a machine-level write, its acting session's.
+    let session_gid = operation.common(|common| common.session.as_ref().map(|r| r.gid.clone()));
+    let workspace = match (&envelope.workspace, &session_gid) {
+        (Some(gid), _) => store
+            .connection()
+            .query_row("SELECT id FROM workspaces WHERE gid = ?1", [gid], |row| {
+                row.get(0)
+            })
+            .ok(),
+        (None, Some(session)) => store
+            .connection()
+            .query_row(
+                "SELECT workspace_id FROM sessions WHERE gid = ?1",
+                [session],
+                |row| row.get(0),
+            )
+            .ok(),
+        (None, None) => None,
+    };
+    let replayed = match map::command_of(store.connection(), operation, workspace) {
         Ok(Some(replayed)) => replayed,
         Ok(None) => return (store, Ok(())),
         Err(error) => return (store, Err(error)),
@@ -509,7 +539,7 @@ pub fn replay(
             }
             _ => None,
         },
-        session_gid: operation.common(|common| common.session.as_ref().map(|r| r.gid.clone())),
+        session_gid,
     };
     let mut ctx = crate::context::Context::replaying(
         replayed.session,

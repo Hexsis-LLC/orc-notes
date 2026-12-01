@@ -887,50 +887,114 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
 /// The names rows have here now, by global ID, for a replay.
 struct Names<'a> {
     conn: &'a Connection,
+    /// The operation's workspace here, which every row it names in a
+    /// workspace must sit in.
+    workspace: Option<i64>,
 }
 
 impl Names<'_> {
+    fn missing(gid: &Ref, what: &str) -> Error {
+        Error::new(
+            ErrorCode::Storage,
+            format!(
+                "the operation names the {what} {} ({}), which this machine hasn't received",
+                gid.was, gid.gid
+            ),
+        )
+    }
+
+    fn elsewhere(gid: &Ref, what: &str) -> Error {
+        Error::new(
+            ErrorCode::Storage,
+            format!(
+                "the operation names the {what} {} ({}), which isn't in the operation's workspace",
+                gid.was, gid.gid
+            ),
+        )
+    }
+
+    fn workspace_id(&self, gid: &Ref, what: &str) -> Result<i64> {
+        self.workspace.ok_or_else(|| Self::elsewhere(gid, what))
+    }
+
+    /// The name or short ID `sql` selects for the row `gid` names, with the
+    /// workspace that row sits in, which must be the operation's.
+    fn scoped(&self, sql: &str, gid: &Ref, what: &str) -> Result<String> {
+        let workspace = self.workspace_id(gid, what)?;
+        let (name, sits_in): (String, i64) = self
+            .conn
+            .query_row(sql, [&gid.gid], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?
+            .ok_or_else(|| Self::missing(gid, what))?;
+        if sits_in != workspace {
+            return Err(Self::elsewhere(gid, what));
+        }
+        Ok(name)
+    }
+
     fn one(&self, sql: &str, gid: &Ref, what: &str) -> Result<String> {
         self.conn
             .query_row(sql, [&gid.gid], |row| row.get(0))
             .optional()?
-            .ok_or_else(|| {
-                Error::new(
-                    ErrorCode::Storage,
-                    format!(
-                        "the operation names the {what} {} ({}), which this machine hasn't received",
-                        gid.was, gid.gid
-                    ),
-                )
-            })
+            .ok_or_else(|| Self::missing(gid, what))
     }
 
     fn entry(&self, r: &Ref) -> Result<String> {
-        self.one(
-            "SELECT 'e' || number FROM entries WHERE gid = ?1",
+        self.scoped(
+            "SELECT 'e' || number, workspace_id FROM entries WHERE gid = ?1",
             r,
             "entry",
         )
     }
 
     fn fog(&self, r: &Ref) -> Result<String> {
-        self.one(
-            "SELECT 'f' || number FROM fog_items WHERE gid = ?1",
+        self.scoped(
+            "SELECT 'f' || number, workspace_id FROM fog_items WHERE gid = ?1",
             r,
             "fog item",
         )
     }
 
+    /// An instruction's short ID: one in the operation's workspace, or a
+    /// global or harness one whose number no instruction of that workspace
+    /// has, so the command finds this one by it.
     fn instruction(&self, r: &Ref) -> Result<String> {
-        self.one(
-            "SELECT 'i' || number FROM instructions WHERE gid = ?1",
-            r,
-            "instruction",
-        )
+        let (number, sits_in): (i64, Option<i64>) = self
+            .conn
+            .query_row(
+                "SELECT number, workspace_id FROM instructions WHERE gid = ?1",
+                [&r.gid],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or_else(|| Self::missing(r, "instruction"))?;
+        match sits_in {
+            Some(sits_in) if Some(sits_in) == self.workspace => {}
+            Some(_) => return Err(Self::elsewhere(r, "instruction")),
+            None => {
+                let shadowed = self
+                    .conn
+                    .query_row(
+                        "SELECT 1 FROM instructions WHERE workspace_id = ?1 AND number = ?2",
+                        params![self.workspace, number],
+                        |_| Ok(()),
+                    )
+                    .optional()?
+                    .is_some();
+                if shadowed {
+                    return Err(Self::elsewhere(r, "instruction"));
+                }
+            }
+        }
+        Ok(format!("i{number}"))
     }
 
     fn session(&self, r: &Ref) -> Result<String> {
-        self.one("SELECT name FROM sessions WHERE gid = ?1", r, "session")
+        self.scoped(
+            "SELECT name, workspace_id FROM sessions WHERE gid = ?1",
+            r,
+            "session",
+        )
     }
 
     fn deleted_at(&self, r: &Ref) -> Result<Option<String>> {
@@ -946,25 +1010,74 @@ impl Names<'_> {
     }
 
     fn workflow(&self, r: &Ref) -> Result<String> {
-        self.one("SELECT name FROM workflows WHERE gid = ?1", r, "workflow")
+        self.scoped(
+            "SELECT name, workspace_id FROM workflows WHERE gid = ?1",
+            r,
+            "workflow",
+        )
     }
 
     fn status(&self, r: &Ref) -> Result<String> {
-        self.one("SELECT name FROM statuses WHERE gid = ?1", r, "status")
+        self.scoped(
+            "SELECT s.name, w.workspace_id FROM statuses s JOIN workflows w ON w.id = s.workflow_id
+             WHERE s.gid = ?1",
+            r,
+            "status",
+        )
+    }
+
+    /// A status's name, refusing one that isn't in the workflow `workflow`,
+    /// where the command looks it up.
+    fn status_in(&self, workflow: &Ref, r: &Ref) -> Result<String> {
+        let name = self.status(r)?;
+        let belongs = self
+            .conn
+            .query_row(
+                "SELECT 1 FROM statuses s JOIN workflows w ON w.id = s.workflow_id
+                 WHERE s.gid = ?1 AND w.gid = ?2",
+                [&r.gid, &workflow.gid],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !belongs {
+            return Err(Self::elsewhere(r, "status"));
+        }
+        Ok(name)
+    }
+
+    /// A status's name, refusing one that isn't in the workflow the entry
+    /// `entry` is in now, where the command looks it up.
+    fn status_of_entry(&self, entry: &Ref, r: &Ref) -> Result<String> {
+        let name = self.status(r)?;
+        let belongs = self
+            .conn
+            .query_row(
+                "SELECT 1 FROM statuses s JOIN entries e ON e.workflow_id = s.workflow_id
+                 WHERE s.gid = ?1 AND e.gid = ?2",
+                [&r.gid, &entry.gid],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if !belongs {
+            return Err(Self::elsewhere(r, "status"));
+        }
+        Ok(name)
     }
 
     fn status_ref(&self, r: &StatusRef) -> Result<String> {
         Ok(format!(
             "{}:{}",
             self.workflow(&r.workflow)?,
-            self.status(&r.status)?
+            self.status_in(&r.workflow, &r.status)?
         ))
     }
 
-    fn transition_from(&self, r: &Option<Ref>) -> Result<String> {
+    fn transition_from(&self, workflow: &Ref, r: &Option<Ref>) -> Result<String> {
         match r {
             None => Ok("any".to_owned()),
-            Some(r) => self.status(r),
+            Some(r) => self.status_in(workflow, r),
         }
     }
 
@@ -1102,8 +1215,12 @@ fn parse<T: std::str::FromStr<Err = Error>>(text: &str) -> Result<T> {
 
 /// The command `operation` was, with every row named as it's named here
 /// now. A workspace's snapshot has no command and returns `None`.
-pub fn command_of(conn: &Connection, operation: &Operation) -> Result<Option<Replayed>> {
-    let names = Names { conn };
+pub fn command_of(
+    conn: &Connection,
+    operation: &Operation,
+    workspace: Option<i64>,
+) -> Result<Option<Replayed>> {
+    let names = Names { conn, workspace };
     let n = &names;
     let mut notes = None;
     let change = |human_notes: &Option<op::HumanNotes>,
@@ -1227,11 +1344,16 @@ pub fn command_of(conn: &Connection, operation: &Operation) -> Result<Option<Rep
             needs_human: b.args.needs_human,
             requires_reason: b.args.requires_reason,
             check_within: b.args.check_within.clone(),
-            after: b.args.after.as_ref().map(|r| n.status(r)).transpose()?,
+            after: b
+                .args
+                .after
+                .as_ref()
+                .map(|r| n.status_in(&b.args.workflow, r))
+                .transpose()?,
         }),
         Operation::StatusRename(b) => status(StatusCommand::Rename {
             workflow: n.workflow(&b.args.workflow)?,
-            status: n.status(&b.args.status)?,
+            status: n.status_in(&b.args.workflow, &b.args.status)?,
             new_name: b.args.new_name.clone(),
         }),
         Operation::StatusSet(b) => {
@@ -1239,7 +1361,7 @@ pub fn command_of(conn: &Connection, operation: &Operation) -> Result<Option<Rep
             notes = n.human_notes(&a.human_notes)?;
             status(StatusCommand::Set {
                 workflow: n.workflow(&a.workflow)?,
-                status: n.status(&a.status)?,
+                status: n.status_in(&a.workflow, &a.status)?,
                 group: a.group.as_deref().map(parse).transpose()?,
                 needs_human: a.needs_human,
                 not_needs_human: a.not_needs_human,
@@ -1255,33 +1377,38 @@ pub fn command_of(conn: &Connection, operation: &Operation) -> Result<Option<Rep
         }
         Operation::StatusMerge(b) => status(StatusCommand::Merge {
             workflow: n.workflow(&b.args.workflow)?,
-            status: n.status(&b.args.status)?,
-            into: n.status(&b.args.into)?,
+            status: n.status_in(&b.args.workflow, &b.args.status)?,
+            into: n.status_in(&b.args.workflow, &b.args.into)?,
             change: change(&b.args.human_notes, &b.args.reason, &mut notes)?,
         }),
         Operation::StatusRemove(b) => status(StatusCommand::Remove {
             workflow: n.workflow(&b.args.workflow)?,
-            status: n.status(&b.args.status)?,
-            move_to: b.args.move_to.as_ref().map(|r| n.status(r)).transpose()?,
+            status: n.status_in(&b.args.workflow, &b.args.status)?,
+            move_to: b
+                .args
+                .move_to
+                .as_ref()
+                .map(|r| n.status_in(&b.args.workflow, r))
+                .transpose()?,
             change: change(&b.args.human_notes, &b.args.reason, &mut notes)?,
         }),
         Operation::TransitionAdd(b) => transition(TransitionCommand::Add {
             workflow: n.workflow(&b.args.workflow)?,
-            from: n.transition_from(&b.args.from)?,
-            to: n.status(&b.args.to)?,
+            from: n.transition_from(&b.args.workflow, &b.args.from)?,
+            to: n.status_in(&b.args.workflow, &b.args.to)?,
             requires_reason: b.args.requires_reason,
         }),
         Operation::TransitionSet(b) => transition(TransitionCommand::Set {
             workflow: n.workflow(&b.args.workflow)?,
-            from: n.transition_from(&b.args.from)?,
-            to: n.status(&b.args.to)?,
+            from: n.transition_from(&b.args.workflow, &b.args.from)?,
+            to: n.status_in(&b.args.workflow, &b.args.to)?,
             requires_reason: b.args.requires_reason,
             not_requires_reason: b.args.not_requires_reason,
         }),
         Operation::TransitionRemove(b) => transition(TransitionCommand::Remove {
             workflow: n.workflow(&b.args.workflow)?,
-            from: n.transition_from(&b.args.from)?,
-            to: n.status(&b.args.to)?,
+            from: n.transition_from(&b.args.workflow, &b.args.from)?,
+            to: n.status_in(&b.args.workflow, &b.args.to)?,
         }),
         Operation::EntryAdd(b) => {
             let a = &b.args;
@@ -1289,7 +1416,7 @@ pub fn command_of(conn: &Connection, operation: &Operation) -> Result<Option<Rep
             entry(EntryCommand::Add {
                 title: a.title.clone(),
                 workflow,
-                status: n.status(&a.status)?,
+                status: n.status_in(&a.workflow, &a.status)?,
                 body: body_args(&a.body),
                 human_note: note_flags(&a.human_note),
                 next_step: n.required(&a.next_step)?,
@@ -1314,7 +1441,7 @@ pub fn command_of(conn: &Connection, operation: &Operation) -> Result<Option<Rep
             let a = &b.args;
             entry(EntryCommand::Status {
                 entry: n.entry(&a.entry)?,
-                status: n.status(&a.status)?,
+                status: n.status_of_entry(&a.entry, &a.status)?,
                 reason: a.reason.clone(),
                 human_note: note_flags(&a.human_note),
                 next_step: n.optional(&a.next_step)?,
@@ -1325,7 +1452,7 @@ pub fn command_of(conn: &Connection, operation: &Operation) -> Result<Option<Rep
             entry(EntryCommand::Workflow {
                 entry: n.entry(&a.entry)?,
                 workflow: n.workflow(&a.workflow)?,
-                status: n.status(&a.status)?,
+                status: n.status_in(&a.workflow, &a.status)?,
                 reason: a.reason.clone(),
                 human_note: note_flags(&a.human_note),
                 next_step: n.optional(&a.next_step)?,
@@ -1388,7 +1515,7 @@ pub fn command_of(conn: &Connection, operation: &Operation) -> Result<Option<Rep
         Operation::FogPromote(b) => Command::Fog(FogCommand::Promote {
             fog: n.fog(&b.args.fog)?,
             workflow: n.workflow(&b.args.workflow)?,
-            status: n.status(&b.args.status)?,
+            status: n.status_in(&b.args.workflow, &b.args.status)?,
             human_note: note_flags(&b.args.human_note),
             next_step: n.required(&b.args.next_step)?,
         }),

@@ -879,9 +879,22 @@ mod given_an_operation_naming_a_status_renamed_since {
             )
             .unwrap();
 
-        let replayed = orcnotes::operations::map::command_of(store.connection(), &moved.operation)
-            .unwrap()
+        let workspace: i64 = store
+            .connection()
+            .query_row(
+                "SELECT id FROM workspaces WHERE gid = ?1",
+                [moved.workspace.as_deref().unwrap()],
+                |row| row.get(0),
+            )
             .unwrap();
+
+        let replayed = orcnotes::operations::map::command_of(
+            store.connection(),
+            &moved.operation,
+            Some(workspace),
+        )
+        .unwrap()
+        .unwrap();
 
         let orcnotes::cli::Command::Entry(orcnotes::cli::EntryCommand::Status { status, .. }) =
             replayed.command
@@ -889,5 +902,57 @@ mod given_an_operation_naming_a_status_renamed_since {
             unreachable!("an entry.status operation is an entry status command");
         };
         assert_eq!(status, "renamed-elsewhere");
+    }
+}
+
+mod given_an_operation_naming_an_entry_of_its_workspace {
+    use super::*;
+
+    /// The replayed database, an `entry.edit` operation, and a second
+    /// workspace there, `elsewhere`, with entries of the same numbers.
+    fn setup() -> (
+        tempfile::TempDir,
+        orcnotes_core::sync::operation::Envelope,
+        i64,
+    ) {
+        let (_service, _env, operations, _) = recorded();
+        let (dir, _) = replayed(&operations);
+        let edit = operations
+            .iter()
+            .find(|operation| operation.operation.kind() == "entry.edit")
+            .unwrap()
+            .clone();
+        let mut store = Store::open(dir.path()).unwrap();
+        let elsewhere = store
+            .write(|tx| {
+                orcnotes_core::workspace::init(
+                    tx,
+                    &orcnotes_core::detect::Locator::Named("elsewhere".to_owned()),
+                    None,
+                    &orcnotes_core::workspace::InitSource::Empty,
+                )
+            })
+            .unwrap();
+        (dir, edit, elsewhere.id)
+    }
+
+    #[test]
+    fn when_it_is_turned_back_into_a_command_in_another_workspace_then_it_is_refused() {
+        let (dir, edit, elsewhere) = setup();
+        let store = Store::open(dir.path()).unwrap();
+
+        let refused = orcnotes::operations::map::command_of(
+            store.connection(),
+            &edit.operation,
+            Some(elsewhere),
+        )
+        .err()
+        .unwrap();
+
+        assert!(
+            refused.message.contains("isn't in the operation's workspace"),
+            "{}",
+            refused.message
+        );
     }
 }

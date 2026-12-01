@@ -265,16 +265,162 @@ fn sql_value(value: &Value) -> rusqlite::types::Value {
     }
 }
 
+fn refused(why: impl Into<String>) -> Error {
+    Error::new(
+        ErrorCode::Storage,
+        format!("a snapshot was refused: {}", why.into()),
+    )
+}
+
+/// The columns the receiving table has, from its own schema.
+fn columns_of(conn: &Connection, table: &str) -> Result<BTreeSet<String>> {
+    let mut stmt = conn.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?;
+    Ok(stmt
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Checks a snapshot before anything is written: it names only the tables a
+/// snapshot carries, each once; every column is one the receiving table has
+/// and no machine-local one, each once; every row has a value per column;
+/// every table that numbers its rows gives each a positive `id`; every
+/// reference names a row of the snapshot itself; it holds exactly one
+/// workspace, which every row with a workspace names; and its instructions
+/// are all workspace instructions. So a snapshot can only add its own
+/// workspace's rows, never touch one this machine has.
+fn check(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
+    let mut seen = BTreeSet::new();
+    for table in &snapshot.tables {
+        if !TABLES.iter().any(|(name, _)| *name == table.table) {
+            return Err(refused(format!("it names the table '{}'", table.table)));
+        }
+        if !seen.insert(table.table.as_str()) {
+            return Err(refused(format!("it names '{}' twice", table.table)));
+        }
+    }
+    let workspaces = snapshot
+        .tables
+        .iter()
+        .find(|table| table.table == "workspaces")
+        .ok_or_else(|| refused("it holds no workspace"))?;
+    if workspaces.rows.len() != 1 {
+        return Err(refused("it doesn't hold exactly one workspace"));
+    }
+    // Each table's ids, for checking references, gathered first, since an
+    // entry may name a later entry as its parent.
+    let mut ids: BTreeMap<&str, BTreeSet<i64>> = BTreeMap::new();
+    for table in &snapshot.tables {
+        let own = columns_of(conn, &table.table)?;
+        let mut named = BTreeSet::new();
+        for column in &table.columns {
+            if !own.contains(column) || LOCAL_COLUMNS.contains(&column.as_str()) {
+                return Err(refused(format!(
+                    "'{}' has no column '{column}' it may set",
+                    table.table
+                )));
+            }
+            if !named.insert(column.as_str()) {
+                return Err(refused(format!("'{}' names '{column}' twice", table.table)));
+            }
+        }
+        if table
+            .rows
+            .iter()
+            .any(|row| row.len() != table.columns.len())
+        {
+            return Err(refused(format!(
+                "a row of '{}' doesn't match its columns",
+                table.table
+            )));
+        }
+        if has_id(conn, &table.table)? {
+            let index = table
+                .columns
+                .iter()
+                .position(|column| column == "id")
+                .ok_or_else(|| refused(format!("'{}' gives no ids", table.table)))?;
+            let mut set = BTreeSet::new();
+            for row in &table.rows {
+                match row[index].as_i64() {
+                    Some(id) if id > 0 && set.insert(id) => {}
+                    _ => {
+                        return Err(refused(format!(
+                            "'{}' has an id that isn't a positive number of its own",
+                            table.table
+                        )));
+                    }
+                }
+            }
+            ids.insert(table.table.as_str(), set);
+        }
+    }
+    let workspace = ids
+        .get("workspaces")
+        .and_then(|set| set.first().copied())
+        .ok_or_else(|| refused("its workspace has no id"))?;
+    for table in &snapshot.tables {
+        for (column, target, _) in references(conn, &table.table)? {
+            let Some(index) = table.columns.iter().position(|c| *c == column) else {
+                continue;
+            };
+            for row in &table.rows {
+                let value = &row[index];
+                if value.is_null() {
+                    // A row of a workspace's table always names it.
+                    if column == "workspace_id" {
+                        return Err(refused(format!(
+                            "a row of '{}' names no workspace",
+                            table.table
+                        )));
+                    }
+                    continue;
+                }
+                let inside = value.as_i64().is_some_and(|id| {
+                    ids.get(target.as_str())
+                        .is_some_and(|set| set.contains(&id))
+                });
+                if !inside {
+                    return Err(refused(format!(
+                        "'{}.{column}' names a row outside the snapshot",
+                        table.table
+                    )));
+                }
+            }
+        }
+        if let Some(index) = table.columns.iter().position(|c| c == "workspace_id")
+            && table
+                .rows
+                .iter()
+                .any(|row| row[index].as_i64() != Some(workspace))
+        {
+            return Err(refused(format!(
+                "a row of '{}' names another workspace",
+                table.table
+            )));
+        }
+        if table.table == "instructions" {
+            let layer = table.columns.iter().position(|c| c == "layer");
+            let workspace_layer = |row: &Vec<Value>| {
+                layer.is_some_and(|index| row[index].as_str() == Some("workspace"))
+            };
+            if !table.rows.iter().all(workspace_layer) {
+                return Err(refused("it holds an instruction that isn't a workspace's"));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Applies a workspace's snapshot in `tx`: a workspace this machine already
-/// has, by global ID, is left as it is.
+/// has, by global ID, is left as it is. A snapshot that [`check`] refuses
+/// writes nothing.
 pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
+    check(conn, snapshot)?;
     let table = |name: &str| snapshot.tables.iter().find(|table| table.table == name);
-    let workspace_gid = table("workspaces")
-        .and_then(|table| {
-            let index = table.columns.iter().position(|c| c == "gid")?;
-            table.rows.first()?.get(index)?.as_str().map(str::to_owned)
-        })
-        .ok_or_else(|| Error::new(ErrorCode::Storage, "a snapshot holds no workspace"))?;
+    let workspace_gid = snapshot
+        .workspace_gid()
+        .map(str::to_owned)
+        .ok_or_else(|| refused("its workspace has no global ID"))?;
     let have: bool = conn
         .query_row(
             "SELECT 1 FROM workspaces WHERE gid = ?1",
@@ -338,13 +484,17 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
                 let Some(old) = row[index].as_i64() else {
                     continue;
                 };
+                // `check` found every reference inside the snapshot.
                 let new = if target == "machines" {
-                    machines.get(&old).copied().unwrap_or(old)
+                    *machines
+                        .get(&old)
+                        .ok_or_else(|| refused("it names a machine it doesn't hold"))?
                 } else {
                     old + offsets.get(target).copied().unwrap_or_default()
                 };
                 values[index] = rusqlite::types::Value::Integer(new);
             }
+            // The columns `check` matched against this table's own.
             let columns = rows
                 .columns
                 .iter()

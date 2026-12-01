@@ -1090,6 +1090,22 @@ pub struct WorkspaceSnapshot {
     pub tables: Vec<SnapshotTable>,
 }
 
+impl WorkspaceSnapshot {
+    /// The global ID of the workspace the snapshot is of: its one
+    /// `workspaces` row's `gid`.
+    pub fn workspace_gid(&self) -> Option<&str> {
+        let table = self
+            .tables
+            .iter()
+            .find(|table| table.table == "workspaces")?;
+        let index = table.columns.iter().position(|column| column == "gid")?;
+        match table.rows.as_slice() {
+            [row] => row.get(index)?.as_str(),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceSet {
     pub idle_after: Option<String>,
