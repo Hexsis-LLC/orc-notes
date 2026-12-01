@@ -689,6 +689,62 @@ mod given_a_machine_whose_share_fails {
     }
 }
 
+mod given_a_machine_whose_settings_cant_be_written {
+    use super::*;
+
+    /// A machine with a workspace whose `sync-token` can't be written, as a
+    /// failure after the share commits: the service, the environment, the
+    /// machine's ID there, and the refusal.
+    fn act() -> (SyncService, Env, String, Value) {
+        let (service, env, uid, token) = added("mac");
+        env.ok(&["init"]);
+        std::fs::create_dir_all(env.data.join("sync-token")).unwrap();
+        let refused = env.json(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        (service, env, uid, refused)
+    }
+
+    #[test]
+    fn when_it_connects_then_it_is_refused_saying_it_keeps_what_it_shared() {
+        let (_service, _env, _, refused) = act();
+        let message = refused["error"]["message"].as_str().unwrap();
+        assert!(
+            message.contains("keeps what it shared and renumbered"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn when_it_connects_then_it_stays_unconnected() {
+        let (_service, env, _, _) = act();
+        let status = env.json(&["sync", "status"]);
+        assert_eq!(status["data"]["connected"], false);
+    }
+
+    #[test]
+    fn when_it_connects_again_once_it_can_then_it_shares_nothing_twice() {
+        let (service, env, uid, _) = act();
+        std::fs::remove_dir(env.data.join("sync-token")).unwrap();
+
+        let connected = env.json(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &service.new_token(&uid),
+            "--share-workspaces",
+        ]);
+
+        assert_eq!(connected["data"]["shared"], serde_json::json!([]));
+    }
+}
+
 #[test]
 fn given_an_address_with_a_password_when_it_connects_then_it_is_refused_as_not_https() {
     let (_service, env, _, token) = added("mac");

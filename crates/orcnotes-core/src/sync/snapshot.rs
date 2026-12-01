@@ -603,15 +603,15 @@ pub fn preview(conn: &Connection, service: Option<&str>) -> Result<Preview> {
 ///
 /// `shown`, when given, is what the person was shown before connecting:
 /// a workspace or a renumbering it doesn't list is refused, and nothing is
-/// written. `finish` runs last, inside the same transaction, so connecting
-/// writes its settings only when the share commits, and a `finish` that
-/// fails undoes the share.
+/// written. Connecting writes its settings only after this commits, so a
+/// failure or a crash before then leaves the machine unconnected; one after
+/// leaves the share committed, and the next connect to `service` shares
+/// nothing twice.
 pub fn share_all(
     store: &mut crate::Store,
     service: &str,
     writer: crate::sync::scope::Writer,
     shown: Option<&Preview>,
-    finish: impl FnOnce() -> Result<()>,
 ) -> Result<Shared> {
     use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Writer};
     let planned = preview(store.connection(), Some(service))?;
@@ -621,7 +621,6 @@ pub fn share_all(
         Some(store.back_up("renumber")?)
     };
     store.set_writer(Some(writer.clone()));
-    let mut finish = Some(finish);
     store.write(|tx| {
         let to_share = unshared_rows(tx, Some(service))?;
         let sharing: Vec<i64> = to_share.iter().map(|(id, ..)| *id).collect();
@@ -684,9 +683,6 @@ pub fn share_all(
                 rusqlite::params![format!("shared:{service}:{gid}"), crate::clock::now()],
             )?;
             shared.push(name);
-        }
-        if let Some(finish) = finish.take() {
-            finish()?;
         }
         Ok(Shared {
             workspaces: shared,

@@ -292,10 +292,7 @@ mod given_instructions_made_before_the_machine_connected {
     }
 
     fn connect(before: &mut Before) -> snapshot::Shared {
-        snapshot::share_all(&mut before.test.test.store, "svc", writer(3), None, || {
-            Ok(())
-        })
-        .unwrap()
+        snapshot::share_all(&mut before.test.test.store, "svc", writer(3), None).unwrap()
     }
 
     #[test]
@@ -361,10 +358,7 @@ mod given_instructions_made_before_the_machine_connected {
         connect(&mut before);
 
         let again =
-            snapshot::share_all(&mut before.test.test.store, "svc", writer(3), None, || {
-                Ok(())
-            })
-            .unwrap();
+            snapshot::share_all(&mut before.test.test.store, "svc", writer(3), None).unwrap();
 
         assert!(again.renumbered.is_empty(), "{:?}", again.renumbered);
     }
@@ -481,55 +475,14 @@ mod given_instructions_made_before_the_machine_connected {
     }
 
     #[test]
-    fn when_the_settings_cant_be_written_then_nothing_is_renumbered() {
-        let mut before = setup();
-
-        let failed =
-            snapshot::share_all(&mut before.test.test.store, "svc", writer(3), None, || {
-                Err(orcnotes_core::Error::new(
-                    orcnotes_core::ErrorCode::Io,
-                    "the settings couldn't be written",
-                ))
-            });
-
-        let global = before.global;
-        assert_eq!(
-            (failed.is_err(), number_of(&mut before.test, global)),
-            (true, "i1".to_owned())
-        );
-    }
-
-    #[test]
-    fn when_the_settings_cant_be_written_then_no_snapshot_is_recorded() {
-        let mut before = setup();
-
-        let _ = snapshot::share_all(&mut before.test.test.store, "svc", writer(3), None, || {
-            Err(orcnotes_core::Error::new(
-                orcnotes_core::ErrorCode::Io,
-                "the settings couldn't be written",
-            ))
-        });
-
-        let queued = before
-            .test
-            .read(|tx| Ok(orcnotes_core::sync::outbox::all(tx)?.len()));
-        assert_eq!(queued, 0);
-    }
-
-    #[test]
     fn when_what_was_shown_left_out_a_renumbering_then_connecting_is_refused() {
         let mut before = setup();
         let mut shown = before.test.read(|tx| snapshot::preview(tx, None));
         shown.renumbered.pop();
 
-        let refused = snapshot::share_all(
-            &mut before.test.test.store,
-            "svc",
-            writer(3),
-            Some(&shown),
-            || Ok(()),
-        )
-        .unwrap_err();
+        let refused =
+            snapshot::share_all(&mut before.test.test.store, "svc", writer(3), Some(&shown))
+                .unwrap_err();
 
         assert_eq!(refused.code.as_str(), "SYNC_SHARE_UNCONFIRMED");
     }

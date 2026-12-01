@@ -51,10 +51,12 @@ pub enum Share {
 /// `SYNC_SHARE_UNCONFIRMED`, listing them, unless `share` says the person
 /// or agent agreed ([`Share`]).
 ///
-/// It's all or nothing. The share, the renumbering, and the settings are
-/// written in one transaction, so a failure anywhere after the service
-/// took the connect token leaves this machine as it was, not connected,
-/// with no token; the connect token is used up, and the error says so.
+/// It never leaves a machine connected with nothing shared. The share and
+/// the renumbering commit in one transaction, and only then are the
+/// settings written: a failure or a crash before the commit leaves this
+/// machine as it was; one after leaves it unconnected but keeping the
+/// share, so connecting again to the same service shares nothing twice.
+/// Either way the connect token is used up, and the error says so.
 pub fn connect(files: &Files, url: &str, connect_token: &str, share: Share) -> Result<Connected> {
     connect_with(files, url, connect_token, share, INTERACTIVE)
 }
@@ -134,14 +136,10 @@ pub fn connect_with(
         connected_at: clock::now(),
         removed_at: None,
     };
-    // The token first, so there is never a connection without one.
-    let store_settings = || -> Result<()> {
-        files.write_token(&connected.token)?;
-        files.write(&settings::Settings {
-            connection: Some(connection.clone()),
-            last_disconnect: current.last_disconnect.clone(),
-        })
-    };
+    // The share and the renumbering commit first, and the settings are
+    // written only after, so a failure or a crash in between leaves this
+    // machine unconnected, never connected with nothing shared; the next
+    // connect to this service finds the share made and shares nothing twice.
     // A machine with no database has nothing to share, and connecting never
     // creates one.
     let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
@@ -152,34 +150,58 @@ pub fn connect_with(
                 &connection.service.id,
                 settings::writer_of(&connection),
                 shown,
-                store_settings,
             )
         })
     } else {
-        store_settings().map(|()| Default::default())
+        Ok(Default::default())
     };
     let shared = match shared {
         Ok(shared) => shared,
         Err(error) => {
-            // Nothing committed: leave the machine as it was.
-            let _ = files.remove_token();
-            let _ = files.write(&current);
-            return Err(Error::new(
-                error.code,
-                format!(
-                    "connecting failed after the service took the connect token, so that token is used up, and this machine is still not connected, with nothing shared or renumbered: {}. Make a new connect token for this machine on the service's Machines page ({}/machines) and connect again",
-                    error.message,
-                    url.as_str()
-                ),
+            return Err(used_up(
+                &url,
+                &error,
+                "this machine is still not connected, with nothing shared or renumbered",
             ));
         }
     };
+    // The token first, so there is never a connection without one.
+    let stored = files.write_token(&connected.token).and_then(|()| {
+        files.write(&settings::Settings {
+            connection: Some(connection.clone()),
+            last_disconnect: current.last_disconnect.clone(),
+        })
+    });
+    if let Err(error) = stored {
+        let _ = files.remove_token();
+        let _ = files.write(&current);
+        let kept = if shared.workspaces.is_empty() && shared.renumbered.is_empty() {
+            "this machine is still not connected"
+        } else {
+            "this machine is still not connected, but it keeps what it shared and renumbered, so connecting again to this service shares nothing twice"
+        };
+        return Err(used_up(&url, &error, kept));
+    }
     Ok(Connected {
         connection,
         shared: shared.workspaces,
         renumbered: shared.renumbered,
         backup: shared.backup,
     })
+}
+
+/// The error of a connect that failed after the service took the connect
+/// token, which is used up: `why`, what this machine is left as, and what to
+/// do.
+fn used_up(url: &ServiceUrl, error: &Error, left: &str) -> Error {
+    Error::new(
+        error.code,
+        format!(
+            "connecting failed after the service took the connect token, so that token is used up, and {left}: {}. Make a new connect token for this machine on the service's Machines page ({}/machines) and connect again",
+            error.message,
+            url.as_str()
+        ),
+    )
 }
 
 /// The refusal of a connect that would share or renumber what the person
