@@ -560,6 +560,18 @@ fn shapes() -> Vec<(String, String)> {
     env.sql("DELETE FROM skill_acks");
     record("skills ack", env.json(&["skills", "ack"]));
     record("skills status", env.json(&["skills", "status"]));
+    let service = support::sync_service::SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    record(
+        "sync connect",
+        env.json(&["sync", "connect", &service.url(), "--token", &token]),
+    );
+    record("sync status", env.json(&["sync", "status"]));
+    record(
+        "sync disconnect",
+        env.json(&["sync", "disconnect", "--reason", "Done."]),
+    );
+    record("sync status (not connected)", env.json(&["sync", "status"]));
     rows
 }
 
@@ -1360,7 +1372,8 @@ mod given_the_error_codes {
     // (ADR 0010, spec FR-005) inside that range, and the rename track's codes
     // from ENV_VAR_RENAMED to REFERENCE_SCHEME_RENAMED (ADR 0012), and the
     // release track's UPDATES_OFF and NOT_BUNDLED_CLI, and the Linux release
-    // track's UPDATES_FROM_PACKAGE_MANAGER (ADR 0004's 2026-11-30 notes).
+    // track's UPDATES_FROM_PACKAGE_MANAGER (ADR 0004's 2026-11-30 notes),
+    // and the sync-service track's SYNC_ codes (ADR 0004's 2026-12-01 note).
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -1439,6 +1452,11 @@ mod given_the_error_codes {
                 "UPDATES_OFF",
                 "NOT_BUNDLED_CLI",
                 "UPDATES_FROM_PACKAGE_MANAGER",
+                "SYNC_URL_NOT_HTTPS",
+                "SYNC_TOKEN_INVALID",
+                "SYNC_SERVICE_UNREACHABLE",
+                "SYNC_ALREADY_CONNECTED",
+                "SYNC_MACHINE_REMOVED",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",
@@ -1778,6 +1796,22 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     (
         "skills status",
         "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_}",
+    ),
+    (
+        "sync connect",
+        "{connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}}}",
+    ),
+    (
+        "sync status",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},service:{id:_,time:_,version:_}}",
+    ),
+    (
+        "sync disconnect",
+        "{disconnected:{at:_,machine_name:_,reason:_,service_url:_}}",
+    ),
+    (
+        "sync status (not connected)",
+        "{connected:_,connection:_,last_disconnect:{at:_,machine_name:_,reason:_,service_url:_},machines:[],queued:_,reach:_,service:_}",
     ),
 ];
 

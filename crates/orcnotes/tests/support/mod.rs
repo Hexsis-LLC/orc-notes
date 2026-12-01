@@ -3,6 +3,8 @@
 //! and repository.
 #![allow(dead_code)]
 
+pub mod sync_service;
+
 use assert_cmd::Command;
 use orcnotes_core::version::FIELDS;
 use serde_json::Value;

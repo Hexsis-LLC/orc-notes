@@ -1,0 +1,358 @@
+//! The one client the Orc Notes CLI and app share to reach the owner's sync
+//! service ([ADR 0016](../../../docs/adr/0016-sync-transport.md)): blocking
+//! HTTPS requests on `ureq` over rustls, checked by the platform's
+//! certificate verifier, each with a time limit for connecting and for the
+//! whole request. It refuses a plain `http://` address except on
+//! `localhost` or a loopback address.
+//!
+//! Nothing here runs until a machine connects: with no `sync.json`
+//! connection there is no address to reach.
+
+pub mod connection;
+pub mod stream;
+
+use serde::Deserialize;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// Time limits for one request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timeouts {
+    /// For the whole request, the answer's body included.
+    pub whole: Duration,
+    /// For connecting, TLS included.
+    pub connect: Duration,
+}
+
+/// The limits for a command a person or agent waits on, such as `sync
+/// connect` and `sync status`.
+pub const INTERACTIVE: Timeouts = Timeouts {
+    whole: Duration::from_secs(10),
+    connect: Duration::from_secs(5),
+};
+
+/// Why a request didn't get the answer it asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// The service couldn't be reached, or didn't answer in time.
+    Unreachable(String),
+    /// The service answered with an error.
+    Refused {
+        status: u16,
+        code: String,
+        message: String,
+        /// Whether this answer came from a retry after a 502, so a token
+        /// the first attempt carried may already be spent.
+        retried: bool,
+    },
+    /// The service answered with something that isn't what it sends.
+    Invalid(String),
+}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Failure::Unreachable(why) => write!(f, "couldn't reach the sync service: {why}"),
+            Failure::Refused {
+                status,
+                code,
+                message,
+                ..
+            } => write!(f, "the sync service answered {status} {code}: {message}"),
+            Failure::Invalid(why) => {
+                write!(f, "the sync service's answer wasn't understood: {why}")
+            }
+        }
+    }
+}
+
+/// The address of a sync service, checked: `https://`, or `http://` only on
+/// `localhost` or a loopback address, with no trailing slash.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServiceUrl(String);
+
+impl ServiceUrl {
+    /// Checks `text`, or says why it isn't a sync service's address.
+    pub fn parse(text: &str) -> Result<ServiceUrl, String> {
+        let text = text.trim();
+        let (scheme, rest) = text
+            .split_once("://")
+            .ok_or_else(|| format!("'{text}' isn't an address such as https://sync.example.com"))?;
+        let host_part = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        let host = host_of(host_part);
+        if host.is_empty() {
+            return Err(format!("'{text}' names no host"));
+        }
+        match scheme.to_ascii_lowercase().as_str() {
+            "https" => {}
+            "http" if is_loopback(host) => {}
+            "http" => {
+                return Err(format!(
+                    "'{text}' is plain HTTP, which would send this machine's token unencrypted; use the service's https:// address (plain http:// is accepted only on localhost)"
+                ));
+            }
+            other => {
+                return Err(format!(
+                    "'{text}' uses {other}://; a sync service's address starts with https://"
+                ));
+            }
+        }
+        if rest.contains(['?', '#']) {
+            return Err(format!(
+                "'{text}' has a query or fragment; give the service's address only"
+            ));
+        }
+        Ok(ServiceUrl(text.trim_end_matches('/').to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    fn join(&self, path: &str) -> String {
+        format!("{}{path}", self.0)
+    }
+}
+
+/// The host of `user@host:port`, without brackets around an IPv6 address.
+fn host_of(authority: &str) -> &str {
+    let authority = authority.rsplit('@').next().unwrap_or(authority);
+    if let Some(rest) = authority.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or_default();
+    }
+    authority.split(':').next().unwrap_or_default()
+}
+
+fn is_loopback(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|address| address.is_loopback())
+}
+
+/// The service as it describes itself.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ServiceView {
+    pub id: String,
+    pub version: String,
+    /// The service's clock, as stored text.
+    pub time: String,
+}
+
+/// This machine, as the service knows it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ThisMachine {
+    pub id: String,
+    pub name: String,
+    pub slot: u8,
+}
+
+/// A machine and its status, as the service reports it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct MachineView {
+    pub id: String,
+    pub name: String,
+    pub slot: u8,
+    pub version: Option<String>,
+    /// `live`, `seen`, or `never_connected`.
+    pub status: String,
+    pub last_seen: Option<String>,
+    /// Whether it's the machine that asked.
+    pub this: bool,
+}
+
+/// `GET /v1/hello`'s answer, and the stream's `hello` event.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Hello {
+    pub service: ServiceView,
+    pub machine: ThisMachine,
+    pub machines: Vec<MachineView>,
+}
+
+/// `POST /v1/connect`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Connected {
+    pub service: ServiceView,
+    pub machine: ThisMachine,
+    /// The machine token, given only here, once.
+    pub token: String,
+    pub machines: Vec<MachineView>,
+}
+
+#[derive(Deserialize)]
+struct ErrorBody {
+    error: ErrorFields,
+}
+
+#[derive(Deserialize)]
+struct ErrorFields {
+    code: String,
+    message: String,
+}
+
+/// A client for one service.
+pub struct Client {
+    url: ServiceUrl,
+    agent: ureq::Agent,
+}
+
+impl Client {
+    /// A client for `url` with the given time limits.
+    pub fn new(url: &ServiceUrl, timeouts: Timeouts) -> Client {
+        Client {
+            url: url.clone(),
+            agent: agent(Some(timeouts.whole), timeouts.connect, None),
+        }
+    }
+
+    pub fn url(&self) -> &ServiceUrl {
+        &self.url
+    }
+
+    /// `POST /v1/connect`: swaps a one-time connect token for this
+    /// machine's own token.
+    pub fn connect(&self, connect_token: &str) -> Result<Connected, Failure> {
+        self.send(|agent| {
+            agent
+                .post(self.url.join("/v1/connect"))
+                .header("authorization", format!("Bearer {connect_token}"))
+                .header("orcnotes-version", orcnotes_core::VERSION)
+                .send_empty()
+        })
+    }
+
+    /// `GET /v1/hello` with this machine's token.
+    pub fn hello(&self, machine_token: &str) -> Result<Hello, Failure> {
+        self.send(|agent| {
+            agent
+                .get(self.url.join("/v1/hello"))
+                .header("authorization", format!("Bearer {machine_token}"))
+                .header("orcnotes-version", orcnotes_core::VERSION)
+                .call()
+        })
+    }
+
+    /// Sends a request, and sends it once more at once when a proxy answers
+    /// 502: the service closes idle connections sooner than Traefik does, so
+    /// a request can rarely land on one it just closed (ADR 0016).
+    fn send<T: serde::de::DeserializeOwned>(
+        &self,
+        request: impl Fn(&ureq::Agent) -> Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+    ) -> Result<T, Failure> {
+        let mut retried = false;
+        loop {
+            let response = request(&self.agent).map_err(unreachable)?;
+            if response.status().as_u16() == 502 && !retried {
+                retried = true;
+                continue;
+            }
+            return read(response, retried);
+        }
+    }
+}
+
+/// Reads an answer: its JSON on success, or the service's error.
+fn read<T: serde::de::DeserializeOwned>(
+    response: ureq::http::Response<ureq::Body>,
+    retried: bool,
+) -> Result<T, Failure> {
+    let status = response.status().as_u16();
+    let text = response.into_body().read_to_string().map_err(unreachable)?;
+    if (200..300).contains(&status) {
+        return serde_json::from_str(&text).map_err(|error| Failure::Invalid(error.to_string()));
+    }
+    Err(match serde_json::from_str::<ErrorBody>(&text) {
+        Ok(body) => Failure::Refused {
+            status,
+            code: body.error.code,
+            message: body.error.message,
+            retried,
+        },
+        Err(_) => Failure::Refused {
+            status,
+            code: format!("HTTP_{status}"),
+            message: "the service, or a proxy in front of it, answered without an Orc Notes error"
+                .to_owned(),
+            retried,
+        },
+    })
+}
+
+fn unreachable(error: ureq::Error) -> Failure {
+    Failure::Unreachable(match error {
+        ureq::Error::Timeout(_) => "it didn't answer in time".to_owned(),
+        ureq::Error::HostNotFound => "its host name didn't resolve".to_owned(),
+        ureq::Error::ConnectionFailed => "the connection failed".to_owned(),
+        other => other.to_string(),
+    })
+}
+
+/// An agent over rustls with ring and the platform's verifier, which never
+/// treats an HTTP status as an error, so the service's own errors can be
+/// read, and follows no redirect, so a token is never sent anywhere else.
+fn agent(whole: Option<Duration>, connect: Duration, per_read: Option<Duration>) -> ureq::Agent {
+    let tls = ureq::tls::TlsConfig::builder()
+        .provider(ureq::tls::TlsProvider::Rustls)
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .unversioned_rustls_crypto_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .build();
+    ureq::Agent::config_builder()
+        .tls_config(tls)
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .user_agent(format!("orcnotes/{}", orcnotes_core::VERSION))
+        .timeout_global(whole)
+        .timeout_connect(Some(connect))
+        .timeout_per_read(per_read)
+        .build()
+        .new_agent()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    mod given_an_address {
+        use super::*;
+
+        #[test]
+        fn when_it_is_https_then_it_is_accepted_without_its_trailing_slash() {
+            assert_eq!(
+                ServiceUrl::parse("https://sync.example.com/")
+                    .unwrap()
+                    .as_str(),
+                "https://sync.example.com"
+            );
+        }
+
+        #[test]
+        fn when_it_is_plain_http_on_localhost_then_it_is_accepted() {
+            assert!(ServiceUrl::parse("http://localhost:8080").is_ok());
+        }
+
+        #[test]
+        fn when_it_is_plain_http_on_an_ipv4_loopback_address_then_it_is_accepted() {
+            assert!(ServiceUrl::parse("http://127.0.0.1:8080").is_ok());
+        }
+
+        #[test]
+        fn when_it_is_plain_http_on_the_ipv6_loopback_address_then_it_is_accepted() {
+            assert!(ServiceUrl::parse("http://[::1]:8080").is_ok());
+        }
+
+        #[test]
+        fn when_it_is_plain_http_elsewhere_then_it_is_refused() {
+            assert!(ServiceUrl::parse("http://sync.example.com").is_err());
+        }
+
+        #[test]
+        fn when_it_has_no_scheme_then_it_is_refused() {
+            assert!(ServiceUrl::parse("sync.example.com").is_err());
+        }
+
+        #[test]
+        fn when_localhost_is_only_its_user_then_it_is_refused() {
+            assert!(ServiceUrl::parse("http://localhost@sync.example.com").is_err());
+        }
+    }
+}

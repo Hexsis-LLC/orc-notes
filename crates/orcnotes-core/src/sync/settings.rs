@@ -1,0 +1,187 @@
+//! What a machine keeps about its sync connection, in its data folder and
+//! never in the database: `sync.json`, with the service's address and ID and
+//! this machine's ID, name, and slot, and `sync-token`, the machine token,
+//! readable only by its user (spec FR-012). Neither is ever sent to another
+//! machine (FR-022).
+//!
+//! Until a machine connects there is no `sync.json` connection and no
+//! token, so nothing reads the network.
+
+use crate::error::{Error, ErrorCode, Result};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+/// The settings file's name in the data folder.
+pub const SETTINGS_FILE: &str = "sync.json";
+
+/// The machine token's file name in the data folder.
+pub const TOKEN_FILE: &str = "sync-token";
+
+/// The service a machine is connected to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Service {
+    /// The address the machine reaches it at, without a trailing slash.
+    pub url: String,
+    /// The service's own ID.
+    pub id: String,
+}
+
+/// A machine the service knows, as it last answered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Machine {
+    /// Its global ID.
+    pub id: String,
+    pub name: String,
+    /// Its slot, 1 to 9, which numbers its short IDs.
+    pub slot: u8,
+}
+
+/// A live connection to a sync service.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Connection {
+    pub service: Service,
+    /// This machine.
+    pub machine: Machine,
+    /// Every machine the service listed when it last answered, this one
+    /// included.
+    #[serde(default)]
+    pub machines: Vec<Machine>,
+    pub connected_at: String,
+    /// When the service said the admin removed this machine. While it's
+    /// set, writes are refused with `SYNC_MACHINE_REMOVED` until the
+    /// machine disconnects or connects again.
+    #[serde(default)]
+    pub removed_at: Option<String>,
+}
+
+/// The last disconnect, kept so `sync status` can say why the machine
+/// isn't connected.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Disconnect {
+    pub at: String,
+    pub reason: String,
+    /// The service it was connected to.
+    pub service_url: String,
+    /// The name it had there.
+    pub machine_name: String,
+}
+
+/// Everything `sync.json` holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settings {
+    #[serde(default)]
+    pub connection: Option<Connection>,
+    #[serde(default)]
+    pub last_disconnect: Option<Disconnect>,
+}
+
+/// `sync.json` and `sync-token` in one data folder.
+#[derive(Debug, Clone)]
+pub struct Files {
+    dir: PathBuf,
+}
+
+impl Files {
+    /// The files in the data folder `dir`.
+    pub fn in_dir(dir: &Path) -> Files {
+        Files {
+            dir: dir.to_path_buf(),
+        }
+    }
+
+    /// The files in the data folder the CLI and the app use.
+    pub fn default_location() -> Result<Files> {
+        Ok(Files::in_dir(&crate::store::data_dir()?))
+    }
+
+    pub fn settings_path(&self) -> PathBuf {
+        self.dir.join(SETTINGS_FILE)
+    }
+
+    pub fn token_path(&self) -> PathBuf {
+        self.dir.join(TOKEN_FILE)
+    }
+
+    /// The settings, or the default (not connected) when there is no file.
+    pub fn read(&self) -> Result<Settings> {
+        let path = self.settings_path();
+        match std::fs::read(&path) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| {
+                Error::new(
+                    ErrorCode::Storage,
+                    format!(
+                        "{} isn't valid sync settings ({error}); run `orcnotes sync disconnect --reason <text>` and connect again",
+                        path.display()
+                    ),
+                )
+            }),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// The live connection, if this machine is connected.
+    pub fn connection(&self) -> Result<Option<Connection>> {
+        Ok(self.read()?.connection)
+    }
+
+    /// Replaces the settings whole.
+    pub fn write(&self, settings: &Settings) -> Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        let mut text = serde_json::to_vec_pretty(settings)?;
+        text.push(b'\n');
+        crate::whole_file::replace(&self.settings_path(), &text)?;
+        Ok(())
+    }
+
+    /// The machine token, if one is stored.
+    pub fn token(&self) -> Result<Option<String>> {
+        match std::fs::read_to_string(self.token_path()) {
+            Ok(text) => Ok(Some(text.trim().to_owned()).filter(|token| !token.is_empty())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Stores the machine token in a file only its user can read (0600):
+    /// the file is written beside it under a temporary name, which is made
+    /// with those permissions, then renamed into place.
+    pub fn write_token(&self, token: &str) -> Result<()> {
+        std::fs::create_dir_all(&self.dir)?;
+        crate::whole_file::replace(&self.token_path(), format!("{token}\n").as_bytes())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(self.token_path(), std::fs::Permissions::from_mode(0o600))?;
+        }
+        Ok(())
+    }
+
+    /// Removes the machine token, if there is one.
+    pub fn remove_token(&self) -> Result<()> {
+        match std::fs::remove_file(self.token_path()) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
+/// The refusal for a write on a machine the admin removed (FR-012).
+pub fn machine_removed(connection: &Connection) -> Error {
+    Error::new(
+        ErrorCode::SyncMachineRemoved,
+        format!(
+            "this machine, {}, was removed from the sync service at {}, so its writes would never reach your other machines; to keep working here without sync, run `orcnotes sync disconnect --reason <text>`, or add the machine again in the service's web UI and run `orcnotes sync connect {} --token <connect-token>` with its new connect token",
+            connection.machine.name, connection.service.url, connection.service.url
+        ),
+    )
+}
+
+/// Refuses a write while the service has removed this machine.
+pub fn ensure_not_removed(files: &Files) -> Result<()> {
+    match files.connection()? {
+        Some(connection) if connection.removed_at.is_some() => Err(machine_removed(&connection)),
+        _ => Ok(()),
+    }
+}

@@ -87,7 +87,11 @@ A database that an earlier build of 0.2.0 already moved to version 3 migrates to
 
 ## Updates
 
-The CLI never reaches the network. `orcnotes update` reads what the app's last update check wrote to `settings.json` in the data folder and, when the CLI is inside `Orc Notes.app`, opens `orcnotes://app/update` with that app, which installs the update; a build from a checkout refuses with `NOT_BUNDLED_CLI` and updates with `git pull` and `task install`. `orcnotes update checks on|off` sets the switch the app's Settings shares. Its tests (`crates/orcnotes/tests/update.rs`) copy the built CLI into a temporary `Orc Notes.app` and put a stand-in `open` first on `PATH`, so no app launches.
+The CLI makes no update request of its own. `orcnotes update` reads what the app's last update check wrote to `settings.json` in the data folder and, when the CLI is inside `Orc Notes.app`, opens `orcnotes://app/update` with that app, which installs the update; a build from a checkout refuses with `NOT_BUNDLED_CLI` and updates with `git pull` and `task install`. `orcnotes update checks on|off` sets the switch the app's Settings shares. Its tests (`crates/orcnotes/tests/update.rs`) copy the built CLI into a temporary `Orc Notes.app` and put a stand-in `open` first on `PATH`, so no app launches.
+
+## Sync
+
+`orcnotes sync connect`, `sync status`, and `sync disconnect` reach the connected sync service through `crates/orcnotes-sync-client`, the client the app shares; until a machine connects there's no address, so nothing reaches the network. A connection lives in the data folder: `sync.json` and the machine token in `sync-token`, readable only by its user. The tests (`crates/orcnotes/tests/sync_connect.rs`) start the phase 1 sync service in process on a random loopback port with a temporary data folder (`tests/support/sync_service.rs`), never a real deployment; plain `http://` is accepted only on loopback.
 
 ## Change the contract
 

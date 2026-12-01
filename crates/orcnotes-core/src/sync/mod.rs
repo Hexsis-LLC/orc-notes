@@ -1,0 +1,10 @@
+//! Sync between the owner's own machines through their sync service
+//! ([ADR 0015](../../../../docs/adr/0015-sync-operations-and-ids.md),
+//! [ADR 0016](../../../../docs/adr/0016-sync-transport.md)).
+//!
+//! The core holds what a machine keeps about its connection and never
+//! reaches the network: requests are made by the `orcnotes-sync-client`
+//! crate, which the CLI and the app share.
+
+pub mod outbox;
+pub mod settings;

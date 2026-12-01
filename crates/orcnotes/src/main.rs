@@ -105,6 +105,15 @@ fn main() -> ExitCode {
         // The refusal stands in for the refresh's notice.
         return output::emit(Err(error.into()), cli.json, &notices, data_moved);
     }
+    // A machine the admin removed from the sync service refuses writes
+    // until it disconnects or connects again, which `sync` commands do: they
+    // aren't writes (sync-service FR-012).
+    if kind == cli::Kind::Write
+        && let Err(error) = orcnotes_core::sync::settings::Files::default_location()
+            .and_then(|files| orcnotes_core::sync::settings::ensure_not_removed(&files))
+    {
+        return output::emit(Err(error.into()), cli.json, &notices, data_moved);
+    }
     let acknowledged = matches!(refresh, skill::Refresh::Refreshed(_))
         && commands::skills::acknowledged(&mut ctx).unwrap_or(false);
     notices.extend(refresh.notice(acknowledged));

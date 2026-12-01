@@ -72,6 +72,7 @@ A refusal must never block the only command that clears it:
 - `entry next`, and any write that gives its subject a new next step (`entry edit`, `entry status`, `entry workflow`, or `entry restore` with `--next-step`), skips `ENTRY_DRIFTING` and `NEXT_STEP_REQUIRED` for that entry; `entry next` and those changes except `entry restore` also skip check 6 for it, as `entry touch` does. Only `entry next` itself skips check 5 for its entry, so an entry that started drifting or lost its next step while a checkpoint is open can always be given one; every other write that carries a next step meets check 5 unless its subject is a pending item's entry, so changing next steps is no way to write through an open checkpoint. A write that repeats the entry's next step and owner gives none, so it meets `ENTRY_DRIFTING` and check 5.
 - Finishing a drifting entry, or one with no next step, skips `ENTRY_DRIFTING` and `NEXT_STEP_REQUIRED`.
 - `session keep` and `session close` clear `STALE_SESSIONS`, which only `session start` and `session resume` meet, and the session being resumed doesn't count as stale.
+- `sync connect`, `sync status`, and `sync disconnect` aren't writes: they skip the skill gate and `SYNC_MACHINE_REMOVED`, which holds every write on a machine the admin removed from the sync service, so the commands that clear it always run (added on 2026-12-01, `sync-service` phase 2).
 - Reads are never held by acknowledgements, friction, or checkpoints.
 
 ## Considered Options

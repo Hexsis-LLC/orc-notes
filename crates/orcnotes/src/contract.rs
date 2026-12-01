@@ -164,5 +164,9 @@ mod tests {
         "orcnotes skills remove",
         "orcnotes update",
         "orcnotes update checks <state>",
+        "orcnotes sync",
+        "orcnotes sync connect <url> --token",
+        "orcnotes sync status",
+        "orcnotes sync disconnect --reason",
     ];
 }

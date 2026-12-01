@@ -30,6 +30,8 @@ status: accepted
 
 Agents parse the `ornotes` CLI's output and branch on its exit codes, so its output is a contract that follows semantic versioning. A breaking change needs the owner's approval and a major version.
 
+> Amended on 2026-12-01: phase 2 of the `sync-service` track adds `orcnotes sync connect <url> --token <connect-token>`, which returns `{connection}`; `orcnotes sync status`, which returns `{connected, connection, reach: {state, why}, service, machines, queued, last_disconnect}`; and `orcnotes sync disconnect --reason <text>`, which returns `{disconnected}`. It adds five codes, listed after `UPDATES_FROM_PACKAGE_MANAGER` and before `STALE_SESSIONS`: `SYNC_URL_NOT_HTTPS`, `SYNC_TOKEN_INVALID`, `SYNC_SERVICE_UNREACHABLE`, `SYNC_ALREADY_CONNECTED`, and `SYNC_MACHINE_REMOVED`, which refuses every write on a machine the admin removed until it disconnects or connects again. `NO_CHANGE` also refuses `sync disconnect` on a machine that isn't connected. All are additions ([decision](../product-decisions.md#sync-from-the-app-and-the-cli), [ADR 0016](0016-sync-transport.md)).
+
 ## Text
 
 Without `--json`, a command prints short, readable text on standard output. Errors print to standard error as `error: <message>`, followed by any details. Notices, such as a refreshed skill, print to standard error as `notice: <text>`. Due instructions follow the command's output on standard output, after a blank line, under the heading `Instructions due:`, one per line as `- [<layer>, <cadence>] <text> (<id>)`, where the layer is `global`, `harness <name>`, or `workspace`.

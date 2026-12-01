@@ -1,0 +1,216 @@
+//! `orcnotes sync`: connect this machine to the owner's own sync service,
+//! show the connection's status, and disconnect (spec FR-012). The requests
+//! are made by the client the app shares, through the same code as
+//! Settings › Sync. None of these touches a workspace.
+
+use crate::cli::SyncCommand;
+use crate::output::{CommandResult, Output};
+use orcnotes_core::clock;
+use orcnotes_core::sync::settings::{Connection, Disconnect, Files};
+use orcnotes_sync_client::connection::{self, Reach, Status};
+use orcnotes_sync_client::{Hello, MachineView};
+use serde_json::{Value, json};
+
+pub fn run(command: &SyncCommand) -> CommandResult {
+    let files = Files::default_location()?;
+    match command {
+        SyncCommand::Connect { url, token } => {
+            let connected = connection::connect(&files, url, token)?;
+            Ok(Output::new(
+                json!({ "connection": connection_json(&connected) }),
+                format!(
+                    "Connected this machine to {} as {}, in slot {}. It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
+                    connected.service.url, connected.machine.name, connected.machine.slot
+                ),
+            ))
+        }
+        SyncCommand::Status => status(&files),
+        SyncCommand::Disconnect { reason } => {
+            let disconnect = connection::disconnect(&files, reason)?;
+            Ok(Output::new(
+                json!({ "disconnected": disconnect_json(&disconnect) }),
+                format!(
+                    "Disconnected this machine, {}, from {}, and forgot its token. Orc Notes works here offline as before; to connect again, make a new connect token for it in the service's web UI and run `orcnotes sync connect {} --token <connect-token>`.",
+                    disconnect.machine_name, disconnect.service_url, disconnect.service_url
+                ),
+            ))
+        }
+    }
+}
+
+fn status(files: &Files) -> CommandResult {
+    match connection::status(files)? {
+        Status::NotConnected(last) => {
+            let mut text = "This machine isn't connected to a sync service. To connect it, add it in your sync service's web UI and run `orcnotes sync connect <url> --token <connect-token>` with the connect token it shows.".to_owned();
+            if let Some(last) = &last {
+                text.push_str(&format!(
+                    "\nLast disconnected from {} {}: {}",
+                    last.service_url,
+                    clock::age(&last.at),
+                    last.reason
+                ));
+            }
+            Ok(Output::new(
+                json!({
+                    "connected": false,
+                    "connection": Value::Null,
+                    "reach": Value::Null,
+                    "service": Value::Null,
+                    "machines": [],
+                    "queued": queued()?,
+                    "last_disconnect": last.as_ref().map(disconnect_json),
+                }),
+                text,
+            ))
+        }
+        Status::Connected { connection, reach } => {
+            let (reach_name, why, service, machines) = match &reach {
+                Reach::Answered(hello) => ("answered", None, Some(hello), machine_rows(hello)),
+                Reach::Unreachable(why) => ("unreachable", Some(why.clone()), None, Vec::new()),
+                Reach::Removed => ("removed", None, None, Vec::new()),
+                Reach::TokenReplaced => ("token_replaced", None, None, Vec::new()),
+                Reach::Refused { code, message } => (
+                    "refused",
+                    Some(format!("{code}: {message}")),
+                    None,
+                    Vec::new(),
+                ),
+            };
+            let mut text = status_text(&connection, &reach);
+            text.push_str(&queued_line(queued()?));
+            Ok(Output::new(
+                json!({
+                    "connected": true,
+                    "connection": connection_json(&connection),
+                    "reach": {"state": reach_name, "why": why},
+                    "service": service.map(|hello| json!({
+                        "id": hello.service.id,
+                        "version": hello.service.version,
+                        "time": hello.service.time,
+                    })),
+                    "machines": machines,
+                    "queued": queued()?,
+                    "last_disconnect": Value::Null,
+                }),
+                text,
+            ))
+        }
+    }
+}
+
+/// How many operations wait in the outbox, unsent. A machine with no
+/// database yet has none, and reading the count never creates one.
+fn queued() -> orcnotes_core::Result<u64> {
+    let dir = orcnotes_core::store::data_dir()?;
+    if !dir.join(orcnotes_core::store::DATABASE_FILE).exists() {
+        return Ok(0);
+    }
+    let mut store = orcnotes_core::Store::open(&dir)?;
+    store.read(orcnotes_core::sync::outbox::queued)
+}
+
+fn queued_line(queued: u64) -> String {
+    match queued {
+        0 => "\nNothing is queued.".to_owned(),
+        1 => "\n1 operation is queued to send.".to_owned(),
+        n => format!("\n{n} operations are queued to send."),
+    }
+}
+
+fn status_text(connection: &Connection, reach: &Reach) -> String {
+    let mut lines = vec![format!(
+        "Connected to {} as {}, in slot {}, since {}.",
+        connection.service.url,
+        connection.machine.name,
+        connection.machine.slot,
+        clock::age(&connection.connected_at)
+    )];
+    match reach {
+        Reach::Answered(hello) => {
+            lines.push(format!(
+                "The service answered: version {}.",
+                hello.service.version
+            ));
+            lines.push("Machines:".to_owned());
+            for machine in &hello.machines {
+                lines.push(format!("  {}", machine_line(machine)));
+            }
+        }
+        Reach::Unreachable(why) => lines.push(format!(
+            "The service didn't answer: {why}. Writes here still commit, and nothing is lost."
+        )),
+        Reach::Removed => lines.push(format!(
+            "The service says this machine was removed, so writes here are refused with SYNC_MACHINE_REMOVED. Run `orcnotes sync disconnect --reason <text>` to keep working offline, or add the machine again in the web UI and run `orcnotes sync connect {} --token <connect-token>`.",
+            connection.service.url
+        )),
+        Reach::TokenReplaced => lines.push(format!(
+            "The service no longer knows this machine's token: a newer connect replaced it. Make a new connect token for {} in the web UI, run `orcnotes sync disconnect --reason <text>`, then `orcnotes sync connect {} --token <connect-token>`.",
+            connection.machine.name, connection.service.url
+        )),
+        Reach::Refused { code, message } => {
+            lines.push(format!("The service refused: {code}: {message}"))
+        }
+    }
+    lines.join("\n")
+}
+
+fn machine_line(machine: &MachineView) -> String {
+    let status = match machine.status.as_str() {
+        "live" => "Live".to_owned(),
+        "seen" => match &machine.last_seen {
+            Some(at) => format!("Seen {}", clock::age(at)),
+            None => "Seen".to_owned(),
+        },
+        _ => "Never connected".to_owned(),
+    };
+    let version = machine
+        .version
+        .as_deref()
+        .map(|version| format!(", {version}"))
+        .unwrap_or_default();
+    let this = if machine.this { " (this machine)" } else { "" };
+    format!(
+        "{} (slot {}){this}: {status}{version}",
+        machine.name, machine.slot
+    )
+}
+
+fn machine_rows(hello: &Hello) -> Vec<Value> {
+    hello
+        .machines
+        .iter()
+        .map(|machine| {
+            json!({
+                "id": machine.id,
+                "name": machine.name,
+                "slot": machine.slot,
+                "status": machine.status,
+                "last_seen": machine.last_seen,
+                "version": machine.version,
+                "this": machine.this,
+            })
+        })
+        .collect()
+}
+
+fn connection_json(connection: &Connection) -> Value {
+    json!({
+        "service": {"url": connection.service.url, "id": connection.service.id},
+        "machine": {
+            "id": connection.machine.id,
+            "name": connection.machine.name,
+            "slot": connection.machine.slot,
+        },
+        "connected_at": connection.connected_at,
+        "removed_at": connection.removed_at,
+    })
+}
+
+fn disconnect_json(disconnect: &Disconnect) -> Value {
+    json!({
+        "at": disconnect.at,
+        "reason": disconnect.reason,
+        "service_url": disconnect.service_url,
+        "machine_name": disconnect.machine_name,
+    })
+}

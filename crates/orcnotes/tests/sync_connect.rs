@@ -1,0 +1,423 @@
+//! `orcnotes sync connect`, `sync status`, and `sync disconnect` against the
+//! phase 1 sync service started in process (sync-service FR-012, AC-012).
+
+mod support;
+
+use serde_json::Value;
+use support::Env;
+use support::sync_service::SyncService;
+
+/// A machine added on a running service, and an environment that isn't
+/// connected yet.
+fn added(name: &str) -> (SyncService, Env, String, String) {
+    let service = SyncService::start();
+    let (uid, token) = service.add_machine(name);
+    (service, Env::new(), uid, token)
+}
+
+fn connect(env: &Env, url: &str, token: &str) -> Value {
+    env.json(&["sync", "connect", url, "--token", token])
+}
+
+fn settings(env: &Env) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(env.data.join("sync.json")).unwrap()).unwrap()
+}
+
+/// The commands a refusal's advice gives in backticks, in order.
+fn advised(message: &str) -> Vec<String> {
+    message
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
+mod given_a_machine_added_on_the_service {
+    use super::*;
+
+    mod when_it_connects_with_its_connect_token {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Value) {
+            let (service, env, _, token) = added("mac");
+            let result = connect(&env, &service.url(), &token);
+            (service, env, result)
+        }
+
+        #[test]
+        fn then_it_succeeds() {
+            let (_service, _env, result) = act();
+            assert_eq!(result["ok"], true, "{result}");
+        }
+
+        #[test]
+        fn then_sync_json_names_the_service() {
+            let (service, env, _) = act();
+            assert_eq!(
+                settings(&env)["connection"]["service"]["url"],
+                service.url()
+            );
+        }
+
+        #[test]
+        fn then_sync_json_names_this_machine_and_its_slot() {
+            let (_service, env, _) = act();
+            let machine = &settings(&env)["connection"]["machine"];
+            assert_eq!(
+                (&machine["name"], &machine["slot"]),
+                (&"mac".into(), &1.into())
+            );
+        }
+
+        #[test]
+        fn then_its_token_is_in_a_file_only_its_user_can_read() {
+            use std::os::unix::fs::PermissionsExt;
+            let (_service, env, _) = act();
+            let mode = std::fs::metadata(env.data.join("sync-token"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+
+        #[test]
+        fn then_its_token_file_holds_a_machine_token() {
+            let (_service, env, _) = act();
+            let token = std::fs::read_to_string(env.data.join("sync-token")).unwrap();
+            assert!(token.starts_with("ocs_machine_"));
+        }
+    }
+
+    mod when_it_is_connected_and_its_status_is_read {
+        use super::*;
+
+        fn act() -> Value {
+            let (service, env, _, token) = added("mac");
+            connect(&env, &service.url(), &token);
+            env.json(&["sync", "status"])
+        }
+
+        #[test]
+        fn then_the_service_answered() {
+            assert_eq!(act()["data"]["reach"]["state"], "answered");
+        }
+
+        #[test]
+        fn then_it_lists_this_machine() {
+            let status = act();
+            let this = status["data"]["machines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|machine| machine["this"] == true)
+                .cloned()
+                .unwrap();
+            assert_eq!(this["name"], "mac");
+        }
+
+        #[test]
+        fn then_it_says_what_is_queued() {
+            assert!(act()["data"]["queued"].is_u64());
+        }
+    }
+
+    #[test]
+    fn when_a_second_machine_connects_then_the_first_sees_it_in_its_status() {
+        let (service, env, _, token) = added("mac");
+        connect(&env, &service.url(), &token);
+        let (_, other_token) = service.add_machine("omarchy");
+        connect(&Env::new(), &service.url(), &other_token);
+
+        let status = env.json(&["sync", "status"]);
+
+        assert!(
+            status["data"]["machines"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|machine| machine["name"] == "omarchy" && machine["slot"] == 2)
+        );
+    }
+
+    #[test]
+    fn when_another_machine_used_the_token_first_then_it_is_refused_as_invalid() {
+        let (service, env, _, token) = added("mac");
+        connect(&Env::new(), &service.url(), &token);
+
+        let refused = connect(&env, &service.url(), &token);
+
+        assert_eq!(refused["error"]["code"], "SYNC_TOKEN_INVALID");
+    }
+
+    #[test]
+    fn when_the_token_isnt_a_connect_token_then_it_is_refused_as_invalid() {
+        let (service, env, _, _) = added("mac");
+
+        let refused = connect(&env, &service.url(), "ocs_machine_0000");
+
+        assert_eq!(refused["error"]["code"], "SYNC_TOKEN_INVALID");
+    }
+
+    mod when_its_token_was_used_up_and_it_follows_the_advice {
+        use super::*;
+
+        fn act() -> Value {
+            let (service, env, uid, token) = added("mac");
+            connect(&Env::new(), &service.url(), &token);
+            let refused = connect(&env, &service.url(), &token);
+            let advice = advised(refused["error"]["message"].as_str().unwrap());
+            let command = advice
+                .iter()
+                .find(|command| command.starts_with("orcnotes sync connect"))
+                .unwrap()
+                .replace("<connect-token>", &service.new_token(&uid));
+            let words: Vec<&str> = command.split(' ').skip(1).collect();
+            env.json(&words)
+        }
+
+        #[test]
+        fn then_the_advised_connect_succeeds() {
+            assert_eq!(act()["ok"], true);
+        }
+    }
+
+    #[test]
+    fn when_it_connects_over_plain_http_to_another_host_then_it_is_refused_as_not_https() {
+        let (_service, env, _, token) = added("mac");
+
+        let refused = connect(&env, "http://sync.example.com", &token);
+
+        assert_eq!(refused["error"]["code"], "SYNC_URL_NOT_HTTPS");
+    }
+
+    #[test]
+    fn when_it_connects_over_plain_http_to_another_host_then_no_settings_are_written() {
+        let (_service, env, _, token) = added("mac");
+
+        connect(&env, "http://sync.example.com", &token);
+
+        assert!(!env.data.join("sync.json").exists());
+    }
+
+    mod when_the_service_doesnt_answer {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let (mut service, env, _, token) = added("mac");
+            let url = service.url();
+            service.stop();
+            let refused = connect(&env, &url, &token);
+            (env, refused)
+        }
+
+        #[test]
+        fn then_it_is_refused_as_unreachable() {
+            assert_eq!(act().1["error"]["code"], "SYNC_SERVICE_UNREACHABLE");
+        }
+
+        #[test]
+        fn then_no_settings_are_written() {
+            let (env, _) = act();
+            assert!(!env.data.join("sync.json").exists());
+        }
+
+        #[test]
+        fn then_no_token_is_written() {
+            let (env, _) = act();
+            assert!(!env.data.join("sync-token").exists());
+        }
+    }
+}
+
+mod given_a_connected_machine {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, String) {
+        let (service, env, uid, token) = added("mac");
+        connect(&env, &service.url(), &token);
+        (service, env, uid)
+    }
+
+    #[test]
+    fn when_it_connects_again_then_it_is_refused_as_already_connected() {
+        let (service, env, uid) = setup();
+
+        let refused = connect(&env, &service.url(), &service.new_token(&uid));
+
+        assert_eq!(refused["error"]["code"], "SYNC_ALREADY_CONNECTED");
+    }
+
+    mod when_it_connects_again_and_follows_the_advice {
+        use super::*;
+
+        fn act() -> Value {
+            let (service, env, uid) = setup();
+            let token = service.new_token(&uid);
+            let refused = connect(&env, &service.url(), &token);
+            let advice = advised(refused["error"]["message"].as_str().unwrap());
+            let disconnect = advice
+                .iter()
+                .find(|command| command.starts_with("orcnotes sync disconnect"))
+                .unwrap()
+                .replace("<text>", "reconnecting");
+            let words: Vec<&str> = disconnect.split(' ').skip(1).collect();
+            env.ok(&words);
+            connect(&env, &service.url(), &token)
+        }
+
+        #[test]
+        fn then_the_connect_after_the_advised_disconnect_succeeds() {
+            assert_eq!(act()["ok"], true);
+        }
+    }
+
+    mod when_the_service_stops_answering_and_its_status_is_read {
+        use super::*;
+
+        fn act() -> support::Run {
+            let (mut service, env, _) = setup();
+            service.stop();
+            env.run(&["--json", "sync", "status"])
+        }
+
+        #[test]
+        fn then_it_succeeds() {
+            assert_eq!(act().code, 0);
+        }
+
+        #[test]
+        fn then_it_says_the_service_is_unreachable() {
+            assert_eq!(act().json()["data"]["reach"]["state"], "unreachable");
+        }
+    }
+
+    mod when_it_disconnects {
+        use super::*;
+
+        fn act() -> (Env, Value) {
+            let (_service, env, _) = setup();
+            let result = env.json(&["sync", "disconnect", "--reason", "Moving machines."]);
+            (env, result)
+        }
+
+        #[test]
+        fn then_it_succeeds() {
+            assert_eq!(act().1["ok"], true);
+        }
+
+        #[test]
+        fn then_its_token_is_gone() {
+            let (env, _) = act();
+            assert!(!env.data.join("sync-token").exists());
+        }
+
+        #[test]
+        fn then_its_status_says_it_isnt_connected() {
+            let (env, _) = act();
+            assert_eq!(env.json(&["sync", "status"])["data"]["connected"], false);
+        }
+
+        #[test]
+        fn then_its_status_gives_the_reason() {
+            let (env, _) = act();
+            assert_eq!(
+                env.json(&["sync", "status"])["data"]["last_disconnect"]["reason"],
+                "Moving machines."
+            );
+        }
+    }
+
+    #[test]
+    fn when_it_disconnects_without_a_reason_then_it_is_a_usage_error() {
+        let (_service, env, _) = setup();
+
+        let run = env.run(&["sync", "disconnect"]);
+
+        assert_eq!(run.code, 2);
+    }
+}
+
+mod given_a_machine_that_isnt_connected {
+    use super::*;
+
+    #[test]
+    fn when_its_status_is_read_then_it_says_it_isnt_connected() {
+        let env = Env::new();
+
+        assert_eq!(env.json(&["sync", "status"])["data"]["connected"], false);
+    }
+
+    #[test]
+    fn when_it_disconnects_then_it_is_refused_as_no_change() {
+        let env = Env::new();
+
+        let refused = env.json(&["sync", "disconnect", "--reason", "Tidying up."]);
+
+        assert_eq!(refused["error"]["code"], "NO_CHANGE");
+    }
+}
+
+mod given_a_connected_machine_the_admin_removed {
+    use super::*;
+
+    /// A connected machine whose removal its status has seen, in a
+    /// repository with a workspace.
+    fn setup() -> (SyncService, Env) {
+        let (service, env, uid, token) = added("mac");
+        env.ok(&["init"]);
+        connect(&env, &service.url(), &token);
+        service.remove(&uid);
+        env.ok(&["sync", "status"]);
+        (service, env)
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_it_says_the_machine_was_removed() {
+        let (_service, env) = setup();
+
+        assert_eq!(
+            env.json(&["sync", "status"])["data"]["reach"]["state"],
+            "removed"
+        );
+    }
+
+    #[test]
+    fn when_a_session_starts_then_it_is_refused_as_removed() {
+        let (_service, env) = setup();
+
+        let refused = env.json(&["session", "start", "s1", "--harness", "claude-code"]);
+
+        assert_eq!(refused["error"]["code"], "SYNC_MACHINE_REMOVED");
+    }
+
+    #[test]
+    fn when_a_read_runs_then_it_succeeds() {
+        let (_service, env) = setup();
+
+        assert_eq!(env.run(&["session", "list"]).code, 0);
+    }
+
+    mod when_it_follows_the_advice_to_disconnect {
+        use super::*;
+
+        fn act() -> Value {
+            let (_service, env) = setup();
+            let refused = env.json(&["session", "start", "s1", "--harness", "claude-code"]);
+            let advice = advised(refused["error"]["message"].as_str().unwrap());
+            let disconnect = advice
+                .iter()
+                .find(|command| command.starts_with("orcnotes sync disconnect"))
+                .unwrap()
+                .replace("<text>", "removed");
+            let words: Vec<&str> = disconnect.split(' ').skip(1).collect();
+            env.ok(&words);
+            env.json(&["session", "start", "s1", "--harness", "claude-code"])
+        }
+
+        #[test]
+        fn then_the_write_succeeds() {
+            assert_eq!(act()["ok"], true);
+        }
+    }
+}

@@ -84,6 +84,10 @@ pub enum Command {
     /// Hand the update to the Orc Notes app this CLI is inside, or turn
     /// update checks on or off.
     Update(UpdateArgs),
+    /// Connect this machine to your own sync service, show its status, or
+    /// disconnect it.
+    #[command(subcommand)]
+    Sync(SyncCommand),
 }
 
 /// What a command does to Orc Notes, which decides the checks it meets
@@ -96,8 +100,10 @@ pub enum Kind {
     Write,
     /// Manages Orc Notes itself: the skill (`skills install`, `skills
     /// status`, `skills ack`, and `skills remove`), so the skill gate never
-    /// blocks the command that clears it, and updates (`update`), which
-    /// touch no workspace.
+    /// blocks the command that clears it, updates (`update`), and the sync
+    /// connection (`sync connect`, `sync status`, and `sync disconnect`),
+    /// which touch no workspace, so neither the skill gate nor
+    /// `SYNC_MACHINE_REMOVED` blocks them.
     Skills,
 }
 
@@ -198,6 +204,11 @@ impl Command {
             },
             Command::Update(args) => match &args.command {
                 None | Some(UpdateCommand::Checks { .. }) => Kind::Skills,
+            },
+            Command::Sync(command) => match command {
+                SyncCommand::Connect { .. }
+                | SyncCommand::Status
+                | SyncCommand::Disconnect { .. } => Kind::Skills,
             },
         }
     }
@@ -319,6 +330,11 @@ impl Command {
             Command::Update(args) => match &args.command {
                 None | Some(UpdateCommand::Checks { .. }) => uses(false),
             },
+            Command::Sync(command) => match command {
+                SyncCommand::Connect { .. }
+                | SyncCommand::Status
+                | SyncCommand::Disconnect { .. } => uses(false),
+            },
         }
     }
 }
@@ -437,6 +453,11 @@ impl Command {
             },
             Command::Update(args) => match &args.command {
                 None | Some(UpdateCommand::Checks { .. }) => takes(false),
+            },
+            Command::Sync(command) => match command {
+                SyncCommand::Connect { .. }
+                | SyncCommand::Status
+                | SyncCommand::Disconnect { .. } => takes(false),
             },
         }
     }
@@ -1514,6 +1535,29 @@ pub enum UpdateCommand {
     Checks {
         /// `on` or `off`.
         state: Switch,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum SyncCommand {
+    /// Connect this machine to your sync service with the connect token its
+    /// web UI gave for this machine.
+    Connect {
+        /// The service's address, such as https://sync.example.com.
+        url: String,
+        /// The one-time connect token, `ocs_connect_…`.
+        #[arg(long, value_name = "CONNECT_TOKEN")]
+        token: String,
+    },
+    /// Show the sync service, this machine, and every other machine's
+    /// status.
+    Status,
+    /// Disconnect this machine: it forgets its token and the service's
+    /// address, and works offline as before.
+    Disconnect {
+        /// Why.
+        #[arg(long, value_name = "TEXT")]
+        reason: String,
     },
 }
 
