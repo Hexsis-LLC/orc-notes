@@ -10,6 +10,8 @@ export const eventNames = {
 	openReference: 'open-reference',
 	/** The person chose About, Open Reference, or Copy Link from the app menu. */
 	menu: 'menu',
+	/** An update install started. */
+	updateStarted: 'update-started',
 	/** An update's download progressed. */
 	updateProgress: 'update-progress',
 	/** An update install ended: installed, or failed with an error. */
@@ -37,6 +39,10 @@ export function onOpenReference(handler: (reference: string) => void): Promise<U
 
 export function onMenu(handler: (item: MenuItem) => void): Promise<UnlistenFn> {
 	return listen<{ item: MenuItem }>(eventNames.menu, (event) => handler(event.payload.item));
+}
+
+export function onUpdateStarted(handler: () => void): Promise<UnlistenFn> {
+	return listen(eventNames.updateStarted, () => handler());
 }
 
 /** How far an update's download has got, in bytes. */

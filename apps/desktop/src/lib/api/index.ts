@@ -7,6 +7,7 @@ export {
 	onSyncChanged,
 	onUpdateFinished,
 	onUpdateProgress,
+	onUpdateStarted,
 	type MenuItem,
 	type UpdateFinished,
 	type UpdateProgress

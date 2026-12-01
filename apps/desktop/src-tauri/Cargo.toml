@@ -33,6 +33,10 @@ time = "0.3.55"
 [target.'cfg(target_os = "macos")'.dependencies]
 # Only macOS updates itself; on Linux the system package manager does (ADR 0014).
 tauri-plugin-updater = "~2.14.1"
+# The updater plugin's HTTP client, which the app gives a connect timeout
+# and a read timeout (src/updater.rs). The plugin already depends on it, so
+# this adds no crate; keep it on the plugin's minor version.
+reqwest = { version = "0.13.5", default-features = false }
 objc2 = "~0.6.5"
 objc2-foundation = { version = "~0.3.2", default-features = false, features = ["std", "NSString", "NSGeometry"] }
 objc2-app-kit = { version = "~0.3.2", default-features = false, features = ["std", "NSWindow", "NSToolbar", "NSButton", "NSControl", "NSView", "NSResponder"] }
@@ -58,6 +62,11 @@ time = "0.3.55"
 tauri = { version = "~2.13.0", features = ["test"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread"] }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+# The crypto provider the updater plugin installs before its first request,
+# which tests of its client (tests/updater_client.rs) install themselves.
+rustls = { version = "0.23.46", default-features = false, features = ["ring"] }
 
 # The workspace's lints, except that `unsafe_code` is denied rather than
 # forbidden: the macOS window chrome (src/macos.rs) must call AppKit through

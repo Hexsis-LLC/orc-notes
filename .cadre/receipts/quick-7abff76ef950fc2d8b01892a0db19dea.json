@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-7abff76ef950fc2d8b01892a0db19dea",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "c972b2c5c54b416e1bfcb7ab2f543025b487a0a861a945c92682849a2bebf1d2",
+  "baseCommit": "aac38e40946938a6546f71e3e2cb328263f4dd8b",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/updater-log-diagnosis.json",
+      "sha256": "812b893ef1eb851b8214131f2653755e00263c99efe5d76d987f015c79a16cd0"
+    }
+  ]
+}

@@ -15,7 +15,10 @@ use orcnotes_core::updates;
 use serde::Serialize;
 
 #[cfg(target_os = "macos")]
-pub use with_plugin::{AppReleaseSource, Loaded, install, plugin};
+pub use with_plugin::{
+    AppReleaseSource, Loaded, TIMEOUTS, Timeouts, client, configured, diagnose, explain, install,
+    plugin,
+};
 #[cfg(not(target_os = "macos"))]
 pub use without_plugin::{NoReleaseSource, install};
 
@@ -113,6 +116,10 @@ impl Installs {
     }
 }
 
+/// The event that says an install started, so every open Settings clears a
+/// failure it shows from an earlier install and reloads the status.
+pub const STARTED_EVENT: &str = "update-started";
+
 /// The event that says an install ended, installed or failed, so every open
 /// Settings reloads the update status: `{installed, error}`.
 pub const FINISHED_EVENT: &str = "update-finished";
@@ -135,8 +142,9 @@ mod with_plugin {
     use crate::state::AppState;
     use orcnotes_core::updates::{self, Release, ReleaseSource};
     use orcnotes_core::{Error, ErrorCode};
+    use std::time::Duration;
     use tauri::{AppHandle, Emitter, Manager, Runtime};
-    use tauri_plugin_updater::UpdaterExt;
+    use tauri_plugin_updater::{Updater, UpdaterBuilder, UpdaterExt};
 
     /// Managed once the app registers the updater plugin, so a build without
     /// it, such as a test's mock app, refuses an update instead of failing to
@@ -147,6 +155,143 @@ mod with_plugin {
 
     fn loaded<R: Runtime>(app: &AppHandle<R>) -> bool {
         app.try_state::<Loaded>().is_some()
+    }
+
+    /// How long the updater's requests wait on the network.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Timeouts {
+        /// How long connecting may take: resolving the host, the TCP connect,
+        /// and the TLS handshake together. hyper-util splits it evenly across
+        /// the addresses the host resolves to, so an address that never
+        /// answers gives up after its share and the next one is tried.
+        pub connect: Duration,
+        /// How long a request may go without a byte, waiting for the response
+        /// or for the next piece of the download.
+        pub read: Duration,
+    }
+
+    /// The updater's timeouts. GitHub's release download host resolves to
+    /// four addresses, so an address that never answers costs 2.5 s, not
+    /// macOS's 75 s (`net.inet.tcp.keepinit`). There is no total limit: a
+    /// slow download that keeps arriving runs to the end, and only one that
+    /// sends nothing for a minute fails.
+    pub const TIMEOUTS: Timeouts = Timeouts {
+        connect: Duration::from_secs(10),
+        read: Duration::from_secs(60),
+    };
+
+    /// The updater's HTTP client: `builder` with `timeouts`. The plugin builds
+    /// its client per request and calls this last, for the check and the
+    /// download alike.
+    pub fn client(builder: reqwest::ClientBuilder, timeouts: Timeouts) -> reqwest::ClientBuilder {
+        builder
+            .connect_timeout(timeouts.connect)
+            .read_timeout(timeouts.read)
+    }
+
+    /// The plugin's updater, with the app's [`TIMEOUTS`]. The plugin's own
+    /// builder can't configure the client, so each check and install builds
+    /// its updater here.
+    fn updater<R: Runtime>(app: &AppHandle<R>) -> tauri_plugin_updater::Result<Updater> {
+        configured(app.updater_builder(), |client| client).build()
+    }
+
+    /// `builder` with the app's [`TIMEOUTS`] on its HTTP client, then
+    /// `extra`, which the app leaves as it is and a test uses to say where a
+    /// host resolves.
+    pub fn configured(
+        builder: UpdaterBuilder,
+        extra: impl Fn(reqwest::ClientBuilder) -> reqwest::ClientBuilder + Send + Sync + 'static,
+    ) -> UpdaterBuilder {
+        builder.configure_client(move |builder| extra(client(builder, TIMEOUTS)))
+    }
+
+    /// Why an update failed, in words the person can act on: the cause
+    /// without the request's URL, which is a long signed download link, and,
+    /// when the network failed, what to do about it. `retry` names what they
+    /// press to try again.
+    pub fn explain(error: &tauri_plugin_updater::Error, retry: &str) -> String {
+        let tauri_plugin_updater::Error::Reqwest(error) = error else {
+            return error.to_string();
+        };
+        let cause = innermost(error);
+        let what = if error.is_timeout() {
+            "GitHub didn't answer in time".to_owned()
+        } else if error.is_connect() {
+            format!("couldn't connect to GitHub ({cause})")
+        } else if error.is_body() {
+            format!("the download stopped ({cause})")
+        } else if error.is_decode() {
+            // A broken or cut-short release: the connection itself may be fine.
+            return format!(
+                "GitHub sent an update Orc Notes couldn't read ({cause}); {retry} to try again"
+            );
+        } else {
+            return format!("{cause}; {retry} to try again");
+        };
+        format!("{what}. Check your internet connection, then {retry} to try again")
+    }
+
+    /// What the app log keeps of a failed update request, to diagnose it:
+    /// the kind of failure, the host, and every cause in the chain, without
+    /// the request's URL, whose path and query hold a signed download link.
+    pub fn diagnose(error: &tauri_plugin_updater::Error) -> String {
+        let tauri_plugin_updater::Error::Reqwest(error) = error else {
+            return error.to_string();
+        };
+        let kinds = [
+            ("connect", error.is_connect()),
+            ("timeout", error.is_timeout()),
+            ("request", error.is_request()),
+            ("body", error.is_body()),
+            ("decode", error.is_decode()),
+            ("redirect", error.is_redirect()),
+            ("status", error.is_status()),
+        ];
+        let kinds: Vec<_> = kinds
+            .iter()
+            .filter(|(_, is)| *is)
+            .map(|(kind, _)| *kind)
+            .collect();
+        let host = error
+            .url()
+            .and_then(|url| url.host_str())
+            .unwrap_or("an unknown host");
+        let mut chain = vec![without_url(error)];
+        let mut cause = std::error::Error::source(error);
+        while let Some(source) = cause {
+            chain.push(match source.downcast_ref::<reqwest::Error>() {
+                Some(inner) => without_url(inner),
+                None => source.to_string(),
+            });
+            cause = source.source();
+        }
+        format!(
+            "{} error from {host}: {}",
+            if kinds.is_empty() {
+                "other".to_owned()
+            } else {
+                kinds.join(", ")
+            },
+            chain.join(": ")
+        )
+    }
+
+    /// `error`'s own message, without the URL reqwest appends to it.
+    fn without_url(error: &reqwest::Error) -> String {
+        let url = error.url().map(|url| format!(" for url ({url})"));
+        error.to_string().replace(&url.unwrap_or_default(), "")
+    }
+
+    /// The most specific cause in `error`'s chain, without its URL.
+    fn innermost(error: &reqwest::Error) -> String {
+        let Some(mut cause) = std::error::Error::source(error) else {
+            return without_url(error);
+        };
+        while let Some(source) = cause.source() {
+            cause = source;
+        }
+        cause.to_string()
     }
 
     /// Where the app finds releases: the updater plugin's check against
@@ -175,8 +320,11 @@ mod with_plugin {
             if !loaded(&self.app) {
                 return Err(failed(NOT_LOADED));
             }
-            let updater = self.app.updater().map_err(failed)?;
-            let found = tauri::async_runtime::block_on(updater.check()).map_err(failed)?;
+            let updater = updater(&self.app).map_err(failed)?;
+            let found = tauri::async_runtime::block_on(updater.check()).map_err(|error| {
+                crate::applog::line(format!("the update check failed: {}", diagnose(&error)));
+                failed(explain(&error, "press Check now"))
+            })?;
             // No update means the newest release is the one running.
             Ok(Release {
                 version: found
@@ -189,16 +337,37 @@ mod with_plugin {
     /// Checks for, downloads, verifies, and installs the newest release, and
     /// returns its version, or `None` when this version is the newest. The
     /// plugin refuses an update whose signature doesn't verify with the public
-    /// key. It never restarts the app: Settings asks the person to.
+    /// key. It never restarts the app: Settings asks the person to. The log
+    /// records how it ended, installed or failed.
     pub async fn install<R: Runtime>(app: &AppHandle<R>) -> Result<Option<String>, CommandError> {
-        let failed = |error: tauri_plugin_updater::Error| {
-            CommandError::new("IO", format!("couldn't install the update: {error}"))
+        let installed = download_and_install(app).await;
+        if let Err(error) = &installed {
+            crate::applog::line(format!("the update failed: {}", error.message));
+        }
+        installed
+    }
+
+    async fn download_and_install<R: Runtime>(
+        app: &AppHandle<R>,
+    ) -> Result<Option<String>, CommandError> {
+        // The log keeps the details; the person gets what to do.
+        let failed = |step: &'static str| {
+            move |error: tauri_plugin_updater::Error| {
+                crate::applog::line(format!("the update's {step} failed: {}", diagnose(&error)));
+                CommandError::new(
+                    "IO",
+                    format!(
+                        "couldn't install the update: {}",
+                        explain(&error, "press Update app")
+                    ),
+                )
+            }
         };
         if !loaded(app) {
             return Err(CommandError::new("IO", NOT_LOADED));
         }
-        let updater = app.updater().map_err(failed)?;
-        let found = updater.check().await.map_err(failed)?;
+        let updater = updater(app).map_err(failed("setup"))?;
+        let found = updater.check().await.map_err(failed("check"))?;
         // The install's check is a check like any other: the CLI reads it.
         let latest = found
             .as_ref()
@@ -212,6 +381,7 @@ mod with_plugin {
             return Ok(None);
         };
         let version = update.version.clone();
+        crate::applog::line(format!("downloading Orc Notes {version}"));
         let progress = app.clone();
         let mut downloaded = 0;
         update
@@ -227,7 +397,7 @@ mod with_plugin {
                 || {},
             )
             .await
-            .map_err(failed)?;
+            .map_err(failed("download or install"))?;
         crate::applog::line(format!(
             "installed Orc Notes {version}; waiting for a restart"
         ));

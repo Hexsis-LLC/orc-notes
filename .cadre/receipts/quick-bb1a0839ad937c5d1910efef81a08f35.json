@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-bb1a0839ad937c5d1910efef81a08f35",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "ca335bd74514a9ded38f033d080d627cfb2c30ca08581dac544e3df9878f4dc8",
+  "baseCommit": "0f0d0472e7fead6380e93a47df37f8871bdafcaa",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/updater-review-round-two.json",
+      "sha256": "51812b19c4cdb17731bd7c363590cd05dd8788cb842fe488da3b2b7f3636e808"
+    }
+  ]
+}

@@ -258,6 +258,9 @@ pub async fn install_update<R: Runtime>(app: AppHandle<R>) -> CommandResult {
         return Err(CommandError::new("UPDATES_OFF", reason));
     }
     app.state::<AppState>().install().begin()?;
+    // Every open Settings, not only the one that asked, drops a failure it
+    // shows from an earlier install.
+    let _ = app.emit(updater::STARTED_EVENT, ());
     let installed = updater::install(&app).await;
     let installs = app.state::<AppState>();
     let finished = match &installed {
