@@ -1,6 +1,6 @@
 # Orc Notes
 
-Orc Notes is where your AI orchestrator agents keep track of everything they have committed to, so nothing slips. Agents write to it through the `orcnotes` CLI, and you watch what they track in a read-only desktop app. It runs on your Mac or your Arch Linux machine, with no account and no cloud.
+Orc Notes is where your AI orchestrator agents keep track of everything they have committed to, so nothing slips. Agents write to it through the `orcnotes` CLI, and you watch what they track in a read-only desktop app. It runs on your Mac or your Arch Linux machine, with no account and no cloud. To keep several machines in sync, you host a small sync service of your own: see [Sync between machines](#sync-between-machines).
 
 It is for people who run an orchestrator: an agent, in a harness such as Claude Code, Codex, or T3 Code, that coordinates several pieces of work at once and hands parts of them to subagents. With that much going on, a piece of work, a question owed to you, or a check gets forgotten. Orc Notes makes the agent notice.
 
@@ -93,9 +93,39 @@ On Linux the app doesn't update itself: your package manager does. `orcnotes upd
 
 ## Sync between machines
 
-Sync is coming. It keeps your machines, such as a Mac and a Linux box, up to date with each other within seconds, through a small sync service you host yourself with Docker Compose, on Coolify, Dokploy, or any server. The service has a web UI, behind a secret you set, that shows your machines and gives each one its connect command. Nothing goes through Hexsis.
+Sync keeps your machines, such as a Mac and a Linux box, up to date with each other within seconds. They sync through a small service you host yourself with Docker Compose: on Coolify, on Dokploy, or on any server with Docker. Its web UI, behind a secret you choose, shows your machines and gives each one its connect command. Nothing goes through Hexsis.
 
-The service itself is ready to deploy from `main`: [docs/operations/sync-service.md](docs/operations/sync-service.md) covers deploying it, backing it up, restoring, and upgrading. Orc Notes itself can't connect to it yet; `orcnotes sync connect` and the app's Settings › Sync come in a later release, and until then nothing leaves your machine.
+> **Sync is in progress.** You can deploy the service today, from the `main` branch. Orc Notes can't connect to it yet: `orcnotes sync connect` and the app's Settings › Sync come in a later release. Until then, nothing leaves your machine.
+
+### Deploy the sync service
+
+You need a server with Docker, and a domain of your own with HTTPS: machines connect only over HTTPS. Make the secret you'll sign in with, on your own machine, and keep it:
+
+```sh
+openssl rand -hex 32
+```
+
+**On Dokploy**
+
+1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, branch `main`, with the compose path `./deploy/sync/docker-compose.yml`.
+2. Under **Domains**, add your domain for the service `orcnotes-sync`, container port `8080`, with Let's Encrypt.
+3. Under **Environment**, set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, such as `https://sync.example.com`.
+4. Deploy.
+
+**On Coolify**
+
+1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, branch `main`, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
+2. Set the domain on the service `orcnotes-sync` with its port, such as `https://sync.example.com:8080`.
+3. Set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, without the port.
+4. Deploy.
+
+**With Docker Compose on your own server**
+
+Clone the repository, set the two variables, and run `docker compose -f deploy/sync/docker-compose.yml up -d --build` behind a reverse proxy that serves HTTPS and routes to the container's port 8080.
+
+Then open your address, sign in with the secret, and add your machines. `https://<your address>/healthz` answers `ok` when the service is up.
+
+[docs/operations/sync-service.md](docs/operations/sync-service.md) has the rest: every setting, checking the live stream through your proxy, backups and restoring them, upgrading, and what to do when the service won't start.
 
 ## Coming from OR Notes
 
