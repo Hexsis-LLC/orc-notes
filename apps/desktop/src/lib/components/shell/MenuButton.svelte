@@ -56,7 +56,7 @@
 		flex: none;
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
+		gap: var(--space-1);
 		height: var(--control);
 		min-width: var(--control);
 		margin-left: calc((var(--control) - 16px) / -2);
@@ -79,7 +79,7 @@
 	.badge {
 		min-width: 20px;
 		height: 20px;
-		padding: 0 6px;
+		padding: 0 var(--space-1);
 		border-radius: 10px;
 		background: var(--accent);
 		color: var(--accent-ink);

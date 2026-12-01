@@ -73,13 +73,14 @@
 	.views {
 		position: relative;
 	}
-	/* The sessions menu's trigger, so the two read as a pair. */
+	/* The sessions menu's trigger, so the two read as a pair, on the
+	   spacing scale. */
 	.trigger {
 		height: var(--control);
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
-		padding: 0 var(--space-2) 0 10px;
+		gap: var(--space-2);
+		padding: 0 var(--space-2);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		background: transparent;
@@ -111,7 +112,7 @@
 		padding: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: var(--space-1);
 	}
 	a {
 		height: var(--control);

@@ -116,8 +116,8 @@
 		height: var(--control);
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
-		padding: 0 var(--space-2) 0 10px;
+		gap: var(--space-2);
+		padding: 0 var(--space-2);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		background: transparent;
