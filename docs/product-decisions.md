@@ -536,6 +536,10 @@ Changed on 2026-11-30: `Hexsis-LLC/orc-notes` is public, and the self-hosted run
 
 Accepted on 2026-12-01. Asked how a workspace made before a machine connects should join sync, the owner chose "Share all on connect": "Connecting a machine sends a snapshot of every workspace it has." So connecting records a snapshot of each workspace on the machine, once per sync service, with its entries, sessions, log, and history, to send ahead of the operations that follow, which then have a starting point on the owner's other machines. A workspace made while the machine is connected records its own creation instead. Because this sends every workspace's work, `orcnotes sync connect` is refused with `SYNC_SHARE_UNCONFIRMED`, naming the workspaces, until `--share-workspaces` says the user agreed, and Settings › Sync names them before its Connect and share. Global and harness instructions stay on their machine. This narrows [Sync only between the owner's own machines, opt-in](#sync-only-between-the-owners-own-machines-opt-in) ([ADR 0019](adr/0019-typed-sync-operations.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
 
+## Accept the sync service's deploy check with two parts waived
+
+Accepted on 2026-12-01. The deploy check of the sync service's phase 1 (the Cadre track `sync-service`, T1.8, AC-011) checked the service on Dokploy at `https://orc.ex3.dev`, but not a five-minute hold of the live stream or the refusal of a removed machine. Asked whether to accept it, the owner chose "Accept as passed": "Record the deploy check as passed with those two parts waived on your say; the automated tests cover the removal refusal." So T1.8 counts as passed, with those two parts waived rather than checked; the refusal after removal is covered by tests that start the service in process. The track's learning records the waiver, since Cadre's execution record of a completed task can't be amended ([PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
+
 ## Open
 
 Nothing is open.
