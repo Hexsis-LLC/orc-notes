@@ -88,6 +88,9 @@ pub enum Command {
     /// disconnect it.
     #[command(subcommand)]
     Sync(SyncCommand),
+    /// Name a machine that never connects, so a next step can run on it.
+    #[command(subcommand)]
+    Machine(MachineCommand),
 }
 
 /// What a command does to Orc Notes, which decides the checks it meets
@@ -115,7 +118,7 @@ impl Command {
             Command::Init(_) => Kind::Write,
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List | WorkspaceCommand::Show => Kind::Read,
-                WorkspaceCommand::Set { .. } => Kind::Write,
+                WorkspaceCommand::Set { .. } | WorkspaceCommand::Link { .. } => Kind::Write,
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } | SessionCommand::Show { .. } => Kind::Read,
@@ -210,6 +213,9 @@ impl Command {
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. } => Kind::Skills,
             },
+            Command::Machine(command) => match command {
+                MachineCommand::Add { .. } => Kind::Write,
+            },
         }
     }
 }
@@ -233,6 +239,7 @@ impl Command {
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List | WorkspaceCommand::Show => uses(false),
                 WorkspaceCommand::Set { .. } => uses(true),
+                WorkspaceCommand::Link { .. } => uses(false),
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } => uses(false),
@@ -335,6 +342,9 @@ impl Command {
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. } => uses(false),
             },
+            Command::Machine(command) => match command {
+                MachineCommand::Add { .. } => uses(false),
+            },
         }
     }
 }
@@ -365,6 +375,7 @@ impl Command {
             Command::Workspace(command) => match command {
                 WorkspaceCommand::List | WorkspaceCommand::Show => takes(false),
                 WorkspaceCommand::Set { .. } => takes(true),
+                WorkspaceCommand::Link { .. } => takes(false),
             },
             Command::Session(command) => match command {
                 SessionCommand::Start { .. }
@@ -459,6 +470,9 @@ impl Command {
                 | SyncCommand::Status
                 | SyncCommand::Disconnect { .. } => takes(false),
             },
+            Command::Machine(command) => match command {
+                MachineCommand::Add { .. } => takes(false),
+            },
         }
     }
 }
@@ -482,6 +496,12 @@ pub enum WorkspaceCommand {
     List,
     /// Show the current workspace.
     Show,
+    /// Link this checkout to a synced workspace another machine made for
+    /// the same repository.
+    Link {
+        /// The synced workspace's name.
+        name: String,
+    },
     /// Set or clear the workspace's idle-after rule and its tracking
     /// thresholds, a session write. Changing a threshold needs the user's
     /// words that asked for it, given with --user-said.
@@ -935,6 +955,10 @@ pub struct RequiredNextStep {
     /// Who takes the next step: agent, subagent, or human.
     #[arg(long, value_name = "OWNER")]
     pub next_by: String,
+    /// The machine the next step runs on: a connected machine, or one
+    /// `orcnotes machine add` named.
+    #[arg(long, value_name = "MACHINE")]
+    pub runs_on: Option<String>,
 }
 
 /// The flags that give an entry's next step, together or not at all.
@@ -948,6 +972,10 @@ pub struct NextStepFlags {
     /// Who takes the next step: agent, subagent, or human.
     #[arg(long, value_name = "OWNER", requires = "next_step")]
     pub next_by: Option<String>,
+    /// The machine the next step runs on: a connected machine, or one
+    /// `orcnotes machine add` named.
+    #[arg(long, value_name = "MACHINE", requires = "next_step")]
+    pub runs_on: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -1535,6 +1563,19 @@ pub enum UpdateCommand {
     Checks {
         /// `on` or `off`.
         state: Switch,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum MachineCommand {
+    /// Name a machine that never connects to the sync service, such as a
+    /// build box, so `--runs-on` can name it.
+    Add {
+        /// Its name.
+        name: String,
+        /// Why it's added.
+        #[arg(long, value_name = "TEXT")]
+        reason: String,
     },
 }
 

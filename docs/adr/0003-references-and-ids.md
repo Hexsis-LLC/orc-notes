@@ -10,6 +10,8 @@ status: accepted
 
 > Amended on 2026-11-30: with the rename to Orc Notes, references use the `orcnotes://` scheme, and the CLI is `orcnotes`. The CLI refuses an `ornotes://` reference with `REFERENCE_SCHEME_RENAMED`, advising the same command with `orcnotes://`; the desktop app opens one at the same place and says links now start `orcnotes://` ([decision](../product-decisions.md#rename-or-notes-to-orc-notes), [ADR 0012](0012-rename-to-orc-notes.md)).
 
+> Amended on 2026-12-01: schema version 6 numbers instructions in a column of their own, `instructions.number`, set to the row ID for every instruction from before, so `i<N>` names the same instruction; new ones take the next number above every number. On a machine connected to a sync service, a new entry, fog item, or instruction takes the next number above every one it has seen that ends in the machine's slot, 1 to 9, which the service gave it, so no two machines take the same short ID, offline or not ([ADR 0015](0015-sync-operations-and-ids.md)); a machine that isn't connected numbers as before. Every synced row also has a global ID, which operations name it by; references still use short IDs and names.
+
 Agents type IDs into the CLI and paste **References** between the CLI, the desktop app, and the agent chat, so both formats are public interfaces that follow semantic versioning.
 
 ## IDs

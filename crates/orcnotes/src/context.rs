@@ -59,8 +59,12 @@ impl Context {
 
     pub fn store(&mut self) -> Result<&mut Store> {
         if self.store.is_none() {
-            let store = Store::open_default()?;
+            let mut store = Store::open_default()?;
             self.log(format!("database: {}", store.path().display()));
+            // On a connected machine, its writes are by it (sync-service
+            // FR-014): they take short IDs in its slot and record it.
+            let files = orcnotes_core::sync::settings::Files::default_location()?;
+            store.set_writer(orcnotes_core::sync::settings::writer(&files)?);
             self.store = Some(store);
         }
         Ok(self.store.as_mut().expect("opened above"))

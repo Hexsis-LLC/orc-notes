@@ -1457,6 +1457,8 @@ mod given_the_error_codes {
                 "SYNC_SERVICE_UNREACHABLE",
                 "SYNC_ALREADY_CONNECTED",
                 "SYNC_MACHINE_REMOVED",
+                "WORKSPACE_NOT_LINKED",
+                "MACHINE_UNKNOWN",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",

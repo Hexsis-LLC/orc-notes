@@ -7,4 +7,5 @@
 //! crate, which the CLI and the app share.
 
 pub mod outbox;
+pub mod scope;
 pub mod settings;

@@ -51,6 +51,24 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
                 text,
             ))
         }
+        WorkspaceCommand::Link { name } => {
+            let cwd = ctx.cwd()?;
+            let Some(root) = orcnotes_core::detect::main_worktree_root(&cwd)? else {
+                return Err(orcnotes_core::Error::new(
+                    orcnotes_core::ErrorCode::NotInWorkspace,
+                    "this folder isn't inside a Git repository; run `orcnotes workspace link <name>` in the checkout to link",
+                )
+                .into());
+            };
+            let linked = ctx.store()?.write(|tx| workspace::link(tx, &root, name))?;
+            Ok(Output::new(
+                json!({"workspace": to_value(&linked)}),
+                format!(
+                    "Linked this checkout to the workspace '{}'. Orc Notes here now reads and writes it.",
+                    linked.name
+                ),
+            ))
+        }
         WorkspaceCommand::Show => {
             let (found, views) = ctx.read(|tx, workspace| {
                 Ok((

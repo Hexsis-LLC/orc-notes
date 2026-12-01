@@ -1,0 +1,390 @@
+//! The scope one write runs in (sync-service FR-014, ADR 0002's 2026-12-01
+//! note): the one time every row it writes carries, which its caller gives;
+//! the machine that writes, when it's connected; and where its new rows'
+//! global IDs and short-ID numbers come from.
+//!
+//! A write on this machine makes each one fresh and records it, so its
+//! operation can carry them; replaying an operation hands back the ones it
+//! recorded, in the same order, so every machine names the rows it adds the
+//! same way. The database reaches the scope through the SQL functions
+//! [`register`] adds: an insert trigger gives each synced row its global ID
+//! with `orcnotes_gid()`, and each history row its operation, machine, and
+//! time applied.
+//!
+//! The scope lives in a thread-local for the length of one transaction:
+//! SQLite calls the functions on the thread that runs the statement.
+
+use crate::error::{Error, ErrorCode, Result};
+use rusqlite::Connection;
+use rusqlite::functions::FunctionFlags;
+use std::cell::RefCell;
+use std::collections::VecDeque;
+
+/// A machine, as a write names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Machine {
+    /// Its global ID, which the sync service gave it.
+    pub gid: String,
+    pub name: String,
+    /// Its slot, 1 to 9, which numbers its short IDs.
+    pub slot: u8,
+}
+
+/// The connected machine that writes, and the machines it knows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Writer {
+    pub this: Machine,
+    /// Every machine the service last listed, this one included.
+    pub known: Vec<Machine>,
+}
+
+/// What a write recorded: its new rows' global IDs and short-ID numbers, in
+/// the order it made them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recorded {
+    pub gids: Vec<String>,
+    pub numbers: Vec<i64>,
+}
+
+enum Source {
+    Fresh(Recorded),
+    Replay {
+        gids: VecDeque<String>,
+        numbers: VecDeque<i64>,
+    },
+}
+
+struct Scope {
+    time: String,
+    writer: Option<Writer>,
+    /// The operation's global ID, when the write records or replays one.
+    op: Option<String>,
+    /// When this machine applied the write: its time for its own write, the
+    /// time it replayed one for another's.
+    applied_at: String,
+    source: Source,
+}
+
+thread_local! {
+    static CURRENT: RefCell<Option<Scope>> = const { RefCell::new(None) };
+}
+
+/// Runs a write of this machine's at `time` by `writer`, making each global
+/// ID and number fresh, and returns what it recorded. When the writer is
+/// connected, the write gets an operation ID, [`op`].
+pub fn record<T>(
+    time: String,
+    writer: Option<Writer>,
+    f: impl FnOnce() -> Result<T>,
+) -> (Result<T>, Recorded) {
+    let op = writer.as_ref().map(|_| new_gid());
+    let scope = Scope {
+        applied_at: time.clone(),
+        time,
+        writer,
+        op,
+        source: Source::Fresh(Recorded::default()),
+    };
+    let (result, scope) = within(scope, f);
+    let recorded = match scope.source {
+        Source::Fresh(recorded) => recorded,
+        Source::Replay { .. } => Recorded::default(),
+    };
+    (result, recorded)
+}
+
+/// Replays operation `op`, written at `time` by `writer`, applied at
+/// `applied_at`, handing back the global IDs and numbers it recorded. It
+/// fails when the write asks for more than were recorded or leaves some
+/// unused, since the replay then didn't do what the write did.
+pub fn replay<T>(
+    op: String,
+    time: String,
+    applied_at: String,
+    writer: Option<Writer>,
+    recorded: Recorded,
+    f: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    let scope = Scope {
+        time,
+        writer,
+        op: Some(op),
+        applied_at,
+        source: Source::Replay {
+            gids: recorded.gids.into(),
+            numbers: recorded.numbers.into(),
+        },
+    };
+    let (result, scope) = within(scope, f);
+    let value = result?;
+    if let Source::Replay { gids, numbers } = scope.source
+        && (!gids.is_empty() || !numbers.is_empty())
+    {
+        return Err(diverged("it made fewer rows than the operation recorded"));
+    }
+    Ok(value)
+}
+
+fn within<T>(scope: Scope, f: impl FnOnce() -> Result<T>) -> (Result<T>, Scope) {
+    let previous = CURRENT.with(|current| current.borrow_mut().replace(scope));
+    let result = f();
+    let scope = CURRENT
+        .with(|current| std::mem::replace(&mut *current.borrow_mut(), previous))
+        .expect("the scope set above");
+    (result, scope)
+}
+
+fn diverged(why: &str) -> Error {
+    Error::new(
+        ErrorCode::Storage,
+        format!("replaying an operation didn't match what it recorded: {why}"),
+    )
+}
+
+/// The time of the write in progress, if one is.
+pub fn time() -> Option<String> {
+    CURRENT.with(|current| current.borrow().as_ref().map(|scope| scope.time.clone()))
+}
+
+/// The connected machine that writes, if a write is in progress on one.
+pub fn writer() -> Option<Writer> {
+    CURRENT.with(|current| {
+        current
+            .borrow()
+            .as_ref()
+            .and_then(|scope| scope.writer.clone())
+    })
+}
+
+/// The operation the write in progress records or replays, if any.
+pub fn op() -> Option<String> {
+    CURRENT.with(|current| current.borrow().as_ref().and_then(|scope| scope.op.clone()))
+}
+
+/// What the write in progress has recorded so far, when it's this
+/// machine's own write: what its operation carries.
+pub fn recorded_so_far() -> Option<Recorded> {
+    CURRENT.with(
+        |current| match current.borrow().as_ref().map(|scope| &scope.source) {
+            Some(Source::Fresh(recorded)) => Some(recorded.clone()),
+            _ => None,
+        },
+    )
+}
+
+/// When the write in progress is applied here, if one is in progress.
+pub fn applied_at() -> Option<String> {
+    CURRENT.with(|current| {
+        current
+            .borrow()
+            .as_ref()
+            .map(|scope| scope.applied_at.clone())
+    })
+}
+
+/// A new UUID version 7, as text.
+pub fn new_gid() -> String {
+    uuid::Uuid::now_v7().to_string()
+}
+
+/// The next global ID: made fresh and recorded, or the next recorded one
+/// when replaying. Outside a write it's made fresh.
+pub fn next_gid() -> Result<String> {
+    CURRENT.with(|current| {
+        let mut current = current.borrow_mut();
+        match current.as_mut().map(|scope| &mut scope.source) {
+            None => Ok(new_gid()),
+            Some(Source::Fresh(recorded)) => {
+                let gid = new_gid();
+                recorded.gids.push(gid.clone());
+                Ok(gid)
+            }
+            Some(Source::Replay { gids, .. }) => gids
+                .pop_front()
+                .ok_or_else(|| diverged("it made more rows than the operation recorded")),
+        }
+    })
+}
+
+/// The next short-ID number: `compute` picks it from this machine's slot,
+/// if it's connected, and it's recorded; when replaying it's the next
+/// recorded one.
+pub fn next_number(compute: impl FnOnce(Option<u8>) -> Result<i64>) -> Result<i64> {
+    let replayed = CURRENT.with(|current| {
+        let mut current = current.borrow_mut();
+        match current.as_mut().map(|scope| &mut scope.source) {
+            Some(Source::Replay { numbers, .. }) => Some(
+                numbers
+                    .pop_front()
+                    .ok_or_else(|| diverged("it numbered more rows than the operation recorded")),
+            ),
+            _ => None,
+        }
+    });
+    if let Some(number) = replayed {
+        return number;
+    }
+    let slot = writer().map(|writer| writer.this.slot);
+    let number = compute(slot)?;
+    CURRENT.with(|current| {
+        if let Some(Scope {
+            source: Source::Fresh(recorded),
+            ..
+        }) = current.borrow_mut().as_mut()
+        {
+            recorded.numbers.push(number);
+        }
+    });
+    Ok(number)
+}
+
+/// The smallest number above `highest` that ends in `slot`, or the next one
+/// after `highest` when there's no slot: how a connected machine numbers a
+/// new entry, fog item, or instruction so no other machine takes it
+/// (ADR 0015).
+pub fn number_after(highest: i64, slot: Option<u8>) -> i64 {
+    match slot {
+        None => highest + 1,
+        Some(slot) => {
+            let slot = i64::from(slot);
+            let base = highest - highest.rem_euclid(10) + slot;
+            if base > highest { base } else { base + 10 }
+        }
+    }
+}
+
+/// Adds the functions the schema's triggers call to `conn`:
+/// `orcnotes_gid()`, `orcnotes_fact_gid()`, `orcnotes_number(highest)`,
+/// `orcnotes_op()`,
+/// `orcnotes_machine()`, and `orcnotes_applied_at()`. A fact's global ID,
+/// for a checkpoint and its items, which the writing machine judged, is
+/// always made fresh: the operation's `effects` carry it.
+pub fn register(conn: &Connection) -> Result<()> {
+    let flags = FunctionFlags::SQLITE_UTF8;
+    conn.create_scalar_function("orcnotes_gid", 0, flags, |_| {
+        next_gid().map_err(|error| rusqlite::Error::UserFunctionError(Box::new(error)))
+    })?;
+    conn.create_scalar_function("orcnotes_fact_gid", 0, flags, |_| Ok(new_gid()))?;
+    conn.create_scalar_function("orcnotes_number", 1, flags, |ctx| {
+        let highest: Option<i64> = ctx.get(0)?;
+        next_number(|slot| Ok(number_after(highest.unwrap_or(0), slot)))
+            .map_err(|error| rusqlite::Error::UserFunctionError(Box::new(error)))
+    })?;
+    conn.create_scalar_function("orcnotes_op", 0, flags, |_| Ok(op()))?;
+    conn.create_scalar_function("orcnotes_machine", 0, flags, |_| {
+        Ok(writer().map(|writer| writer.this.gid))
+    })?;
+    conn.create_scalar_function("orcnotes_applied_at", 0, flags, |_| Ok(applied_at()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    mod given_a_slot {
+        use super::*;
+
+        #[test]
+        fn when_the_highest_number_ends_below_it_then_the_next_ends_in_it_in_the_same_ten() {
+            assert_eq!(number_after(42, Some(7)), 47);
+        }
+
+        #[test]
+        fn when_the_highest_number_ends_above_it_then_the_next_is_in_the_next_ten() {
+            assert_eq!(number_after(48, Some(7)), 57);
+        }
+
+        #[test]
+        fn when_the_highest_number_ends_in_it_then_the_next_is_ten_more() {
+            assert_eq!(number_after(47, Some(7)), 57);
+        }
+
+        #[test]
+        fn when_nothing_is_numbered_yet_then_the_first_is_the_slot() {
+            assert_eq!(number_after(0, Some(3)), 3);
+        }
+    }
+
+    #[test]
+    fn given_no_slot_when_numbering_then_it_is_one_more() {
+        assert_eq!(number_after(41, None), 42);
+    }
+
+    mod given_a_recorded_write {
+        use super::*;
+
+        fn recorded() -> Recorded {
+            record("2026-12-01T10:00:00.000Z".to_owned(), None, || {
+                next_gid()?;
+                next_number(|_| Ok(5))?;
+                next_gid()
+            })
+            .1
+        }
+
+        #[test]
+        fn then_it_recorded_each_global_id() {
+            assert_eq!(recorded().gids.len(), 2);
+        }
+
+        #[test]
+        fn then_it_recorded_each_number() {
+            assert_eq!(recorded().numbers, [5]);
+        }
+
+        #[test]
+        fn when_it_is_replayed_then_it_hands_back_the_same_ids() {
+            let recorded = recorded();
+            let expected = recorded.gids.clone();
+            let replayed = replay(
+                "op".to_owned(),
+                "2026-12-01T10:00:00.000Z".to_owned(),
+                "2026-12-01T10:00:01.000Z".to_owned(),
+                None,
+                recorded,
+                || {
+                    let first = next_gid()?;
+                    next_number(|_| Ok(99))?;
+                    Ok(vec![first, next_gid()?])
+                },
+            )
+            .unwrap();
+            assert_eq!(replayed, expected);
+        }
+
+        #[test]
+        fn when_a_replay_makes_more_rows_then_it_fails() {
+            let result = replay(
+                "op".to_owned(),
+                "t".to_owned(),
+                "t".to_owned(),
+                None,
+                Recorded::default(),
+                next_gid,
+            );
+            assert!(result.is_err());
+        }
+
+        #[test]
+        fn when_a_replay_makes_fewer_rows_then_it_fails() {
+            let result = replay(
+                "op".to_owned(),
+                "t".to_owned(),
+                "t".to_owned(),
+                None,
+                recorded(),
+                || Ok(()),
+            );
+            assert!(result.is_err());
+        }
+    }
+
+    #[test]
+    fn given_a_write_when_the_clock_is_read_then_it_is_the_writes_time() {
+        let (time, _) = record("2026-12-01T10:00:00.000Z".to_owned(), None, || {
+            Ok(crate::clock::now())
+        });
+        assert_eq!(time.unwrap(), "2026-12-01T10:00:00.000Z");
+    }
+}

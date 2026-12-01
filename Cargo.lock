@@ -3065,6 +3065,7 @@ dependencies = [
  "similar",
  "tempfile",
  "time",
+ "uuid",
 ]
 
 [[package]]

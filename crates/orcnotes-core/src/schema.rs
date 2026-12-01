@@ -9,6 +9,7 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_3,
     MIGRATION_4,
     MIGRATION_5,
+    MIGRATION_6,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -16,8 +17,9 @@ const MIGRATIONS: &[&str] = &[
 /// is never used to open a real database.
 #[doc(hidden)]
 pub fn create_at_version(conn: &Connection, target: i64) -> Result<()> {
-    for sql in &MIGRATIONS[..target as usize] {
+    for (index, sql) in MIGRATIONS[..target as usize].iter().enumerate() {
         conn.execute_batch(sql)?;
+        after(conn, index as i64 + 1)?;
     }
     conn.pragma_update(None, "user_version", target)?;
     Ok(())
@@ -39,13 +41,106 @@ pub fn migrate(conn: &mut Connection, before: impl FnOnce(i64) -> Result<()>) ->
     }
     if current < SCHEMA_VERSION {
         before(current)?;
-        for sql in &MIGRATIONS[current as usize..] {
+        for (index, sql) in MIGRATIONS.iter().enumerate().skip(current as usize) {
             tx.execute_batch(sql)?;
+            after(&tx, index as i64 + 1)?;
         }
         tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
     tx.commit()?;
     Ok(())
+}
+
+/// What a migration does after its SQL, in Rust: schema 6 gives every
+/// existing synced row a global ID, then adds the indexes and triggers that
+/// need one.
+fn after(conn: &Connection, version: i64) -> Result<()> {
+    if version == 6 {
+        for table in GLOBAL_ID_TABLES.iter().chain(FACT_TABLES) {
+            let ids: Vec<i64> = {
+                let mut stmt =
+                    conn.prepare(&format!("SELECT rowid FROM {table} ORDER BY rowid"))?;
+                stmt.query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?
+            };
+            let mut update =
+                conn.prepare(&format!("UPDATE {table} SET gid = ?1 WHERE rowid = ?2"))?;
+            for id in ids {
+                update.execute(rusqlite::params![crate::sync::scope::new_gid(), id])?;
+            }
+        }
+        conn.execute_batch(&schema_6_triggers())?;
+    }
+    Ok(())
+}
+
+/// The tables whose rows sync and get a global ID from the write's scope
+/// (`orcnotes_gid()`), which a replay hands back.
+pub const GLOBAL_ID_TABLES: &[&str] = &[
+    "workspaces",
+    "sessions",
+    "workflows",
+    "statuses",
+    "transitions",
+    "entries",
+    "fog_items",
+    "instructions",
+    "log_lines",
+    "instruction_acks",
+    "friction_keys",
+    "friction_occurrences",
+    "friction_settlements",
+    "friction_policies",
+    "machines",
+];
+
+/// The tables of facts a writing machine judged, whose global IDs are always
+/// fresh and travel in an operation's `effects` (`orcnotes_fact_gid()`).
+pub const FACT_TABLES: &[&str] = &["checkpoints", "checkpoint_items"];
+
+/// The history tables, each row of which gains the operation that wrote it,
+/// the machine that wrote it, and when this machine applied it.
+pub const HISTORY_TABLES: &[&str] = &[
+    "entry_versions",
+    "workflow_changes",
+    "session_events",
+    "fog_events",
+    "instruction_events",
+    "friction_policy_events",
+    "workspace_setting_events",
+];
+
+/// Schema 6's unique global-ID indexes and the triggers that fill the new
+/// columns on insert.
+fn schema_6_triggers() -> String {
+    let mut sql = String::new();
+    for (tables, function) in [
+        (GLOBAL_ID_TABLES, "orcnotes_gid"),
+        (FACT_TABLES, "orcnotes_fact_gid"),
+    ] {
+        for table in tables {
+            sql.push_str(&format!(
+                "CREATE UNIQUE INDEX {table}_gid ON {table}(gid);
+                 CREATE TRIGGER {table}_gid AFTER INSERT ON {table} WHEN NEW.gid IS NULL
+                 BEGIN UPDATE {table} SET gid = {function}() WHERE rowid = NEW.rowid; END;\n"
+            ));
+        }
+    }
+    // An instruction's number, from the write's scope: the next above every
+    // number, in this machine's slot when it's connected.
+    sql.push_str(
+        "CREATE TRIGGER instructions_number AFTER INSERT ON instructions WHEN NEW.number IS NULL
+         BEGIN UPDATE instructions SET number = orcnotes_number((SELECT MAX(number) FROM instructions))
+             WHERE rowid = NEW.rowid; END;\n",
+    );
+    for table in HISTORY_TABLES {
+        sql.push_str(&format!(
+            "CREATE TRIGGER {table}_sync AFTER INSERT ON {table}
+             BEGIN UPDATE {table} SET op = orcnotes_op(), written_on = orcnotes_machine(),
+                 applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;\n"
+        ));
+    }
+    sql
 }
 
 /// The refusal for a database another process moved to a newer schema while
@@ -479,4 +574,116 @@ CREATE TABLE friction_policy_events (
     CHECK ((scope = 'workspace') = (workspace_id IS NOT NULL))
 );
 CREATE INDEX friction_policy_events_scope ON friction_policy_events(scope, workspace_id, id);
+"#;
+
+/// Identity and the data model for sync (sync-service FR-014, ADR 0002's
+/// and ADR 0010's 2026-12-01 notes).
+///
+/// Every synced row gains a global ID, filled for existing rows in Rust
+/// after this SQL, and every history row the operation, machine, and time
+/// applied that wrote it, which stay null for rows from before: the
+/// migration invents nothing. A workspace gains its Git remote, null until
+/// a checkout tells it; an instruction a `number`, its row ID for every
+/// existing one, so `i<N>` keeps naming the same instruction; a session the
+/// machine it runs on, and an entry the machine its next step runs on, both
+/// null for existing rows. `machines` holds the connected machines this one
+/// has met and the name-only ones agents add. `workspace_setting_events`
+/// is rebuilt, its rows copied as they are, so it can hold idle-after
+/// changes, which have no user's words. The outbox and the sync state hold
+/// this machine's operations; neither is ever sent as rows.
+const MIGRATION_6: &str = r#"
+ALTER TABLE workspaces ADD COLUMN gid TEXT;
+ALTER TABLE workspaces ADD COLUMN remote_url TEXT;
+ALTER TABLE sessions ADD COLUMN gid TEXT;
+ALTER TABLE workflows ADD COLUMN gid TEXT;
+ALTER TABLE statuses ADD COLUMN gid TEXT;
+ALTER TABLE transitions ADD COLUMN gid TEXT;
+ALTER TABLE entries ADD COLUMN gid TEXT;
+ALTER TABLE fog_items ADD COLUMN gid TEXT;
+ALTER TABLE instructions ADD COLUMN gid TEXT;
+ALTER TABLE instructions ADD COLUMN number INTEGER;
+UPDATE instructions SET number = id;
+CREATE UNIQUE INDEX instructions_number ON instructions(number);
+ALTER TABLE log_lines ADD COLUMN gid TEXT;
+ALTER TABLE instruction_acks ADD COLUMN gid TEXT;
+ALTER TABLE friction_keys ADD COLUMN gid TEXT;
+ALTER TABLE friction_occurrences ADD COLUMN gid TEXT;
+ALTER TABLE friction_settlements ADD COLUMN gid TEXT;
+ALTER TABLE friction_policies ADD COLUMN gid TEXT;
+ALTER TABLE checkpoints ADD COLUMN gid TEXT;
+ALTER TABLE checkpoint_items ADD COLUMN gid TEXT;
+
+CREATE TABLE machines (
+    id INTEGER PRIMARY KEY,
+    gid TEXT,
+    name TEXT NOT NULL,
+    slot INTEGER CHECK (slot IS NULL OR slot BETWEEN 1 AND 9),
+    kind TEXT NOT NULL CHECK (kind IN ('connected', 'named')),
+    reason TEXT,
+    added_at TEXT NOT NULL
+);
+
+ALTER TABLE sessions ADD COLUMN machine_id INTEGER REFERENCES machines(id);
+ALTER TABLE entries ADD COLUMN runs_on INTEGER REFERENCES machines(id);
+
+ALTER TABLE entry_versions ADD COLUMN op TEXT;
+ALTER TABLE entry_versions ADD COLUMN written_on TEXT;
+ALTER TABLE entry_versions ADD COLUMN applied_at TEXT;
+ALTER TABLE workflow_changes ADD COLUMN op TEXT;
+ALTER TABLE workflow_changes ADD COLUMN written_on TEXT;
+ALTER TABLE workflow_changes ADD COLUMN applied_at TEXT;
+ALTER TABLE session_events ADD COLUMN op TEXT;
+ALTER TABLE session_events ADD COLUMN written_on TEXT;
+ALTER TABLE session_events ADD COLUMN applied_at TEXT;
+ALTER TABLE fog_events ADD COLUMN op TEXT;
+ALTER TABLE fog_events ADD COLUMN written_on TEXT;
+ALTER TABLE fog_events ADD COLUMN applied_at TEXT;
+ALTER TABLE instruction_events ADD COLUMN op TEXT;
+ALTER TABLE instruction_events ADD COLUMN written_on TEXT;
+ALTER TABLE instruction_events ADD COLUMN applied_at TEXT;
+ALTER TABLE friction_policy_events ADD COLUMN op TEXT;
+ALTER TABLE friction_policy_events ADD COLUMN written_on TEXT;
+ALTER TABLE friction_policy_events ADD COLUMN applied_at TEXT;
+
+CREATE TABLE workspace_setting_events_v6 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+    setting TEXT NOT NULL CHECK (setting IN (
+        'drift_after', 'friction_after', 'checkpoint_every', 'checkpoint_min_interval_secs',
+        'session_idle_after_secs')),
+    old_value INTEGER,
+    new_value INTEGER,
+    user_said TEXT,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    at TEXT NOT NULL,
+    op TEXT,
+    written_on TEXT,
+    applied_at TEXT
+);
+INSERT INTO workspace_setting_events_v6
+    (id, workspace_id, setting, old_value, new_value, user_said, session_id, at)
+    SELECT id, workspace_id, setting, old_value, new_value, user_said, session_id, at
+    FROM workspace_setting_events;
+DROP TABLE workspace_setting_events;
+ALTER TABLE workspace_setting_events_v6 RENAME TO workspace_setting_events;
+CREATE INDEX workspace_setting_events_workspace ON workspace_setting_events(workspace_id, id);
+
+CREATE TABLE sync_outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    op TEXT NOT NULL UNIQUE,
+    machine TEXT NOT NULL,
+    machine_seq INTEGER NOT NULL,
+    workspace TEXT,
+    kind TEXT NOT NULL,
+    envelope TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    sent_at TEXT,
+    seq INTEGER,
+    UNIQUE (machine, machine_seq)
+);
+
+CREATE TABLE sync_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 "#;

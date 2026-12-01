@@ -57,6 +57,9 @@ pub fn data_dir_resolving_move() -> Result<(PathBuf, Option<crate::data_move::Da
 pub struct Store {
     conn: Connection,
     path: PathBuf,
+    /// The connected machine its writes are by, if this machine is
+    /// connected to a sync service.
+    writer: Option<crate::sync::scope::Writer>,
 }
 
 impl Store {
@@ -78,6 +81,7 @@ impl Store {
         let mut conn = Connection::open(&path)?;
         conn.busy_timeout(BUSY_TIMEOUT)?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        crate::sync::scope::register(&conn)?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
         if version != schema::SCHEMA_VERSION {
             if version > schema::SCHEMA_VERSION {
@@ -98,7 +102,24 @@ impl Store {
                 Ok(())
             })?;
         }
-        Ok(Store { conn, path })
+        Ok(Store {
+            conn,
+            path,
+            writer: None,
+        })
+    }
+
+    /// Names the connected machine every later write is by, or none when
+    /// this machine isn't connected. A connected machine's writes get an
+    /// operation ID, its machine on their history rows, and short IDs in its
+    /// slot.
+    pub fn set_writer(&mut self, writer: Option<crate::sync::scope::Writer>) {
+        self.writer = writer;
+    }
+
+    /// The connected machine writes are by, if any.
+    pub fn writer(&self) -> Option<&crate::sync::scope::Writer> {
+        self.writer.as_ref()
     }
 
     /// The database file's path.
@@ -122,8 +143,26 @@ impl Store {
     }
 
     /// Runs `f` in one `BEGIN IMMEDIATE` transaction, committing only when it
-    /// succeeds, so a failed command leaves the database as it was.
+    /// succeeds, so a failed command leaves the database as it was. The
+    /// write takes one time, this machine's clock when it begins, which
+    /// every row it writes carries ([`crate::sync::scope`]).
     pub fn write<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        let writer = self.writer.clone();
+        let tx = self
+            .conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (value, _) = crate::sync::scope::record(clock::system_now(), writer, || f(&tx));
+        let value = value?;
+        tx.commit()?;
+        Ok(value)
+    }
+
+    /// Runs `f` in one `BEGIN IMMEDIATE` transaction with no write scope of
+    /// its own, for a replay that sets its own ([`crate::sync::replay`]).
+    pub fn write_unscoped<T>(
+        &mut self,
+        f: impl FnOnce(&Transaction<'_>) -> Result<T>,
+    ) -> Result<T> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -151,7 +190,7 @@ fn create_private_dir(dir: &Path) -> Result<()> {
 fn backup(path: &Path, dir: &Path, version: i64) -> Result<()> {
     let reader = Connection::open(path)?;
     reader.busy_timeout(BUSY_TIMEOUT)?;
-    let stamp: String = clock::now()
+    let stamp: String = clock::system_now()
         .chars()
         .filter(|c| c.is_ascii_digit())
         .collect();

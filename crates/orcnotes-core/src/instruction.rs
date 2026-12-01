@@ -305,7 +305,8 @@ macro_rules! columns {
         "instructions.id, instructions.layer, instructions.harness, instructions.workspace_id,
          instructions.cadence, instructions.text, instructions.removed_at,
          instructions.removed_reason,
-         (SELECT name FROM sessions WHERE sessions.id = instructions.removed_session_id)"
+         (SELECT name FROM sessions WHERE sessions.id = instructions.removed_session_id),
+         instructions.number"
     };
 }
 
@@ -315,9 +316,13 @@ const ORDER: &str = "ORDER BY CASE layer WHEN 'global' THEN 0 WHEN 'harness' THE
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Instruction> {
     let row_id: i64 = row.get(0)?;
+    // `i<N>` names the instruction's number, which a connected machine takes
+    // from its slot; for every instruction from before schema 6 it's the row
+    // ID (ADR 0003's 2026-12-01 note).
+    let number: i64 = row.get(9)?;
     Ok(Instruction {
         row_id,
-        id: format!("i{row_id}"),
+        id: format!("i{number}"),
         layer: row.get(1)?,
         harness: row.get(2)?,
         workspace_id: row.get(3)?,
@@ -340,7 +345,7 @@ fn query(conn: &Connection, filter: &str, params: &[&dyn ToSql]) -> Result<Vec<I
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Parses an instruction ID such as `i3` into its row ID.
+/// Parses an instruction ID such as `i3` into its number.
 pub fn parse_id(text: &str) -> Result<i64> {
     text.strip_prefix('i')
         .filter(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
@@ -364,9 +369,9 @@ fn not_found(id: &str) -> Error {
 /// Finds a live instruction by ID, treating another workspace's instruction
 /// as missing and refusing a removed one, which can't change again.
 pub fn get(conn: &Connection, id: &str, workspace: Option<&Workspace>) -> Result<Instruction> {
-    let row_id = parse_id(id)?;
+    let number = parse_id(id)?;
     let instruction = conn
-        .query_row(&format!("{SELECT} WHERE id = ?1"), [row_id], from_row)
+        .query_row(&format!("{SELECT} WHERE number = ?1"), [number], from_row)
         .optional()?
         .ok_or_else(|| not_found(id))?;
     if instruction.layer == Layer::Workspace
@@ -1050,9 +1055,9 @@ pub fn pending(conn: &Connection, session: &Session) -> Result<Vec<PendingInstru
     let rows = stmt.query_map([session.id], |row| {
         Ok(PendingInstruction {
             instruction: from_row(row)?,
-            moment: row.get(9)?,
-            write_count: row.get(10)?,
-            due_at: row.get(11)?,
+            moment: row.get(10)?,
+            write_count: row.get(11)?,
+            due_at: row.get(12)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

@@ -1215,7 +1215,7 @@ fn occurrences(
 }
 
 const SETTLEMENT_SELECT: &str = "SELECT k.key, k.kind, s.name, st.outcome, st.note, st.link,
-        st.instruction_id, st.reason,
+        (SELECT i.number FROM instructions i WHERE i.id = st.instruction_id), st.reason,
         (SELECT COUNT(*) FROM friction_occurrences o
           WHERE o.key_id = st.key_id AND o.id <= st.covers_occurrence_id
             AND o.id > IFNULL((SELECT MAX(p.covers_occurrence_id) FROM friction_settlements p
@@ -1243,7 +1243,7 @@ fn settlements(
             link: row.get(5)?,
             instruction: row
                 .get::<_, Option<i64>>(6)?
-                .map(|row_id| format!("i{row_id}")),
+                .map(|number| format!("i{number}")),
             reason: row.get(7)?,
             count: row.get(8)?,
             settled_at: row.get(9)?,

@@ -330,8 +330,11 @@ The user can sync their own machines, such as a Mac and a Linux laptop, through 
 - `orcnotes sync disconnect --reason <text>` disconnects this machine. It forgets the machine's token and works offline, and the status keeps when and why.
 - When the user removes this machine in the web UI, the next `sync status` notices, and every write is then refused with `SYNC_MACHINE_REMOVED` until the machine disconnects or connects again. Reads still work.
 - An unreachable service never refuses a write.
+- On a connected machine, new short IDs end in this machine's slot (`e71` on the machine in slot 1), so two machines never take the same ID; there are gaps between them, which is fine.
+- A workspace made on another machine is linked to its checkout here with `orcnotes workspace link <name>`, run in the checkout. Until it's linked, every command in that checkout is refused with `WORKSPACE_NOT_LINKED`, which names the workspace. A checkout that already has a workspace on this machine keeps it: the link is refused, and which one the checkout keeps is the user's choice.
+- `--runs-on <machine>`, with `--next-step` and `--next-by`, says which machine a next step runs on, such as the one a subagent works on. It names a connected machine, or one that never connects, which `orcnotes machine add <name> --reason <text>` names first; any other name is refused with `MACHINE_UNKNOWN`.
 
-None of the `sync` commands needs a session or a workspace, and they take no `--session`.
+None of the `sync` commands, `workspace link`, or `machine add` needs a session, and they take no `--session`.
 
 ## References
 
@@ -398,6 +401,8 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `SYNC_SERVICE_UNREACHABLE` | Nothing changed. Tell the user the service at that address didn't answer, and check the address with them; `<url>/healthz` answers `ok` when it's up. |
 | `SYNC_ALREADY_CONNECTED` | This machine is connected already: `orcnotes sync status` shows where. Only if the user wants it connected again, run `orcnotes sync disconnect --reason <text>`, then connect. |
 | `SYNC_MACHINE_REMOVED` | The user removed this machine from their sync service. Tell them, and ask whether to keep working here without sync, with `orcnotes sync disconnect --reason <text>`, or to add the machine again in the web UI and connect it with the new token. Then run the write again. |
+| `WORKSPACE_NOT_LINKED` | This checkout isn't linked to the synced workspace another machine made for the same repository. Run the `orcnotes workspace link <name>` the message gives, then the command again. |
+| `MACHINE_UNKNOWN` | Name a machine this one knows, listed in `details.machines`; for one that never connects, run `orcnotes machine add <name> --reason <text>` first. |
 | `STALE_SESSIONS` | Close each listed session, or keep it with `orcnotes session keep <name> --reason <text>`. |
 
 ## The skill itself

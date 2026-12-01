@@ -126,3 +126,52 @@ fn invalid_layout(dot_git: &Path, why: &str) -> Error {
     )
     .with_details(serde_json::json!({"path": dot_git.to_string_lossy()}))
 }
+
+/// The Git remote `origin` of the repository whose main worktree is at
+/// `root`, normalized so two checkouts of one repository agree: no scheme,
+/// user, or `.git`, a `/` after the host, and lower case, such as
+/// `github.com/hexsis-llc/orc-notes`. `None` when the repository has no
+/// `origin`, or its configuration can't be read. It reads `.git/config`
+/// with no `git` binary (sync-service FR-014).
+pub fn git_remote(root: &Path) -> Option<String> {
+    let dot_git = root.join(".git");
+    let git_dir = if dot_git.is_dir() {
+        dot_git
+    } else {
+        let contents = std::fs::read_to_string(&dot_git).ok()?;
+        let target = contents.trim().strip_prefix("gitdir:")?.trim();
+        root.join(target)
+    };
+    let config = std::fs::read_to_string(git_dir.join("config")).ok()?;
+    let mut in_origin = false;
+    for line in config.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_origin = line == "[remote \"origin\"]";
+            continue;
+        }
+        if in_origin
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == "url"
+        {
+            return normalize_remote(value.trim());
+        }
+    }
+    None
+}
+
+/// A remote URL in the form [`git_remote`] gives.
+pub fn normalize_remote(url: &str) -> Option<String> {
+    let url = url.trim().trim_end_matches('/');
+    let rest = match url.split_once("://") {
+        Some((_, rest)) => rest.to_owned(),
+        // scp-like: git@github.com:owner/name
+        None => url.replacen(':', "/", 1),
+    };
+    let rest = rest
+        .rsplit_once('@')
+        .map_or(rest.as_str(), |(_, host)| host);
+    let rest = rest.strip_suffix(".git").unwrap_or(rest);
+    let normalized = rest.trim_matches('/').to_lowercase();
+    (!normalized.is_empty()).then_some(normalized)
+}

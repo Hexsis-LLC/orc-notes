@@ -98,7 +98,7 @@ fn find(conn: &Connection, id: &str) -> Result<(Instruction, Option<Workspace>)>
     let row = instruction::parse_id(id)?;
     let workspace_row: Option<Option<i64>> = conn
         .query_row(
-            "SELECT workspace_id FROM instructions WHERE id = ?1",
+            "SELECT workspace_id FROM instructions WHERE number = ?1",
             [row],
             |r| r.get(0),
         )

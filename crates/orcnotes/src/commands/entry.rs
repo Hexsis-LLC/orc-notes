@@ -432,14 +432,16 @@ pub fn read_text(path: &str) -> Result<String, Error> {
 /// The next step `--next-step` and `--next-by` give, where a command
 /// requires them.
 pub fn required_next_step(flags: &RequiredNextStep) -> Result<NextStep, Error> {
-    NextStep::new(&flags.next_step, &flags.next_by)
+    Ok(NextStep::new(&flags.next_step, &flags.next_by)?.runs_on(flags.runs_on.as_deref()))
 }
 
 /// The next step `--next-step` and `--next-by` give, if they are given;
 /// clap requires each with the other.
 fn optional_next_step(flags: &NextStepFlags) -> Result<Option<NextStep>, Error> {
     match (&flags.next_step, &flags.next_by) {
-        (Some(text), Some(by)) => NextStep::new(text, by).map(Some),
+        (Some(text), Some(by)) => Ok(Some(
+            NextStep::new(text, by)?.runs_on(flags.runs_on.as_deref()),
+        )),
         _ => Ok(None),
     }
 }
