@@ -130,7 +130,7 @@ fn schema_6_triggers() -> String {
     // connected takes the next above every number. A connected one numbers
     // a workspace instruction above every number in its workspace and every
     // global and harness one, ending in its slot; and a global or harness
-    // instruction, which stays on the machine, above every number, ending in
+    // instruction, which applies only on this machine, above every number, ending in
     // 0, which no slot is (ADR 0003).
     sql.push_str(
         "CREATE TRIGGER instructions_number AFTER INSERT ON instructions WHEN NEW.number IS NULL

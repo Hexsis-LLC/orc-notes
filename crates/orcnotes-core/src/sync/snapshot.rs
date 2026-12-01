@@ -7,7 +7,7 @@
 //! and the machines its sessions and entries name. A reference to a row
 //! outside it becomes null where the column allows it, and a row that can't
 //! do without one is left out: a pending instruction or acknowledgement of
-//! a global or harness instruction, which stay on their machine (rule 5). A
+//! a global or harness instruction, which apply only on their machine (rule 5) and sync on their own, read-only, labelled. A
 //! log mark names the nearest earlier log line of the workspace. Applying a
 //! snapshot gives each row its own number plus the receiving table's highest,
 //! so a database that has none of them gets the writer's numbers, and keeps
