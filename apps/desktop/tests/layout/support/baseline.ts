@@ -4,10 +4,7 @@
 // passes, so none is left behind. Phase 7 leaves this list empty.
 import type { Platform } from './open';
 
-const broken: Record<string, string> = {
-	'an entry': 'P3',
-	"an entry's human note": 'P3'
-};
+const broken: Record<string, string> = {};
 
 /** The phase that fixes this view on this platform, or null when it passes. */
 export function knownBroken(view: string, platform: Platform): string | null {

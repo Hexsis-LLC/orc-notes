@@ -78,112 +78,123 @@
 	<p class="error">Couldn't open {entry}: {data.error.message}</p>
 {:else if data.value}
 	{@const e = data.value.entry}
-	<div class="detail">
-		<div class="main">
-			<header>
-				<h1><span class="id">{e.id}</span>{e.title}</h1>
-				{#if e.deleted}<span class="mark">Deleted</span>{/if}
-				{#if !e.deleted}
-					<!-- mapPlaceHref resolves the map's route and adds ?focus=. -->
-					<!-- eslint-disable svelte/no-navigation-without-resolve -->
-					<a
-						class="on-map"
-						href={mapPlaceHref(workspace, e.id, e.parent)}
-						data-show-place={placeKey(workspace, e.id)}
-						data-place-label={`${e.id}, ${e.title}`}
-					>
-						<Icon name="map" />Show on map
-					</a>
-					<!-- eslint-enable svelte/no-navigation-without-resolve -->
-				{/if}
-			</header>
-			<EntryNotes
-				note={data.value.note}
-				body={e.body}
-				{workspace}
-				entry={e.id}
-				session={e.session}
-				{harness}
-				written={data.value.written}
-				requested={focusNote}
-				focus={focusNote}
-			/>
-		</div>
-		<aside class="side" aria-label="Entry details">
-			<dl>
-				<div class="kv">
-					<dt>Status</dt>
-					<dd>
-						<StatusGlyph state={glyphFor(e)} /><span>{e.status}</span>
-						<span class="sub">
-							{[
-								groupLabels[e.status_group].toLowerCase() === e.status.toLowerCase()
-									? ''
-									: groupLabels[e.status_group].toLowerCase(),
-								e.needs_human ? 'needs you' : ''
-							]
-								.filter(Boolean)
-								.join(' · ')}
-						</span>
-					</dd>
-				</div>
-				<div class="kv">
-					<dt>Workflow</dt>
-					<dd>{e.workflow}</dd>
-				</div>
-				<div class="kv">
-					<dt>Session</dt>
-					<dd>{e.session}</dd>
-				</div>
-				<div class="kv">
-					<dt>Part of</dt>
-					<dd>
-						{#if e.parent}
-							<EntryRef {workspace} id={e.parent} title={data.value.titles[e.parent]} />
-						{:else}<span class="none">None</span>{/if}
-					</dd>
-				</div>
-				{#snippet refs(label: string, ids: string[])}
+	<!-- A container, so the details go under the note when there's no room
+	     beside it (desktop-layout-linux FR-016). -->
+	<div class="entry">
+		<div class="detail">
+			<div class="main">
+				<header>
+					<h1><span class="id">{e.id}</span>{e.title}</h1>
+					{#if e.deleted}<span class="mark">Deleted</span>{/if}
+					{#if !e.deleted}
+						<!-- mapPlaceHref resolves the map's route and adds ?focus=. -->
+						<!-- eslint-disable svelte/no-navigation-without-resolve -->
+						<a
+							class="on-map"
+							href={mapPlaceHref(workspace, e.id, e.parent)}
+							data-show-place={placeKey(workspace, e.id)}
+							data-place-label={`${e.id}, ${e.title}`}
+						>
+							<Icon name="map" />Show on map
+						</a>
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->
+					{/if}
+				</header>
+				<EntryNotes
+					note={data.value.note}
+					body={e.body}
+					{workspace}
+					entry={e.id}
+					session={e.session}
+					{harness}
+					written={data.value.written}
+					requested={focusNote}
+					focus={focusNote}
+				/>
+			</div>
+			<aside class="side" aria-label="Entry details">
+				<dl>
 					<div class="kv">
-						<dt>{label}</dt>
-						<dd class="list">
-							{#each ids as id (id)}
-								<EntryRef {workspace} {id} title={data.value?.titles[id]} />
-							{:else}<span class="none">None</span>{/each}
+						<dt>Status</dt>
+						<dd>
+							<StatusGlyph state={glyphFor(e)} /><span>{e.status}</span>
+							<span class="sub">
+								{[
+									groupLabels[e.status_group].toLowerCase() === e.status.toLowerCase()
+										? ''
+										: groupLabels[e.status_group].toLowerCase(),
+									e.needs_human ? 'needs you' : ''
+								]
+									.filter(Boolean)
+									.join(' · ')}
+							</span>
 						</dd>
 					</div>
-				{/snippet}
-				{@render refs(
-					'Children',
-					data.value.children.map((c) => c.id)
-				)}
-				{@render refs('Blocked by', e.blocked_by)}
-				{@render refs(
-					'Blocks',
-					data.value.blocks.map((b) => b.id)
-				)}
-				{@render refs('Related to', e.related_to)}
-				<div class="kv">
-					<dt>Fog</dt>
-					<dd><FogList fog={data.value.fog} /></dd>
-				</div>
-				<div class="kv">
-					<dt>Created</dt>
-					<dd><RelativeTime iso={e.created_at} /></dd>
-				</div>
-				<div class="kv">
-					<dt>Changed</dt>
-					<dd><RelativeTime iso={e.updated_at} /></dd>
-				</div>
-			</dl>
-			<VersionList {workspace} entry={e.id} versions={data.value.versions} current={e.version} />
-		</aside>
+					<div class="kv">
+						<dt>Workflow</dt>
+						<dd>{e.workflow}</dd>
+					</div>
+					<div class="kv">
+						<dt>Session</dt>
+						<dd>{e.session}</dd>
+					</div>
+					<div class="kv">
+						<dt>Part of</dt>
+						<dd>
+							{#if e.parent}
+								<EntryRef {workspace} id={e.parent} title={data.value.titles[e.parent]} />
+							{:else}<span class="none">None</span>{/if}
+						</dd>
+					</div>
+					{#snippet refs(label: string, ids: string[])}
+						<div class="kv">
+							<dt>{label}</dt>
+							<dd class="list">
+								{#each ids as id (id)}
+									<EntryRef {workspace} {id} title={data.value?.titles[id]} />
+								{:else}<span class="none">None</span>{/each}
+							</dd>
+						</div>
+					{/snippet}
+					{@render refs(
+						'Children',
+						data.value.children.map((c) => c.id)
+					)}
+					{@render refs('Blocked by', e.blocked_by)}
+					{@render refs(
+						'Blocks',
+						data.value.blocks.map((b) => b.id)
+					)}
+					{@render refs('Related to', e.related_to)}
+					<div class="kv">
+						<dt>Fog</dt>
+						<dd><FogList fog={data.value.fog} /></dd>
+					</div>
+					<div class="kv">
+						<dt>Created</dt>
+						<dd><RelativeTime iso={e.created_at} /></dd>
+					</div>
+					<div class="kv">
+						<dt>Changed</dt>
+						<dd><RelativeTime iso={e.updated_at} /></dd>
+					</div>
+				</dl>
+				<VersionList {workspace} entry={e.id} versions={data.value.versions} current={e.version} />
+			</aside>
+		</div>
 	</div>
 {/if}
 
 <style>
+	.entry {
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		container: entry / inline-size;
+	}
 	.detail {
 		flex: 1;
+		min-width: 0;
 		min-height: 0;
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) 344px;
@@ -198,13 +209,18 @@
 	.main > :global(*) {
 		max-width: 720px;
 	}
+	/* Show on map goes to a line of its own when the title needs the room. */
 	header {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: baseline;
-		gap: var(--space-3);
+		column-gap: var(--space-3);
+		row-gap: var(--space-2);
 	}
 	h1 {
 		margin: 0;
+		min-width: 0;
+		overflow-wrap: anywhere;
 		display: flex;
 		align-items: baseline;
 		gap: var(--space-3);
@@ -212,6 +228,7 @@
 		letter-spacing: -0.01em;
 	}
 	.id {
+		flex: none;
 		font: 400 13px/20px var(--font-mono);
 		color: var(--text-3);
 		letter-spacing: 0;
@@ -283,5 +300,21 @@
 	.error {
 		margin: var(--space-5) var(--gutter);
 		color: var(--text-2);
+	}
+	/* Narrow, the page scrolls as one column: the note, then its details. */
+	@container entry (max-width: 759.98px) {
+		.detail {
+			grid-template-columns: minmax(0, 1fr);
+			align-content: start;
+			overflow: auto;
+		}
+		.main,
+		.side {
+			overflow: visible;
+		}
+		.side {
+			border-left: 0;
+			border-top: 1px solid var(--line);
+		}
 	}
 </style>
