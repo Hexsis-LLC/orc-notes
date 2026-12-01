@@ -259,9 +259,6 @@
 					<SettingsRow label="System package">
 						{#snippet value()}
 							<span>{systemUpdates} To update it, run these in a terminal, in order:</span>
-							<div role="group" aria-label="Commands that update Orc Notes">
-								<pre class="commands">{packageCommands.join('\n')}</pre>
-							</div>
 						{/snippet}
 						{#snippet control()}
 							<ActionButton
@@ -270,6 +267,13 @@
 							>
 								Copy commands
 							</ActionButton>
+						{/snippet}
+						{#snippet note()}
+							<!-- Under the value and the control both, so the commands have
+							     the row's room and read whole at full width (FR-020). -->
+							<div role="group" aria-label="Commands that update Orc Notes">
+								<pre class="commands">{packageCommands.join('\n')}</pre>
+							</div>
 						{/snippet}
 					</SettingsRow>
 				{:else}

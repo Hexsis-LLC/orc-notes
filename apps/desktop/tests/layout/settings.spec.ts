@@ -45,6 +45,19 @@ test.describe('Given Settings on Linux at 360 px', () => {
 	});
 });
 
+test.describe('Given Settings on Linux at 1512 px', () => {
+	test.beforeEach(async ({ page }) => openView(page, '/about', 'linux', 1512));
+
+	test('Then every update command shows whole, with nothing to scroll', async ({ page }) => {
+		const hidden = await page
+			.getByLabel('Commands that update Orc Notes')
+			.locator('pre')
+			.evaluate((pre) => pre.scrollWidth - pre.clientWidth);
+
+		expect(hidden).toBe(0);
+	});
+});
+
 test.describe('Given Settings on macOS at 1512 px', () => {
 	test.beforeEach(async ({ page }) => openView(page, '/about', 'macos', 1512));
 
