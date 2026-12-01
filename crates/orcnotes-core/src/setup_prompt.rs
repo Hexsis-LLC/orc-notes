@@ -7,12 +7,28 @@
 use crate::Result;
 use crate::names::{CLI, PRODUCT, SCHEME, VERSION};
 use crate::types::{validate_harness, validate_name};
+use crate::updates::{self, Delivery};
 
-/// How to install the CLI: the Homebrew cask, as `README.md` and
-/// `docs/operations/install.md` say, with what to do while macOS blocks the
-/// unsigned app the first time. A build from a checkout comes last, for
-/// contributors.
-pub const INSTALL_CLI: &str = "With Homebrew, on macOS 13 Ventura or later, run `brew install --cask hexsis-llc/tap/orc-notes`. It puts the Orc Notes app in `/Applications` and the `orcnotes` CLI on your PATH. Releases aren't signed by Apple yet, so macOS blocks the app, and the CLI inside it, until the user allows it once; until then `orcnotes` stops with `Killed: 9` or waits with no output. Ask the user to allow it in either of two ways, as https://github.com/Hexsis-LLC/orc-notes#open-it-the-first-time says: open Orc Notes and click Done, then straight away open System Settings > Privacy & Security, click Open Anyway, enter their password, and click Open; or run `xattr -dr com.apple.quarantine \"/Applications/Orc Notes.app\"` in Terminal, which also unblocks the CLI. To build the CLI from a checkout of the repository instead, run `task install` there";
+/// How to install the CLI where `delivery` brings each release, as
+/// `docs/operations/install.md` says (desktop-layout-linux FR-025). On macOS,
+/// the Homebrew cask, with what to do while macOS blocks the unsigned app the
+/// first time; on Linux, the `orc-notes-bin` package's commands from
+/// [`updates::install_advice`], which the CLI's refusals give too. Each ends
+/// with the build from a checkout, for contributors.
+pub fn install_cli(delivery: Delivery) -> String {
+    let from_checkout =
+        "To build the CLI from a checkout of the repository instead, run `task install` there";
+    match delivery {
+        Delivery::AppUpdater => format!(
+            "With Homebrew, on macOS 13 Ventura or later, run `{}`. It puts the {PRODUCT} app in `/Applications` and the `{CLI}` CLI on your PATH. Releases aren't signed by Apple yet, so macOS blocks the app, and the CLI inside it, until the user allows it once; until then `{CLI}` stops with `Killed: 9` or waits with no output. Ask the user to allow it in either of two ways, as https://github.com/Hexsis-LLC/orc-notes#open-it-the-first-time says: open {PRODUCT} and click Done, then straight away open System Settings > Privacy & Security, click Open Anyway, enter their password, and click Open; or run `xattr -dr com.apple.quarantine \"/Applications/{PRODUCT}.app\"` in Terminal, which also unblocks the CLI. {from_checkout}",
+            updates::BREW_INSTALL
+        ),
+        Delivery::PackageManager => format!(
+            "On Arch Linux, {}. The package puts the {PRODUCT} app and the `{CLI}` CLI on your PATH. `makepkg -si` asks for the user's password to install the package, so ask the user to run these commands in a terminal themselves, in order, and tell you when they're done. {from_checkout}",
+            updates::install_advice(Delivery::PackageManager)
+        ),
+    }
+}
 
 /// The session name used when none is given.
 pub const DEFAULT_SESSION: &str = "orchestrator";
@@ -31,9 +47,16 @@ pub struct SetupOptions {
     pub repository_rule: bool,
 }
 
-/// The setup prompt for `options`, refusing an unknown harness with
-/// `HARNESS_UNKNOWN` and an invalid session name with `INVALID_NAME`.
+/// The setup prompt for `options` on this platform, refusing an unknown
+/// harness with `HARNESS_UNKNOWN` and an invalid session name with
+/// `INVALID_NAME`.
 pub fn setup_prompt(options: &SetupOptions) -> Result<String> {
+    setup_prompt_for(options, updates::DELIVERY)
+}
+
+/// The setup prompt for `options` where `delivery` brings each release,
+/// which picks how it says to install the CLI.
+pub fn setup_prompt_for(options: &SetupOptions, delivery: Delivery) -> Result<String> {
     validate_harness(&options.harness)?;
     let session = options
         .session
@@ -53,8 +76,9 @@ pub fn setup_prompt(options: &SetupOptions) -> Result<String> {
     steps.push(format!(
         "## 1. Check the CLI\n\n\
          Run `{CLI} --version`. Success: it prints `{CLI} {VERSION}`, the version of the {PRODUCT} app this prompt came from.\n\n\
-         If the command isn't found, {PRODUCT} isn't installed. {INSTALL_CLI}. Then run `{CLI} --version` again.\n\n\
-         If it's found but prints another version, list every copy on your PATH with `which -a {CLI}`, and ask the user before you remove any."
+         If the command isn't found, {PRODUCT} isn't installed. {}. Then run `{CLI} --version` again.\n\n\
+         If it's found but prints another version, list every copy on your PATH with `which -a {CLI}`, and ask the user before you remove any.",
+        install_cli(delivery)
     ));
     steps.push(format!(
         "## 2. Install and read the skill\n\n\
