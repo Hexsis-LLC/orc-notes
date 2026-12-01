@@ -2,9 +2,10 @@ import { defineConfig, devices } from '@playwright/test';
 
 // The layout tests (docs/development/desktop-app.md): every view in headless
 // Chromium over the dev fixtures, at widths from a phone's to a wide screen's.
-// The dev server gets a port of its own, so it never clashes with the 5173
-// that `task app:dev` and Tauri's window use.
-const port = 5174;
+// The dev server gets a port of its own, never the 5173 that `task app:dev`
+// and Tauri's window use, and one per run, so checks in two worktrees at once
+// don't meet. The workers inherit the run's choice through the environment.
+const port = Number((process.env.LAYOUT_PORT ??= String(20000 + (process.pid % 20000))));
 
 // LAYOUT_WEBKIT=1 runs the suite in WebKit too, by hand on a Mac. Playwright's
 // WebKit build doesn't run on Arch, so `task check` runs Chromium only.
