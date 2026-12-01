@@ -295,7 +295,7 @@ fn change_policy(
     };
     let mut known = None;
     let mut opened = None;
-    let result = ctx.store()?.write(|tx| {
+    let result = ctx.store_write(|tx| {
         let workspace = optional_workspace(tx, &locator)?;
         let Some(name) = named else {
             let event =

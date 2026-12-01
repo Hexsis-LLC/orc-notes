@@ -236,10 +236,12 @@ pub fn start(
         }
     }
     let now = clock::now();
+    // The machine it runs on, when this one is connected; none otherwise.
+    let machine = crate::machine::this_machine(conn)?;
     conn.execute(
-        "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at)
-         VALUES (?1, ?2, ?3, ?4, ?4)",
-        params![workspace.id, name, harness, now],
+        "INSERT INTO sessions (workspace_id, name, harness, created_at, last_activity_at, machine_id)
+         VALUES (?1, ?2, ?3, ?4, ?4, ?5)",
+        params![workspace.id, name, harness, now, machine],
     )?;
     let id = conn.last_insert_rowid();
     record_event(conn, id, EventKind::Started, None, start_details(0))?;

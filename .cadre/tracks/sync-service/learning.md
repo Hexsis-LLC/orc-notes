@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":3,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":3,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
 - Spec revision: 3
-- Plan revision: 3
+- Plan revision: 4
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -23,6 +23,7 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 Reassessed in revision 2 against refresh `20261130d`'s pattern text: `actionable-refusals` gained rules on ties, commands that aren't commands, advice only the person can follow, and scripts' refusals, and both it and `core-invariant-guards` follow the rename to `orcnotes`; their applicability to this track is unchanged. The patterns came from the CLI's tracks. Phase 1 builds a separate service with no core rules, so only `actionable-refusals` applies there, to the service's own start-up refusals and error codes.
 
 Reassessed in refresh `20261201`: `actionable-refusals` gained the install-advice rule (quick records from PR #69) and the sync service's start-up refusals (this track's phase 1), so its hash moves from `feb5822d…` to `4800e090…`. `orcnotes-sync unlock`, which review round 2 removed, leaves the constraints. `core-invariant-guards` and `scope-guards-to-the-change` are unchanged and still apply from phase 4. The same refresh brings `.cadre/product.md`, `tech-stack.md`, and `guidelines.md` up to date with the sync decisions, the service crate and its dependency boundary, the network uses, and CI, as Phase 1's "What the Cadre refresh must change before phase 2" lists; the spec and plan are unchanged.
+Reassessed in revision 4: phase 3 gains three tasks from PR #77's fix round; the patterns, their hashes, and their applicability are unchanged.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the sync service
@@ -125,4 +126,105 @@ Searched every doc, ADR, dated record, the skill, `README.md`, `AGENTS.md`, and 
 ### Phase completion
 
 - Commit: pending. Product commits `b742024` (service-core), `775fb2e` (machine-api), `7659230` (web-ui), `2f1b319` (limits), `7ee5456` (deploy), and `1c2e481` (decisions); `task check` passed on that tree. After `origin/main` (`c6c3a91`, PR #61) was merged in, `task check` failed once: `when_it_sends_more_than_its_burst_then_it_is_rate_limited` raced the bucket's refill of 20 a second. `1c39d84` stops the test clock (`ShiftedClock::stop`) in both rate-limit tests and widens the keep-alive test's window; `task check` then passed.
-- Human verification: pending. T1.8 waits for the owner's AC-011 checks on Coolify or Dokploy.
+- Human verification: passed, recorded 2026-12-01 against `de70ef7` (PR #68's merge; `crates/` and `deploy/` unchanged through `d8b0765`). The owner deployed build 0.3.1 from `main` on Dokploy at `https://orc.ex3.dev`, behind Dokploy's Traefik with Let's Encrypt, and the orchestrator checked AC-011: `/healthz` 200 in about 0.4 s from the orchestrator's Mac (0.13 s after TLS), HTTP 301 to HTTPS, the security headers, 401 without a token, sign-in, a machine `check` connecting in 0.41 s with slot 1, and `/v1/stream` over HTTP/2 with `hello` and `machines` at 0.45 s and keep-alives at 15.45, 30.45, and 45.45 s, so Traefik doesn't buffer. Not in the relayed report: a five-minute hold and a refusal after removal. The owner waived both on 2026-12-01, through the orchestrator: "Record the deploy check as passed with those two parts waived on your say; the automated tests cover the removal refusal." So T1.8 passed with those two parts waived, not checked against the deployed service; the in-process tests cover the refusal after removal (`crates/orcnotes-sync-server/tests/machines.rs` and `stream_races.rs`, the CLI's `tests/sync_connect.rs`, and the app's `tests/sync.rs`). Cadre refused to record this on T1.8 ("cannot record verification from completed"), so the execution record's verification still reads "recorded passed"; this note and the [decision](../../../docs/product-decisions.md#accept-the-sync-services-deploy-check-with-two-parts-waived) are the record of the waiver.
+- **Cloudflare:** a proxied (orange-cloud) record gave an invalid-certificate error until the owner switched it to DNS only. Behind Cloudflare's proxy the rate limits would also count Cloudflare's edge address, since the service reads the last `X-Forwarded-For` hop. Phase 2's guide recommends DNS only, or Full (strict) SSL with the proxy, and phase 2 adds no `CF-Connecting-IP` support (see phase 2's decisions).
+
+## Phase 2: Connecting machines, identity, and the operation catalogue
+
+### Inputs read
+
+- Phase 1's learning above, the Pattern Seed, the spec and plan (revision 3), `plan-v4.md`, ADRs 0002 to 0007, 0010, and 0015 to 0018, `docs/development/writing-tests.md`, `cli.md`, `desktop-app.md`, and the code the phase changes.
+
+### Task observations
+
+- T2.1 (`43a3bdb`): `crates/orcnotes-sync-client`, on ureq 3.5.2 (`rustls-no-provider`, `platform-verifier`, `json`) with rustls 0.23.46 and ring as an explicit dependency, so ureq brings no bundled root certificates. `orcnotes sync connect`, `sync status`, and `sync disconnect --reason` call its `connection` module, which the app shares; the core keeps `sync.json` and the 0600 `sync-token` (`core::sync::settings`) and makes no request. The `sync` commands are `Kind::Skills`, so neither the skill gate nor `SYNC_MACHINE_REMOVED` holds them. A 502 is retried once at once; a connect whose retry is refused says the first try may have used the token.
+- T2.2 (`f41577a`): the app's sync worker (`src-tauri/src/sync.rs`) holds the stream on its own thread, reading keep-alives too (`stream::Item::KeepAlive`), so a connect or disconnect is noticed within 15 seconds; reconnect waits 1, 2, 4, 8, 16, then 30 seconds, and a 40-second read limit catches silence. `sync_status` makes no request. Settings › Sync is `SyncSettings.svelte`; the app's Disconnect records a fixed reason rather than asking.
+- T2.3 (`9453fca`): schema 6. Global IDs come from insert triggers calling functions every core connection registers (`sync::scope::register`); `Store::write` runs each write in one scope with one time, and the scope records new rows' IDs and numbers, or hands back recorded ones on replay. No insert in the core changed. Short IDs by slot (`numbering.rs`, `instructions.number` through a trigger); machines, `--runs-on`, `machine add`, `workspace link` with `WORKSPACE_NOT_LINKED`, and idle-after setting events.
+- T2.4 and T2.5 (`65cb15d`): operations record the command as given, with file inputs, `new`, `refs`, `expect`, and `effects`, in `Context::store_write`; replay parses the words and runs the same command code in the operation's scope (`orcnotes::operations::replay`). The CLI crate is a library too. `tests/replay.rs` replays a recorded day of work touching every write kind into an empty database, and every table but the machine's own matches. Review round 1 replaced the words with typed operations; see below.
+
+### Licences of the new crates (NFR-006)
+
+Read from each crate's `Cargo.toml` in the registry on 2026-12-01; all are MIT-compatible.
+
+| Crate | Version | Licence |
+| --- | --- | --- |
+| ureq | 3.5.2 | MIT OR Apache-2.0 |
+| ureq-proto | 0.7.1 | MIT OR Apache-2.0 |
+| utf8-zero | 0.8.1 | MIT OR Apache-2.0 |
+| cookie_store (locked, not built) | 0.22.1 | MIT OR Apache-2.0 |
+| document-features (locked, not built) | 0.2.12 | MIT OR Apache-2.0 |
+| litrs (locked, not built) | 1.1.0 | MIT OR Apache-2.0 |
+
+Already in `Cargo.lock` and newly used: rustls 0.23.46 (Apache-2.0 OR ISC OR MIT), rustls-platform-verifier 0.7.1 (MIT OR Apache-2.0), ring 0.17.14, and uuid 1.29.3 (`v7`) in the core.
+
+### Decisions and corrections
+
+- **Cloudflare, from T1.8:** phase 2 adds no `CF-Connecting-IP` support. The service sits behind the platform's Traefik, so it can't tell Cloudflare's header from one a client made up, and trusting it would let anyone pick the address their rate limit counts. The deploy guide recommends a DNS-only record, or Full (strict) behind the proxy, and says the rate limits then count Cloudflare's edge (`d94261a`). The guide is written for anyone who self-hosts, and deploys from `main` until a release has `deploy/sync/`.
+- The dependency-graph test now follows each workspace member's normal dependencies from its `Cargo.toml`, so the CLI and the app can dev-depend on the service for in-process tests (AC-012); a guard checks the CLI still reaches the client.
+- A raw rusqlite connection can't insert into a synced table, since the trigger's function isn't registered there; the CLI tests' `env.sql` opens the database through the core.
+- Holds are re-judged on replay in phase 2 and checked against `effects`; phase 4 applies `effects` instead (FR-019).
+- Operations are recorded only on a connected machine, and a workspace created before connecting has no create operation.
+- The existing tests changed only where they pin the schema version (5 to 6), the app's readable range (3 to 6), and the command and code lists; no behaviour test changed.
+
+### Review round 1 (PR #77)
+
+Two reviews of `7b878ff` (standards and spec; logic and security) found 7 Medium and 13 Low issues. The fixes are in `e1e25e8` (typed operations, sharing on connect, and most Lows), `21729a8` (instruction numbers), and `f147750` (the app following the CLI, and the reconnect wait).
+
+- **Typed operations ([ADR 0019](../../../docs/adr/0019-typed-sync-operations.md)):** the envelope and an `Operation` enum with one variant per write kind are in `orcnotes_core::sync::operation`, naming every row by global ID. The CLI maps a parsed command to its operation and back (`operations/map.rs`), so replay never runs the parser and can't run a command outside the catalogue, such as `sync disconnect`. A rename on another machine no longer breaks replay. `tests/replay.rs` checks exactly one operation per write.
+- **Share every workspace on connect** (owner decision, 2026-12-01: "Connecting a machine sends a snapshot of every workspace it has."): connecting records one `workspace.snapshot` per workspace not yet shared with that service. `sync connect` refuses with `SYNC_SHARE_UNCONFIRMED`, naming them, until `--share-workspaces` is given, and Settings › Sync lists them and says "Connect and share". FR-014 didn't need a revise: its clause on an existing local workspace staying separate concerns a checkout linking to a workspace made elsewhere.
+- **Instruction numbers:** slots alone didn't keep instructions apart, since instructions were numbered across the machine and numbers from before connecting use every last digit. Workspace instructions are now numbered per workspace by slot, global and harness ones end in 0, and connecting renumbers what it must and reports it (`renumbered`). ADRs 0003 and 0015 are amended.
+- **The app follows the CLI:** the data-folder watcher reads `sync.json` and `sync-token` each tick and tells the worker when they change.
+- **Reconnect waits** start again from one second only after a stream that sent `hello` or stayed up past the silence limit. The new silence test found that ureq reports a read timeout inside an I/O error of kind `Other`, so silence was being reported as a dropped connection; `stream::silence_or` now looks inside.
+- The Lows: a failed connect removes the token it stored; an address with user info is refused; `machine add` takes no session, since a machine belongs to no workspace (ADR 0004 note); machine-level writes carry no workspace; `workspace link` links only a workspace received from another machine whose remote matches; `--follow-up-runs-on`; `runs_on` is always printed; contract pins for `machine add`, `workspace link`, and `sync connect`; the Cloudflare section; Slot, Global ID, and Outbox in the glossary; `ActionButton`'s `type`; ADR notes moved to their right place; and each `--reason`'s help says where it's kept.
+
+### Review round 2 (PR #77)
+
+One review of `9b199fc` found 3 Medium and 5 Low issues.
+
+- **Snapshots could be steered** (`bdc98ec`): a crafted column name turned the insert into an upsert of any local row. `snapshot::apply` now checks the snapshot against this machine's own schema first, and `command_of` resolves every `Ref` only within the operation's workspace. The review's `pwned` case is a test.
+- **Connecting is all or nothing** (`a2a4361`): the share, the renumbering, and `sync.json` and `sync-token` are written in one transaction, so a failure after the service took the connect token leaves the machine unconnected, and says the token is used up. Chosen over retrying the share on later writes, since a half-connected machine would record operations no other machine can receive.
+- **Old instruction numbers** (`a2a4361`): renumbering backs up with `VACUUM INTO`, keeps each move in `instruction_renumbers`, and refuses an old short ID with `INSTRUCTION_RENUMBERED`. A workspace instruction ending in 0 now moves to the next number in its workspace that doesn't end in 0, not one in the slot, so the plan is known before the service gives the slot and can be shown first. The owner allowed the app to renumber on connect, shown first ("Allow it, shown first", 2026-12-01).
+- The Lows: `expect` and `effects` typed in the core (`c9d44ae`); unknown fields refused (`7364102`); the wording of decision 4 (`b48ea5a`); a CLI disconnect shown at once (`be8bbb7`); and the app sending exactly what it showed (`a2a4361`).
+
+### Review round 3 (PR #77)
+
+One review of `fa12b1e` found 1 Medium and 4 Low issues; the owner chose to fix them, then hold the full final round.
+
+- **Old global numbers** (`a1263a1`): a renumbered global or harness instruction's old number was refused in every workspace, so a received workspace's own `i1` answered "now i10". The refusal now holds outside any workspace, and in a workspace only when this machine held it when it renumbered and no instruction of the workspace has the number. Replay is never refused, since it names rows by global ID. The cost: in a workspace this machine held, another machine can later number an instruction `i<N>` that was once this machine's global `i<N>`, and then the stale short ID names that instruction.
+- **Crash during connect** (`5db0538`): the settings files are now written after the share commits, not inside its transaction, so a crash leaves the machine unconnected rather than connected with nothing shared. A committed share is kept, and connecting again to that service shares nothing twice. A marker checked on open was rejected: a reader, such as the app's watcher, would see a connect's files before its transaction committed.
+- **Snapshots** (`a780d7c`): machine rows that no session or entry names are refused, and moving ids past this database's uses `checked_add`.
+- **The skill** (`f48557c`): agents show the user both the workspaces and every renumbering before `--share-workspaces`.
+
+### Notes for phase 3
+
+- **The envelope the service sends back:** `Envelope::from_json` refuses any field it doesn't know, by reading the envelope, writing it again, and comparing. The service adds `seq` and `received_at` to each operation it stores. The stream must carry them beside the envelope, as `{seq, received_at, envelope}`, or the receiving side must take them off before `from_json`; sent inline in the envelope, every received operation would be refused.
+
+### Final round (PR #77)
+
+Two reviews of `8bf9983` found 4 Medium and 13 Low issues; the owner chose to fix them all in the PR, then hold one more round.
+
+- **Disconnecting is a pause** (owner decision, 2026-12-02, "A pause"; `8ca1fa4`): a disconnected machine keeps writing as the connection it paused, in its slot, and records every write. `machine_seq` is counted per machine. Connecting again settles the backlog in the share's transaction: kept for the same machine and service; sent as the new machine after a removal and re-add; dropped for another service, which is a fresh first connect. This replaces the open question on writes while disconnected.
+- **A machine's own share** (`64f19a0`): connecting records one `machine.snapshot` with the machine's global and harness instructions and global friction policies, under the same confirmation. Receivers keep it in `received_machine_shares`, read-only, and apply none of it.
+- **Old global numbers** (`48f0fa6`): a per-workspace `instruction_floor`, carried by the snapshot, keeps every machine numbering a held workspace's instructions above the old global numbers, so an old number always answers with a pointer. This replaces round 3's trade-off.
+- **Snapshot checks** (`ff8a2cf`, `0139691`): a table selected by workspace must carry `workspace_id`, friction policies must be the workspace's, and short-ID numbers stay below `NUMBER_CEILING`, 10^12; `number_after` refuses rather than overflows. A renumbering with no backup before it is refused (`282d259`).
+- The other Lows: the four refusals' details pinned (`e0dccad`), ADR 0019 on why a snapshot ships rows, with replay refusing another schema's (`5bbcfac`), the glossary (`11ea467`), the deploy guide on `v0.3.2` and certificate renewals (`d677905`, and the README on main in `45c61e9`), ADR 0007's reference and the views test (`ea9d4b2`), the skill's leading command and Settings' button order and divider (in `64f19a0`).
+
+### Fix round (PR #77)
+
+One review of `8bf9983..8a9a2a7` found 3 Medium and 3 Low issues. The owner chose "Merge now, fix first in phase 3" (2026-12-02): the Lows are fixed in the PR (`2f84d46`, `d5b29c7`, `bf591d7`), and the Mediums, none reachable until phase 3 sends anything, are phase 3's first tasks:
+
+- [#82](https://github.com/Hexsis-LLC/orc-notes/issues/82): a workspace created after connecting gets no instruction floor, so another machine can take an old global number there, and on this machine the number points at the global instruction.
+- [#83](https://github.com/Hexsis-LLC/orc-notes/issues/83): a removed machine that disconnects is paused, keeps numbering in a slot the service has freed, and a re-add adopts its writes under a new slot. The orchestrator ruled, under decision 12 of "Build sync to the approved plan" (a removed machine's CLI refuses writes): disconnecting a removed connection means leaving, not a pause, and re-adding it is a fresh first connect, with a full snapshot and a new identity.
+- [#84](https://github.com/Hexsis-LLC/orc-notes/issues/84): leaving a service for another and coming back keeps the old service's `shared:` and `machine_seq:` keys, so the return shares nothing, loses the dropped writes, and leaves a sequence gap.
+
+### Open questions for later phases
+
+- **Phase 3, the app applying operations:** replay runs command code in the `orcnotes` library. The app either links that library or the replay moves into the core (ADR 0019).
+- **Phase 3 or 4, two machines with workspaces of the same name:** workspace names are unique on a machine, so applying another machine's snapshot of `orc-notes` beside a local `orc-notes` conflicts. Whether to rename, merge, or refuse may be the owner's call.
+- **Phase 3, another machine's global instruction changes:** replay applies an `instructions.add`, `edit`, or `remove` of a global or harness instruction as this machine's own. Phase 3 must apply them to the sender's share in `received_machine_shares`, read-only, never to this machine's instructions.
+
+### Phase completion
+
+- Product commits `43a3bdb` (cli-connect), `f41577a` (app-connect), `9453fca` (schema-6), `65cb15d` (operations), with `d94261a` (the deploy guide) and `d4629c0` (`skills-lock.json` from `task setup`); `task check` passed before each.
+- Human verification: pending. T2.6 waits for the owner to connect the MacBook and the Arch laptop from the CLI and from Settings › Sync to the deployed service, see both Live in the web UI and both apps, read `sync status`, and read the migration's backup and the replay test.
+

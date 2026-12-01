@@ -82,6 +82,9 @@ impl FromStr for NextBy {
 pub struct NextStep {
     text: String,
     by: NextBy,
+    /// The machine it runs on, by name, when `--runs-on` named one
+    /// (sync-service FR-014).
+    runs_on: Option<String>,
 }
 
 impl NextStep {
@@ -105,7 +108,20 @@ impl NextStep {
         Ok(NextStep {
             text: text.to_owned(),
             by: by.parse()?,
+            runs_on: None,
         })
+    }
+
+    /// The same next step, run on the machine `runs_on` names; written, the
+    /// name must be a machine this one knows (`MACHINE_UNKNOWN`).
+    pub fn runs_on(mut self, runs_on: Option<&str>) -> NextStep {
+        self.runs_on = runs_on.map(str::to_owned);
+        self
+    }
+
+    /// The machine it runs on, by name, if one was named.
+    pub fn machine(&self) -> Option<&str> {
+        self.runs_on.as_deref()
     }
 
     pub fn text(&self) -> &str {
@@ -129,24 +145,41 @@ pub(crate) fn current(conn: &Connection, row: i64) -> Result<Option<(String, Nex
     stored.map(|(text, by)| Ok((text, by.parse()?))).transpose()
 }
 
-/// Whether `next` is the next step the entry already has.
+/// Whether `next` is the next step the entry already has, on the same
+/// machine.
 pub(crate) fn is_current(conn: &Connection, row: i64, next: &NextStep) -> Result<bool> {
-    Ok(current(conn, row)?.is_some_and(|(text, by)| text == next.text && by == next.by))
+    let runs_on: Option<String> = conn.query_row(
+        "SELECT (SELECT m.name FROM machines m WHERE m.id = e.runs_on) FROM entries e WHERE e.id = ?1",
+        [row],
+        |r| r.get(0),
+    )?;
+    let same_machine = match (&runs_on, &next.runs_on) {
+        (None, None) => true,
+        (Some(stored), Some(named)) => stored.eq_ignore_ascii_case(named),
+        _ => false,
+    };
+    Ok(same_machine
+        && current(conn, row)?.is_some_and(|(text, by)| text == next.text && by == next.by))
 }
 
 /// Writes `next` as the entry's next step, or clears it for `None`, setting
 /// when it changed and the highest log line row in the database, which drift
 /// counts from (ADR 0010).
 pub(crate) fn write(conn: &Connection, row: i64, next: Option<&NextStep>) -> Result<()> {
+    let runs_on = next
+        .and_then(NextStep::machine)
+        .map(|name| crate::machine::resolve(conn, name))
+        .transpose()?;
     conn.execute(
         "UPDATE entries SET next_step = ?2, next_by = ?3, next_step_changed_at = ?4,
-                next_step_log_mark = (SELECT MAX(id) FROM log_lines)
+                next_step_log_mark = (SELECT MAX(id) FROM log_lines), runs_on = ?5
           WHERE id = ?1",
         params![
             row,
             next.map(NextStep::text),
             next.map(|next| next.by.as_str()),
-            clock::now()
+            clock::now(),
+            runs_on
         ],
     )?;
     Ok(())

@@ -1,0 +1,607 @@
+//! The app's sync worker and its three commands, against the phase 1 sync
+//! service started in process (sync-service FR-013, AC-013).
+
+mod support;
+
+use orcnotes_core::sync::settings::Files;
+use orcnotes_desktop::commands;
+use orcnotes_desktop::state::AppState;
+use orcnotes_desktop::sync::{Live, Stream, backoff};
+use serde_json::Value;
+use std::time::{Duration, Instant};
+use support::sync_service::SyncService;
+use tempfile::TempDir;
+
+/// An app state on an empty data folder, with its Claude Code folder.
+fn app() -> (TempDir, TempDir, AppState) {
+    let dir = tempfile::tempdir().unwrap();
+    let (state, home) = support::state(dir.path());
+    (dir, home, state)
+}
+
+/// Starts the state's sync worker.
+fn start_worker(state: &AppState) {
+    state.sync().spawn(state.dir(), || {});
+}
+
+/// Starts the state's sync worker and the data-folder watcher that tells it
+/// when the settings files change, as the app does.
+fn start_following(state: &AppState) {
+    start_worker(state);
+    let sync = state.sync().clone();
+    let dir = state.dir().to_path_buf();
+    orcnotes_desktop::watcher::spawn(
+        state.dir().to_path_buf(),
+        || {},
+        move |held| {
+            sync.settings_files_changed(&dir, held);
+        },
+    );
+}
+
+/// The settings files of the state's data folder, as the CLI writes them.
+fn cli_files(state: &AppState) -> Files {
+    Files::in_dir(state.dir())
+}
+
+/// Waits up to ten seconds for the worker to know what `done` asks for.
+fn wait_for(state: &AppState, done: impl Fn(&Live) -> bool) -> Live {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let live = state.sync().live();
+        if done(&live) || Instant::now() > deadline {
+            return live;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn is_live(live: &Live) -> bool {
+    matches!(live.stream, Stream::Live { .. })
+}
+
+/// A machine added on a running service and connected through the app.
+struct Connected {
+    service: SyncService,
+    uid: String,
+    _dir: TempDir,
+    _home: TempDir,
+    state: AppState,
+}
+
+fn connected() -> Connected {
+    let service = SyncService::start();
+    let (uid, token) = service.add_machine("mac");
+    let (dir, home, state) = app();
+    commands::sync_connect(
+        &state,
+        &service.url(),
+        &token,
+        Vec::new(),
+        Default::default(),
+        Vec::new(),
+    )
+    .unwrap();
+    Connected {
+        service,
+        uid,
+        _dir: dir,
+        _home: home,
+        state,
+    }
+}
+
+mod given_the_reconnect_waits {
+    use super::*;
+
+    #[test]
+    fn then_they_double_from_one_second() {
+        let waits: Vec<u64> = (1..=5).map(|attempt| backoff(attempt).as_secs()).collect();
+        assert_eq!(waits, [1, 2, 4, 8, 16]);
+    }
+
+    #[test]
+    fn then_they_stop_at_thirty_seconds() {
+        assert_eq!(backoff(6).as_secs(), 30);
+    }
+
+    #[test]
+    fn then_a_long_run_of_attempts_still_waits_thirty_seconds() {
+        assert_eq!(backoff(500).as_secs(), 30);
+    }
+}
+
+mod given_a_machine_that_isnt_connected {
+    use super::*;
+
+    #[test]
+    fn when_the_worker_starts_then_its_stream_is_off() {
+        let (_dir, _home, state) = app();
+
+        start_worker(&state);
+
+        assert_eq!(state.sync().live().stream, Stream::Off);
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_it_isnt_connected() {
+        let (_dir, _home, state) = app();
+
+        let status = commands::sync_status(&state).unwrap();
+
+        assert_eq!(status["connected"], false);
+    }
+}
+
+mod given_a_connected_machine {
+    use super::*;
+
+    mod when_the_worker_starts {
+        use super::*;
+
+        fn act() -> (Connected, Live) {
+            let connected = connected();
+            start_worker(&connected.state);
+            let live = wait_for(&connected.state, |live| {
+                is_live(live) && !live.machines.is_empty()
+            });
+            (connected, live)
+        }
+
+        #[test]
+        fn then_its_stream_goes_live() {
+            let (_connected, live) = act();
+            assert!(is_live(&live), "{live:?}");
+        }
+
+        #[test]
+        fn then_the_service_shows_this_machine_live() {
+            let (_connected, live) = act();
+            let this = live.machines.iter().find(|machine| machine.this).unwrap();
+            assert_eq!(this.status, "live");
+        }
+
+        #[test]
+        fn then_its_status_command_says_live() {
+            let (connected, _) = act();
+            let status: Value = commands::sync_status(&connected.state).unwrap();
+            assert_eq!(status["stream"]["state"], "live");
+        }
+    }
+
+    #[test]
+    fn when_another_machine_is_added_then_the_worker_sees_it() {
+        let connected = connected();
+        start_worker(&connected.state);
+        wait_for(&connected.state, is_live);
+
+        connected.service.add_machine("omarchy");
+
+        let live = wait_for(&connected.state, |live| {
+            live.machines
+                .iter()
+                .any(|machine| machine.name == "omarchy")
+        });
+        assert!(
+            live.machines
+                .iter()
+                .any(|machine| machine.name == "omarchy")
+        );
+    }
+
+    #[test]
+    fn when_the_service_stops_then_the_worker_retries() {
+        let mut connected = connected();
+        start_worker(&connected.state);
+        wait_for(&connected.state, is_live);
+
+        connected.service.stop();
+
+        let live = wait_for(&connected.state, |live| {
+            matches!(live.stream, Stream::Retrying { .. })
+        });
+        assert!(matches!(live.stream, Stream::Retrying { .. }), "{live:?}");
+    }
+
+    mod when_the_admin_removes_it {
+        use super::*;
+
+        fn act() -> (Connected, Live) {
+            let connected = connected();
+            start_worker(&connected.state);
+            wait_for(&connected.state, is_live);
+            connected.service.remove_and_close(&connected.uid);
+            let live = wait_for(&connected.state, |live| live.stream == Stream::Removed);
+            (connected, live)
+        }
+
+        #[test]
+        fn then_the_worker_says_it_was_removed() {
+            assert_eq!(act().1.stream, Stream::Removed);
+        }
+
+        #[test]
+        fn then_the_connection_is_marked_removed_so_writes_refuse() {
+            let (connected, _) = act();
+            let status = commands::sync_status(&connected.state).unwrap();
+            assert!(status["connection"]["removed_at"].is_string());
+        }
+    }
+
+    mod when_it_disconnects {
+        use super::*;
+
+        fn act() -> (Connected, Live) {
+            let connected = connected();
+            start_worker(&connected.state);
+            wait_for(&connected.state, is_live);
+            commands::sync_disconnect(&connected.state, "Moving machines.").unwrap();
+            let live = wait_for(&connected.state, |live| live.stream == Stream::Off);
+            (connected, live)
+        }
+
+        #[test]
+        fn then_its_stream_shows_off() {
+            assert_eq!(act().1.stream, Stream::Off);
+        }
+
+        #[test]
+        fn then_the_service_no_longer_holds_its_stream() {
+            let (connected, _) = act();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while connected.service.is_live(&connected.uid) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            assert!(!connected.service.is_live(&connected.uid));
+        }
+
+        #[test]
+        fn then_its_status_isnt_connected() {
+            let (connected, _) = act();
+            let status = commands::sync_status(&connected.state).unwrap();
+            assert_eq!(status["connected"], false);
+        }
+    }
+
+    #[test]
+    fn when_it_connects_again_then_it_is_refused_as_already_connected() {
+        let connected = connected();
+        let token = connected.service.new_token(&connected.uid);
+
+        let refused = commands::sync_connect(
+            &connected.state,
+            &connected.service.url(),
+            &token,
+            Vec::new(),
+            Default::default(),
+            Vec::new(),
+        )
+        .unwrap_err();
+
+        assert_eq!(refused.code, "SYNC_ALREADY_CONNECTED");
+    }
+}
+
+mod given_the_app_following_a_machine_that_isnt_connected {
+    use super::*;
+
+    #[test]
+    fn when_the_cli_connects_it_then_the_apps_stream_goes_live() {
+        let service = SyncService::start();
+        let (_uid, token) = service.add_machine("mac");
+        let (_dir, _home, state) = app();
+        start_following(&state);
+        std::thread::sleep(orcnotes_desktop::watcher::INTERVAL * 2);
+
+        orcnotes_sync_client::connection::connect(
+            &cli_files(&state),
+            &service.url(),
+            &token,
+            orcnotes_sync_client::connection::Share::Everything,
+        )
+        .unwrap();
+
+        let live = wait_for(&state, is_live);
+        assert!(is_live(&live), "{live:?}");
+    }
+}
+
+mod given_the_app_following_a_connected_machine {
+    use super::*;
+
+    fn setup() -> Connected {
+        let connected = connected();
+        start_following(&connected.state);
+        wait_for(&connected.state, is_live);
+        connected
+    }
+
+    #[test]
+    fn when_the_cli_disconnects_it_then_the_apps_stream_shows_off() {
+        let connected = setup();
+
+        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
+            .unwrap();
+
+        let live = wait_for(&connected.state, |live| live.stream == Stream::Off);
+        assert_eq!(live.stream, Stream::Off);
+    }
+
+    #[test]
+    fn when_the_cli_disconnects_it_then_the_service_no_longer_holds_its_stream() {
+        let connected = setup();
+
+        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
+            .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while connected.service.is_live(&connected.uid) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!connected.service.is_live(&connected.uid));
+    }
+
+    #[test]
+    fn when_the_admin_removes_it_and_the_cli_connects_it_again_then_the_apps_stream_goes_live() {
+        let connected = setup();
+        connected.service.remove_and_close(&connected.uid);
+        wait_for(&connected.state, |live| live.stream == Stream::Removed);
+        let files = cli_files(&connected.state);
+        orcnotes_sync_client::connection::disconnect(&files, "Removed on the service.").unwrap();
+        let (_uid, token) = connected.service.add_machine("mac-again");
+
+        orcnotes_sync_client::connection::connect(
+            &files,
+            &connected.service.url(),
+            &token,
+            orcnotes_sync_client::connection::Share::Everything,
+        )
+        .unwrap();
+
+        let live = wait_for(&connected.state, is_live);
+        assert!(is_live(&live), "{live:?}");
+    }
+}
+
+/// A stand-in for the service's stream: it accepts every connection and
+/// answers with a stream's headers, then holds the connection open and sends
+/// nothing, or closes it at once.
+fn stand_in(close_at_once: bool) -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for connection in listener.incoming() {
+            let Ok(mut connection) = connection else {
+                continue;
+            };
+            let mut request = BufReader::new(connection.try_clone().unwrap());
+            let mut line = String::new();
+            while request.read_line(&mut line).is_ok_and(|read| read > 0) && line != "\r\n" {
+                line.clear();
+            }
+            let _ = connection.write_all(
+                b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncache-control: no-cache\r\n\r\n",
+            );
+            let _ = connection.flush();
+            if !close_at_once {
+                held.push(connection);
+            }
+        }
+    });
+    url
+}
+
+/// A connected machine whose settings point at a stand-in for the stream.
+fn pointed_at_stand_in(close_at_once: bool) -> Connected {
+    let connected = connected();
+    let files = cli_files(&connected.state);
+    let mut settings = files.read().unwrap();
+    settings.connection.as_mut().unwrap().service.url = stand_in(close_at_once);
+    files.write(&settings).unwrap();
+    connected
+}
+
+mod given_a_stream_that_opens_then_sends_nothing {
+    use super::*;
+    use orcnotes_sync_client::stream;
+
+    #[test]
+    fn when_it_stays_silent_past_the_limit_then_reading_it_fails_as_silent() {
+        let url = orcnotes_sync_client::ServiceUrl::parse(&stand_in(false)).unwrap();
+        let mut events = stream::open(
+            &url,
+            "token",
+            orcnotes_sync_client::INTERACTIVE,
+            Duration::from_millis(200),
+        )
+        .unwrap();
+
+        let ended = events.next_item();
+
+        assert_eq!(
+            ended,
+            Err(orcnotes_sync_client::Failure::Unreachable(
+                "the stream went silent".to_owned()
+            ))
+        );
+    }
+
+    #[test]
+    fn when_the_worker_holds_it_then_it_retries_saying_the_stream_went_silent() {
+        let connected = pointed_at_stand_in(false);
+        connected
+            .state
+            .sync()
+            .spawn_with(connected.state.dir(), Duration::from_millis(200), || {});
+
+        let live = wait_for(&connected.state, |live| {
+            matches!(live.stream, Stream::Retrying { .. })
+        });
+
+        assert!(
+            matches!(&live.stream, Stream::Retrying { why, .. } if why.contains("went silent")),
+            "{live:?}"
+        );
+    }
+}
+
+#[test]
+fn given_the_silence_limit_then_it_is_40_seconds() {
+    assert_eq!(
+        orcnotes_sync_client::stream::SILENCE,
+        Duration::from_secs(40)
+    );
+}
+
+mod given_a_stream_that_opens_then_closes_before_its_hello {
+    use super::*;
+
+    #[test]
+    fn when_it_closes_twice_then_the_worker_waits_longer_the_second_time() {
+        let connected = pointed_at_stand_in(true);
+        connected
+            .state
+            .sync()
+            .spawn_with(connected.state.dir(), Duration::from_millis(200), || {});
+
+        let live = wait_for(&connected.state, |live| {
+            matches!(
+                live.stream,
+                Stream::Retrying {
+                    retry_in_seconds: 2,
+                    ..
+                }
+            )
+        });
+
+        assert!(
+            matches!(
+                live.stream,
+                Stream::Retrying {
+                    retry_in_seconds: 2,
+                    ..
+                }
+            ),
+            "{live:?}"
+        );
+    }
+}
+
+/// Adds the workspace `orc-notes` to the state's database, as the CLI does.
+fn with_workspace(state: &AppState) {
+    let mut store = orcnotes_core::Store::open(state.dir()).unwrap();
+    store
+        .write(|tx| {
+            orcnotes_core::workspace::init(
+                tx,
+                &orcnotes_core::detect::Locator::Named("orc-notes".to_owned()),
+                None,
+                &orcnotes_core::workspace::InitSource::Empty,
+            )
+        })
+        .unwrap();
+}
+
+mod given_a_machine_with_a_workspace_that_isnt_connected {
+    use super::*;
+
+    fn setup() -> (SyncService, String, TempDir, TempDir, AppState) {
+        let service = SyncService::start();
+        let (_uid, token) = service.add_machine("mac");
+        let (dir, home, state) = app();
+        with_workspace(&state);
+        (service, token, dir, home, state)
+    }
+
+    #[test]
+    fn when_its_status_is_read_then_it_lists_the_workspace_connecting_shares() {
+        let (_service, _token, _dir, _home, state) = setup();
+
+        let status = commands::sync_status(&state).unwrap();
+
+        assert_eq!(status["to_share"], serde_json::json!(["orc-notes"]));
+    }
+
+    #[test]
+    fn when_it_connects_listing_nothing_then_it_is_refused_as_unconfirmed() {
+        let (service, token, _dir, _home, state) = setup();
+
+        let refused = commands::sync_connect(
+            &state,
+            &service.url(),
+            &token,
+            Vec::new(),
+            Default::default(),
+            Vec::new(),
+        )
+        .unwrap_err();
+
+        assert_eq!(refused.code, "SYNC_SHARE_UNCONFIRMED");
+    }
+
+    #[test]
+    fn when_it_connects_listing_what_it_was_shown_then_it_connects() {
+        let (service, token, _dir, _home, state) = setup();
+
+        let status = commands::sync_connect(
+            &state,
+            &service.url(),
+            &token,
+            vec!["orc-notes".to_owned()],
+            Default::default(),
+            Vec::new(),
+        )
+        .unwrap();
+
+        assert_eq!(status["connected"], true);
+    }
+}
+
+#[test]
+fn given_a_database_it_cant_read_when_its_status_is_read_then_it_says_so() {
+    let (_dir, _home, state) = app();
+    with_workspace(&state);
+    let raw =
+        rusqlite::Connection::open(state.dir().join(orcnotes_core::store::DATABASE_FILE)).unwrap();
+    raw.execute_batch("PRAGMA foreign_keys = OFF; DROP TABLE instructions;")
+        .unwrap();
+    drop(raw);
+
+    let status = commands::sync_status(&state);
+
+    assert!(status.is_err());
+}
+
+mod given_a_live_worker_whose_machine_the_cli_disconnects {
+    use super::*;
+
+    /// A live worker, the machine disconnected with the CLI, and the
+    /// watcher's report of the change.
+    fn act() -> (Connected, bool) {
+        let connected = connected();
+        start_worker(&connected.state);
+        wait_for(&connected.state, is_live);
+        orcnotes_sync_client::connection::disconnect(&cli_files(&connected.state), "From the CLI.")
+            .unwrap();
+        let dir = connected.state.dir().to_path_buf();
+        let changed = connected
+            .state
+            .sync()
+            .settings_files_changed(&dir, orcnotes_desktop::sync::settings_held(&dir));
+        (connected, changed)
+    }
+
+    #[test]
+    fn when_the_watcher_reports_it_then_the_stream_shows_off_at_once() {
+        let (connected, _) = act();
+        assert_eq!(connected.state.sync().live().stream, Stream::Off);
+    }
+
+    #[test]
+    fn when_the_watcher_reports_it_then_it_says_what_it_shows_changed() {
+        let (_, changed) = act();
+        assert!(changed);
+    }
+}

@@ -40,9 +40,11 @@ fn config() -> Value {
 mod given_the_registered_commands {
     use super::*;
 
-    // Pinned: every command is a door through the read-only boundary.
+    // Pinned: every command is a door through the read-only boundary. The
+    // three sync commands manage the sync connection, Orc Notes' own
+    // management (ADR 0007's 2026-12-01 note).
     #[test]
-    fn then_they_are_exactly_the_contracts_31() {
+    fn then_they_are_exactly_the_contracts_34() {
         assert_eq!(
             COMMANDS,
             [
@@ -77,6 +79,9 @@ mod given_the_registered_commands {
                 "data_move_record",
                 "platform",
                 "quit_app",
+                "sync_status",
+                "sync_connect",
+                "sync_disconnect",
             ]
         );
     }

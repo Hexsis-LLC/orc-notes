@@ -7,10 +7,12 @@ pub mod fog;
 pub mod friction;
 pub mod instructions;
 pub mod log;
+pub mod machine;
 pub mod map;
 pub mod reference;
 pub mod session;
 pub mod skills;
+pub mod sync;
 pub mod update;
 pub mod workflow;
 pub mod workspace;
@@ -52,5 +54,7 @@ fn dispatch(command: &Command, ctx: &mut Context) -> CommandResult {
         Command::Show(args) => reference::show(args, ctx),
         Command::Skills(command) => skills::run(command, ctx),
         Command::Update(args) => update::run(args),
+        Command::Sync(command) => sync::run(command),
+        Command::Machine(command) => machine::run(command, ctx),
     }
 }

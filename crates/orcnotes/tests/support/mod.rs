@@ -3,6 +3,8 @@
 //! and repository.
 #![allow(dead_code)]
 
+pub mod sync_service;
+
 use assert_cmd::Command;
 use orcnotes_core::version::FIELDS;
 use serde_json::Value;
@@ -358,8 +360,10 @@ impl Env {
     /// Runs SQL directly on the environment's database, such as to age rows
     /// for a staleness rule. Opens the database the CLI already created.
     pub fn sql(&self, sql: &str) {
-        let conn = rusqlite::Connection::open(self.data.join("orcnotes.db")).unwrap();
-        conn.execute_batch(sql).unwrap();
+        // Through the core's store, whose connection has the functions the
+        // schema's triggers call (schema 6).
+        let store = orcnotes_core::Store::open(&self.data).unwrap();
+        store.connection().execute_batch(sql).unwrap();
     }
 
     /// A folder outside any repository.

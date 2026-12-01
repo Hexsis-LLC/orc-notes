@@ -15,15 +15,31 @@ pub fn format(at: OffsetDateTime) -> String {
         .expect("a UTC time always formats")
 }
 
-/// The current time as stored text.
+/// The current time as stored text. Inside a write it's the write's own
+/// time, which its caller gave it, so every row the write touches carries
+/// one time and a replayed write the time it was written
+/// ([`crate::sync::scope`]).
 pub fn now() -> String {
+    crate::sync::scope::time().unwrap_or_else(system_now)
+}
+
+/// The current instant: the write's own time inside a write, so the rules a
+/// write judges use the writer's clock; otherwise this machine's clock.
+fn instant() -> OffsetDateTime {
+    crate::sync::scope::time()
+        .and_then(|time| OffsetDateTime::parse(&time, &Rfc3339).ok())
+        .unwrap_or_else(OffsetDateTime::now_utc)
+}
+
+/// This machine's clock as stored text, ignoring any write in progress.
+pub fn system_now() -> String {
     format(OffsetDateTime::now_utc())
 }
 
 /// The time `seconds` before now, as stored text. Staleness rules compare
 /// stored times with it, and tests use it to age rows.
 pub fn seconds_ago(seconds: i64) -> String {
-    format(OffsetDateTime::now_utc() - Duration::seconds(seconds))
+    format(instant() - Duration::seconds(seconds))
 }
 
 /// Parses an RFC 3339 time, in any offset, into stored text.
@@ -55,7 +71,7 @@ pub fn parse_duration(text: &str) -> Option<Duration> {
 /// The stored text of the time `duration` before now, or `None` when that
 /// time is out of range.
 pub fn ago(duration: Duration) -> Option<String> {
-    OffsetDateTime::now_utc().checked_sub(duration).map(format)
+    instant().checked_sub(duration).map(format)
 }
 
 /// How long before `now` the stored time `at` was, as a short relative age:
@@ -86,7 +102,7 @@ pub fn span(seconds: i64) -> String {
 pub fn seconds_since(at: &str) -> Option<i64> {
     OffsetDateTime::parse(at, &Rfc3339)
         .ok()
-        .map(|then| (OffsetDateTime::now_utc() - then).whole_seconds())
+        .map(|then| (instant() - then).whole_seconds())
 }
 
 /// How long ago the stored time `at` was, as [`age_at`] reads it from now.

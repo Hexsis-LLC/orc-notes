@@ -1,0 +1,1060 @@
+//! A workspace's snapshot (owner decision of 2026-12-01, "Share all on
+//! connect"): connecting a machine records, once, every row of each
+//! workspace it already has, so the operations that follow have a starting
+//! point on the owner's other machines.
+//!
+//! A snapshot copies the workspace's rows table by table with their history,
+//! and the machines its sessions and entries name. A reference to a row
+//! outside it becomes null where the column allows it, and a row that can't
+//! do without one is left out: a pending instruction or acknowledgement of
+//! a global or harness instruction, which apply only on their machine (rule
+//! 5). Those instructions, and the machine's global friction policies, go
+//! in its own share instead ([`take_machine`]), which other machines keep
+//! read-only, labelled ([`keep_machine_share`]). A log mark names the
+//! nearest earlier log line of the workspace. Applying a
+//! snapshot gives each row its own number plus the receiving table's highest,
+//! so a database that has none of them gets the writer's numbers, and keeps
+//! every global ID, short ID, and the history's operation and machine.
+
+use crate::error::{Error, ErrorCode, Result};
+use crate::sync::operation::{MachineSnapshot, SnapshotTable, WorkspaceSnapshot};
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Each table a snapshot carries, in the order it applies, with the rows of
+/// workspace `?1` it selects.
+const TABLES: &[(&str, &str)] = &[
+    (
+        "machines",
+        "SELECT * FROM machines WHERE id IN (
+             SELECT machine_id FROM sessions WHERE workspace_id = ?1
+             UNION SELECT runs_on FROM entries WHERE workspace_id = ?1)",
+    ),
+    ("workspaces", "SELECT * FROM workspaces WHERE id = ?1"),
+    ("workflows", "SELECT * FROM workflows WHERE workspace_id = ?1"),
+    (
+        "statuses",
+        "SELECT * FROM statuses WHERE workflow_id IN (SELECT id FROM workflows WHERE workspace_id = ?1)",
+    ),
+    (
+        "transitions",
+        "SELECT * FROM transitions WHERE workflow_id IN (SELECT id FROM workflows WHERE workspace_id = ?1)",
+    ),
+    ("sessions", "SELECT * FROM sessions WHERE workspace_id = ?1"),
+    ("workflow_changes", "SELECT * FROM workflow_changes WHERE workspace_id = ?1"),
+    ("instructions", "SELECT * FROM instructions WHERE workspace_id = ?1"),
+    (
+        "log_lines",
+        "SELECT * FROM log_lines WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    ),
+    ("entries", "SELECT * FROM entries WHERE workspace_id = ?1"),
+    (
+        "links",
+        "SELECT * FROM links WHERE entry_id IN (SELECT id FROM entries WHERE workspace_id = ?1)",
+    ),
+    (
+        "entry_versions",
+        "SELECT * FROM entry_versions WHERE entry_id IN (SELECT id FROM entries WHERE workspace_id = ?1)",
+    ),
+    ("fog_items", "SELECT * FROM fog_items WHERE workspace_id = ?1"),
+    (
+        "fog_events",
+        "SELECT * FROM fog_events WHERE fog_id IN (SELECT id FROM fog_items WHERE workspace_id = ?1)",
+    ),
+    (
+        "log_line_entries",
+        "SELECT * FROM log_line_entries WHERE log_line_id IN (
+             SELECT l.id FROM log_lines l JOIN sessions s ON s.id = l.session_id WHERE s.workspace_id = ?1)",
+    ),
+    (
+        "log_line_follow_ups",
+        "SELECT * FROM log_line_follow_ups WHERE log_line_id IN (
+             SELECT l.id FROM log_lines l JOIN sessions s ON s.id = l.session_id WHERE s.workspace_id = ?1)",
+    ),
+    (
+        "instruction_events",
+        "SELECT * FROM instruction_events WHERE instruction_id IN (
+             SELECT id FROM instructions WHERE workspace_id = ?1)",
+    ),
+    (
+        "pending_instructions",
+        "SELECT * FROM pending_instructions WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    ),
+    (
+        "instruction_acks",
+        "SELECT * FROM instruction_acks WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    ),
+    (
+        "session_events",
+        "SELECT * FROM session_events WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    ),
+    (
+        "workspace_setting_events",
+        "SELECT * FROM workspace_setting_events WHERE workspace_id = ?1",
+    ),
+    (
+        "checkpoints",
+        "SELECT * FROM checkpoints WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    ),
+    (
+        "checkpoint_items",
+        "SELECT * FROM checkpoint_items WHERE checkpoint_id IN (
+             SELECT c.id FROM checkpoints c JOIN sessions s ON s.id = c.session_id WHERE s.workspace_id = ?1)",
+    ),
+    ("friction_keys", "SELECT * FROM friction_keys WHERE workspace_id = ?1"),
+    (
+        "friction_occurrences",
+        "SELECT * FROM friction_occurrences WHERE key_id IN (SELECT id FROM friction_keys WHERE workspace_id = ?1)",
+    ),
+    (
+        "friction_settlements",
+        "SELECT * FROM friction_settlements WHERE key_id IN (SELECT id FROM friction_keys WHERE workspace_id = ?1)",
+    ),
+    ("friction_policies", "SELECT * FROM friction_policies WHERE workspace_id = ?1"),
+    (
+        "friction_policy_events",
+        "SELECT * FROM friction_policy_events WHERE workspace_id = ?1",
+    ),
+];
+
+/// The columns that only the machine that holds a row keeps.
+const LOCAL_COLUMNS: &[&str] = &["repo_root", "received_at"];
+
+/// The columns that mark a place in the log, which name the nearest earlier
+/// log line of the workspace when theirs isn't one.
+const LOG_MARKS: &[(&str, &str)] = &[
+    ("entries", "next_step_log_mark"),
+    ("checkpoints", "opened_log_mark"),
+];
+
+/// A table's references: column, the table it names, and whether the
+/// column may be null.
+fn references(conn: &Connection, table: &str) -> Result<Vec<(String, String, bool)>> {
+    let notnull: BTreeMap<String, bool> = {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT name, \"notnull\" FROM pragma_table_info('{table}')"
+        ))?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT \"from\", \"table\" FROM pragma_foreign_key_list('{table}')"
+    ))?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    rows.map(|row| {
+        let (column, target) = row?;
+        let nullable = !notnull.get(&column).copied().unwrap_or(false);
+        Ok((column, target, nullable))
+    })
+    .collect()
+}
+
+/// Whether a table numbers its rows with an `id` column.
+fn has_id(conn: &Connection, table: &str) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = 'id' AND pk = 1"),
+            [],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+fn json(value: ValueRef<'_>) -> Value {
+    match value {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(n) => Value::from(n),
+        ValueRef::Real(f) => Value::from(f),
+        ValueRef::Text(text) => Value::String(String::from_utf8_lossy(text).into_owned()),
+        ValueRef::Blob(_) => Value::Null,
+    }
+}
+
+/// Every row of workspace `workspace` that a snapshot carries.
+pub fn take(conn: &Connection, workspace: i64) -> Result<WorkspaceSnapshot> {
+    let tables = take_tables(conn, TABLES, Some(workspace))?;
+    let (name, remote_url): (String, Option<String>) = conn.query_row(
+        "SELECT name, remote_url FROM workspaces WHERE id = ?1",
+        [workspace],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(WorkspaceSnapshot {
+        name,
+        remote_url,
+        tables,
+    })
+}
+
+/// The rows each of `selects` picks, with `param` as its `?1` when given. A
+/// reference to a row outside them becomes null where the column allows it,
+/// a row that can't do without one is left out, and a log mark names the
+/// nearest earlier log line among them.
+fn take_tables(
+    conn: &Connection,
+    selects: &[(&str, &str)],
+    param: Option<i64>,
+) -> Result<Vec<SnapshotTable>> {
+    let mut tables: Vec<SnapshotTable> = Vec::new();
+    let mut ids: BTreeMap<String, BTreeSet<i64>> = BTreeMap::new();
+    for (table, select) in selects {
+        let mut stmt = conn.prepare(&format!("{select} ORDER BY rowid"))?;
+        let columns: Vec<String> = stmt
+            .column_names()
+            .map(str::to_owned)
+            .filter(|column| !LOCAL_COLUMNS.contains(&column.as_str()))
+            .collect();
+        let rows: Vec<Vec<Value>> = stmt
+            .query_map(params_from_iter(param), |row| {
+                Ok(columns
+                    .iter()
+                    .map(|column| row.get_ref(column.as_str()).map(json))
+                    .collect::<rusqlite::Result<Vec<_>>>())
+            })?
+            .map(|row| row?)
+            .collect::<rusqlite::Result<_>>()?;
+        let refs = references(conn, table)?;
+        let id_index = columns.iter().position(|c| c == "id");
+        // A table's own rows count as in the snapshot for references to it,
+        // such as an entry's parent.
+        if let Some(index) = id_index {
+            ids.insert(
+                (*table).to_owned(),
+                rows.iter().filter_map(|row| row[index].as_i64()).collect(),
+            );
+        }
+        let log_lines = ids.get("log_lines").cloned().unwrap_or_default();
+        let mut kept = Vec::new();
+        'rows: for mut row in rows {
+            for (column, target, nullable) in &refs {
+                let Some(index) = columns.iter().position(|c| c == column) else {
+                    continue;
+                };
+                let Some(value) = row[index].as_i64() else {
+                    continue;
+                };
+                if ids.get(target).is_some_and(|set| set.contains(&value)) {
+                    continue;
+                }
+                if LOG_MARKS.contains(&(*table, column.as_str())) {
+                    row[index] = log_lines
+                        .range(..=value)
+                        .next_back()
+                        .map_or(Value::Null, |line| Value::from(*line));
+                } else if *nullable {
+                    row[index] = Value::Null;
+                } else {
+                    continue 'rows;
+                }
+            }
+            kept.push(row);
+        }
+        if let Some(index) = id_index {
+            ids.insert(
+                (*table).to_owned(),
+                kept.iter().filter_map(|row| row[index].as_i64()).collect(),
+            );
+        }
+        tables.push(SnapshotTable {
+            table: (*table).to_owned(),
+            columns,
+            rows: kept,
+        });
+    }
+    Ok(tables)
+}
+
+/// The tables a machine's share carries, and the rows each selects: its
+/// global and harness instructions, with their history, and its global
+/// friction policies, with theirs.
+const MACHINE_TABLES: &[(&str, &str)] = &[
+    (
+        "instructions",
+        "SELECT * FROM instructions WHERE workspace_id IS NULL",
+    ),
+    (
+        "instruction_events",
+        "SELECT * FROM instruction_events WHERE instruction_id IN (
+             SELECT id FROM instructions WHERE workspace_id IS NULL)",
+    ),
+    (
+        "friction_policies",
+        "SELECT * FROM friction_policies WHERE scope = 'global'",
+    ),
+    (
+        "friction_policy_events",
+        "SELECT * FROM friction_policy_events WHERE scope = 'global'",
+    ),
+];
+
+/// This machine's global and harness instructions and global friction
+/// policies, with their history: what its share carries, for other
+/// machines to show read-only, labelled (decision 4 of "Build sync to the
+/// approved plan"). They apply only on this machine.
+pub fn take_machine(conn: &Connection) -> Result<MachineSnapshot> {
+    Ok(MachineSnapshot {
+        tables: take_tables(conn, MACHINE_TABLES, None)?,
+    })
+}
+
+/// What a machine's share shows: its global and harness instructions, by
+/// short ID, and its global friction policies, as `<kind>: <mode>`, `all`
+/// for the policy of every kind.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MachineShare {
+    pub instructions: Vec<String>,
+    pub friction_policies: Vec<String>,
+}
+
+impl MachineShare {
+    pub fn is_empty(&self) -> bool {
+        self.instructions.is_empty() && self.friction_policies.is_empty()
+    }
+}
+
+/// What this machine's share would show, with its instructions numbered as
+/// `renumbered` moves them.
+fn machine_share(
+    conn: &Connection,
+    renumbered: &[crate::instruction::Renumbered],
+) -> Result<MachineShare> {
+    let instructions: Vec<String> = {
+        let mut stmt = conn.prepare(
+            "SELECT 'i' || number FROM instructions
+              WHERE workspace_id IS NULL AND removed_at IS NULL ORDER BY number",
+        )?;
+        stmt.query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut instructions: Vec<String> = instructions
+        .into_iter()
+        .map(|id| {
+            renumbered
+                .iter()
+                .find(|moved| moved.from == id)
+                .map_or(id, |moved| moved.to.clone())
+        })
+        .collect();
+    instructions.sort_by_key(|id| id[1..].parse::<i64>().unwrap_or_default());
+    let friction_policies: Vec<String> = {
+        let mut stmt = conn.prepare(
+            "SELECT IFNULL(kind, 'all') || ': ' || mode FROM friction_policies
+              WHERE scope = 'global' ORDER BY IFNULL(kind, '')",
+        )?;
+        stmt.query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    Ok(MachineShare {
+        instructions,
+        friction_policies,
+    })
+}
+
+/// The key under which this machine records sharing its own global and
+/// harness instructions and policies with `service`.
+fn machine_shared_key(service: &str) -> String {
+    format!("shared:{service}:machine")
+}
+
+/// Keeps another machine's share, read-only, labelled with its machine,
+/// never applied here: its instructions and policies apply only on it. A
+/// later share from the same machine replaces it.
+pub fn keep_machine_share(conn: &Connection, machine: &str, share: &MachineSnapshot) -> Result<()> {
+    for table in &share.tables {
+        if !MACHINE_TABLES.iter().any(|(name, _)| *name == table.table) {
+            return Err(refused(format!(
+                "a machine's share names the table '{}'",
+                table.table
+            )));
+        }
+        if table
+            .rows
+            .iter()
+            .any(|row| row.len() != table.columns.len())
+        {
+            return Err(refused(format!(
+                "a row of '{}' doesn't match its columns",
+                table.table
+            )));
+        }
+    }
+    conn.execute(
+        "INSERT INTO received_machine_shares (machine, received_at, tables) VALUES (?1, ?2, ?3)
+         ON CONFLICT(machine) DO UPDATE SET received_at = excluded.received_at,
+                                            tables = excluded.tables",
+        rusqlite::params![
+            machine,
+            crate::sync::scope::applied_at().unwrap_or_else(crate::clock::now),
+            serde_json::to_string(&share.tables)?
+        ],
+    )?;
+    Ok(())
+}
+
+fn sql_value(value: &Value) -> rusqlite::types::Value {
+    match value {
+        Value::Null => rusqlite::types::Value::Null,
+        Value::Bool(b) => rusqlite::types::Value::Integer(i64::from(*b)),
+        Value::Number(n) => match n.as_i64() {
+            Some(n) => rusqlite::types::Value::Integer(n),
+            None => rusqlite::types::Value::Real(n.as_f64().unwrap_or_default()),
+        },
+        Value::String(text) => rusqlite::types::Value::Text(text.clone()),
+        other => rusqlite::types::Value::Text(other.to_string()),
+    }
+}
+
+fn refused(why: impl Into<String>) -> Error {
+    Error::new(
+        ErrorCode::Storage,
+        format!("a snapshot was refused: {}", why.into()),
+    )
+}
+
+/// The columns the receiving table has, from its own schema.
+fn columns_of(conn: &Connection, table: &str) -> Result<BTreeSet<String>> {
+    let mut stmt = conn.prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))?;
+    Ok(stmt
+        .query_map([], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+/// Checks a snapshot before anything is written: it names only the tables a
+/// snapshot carries, each once; every column is one the receiving table has
+/// and no machine-local one, each once; every row has a value per column;
+/// every table that numbers its rows gives each a positive `id`; every
+/// reference names a row of the snapshot itself; it holds exactly one
+/// workspace, which every row with a workspace names; and its instructions
+/// are all workspace instructions. So a snapshot can only add its own
+/// workspace's rows, never touch one this machine has.
+fn check(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
+    let mut seen = BTreeSet::new();
+    for table in &snapshot.tables {
+        if !TABLES.iter().any(|(name, _)| *name == table.table) {
+            return Err(refused(format!("it names the table '{}'", table.table)));
+        }
+        if !seen.insert(table.table.as_str()) {
+            return Err(refused(format!("it names '{}' twice", table.table)));
+        }
+    }
+    let workspaces = snapshot
+        .tables
+        .iter()
+        .find(|table| table.table == "workspaces")
+        .ok_or_else(|| refused("it holds no workspace"))?;
+    if workspaces.rows.len() != 1 {
+        return Err(refused("it doesn't hold exactly one workspace"));
+    }
+    // Each table's ids, for checking references, gathered first, since an
+    // entry may name a later entry as its parent.
+    let mut ids: BTreeMap<&str, BTreeSet<i64>> = BTreeMap::new();
+    for table in &snapshot.tables {
+        let own = columns_of(conn, &table.table)?;
+        let mut named = BTreeSet::new();
+        for column in &table.columns {
+            if !own.contains(column) || LOCAL_COLUMNS.contains(&column.as_str()) {
+                return Err(refused(format!(
+                    "'{}' has no column '{column}' it may set",
+                    table.table
+                )));
+            }
+            if !named.insert(column.as_str()) {
+                return Err(refused(format!("'{}' names '{column}' twice", table.table)));
+            }
+        }
+        if table
+            .rows
+            .iter()
+            .any(|row| row.len() != table.columns.len())
+        {
+            return Err(refused(format!(
+                "a row of '{}' doesn't match its columns",
+                table.table
+            )));
+        }
+        if has_id(conn, &table.table)? {
+            let index = table
+                .columns
+                .iter()
+                .position(|column| column == "id")
+                .ok_or_else(|| refused(format!("'{}' gives no ids", table.table)))?;
+            let mut set = BTreeSet::new();
+            for row in &table.rows {
+                match row[index].as_i64() {
+                    Some(id) if id > 0 && set.insert(id) => {}
+                    _ => {
+                        return Err(refused(format!(
+                            "'{}' has an id that isn't a positive number of its own",
+                            table.table
+                        )));
+                    }
+                }
+            }
+            ids.insert(table.table.as_str(), set);
+        }
+    }
+    let workspace = ids
+        .get("workspaces")
+        .and_then(|set| set.first().copied())
+        .ok_or_else(|| refused("its workspace has no id"))?;
+    for table in &snapshot.tables {
+        for (column, target, _) in references(conn, &table.table)? {
+            let Some(index) = table.columns.iter().position(|c| *c == column) else {
+                continue;
+            };
+            for row in &table.rows {
+                let value = &row[index];
+                if value.is_null() {
+                    // A row of a workspace's table always names it.
+                    if column == "workspace_id" {
+                        return Err(refused(format!(
+                            "a row of '{}' names no workspace",
+                            table.table
+                        )));
+                    }
+                    continue;
+                }
+                let inside = value.as_i64().is_some_and(|id| {
+                    ids.get(target.as_str())
+                        .is_some_and(|set| set.contains(&id))
+                });
+                if !inside {
+                    return Err(refused(format!(
+                        "'{}.{column}' names a row outside the snapshot",
+                        table.table
+                    )));
+                }
+            }
+        }
+        if let Some(index) = table.columns.iter().position(|c| c == "workspace_id")
+            && table
+                .rows
+                .iter()
+                .any(|row| row[index].as_i64() != Some(workspace))
+        {
+            return Err(refused(format!(
+                "a row of '{}' names another workspace",
+                table.table
+            )));
+        }
+        if table.table == "machines" {
+            // Only the machines its sessions and entries name, as `take`
+            // selects them, so a snapshot can't add a machine of its own.
+            let named = |table: &str, column: &str| -> BTreeSet<i64> {
+                snapshot
+                    .tables
+                    .iter()
+                    .find(|t| t.table == table)
+                    .and_then(|t| {
+                        let index = t.columns.iter().position(|c| c == column)?;
+                        Some(
+                            t.rows
+                                .iter()
+                                .filter_map(|row| row[index].as_i64())
+                                .collect(),
+                        )
+                    })
+                    .unwrap_or_default()
+            };
+            let mut used = named("sessions", "machine_id");
+            used.extend(named("entries", "runs_on"));
+            let unused = ids
+                .get("machines")
+                .is_some_and(|machines| machines.iter().any(|id| !used.contains(id)));
+            if unused {
+                return Err(refused(
+                    "it holds a machine none of its sessions or entries names",
+                ));
+            }
+        }
+        // Short-ID numbers and the counters past them stay below the
+        // ceiling, so numbering after them never overflows.
+        for (index, column) in table.columns.iter().enumerate() {
+            let lowest = match column.as_str() {
+                "number" => 1,
+                "instruction_floor" => 0,
+                _ if column.starts_with("next_") && column.ends_with("_number") => 1,
+                _ => continue,
+            };
+            let fits = |value: &Value| {
+                value.is_null()
+                    || value
+                        .as_i64()
+                        .is_some_and(|n| (lowest..=crate::sync::scope::NUMBER_CEILING).contains(&n))
+            };
+            if !table.rows.iter().all(|row| fits(&row[index])) {
+                return Err(refused(format!(
+                    "'{}.{column}' holds a number out of range",
+                    table.table
+                )));
+            }
+        }
+        // A table `take` selects by its workspace must say which, or a row
+        // could land outside it, as a global friction policy would.
+        let by_workspace = TABLES.iter().any(|(name, select)| {
+            *name == table.table
+                && *select == format!("SELECT * FROM {name} WHERE workspace_id = ?1")
+        });
+        if by_workspace && !table.columns.iter().any(|c| c == "workspace_id") {
+            return Err(refused(format!(
+                "'{}' doesn't say which workspace its rows are in",
+                table.table
+            )));
+        }
+        if table.table == "friction_policies" || table.table == "friction_policy_events" {
+            let scope = table.columns.iter().position(|c| c == "scope");
+            let workspace_scope = |row: &Vec<Value>| {
+                scope.is_some_and(|index| row[index].as_str() == Some("workspace"))
+            };
+            if !table.rows.iter().all(workspace_scope) {
+                return Err(refused(format!(
+                    "'{}' holds a policy that isn't the workspace's",
+                    table.table
+                )));
+            }
+        }
+        if table.table == "instructions" {
+            let layer = table.columns.iter().position(|c| c == "layer");
+            let workspace_layer = |row: &Vec<Value>| {
+                layer.is_some_and(|index| row[index].as_str() == Some("workspace"))
+            };
+            if !table.rows.iter().all(workspace_layer) {
+                return Err(refused("it holds an instruction that isn't a workspace's"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A snapshot's id moved up past this database's highest, refusing one that
+/// would overflow.
+fn shift(old: i64, offset: i64) -> Result<i64> {
+    old.checked_add(offset)
+        .ok_or_else(|| refused("it has an id too large to move past this database's"))
+}
+
+/// Applies a workspace's snapshot in `tx`: a workspace this machine already
+/// has, by global ID, is left as it is. A snapshot that [`check`] refuses
+/// writes nothing.
+pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
+    check(conn, snapshot)?;
+    let table = |name: &str| snapshot.tables.iter().find(|table| table.table == name);
+    let workspace_gid = snapshot
+        .workspace_gid()
+        .map(str::to_owned)
+        .ok_or_else(|| refused("its workspace has no global ID"))?;
+    let have: bool = conn
+        .query_row(
+            "SELECT 1 FROM workspaces WHERE gid = ?1",
+            [&workspace_gid],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if have {
+        return Ok(());
+    }
+    conn.pragma_update(None, "defer_foreign_keys", true)?;
+    // Each table's rows move up past the rows this database has; a machine
+    // it already knows keeps its own row.
+    let mut offsets: BTreeMap<String, i64> = BTreeMap::new();
+    for (name, _) in TABLES {
+        if has_id(conn, name)? {
+            let highest: i64 = conn.query_row(
+                &format!("SELECT IFNULL(MAX(id), 0) FROM {name}"),
+                [],
+                |row| row.get(0),
+            )?;
+            offsets.insert((*name).to_owned(), highest);
+        }
+    }
+    let mut machines: BTreeMap<i64, i64> = BTreeMap::new();
+    for (name, _) in TABLES {
+        let Some(rows) = table(name) else {
+            continue;
+        };
+        let refs = references(conn, name)?;
+        let id_index = rows.columns.iter().position(|c| c == "id");
+        for row in &rows.rows {
+            let mut values: Vec<rusqlite::types::Value> = row.iter().map(sql_value).collect();
+            if *name == "machines" {
+                let gid_index = rows.columns.iter().position(|c| c == "gid");
+                let gid = gid_index.and_then(|index| row[index].as_str());
+                let existing: Option<i64> = conn
+                    .query_row("SELECT id FROM machines WHERE gid = ?1", [gid], |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                let old = id_index
+                    .and_then(|index| row[index].as_i64())
+                    .unwrap_or_default();
+                if let Some(existing) = existing {
+                    machines.insert(old, existing);
+                    continue;
+                }
+                machines.insert(old, shift(old, offsets["machines"])?);
+            }
+            if let Some(index) = id_index
+                && let Some(old) = row[index].as_i64()
+            {
+                values[index] = rusqlite::types::Value::Integer(shift(old, offsets[*name])?);
+            }
+            for (column, target, _) in &refs {
+                let Some(index) = rows.columns.iter().position(|c| c == column) else {
+                    continue;
+                };
+                let Some(old) = row[index].as_i64() else {
+                    continue;
+                };
+                // `check` found every reference inside the snapshot.
+                let new = if target == "machines" {
+                    *machines
+                        .get(&old)
+                        .ok_or_else(|| refused("it names a machine it doesn't hold"))?
+                } else {
+                    shift(old, offsets.get(target).copied().unwrap_or_default())?
+                };
+                values[index] = rusqlite::types::Value::Integer(new);
+            }
+            // The columns `check` matched against this table's own.
+            let columns = rows
+                .columns
+                .iter()
+                .map(|c| format!("\"{c}\""))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let marks = vec!["?"; rows.columns.len()].join(", ");
+            conn.execute(
+                &format!("INSERT INTO {name} ({columns}) VALUES ({marks})"),
+                params_from_iter(values.iter()),
+            )?;
+            // A history row keeps the operation and machine that wrote it,
+            // which the insert's trigger replaced with the snapshot's.
+            if crate::schema::HISTORY_TABLES.contains(name)
+                && let Some(index) = id_index
+                && let Some(old) = row[index].as_i64()
+            {
+                let column = |column: &str| {
+                    rows.columns
+                        .iter()
+                        .position(|c| c == column)
+                        .map(|index| sql_value(&row[index]))
+                        .unwrap_or(rusqlite::types::Value::Null)
+                };
+                conn.execute(
+                    &format!("UPDATE {name} SET op = ?2, written_on = ?3 WHERE id = ?1"),
+                    rusqlite::params![
+                        shift(old, offsets[*name])?,
+                        column("op"),
+                        column("written_on")
+                    ],
+                )?;
+            }
+        }
+    }
+    // This machine received the workspace; its checkout here links to it.
+    conn.execute(
+        "UPDATE workspaces SET received_at = ?2 WHERE gid = ?1",
+        rusqlite::params![workspace_gid, crate::sync::scope::applied_at()],
+    )?;
+    Ok(())
+}
+
+/// Refuses renumbering that no backup came before. The backup is taken
+/// before the share's transaction, from a plan read outside it, since
+/// `VACUUM INTO` can't run inside one; an instruction added in between can
+/// bring a move that plan didn't have.
+fn ensure_backed_up(
+    renumbered: &[crate::instruction::Renumbered],
+    backup: Option<&std::path::Path>,
+) -> Result<()> {
+    if !renumbered.is_empty() && backup.is_none() {
+        return Err(Error::new(
+            ErrorCode::DatabaseBusy,
+            "an instruction was added while connecting, so there's now something to renumber that wasn't backed up first; nothing was changed, so connect again",
+        ));
+    }
+    Ok(())
+}
+
+/// What connecting shares and renumbers, shown before it does it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Preview {
+    /// The workspaces whose snapshots it records, by name.
+    pub workspaces: Vec<String>,
+    /// This machine's global and harness instructions and global friction
+    /// policies, which it shares once for other machines to show read-only.
+    pub machine: MachineShare,
+    /// The instructions it gives new numbers first.
+    pub renumbered: Vec<crate::instruction::Renumbered>,
+}
+
+/// What connecting shared: the workspaces whose snapshots it recorded, by
+/// name, the instructions it renumbered first, and the backup it took before
+/// renumbering.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Shared {
+    pub workspaces: Vec<String>,
+    pub machine: MachineShare,
+    pub renumbered: Vec<crate::instruction::Renumbered>,
+    pub backup: Option<std::path::PathBuf>,
+}
+
+/// This machine's workspaces not yet shared with `service` (every workspace
+/// when `service` is `None`, as before a connect), as rows: ID, global ID,
+/// and name, in name order.
+fn unshared_rows(conn: &Connection, service: Option<&str>) -> Result<Vec<(i64, String, String)>> {
+    let rows: Vec<(i64, String, String)> = {
+        let mut stmt = conn.prepare("SELECT id, gid, name FROM workspaces ORDER BY name")?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut unshared = Vec::new();
+    for (id, gid, name) in rows {
+        let done = match service {
+            Some(service) => conn
+                .query_row(
+                    "SELECT 1 FROM sync_state WHERE key = ?1",
+                    [format!("shared:{service}:{gid}")],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some(),
+            None => false,
+        };
+        if !done {
+            unshared.push((id, gid, name));
+        }
+    }
+    Ok(unshared)
+}
+
+/// What connecting to `service` would share and renumber, changing nothing.
+/// Before a connect the service isn't known, so `None` counts every
+/// workspace; connecting again to a service shares only what it hasn't.
+pub fn preview(conn: &Connection, service: Option<&str>) -> Result<Preview> {
+    let rows = unshared_rows(conn, service)?;
+    let sharing: Vec<i64> = rows.iter().map(|(id, ..)| *id).collect();
+    let renumbered = crate::instruction::plan_renumbering(conn, &sharing)?;
+    let machine = if machine_shared(conn, service)? {
+        MachineShare::default()
+    } else {
+        machine_share(conn, &renumbered)?
+    };
+    Ok(Preview {
+        workspaces: rows.into_iter().map(|(_, _, name)| name).collect(),
+        machine,
+        renumbered,
+    })
+}
+
+/// Whether this machine has shared its own instructions and policies with
+/// `service`; never, before a connect, when `service` is `None`.
+fn machine_shared(conn: &Connection, service: Option<&str>) -> Result<bool> {
+    let Some(service) = service else {
+        return Ok(false);
+    };
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM sync_state WHERE key = ?1",
+            [machine_shared_key(service)],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// Records a snapshot of every workspace this machine has that it hasn't
+/// shared with the service `service`, in the outbox, in one write by the
+/// connected machine `writer`. Before it takes them, it moves this machine's
+/// instructions out of the numbers synced workspaces use
+/// ([`crate::instruction::renumber_for_sync`]), after backing the database
+/// up when it moves any.
+///
+/// `shown`, when given, is what the person was shown before connecting:
+/// a workspace or a renumbering it doesn't list is refused, and nothing is
+/// written. `backlog` says what becomes of the operations this machine
+/// recorded while it wasn't connected. Connecting writes its settings only
+/// after this commits, so a
+/// failure or a crash before then leaves the machine unconnected; one after
+/// leaves the share committed, and the next connect to `service` shares
+/// nothing twice.
+pub fn share_all(
+    store: &mut crate::Store,
+    service: &str,
+    writer: crate::sync::scope::Writer,
+    shown: Option<&Preview>,
+    backlog: &crate::sync::outbox::Backlog,
+) -> Result<Shared> {
+    use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Writer};
+    let planned = preview(store.connection(), Some(service))?;
+    let backup = if planned.renumbered.is_empty() {
+        None
+    } else {
+        Some(store.back_up("renumber")?)
+    };
+    store.set_writer(Some(writer.clone()));
+    store.write(|tx| {
+        // What this machine recorded while it wasn't connected goes first,
+        // as the owner's "Disconnecting is a pause" has it.
+        crate::sync::outbox::settle_backlog(tx, backlog)?;
+        let to_share = unshared_rows(tx, Some(service))?;
+        let sharing: Vec<i64> = to_share.iter().map(|(id, ..)| *id).collect();
+        let renumbered = crate::instruction::renumber_for_sync(tx, &sharing)?;
+        ensure_backed_up(&renumbered, backup.as_deref())?;
+        let machine = if machine_shared(tx, Some(service))? {
+            MachineShare::default()
+        } else {
+            machine_share(tx, &[])?
+        };
+        if let Some(shown) = shown {
+            let machine_unshown = machine
+                .instructions
+                .iter()
+                .filter(|id| !shown.machine.instructions.contains(id))
+                .chain(
+                    machine
+                        .friction_policies
+                        .iter()
+                        .filter(|policy| !shown.machine.friction_policies.contains(policy)),
+                )
+                .map(String::as_str);
+            let unshown: Vec<&str> = to_share
+                .iter()
+                .map(|(_, _, name)| name.as_str())
+                .filter(|name| !shown.workspaces.iter().any(|shown| shown == name))
+                .chain(
+                    renumbered
+                        .iter()
+                        .filter(|moved| !shown.renumbered.contains(moved))
+                        .map(|moved| moved.from.as_str()),
+                )
+                .chain(machine_unshown)
+                .collect();
+            if !unshown.is_empty() {
+                return Err(Error::new(
+                    ErrorCode::SyncShareUnconfirmed,
+                    format!(
+                        "connecting would also share or renumber what wasn't shown first: {}; nothing was changed on this machine",
+                        unshown.join(", ")
+                    ),
+                ));
+            }
+        }
+        let known: Vec<MachineInfo> = writer
+            .known
+            .iter()
+            .map(|machine| MachineInfo {
+                id: machine.gid.clone(),
+                name: machine.name.clone(),
+                slot: machine.slot,
+            })
+            .collect();
+        // This machine's own instructions and policies, once, for other
+        // machines to show read-only; numbered as the renumbering left them.
+        if !machine.is_empty() {
+            let body = Body {
+                v: operation::BODY_VERSION,
+                session: None,
+                carry_out: Vec::new(),
+                args: take_machine(tx)?,
+                new: New::default(),
+                writer: Writer {
+                    name: writer.this.name.clone(),
+                    slot: writer.this.slot,
+                    known: known.clone(),
+                },
+                expect: Default::default(),
+                effects: Default::default(),
+            };
+            crate::sync::outbox::record_with_op(
+                tx,
+                None,
+                Operation::MachineSnapshot(body),
+                crate::sync::scope::new_gid(),
+            )?;
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                rusqlite::params![machine_shared_key(service), crate::clock::now()],
+            )?;
+        }
+        let mut shared = Vec::new();
+        for (id, gid, name) in to_share {
+            let body = Body {
+                v: operation::BODY_VERSION,
+                session: None,
+                carry_out: Vec::new(),
+                args: take(tx, id)?,
+                new: New::default(),
+                writer: Writer {
+                    name: writer.this.name.clone(),
+                    slot: writer.this.slot,
+                    known: writer
+                        .known
+                        .iter()
+                        .map(|machine| MachineInfo {
+                            id: machine.gid.clone(),
+                            name: machine.name.clone(),
+                            slot: machine.slot,
+                        })
+                        .collect(),
+                },
+                expect: Default::default(),
+                effects: Default::default(),
+            };
+            // One operation per workspace, each with its own ID.
+            crate::sync::outbox::record_with_op(
+                tx,
+                Some(gid.clone()),
+                Operation::WorkspaceSnapshot(body),
+                crate::sync::scope::new_gid(),
+            )?;
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                rusqlite::params![format!("shared:{service}:{gid}"), crate::clock::now()],
+            )?;
+            shared.push(name);
+        }
+        Ok(Shared {
+            workspaces: shared,
+            machine: machine.clone(),
+            renumbered: renumbered.clone(),
+            backup: backup.clone(),
+        })
+    })
+}
+
+/// The names of the workspaces connecting to `service` would share: every
+/// workspace this machine has that it hasn't shared with it.
+pub fn unshared(conn: &Connection, service: Option<&str>) -> Result<Vec<String>> {
+    Ok(unshared_rows(conn, service)?
+        .into_iter()
+        .map(|(_, _, name)| name)
+        .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn moved() -> Vec<crate::instruction::Renumbered> {
+        vec![crate::instruction::Renumbered {
+            from: "i3".to_owned(),
+            to: "i10".to_owned(),
+        }]
+    }
+
+    #[test]
+    fn given_a_renumbering_with_no_backup_before_it_then_it_is_refused() {
+        assert!(ensure_backed_up(&moved(), None).is_err());
+    }
+
+    #[test]
+    fn given_a_renumbering_with_a_backup_before_it_then_it_goes_ahead() {
+        assert!(ensure_backed_up(&moved(), Some(std::path::Path::new("backup"))).is_ok());
+    }
+}

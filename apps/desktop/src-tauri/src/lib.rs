@@ -1,7 +1,7 @@
 //! The Orc Notes desktop app: a read-only view of what orchestrator agents
 //! track (`docs/design/desktop-app.md`). The commands read through a
-//! read-only store (ADR 0007); only the skill commands write, and only the
-//! skill's file.
+//! read-only store (ADR 0007); only Orc Notes' own management writes: the
+//! skill's file, the update settings, and the sync connection.
 
 pub mod app_id;
 pub mod applog;
@@ -14,6 +14,7 @@ pub mod macos;
 pub mod menu;
 pub mod navigation;
 pub mod state;
+pub mod sync;
 pub mod tray;
 pub mod updater;
 pub mod versions;
@@ -144,11 +145,32 @@ pub fn run() {
                     });
                 });
             }
-            // Every commit, from the CLI or anywhere, reaches the views (ADR 0008).
+            // Every commit, from the CLI or anywhere, reaches the views (ADR
+            // 0008), and the sync worker follows a connect or a disconnect
+            // made with the CLI (sync-service FR-013).
             let handle = app.handle().clone();
+            let settings_handle = app.handle().clone();
             let dir = app.state::<AppState>().dir().to_path_buf();
-            watcher::spawn(dir, move || {
-                let _ = handle.emit("data-changed", ());
+            let settings_dir = dir.clone();
+            let sync = app.state::<AppState>().sync().clone();
+            watcher::spawn(
+                dir,
+                move || {
+                    let _ = handle.emit("data-changed", ());
+                },
+                move |held| {
+                    if sync.settings_files_changed(&settings_dir, held) {
+                        let _ = settings_handle.emit("sync-changed", ());
+                    }
+                },
+            );
+            // The sync worker holds the live stream on a connected machine,
+            // and tells Settings › Sync when what it knows changes
+            // (sync-service FR-013).
+            let handle = app.handle().clone();
+            let state = app.state::<AppState>();
+            state.sync().spawn(state.dir(), move || {
+                let _ = handle.emit("sync-changed", ());
             });
             // The automatic update check: it asks only while update checks
             // are on, at most once a day, and only records what it found.

@@ -170,7 +170,8 @@ impl Mark {
             "instruction_events",
             rows(
                 conn,
-                "SELECT instruction_id, kind FROM instruction_events WHERE id > ?1 ORDER BY id",
+                "SELECT (SELECT i.number FROM instructions i WHERE i.id = e.instruction_id), e.kind
+                 FROM instruction_events e WHERE e.id > ?1 ORDER BY e.id",
                 params![self.instruction_event],
                 |row| {
                     Ok(json!({

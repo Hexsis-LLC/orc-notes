@@ -95,11 +95,11 @@ On Linux the app doesn't update itself: your package manager does. `orcnotes upd
 
 Sync keeps your machines, such as a Mac and a Linux box, up to date with each other within seconds. They sync through a small service you host yourself with Docker Compose: on Coolify, on Dokploy, or on any server with Docker. Its web UI, behind a secret you choose, shows your machines and gives each one its connect command. Nothing goes through Hexsis.
 
-> **Sync is in progress.** You can deploy the service today, from the `main` branch. Orc Notes can't connect to it yet: `orcnotes sync connect` and the app's Settings › Sync come in a later release. Until then, nothing leaves your machine.
+> **Sync is in progress.** You can deploy the service today, from the release tag `v0.3.2` or a later one. Orc Notes can't connect to it yet: `orcnotes sync connect` and the app's Settings › Sync come in a later release. Until then, nothing leaves your machine.
 
 ### Deploy the sync service
 
-You need a server with Docker, and a domain of your own with HTTPS: machines connect only over HTTPS. If Cloudflare serves your domain's DNS, make the service's record **DNS only** (grey cloud); a proxied record needs its certificate made while the record is still DNS only, and SSL/TLS set to Full (strict), and then the service counts connects by Cloudflare's address rather than yours ([guide](docs/operations/sync-service.md)). Make the secret you'll sign in with, on your own machine, and keep it:
+You need a server with Docker, and a domain of your own with HTTPS: machines connect only over HTTPS. If Cloudflare serves your domain's DNS, make the service's record **DNS only** (grey cloud); a proxied record needs Always Use HTTPS off for it, so its Let's Encrypt certificate can be issued and renewed, and SSL/TLS set to Full (strict), and then the service counts connects by Cloudflare's address rather than yours ([guide](docs/operations/sync-service.md)). Make the secret you'll sign in with, on your own machine, and keep it:
 
 ```sh
 openssl rand -hex 32
@@ -107,14 +107,14 @@ openssl rand -hex 32
 
 **On Dokploy**
 
-1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, branch `main`, with the compose path `./deploy/sync/docker-compose.yml`.
+1. Create a **Compose** service (not Stack) from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.3.2` or a later one, with the compose path `./deploy/sync/docker-compose.yml`.
 2. Under **Domains**, add your domain for the service `orcnotes-sync`, container port `8080`, with Let's Encrypt.
 3. Under **Environment**, set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, such as `https://sync.example.com`.
 4. Deploy.
 
 **On Coolify**
 
-1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, branch `main`, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
+1. Add a resource from `https://github.com/Hexsis-LLC/orc-notes`, at the release tag `v0.3.2` or a later one, with the **Docker Compose** build pack. Set **Base Directory** to `/deploy/sync` and **Docker Compose Location** to `/docker-compose.yml`.
 2. Set the domain on the service `orcnotes-sync` with its port, such as `https://sync.example.com:8080`.
 3. Set `ORCNOTES_SYNC_ADMIN_SECRET` to your secret and `ORCNOTES_SYNC_PUBLIC_URL` to your address, without the port.
 4. Deploy.

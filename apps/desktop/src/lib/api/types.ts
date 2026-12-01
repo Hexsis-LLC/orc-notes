@@ -280,3 +280,65 @@ export type SetupOptions = {
 	session: string | null;
 	repository_rule: boolean;
 };
+
+/** A machine the sync service knows, as it last reported it (sync-service FR-013). */
+export type SyncMachine = {
+	id: string;
+	name: string;
+	slot: number;
+	version: string | null;
+	status: 'live' | 'seen' | 'never_connected';
+	last_seen: string | null;
+	/** Whether it's this machine. */
+	this: boolean;
+};
+
+/** This machine's connection, as `sync.json` holds it. */
+export type SyncConnection = {
+	service: { url: string; id: string };
+	machine: { id: string; name: string; slot: number };
+	machines: { id: string; name: string; slot: number }[];
+	connected_at: string;
+	/** When the service said the admin removed this machine. */
+	removed_at: string | null;
+};
+
+/** Where the app's live stream to the sync service stands. */
+export type SyncStream =
+	| { state: 'off' }
+	| { state: 'connecting' }
+	| { state: 'live'; since: string }
+	| { state: 'retrying'; why: string; retry_in_seconds: number }
+	| { state: 'removed' }
+	| { state: 'token_replaced' };
+
+/** `sync_status`: the connection and what the app's sync worker knows. */
+export type SyncStatus = {
+	connected: boolean;
+	connection: SyncConnection | null;
+	last_disconnect: {
+		at: string;
+		reason: string;
+		service_url: string;
+		machine_name: string;
+		/** The connection it paused: it keeps recording its writes, as that machine, to send when it connects again. */
+		paused: SyncConnection | null;
+	} | null;
+	stream: SyncStream;
+	machines: SyncMachine[];
+	service_version: string | null;
+	/** The workspaces connecting would share, by name; empty once connected. */
+	to_share: string[];
+	/** This machine's own instructions and policies connecting would share, for other machines to show read-only; empty once connected. */
+	to_share_machine: MachineShare;
+	/** The instructions connecting would renumber first; empty once connected. */
+	to_renumber: Renumbered[];
+	/** The instructions connecting renumbered, old number to now; empty until connected. */
+	renumbered: Renumbered[];
+};
+
+/** A machine's own global and harness instructions, by short ID, and global friction policies, as `<kind>: <mode>`. */
+export type MachineShare = { instructions: string[]; friction_policies: string[] };
+
+/** An instruction connecting gives a new number (ADR 0003). */
+export type Renumbered = { from: string; to: string };
