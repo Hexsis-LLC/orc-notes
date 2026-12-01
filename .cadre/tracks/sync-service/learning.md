@@ -208,6 +208,14 @@ Two reviews of `8bf9983` found 4 Medium and 13 Low issues; the owner chose to fi
 - **Snapshot checks** (`ff8a2cf`, `0139691`): a table selected by workspace must carry `workspace_id`, friction policies must be the workspace's, and short-ID numbers stay below `NUMBER_CEILING`, 10^12; `number_after` refuses rather than overflows. A renumbering with no backup before it is refused (`282d259`).
 - The other Lows: the four refusals' details pinned (`e0dccad`), ADR 0019 on why a snapshot ships rows, with replay refusing another schema's (`5bbcfac`), the glossary (`11ea467`), the deploy guide on `v0.3.2` and certificate renewals (`d677905`, and the README on main in `45c61e9`), ADR 0007's reference and the views test (`ea9d4b2`), the skill's leading command and Settings' button order and divider (in `64f19a0`).
 
+### Fix round (PR #77)
+
+One review of `8bf9983..8a9a2a7` found 3 Medium and 3 Low issues. The owner chose "Merge now, fix first in phase 3" (2026-12-02): the Lows are fixed in the PR (`2f84d46`, `d5b29c7`, `bf591d7`), and the Mediums, none reachable until phase 3 sends anything, are phase 3's first tasks:
+
+- [#82](https://github.com/Hexsis-LLC/orc-notes/issues/82): a workspace created after connecting gets no instruction floor, so another machine can take an old global number there, and on this machine the number points at the global instruction.
+- [#83](https://github.com/Hexsis-LLC/orc-notes/issues/83): a removed machine that disconnects is paused, keeps numbering in a slot the service has freed, and a re-add adopts its writes under a new slot. The orchestrator ruled, under decision 12 of "Build sync to the approved plan" (a removed machine's CLI refuses writes): disconnecting a removed connection means leaving, not a pause, and re-adding it is a fresh first connect, with a full snapshot and a new identity.
+- [#84](https://github.com/Hexsis-LLC/orc-notes/issues/84): leaving a service for another and coming back keeps the old service's `shared:` and `machine_seq:` keys, so the return shares nothing, loses the dropped writes, and leaves a sequence gap.
+
 ### Open questions for later phases
 
 - **Phase 3, the app applying operations:** replay runs command code in the `orcnotes` library. The app either links that library or the replay moves into the core (ADR 0019).
