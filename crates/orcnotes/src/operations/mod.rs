@@ -510,6 +510,27 @@ pub fn replay(
         });
         return (store, result);
     }
+    if let Operation::MachineSnapshot(body) = operation {
+        // Another machine's own instructions and policies are kept as it
+        // sent them, labelled with it, never applied here.
+        let result = store.write_unscoped(|tx| {
+            scope::replay(
+                envelope.op.clone(),
+                envelope.written_at.clone(),
+                applied_at.to_owned(),
+                Some(writer),
+                Recorded::default(),
+                || {
+                    orcnotes_core::sync::snapshot::keep_machine_share(
+                        tx,
+                        &envelope.machine,
+                        &body.args,
+                    )
+                },
+            )
+        });
+        return (store, result);
+    }
     // The rows an operation names must sit in its workspace: the one its
     // envelope names, or, for a machine-level write, its acting session's.
     let session_gid = operation.common(|common| common.session.as_ref().map(|r| r.gid.clone()));

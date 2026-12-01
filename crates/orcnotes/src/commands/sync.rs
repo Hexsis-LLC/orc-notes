@@ -33,6 +33,22 @@ pub fn run(command: &SyncCommand) -> CommandResult {
                     connected.shared.join(", ")
                 )
             };
+            let shared_machine = if connected.shared_machine.is_empty() {
+                String::new()
+            } else {
+                let mut own = connected.shared_machine.instructions.clone();
+                own.extend(
+                    connected
+                        .shared_machine
+                        .friction_policies
+                        .iter()
+                        .map(|policy| format!("the global friction policy {policy}")),
+                );
+                format!(
+                    " It shares this machine's own instructions and policies, for other machines to show read-only; they still apply only here: {}.",
+                    own.join(", ")
+                )
+            };
             let renumbered = if connected.renumbered.is_empty() {
                 String::new()
             } else {
@@ -59,10 +75,11 @@ pub fn run(command: &SyncCommand) -> CommandResult {
                 json!({
                     "connection": connection_json(connection),
                     "shared": connected.shared,
+                    "shared_machine": connected.shared_machine,
                     "renumbered": connected.renumbered,
                 }),
                 format!(
-                    "Connected this machine to {} as {}, in slot {}.{shared}{renumbered} It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
+                    "Connected this machine to {} as {}, in slot {}.{shared}{shared_machine}{renumbered} It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
                     connection.service.url, connection.machine.name, connection.machine.slot
                 ),
             ))

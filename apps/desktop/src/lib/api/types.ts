@@ -329,11 +329,16 @@ export type SyncStatus = {
 	service_version: string | null;
 	/** The workspaces connecting would share, by name; empty once connected. */
 	to_share: string[];
+	/** This machine's own instructions and policies connecting would share, for other machines to show read-only; empty once connected. */
+	to_share_machine: MachineShare;
 	/** The instructions connecting would renumber first; empty once connected. */
 	to_renumber: Renumbered[];
 	/** The instructions connecting renumbered, old number to now; empty until connected. */
 	renumbered: Renumbered[];
 };
+
+/** A machine's own global and harness instructions, by short ID, and global friction policies, as `<kind>: <mode>`. */
+export type MachineShare = { instructions: string[]; friction_policies: string[] };
 
 /** An instruction connecting gives a new number (ADR 0003). */
 export type Renumbered = { from: string; to: string };

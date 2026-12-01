@@ -19,6 +19,7 @@ import type {
 	DataMoveRecord,
 	Platform,
 	SkillStatus,
+	MachineShare,
 	Renumbered,
 	SyncStatus,
 	UpdateCheck,
@@ -164,7 +165,12 @@ export const api = {
 	quitApp: () => call<null>('quit_app'),
 	syncStatus: () => call<SyncStatus>('sync_status'),
 	/** Connects, sharing and renumbering exactly what Settings showed. */
-	syncConnect: (url: string, token: string, workspaces: string[], renumber: Renumbered[]) =>
-		call<SyncStatus>('sync_connect', { url, token, workspaces, renumber }),
+	syncConnect: (
+		url: string,
+		token: string,
+		workspaces: string[],
+		machine: MachineShare,
+		renumber: Renumbered[]
+	) => call<SyncStatus>('sync_connect', { url, token, workspaces, machine, renumber }),
 	syncDisconnect: (reason: string) => call<SyncStatus>('sync_disconnect', { reason })
 };

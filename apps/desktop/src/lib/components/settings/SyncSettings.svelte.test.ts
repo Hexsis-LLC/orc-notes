@@ -16,6 +16,7 @@ const notConnected: SyncStatus = {
 	machines: [],
 	service_version: null,
 	to_share: [],
+	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
 	renumbered: []
 };
@@ -47,6 +48,7 @@ const live = (others: SyncStatus['machines'] = []): SyncStatus => ({
 	],
 	service_version: '0.4.0',
 	to_share: [],
+	to_share_machine: { instructions: [], friction_policies: [] },
 	to_renumber: [],
 	renumbered: []
 });
@@ -103,6 +105,7 @@ describe('Given a machine that isn’t connected', () => {
 				url: 'https://sync.example.com',
 				token: 'ocs_connect_abc',
 				workspaces: [],
+				machine: { instructions: [], friction_policies: [] },
 				renumber: []
 			});
 		});
@@ -240,6 +243,7 @@ describe('Given a machine whose instructions connecting renumbers', () => {
 			sync_status: () => ({
 				...notConnected,
 				to_share: ['orc-notes'],
+				to_share_machine: { instructions: ['i10'], friction_policies: [] },
 				to_renumber: [{ from: 'i3', to: 'i10' }]
 			}),
 			sync_connect: () => live()
@@ -253,6 +257,22 @@ describe('Given a machine whose instructions connecting renumbers', () => {
 		expect(
 			screen.getByRole('list', { name: 'Instructions renumbered on connect' }).textContent
 		).toContain('i3 → i10');
+	});
+
+	it('Then it says it shares the machine’s own instructions read-only', () => {
+		expect(document.getElementById('sync-share-machine')?.textContent).toContain('read-only: i10');
+	});
+
+	it('Then Connect and share is described by every list it agrees to', () => {
+		expect(
+			screen.getByRole('button', { name: 'Connect and share' }).getAttribute('aria-describedby')
+		).toBe('sync-share sync-share-machine sync-renumber');
+	});
+
+	it('Then Connect and share comes after the lists', () => {
+		const button = screen.getByRole('button', { name: 'Connect and share' });
+		const list = screen.getByRole('list', { name: 'Instructions renumbered on connect' });
+		expect(list.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 	});
 
 	describe('When Connect and share is pressed', () => {
@@ -269,8 +289,9 @@ describe('Given a machine whose instructions connecting renumbers', () => {
 
 		it('Then it connects sharing and renumbering exactly what it listed', () => {
 			const call = backend.calls.find((made) => made.command === 'sync_connect');
-			expect([call?.args.workspaces, call?.args.renumber]).toEqual([
+			expect([call?.args.workspaces, call?.args.machine, call?.args.renumber]).toEqual([
 				['orc-notes'],
+				{ instructions: ['i10'], friction_policies: [] },
 				[{ from: 'i3', to: 'i10' }]
 			]);
 		});
@@ -315,5 +336,10 @@ describe('Given a machine whose last disconnect paused it', () => {
 
 	it('Then it says the machine keeps recording its writes', () => {
 		expect(screen.getByText(/keeps recording its writes/)).toBeTruthy();
+	});
+
+	it('Then Last disconnected follows another row, so its divider draws', () => {
+		const row = screen.getByText('Last disconnected').closest('.row');
+		expect(row?.previousElementSibling?.classList.contains('row')).toBe(true);
 	});
 });

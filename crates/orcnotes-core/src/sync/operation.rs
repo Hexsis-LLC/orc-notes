@@ -91,6 +91,11 @@ pub enum Operation {
     /// sent once when it connects (decision of 2026-12-01).
     #[serde(rename = "workspace.snapshot")]
     WorkspaceSnapshot(Body<WorkspaceSnapshot>),
+    /// A machine's own global and harness instructions and global friction
+    /// policies, with their history, sent once when it connects, for other
+    /// machines to show read-only, labelled; they apply only on it.
+    #[serde(rename = "machine.snapshot")]
+    MachineSnapshot(Body<MachineSnapshot>),
     #[serde(rename = "workspace.set")]
     WorkspaceSet(Body<WorkspaceSet>),
     #[serde(rename = "machine.add")]
@@ -463,6 +468,15 @@ impl Operation {
                 effects: &body.effects,
             }),
             Operation::WorkspaceSnapshot(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::MachineSnapshot(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
                 carry_out: &body.carry_out,
@@ -932,6 +946,12 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::MachineSnapshot(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::WorkspaceSet(body) => {
                 body.new = new;
                 body.writer = writer;
@@ -1249,6 +1269,11 @@ pub struct SnapshotTable {
     pub table: String,
     pub columns: Vec<String>,
     pub rows: Vec<Vec<Value>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MachineSnapshot {
+    pub tables: Vec<SnapshotTable>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

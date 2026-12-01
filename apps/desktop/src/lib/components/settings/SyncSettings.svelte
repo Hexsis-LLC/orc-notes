@@ -33,9 +33,25 @@
 	let connection = $derived(status.value?.connection ?? null);
 	let canConnect = $derived(url.trim() !== '' && token.trim() !== '' && !busy);
 	let toShare = $derived(status.value?.to_share ?? []);
+	let toShareMachine = $derived(
+		status.value?.to_share_machine ?? { instructions: [], friction_policies: [] }
+	);
+	let ownCount = $derived(
+		toShareMachine.instructions.length + toShareMachine.friction_policies.length
+	);
 	let toRenumber = $derived(status.value?.to_renumber ?? []);
 	let renumbered = $derived(status.value?.renumbered ?? []);
-	let shares = $derived(toShare.length > 0 || toRenumber.length > 0);
+	let shares = $derived(toShare.length > 0 || ownCount > 0 || toRenumber.length > 0);
+	// The lists Connect and share agrees to, which its button points at.
+	let listed = $derived(
+		[
+			toShare.length > 0 ? 'sync-share' : null,
+			ownCount > 0 ? 'sync-share-machine' : null,
+			toRenumber.length > 0 ? 'sync-renumber' : null
+		]
+			.filter((id) => id !== null)
+			.join(' ') || undefined
+	);
 	let others = $derived((status.value?.machines ?? []).filter((machine) => !machine.this));
 
 	function streamText(stream: SyncStream): string {
@@ -69,7 +85,13 @@
 		try {
 			// The form lists what connecting shares and renumbers before it's
 			// pressed, and the connect is refused if that has changed since.
-			const connected = await api.syncConnect(url.trim(), token.trim(), toShare, toRenumber);
+			const connected = await api.syncConnect(
+				url.trim(),
+				token.trim(),
+				toShare,
+				toShareMachine,
+				toRenumber
+			);
 			token = '';
 			toasts.show(`Connected as ${connected.connection?.machine.name ?? 'this machine'}`);
 			void status.refetch();
@@ -205,11 +227,6 @@
 						bind:value={token}
 					/>
 				{/snippet}
-				{#snippet control()}
-					<ActionButton primary type="submit" disabled={!canConnect}>
-						{shares ? 'Connect and share' : 'Connect'}
-					</ActionButton>
-				{/snippet}
 				{#snippet note()}
 					{#if error}
 						<span id="sync-error" role="alert">{error}</span>
@@ -225,6 +242,21 @@
 						<span id="sync-share">
 							Connecting shares every workspace on this machine with your sync service, with all
 							their work and history: {toShare.join(', ')}.
+						</span>
+					{/snippet}
+				</SettingsRow>
+			{/if}
+			{#if ownCount > 0}
+				<SettingsRow label="Shown read-only">
+					{#snippet value()}
+						<span id="sync-share-machine">
+							Connecting also shares this machine's own global and harness instructions{toShareMachine
+								.friction_policies.length > 0
+								? ' and global friction policies'
+								: ''}, for your other machines to show read-only: {[
+								...toShareMachine.instructions,
+								...toShareMachine.friction_policies
+							].join(', ')}. They still apply only here.
 						</span>
 					{/snippet}
 				</SettingsRow>
@@ -245,20 +277,34 @@
 					{/snippet}
 				</SettingsRow>
 			{/if}
-		</form>
-		{#if last}
-			<SettingsRow label="Last disconnected">
+			<SettingsRow label="Connect">
 				{#snippet value()}
-					<span>From {last.service_url} <RelativeTime iso={last.at} />: {last.reason}</span>
+					<span>
+						{shares
+							? 'Connecting shares and renumbers what’s listed above, once.'
+							: 'Connecting shares nothing yet: this machine has no workspaces.'}
+					</span>
 				{/snippet}
-				{#snippet note()}
-					{#if last.paused}
-						Paused: this machine keeps recording its writes, to send when it connects again to the
-						same service. Connecting to another service shares every workspace there afresh.
-					{/if}
+				{#snippet control()}
+					<ActionButton primary type="submit" disabled={!canConnect} describedby={listed}>
+						{shares ? 'Connect and share' : 'Connect'}
+					</ActionButton>
 				{/snippet}
 			</SettingsRow>
-		{/if}
+			{#if last}
+				<SettingsRow label="Last disconnected">
+					{#snippet value()}
+						<span>From {last.service_url} <RelativeTime iso={last.at} />: {last.reason}</span>
+					{/snippet}
+					{#snippet note()}
+						{#if last.paused}
+							Paused: this machine keeps recording its writes, to send when it connects again to the
+							same service. Connecting to another service shares every workspace there afresh.
+						{/if}
+					{/snippet}
+				</SettingsRow>
+			{/if}
+		</form>
 	{/if}
 </SettingsGroup>
 

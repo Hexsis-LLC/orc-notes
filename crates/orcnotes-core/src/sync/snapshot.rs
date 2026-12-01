@@ -7,14 +7,17 @@
 //! and the machines its sessions and entries name. A reference to a row
 //! outside it becomes null where the column allows it, and a row that can't
 //! do without one is left out: a pending instruction or acknowledgement of
-//! a global or harness instruction, which apply only on their machine (rule 5) and sync on their own, read-only, labelled. A
-//! log mark names the nearest earlier log line of the workspace. Applying a
+//! a global or harness instruction, which apply only on their machine (rule
+//! 5). Those instructions, and the machine's global friction policies, go
+//! in its own share instead ([`take_machine`]), which other machines keep
+//! read-only, labelled ([`keep_machine_share`]). A log mark names the
+//! nearest earlier log line of the workspace. Applying a
 //! snapshot gives each row its own number plus the receiving table's highest,
 //! so a database that has none of them gets the writer's numbers, and keeps
 //! every global ID, short ID, and the history's operation and machine.
 
 use crate::error::{Error, ErrorCode, Result};
-use crate::sync::operation::{SnapshotTable, WorkspaceSnapshot};
+use crate::sync::operation::{MachineSnapshot, SnapshotTable, WorkspaceSnapshot};
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::Value;
@@ -174,9 +177,31 @@ fn json(value: ValueRef<'_>) -> Value {
 
 /// Every row of workspace `workspace` that a snapshot carries.
 pub fn take(conn: &Connection, workspace: i64) -> Result<WorkspaceSnapshot> {
+    let tables = take_tables(conn, TABLES, Some(workspace))?;
+    let (name, remote_url): (String, Option<String>) = conn.query_row(
+        "SELECT name, remote_url FROM workspaces WHERE id = ?1",
+        [workspace],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(WorkspaceSnapshot {
+        name,
+        remote_url,
+        tables,
+    })
+}
+
+/// The rows each of `selects` picks, with `param` as its `?1` when given. A
+/// reference to a row outside them becomes null where the column allows it,
+/// a row that can't do without one is left out, and a log mark names the
+/// nearest earlier log line among them.
+fn take_tables(
+    conn: &Connection,
+    selects: &[(&str, &str)],
+    param: Option<i64>,
+) -> Result<Vec<SnapshotTable>> {
     let mut tables: Vec<SnapshotTable> = Vec::new();
     let mut ids: BTreeMap<String, BTreeSet<i64>> = BTreeMap::new();
-    for (table, select) in TABLES {
+    for (table, select) in selects {
         let mut stmt = conn.prepare(&format!("{select} ORDER BY rowid"))?;
         let columns: Vec<String> = stmt
             .column_names()
@@ -184,7 +209,7 @@ pub fn take(conn: &Connection, workspace: i64) -> Result<WorkspaceSnapshot> {
             .filter(|column| !LOCAL_COLUMNS.contains(&column.as_str()))
             .collect();
         let rows: Vec<Vec<Value>> = stmt
-            .query_map([workspace], |row| {
+            .query_map(params_from_iter(param), |row| {
                 Ok(columns
                     .iter()
                     .map(|column| row.get_ref(column.as_str()).map(json))
@@ -240,16 +265,133 @@ pub fn take(conn: &Connection, workspace: i64) -> Result<WorkspaceSnapshot> {
             rows: kept,
         });
     }
-    let (name, remote_url): (String, Option<String>) = conn.query_row(
-        "SELECT name, remote_url FROM workspaces WHERE id = ?1",
-        [workspace],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
-    Ok(WorkspaceSnapshot {
-        name,
-        remote_url,
-        tables,
+    Ok(tables)
+}
+
+/// The tables a machine's share carries, and the rows each selects: its
+/// global and harness instructions, with their history, and its global
+/// friction policies, with theirs.
+const MACHINE_TABLES: &[(&str, &str)] = &[
+    (
+        "instructions",
+        "SELECT * FROM instructions WHERE workspace_id IS NULL",
+    ),
+    (
+        "instruction_events",
+        "SELECT * FROM instruction_events WHERE instruction_id IN (
+             SELECT id FROM instructions WHERE workspace_id IS NULL)",
+    ),
+    (
+        "friction_policies",
+        "SELECT * FROM friction_policies WHERE scope = 'global'",
+    ),
+    (
+        "friction_policy_events",
+        "SELECT * FROM friction_policy_events WHERE scope = 'global'",
+    ),
+];
+
+/// This machine's global and harness instructions and global friction
+/// policies, with their history: what its share carries, for other
+/// machines to show read-only, labelled (decision 4 of "Build sync to the
+/// approved plan"). They apply only on this machine.
+pub fn take_machine(conn: &Connection) -> Result<MachineSnapshot> {
+    Ok(MachineSnapshot {
+        tables: take_tables(conn, MACHINE_TABLES, None)?,
     })
+}
+
+/// What a machine's share shows: its global and harness instructions, by
+/// short ID, and its global friction policies, as `<kind>: <mode>`, `all`
+/// for the policy of every kind.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MachineShare {
+    pub instructions: Vec<String>,
+    pub friction_policies: Vec<String>,
+}
+
+impl MachineShare {
+    pub fn is_empty(&self) -> bool {
+        self.instructions.is_empty() && self.friction_policies.is_empty()
+    }
+}
+
+/// What this machine's share would show, with its instructions numbered as
+/// `renumbered` moves them.
+fn machine_share(
+    conn: &Connection,
+    renumbered: &[crate::instruction::Renumbered],
+) -> Result<MachineShare> {
+    let instructions: Vec<String> = {
+        let mut stmt = conn.prepare(
+            "SELECT 'i' || number FROM instructions WHERE workspace_id IS NULL ORDER BY number",
+        )?;
+        stmt.query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut instructions: Vec<String> = instructions
+        .into_iter()
+        .map(|id| {
+            renumbered
+                .iter()
+                .find(|moved| moved.from == id)
+                .map_or(id, |moved| moved.to.clone())
+        })
+        .collect();
+    instructions.sort_by_key(|id| id[1..].parse::<i64>().unwrap_or_default());
+    let friction_policies: Vec<String> = {
+        let mut stmt = conn.prepare(
+            "SELECT IFNULL(kind, 'all') || ': ' || mode FROM friction_policies
+              WHERE scope = 'global' ORDER BY IFNULL(kind, '')",
+        )?;
+        stmt.query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    Ok(MachineShare {
+        instructions,
+        friction_policies,
+    })
+}
+
+/// The key under which this machine records sharing its own global and
+/// harness instructions and policies with `service`.
+fn machine_shared_key(service: &str) -> String {
+    format!("shared:{service}:machine")
+}
+
+/// Keeps another machine's share, read-only, labelled with its machine,
+/// never applied here: its instructions and policies apply only on it. A
+/// later share from the same machine replaces it.
+pub fn keep_machine_share(conn: &Connection, machine: &str, share: &MachineSnapshot) -> Result<()> {
+    for table in &share.tables {
+        if !MACHINE_TABLES.iter().any(|(name, _)| *name == table.table) {
+            return Err(refused(format!(
+                "a machine's share names the table '{}'",
+                table.table
+            )));
+        }
+        if table
+            .rows
+            .iter()
+            .any(|row| row.len() != table.columns.len())
+        {
+            return Err(refused(format!(
+                "a row of '{}' doesn't match its columns",
+                table.table
+            )));
+        }
+    }
+    conn.execute(
+        "INSERT INTO received_machine_shares (machine, received_at, tables) VALUES (?1, ?2, ?3)
+         ON CONFLICT(machine) DO UPDATE SET received_at = excluded.received_at,
+                                            tables = excluded.tables",
+        rusqlite::params![
+            machine,
+            crate::sync::scope::applied_at().unwrap_or_else(crate::clock::now),
+            serde_json::to_string(&share.tables)?
+        ],
+    )?;
+    Ok(())
 }
 
 fn sql_value(value: &Value) -> rusqlite::types::Value {
@@ -643,6 +785,9 @@ fn ensure_backed_up(
 pub struct Preview {
     /// The workspaces whose snapshots it records, by name.
     pub workspaces: Vec<String>,
+    /// This machine's global and harness instructions and global friction
+    /// policies, which it shares once for other machines to show read-only.
+    pub machine: MachineShare,
     /// The instructions it gives new numbers first.
     pub renumbered: Vec<crate::instruction::Renumbered>,
 }
@@ -653,6 +798,7 @@ pub struct Preview {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Shared {
     pub workspaces: Vec<String>,
+    pub machine: MachineShare,
     pub renumbered: Vec<crate::instruction::Renumbered>,
     pub backup: Option<std::path::PathBuf>,
 }
@@ -692,10 +838,33 @@ fn unshared_rows(conn: &Connection, service: Option<&str>) -> Result<Vec<(i64, S
 pub fn preview(conn: &Connection, service: Option<&str>) -> Result<Preview> {
     let rows = unshared_rows(conn, service)?;
     let sharing: Vec<i64> = rows.iter().map(|(id, ..)| *id).collect();
+    let renumbered = crate::instruction::plan_renumbering(conn, &sharing)?;
+    let machine = if machine_shared(conn, service)? {
+        MachineShare::default()
+    } else {
+        machine_share(conn, &renumbered)?
+    };
     Ok(Preview {
         workspaces: rows.into_iter().map(|(_, _, name)| name).collect(),
-        renumbered: crate::instruction::plan_renumbering(conn, &sharing)?,
+        machine,
+        renumbered,
     })
+}
+
+/// Whether this machine has shared its own instructions and policies with
+/// `service`; never, before a connect, when `service` is `None`.
+fn machine_shared(conn: &Connection, service: Option<&str>) -> Result<bool> {
+    let Some(service) = service else {
+        return Ok(false);
+    };
+    Ok(conn
+        .query_row(
+            "SELECT 1 FROM sync_state WHERE key = ?1",
+            [machine_shared_key(service)],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
 }
 
 /// Records a snapshot of every workspace this machine has that it hasn't
@@ -736,7 +905,23 @@ pub fn share_all(
         let sharing: Vec<i64> = to_share.iter().map(|(id, ..)| *id).collect();
         let renumbered = crate::instruction::renumber_for_sync(tx, &sharing)?;
         ensure_backed_up(&renumbered, backup.as_deref())?;
+        let machine = if machine_shared(tx, Some(service))? {
+            MachineShare::default()
+        } else {
+            machine_share(tx, &[])?
+        };
         if let Some(shown) = shown {
+            let machine_unshown = machine
+                .instructions
+                .iter()
+                .filter(|id| !shown.machine.instructions.contains(id))
+                .chain(
+                    machine
+                        .friction_policies
+                        .iter()
+                        .filter(|policy| !shown.machine.friction_policies.contains(policy)),
+                )
+                .map(String::as_str);
             let unshown: Vec<&str> = to_share
                 .iter()
                 .map(|(_, _, name)| name.as_str())
@@ -747,6 +932,7 @@ pub fn share_all(
                         .filter(|moved| !shown.renumbered.contains(moved))
                         .map(|moved| moved.from.as_str()),
                 )
+                .chain(machine_unshown)
                 .collect();
             if !unshown.is_empty() {
                 return Err(Error::new(
@@ -757,6 +943,43 @@ pub fn share_all(
                     ),
                 ));
             }
+        }
+        let known: Vec<MachineInfo> = writer
+            .known
+            .iter()
+            .map(|machine| MachineInfo {
+                id: machine.gid.clone(),
+                name: machine.name.clone(),
+                slot: machine.slot,
+            })
+            .collect();
+        // This machine's own instructions and policies, once, for other
+        // machines to show read-only; numbered as the renumbering left them.
+        if !machine.is_empty() {
+            let body = Body {
+                v: operation::BODY_VERSION,
+                session: None,
+                carry_out: Vec::new(),
+                args: take_machine(tx)?,
+                new: New::default(),
+                writer: Writer {
+                    name: writer.this.name.clone(),
+                    slot: writer.this.slot,
+                    known: known.clone(),
+                },
+                expect: Default::default(),
+                effects: Default::default(),
+            };
+            crate::sync::outbox::record_with_op(
+                tx,
+                None,
+                Operation::MachineSnapshot(body),
+                crate::sync::scope::new_gid(),
+            )?;
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                rusqlite::params![machine_shared_key(service), crate::clock::now()],
+            )?;
         }
         let mut shared = Vec::new();
         for (id, gid, name) in to_share {
@@ -797,6 +1020,7 @@ pub fn share_all(
         }
         Ok(Shared {
             workspaces: shared,
+            machine: machine.clone(),
             renumbered: renumbered.clone(),
             backup: backup.clone(),
         })

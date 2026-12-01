@@ -700,6 +700,12 @@ CREATE TABLE sync_state (
     value TEXT NOT NULL
 );
 
+CREATE TABLE received_machine_shares (
+    machine TEXT PRIMARY KEY,
+    received_at TEXT NOT NULL,
+    tables TEXT NOT NULL
+);
+
 CREATE TABLE instruction_renumbers (
     id INTEGER PRIMARY KEY,
     workspace_id INTEGER REFERENCES workspaces(id) ON DELETE CASCADE,

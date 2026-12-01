@@ -1,0 +1,175 @@
+//! A machine's own share (decision 4 of "Build sync to the approved plan"):
+//! connecting records, once, this machine's global and harness instructions
+//! and global friction policies, for other machines to show read-only,
+//! labelled. A machine that receives one keeps it as sent and applies none
+//! of it.
+
+mod support;
+
+use orcnotes_core::instruction::{self, Layer};
+use orcnotes_core::sync::operation::{Envelope, Operation};
+use orcnotes_core::sync::outbox::Backlog;
+use orcnotes_core::sync::scope::{Machine, Writer};
+use orcnotes_core::sync::snapshot;
+use orcnotes_core::workspace::InitSource;
+use support::{TestStore, TestWorkspace};
+
+fn writer(slot: u8) -> Writer {
+    let this = Machine {
+        gid: "0193a1b2-0000-7000-8000-000000000001".to_owned(),
+        name: "mac".to_owned(),
+        slot,
+    };
+    Writer {
+        known: vec![this.clone()],
+        this,
+    }
+}
+
+/// A machine with a global instruction, i1, and a harness one, i2, made
+/// before it connected.
+fn machine() -> TestWorkspace {
+    let mut test = TestWorkspace::with_source(InitSource::Empty);
+    for layer in [Layer::Global, Layer::Harness] {
+        let harness = matches!(layer, Layer::Harness).then_some("claude-code");
+        test.write(|tx| {
+            instruction::add(
+                tx,
+                layer,
+                harness,
+                None,
+                "start".parse().unwrap(),
+                "Check the board.",
+                None,
+            )
+        });
+    }
+    test
+}
+
+fn connect(test: &mut TestWorkspace) -> snapshot::Shared {
+    snapshot::share_all(&mut test.test.store, "svc", writer(1), None, &Backlog::Keep).unwrap()
+}
+
+fn machine_snapshots(test: &mut TestWorkspace) -> Vec<Envelope> {
+    test.read(orcnotes_core::sync::outbox::all)
+        .into_iter()
+        .filter(|envelope| matches!(envelope.operation, Operation::MachineSnapshot(_)))
+        .collect()
+}
+
+mod given_a_machine_with_global_and_harness_instructions {
+    use super::*;
+
+    #[test]
+    fn when_it_connects_then_it_records_one_share_of_its_own() {
+        let mut test = machine();
+
+        connect(&mut test);
+
+        assert_eq!(machine_snapshots(&mut test).len(), 1);
+    }
+
+    #[test]
+    fn when_it_connects_then_the_share_names_no_workspace() {
+        let mut test = machine();
+
+        connect(&mut test);
+
+        assert_eq!(machine_snapshots(&mut test)[0].workspace, None);
+    }
+
+    #[test]
+    fn when_it_connects_then_it_lists_them_as_renumbered() {
+        let mut test = machine();
+
+        let shared = connect(&mut test);
+
+        assert_eq!(shared.machine.instructions, ["i10", "i20"]);
+    }
+
+    #[test]
+    fn when_it_is_previewed_then_it_shows_what_connecting_shares() {
+        let mut test = machine();
+        let shown = test.read(|tx| snapshot::preview(tx, None)).machine;
+
+        let shared = connect(&mut test);
+
+        assert_eq!(shared.machine, shown);
+    }
+
+    #[test]
+    fn when_it_connects_again_then_it_shares_them_once() {
+        let mut test = machine();
+        connect(&mut test);
+
+        connect(&mut test);
+
+        assert_eq!(machine_snapshots(&mut test).len(), 1);
+    }
+
+    #[test]
+    fn when_what_was_shown_left_them_out_then_connecting_is_refused() {
+        let mut test = machine();
+        let mut shown = test.read(|tx| snapshot::preview(tx, None));
+        shown.machine = snapshot::MachineShare::default();
+
+        let refused = snapshot::share_all(
+            &mut test.test.store,
+            "svc",
+            writer(1),
+            Some(&shown),
+            &Backlog::Keep,
+        )
+        .unwrap_err();
+
+        assert_eq!(refused.code.as_str(), "SYNC_SHARE_UNCONFIRMED");
+    }
+}
+
+mod given_another_machines_share {
+    use super::*;
+
+    /// A machine that received the share, and the share.
+    fn received() -> TestStore {
+        let mut other = machine();
+        let share = other.read(|tx| snapshot::take_machine(tx));
+        let mut test = TestStore::new();
+        test.store
+            .write(|tx| {
+                snapshot::keep_machine_share(tx, "0193a1b2-0000-7000-8000-000000000009", &share)
+            })
+            .unwrap();
+        test
+    }
+
+    #[test]
+    fn when_it_is_kept_then_none_of_its_instructions_apply_here() {
+        let mut test = received();
+
+        let instructions: i64 = test
+            .store
+            .read(|tx| Ok(tx.query_row("SELECT COUNT(*) FROM instructions", [], |r| r.get(0))?))
+            .unwrap();
+
+        assert_eq!(instructions, 0);
+    }
+
+    #[test]
+    fn when_it_is_kept_then_it_is_labelled_with_its_machine() {
+        let mut test = received();
+
+        let machine: String = test
+            .store
+            .read(|tx| {
+                Ok(
+                    tx.query_row("SELECT machine FROM received_machine_shares", [], |r| {
+                        r.get(0)
+                    })?,
+                )
+            })
+            .unwrap();
+
+        assert_eq!(machine, "0193a1b2-0000-7000-8000-000000000009");
+    }
+}

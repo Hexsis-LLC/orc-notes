@@ -121,6 +121,7 @@ function backend(
 			machines: [],
 			service_version: null,
 			to_share: [],
+			to_share_machine: { instructions: [], friction_policies: [] },
 			to_renumber: [],
 			renumbered: []
 		}),

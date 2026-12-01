@@ -73,7 +73,15 @@ fn connected() -> Connected {
     let service = SyncService::start();
     let (uid, token) = service.add_machine("mac");
     let (dir, home, state) = app();
-    commands::sync_connect(&state, &service.url(), &token, Vec::new(), Vec::new()).unwrap();
+    commands::sync_connect(
+        &state,
+        &service.url(),
+        &token,
+        Vec::new(),
+        Default::default(),
+        Vec::new(),
+    )
+    .unwrap();
     Connected {
         service,
         uid,
@@ -265,6 +273,7 @@ mod given_a_connected_machine {
             &connected.service.url(),
             &token,
             Vec::new(),
+            Default::default(),
             Vec::new(),
         )
         .unwrap_err();
@@ -519,9 +528,15 @@ mod given_a_machine_with_a_workspace_that_isnt_connected {
     fn when_it_connects_listing_nothing_then_it_is_refused_as_unconfirmed() {
         let (service, token, _dir, _home, state) = setup();
 
-        let refused =
-            commands::sync_connect(&state, &service.url(), &token, Vec::new(), Vec::new())
-                .unwrap_err();
+        let refused = commands::sync_connect(
+            &state,
+            &service.url(),
+            &token,
+            Vec::new(),
+            Default::default(),
+            Vec::new(),
+        )
+        .unwrap_err();
 
         assert_eq!(refused.code, "SYNC_SHARE_UNCONFIRMED");
     }
@@ -535,6 +550,7 @@ mod given_a_machine_with_a_workspace_that_isnt_connected {
             &service.url(),
             &token,
             vec!["orc-notes".to_owned()],
+            Default::default(),
             Vec::new(),
         )
         .unwrap();

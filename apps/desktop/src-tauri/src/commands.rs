@@ -726,6 +726,7 @@ pub fn sync_status(state: &AppState) -> CommandResult {
         "machines": live.machines,
         "service_version": live.service_version,
         "to_share": preview.workspaces,
+        "to_share_machine": preview.machine,
         "to_renumber": preview.renumbered,
         "renumbered": renumbered,
     }))
@@ -733,8 +734,8 @@ pub fn sync_status(state: &AppState) -> CommandResult {
 
 /// Connects this machine to the sync service at `url` with a connect token
 /// from its web UI, through the same code as `orcnotes sync connect`, and
-/// wakes the sync worker. `workspaces` and `renumber` are what Settings ›
-/// Sync showed connecting would share and renumber; a connect that would do
+/// wakes the sync worker. `workspaces`, `machine`, and `renumber` are what
+/// Settings › Sync showed connecting would share and renumber; a connect that would do
 /// anything else is refused with `SYNC_SHARE_UNCONFIRMED`. Besides
 /// `sync.json` and `sync-token`, connecting writes the database once: each
 /// workspace's snapshot, and the renumbering, after a backup (ADR 0007).
@@ -743,6 +744,7 @@ pub fn sync_connect(
     url: &str,
     token: &str,
     workspaces: Vec<String>,
+    machine: orcnotes_core::sync::snapshot::MachineShare,
     renumber: Vec<orcnotes_core::instruction::Renumbered>,
 ) -> CommandResult {
     // Connecting writes through the core's store, which would migrate an
@@ -769,6 +771,7 @@ pub fn sync_connect(
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
     let shown = orcnotes_core::sync::snapshot::Preview {
         workspaces,
+        machine,
         renumbered: renumber,
     };
     orcnotes_sync_client::connection::connect(

@@ -20,6 +20,8 @@ pub struct Connected {
     pub connection: Connection,
     /// The workspaces whose snapshots it recorded to send, by name.
     pub shared: Vec<String>,
+    /// This machine's own instructions and policies it shared, once.
+    pub shared_machine: orcnotes_core::sync::snapshot::MachineShare,
     /// The instructions it gave new numbers, so this machine's global and
     /// harness ones stay out of the numbers synced workspaces use.
     pub renumbered: Vec<orcnotes_core::instruction::Renumbered>,
@@ -111,7 +113,9 @@ pub fn connect_with(
         ));
     }
     let planned = preview(files)?;
-    let nothing = planned.workspaces.is_empty() && planned.renumbered.is_empty();
+    let nothing = planned.workspaces.is_empty()
+        && planned.machine.is_empty()
+        && planned.renumbered.is_empty();
     let shown = match &share {
         Share::Everything => None,
         Share::Unconfirmed if nothing => None,
@@ -188,6 +192,7 @@ pub fn connect_with(
     Ok(Connected {
         connection,
         shared: shared.workspaces,
+        shared_machine: shared.machine,
         renumbered: shared.renumbered,
         backup: shared.backup,
     })
@@ -232,39 +237,52 @@ fn used_up(url: &ServiceUrl, error: &Error, left: &str) -> Error {
 /// The refusal of a connect that would share or renumber what the person
 /// or agent wasn't shown, or hasn't agreed to.
 fn unconfirmed(url: &ServiceUrl, planned: &Preview, shown: Option<&Preview>) -> Error {
-    let renumbered: Vec<String> = planned
-        .renumbered
-        .iter()
-        .map(|moved| format!("{} to {}", moved.from, moved.to))
-        .collect();
-    let what = match (planned.workspaces.is_empty(), renumbered.is_empty()) {
-        (false, true) => format!(
-            "it shares every workspace on this machine with the sync service at {}, once, with every entry, session, log line, and their history: {}",
+    let mut parts = Vec::new();
+    if !planned.workspaces.is_empty() {
+        parts.push(format!(
+            "shares every workspace on this machine with the sync service at {}, once, with every entry, session, log line, and their history: {}",
             url.as_str(),
             planned.workspaces.join(", ")
-        ),
-        (true, false) => format!(
-            "it renumbers these instructions, so this machine's global and harness ones stay out of the numbers synced workspaces use: {}",
-            renumbered.join(", ")
-        ),
-        _ => format!(
-            "it shares every workspace on this machine with the sync service at {}, once, with every entry, session, log line, and their history: {}; and first renumbers these instructions, so this machine's global and harness ones stay out of the numbers synced workspaces use: {}",
-            url.as_str(),
-            planned.workspaces.join(", "),
-            renumbered.join(", ")
-        ),
-    };
+        ));
+    }
+    if !planned.machine.is_empty() {
+        let mut own = planned.machine.instructions.clone();
+        own.extend(
+            planned
+                .machine
+                .friction_policies
+                .iter()
+                .map(|policy| format!("the global friction policy {policy}")),
+        );
+        parts.push(format!(
+            "shares this machine's global and harness instructions and global friction policies, once, for other machines to show read-only; they still apply only here: {}",
+            own.join(", ")
+        ));
+    }
+    if !planned.renumbered.is_empty() {
+        let moves: Vec<String> = planned
+            .renumbered
+            .iter()
+            .map(|moved| format!("{} to {}", moved.from, moved.to))
+            .collect();
+        parts.push(format!(
+            "first renumbers these instructions, so this machine's global and harness ones stay out of the numbers synced workspaces use: {}",
+            moves.join(", ")
+        ));
+    }
+    let what = parts.join("; it ");
     let message = match shown {
         Some(_) => format!(
-            "what connecting would do has changed since it was shown: {what}; look at it again, then connect; nothing was changed"
+            "what connecting would do has changed since it was shown: it {what}; look at it again, then connect; nothing was changed"
         ),
         None => format!(
-            "connecting {what}; tell the user, and with their say run `orcnotes sync connect {} --token <connect-token> --share-workspaces`; nothing was changed",
+            "connecting {what}; show the user all of it, and only with their say run `orcnotes sync connect {} --token <connect-token> --share-workspaces`; nothing was changed",
             url.as_str()
         ),
     };
     Error::new(ErrorCode::SyncShareUnconfirmed, message).with_details(serde_json::json!({
         "workspaces": planned.workspaces,
+        "machine": planned.machine,
         "renumbered": planned.renumbered,
     }))
 }
