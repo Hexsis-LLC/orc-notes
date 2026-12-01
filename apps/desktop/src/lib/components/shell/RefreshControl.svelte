@@ -7,10 +7,15 @@
 -->
 <script lang="ts">
 	import Shortcut from '../Shortcut.svelte';
+	import { HINTS_FROM, toolbarWidth } from './toolbar-room';
 	import { shortcutText } from '../shortcut';
 	import { freshness } from '$lib/api';
 	import { manualRefresh } from '$lib/nav/refresh.svelte';
 	import Icon from '../Icon.svelte';
+
+	// In a narrow toolbar the hint goes from sight; it stays in the name.
+	const room = toolbarWidth();
+	let hideHint = $derived(room() < HINTS_FROM);
 
 	const time = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 	const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
@@ -44,7 +49,7 @@
 	onclick={() => manualRefresh.run()}
 >
 	<span class={['spin', { running: manualRefresh.running }]}><Icon name="refresh" /></span>
-	<Shortcut keys="Cmd+R" />
+	<span class={['hint', { 'visually-hidden': hideHint }]}><Shortcut keys="Cmd+R" /></span>
 </button>
 
 <style>
@@ -98,16 +103,8 @@
 			display: none;
 		}
 	}
-	@container toolbar (max-width: 599.98px) {
-		.refresh :global(.shortcut) {
-			position: absolute;
-			width: 1px;
-			height: 1px;
-			margin: -1px;
-			overflow: hidden;
-			clip-path: inset(50%);
-			white-space: nowrap;
-		}
+	.hint {
+		display: inline-flex;
 	}
 	/* In the narrowest toolbar, a live status says nothing the button
 	   doesn't; a failing one keeps its accent dot. */

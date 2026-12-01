@@ -201,6 +201,12 @@ for (const platform of platforms) {
 			expect((await box(current)).width).toBeGreaterThan(24);
 		});
 
+		test('Then Copy link shows its icon alone and keeps its name', async ({ page }) => {
+			const copy = toolbarOf(page).getByRole('button', { name: /^Copy link/ });
+
+			expect([(await box(copy)).width, await copy.isVisible()]).toEqual([28, true]);
+		});
+
 		test('Then Forward is still in the toolbar for the keyboard', async ({ page }) => {
 			await expect(toolbarOf(page).getByRole('button', { name: 'Forward' })).toBeVisible();
 		});

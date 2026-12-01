@@ -6,6 +6,7 @@
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { shareToolbarRoom } from './toolbar-room';
 
 	let {
 		back,
@@ -19,9 +20,16 @@
 	} = $props();
 
 	let width = $state(Infinity);
+	// Its own content width, for the controls inside it (toolbar-room.ts).
+	let room = $state<DOMRectReadOnly>();
+	shareToolbarRoom({
+		get width() {
+			return room?.width ?? Infinity;
+		}
+	});
 </script>
 
-<header class="top" data-tauri-drag-region="deep">
+<header class="top" data-tauri-drag-region="deep" bind:contentRect={room}>
 	{#if back}{@render back()}{/if}
 	<nav class="crumbs" aria-label="Breadcrumb" bind:clientWidth={width}>
 		{#if crumbs}{@render crumbs(width)}{/if}
