@@ -210,8 +210,12 @@ mod with_plugin {
             "GitHub didn't answer in time".to_owned()
         } else if error.is_connect() {
             format!("couldn't connect to GitHub ({cause})")
-        } else if error.is_body() || error.is_decode() {
+        } else if error.is_body() {
             format!("the download stopped ({cause})")
+        } else if error.is_decode() {
+            // A page in place of the release, such as a captive portal's, or a
+            // broken release: the connection itself may be fine.
+            return format!("GitHub sent an update Orc Notes couldn't read ({cause})");
         } else {
             return format!("{cause}; {retry} to try again");
         };

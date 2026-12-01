@@ -129,6 +129,40 @@ mod given_a_download_that_arrives_slowly_but_steadily {
     }
 }
 
+mod given_an_update_response_that_isnt_json {
+    use super::*;
+
+    fn setup() -> Host {
+        Host::new(&[serve(|mut stream| {
+            let _ = stream.write_all(&response(b"<html>Sign in to the Wi-Fi</html>"));
+        })])
+    }
+
+    mod when_the_updater_reads_it_as_the_release {
+        use super::*;
+
+        fn act() -> String {
+            let error = fetch_json(&setup(), TIMEOUTS).unwrap_err();
+            updater::explain(&error.into(), "press Check now")
+        }
+
+        #[test]
+        fn then_the_person_is_told_the_update_couldnt_be_read() {
+            let explained = act();
+
+            assert!(explained.contains("couldn't read"), "{explained}");
+        }
+
+        // The connection worked; only what came back was wrong.
+        #[test]
+        fn then_the_person_isnt_told_to_check_their_connection() {
+            let explained = act();
+
+            assert!(!explained.contains("internet connection"), "{explained}");
+        }
+    }
+}
+
 /// A host name the client resolves to the given addresses, in order, as
 /// GitHub's release download host resolves to four.
 struct Host {
@@ -163,6 +197,17 @@ fn fetch(host: &Host, timeouts: Timeouts) -> Result<Vec<u8>, reqwest::Error> {
         let response = client.get(&host.url).send().await?;
         Ok(response.bytes().await?.to_vec())
     })
+}
+
+/// Reads `host`'s URL as JSON with the updater's client and `timeouts`, as
+/// the plugin reads `latest.json`.
+fn fetch_json(host: &Host, timeouts: Timeouts) -> Result<serde_json::Value, reqwest::Error> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let builder = reqwest::ClientBuilder::new()
+        .no_proxy()
+        .resolve_to_addrs(Host::NAME, &host.addresses);
+    let client = updater::client(builder, timeouts).build()?;
+    tauri::async_runtime::block_on(async { client.get(&host.url).send().await?.json().await })
 }
 
 /// An address on loopback that never answers. macOS routes all of 127/8 to
