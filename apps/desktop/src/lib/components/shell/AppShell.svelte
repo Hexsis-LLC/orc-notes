@@ -107,13 +107,17 @@
 			width: min(var(--sidebar), 100vw - var(--space-7));
 			transform: translateX(-100%);
 			visibility: hidden;
+			/* Closing, it stays visible until the slide ends, then hides. */
 			transition:
 				transform var(--fast) var(--ease-out),
-				visibility var(--fast);
+				visibility 0s linear var(--fast);
 		}
+		/* Opening, it's visible at once, so Open reference can take focus in
+		   the same frame, while the drawer slides in. */
 		.open .drawer {
 			transform: none;
 			visibility: visible;
+			transition-delay: 0s;
 		}
 	}
 </style>

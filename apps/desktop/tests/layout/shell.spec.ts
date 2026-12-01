@@ -3,11 +3,10 @@
 // keys, and a toolbar that keeps the breadcrumb.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { layoutProblems } from './support/checks';
-import { openView, platforms, settle } from './support/open';
+import { motionDone, openView, platforms, settle } from './support/open';
 
-// Geometry is read once motion is done: reduced motion turns the drawer's
-// slide off, so it's where it ends up at once.
-test.use({ reducedMotion: 'reduce' });
+// These run with motion on, as most people have it: the drawer slides in over
+// 150 ms, and a test that reads geometry first waits for the slide to end.
 
 test.describe('Given the workspace cards on Linux at 1200 px', () => {
 	test.beforeEach(async ({ page }) => openView(page, '/', 'linux', 1200));
@@ -52,6 +51,17 @@ for (const platform of platforms) {
 				await settle(page);
 			});
 
+			test('Then Open reference has focus while the drawer slides in', async ({ page }) => {
+				await expect(page.getByRole('textbox', { name: 'Open reference' })).toBeFocused();
+			});
+		});
+
+		test.describe('When the Menu button is pressed and the drawer has slid in', () => {
+			test.beforeEach(async ({ page }) => {
+				await toolbarMenu(page).click();
+				await motionDone(page);
+			});
+
 			test('Then the sidebar shows over the main column', async ({ page }) => {
 				await expect(sidebar(page)).toBeVisible();
 			});
@@ -60,10 +70,6 @@ for (const platform of platforms) {
 				page
 			}) => {
 				expect(await layoutProblems(page)).toEqual([]);
-			});
-
-			test('Then Open reference has focus', async ({ page }) => {
-				await expect(page.getByRole('textbox', { name: 'Open reference' })).toBeFocused();
 			});
 
 			test("Then the drawer's Menu button sits where the toolbar's does", async ({ page }) => {
@@ -112,7 +118,6 @@ for (const platform of platforms) {
 			page
 		}) => {
 			await page.keyboard.press(`${commandKey}+KeyL`);
-			await settle(page);
 
 			await expect(page.getByRole('textbox', { name: 'Open reference' })).toBeFocused();
 		});

@@ -45,3 +45,12 @@ export async function settle(page: Page): Promise<void> {
 			new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))
 	);
 }
+
+/**
+ * Waits until no animation or transition runs, such as the drawer's 150 ms
+ * slide, so geometry is read where things end up, with motion on as most
+ * people have it.
+ */
+export async function motionDone(page: Page): Promise<void> {
+	await page.waitForFunction(() => document.getAnimations().length === 0);
+}
