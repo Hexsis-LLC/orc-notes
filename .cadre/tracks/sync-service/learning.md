@@ -198,11 +198,21 @@ One review of `fa12b1e` found 1 Medium and 4 Low issues; the owner chose to fix 
 
 - **The envelope the service sends back:** `Envelope::from_json` refuses any field it doesn't know, by reading the envelope, writing it again, and comparing. The service adds `seq` and `received_at` to each operation it stores. The stream must carry them beside the envelope, as `{seq, received_at, envelope}`, or the receiving side must take them off before `from_json`; sent inline in the envelope, every received operation would be refused.
 
+### Final round (PR #77)
+
+Two reviews of `8bf9983` found 4 Medium and 13 Low issues; the owner chose to fix them all in the PR, then hold one more round.
+
+- **Disconnecting is a pause** (owner decision, 2026-12-02, "A pause"; `8ca1fa4`): a disconnected machine keeps writing as the connection it paused, in its slot, and records every write. `machine_seq` is counted per machine. Connecting again settles the backlog in the share's transaction: kept for the same machine and service; sent as the new machine after a removal and re-add; dropped for another service, which is a fresh first connect. This replaces the open question on writes while disconnected.
+- **A machine's own share** (`64f19a0`): connecting records one `machine.snapshot` with the machine's global and harness instructions and global friction policies, under the same confirmation. Receivers keep it in `received_machine_shares`, read-only, and apply none of it.
+- **Old global numbers** (`48f0fa6`): a per-workspace `instruction_floor`, carried by the snapshot, keeps every machine numbering a held workspace's instructions above the old global numbers, so an old number always answers with a pointer. This replaces round 3's trade-off.
+- **Snapshot checks** (`ff8a2cf`, `0139691`): a table selected by workspace must carry `workspace_id`, friction policies must be the workspace's, and short-ID numbers stay below `NUMBER_CEILING`, 10^12; `number_after` refuses rather than overflows. A renumbering with no backup before it is refused (`282d259`).
+- The other Lows: the four refusals' details pinned (`e0dccad`), ADR 0019 on why a snapshot ships rows, with replay refusing another schema's (`5bbcfac`), the glossary (`11ea467`), the deploy guide on `v0.3.2` and certificate renewals (`d677905`, and the README on main in `45c61e9`), ADR 0007's reference and the views test (`ea9d4b2`), the skill's leading command and Settings' button order and divider (in `64f19a0`).
+
 ### Open questions for later phases
 
 - **Phase 3, the app applying operations:** replay runs command code in the `orcnotes` library. The app either links that library or the replay moves into the core (ADR 0019).
 - **Phase 3 or 4, two machines with workspaces of the same name:** workspace names are unique on a machine, so applying another machine's snapshot of `orc-notes` beside a local `orc-notes` conflicts. Whether to rename, merge, or refuse may be the owner's call.
-- **Phase 3 or 4, writes while disconnected:** a machine that disconnects numbers as an unconnected one does, so short IDs it makes in a shared workspace can meet another machine's, and its writes there record no operation.
+- **Phase 3, another machine's global instruction changes:** replay applies an `instructions.add`, `edit`, or `remove` of a global or harness instruction as this machine's own. Phase 3 must apply them to the sender's share in `received_machine_shares`, read-only, never to this machine's instructions.
 
 ### Phase completion
 
