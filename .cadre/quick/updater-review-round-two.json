@@ -1,0 +1,181 @@
+{
+  "schemaVersion": 1,
+  "quickId": "updater-review-round-two",
+  "title": "Cover a failed status reload on retry and give the unreadable-update message a next step",
+  "intent": "Cover clearing a shown failure when another install starts and the status reload fails, and end the unreadable-update message with what to press to try again, dropping the captive-portal example (PR #76 review round 2, two Lows).",
+  "outcome": "A new Vitest case under Given Settings showing another window's failed install rejects update_status after update-started and checks that the live region doesn't say it failed. That case covers the line in the update-started handler that clears the failure. A decode error now reads \"GitHub sent an update Orc Notes couldn't read (<cause>); <retry> to try again\", and its comment no longer gives a captive portal as an example. The Rust test that checks the wording now requires the ending.",
+  "acceptance": [
+    "When another install starts and the status can't be read, the live region doesn't say the update failed, and deleting the line that clears the failure fails that test.",
+    "An unreadable update response's message ends with '; <retry> to try again'."
+  ],
+  "affectedPaths": [
+    "apps/desktop/src-tauri/src/updater.rs",
+    "apps/desktop/src-tauri/tests/updater_client.rs",
+    "apps/desktop/src/routes/about/about.svelte.test.ts"
+  ],
+  "verification": [
+    {
+      "check": "task check on macOS",
+      "result": "passed",
+      "evidence": "exit 0: Prettier, ESLint, svelte-check, Vitest (57 files, 683 tests), build, names check, cargo fmt --check, clippy -D warnings, every Rust test, and the desktop tests through scripts/test-desktop.sh (updater_client: 12 passed)."
+    },
+    {
+      "check": "Mutation: failed = null removed from the update-started handler",
+      "result": "passed",
+      "evidence": "The new Vitest case failed, then passed again once restored."
+    },
+    {
+      "check": "Mutation: decode message without its retry ending",
+      "result": "passed",
+      "evidence": "then_the_person_is_told_the_update_couldnt_be_read_and_to_try_again failed, then passed again once restored."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "5daa8fababdff625234950cb71df1febf9aa7e4bb87c345a83edddb6002685c7"
+    },
+    {
+      "path": ".cadre/quick/update-started-event.json",
+      "sha256": "1cf6a1919574adb0a5725c23042e08bca11e6fb007a9477ea653e301dc3e229d"
+    },
+    {
+      "path": ".cadre/quick/updater-decode-message.json",
+      "sha256": "c5e9a9adb09b71d914bdc62aadf3bd6fd245d2ec898e15be4cc4577d9124ae15"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T17-14-44-384Z.json",
+      "sha256": "ec6aac0b8ef2be13185dd6b00b65ab96373dd257a51a597cf11c1ac63485d70f"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/plan.md",
+      "sha256": "ac9820212e96f07111ac9fde35216a098ccec38070ddf9537279ec5b5b08c5c9"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/spec.md",
+      "sha256": "2761a0f5bc8dbaff17d02283a59acc195515dd36b7c400e35671b294f6518767"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "6ea454743e5388d07860470bbbda478fa97b686d5c255d9abfc419add10861fc"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-11-30T19-55-25-272Z.json",
+      "sha256": "454ef444711fd8f308138f9e335c4b0b3fabb8dfd431a99315820971e35a63bf"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "f0a06f5d42f2864f28eb158a1d0f38d2488da9236f24088faed43e2c1c3cf5ec"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "e542e3cc5ab9d2e74c56a2d922210d34de047897c235d1115b248f678f576b1c"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "40f7d8abc1b815d0f6bf9e5f7f90ef909869a4fcc1eaa825ea67c408b7fff39b"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "update-started-event",
+    "updater-decode-message"
+  ],
+  "operation": "op:quick-bb1a0839ad937c5d1910efef81a08f35",
+  "product": {
+    "baseCommit": "0f0d0472e7fead6380e93a47df37f8871bdafcaa",
+    "verificationDigest": "164181f618195ec736f2f18cae59bee3b091fb636cbee1b8aa8ff1f8e984526d",
+    "changes": [
+      {
+        "path": "apps/desktop/src-tauri/src/updater.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "03ad8d7822626c554f7a49b48c5db61a19b20bb8dab12b379701cc6ed25f18aa"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "10fa05634cfc512b3bd1dae25e248af42adafdc4b3dbb8ce068972af083e2f22"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/updater_client.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "4b1f144f13884d5cca5b93b472dcd210b1f9ff8a35588365da0a82fd54d5a69a"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "bbdfc39f38759126b54a83b710218f6d4c6dd1191bc0fab738f1961aac5b5cb4"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/about/about.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "d00a6e389ba03365ace7d308b5ce7d6ee1ce13eb10edcdafc2412860cff75f95"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "7ecadb46ed22f89ee039f52178abc02221975050ee7a52b5770e455e2c05c186"
+        }
+      }
+    ]
+  }
+}

@@ -20,6 +20,7 @@
 		live,
 		onUpdateFinished,
 		onUpdateProgress,
+		onUpdateStarted,
 		type Availability
 	} from '$lib/api';
 	import SkillManager from '$lib/components/about/SkillManager.svelte';
@@ -106,20 +107,33 @@
 			: installing
 				? downloaded
 					? 'Installing…'
-					: 'Downloading the update…'
+					: installing.downloaded > 0
+						? 'Downloading the update…'
+						: // Before the first byte: checking, or connecting to the download.
+							'Connecting to GitHub…'
 				: failed
 					? `The update failed: ${failed}`
 					: ''
 	);
 	onMount(() => {
 		const stops = [
+			// Any window's install starting clears a failure shown here from an
+			// earlier one, and the status shows the new install.
+			onUpdateStarted(() => {
+				failed = null;
+				void updates.refetch();
+			}),
 			onUpdateProgress((reported) => (progress = reported)),
 			// Any window's install ending reloads the status here too, so a
 			// reopened Settings leaves Installing… for Restart or Update.
-			onUpdateFinished(() => {
+			onUpdateFinished((finished) => {
 				// The page that started the install keeps its progress until
-				// installUpdate ends, so its stage never steps back.
-				if (!asked) progress = null;
+				// installUpdate ends, so its stage never steps back, and says
+				// why it failed itself.
+				if (!asked) {
+					progress = null;
+					failed = finished.error;
+				}
 				void updates.refetch();
 			})
 		].map((pending) => pending.catch(() => null));

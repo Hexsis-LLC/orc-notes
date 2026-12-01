@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-47ba31d4882c01bd6964837f4aba0db0",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "3c16270120440461eb6ad8a29bcbf8a2d8001b36932510625132fe8d0c2f0831",
+  "baseCommit": "e90140477ab724c2cedd575f2a7514c57baf1b92",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/update-started-event.json",
+      "sha256": "1cf6a1919574adb0a5725c23042e08bca11e6fb007a9477ea653e301dc3e229d"
+    }
+  ]
+}

@@ -1,0 +1,204 @@
+{
+  "schemaVersion": 1,
+  "quickId": "updater-connect-timeout",
+  "title": "Give the macOS updater a connect timeout and an actionable failure",
+  "intent": "Give the macOS updater's HTTP client a short connect timeout so a dead GitHub download address fails over in seconds instead of macOS's 75s, keep slow working downloads alive, and make a failed install log and show an actionable error in Settings instead of a stuck Downloading.",
+  "outcome": "The updater builds its plugin Updater through updater_builder().configure_client(...) with a 10 s connect timeout (split evenly across the resolved addresses by hyper-util, so a dead one of GitHub's four costs 2.5 s) and a 60 s read timeout that resets on every read, with no total timeout. A failed check or install now explains the cause without the signed URL and tells the person to check their connection and press Update app or Check now again; the install logs both its start and any failure. Settings shows 'Connecting to GitHub…' until the first byte arrives, and every open Settings, not only the one that asked, shows why an install failed.",
+  "acceptance": [
+    "A host whose first address never answers is fetched from its next address within the connect timeout (5 s in the test, not 75 s).",
+    "A download that stops sending fails with a timeout; one that arrives slowly but steadily for longer than the read timeout completes.",
+    "A network failure's message tells the person to check their connection and press Update app to try again.",
+    "A failed install writes a line to the app log.",
+    "Settings shows Connecting to GitHub before the first byte, and a reopened Settings shows why another window's install failed."
+  ],
+  "affectedPaths": [
+    "Cargo.lock",
+    "apps/desktop/src-tauri/Cargo.toml",
+    "apps/desktop/src-tauri/src/updater.rs",
+    "apps/desktop/src-tauri/tests/updater_client.rs",
+    "apps/desktop/src/routes/about/+page.svelte",
+    "apps/desktop/src/routes/about/about.svelte.test.ts"
+  ],
+  "verification": [
+    {
+      "check": "task check on macOS",
+      "result": "passed",
+      "evidence": "exit 0: Prettier, ESLint, svelte-check, Vitest (57 files, 680 tests), build, names check, cargo fmt --check, clippy -D warnings, every Rust test, and the desktop tests through scripts/test-desktop.sh, including tests/updater_client.rs (6 passed in 5.01 s)."
+    },
+    {
+      "check": "Mutation: connect_timeout removed from updater::client",
+      "result": "passed",
+      "evidence": "Both failover tests failed after 60 s (the read timeout aborted the request in place of moving on), then passed again with the line restored."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "5daa8fababdff625234950cb71df1febf9aa7e4bb87c345a83edddb6002685c7"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T17-14-44-384Z.json",
+      "sha256": "ec6aac0b8ef2be13185dd6b00b65ab96373dd257a51a597cf11c1ac63485d70f"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/plan.md",
+      "sha256": "ac9820212e96f07111ac9fde35216a098ccec38070ddf9537279ec5b5b08c5c9"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/spec.md",
+      "sha256": "2761a0f5bc8dbaff17d02283a59acc195515dd36b7c400e35671b294f6518767"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "6ea454743e5388d07860470bbbda478fa97b686d5c255d9abfc419add10861fc"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-11-30T19-55-25-272Z.json",
+      "sha256": "454ef444711fd8f308138f9e335c4b0b3fabb8dfd431a99315820971e35a63bf"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "f0a06f5d42f2864f28eb158a1d0f38d2488da9236f24088faed43e2c1c3cf5ec"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "e542e3cc5ab9d2e74c56a2d922210d34de047897c235d1115b248f678f576b1c"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "40f7d8abc1b815d0f6bf9e5f7f90ef909869a4fcc1eaa825ea67c408b7fff39b"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [
+    "reqwest 0.13's connect_timeout is applied twice: hyper-util's HttpConnector divides it evenly across the resolved addresses and tries the next after each share, and reqwest's outer layer bounds DNS, TCP, and TLS together. Its read_timeout starts when the request is sent, so on its own it fails a stalled connect outright at its limit instead of moving to the next address.",
+    "tauri-plugin-updater 2.14's plugin Builder can't configure the HTTP client; UpdaterBuilder::configure_client (via app.updater_builder()) can, and the Update it returns keeps the hook for the download. Its timeout() is reqwest's total timeout, which would cut off a slow download."
+  ],
+  "relatedQuickIds": [],
+  "operation": "op:quick-ee4e88bb79180c82e890dbfde382395c",
+  "product": {
+    "baseCommit": "d8b0765a8f6002f8d5f8438b6c5c1cbac6af01c3",
+    "verificationDigest": "48c9f0b6c26ae47b2bd26fb62f5752dc4cbdea740bf9ec56c01c03ac6ccb59e2",
+    "changes": [
+      {
+        "path": "Cargo.lock",
+        "before": {
+          "mode": "100644",
+          "sha256": "e7ac4eac151375ba179f7d6710df4777a30afa8b7b64c6fddd7a82ed4363447f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d68f84bea408ee9bc827506ae86b96bc5e7082c493f3a345eceee1619c3bb720"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/Cargo.toml",
+        "before": {
+          "mode": "100644",
+          "sha256": "800b343ec0d14a0c065c6e95d6b96710320e25f9348db530004bc1f1cf89d927"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "68003b04de4d80fd14ca51711f7f6d614c4865320197dfbed94b0ce994f58db9"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/updater.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "402835ed2ae1b56b94049cc6ef4aa1befddcdafd8d54e7636ec26d99b8bc3056"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "bb3c648052284e4dc2fded393a4dd3798dc5ab2656864286e3ffabb61cc86deb"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/updater_client.rs",
+        "before": null,
+        "after": {
+          "mode": "100644",
+          "sha256": "be37616e1ac1a640b2db197932bd760e6d399f19a76bc3399414725db4c32703"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/about/+page.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "5a13500e8976fe47461e4d6a066cbd3a24e74fb4f084b35df359160cbc543670"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "1bdc40ec6c5664f28b73eaba75023907818f9f3ef2439c8f756d58922c491467"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/about/about.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "626f455bf7777101d9587deda2b6dd36b0177a838b186df821236d9b61405e91"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "c36fb4caad32d6f30d98727631d88da5743dc5f7cf297e2282f3c121fa694400"
+        }
+      }
+    ]
+  }
+}

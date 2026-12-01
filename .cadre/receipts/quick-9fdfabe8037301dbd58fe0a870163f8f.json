@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-9fdfabe8037301dbd58fe0a870163f8f",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "ae3bc1f78fdf1c5f8a155471ac8791e2e256c5127ea20ed1da9a1dd7a2285496",
+  "baseCommit": "03d3cd367e556eb82a9682641594c52f4c122670",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/updater-test-dead-address-check.json",
+      "sha256": "394a0ad838184274cd808134fd4d1e12c6bf80bfa4205b0627c0be3540d3748c"
+    }
+  ]
+}

@@ -164,6 +164,24 @@ fn given_an_install_that_fails_then_it_says_it_finished_with_its_failure() {
     assert!(heard["error"].is_string(), "{heard}");
 }
 
+// Every open Settings hears that an install started, so one still showing an
+// earlier failure drops it during the retry (PR #76 review, Medium).
+#[cfg(target_os = "macos")]
+#[test]
+fn given_an_install_when_it_is_asked_for_then_it_says_it_started() {
+    use std::sync::{Arc, Mutex};
+    use tauri::Listener;
+    let seeded = support::seeded();
+    let (app, webview) = webview(seeded.state);
+    let heard = Arc::new(Mutex::new(0));
+    let count = heard.clone();
+    app.listen(orcnotes_desktop::updater::STARTED_EVENT, move |_| {
+        *count.lock().unwrap() += 1;
+    });
+    let _ = invoke(&webview, "install_update", json!({}));
+    assert_eq!(*heard.lock().unwrap(), 1);
+}
+
 // On Linux the system package manager installs each release, so Update app
 // is refused with the commands that update the package (release-arch-linux
 // FR-006).
