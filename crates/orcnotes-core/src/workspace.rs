@@ -659,25 +659,44 @@ pub fn link(conn: &Connection, root: &Path, name: &str) -> Result<Workspace> {
             ),
         ));
     }
-    let stored_remote: Option<String> = conn.query_row(
-        "SELECT remote_url FROM workspaces WHERE id = ?1",
+    let (stored_remote, received): (Option<String>, Option<String>) = conn.query_row(
+        "SELECT remote_url, received_at FROM workspaces WHERE id = ?1",
         [target.id],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let remote = crate::detect::git_remote(root);
-    if let (Some(stored), Some(here)) = (&stored_remote, &remote)
-        && stored != here
-    {
+    if received.is_none() {
         return Err(Error::new(
             ErrorCode::InvalidInput,
             format!(
-                "the workspace '{name}' is for the Git remote {stored}, but this checkout's is {here}; run `orcnotes workspace link` in a checkout of {stored}"
+                "the workspace '{name}' was made on this machine, not received from another, so there's no checkout to link it to; a workspace made here with `orcnotes init --workspace` stays outside any repository"
             ),
         ));
     }
+    let remote = crate::detect::git_remote(root);
+    match (&stored_remote, &remote) {
+        (Some(stored), Some(here)) if stored != here => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "the workspace '{name}' is for the Git remote {stored}, but this checkout's is {here}; run `orcnotes workspace link {name}` in a checkout of {stored}"
+                ),
+            ));
+        }
+        (Some(stored), None) => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "the workspace '{name}' is for the Git remote {stored}, but this checkout has no `origin`; run `orcnotes workspace link {name}` in a checkout of {stored}"
+                ),
+            ));
+        }
+        _ => {}
+    }
+    // Only this machine's checkout changes: the workspace's Git remote is
+    // the writer's, which a link here never changes.
     conn.execute(
-        "UPDATE workspaces SET repo_root = ?2, remote_url = IFNULL(remote_url, ?3) WHERE id = ?1",
-        params![target.id, path_text(root), remote],
+        "UPDATE workspaces SET repo_root = ?2 WHERE id = ?1",
+        params![target.id, path_text(root)],
     )?;
     reread(conn, &target)
 }
@@ -723,6 +742,15 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
                 format!("no workspace is named '{name}'; run `orcnotes workspace list`, or `orcnotes init --workspace {name}` to create it"),
             )
         })
+}
+
+/// The workspace's global ID.
+pub fn gid(conn: &Connection, workspace: &Workspace) -> Result<Option<String>> {
+    Ok(conn.query_row(
+        "SELECT gid FROM workspaces WHERE id = ?1",
+        [workspace.id],
+        |row| row.get(0),
+    )?)
 }
 
 /// Lists every workspace, most recently active first.

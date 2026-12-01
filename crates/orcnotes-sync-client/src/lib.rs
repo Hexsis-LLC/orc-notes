@@ -79,6 +79,11 @@ impl ServiceUrl {
             .split_once("://")
             .ok_or_else(|| format!("'{text}' isn't an address such as https://sync.example.com"))?;
         let host_part = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        if host_part.contains('@') {
+            return Err(format!(
+                "'{text}' holds a user name or password before its host; give the service's address alone, such as https://sync.example.com, since it's stored and shown in `orcnotes sync status`"
+            ));
+        }
         let host = host_of(host_part);
         if host.is_empty() {
             return Err(format!("'{text}' names no host"));

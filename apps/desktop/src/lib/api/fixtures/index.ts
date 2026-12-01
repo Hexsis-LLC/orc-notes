@@ -640,7 +640,8 @@ const handlers: Record<string, (args: Args) => unknown> = {
 		last_disconnect: null,
 		stream: { state: 'off' },
 		machines: [],
-		service_version: null
+		service_version: null,
+		to_share: []
 	}),
 	'plugin:clipboard-manager|write_text': () => null
 };

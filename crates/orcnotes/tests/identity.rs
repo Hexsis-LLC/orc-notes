@@ -265,8 +265,8 @@ fn synced_elsewhere() -> Env {
     .unwrap();
     env.ok(&["workspace", "list"]);
     env.sql(
-        "INSERT INTO workspaces (gid, name, created_at, remote_url)
-             VALUES ('0193b000-0000-7000-8000-000000000001', 'shared', 't', 'github.com/acme/app')",
+        "INSERT INTO workspaces (gid, name, created_at, remote_url, received_at)
+             VALUES ('0193b000-0000-7000-8000-000000000001', 'shared', 't', 'github.com/acme/app', 't')",
     );
     env
 }

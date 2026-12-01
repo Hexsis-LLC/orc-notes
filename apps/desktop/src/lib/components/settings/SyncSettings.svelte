@@ -30,6 +30,7 @@
 
 	let connection = $derived(status.value?.connection ?? null);
 	let canConnect = $derived(url.trim() !== '' && token.trim() !== '' && !busy);
+	let toShare = $derived(status.value?.to_share ?? []);
 	let others = $derived((status.value?.machines ?? []).filter((machine) => !machine.this));
 
 	function streamText(stream: SyncStream): string {
@@ -61,7 +62,8 @@
 		busy = true;
 		error = null;
 		try {
-			const connected = await api.syncConnect(url.trim(), token.trim());
+			// The form says which workspaces connecting shares before it's pressed.
+			const connected = await api.syncConnect(url.trim(), token.trim(), true);
 			token = '';
 			toasts.show(`Connected as ${connected.connection?.machine.name ?? 'this machine'}`);
 			void status.refetch();
@@ -184,7 +186,9 @@
 					/>
 				{/snippet}
 				{#snippet control()}
-					<button class="submit" type="submit" disabled={!canConnect}>Connect</button>
+					<ActionButton primary type="submit" disabled={!canConnect}>
+						{toShare.length > 0 ? 'Connect and share' : 'Connect'}
+					</ActionButton>
 				{/snippet}
 				{#snippet note()}
 					{#if error}
@@ -195,6 +199,16 @@
 					{/if}
 				{/snippet}
 			</SettingsRow>
+			{#if toShare.length > 0}
+				<SettingsRow label="Shared on connect">
+					{#snippet value()}
+						<span id="sync-share">
+							Connecting shares every workspace on this machine with your sync service, with all
+							their work and history: {toShare.join(', ')}.
+						</span>
+					{/snippet}
+				</SettingsRow>
+			{/if}
 		</form>
 		{#if last}
 			<SettingsRow label="Last disconnected">
@@ -264,31 +278,5 @@
 	}
 	.field[aria-invalid='true'] {
 		border-color: var(--accent);
-	}
-	/* The form's submit, styled as the primary settings action. */
-	.submit {
-		flex: none;
-		height: var(--control);
-		padding: 0 10px;
-		border: 1px solid var(--text);
-		border-radius: var(--radius-control);
-		background: var(--text);
-		color: var(--bg);
-		font: 500 13px/20px var(--font-ui);
-		white-space: nowrap;
-		cursor: pointer;
-	}
-	.submit:hover:not(:disabled) {
-		background: var(--text-2);
-	}
-	.submit:disabled {
-		border-color: var(--line);
-		background: transparent;
-		color: var(--line-2);
-		cursor: default;
-	}
-	.submit:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
 	}
 </style>

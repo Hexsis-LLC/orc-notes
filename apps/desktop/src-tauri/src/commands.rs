@@ -692,6 +692,15 @@ pub fn skill_remove_at(harness: &str, path: &Path) -> CommandResult {
 pub fn sync_status(state: &AppState) -> CommandResult {
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
     let settings = files.read()?;
+    // What connecting would share, so Settings › Sync says so first, read
+    // through the app's read-only store.
+    let to_share = if settings.connection.is_none() {
+        state
+            .read(|tx| orcnotes_core::sync::snapshot::unshared(tx, None))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let live = state.sync().live();
     Ok(json!({
         "connected": settings.connection.is_some(),
@@ -700,6 +709,7 @@ pub fn sync_status(state: &AppState) -> CommandResult {
         "stream": live.stream,
         "machines": live.machines,
         "service_version": live.service_version,
+        "to_share": to_share,
     }))
 }
 
@@ -707,9 +717,31 @@ pub fn sync_status(state: &AppState) -> CommandResult {
 /// from its web UI, through the same code as `orcnotes sync connect`, and
 /// wakes the sync worker. It writes only `sync.json` and `sync-token` in the
 /// data folder (ADR 0007).
-pub fn sync_connect(state: &AppState, url: &str, token: &str) -> CommandResult {
+pub fn sync_connect(state: &AppState, url: &str, token: &str, share: bool) -> CommandResult {
+    // Connecting records each workspace's snapshot through the core's store,
+    // which would migrate an older database; the app leaves that to the CLI
+    // (ADR 0007).
+    let status = state.status()?;
+    if matches!(
+        status.state,
+        orcnotes_core::read_only::DatabaseState::Newer
+            | orcnotes_core::read_only::DatabaseState::Older
+    ) {
+        return Err(crate::error::CommandError::not_ready(&status));
+    }
+    if status.state != orcnotes_core::read_only::DatabaseState::Missing
+        && status.schema_version != Some(orcnotes_core::schema::SCHEMA_VERSION)
+    {
+        return Err(crate::error::CommandError::new(
+            "DATABASE_TOO_OLD",
+            format!(
+                "The database at {} uses an older schema; run any `orcnotes` command to upgrade it, then connect.",
+                status.path.display()
+            ),
+        ));
+    }
     let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
-    orcnotes_sync_client::connection::connect(&files, url, token)?;
+    orcnotes_sync_client::connection::connect(&files, url, token, share)?;
     state.sync().settings_changed(true);
     sync_status(state)
 }

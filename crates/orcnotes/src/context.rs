@@ -37,7 +37,7 @@ pub struct Context {
     checkpoint: Option<CheckpointDue>,
     /// The operation the command records in its first write that commits,
     /// on a connected machine (sync-service FR-015).
-    recording: Option<crate::operations::Recording>,
+    recording: Option<(crate::cli::Command, crate::operations::Prepared)>,
     /// The operation the command replays, when it runs for one.
     replaying: Option<crate::operations::Replaying>,
     /// Whether a write of the command committed.
@@ -61,30 +61,40 @@ impl Context {
         }
     }
 
-    /// A context that records the command's operation, `kind` with the
-    /// command line's `words`, in its first write that commits, when this
-    /// machine is connected.
-    pub fn record_as(&mut self, kind: String, words: Vec<String>) {
-        crate::operations::record_inputs();
-        self.recording = Some(crate::operations::Recording {
-            kind,
-            words,
-            expect: serde_json::Value::Null,
-        });
+    /// A context that records `command`'s operation, with the inputs it
+    /// read, in its first write that commits, when this machine is
+    /// connected.
+    pub fn record_as(
+        &mut self,
+        command: crate::cli::Command,
+        prepared: crate::operations::Prepared,
+    ) {
+        self.recording = Some((command, prepared));
     }
 
-    /// A context that replays an operation into `store`: its workspace is the
-    /// one the operation names, not the current folder's.
+    /// A context that replays an operation into `store`, as `session` with
+    /// `--for` naming `carry_out`: its workspace is the one the operation
+    /// names by global ID, not the current folder's.
     pub fn replaying(
-        cli: &Cli,
+        session: Option<String>,
+        carry_out: Vec<String>,
         command: String,
         store: Store,
         replaying: crate::operations::Replaying,
     ) -> Context {
-        let mut ctx = Context::new(cli, command);
-        ctx.store = Some(store);
-        ctx.replaying = Some(replaying);
-        ctx
+        Context {
+            verbose: false,
+            workspace_flag: None,
+            session_flag: session,
+            carry_out,
+            command,
+            store: Some(store),
+            acting: None,
+            checkpoint: None,
+            recording: None,
+            replaying: Some(replaying),
+            committed: false,
+        }
     }
 
     /// The store, given back after a replay.
@@ -104,30 +114,45 @@ impl Context {
         let recording = self.recording.clone();
         let replaying = self.replaying.clone();
         let located = self.locator().ok();
+        let session = self.session_flag.clone();
+        let carry_out = self.carry_out.clone();
         let result = self.store()?.write(|tx| {
             let located = located
                 .as_ref()
-                .and_then(|locator| workspace::find(tx, locator).ok())
-                .map(|found| found.id);
+                .and_then(|locator| workspace::find(tx, locator).ok());
             let tracked = recording.is_some() || replaying.is_some();
             let before = if tracked {
                 Some(crate::operations::Before::capture(tx)?)
             } else {
                 None
             };
-            let expect = match &recording {
-                Some(recording) => {
-                    crate::expect::of(tx, &recording.kind, &recording.words, located)?
+            // The operation names every row before the write changes them.
+            let draft = match (&recording, &before) {
+                (Some((command, prepared)), Some(before)) => {
+                    let in_workspace = crate::operations::map::in_workspace(command);
+                    let workspace = located.as_ref().filter(|_| in_workspace);
+                    let naming = crate::operations::map::Naming {
+                        conn: tx,
+                        workspace: workspace.map(|found| found.id),
+                        session: session.as_deref(),
+                        carry_out: &carry_out,
+                        human_notes: prepared.human_notes.as_deref(),
+                    };
+                    Some(crate::operations::Draft {
+                        operation: crate::operations::map::operation_of(&naming, command),
+                        workspace: match workspace {
+                            Some(found) => workspace::gid(tx, found)?,
+                            None => None,
+                        },
+                        expect: crate::expect::of(tx, command, workspace.map(|found| found.id))?,
+                        before: before.clone(),
+                    })
                 }
-                None => serde_json::Value::Null,
+                _ => None,
             };
             let value = f(tx)?;
-            if let (Some(recording), Some(before)) = (&recording, &before) {
-                let recording = crate::operations::Recording {
-                    expect,
-                    ..recording.clone()
-                };
-                crate::operations::record(tx, &recording, before, located)?;
+            if let Some(draft) = draft {
+                crate::operations::record(tx, draft)?;
             }
             if let (Some(replaying), Some(before)) = (&replaying, &before) {
                 crate::operations::reconcile(tx, replaying, before)?;

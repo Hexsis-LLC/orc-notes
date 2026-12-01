@@ -162,6 +162,7 @@ export const api = {
 	platform: () => call<{ platform: Platform }>('platform'),
 	quitApp: () => call<null>('quit_app'),
 	syncStatus: () => call<SyncStatus>('sync_status'),
-	syncConnect: (url: string, token: string) => call<SyncStatus>('sync_connect', { url, token }),
+	syncConnect: (url: string, token: string, share: boolean) =>
+		call<SyncStatus>('sync_connect', { url, token, share }),
 	syncDisconnect: (reason: string) => call<SyncStatus>('sync_disconnect', { reason })
 };

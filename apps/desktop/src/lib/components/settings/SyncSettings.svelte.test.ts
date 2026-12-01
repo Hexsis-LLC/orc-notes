@@ -14,7 +14,8 @@ const notConnected: SyncStatus = {
 	last_disconnect: null,
 	stream: { state: 'off' },
 	machines: [],
-	service_version: null
+	service_version: null,
+	to_share: []
 };
 
 const connection = {
@@ -42,7 +43,8 @@ const live = (others: SyncStatus['machines'] = []): SyncStatus => ({
 		},
 		...others
 	],
-	service_version: '0.4.0'
+	service_version: '0.4.0',
+	to_share: []
 });
 
 const omarchy = {
@@ -95,7 +97,8 @@ describe('Given a machine that isn’t connected', () => {
 		it('Then the app connects with that address and token', () => {
 			expect(backend.calls.find((call) => call.command === 'sync_connect')?.args).toEqual({
 				url: 'https://sync.example.com',
-				token: 'ocs_connect_abc'
+				token: 'ocs_connect_abc',
+				share: true
 			});
 		});
 	});
@@ -204,5 +207,22 @@ describe('Given the worker reports a change', () => {
 
 	it('Then the machines are read again', () => {
 		expect(screen.getByText('omarchy')).toBeTruthy();
+	});
+});
+
+describe('Given a machine with workspaces that isn\u2019t connected', () => {
+	beforeEach(async () => {
+		mockBackend({ sync_status: () => ({ ...notConnected, to_share: ['orc-notes', 'docs'] }) });
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	it('Then it says connecting shares them, by name', () => {
+		expect(screen.getByText(/orc-notes, docs/).textContent).toContain('shares every workspace');
+	});
+
+	it('Then its button says it shares them', () => {
+		expect(screen.getByRole('button', { name: 'Connect and share' })).toBeTruthy();
 	});
 });

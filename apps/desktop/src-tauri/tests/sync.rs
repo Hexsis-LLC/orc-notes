@@ -52,7 +52,7 @@ fn connected() -> Connected {
     let service = SyncService::start();
     let (uid, token) = service.add_machine("mac");
     let (dir, home, state) = app();
-    commands::sync_connect(&state, &service.url(), &token).unwrap();
+    commands::sync_connect(&state, &service.url(), &token, true).unwrap();
     Connected {
         service,
         uid,
@@ -240,7 +240,8 @@ mod given_a_connected_machine {
         let token = connected.service.new_token(&connected.uid);
 
         let refused =
-            commands::sync_connect(&connected.state, &connected.service.url(), &token).unwrap_err();
+            commands::sync_connect(&connected.state, &connected.service.url(), &token, true)
+                .unwrap_err();
 
         assert_eq!(refused.code, "SYNC_ALREADY_CONNECTED");
     }

@@ -14,13 +14,29 @@ use serde_json::{Value, json};
 pub fn run(command: &SyncCommand) -> CommandResult {
     let files = Files::default_location()?;
     match command {
-        SyncCommand::Connect { url, token } => {
-            let connected = connection::connect(&files, url, token)?;
-            Ok(Output::new(
-                json!({ "connection": connection_json(&connected) }),
+        SyncCommand::Connect {
+            url,
+            token,
+            share_workspaces,
+        } => {
+            let connected = connection::connect(&files, url, token, *share_workspaces)?;
+            let shared = if connected.shared.is_empty() {
+                String::new()
+            } else {
                 format!(
-                    "Connected this machine to {} as {}, in slot {}. It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
-                    connected.service.url, connected.machine.name, connected.machine.slot
+                    " It shares these workspaces with the service, to send: {}.",
+                    connected.shared.join(", ")
+                )
+            };
+            let connection = &connected.connection;
+            Ok(Output::new(
+                json!({
+                    "connection": connection_json(connection),
+                    "shared": connected.shared,
+                }),
+                format!(
+                    "Connected this machine to {} as {}, in slot {}.{shared} It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
+                    connection.service.url, connection.machine.name, connection.machine.slot
                 ),
             ))
         }

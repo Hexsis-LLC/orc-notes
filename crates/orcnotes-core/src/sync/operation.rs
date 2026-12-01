@@ -1,0 +1,1495 @@
+//! The operation format every machine and the sync service share
+//! ([ADR 0015](../../../../docs/adr/0015-sync-operations-and-ids.md),
+//! [ADR 0019](../../../../docs/adr/0019-typed-sync-operations.md)): an
+//! [`Envelope`] around one [`Operation`], typed per kind.
+//!
+//! An operation says what a write meant, with every row it names given by
+//! its global ID ([`Ref`]), and the values it set. Its kind is one of the
+//! writes below and nothing else, so an operation can never ask a machine to
+//! disconnect, update, or change its skill. Each kind's body has its own
+//! version (`v`); a reader refuses one it doesn't know.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// The envelope's version.
+pub const ENVELOPE_VERSION: u32 = 1;
+
+/// The version of every kind's body so far.
+pub const BODY_VERSION: u32 = 1;
+
+/// A row an operation names: its global ID, and how the writer named it
+/// when it wrote, for people reading the operation. A replay finds the row
+/// by its global ID and uses its name or short ID there, so a rename on
+/// another machine doesn't change what the operation means.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ref {
+    pub gid: String,
+    pub was: String,
+}
+
+/// A status, named with its workflow, as `--move-to <workflow>:<status>`
+/// names one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusRef {
+    pub workflow: Ref,
+    pub status: Ref,
+}
+
+/// A next step and who takes it, and the machine it runs on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NextStep {
+    pub text: String,
+    pub by: String,
+    pub runs_on: Option<Ref>,
+}
+
+/// Human notes for the entries a workflow-level change puts in a status
+/// that needs the human, by entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HumanNotes {
+    pub notes: Vec<(Ref, String)>,
+}
+
+/// The entry a link names, and how.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkTarget {
+    PartOf(Ref),
+    BlockedBy(Ref),
+    RelatedTo(Ref),
+}
+
+/// The follow-ups a log line or a checkpoint settle creates.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FollowUps {
+    pub titles: Vec<String>,
+    pub next_steps: Vec<String>,
+    pub next_bys: Vec<String>,
+    pub runs_on: Vec<Option<Ref>>,
+    pub workflow: Option<Ref>,
+    pub status: Option<Ref>,
+}
+
+/// Where a new workspace's workflows and instructions come from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InitSource {
+    Baseline,
+    Empty,
+    CopyFrom(Ref),
+}
+
+/// One kind of write, with what it set. The serde tag is the envelope's
+/// `kind` and the content its `body`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "body")]
+pub enum Operation {
+    #[serde(rename = "workspace.create")]
+    WorkspaceCreate(Body<WorkspaceCreate>),
+    /// Every row of a workspace that existed before its machine connected,
+    /// sent once when it connects (decision of 2026-12-01).
+    #[serde(rename = "workspace.snapshot")]
+    WorkspaceSnapshot(Body<WorkspaceSnapshot>),
+    #[serde(rename = "workspace.set")]
+    WorkspaceSet(Body<WorkspaceSet>),
+    #[serde(rename = "machine.add")]
+    MachineAdd(Body<MachineAdd>),
+    #[serde(rename = "session.start")]
+    SessionStart(Body<SessionStart>),
+    #[serde(rename = "session.resume")]
+    SessionResume(Body<SessionResume>),
+    #[serde(rename = "session.close")]
+    SessionClose(Body<SessionOnly>),
+    #[serde(rename = "session.reopen")]
+    SessionReopen(Body<SessionReason>),
+    #[serde(rename = "session.delete")]
+    SessionDelete(Body<SessionReason>),
+    #[serde(rename = "session.restore")]
+    SessionRestore(Body<SessionReason>),
+    #[serde(rename = "session.keep")]
+    SessionKeep(Body<SessionReason>),
+    #[serde(rename = "instructions.add")]
+    InstructionAdd(Body<InstructionAdd>),
+    #[serde(rename = "instructions.edit")]
+    InstructionEdit(Body<InstructionEdit>),
+    #[serde(rename = "instructions.remove")]
+    InstructionRemove(Body<InstructionRemove>),
+    #[serde(rename = "instructions.ack")]
+    InstructionAck(Body<InstructionAck>),
+    #[serde(rename = "workflow.create")]
+    WorkflowCreate(Body<WorkflowCreate>),
+    #[serde(rename = "workflow.rename")]
+    WorkflowRename(Body<WorkflowRename>),
+    #[serde(rename = "workflow.delete")]
+    WorkflowDelete(Body<WorkflowDelete>),
+    #[serde(rename = "workflow.status.add")]
+    StatusAdd(Body<StatusAdd>),
+    #[serde(rename = "workflow.status.rename")]
+    StatusRename(Body<StatusRename>),
+    #[serde(rename = "workflow.status.set")]
+    StatusSet(Body<StatusSet>),
+    #[serde(rename = "workflow.status.merge")]
+    StatusMerge(Body<StatusMerge>),
+    #[serde(rename = "workflow.status.remove")]
+    StatusRemove(Body<StatusRemove>),
+    #[serde(rename = "workflow.transition.add")]
+    TransitionAdd(Body<Transition>),
+    #[serde(rename = "workflow.transition.set")]
+    TransitionSet(Body<Transition>),
+    #[serde(rename = "workflow.transition.remove")]
+    TransitionRemove(Body<Transition>),
+    #[serde(rename = "workflow.move-entries")]
+    MoveEntries(Body<MoveEntries>),
+    #[serde(rename = "entry.add")]
+    EntryAdd(Body<EntryAdd>),
+    #[serde(rename = "entry.edit")]
+    EntryEdit(Body<EntryEdit>),
+    #[serde(rename = "entry.status")]
+    EntryStatus(Body<EntryStatus>),
+    #[serde(rename = "entry.workflow")]
+    EntryWorkflow(Body<EntryWorkflow>),
+    #[serde(rename = "entry.move")]
+    EntryMove(Body<EntryMove>),
+    #[serde(rename = "entry.next")]
+    EntryNext(Body<EntryNext>),
+    #[serde(rename = "entry.touch")]
+    EntryTouch(Body<EntryTouch>),
+    #[serde(rename = "entry.delete")]
+    EntryDelete(Body<EntryReason>),
+    #[serde(rename = "entry.restore")]
+    EntryRestore(Body<EntryRestore>),
+    #[serde(rename = "entry.human-note.set")]
+    HumanNoteSet(Body<HumanNoteSet>),
+    #[serde(rename = "entry.link")]
+    EntryLink(Body<EntryLink>),
+    #[serde(rename = "entry.unlink")]
+    EntryUnlink(Body<EntryUnlink>),
+    #[serde(rename = "fog.add")]
+    FogAdd(Body<FogAdd>),
+    #[serde(rename = "fog.edit")]
+    FogEdit(Body<FogEdit>),
+    #[serde(rename = "fog.promote")]
+    FogPromote(Body<FogPromote>),
+    #[serde(rename = "fog.move")]
+    FogMove(Body<FogMove>),
+    #[serde(rename = "fog.dismiss")]
+    FogDismiss(Body<FogReason>),
+    #[serde(rename = "log.add")]
+    LogAdd(Body<LogAdd>),
+    #[serde(rename = "friction.add")]
+    FrictionAdd(Body<FrictionAdd>),
+    #[serde(rename = "friction.settle")]
+    FrictionSettle(Body<FrictionSettle>),
+    #[serde(rename = "friction.policy.set")]
+    PolicySet(Body<PolicySet>),
+    #[serde(rename = "friction.policy.clear")]
+    PolicyClear(Body<PolicyClear>),
+    #[serde(rename = "checkpoint.run")]
+    CheckpointRun(Body<Nothing>),
+    #[serde(rename = "checkpoint.settle")]
+    CheckpointSettle(Body<CheckpointSettle>),
+}
+
+/// What every kind's body carries beside its own fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Body<T> {
+    /// The body's version.
+    pub v: u32,
+    /// The acting session, for a session write.
+    pub session: Option<Ref>,
+    /// The pending instructions the write carried out with `--for`.
+    #[serde(default)]
+    pub carry_out: Vec<Ref>,
+    #[serde(flatten)]
+    pub args: T,
+    /// The global IDs and short-ID numbers the write's new rows took, in
+    /// the order it made them.
+    pub new: New,
+    /// The machine that wrote, by name and slot, and the machines it knew.
+    pub writer: Writer,
+    /// What must still be true to apply it as written.
+    pub expect: Value,
+    /// The holds the writing machine raised: instructions it made pending,
+    /// checkpoints it opened, friction it made pending.
+    pub effects: Value,
+}
+
+/// New rows' global IDs and numbers, in order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct New {
+    pub gids: Vec<String>,
+    pub numbers: Vec<i64>,
+}
+
+/// A machine as an operation names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineInfo {
+    pub id: String,
+    pub name: String,
+    pub slot: u8,
+}
+
+/// The machine that wrote and the machines it knew.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Writer {
+    pub name: String,
+    pub slot: u8,
+    #[serde(default)]
+    pub known: Vec<MachineInfo>,
+}
+
+/// One operation and where it came from: what the service stores unchanged,
+/// adding its own `seq` and `received_at`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Envelope {
+    pub v: u32,
+    /// The operation's global ID.
+    pub op: String,
+    /// The writing machine's global ID.
+    pub machine: String,
+    /// The writing machine's own count, 1, 2, 3, with no gaps.
+    pub machine_seq: i64,
+    /// The workspace's global ID, for a write in a workspace.
+    pub workspace: Option<String>,
+    pub schema: i64,
+    pub written_by: String,
+    pub written_at: String,
+    pub base_seq: i64,
+    #[serde(flatten)]
+    pub operation: Operation,
+}
+
+impl Operation {
+    /// The kind, as the envelope's `kind` field names it.
+    pub fn kind(&self) -> String {
+        serde_json::to_value(self)
+            .ok()
+            .and_then(|value| value["kind"].as_str().map(str::to_owned))
+            .unwrap_or_default()
+    }
+}
+
+/// The fields every kind's body shares, borrowed.
+pub struct Common<'a> {
+    pub v: u32,
+    pub session: &'a Option<Ref>,
+    pub carry_out: &'a Vec<Ref>,
+    pub new: &'a New,
+    pub writer: &'a Writer,
+    pub expect: &'a Value,
+    pub effects: &'a Value,
+}
+
+impl Operation {
+    /// Reads the fields every body shares.
+    pub fn common<T>(&self, f: impl FnOnce(&Common<'_>) -> T) -> T {
+        match self {
+            Operation::WorkspaceCreate(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::WorkspaceSnapshot(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::WorkspaceSet(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::MachineAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::SessionStart(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::SessionResume(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::SessionClose(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::SessionReopen(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::SessionDelete(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::SessionRestore(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::SessionKeep(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::InstructionAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::InstructionEdit(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::InstructionRemove(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::InstructionAck(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::WorkflowCreate(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::WorkflowRename(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::WorkflowDelete(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::StatusAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::StatusRename(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::StatusSet(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::StatusMerge(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::StatusRemove(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::TransitionAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::TransitionSet(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::TransitionRemove(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::MoveEntries(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryEdit(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryStatus(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryWorkflow(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryMove(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryNext(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryTouch(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryDelete(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryRestore(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::HumanNoteSet(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryLink(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryUnlink(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::FogAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::FogEdit(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::FogPromote(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::FogMove(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::FogDismiss(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::LogAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::FrictionAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::FrictionSettle(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::PolicySet(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::PolicyClear(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::CheckpointRun(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::CheckpointSettle(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+        }
+    }
+
+    /// Fills in what a write learns only once it has run: its new rows'
+    /// IDs and numbers, the machine that wrote, what it expected, and the
+    /// holds it raised.
+    pub fn fill(&mut self, new: New, writer: Writer, expect: Value, effects: Value) {
+        match self {
+            Operation::WorkspaceCreate(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::WorkspaceSnapshot(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::WorkspaceSet(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::MachineAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::SessionStart(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::SessionResume(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::SessionClose(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::SessionReopen(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::SessionDelete(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::SessionRestore(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::SessionKeep(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::InstructionAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::InstructionEdit(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::InstructionRemove(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::InstructionAck(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::WorkflowCreate(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::WorkflowRename(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::WorkflowDelete(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::StatusAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::StatusRename(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::StatusSet(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::StatusMerge(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::StatusRemove(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::TransitionAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::TransitionSet(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::TransitionRemove(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::MoveEntries(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryEdit(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryStatus(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryWorkflow(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryMove(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryNext(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryTouch(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryDelete(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryRestore(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::HumanNoteSet(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryLink(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryUnlink(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::FogAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::FogEdit(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::FogPromote(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::FogMove(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::FogDismiss(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::LogAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::FrictionAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::FrictionSettle(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::PolicySet(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::PolicyClear(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::CheckpointRun(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::CheckpointSettle(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+        }
+    }
+}
+
+/// No fields.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Nothing {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceCreate {
+    pub name: String,
+    pub remote_url: Option<String>,
+    pub source: InitSource,
+}
+
+/// One table's rows of a workspace's snapshot: its columns, and each row's
+/// values, with every reference to another row given by the global ID or
+/// snapshot key of the row it names.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SnapshotTable {
+    pub table: String,
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Value>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorkspaceSnapshot {
+    pub name: String,
+    pub remote_url: Option<String>,
+    pub tables: Vec<SnapshotTable>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceSet {
+    pub idle_after: Option<String>,
+    pub clear_idle_after: bool,
+    pub drift_after: Option<String>,
+    pub clear_drift_after: bool,
+    pub friction_after: Option<String>,
+    pub clear_friction_after: bool,
+    pub checkpoint_every: Option<String>,
+    pub clear_checkpoint_every: bool,
+    pub checkpoint_min_interval: Option<String>,
+    pub clear_checkpoint_min_interval: bool,
+    pub user_said: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineAdd {
+    pub name: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionStart {
+    pub name: String,
+    pub harness: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionResume {
+    pub target: Ref,
+    pub harness: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionOnly {
+    pub target: Ref,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionReason {
+    pub target: Ref,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstructionAdd {
+    pub text: String,
+    pub layer: String,
+    pub harness: Option<String>,
+    pub cadence: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstructionEdit {
+    pub instruction: Ref,
+    pub text: Option<String>,
+    pub cadence: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstructionRemove {
+    pub instruction: Ref,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstructionAck {
+    pub instructions: Vec<Ref>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkflowCreate {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkflowRename {
+    pub workflow: Ref,
+    pub new_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkflowDelete {
+    pub workflow: Ref,
+    pub move_to: Option<StatusRef>,
+    pub human_notes: Option<HumanNotes>,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusAdd {
+    pub workflow: Ref,
+    pub name: String,
+    pub group: String,
+    pub needs_human: bool,
+    pub requires_reason: bool,
+    pub check_within: Option<String>,
+    pub after: Option<Ref>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusRename {
+    pub workflow: Ref,
+    pub status: Ref,
+    pub new_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusSet {
+    pub workflow: Ref,
+    pub status: Ref,
+    pub group: Option<String>,
+    pub needs_human: bool,
+    pub not_needs_human: bool,
+    pub requires_reason: bool,
+    pub not_requires_reason: bool,
+    pub check_within: Option<String>,
+    pub clear_check_within: bool,
+    pub position: Option<usize>,
+    pub human_notes: Option<HumanNotes>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusMerge {
+    pub workflow: Ref,
+    pub status: Ref,
+    pub into: Ref,
+    pub human_notes: Option<HumanNotes>,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusRemove {
+    pub workflow: Ref,
+    pub status: Ref,
+    pub move_to: Option<Ref>,
+    pub human_notes: Option<HumanNotes>,
+    pub reason: Option<String>,
+}
+
+/// A transition: `from` is `None` for "from any status".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Transition {
+    pub workflow: Ref,
+    pub from: Option<Ref>,
+    pub to: Ref,
+    pub requires_reason: bool,
+    pub not_requires_reason: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MoveEntries {
+    pub from: StatusRef,
+    pub to: StatusRef,
+    pub human_notes: Option<HumanNotes>,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryAdd {
+    pub title: String,
+    pub workflow: Ref,
+    pub status: Ref,
+    pub body: Option<String>,
+    pub human_note: Option<String>,
+    pub next_step: NextStep,
+    pub part_of: Option<Ref>,
+    pub blocked_by: Vec<Ref>,
+    pub related_to: Vec<Ref>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryEdit {
+    pub entry: Ref,
+    pub title: Option<String>,
+    pub body: Option<String>,
+    pub append: Option<String>,
+    pub clear_body: bool,
+    pub human_note: Option<String>,
+    pub next_step: Option<NextStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryStatus {
+    pub entry: Ref,
+    pub status: Ref,
+    pub reason: Option<String>,
+    pub human_note: Option<String>,
+    pub next_step: Option<NextStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryWorkflow {
+    pub entry: Ref,
+    pub workflow: Ref,
+    pub status: Ref,
+    pub reason: Option<String>,
+    pub human_note: Option<String>,
+    pub next_step: Option<NextStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryMove {
+    pub entry: Ref,
+    pub to_session: Ref,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryNext {
+    pub entry: Ref,
+    pub next_step: NextStep,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryTouch {
+    pub entry: Ref,
+    pub note: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryReason {
+    pub entry: Ref,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryRestore {
+    pub entry: Ref,
+    pub reason: String,
+    pub human_note: Option<String>,
+    pub next_step: Option<NextStep>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HumanNoteSet {
+    pub entry: Ref,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryLink {
+    pub entry: Ref,
+    pub target: LinkTarget,
+    pub replace: bool,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryUnlink {
+    pub entry: Ref,
+    pub target: LinkTarget,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FogAdd {
+    pub title: String,
+    pub entry: Option<Ref>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FogEdit {
+    pub fog: Ref,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FogPromote {
+    pub fog: Ref,
+    pub workflow: Ref,
+    pub status: Ref,
+    pub human_note: Option<String>,
+    pub next_step: NextStep,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FogMove {
+    pub fog: Ref,
+    pub to_session: Ref,
+    pub entry: Option<Ref>,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FogReason {
+    pub fog: Ref,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogAdd {
+    pub text: String,
+    pub entries: Vec<Ref>,
+    pub follow_ups: FollowUps,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrictionAdd {
+    pub friction_kind: String,
+    pub key: String,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FrictionSettle {
+    pub key: String,
+    pub outcome: String,
+    pub note: Option<String>,
+    pub link: Option<String>,
+    pub add_instruction: Option<String>,
+    pub layer: Option<String>,
+    pub harness: Option<String>,
+    pub cadence: Option<String>,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicySet {
+    pub friction_kind: String,
+    pub mode: String,
+    pub scope: String,
+    pub user_said: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PolicyClear {
+    pub friction_kind: String,
+    pub scope: String,
+    pub user_said: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckpointSettle {
+    /// The items, as `c<checkpoint>.<item>` in the acting session.
+    pub items: Vec<String>,
+    pub outcome: String,
+    pub note: Option<String>,
+    pub follow_ups: FollowUps,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body<T>(args: T) -> Body<T> {
+        Body {
+            v: BODY_VERSION,
+            session: None,
+            carry_out: Vec::new(),
+            args,
+            new: New::default(),
+            writer: Writer {
+                name: "mac".to_owned(),
+                slot: 1,
+                known: Vec::new(),
+            },
+            expect: Value::Null,
+            effects: Value::Null,
+        }
+    }
+
+    fn envelope(operation: Operation) -> Envelope {
+        Envelope {
+            v: ENVELOPE_VERSION,
+            op: "op".to_owned(),
+            machine: "m".to_owned(),
+            machine_seq: 1,
+            workspace: None,
+            schema: 6,
+            written_by: "0.4.0".to_owned(),
+            written_at: "t".to_owned(),
+            base_seq: 0,
+            operation,
+        }
+    }
+
+    #[test]
+    fn given_an_operation_when_it_is_serialized_then_its_kind_is_the_envelopes() {
+        let value =
+            serde_json::to_value(envelope(Operation::WorkflowCreate(body(WorkflowCreate {
+                name: "review".to_owned(),
+            }))))
+            .unwrap();
+        assert_eq!(value["kind"], "workflow.create");
+    }
+
+    #[test]
+    fn given_an_envelope_when_it_round_trips_then_it_is_unchanged() {
+        let sent = envelope(Operation::CheckpointRun(body(Nothing {})));
+        let text = serde_json::to_string(&sent).unwrap();
+        assert_eq!(serde_json::from_str::<Envelope>(&text).unwrap(), sent);
+    }
+
+    #[test]
+    fn given_a_kind_no_write_has_when_it_is_read_then_it_is_refused() {
+        let mut value =
+            serde_json::to_value(envelope(Operation::CheckpointRun(body(Nothing {})))).unwrap();
+        value["kind"] = "sync.disconnect".into();
+        assert!(serde_json::from_value::<Envelope>(value).is_err());
+    }
+}

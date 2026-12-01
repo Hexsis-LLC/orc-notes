@@ -1,11 +1,13 @@
 <!--
 	A settings action: a quiet bordered button, or the one primary action in
-	text colour. A disabled one names its reason with `describedby`.
+	text colour. A disabled one names its reason with `describedby`. It
+	submits its form when `type` is `submit`.
 -->
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
 	let {
+		type = 'button',
 		primary = false,
 		danger = false,
 		disabled = false,
@@ -14,6 +16,7 @@
 		onclick,
 		children
 	}: {
+		type?: 'button' | 'submit';
 		primary?: boolean;
 		danger?: boolean;
 		disabled?: boolean;
@@ -26,7 +29,7 @@
 
 <button
 	class={['action', { primary, danger }]}
-	type="button"
+	{type}
 	{disabled}
 	{title}
 	aria-describedby={describedby}

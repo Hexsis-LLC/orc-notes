@@ -25,7 +25,12 @@ fn ok(env: &Env, args: &[&str]) -> Value {
 
 fn outbox(env: &Env) -> Vec<Value> {
     let mut store = Store::open(&env.data).unwrap();
-    store.read(orcnotes::operations::outbox).unwrap()
+    store
+        .read(orcnotes::operations::outbox)
+        .unwrap()
+        .iter()
+        .map(|envelope| serde_json::to_value(envelope).unwrap())
+        .collect()
 }
 
 fn last(env: &Env) -> Value {
@@ -192,19 +197,19 @@ impl Connected {
 }
 
 /// A test that `words`, run after `before` on a connected machine, records
-/// one operation of `kind` whose words are the command's.
+/// exactly one operation, of `kind`.
 macro_rules! records {
     ($name:ident, $kind:literal, [$($before:expr),* $(,)?], $words:expr) => {
         #[test]
         fn $name() {
             let connected = connected();
             $(connected.run(&$before);)*
-            let words = connected.words(&$words);
+            let before = outbox(&connected.env).len();
             connected.run(&$words);
-            let operation = last(&connected.env);
+            let after = outbox(&connected.env);
             assert_eq!(
-                (operation["kind"].as_str(), &operation["body"]["words"]),
-                (Some($kind), &serde_json::json!(words))
+                (after.len() - before, after.last().unwrap()["kind"].as_str()),
+                (1, Some($kind))
             );
         }
     };
@@ -224,7 +229,7 @@ mod given_a_connected_machine {
             .env
             .run_with(&outside, &["init", "--workspace", "other", "--empty"], &[]);
 
-        assert_eq!(last(&connected.env)["kind"], "init");
+        assert_eq!(last(&connected.env)["kind"], "workspace.create");
     }
     records!(
         when_a_session_starts_then_it_records_it,
@@ -955,7 +960,7 @@ mod given_a_connected_machine {
     }
 
     #[test]
-    fn when_statuses_are_set_needing_the_human_then_the_notes_file_is_kept_as_input() {
+    fn when_statuses_are_set_needing_the_human_then_the_notes_file_is_kept_by_entry() {
         let connected = connected();
         connected.run(&[
             S1,
@@ -998,9 +1003,10 @@ mod given_a_connected_machine {
             &path.display().to_string(),
         ]);
 
+        let operation = last(&connected.env);
         assert_eq!(
-            last(&connected.env)["body"]["inputs"],
-            serde_json::json!([notes])
+            operation["body"]["human_notes"]["notes"][0][1],
+            serde_json::from_str::<Value>(&notes).unwrap()[&connected.ids["build"]]
         );
     }
 
@@ -1076,7 +1082,18 @@ mod given_a_connected_machine {
 
         #[test]
         fn then_the_body_names_the_acting_session_by_global_id() {
-            assert!(act()["body"]["refs"]["s1"].is_string());
+            assert_eq!(
+                act()["body"]["session"]["gid"].as_str().map(str::len),
+                Some(36)
+            );
+        }
+
+        #[test]
+        fn then_the_body_names_its_status_by_global_id() {
+            assert_eq!(
+                act()["body"]["status"]["gid"].as_str().map(str::len),
+                Some(36)
+            );
         }
     }
 
@@ -1186,7 +1203,7 @@ mod given_a_connected_machine {
     }
 
     #[test]
-    fn when_a_body_is_read_from_a_file_then_its_text_is_kept_as_input() {
+    fn when_a_body_is_read_from_a_file_then_the_operation_holds_its_text() {
         let connected = connected();
         let path = connected.env.root.path().join("body.md");
         std::fs::write(&path, "From a file.\n").unwrap();
@@ -1201,10 +1218,7 @@ mod given_a_connected_machine {
             &path.display().to_string(),
         ]);
 
-        assert_eq!(
-            last(&connected.env)["body"]["inputs"],
-            serde_json::json!(["From a file.\n"])
-        );
+        assert_eq!(last(&connected.env)["body"]["body"], "From a file.\n");
     }
 
     #[test]

@@ -1,0 +1,481 @@
+//! A workspace's snapshot (owner decision of 2026-12-01, "Share all on
+//! connect"): connecting a machine records, once, every row of each
+//! workspace it already has, so the operations that follow have a starting
+//! point on the owner's other machines.
+//!
+//! A snapshot copies the workspace's rows table by table with their history,
+//! and the machines its sessions and entries name. A reference to a row
+//! outside it becomes null where the column allows it, and a row that can't
+//! do without one is left out: a pending instruction or acknowledgement of
+//! a global or harness instruction, which stay on their machine (rule 5). A
+//! log mark names the nearest earlier log line of the workspace. Applying a
+//! snapshot gives each row its own number plus the receiving table's highest,
+//! so a database that has none of them gets the writer's numbers, and keeps
+//! every global ID, short ID, and the history's operation and machine.
+
+use crate::error::{Error, ErrorCode, Result};
+use crate::sync::operation::{SnapshotTable, WorkspaceSnapshot};
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Each table a snapshot carries, in the order it applies, with the rows of
+/// workspace `?1` it selects.
+const TABLES: &[(&str, &str)] = &[
+    (
+        "machines",
+        "SELECT * FROM machines WHERE id IN (
+             SELECT machine_id FROM sessions WHERE workspace_id = ?1
+             UNION SELECT runs_on FROM entries WHERE workspace_id = ?1)",
+    ),
+    ("workspaces", "SELECT * FROM workspaces WHERE id = ?1"),
+    ("workflows", "SELECT * FROM workflows WHERE workspace_id = ?1"),
+    (
+        "statuses",
+        "SELECT * FROM statuses WHERE workflow_id IN (SELECT id FROM workflows WHERE workspace_id = ?1)",
+    ),
+    (
+        "transitions",
+        "SELECT * FROM transitions WHERE workflow_id IN (SELECT id FROM workflows WHERE workspace_id = ?1)",
+    ),
+    ("sessions", "SELECT * FROM sessions WHERE workspace_id = ?1"),
+    ("workflow_changes", "SELECT * FROM workflow_changes WHERE workspace_id = ?1"),
+    ("instructions", "SELECT * FROM instructions WHERE workspace_id = ?1"),
+    (
+        "log_lines",
+        "SELECT * FROM log_lines WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    ),
+    ("entries", "SELECT * FROM entries WHERE workspace_id = ?1"),
+    (
+        "links",
+        "SELECT * FROM links WHERE entry_id IN (SELECT id FROM entries WHERE workspace_id = ?1)",
+    ),
+    (
+        "entry_versions",
+        "SELECT * FROM entry_versions WHERE entry_id IN (SELECT id FROM entries WHERE workspace_id = ?1)",
+    ),
+    ("fog_items", "SELECT * FROM fog_items WHERE workspace_id = ?1"),
+    (
+        "fog_events",
+        "SELECT * FROM fog_events WHERE fog_id IN (SELECT id FROM fog_items WHERE workspace_id = ?1)",
+    ),
+    (
+        "log_line_entries",
+        "SELECT * FROM log_line_entries WHERE log_line_id IN (
+             SELECT l.id FROM log_lines l JOIN sessions s ON s.id = l.session_id WHERE s.workspace_id = ?1)",
+    ),
+    (
+        "log_line_follow_ups",
+        "SELECT * FROM log_line_follow_ups WHERE log_line_id IN (
+             SELECT l.id FROM log_lines l JOIN sessions s ON s.id = l.session_id WHERE s.workspace_id = ?1)",
+    ),
+    (
+        "instruction_events",
+        "SELECT * FROM instruction_events WHERE instruction_id IN (
+             SELECT id FROM instructions WHERE workspace_id = ?1)",
+    ),
+    (
+        "pending_instructions",
+        "SELECT * FROM pending_instructions WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    ),
+    (
+        "instruction_acks",
+        "SELECT * FROM instruction_acks WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    ),
+    (
+        "session_events",
+        "SELECT * FROM session_events WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    ),
+    (
+        "workspace_setting_events",
+        "SELECT * FROM workspace_setting_events WHERE workspace_id = ?1",
+    ),
+    (
+        "checkpoints",
+        "SELECT * FROM checkpoints WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    ),
+    (
+        "checkpoint_items",
+        "SELECT * FROM checkpoint_items WHERE checkpoint_id IN (
+             SELECT c.id FROM checkpoints c JOIN sessions s ON s.id = c.session_id WHERE s.workspace_id = ?1)",
+    ),
+    ("friction_keys", "SELECT * FROM friction_keys WHERE workspace_id = ?1"),
+    (
+        "friction_occurrences",
+        "SELECT * FROM friction_occurrences WHERE key_id IN (SELECT id FROM friction_keys WHERE workspace_id = ?1)",
+    ),
+    (
+        "friction_settlements",
+        "SELECT * FROM friction_settlements WHERE key_id IN (SELECT id FROM friction_keys WHERE workspace_id = ?1)",
+    ),
+    ("friction_policies", "SELECT * FROM friction_policies WHERE workspace_id = ?1"),
+    (
+        "friction_policy_events",
+        "SELECT * FROM friction_policy_events WHERE workspace_id = ?1",
+    ),
+];
+
+/// The columns that only the machine that holds a row keeps.
+const LOCAL_COLUMNS: &[&str] = &["repo_root", "received_at"];
+
+/// The columns that mark a place in the log, which name the nearest earlier
+/// log line of the workspace when theirs isn't one.
+const LOG_MARKS: &[(&str, &str)] = &[
+    ("entries", "next_step_log_mark"),
+    ("checkpoints", "opened_log_mark"),
+];
+
+/// A table's references: column, the table it names, and whether the
+/// column may be null.
+fn references(conn: &Connection, table: &str) -> Result<Vec<(String, String, bool)>> {
+    let notnull: BTreeMap<String, bool> = {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT name, \"notnull\" FROM pragma_table_info('{table}')"
+        ))?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT \"from\", \"table\" FROM pragma_foreign_key_list('{table}')"
+    ))?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    rows.map(|row| {
+        let (column, target) = row?;
+        let nullable = !notnull.get(&column).copied().unwrap_or(false);
+        Ok((column, target, nullable))
+    })
+    .collect()
+}
+
+/// Whether a table numbers its rows with an `id` column.
+fn has_id(conn: &Connection, table: &str) -> Result<bool> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT 1 FROM pragma_table_info('{table}') WHERE name = 'id' AND pk = 1"),
+            [],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+fn json(value: ValueRef<'_>) -> Value {
+    match value {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(n) => Value::from(n),
+        ValueRef::Real(f) => Value::from(f),
+        ValueRef::Text(text) => Value::String(String::from_utf8_lossy(text).into_owned()),
+        ValueRef::Blob(_) => Value::Null,
+    }
+}
+
+/// Every row of workspace `workspace` that a snapshot carries.
+pub fn take(conn: &Connection, workspace: i64) -> Result<WorkspaceSnapshot> {
+    let mut tables: Vec<SnapshotTable> = Vec::new();
+    let mut ids: BTreeMap<String, BTreeSet<i64>> = BTreeMap::new();
+    for (table, select) in TABLES {
+        let mut stmt = conn.prepare(&format!("{select} ORDER BY rowid"))?;
+        let columns: Vec<String> = stmt
+            .column_names()
+            .map(str::to_owned)
+            .filter(|column| !LOCAL_COLUMNS.contains(&column.as_str()))
+            .collect();
+        let rows: Vec<Vec<Value>> = stmt
+            .query_map([workspace], |row| {
+                Ok(columns
+                    .iter()
+                    .map(|column| row.get_ref(column.as_str()).map(json))
+                    .collect::<rusqlite::Result<Vec<_>>>())
+            })?
+            .map(|row| row?)
+            .collect::<rusqlite::Result<_>>()?;
+        let refs = references(conn, table)?;
+        let id_index = columns.iter().position(|c| c == "id");
+        // A table's own rows count as in the snapshot for references to it,
+        // such as an entry's parent.
+        if let Some(index) = id_index {
+            ids.insert(
+                (*table).to_owned(),
+                rows.iter().filter_map(|row| row[index].as_i64()).collect(),
+            );
+        }
+        let log_lines = ids.get("log_lines").cloned().unwrap_or_default();
+        let mut kept = Vec::new();
+        'rows: for mut row in rows {
+            for (column, target, nullable) in &refs {
+                let Some(index) = columns.iter().position(|c| c == column) else {
+                    continue;
+                };
+                let Some(value) = row[index].as_i64() else {
+                    continue;
+                };
+                if ids.get(target).is_some_and(|set| set.contains(&value)) {
+                    continue;
+                }
+                if LOG_MARKS.contains(&(*table, column.as_str())) {
+                    row[index] = log_lines
+                        .range(..=value)
+                        .next_back()
+                        .map_or(Value::Null, |line| Value::from(*line));
+                } else if *nullable {
+                    row[index] = Value::Null;
+                } else {
+                    continue 'rows;
+                }
+            }
+            kept.push(row);
+        }
+        if let Some(index) = id_index {
+            ids.insert(
+                (*table).to_owned(),
+                kept.iter().filter_map(|row| row[index].as_i64()).collect(),
+            );
+        }
+        tables.push(SnapshotTable {
+            table: (*table).to_owned(),
+            columns,
+            rows: kept,
+        });
+    }
+    let (name, remote_url): (String, Option<String>) = conn.query_row(
+        "SELECT name, remote_url FROM workspaces WHERE id = ?1",
+        [workspace],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    Ok(WorkspaceSnapshot {
+        name,
+        remote_url,
+        tables,
+    })
+}
+
+fn sql_value(value: &Value) -> rusqlite::types::Value {
+    match value {
+        Value::Null => rusqlite::types::Value::Null,
+        Value::Bool(b) => rusqlite::types::Value::Integer(i64::from(*b)),
+        Value::Number(n) => match n.as_i64() {
+            Some(n) => rusqlite::types::Value::Integer(n),
+            None => rusqlite::types::Value::Real(n.as_f64().unwrap_or_default()),
+        },
+        Value::String(text) => rusqlite::types::Value::Text(text.clone()),
+        other => rusqlite::types::Value::Text(other.to_string()),
+    }
+}
+
+/// Applies a workspace's snapshot in `tx`: a workspace this machine already
+/// has, by global ID, is left as it is.
+pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
+    let table = |name: &str| snapshot.tables.iter().find(|table| table.table == name);
+    let workspace_gid = table("workspaces")
+        .and_then(|table| {
+            let index = table.columns.iter().position(|c| c == "gid")?;
+            table.rows.first()?.get(index)?.as_str().map(str::to_owned)
+        })
+        .ok_or_else(|| Error::new(ErrorCode::Storage, "a snapshot holds no workspace"))?;
+    let have: bool = conn
+        .query_row(
+            "SELECT 1 FROM workspaces WHERE gid = ?1",
+            [&workspace_gid],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if have {
+        return Ok(());
+    }
+    conn.pragma_update(None, "defer_foreign_keys", true)?;
+    // Each table's rows move up past the rows this database has; a machine
+    // it already knows keeps its own row.
+    let mut offsets: BTreeMap<String, i64> = BTreeMap::new();
+    for (name, _) in TABLES {
+        if has_id(conn, name)? {
+            let highest: i64 = conn.query_row(
+                &format!("SELECT IFNULL(MAX(id), 0) FROM {name}"),
+                [],
+                |row| row.get(0),
+            )?;
+            offsets.insert((*name).to_owned(), highest);
+        }
+    }
+    let mut machines: BTreeMap<i64, i64> = BTreeMap::new();
+    for (name, _) in TABLES {
+        let Some(rows) = table(name) else {
+            continue;
+        };
+        let refs = references(conn, name)?;
+        let id_index = rows.columns.iter().position(|c| c == "id");
+        for row in &rows.rows {
+            let mut values: Vec<rusqlite::types::Value> = row.iter().map(sql_value).collect();
+            if *name == "machines" {
+                let gid_index = rows.columns.iter().position(|c| c == "gid");
+                let gid = gid_index.and_then(|index| row[index].as_str());
+                let existing: Option<i64> = conn
+                    .query_row("SELECT id FROM machines WHERE gid = ?1", [gid], |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                let old = id_index
+                    .and_then(|index| row[index].as_i64())
+                    .unwrap_or_default();
+                if let Some(existing) = existing {
+                    machines.insert(old, existing);
+                    continue;
+                }
+                machines.insert(old, old + offsets["machines"]);
+            }
+            if let Some(index) = id_index
+                && let Some(old) = row[index].as_i64()
+            {
+                values[index] = rusqlite::types::Value::Integer(old + offsets[*name]);
+            }
+            for (column, target, _) in &refs {
+                let Some(index) = rows.columns.iter().position(|c| c == column) else {
+                    continue;
+                };
+                let Some(old) = row[index].as_i64() else {
+                    continue;
+                };
+                let new = if target == "machines" {
+                    machines.get(&old).copied().unwrap_or(old)
+                } else {
+                    old + offsets.get(target).copied().unwrap_or_default()
+                };
+                values[index] = rusqlite::types::Value::Integer(new);
+            }
+            let columns = rows
+                .columns
+                .iter()
+                .map(|c| format!("\"{c}\""))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let marks = vec!["?"; rows.columns.len()].join(", ");
+            conn.execute(
+                &format!("INSERT INTO {name} ({columns}) VALUES ({marks})"),
+                params_from_iter(values.iter()),
+            )?;
+            // A history row keeps the operation and machine that wrote it,
+            // which the insert's trigger replaced with the snapshot's.
+            if crate::schema::HISTORY_TABLES.contains(name)
+                && let Some(index) = id_index
+                && let Some(old) = row[index].as_i64()
+            {
+                let column = |column: &str| {
+                    rows.columns
+                        .iter()
+                        .position(|c| c == column)
+                        .map(|index| sql_value(&row[index]))
+                        .unwrap_or(rusqlite::types::Value::Null)
+                };
+                conn.execute(
+                    &format!("UPDATE {name} SET op = ?2, written_on = ?3 WHERE id = ?1"),
+                    rusqlite::params![old + offsets[*name], column("op"), column("written_on")],
+                )?;
+            }
+        }
+    }
+    // This machine received the workspace; its checkout here links to it.
+    conn.execute(
+        "UPDATE workspaces SET received_at = ?2 WHERE gid = ?1",
+        rusqlite::params![workspace_gid, crate::sync::scope::applied_at()],
+    )?;
+    Ok(())
+}
+
+/// Records a snapshot of every workspace this machine has that it hasn't
+/// shared with the service `service`, in the outbox, in one write by the
+/// connected machine `writer`. It returns the workspaces' names.
+pub fn share_all(
+    store: &mut crate::Store,
+    service: &str,
+    writer: crate::sync::scope::Writer,
+) -> Result<Vec<String>> {
+    use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Writer};
+    store.set_writer(Some(writer.clone()));
+    store.write(|tx| {
+        let workspaces: Vec<(i64, String, String)> = {
+            let mut stmt = tx.prepare("SELECT id, gid, name FROM workspaces ORDER BY id")?;
+            stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?
+        };
+        let mut shared = Vec::new();
+        for (id, gid, name) in workspaces {
+            let key = format!("shared:{service}:{gid}");
+            let done = tx
+                .query_row(
+                    "SELECT 1 FROM sync_state WHERE key = ?1",
+                    [&key],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
+            if done {
+                continue;
+            }
+            let body = Body {
+                v: operation::BODY_VERSION,
+                session: None,
+                carry_out: Vec::new(),
+                args: take(tx, id)?,
+                new: New::default(),
+                writer: Writer {
+                    name: writer.this.name.clone(),
+                    slot: writer.this.slot,
+                    known: writer
+                        .known
+                        .iter()
+                        .map(|machine| MachineInfo {
+                            id: machine.gid.clone(),
+                            name: machine.name.clone(),
+                            slot: machine.slot,
+                        })
+                        .collect(),
+                },
+                expect: Value::Null,
+                effects: Value::Null,
+            };
+            // One operation per workspace, each with its own ID.
+            crate::sync::outbox::record_with_op(
+                tx,
+                Some(gid.clone()),
+                Operation::WorkspaceSnapshot(body),
+                crate::sync::scope::new_gid(),
+            )?;
+            tx.execute(
+                "INSERT INTO sync_state (key, value) VALUES (?1, ?2)",
+                rusqlite::params![key, crate::clock::now()],
+            )?;
+            shared.push(name);
+        }
+        Ok(shared)
+    })
+}
+
+/// The names of the workspaces connecting to `service` would share: every
+/// workspace this machine has that it hasn't shared with it.
+pub fn unshared(conn: &Connection, service: Option<&str>) -> Result<Vec<String>> {
+    let mut stmt = conn.prepare("SELECT gid, name FROM workspaces ORDER BY name")?;
+    let rows: Vec<(String, String)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut names = Vec::new();
+    for (gid, name) in rows {
+        let done = match service {
+            Some(service) => conn
+                .query_row(
+                    "SELECT 1 FROM sync_state WHERE key = ?1",
+                    [format!("shared:{service}:{gid}")],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some(),
+            None => false,
+        };
+        if !done {
+            names.push(name);
+        }
+    }
+    Ok(names)
+}

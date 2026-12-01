@@ -60,8 +60,7 @@ pub struct Entry {
     /// When the next step last changed, clearing included.
     pub next_step_changed_at: Option<String>,
     /// The machine its next step runs on, when `--runs-on` named one
-    /// (sync-service FR-014); left out of the JSON when none did.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// (sync-service FR-014), or null.
     pub runs_on: Option<String>,
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,

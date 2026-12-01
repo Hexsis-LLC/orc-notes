@@ -119,7 +119,8 @@ function backend(
 			last_disconnect: null,
 			stream: { state: 'off' },
 			machines: [],
-			service_version: null
+			service_version: null,
+			to_share: []
 		}),
 		...extra
 	});

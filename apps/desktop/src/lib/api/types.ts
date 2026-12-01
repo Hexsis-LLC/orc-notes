@@ -325,4 +325,6 @@ export type SyncStatus = {
 	stream: SyncStream;
 	machines: SyncMachine[];
 	service_version: string | null;
+	/** The workspaces connecting would share, by name; empty once connected. */
+	to_share: string[];
 };

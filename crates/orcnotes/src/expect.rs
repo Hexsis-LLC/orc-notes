@@ -7,27 +7,16 @@
 //! the `sync-service` track check these on replay.
 
 use crate::cli::{
-    Cli, Command, EntryCommand, InstructionsCommand, PolicyCommand, StatusCommand, WorkflowCommand,
+    Command, EntryCommand, InstructionsCommand, PolicyCommand, StatusCommand, WorkflowCommand,
 };
 use orcnotes_core::Result;
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 
-/// What the write of kind `kind`, given as `words`, expects, read in `tx`
-/// before it runs, in the workspace `workspace` when it has one.
-pub fn of(
-    tx: &Transaction<'_>,
-    _kind: &str,
-    words: &[String],
-    workspace: Option<i64>,
-) -> Result<Value> {
-    use clap::Parser;
-    let mut args = vec![orcnotes_core::names::CLI.to_owned()];
-    args.extend(words.iter().cloned());
-    let Ok(cli) = Cli::try_parse_from(&args) else {
-        return Ok(json!({}));
-    };
-    Ok(match (&cli.command, workspace) {
+/// What the write `command` expects, read in `tx` before it runs, in the
+/// workspace `workspace` when it acts in one.
+pub fn of(tx: &Transaction<'_>, command: &Command, workspace: Option<i64>) -> Result<Value> {
+    Ok(match (command, workspace) {
         (Command::Entry(EntryCommand::Status { entry, status, .. }), Some(ws)) => {
             entry_move(tx, ws, entry, None, Some(status))?
         }

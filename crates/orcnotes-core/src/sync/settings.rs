@@ -94,6 +94,11 @@ impl Files {
         Ok(Files::in_dir(&crate::store::data_dir()?))
     }
 
+    /// The data folder.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     pub fn settings_path(&self) -> PathBuf {
         self.dir.join(SETTINGS_FILE)
     }

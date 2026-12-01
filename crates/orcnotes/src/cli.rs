@@ -9,7 +9,7 @@ use orcnotes_core::types::StatusGroup;
 
 /// Orc Notes: where orchestrator agents track everything they have committed
 /// to, so nothing slips.
-#[derive(Debug, Parser)]
+#[derive(Debug, Clone, Parser)]
 #[command(name = orcnotes_core::names::CLI, version, about)]
 pub struct Cli {
     /// Print one JSON object instead of text.
@@ -39,7 +39,7 @@ pub struct Cli {
     pub command: Command,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum Command {
     /// Create the workspace from the baseline, from nothing, or from another workspace.
     Init(InitArgs),
@@ -477,7 +477,7 @@ impl Command {
     }
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct InitArgs {
     /// Start with no workflows or instructions.
     #[arg(long, conflicts_with = "from")]
@@ -490,7 +490,7 @@ pub struct InitArgs {
     pub name: Option<String>,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum WorkspaceCommand {
     /// List every workspace.
     List,
@@ -607,7 +607,7 @@ pub enum WorkspaceCommand {
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum SessionCommand {
     /// Start a session in the harness its orchestrator runs in.
     Start {
@@ -670,7 +670,7 @@ pub enum SessionCommand {
     },
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 #[command(args_conflicts_with_subcommands = true)]
 pub struct InstructionsArgs {
     /// Print the instructions for this harness when no session is named.
@@ -680,7 +680,7 @@ pub struct InstructionsArgs {
     pub command: Option<InstructionsCommand>,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum InstructionsCommand {
     /// Add an instruction.
     Add {
@@ -735,7 +735,7 @@ pub enum InstructionsCommand {
     Pending,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum WorkflowCommand {
     /// List workflows.
     List,
@@ -777,7 +777,7 @@ pub enum WorkflowCommand {
 
 /// What a workflow change that moves entries takes beside the change
 /// itself. Each command that flattens it says when `--reason` is required.
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct EntryChangeArgs {
     /// A JSON file mapping each entry the change puts into a status that
     /// needs the human to its human note, such as {"e12": "..."}, or `-` for
@@ -792,7 +792,7 @@ pub struct EntryChangeArgs {
 
 /// What a workflow change that regroups or marks entries, but moves none,
 /// takes beside the change itself.
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct HumanNotesArgs {
     /// A JSON file mapping each entry the change puts into a status that
     /// needs the human to its human note, such as {"e12": "..."}, or `-` for
@@ -801,7 +801,7 @@ pub struct HumanNotesArgs {
     pub human_notes: Option<String>,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum StatusCommand {
     /// Add a status.
     Add {
@@ -882,7 +882,7 @@ pub enum StatusCommand {
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum TransitionCommand {
     /// Add a transition.
     Add {
@@ -922,7 +922,7 @@ pub enum TransitionCommand {
     },
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct BodyArgs {
     /// The Markdown body.
     #[arg(long, conflicts_with = "body_file")]
@@ -933,7 +933,7 @@ pub struct BodyArgs {
 }
 
 /// The flags that write an entry's human note in the same command.
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct HumanNoteFlags {
     /// The entry's human note: Markdown for a person with the six headings
     /// the skill gives, written in the same command. Prefer
@@ -946,7 +946,7 @@ pub struct HumanNoteFlags {
 }
 
 /// The flags that give an entry's next step where a command requires one.
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct RequiredNextStep {
     /// The entry's next step: one line of up to 200 characters saying what
     /// moves it on.
@@ -962,7 +962,7 @@ pub struct RequiredNextStep {
 }
 
 /// The flags that give an entry's next step, together or not at all.
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct NextStepFlags {
     /// The entry's next step: one line of up to 200 characters saying what
     /// moves it on. Required when the entry lands in an unfinished status;
@@ -978,7 +978,7 @@ pub struct NextStepFlags {
     pub runs_on: Option<String>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct ListArgs {
     #[arg(long)]
     pub workflow: Option<String>,
@@ -1005,7 +1005,7 @@ pub struct ListArgs {
 }
 
 /// What `entry list` takes: the shared list filters, and `--overdue`.
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct EntryListArgs {
     #[command(flatten)]
     pub filter: ListArgs,
@@ -1015,7 +1015,7 @@ pub struct EntryListArgs {
     pub overdue: bool,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum EntryCommand {
     /// Add an entry in the acting session.
     Add {
@@ -1155,7 +1155,7 @@ pub enum EntryCommand {
     Unlink(UnlinkArgs),
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
 pub struct HumanNoteArgs {
     /// The entry whose human note to show.
@@ -1168,7 +1168,7 @@ pub struct HumanNoteArgs {
     pub command: Option<HumanNoteCommand>,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum HumanNoteCommand {
     /// Set an entry's human note: Markdown for a person, with the six
     /// headings the skill gives.
@@ -1184,7 +1184,7 @@ pub enum HumanNoteCommand {
     },
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 #[group(required = true, multiple = false)]
 pub struct LinkTarget {
     #[arg(long, value_name = "ENTRY")]
@@ -1195,7 +1195,7 @@ pub struct LinkTarget {
     pub related_to: Option<String>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct LinkArgs {
     pub entry: String,
     #[command(flatten)]
@@ -1212,7 +1212,7 @@ pub struct LinkArgs {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct UnlinkArgs {
     pub entry: String,
     #[command(flatten)]
@@ -1222,7 +1222,7 @@ pub struct UnlinkArgs {
     pub reason: String,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum FogCommand {
     /// Add a fog item at the acting session's top level or on an entry.
     Add {
@@ -1276,21 +1276,21 @@ pub enum FogCommand {
     History { fog: String },
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct MapArgs {
     /// Print this entry's map.
     #[arg(long)]
     pub entry: Option<String>,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct ChangesArgs {
     /// An RFC 3339 time, a duration such as 2h, or a version such as e12@3.
     #[arg(long)]
     pub since: String,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 #[command(args_conflicts_with_subcommands = true)]
 pub struct LogArgs {
     /// Only lines written after an RFC 3339 time, a duration such as 2h, or
@@ -1304,7 +1304,7 @@ pub struct LogArgs {
     pub command: Option<LogCommand>,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum LogCommand {
     /// Write a line in the acting session's log. A line that defers,
     /// promises, or hands off something creates each follow-up as an entry
@@ -1323,7 +1323,7 @@ pub enum LogCommand {
 /// takes the n-th `--follow-up-next` and `--follow-up-by`, and every
 /// follow-up starts in `--follow-up-workflow` and `--follow-up-status`
 /// (spec FR-018).
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct FollowUpFlags {
     /// The title of a follow-up entry the line creates, in the acting
     /// session, related to each entry the line names and with the line's
@@ -1341,6 +1341,10 @@ pub struct FollowUpFlags {
     /// per --follow-up, in the same order.
     #[arg(long, value_name = "OWNER", requires = "follow_up")]
     pub follow_up_by: Vec<String>,
+    /// The machine each follow-up's next step runs on, paired by order;
+    /// give one for every --follow-up or none.
+    #[arg(long, value_name = "MACHINE", requires = "follow_up")]
+    pub follow_up_runs_on: Vec<String>,
     /// The workflow every follow-up starts in.
     #[arg(long, value_name = "WORKFLOW", requires = "follow_up")]
     pub follow_up_workflow: Option<String>,
@@ -1358,8 +1362,16 @@ impl FollowUpFlags {
             self.follow_up_next.len(),
             self.follow_up_by.len(),
         ];
-        if counts.iter().all(|count| *count == counts[0]) {
+        let runs_on = self.follow_up_runs_on.len();
+        if counts.iter().all(|count| *count == counts[0]) && (runs_on == 0 || runs_on == counts[0])
+        {
             return None;
+        }
+        if counts.iter().all(|count| *count == counts[0]) {
+            return Some(format!(
+                "each --follow-up-runs-on pairs with a --follow-up by order, so give one for every --follow-up or none, but got {} --follow-up and {runs_on} --follow-up-runs-on",
+                counts[0]
+            ));
         }
         Some(format!(
             "each --follow-up takes its own --follow-up-next and --follow-up-by, paired by order, but got {} --follow-up, {} --follow-up-next, and {} --follow-up-by",
@@ -1368,7 +1380,7 @@ impl FollowUpFlags {
     }
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum FrictionCommand {
     /// Record one occurrence of friction, a session write. Its key names the
     /// cause, such as shell:quote-in-log-text, so repeats count together; the
@@ -1435,7 +1447,7 @@ pub enum FrictionCommand {
     Policy(PolicyArgs),
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum CheckpointCommand {
     /// Print the session's open checkpoint, or the one named, with each
     /// item's kind, subject, state, outcome, and note.
@@ -1470,14 +1482,14 @@ pub enum CheckpointCommand {
     },
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 #[command(args_conflicts_with_subcommands = true)]
 pub struct PolicyArgs {
     #[command(subcommand)]
     pub command: Option<PolicyCommand>,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum PolicyCommand {
     /// Set the policy for a kind, or for every kind with `all`, only on the
     /// user's words. A workspace policy is a session write; a global one is
@@ -1511,7 +1523,7 @@ pub enum PolicyCommand {
     History,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum LinkCommand {
     /// A reference to the workspace.
     Workspace,
@@ -1534,12 +1546,12 @@ pub enum LinkCommand {
     Instruction { instruction: String },
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct ShowArgs {
     pub reference: String,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum SkillsCommand {
     /// Write the skill into Claude Code's global skill folder.
     Install,
@@ -1551,13 +1563,13 @@ pub enum SkillsCommand {
     Remove,
 }
 
-#[derive(Debug, Args)]
+#[derive(Debug, Clone, Args)]
 pub struct UpdateArgs {
     #[command(subcommand)]
     pub command: Option<UpdateCommand>,
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum UpdateCommand {
     /// Turn update checks on or off; the app shares this switch.
     Checks {
@@ -1566,20 +1578,20 @@ pub enum UpdateCommand {
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum MachineCommand {
     /// Name a machine that never connects to the sync service, such as a
     /// build box, so `--runs-on` can name it.
     Add {
         /// Its name.
         name: String,
-        /// Why it's added.
+        /// Why it's added, kept with the machine.
         #[arg(long, value_name = "TEXT")]
         reason: String,
     },
 }
 
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Subcommand)]
 pub enum SyncCommand {
     /// Connect this machine to your sync service with the connect token its
     /// web UI gave for this machine.
@@ -1589,6 +1601,10 @@ pub enum SyncCommand {
         /// The one-time connect token, `ocs_connect_…`.
         #[arg(long, value_name = "CONNECT_TOKEN")]
         token: String,
+        /// Share every workspace on this machine with the service, which
+        /// connecting does; required when this machine has any.
+        #[arg(long)]
+        share_workspaces: bool,
     },
     /// Show the sync service, this machine, and every other machine's
     /// status.
@@ -1596,7 +1612,8 @@ pub enum SyncCommand {
     /// Disconnect this machine: it forgets its token and the service's
     /// address, and works offline as before.
     Disconnect {
-        /// Why.
+        /// Why, kept in this machine's sync settings and shown by `orcnotes
+        /// sync status`.
         #[arg(long, value_name = "TEXT")]
         reason: String,
     },

@@ -11,13 +11,38 @@ use orcnotes_core::{Error, ErrorCode, Result};
 /// The prefix every connect token starts with.
 pub const CONNECT_PREFIX: &str = "ocs_connect_";
 
+/// A connection just made, and the workspaces it shared.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Connected {
+    pub connection: Connection,
+    /// The workspaces whose snapshots it recorded to send, by name.
+    pub shared: Vec<String>,
+}
+
 /// Connects this machine to the service at `url` with a one-time connect
 /// token from its web UI: swaps the token for this machine's own, stores
 /// that in `sync-token`, readable only by this user, and the service's and
 /// this machine's details in `sync.json`. Nothing is queued: a service that
 /// doesn't answer leaves the machine as it was.
-pub fn connect(files: &Files, url: &str, connect_token: &str) -> Result<Connection> {
-    connect_with(files, url, connect_token, INTERACTIVE)
+///
+/// Connecting shares every workspace this machine has: it records a
+/// snapshot of each to send (decision of 2026-12-01). So it's refused with
+/// `SYNC_SHARE_UNCONFIRMED`, naming them, unless `share` says the person or
+/// agent was told, which the CLI's `--share-workspaces` and Settings › Sync's
+/// Connect and share do.
+pub fn connect(files: &Files, url: &str, connect_token: &str, share: bool) -> Result<Connected> {
+    connect_with(files, url, connect_token, share, INTERACTIVE)
+}
+
+/// The workspaces connecting would share, by name: every workspace in the
+/// database in `files`' data folder. None when there's no database yet.
+pub fn to_share(files: &Files) -> Result<Vec<String>> {
+    let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
+    if !database.exists() {
+        return Ok(Vec::new());
+    }
+    let store = orcnotes_core::Store::open(files.dir())?;
+    orcnotes_core::sync::snapshot::unshared(store.connection(), None)
 }
 
 /// [`connect`] with other time limits.
@@ -25,8 +50,9 @@ pub fn connect_with(
     files: &Files,
     url: &str,
     connect_token: &str,
+    share: bool,
     timeouts: Timeouts,
-) -> Result<Connection> {
+) -> Result<Connected> {
     let url = ServiceUrl::parse(url).map_err(|why| {
         Error::new(
             ErrorCode::SyncUrlNotHttps,
@@ -56,6 +82,19 @@ pub fn connect_with(
             ),
         ));
     }
+    let workspaces = to_share(files)?;
+    if !share && !workspaces.is_empty() {
+        return Err(Error::new(
+            ErrorCode::SyncShareUnconfirmed,
+            format!(
+                "connecting shares every workspace on this machine with the sync service at {}, once, with every entry, session, log line, and their history: {}; tell the user, and with their say run `orcnotes sync connect {} --token <connect-token> --share-workspaces`; nothing was changed",
+                url.as_str(),
+                workspaces.join(", "),
+                url.as_str()
+            ),
+        )
+        .with_details(serde_json::json!({ "workspaces": workspaces })));
+    }
     let client = Client::new(&url, timeouts);
     let connected = client
         .connect(connect_token)
@@ -74,13 +113,38 @@ pub fn connect_with(
         connected_at: clock::now(),
         removed_at: None,
     };
-    // The token first, so there is never a connection without one.
+    // The token first, so there is never a connection without one; a
+    // token whose connection couldn't be stored goes again.
     files.write_token(&connected.token)?;
-    files.write(&settings::Settings {
+    if let Err(error) = files.write(&settings::Settings {
         connection: Some(connection.clone()),
         last_disconnect: current.last_disconnect,
-    })?;
-    Ok(connection)
+    }) {
+        let _ = files.remove_token();
+        return Err(error);
+    }
+    let shared = share_workspaces(files, &connection)?;
+    Ok(Connected { connection, shared })
+}
+
+/// Records a snapshot of every workspace this machine hasn't shared with the
+/// service yet, to send, so the operations that follow have a starting
+/// point on the owner's other machines.
+fn share_workspaces(files: &Files, connection: &Connection) -> Result<Vec<String>> {
+    let Some(writer) = settings::writer(files)? else {
+        return Ok(Vec::new());
+    };
+    // A machine with no database has nothing to share, and connecting never
+    // creates one.
+    if !files
+        .dir()
+        .join(orcnotes_core::store::DATABASE_FILE)
+        .exists()
+    {
+        return Ok(Vec::new());
+    }
+    let mut store = orcnotes_core::Store::open(files.dir())?;
+    orcnotes_core::sync::snapshot::share_all(&mut store, &connection.service.id, writer)
 }
 
 fn token_invalid(url: &ServiceUrl, why: &str) -> Error {
@@ -229,6 +293,8 @@ pub fn disconnect(files: &Files, reason: &str) -> Result<Disconnect> {
     let reason = Reason::new(reason, "reason")?;
     let current = files.read()?;
     let Some(connection) = current.connection else {
+        // A token left by a connect that couldn't finish goes too.
+        files.remove_token()?;
         return Err(Error::new(
             ErrorCode::NoChange,
             "this machine isn't connected to a sync service, so there's nothing to disconnect",

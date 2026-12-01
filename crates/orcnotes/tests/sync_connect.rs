@@ -366,7 +366,14 @@ mod given_a_connected_machine_the_admin_removed {
     fn setup() -> (SyncService, Env) {
         let (service, env, uid, token) = added("mac");
         env.ok(&["init"]);
-        connect(&env, &service.url(), &token);
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
         service.remove(&uid);
         env.ok(&["sync", "status"]);
         (service, env)
@@ -420,4 +427,137 @@ mod given_a_connected_machine_the_admin_removed {
             assert_eq!(act()["ok"], true);
         }
     }
+}
+
+mod given_a_machine_with_a_workspace_from_before_it_connects {
+    use super::*;
+
+    fn setup() -> (SyncService, Env, String, String) {
+        let (service, env, uid, token) = added("mac");
+        env.ok(&["init"]);
+        (service, env, uid, token)
+    }
+
+    fn snapshots(env: &Env) -> Vec<Value> {
+        let mut store = orcnotes_core::Store::open(&env.data).unwrap();
+        store
+            .read(orcnotes_core::sync::outbox::all)
+            .unwrap()
+            .into_iter()
+            .map(|envelope| serde_json::to_value(envelope).unwrap())
+            .filter(|envelope| envelope["kind"] == "workspace.snapshot")
+            .collect()
+    }
+
+    #[test]
+    fn when_it_connects_without_sharing_then_it_is_refused_as_unconfirmed() {
+        let (service, env, _, token) = setup();
+
+        let refused = connect(&env, &service.url(), &token);
+
+        assert_eq!(refused["error"]["code"], "SYNC_SHARE_UNCONFIRMED");
+    }
+
+    #[test]
+    fn when_it_connects_without_sharing_then_the_refusal_names_the_workspace() {
+        let (service, env, _, token) = setup();
+
+        let refused = connect(&env, &service.url(), &token);
+
+        assert_eq!(
+            refused["error"]["details"]["workspaces"],
+            serde_json::json!(["repo"])
+        );
+    }
+
+    #[test]
+    fn when_it_connects_without_sharing_then_its_token_still_works() {
+        let (service, env, _, token) = setup();
+        connect(&env, &service.url(), &token);
+
+        let connected = env.json(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+
+        assert_eq!(connected["ok"], true);
+    }
+
+    mod when_it_connects_sharing_its_workspaces {
+        use super::*;
+
+        fn act() -> (SyncService, Env, Value) {
+            let (service, env, _, token) = setup();
+            let connected = env.json(&[
+                "sync",
+                "connect",
+                &service.url(),
+                "--token",
+                &token,
+                "--share-workspaces",
+            ]);
+            (service, env, connected)
+        }
+
+        #[test]
+        fn then_it_says_which_workspaces_it_shared() {
+            let (_service, _env, connected) = act();
+            assert_eq!(connected["data"]["shared"], serde_json::json!(["repo"]));
+        }
+
+        #[test]
+        fn then_it_records_one_snapshot_of_the_workspace() {
+            let (_service, env, _) = act();
+            assert_eq!(snapshots(&env).len(), 1);
+        }
+    }
+
+    #[test]
+    fn when_it_disconnects_and_connects_again_to_the_same_service_then_it_shares_nothing_twice() {
+        let (service, env, uid, token) = setup();
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        env.ok(&["sync", "disconnect", "--reason", "Reconnecting."]);
+
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &service.new_token(&uid),
+            "--share-workspaces",
+        ]);
+
+        assert_eq!(snapshots(&env).len(), 1);
+    }
+}
+
+#[test]
+fn given_an_address_with_a_password_when_it_connects_then_it_is_refused_as_not_https() {
+    let (_service, env, _, token) = added("mac");
+
+    let refused = connect(&env, "https://user:secret@sync.example.com", &token);
+
+    assert_eq!(refused["error"]["code"], "SYNC_URL_NOT_HTTPS");
+}
+
+#[test]
+fn given_a_token_left_without_a_connection_when_it_disconnects_then_the_token_is_gone() {
+    let env = Env::new();
+    std::fs::create_dir_all(&env.data).unwrap();
+    std::fs::write(env.data.join("sync-token"), "ocs_machine_left\n").unwrap();
+
+    env.run(&["sync", "disconnect", "--reason", "Tidy."]);
+
+    assert!(!env.data.join("sync-token").exists());
 }

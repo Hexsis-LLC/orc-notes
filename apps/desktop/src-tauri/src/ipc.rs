@@ -322,9 +322,10 @@ pub async fn sync_connect<R: Runtime>(
     app: AppHandle<R>,
     url: String,
     token: String,
+    share: bool,
 ) -> CommandResult {
     tauri::async_runtime::spawn_blocking(move || {
-        let result = commands::sync_connect(&app.state::<AppState>(), &url, &token);
+        let result = commands::sync_connect(&app.state::<AppState>(), &url, &token, share);
         if result.is_ok() {
             crate::applog::line(format!("connected to the sync service at {url}"));
         }

@@ -2,7 +2,7 @@
 
 How to deploy `orcnotes-sync`, the service you host so your own machines sync through it, on Coolify, on Dokploy, or with plain Docker Compose, and how to back it up, restore it, upgrade it, and change its secret. Read this before you deploy the service or change `deploy/sync/`. The decisions behind it are in [product-decisions.md](../product-decisions.md#self-host-the-sync-service-with-docker-and-docker-compose), and the design in [ADR 0017](../adr/0017-sync-service-stores-and-relays.md) and [ADR 0018](../adr/0018-sync-machine-tokens-and-admin-secret.md).
 
-The service so far is phase 1 of the `sync-service` track: the web UI, machines and their tokens, and the live stream. Orc Notes on your machines gains `orcnotes sync connect` and Settings › Sync in a later release; until then, no work leaves a machine. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
+The service today has its web UI, machines and their tokens, and the live stream. Orc Notes on your machines gains `orcnotes sync connect` and Settings › Sync in a later release; until then, no work leaves a machine. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
 
 ## Which version to deploy
 
@@ -80,17 +80,18 @@ Add `ports: ["127.0.0.1:8080:8080"]` to the service, run `docker compose up --bu
 
 If Cloudflare serves your domain's DNS, make the service's record **DNS only** (grey cloud), so machines reach your server and its Let's Encrypt certificate directly. That's what we recommend, and what the service was checked with.
 
-A **proxied** record (orange cloud) puts Cloudflare between your machines and the server, and needs two things to know:
+A **proxied** record (orange cloud) puts Cloudflare between your machines and the server, and needs three things to know:
 
-- **The certificate.** Set the zone's SSL/TLS mode to **Full (strict)**, so Cloudflare connects to your server over HTTPS and checks the certificate your platform got from Let's Encrypt. Flexible connects over plain HTTP, which the platform's proxy redirects to HTTPS, so the redirect loops; Full doesn't check the certificate at all. When the service was first tried behind a proxied record, browsers and `curl` saw a certificate error until the record was made DNS only.
-- **The rate limits.** The service counts connects and wrong sign-in tries per client address, read from the last hop in `X-Forwarded-For`. Behind Cloudflare's proxy that hop is Cloudflare's edge, not your machine, so everyone who reaches the service through the same edge shares one count, and a stranger's wrong tries can slow your own connects. The service doesn't read `CF-Connecting-IP`: it can't tell Cloudflare's header from one a client made up, because the request reaches it through your platform's proxy either way.
+- **Get the certificate first.** Deploy with the record DNS only, so your platform gets its Let's Encrypt certificate, then turn the proxy on. With the proxy on and Cloudflare's Always Use HTTPS, the certificate authority's HTTP check is redirected at Cloudflare's edge, and Cloudflare can't reach a server that has no certificate yet.
+- **The SSL/TLS mode.** Set it to **Full (strict)**, so Cloudflare connects to your server over HTTPS and checks that certificate. Flexible connects over plain HTTP, which your platform's proxy redirects to HTTPS, so the redirect loops; Full doesn't check the certificate at all. A wrong mode shows Cloudflare's error 525 or 526, or a redirect loop.
+- **The rate limits.** The service counts connects, and wrong sign-in tries, per client address, read from the last hop in `X-Forwarded-For`. Behind Cloudflare's proxy that hop is Cloudflare's edge, not your machine, so everyone who reaches the service through the same edge shares one count: other people's connect requests can use up your 10 connects a minute. Wrong sign-in tries are counted apart, and never stop the right secret. The service doesn't read `CF-Connecting-IP`: it can't tell Cloudflare's header from one a client made up, because the request reaches it through your platform's proxy either way.
 
 Cloudflare's proxy can also hold back the live stream; see [Check it](#check-it).
 
 ## Sign-in
 
 - Sign-in lasts 12 hours, or until the service restarts. The cookie works only over HTTPS, or on `localhost`.
-- A wrong secret never locks sign-in, for you or anyone: the service never locks sign-in, by design, so what keeps guessing out is the secret's length and randomness. Make it with `openssl rand -hex 32`.
+- A wrong secret never locks sign-in, for you or anyone, by design: what keeps guessing out is the secret's length and randomness. Make it with `openssl rand -hex 32`.
 - After 10 wrong tries in a row from one address, further wrong tries from it are refused for a few seconds each. The right secret always signs in, whoever else shares your address.
 - The overview shows how many wrong tries were made in the last 7 days. The service keeps only a count per day, for 30 days, so guessing doesn't grow its database or backups.
 

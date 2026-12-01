@@ -136,6 +136,18 @@ _Avoid_: Server (alone), cloud, backend, relay
 One CLI write, recorded by what it means, such as "add entry e71 titled …", which a **Machine** sends to the **Sync service** and every other machine replays through the same rules.
 _Avoid_: Event, change set, patch, message
 
+**Slot**:
+The number from 1 to 9 the **Sync service** gives a connected **Machine**, and frees when the machine is removed. New short IDs a connected machine makes end in its slot, so no two machines make the same one.
+_Avoid_: Machine number, index
+
+**Global ID**:
+The ID every synced row has beside its short ID or name, the same on every **Machine**, which **Operations** name rows by. It's a UUID version 7.
+_Avoid_: UUID (alone), remote ID, sync ID
+
+**Outbox**:
+The **Operations** a connected **Machine** has recorded and not yet sent to the **Sync service**, kept in its database.
+_Avoid_: Queue (alone), pending changes
+
 **Sync conflict**:
 An **Operation** that no longer fits once the operations ahead of it in the **Sync service**'s order are applied. It holds the **Session** that wrote it until its agent settles it.
 _Avoid_: Merge conflict, clash (in code), collision

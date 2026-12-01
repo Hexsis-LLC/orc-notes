@@ -594,6 +594,7 @@ CREATE INDEX friction_policy_events_scope ON friction_policy_events(scope, works
 const MIGRATION_6: &str = r#"
 ALTER TABLE workspaces ADD COLUMN gid TEXT;
 ALTER TABLE workspaces ADD COLUMN remote_url TEXT;
+ALTER TABLE workspaces ADD COLUMN received_at TEXT;
 ALTER TABLE sessions ADD COLUMN gid TEXT;
 ALTER TABLE workflows ADD COLUMN gid TEXT;
 ALTER TABLE statuses ADD COLUMN gid TEXT;

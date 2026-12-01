@@ -82,13 +82,17 @@ fn main() -> ExitCode {
         );
         return output::emit(Err(error.into()), cli.json, &notices, data_moved);
     }
+    let mut cli = cli;
     let mut ctx = context::Context::new(&cli, cli::command_name(&matches));
     let kind = cli.command.kind();
     // A write records what it meant, on a connected machine (sync-service
-    // FR-015).
-    let operation = orcnotes::operations::kind_of(&cli::command_name(&matches));
-    if kind == cli::Kind::Write && orcnotes::operations::records(&operation) {
-        ctx.record_as(operation, orcnotes::operations::words(&args));
+    // FR-015). Its files and standard input are read once, here, so the
+    // operation holds what the command read.
+    if orcnotes::operations::map::records(&cli.command) {
+        match orcnotes::operations::prepare(&mut cli.command) {
+            Ok(prepared) => ctx.record_as(cli.command.clone(), prepared),
+            Err(error) => return output::emit(Err(error.into()), cli.json, &notices, data_moved),
+        }
     }
     // The `skills` commands handle the installed copy themselves.
     let refresh = match kind {

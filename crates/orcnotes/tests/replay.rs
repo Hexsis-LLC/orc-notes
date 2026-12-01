@@ -26,8 +26,9 @@ fn replayed_tables(conn: &rusqlite::Connection) -> Vec<String> {
         .unwrap()
 }
 
-/// The columns only the machine that applied a row keeps.
-const LOCAL_COLUMNS: &[&str] = &["repo_root", "applied_at"];
+/// The columns only the machine that applied a row keeps: its checkout,
+/// when it applied each row, and when it received a workspace.
+const LOCAL_COLUMNS: &[&str] = &["repo_root", "applied_at", "received_at"];
 
 /// Every row of every replayed table, as text, without the local columns.
 fn rows(conn: &rusqlite::Connection) -> Vec<(String, Vec<String>)> {
@@ -61,7 +62,17 @@ fn rows(conn: &rusqlite::Connection) -> Vec<(String, Vec<String>)> {
     all
 }
 
-/// Runs a write with `--json`, requiring success.
+thread_local! {
+    /// How many writes this thread's scenario committed.
+    static WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn wrote() {
+    WRITES.with(|writes| writes.set(writes.get() + 1));
+}
+
+/// Runs a command with `--json`, requiring success, and counts it when it
+/// writes: every command here but `sync`.
 fn ok(env: &Env, args: &[&str]) -> Value {
     let mut all = vec!["--json"];
     all.extend_from_slice(args);
@@ -71,6 +82,9 @@ fn ok(env: &Env, args: &[&str]) -> Value {
         "orcnotes {all:?} failed: {}{}",
         run.stdout, run.stderr
     );
+    if args.first() != Some(&"sync") {
+        wrote();
+    }
     run.json()
 }
 
@@ -547,6 +561,8 @@ fn close(env: &Env, session: &str) {
         refused["error"]["code"], "INSTRUCTIONS_PENDING",
         "{refused}"
     );
+    // The refused close commits the close instructions it found pending.
+    wrote();
     for instruction in refused["error"]["details"]["instructions"]
         .as_array()
         .unwrap()
@@ -574,7 +590,12 @@ fn write_notes(env: &Env, notes: &str) -> String {
 
 /// A connected machine that did a day of work, and the operations it
 /// recorded.
-fn recorded() -> (SyncService, Env, Vec<Value>) {
+fn recorded() -> (
+    SyncService,
+    Env,
+    Vec<orcnotes_core::sync::operation::Envelope>,
+    usize,
+) {
     let service = SyncService::start();
     let (_, token) = service.add_machine("mac");
     let mut env = Env::new();
@@ -587,11 +608,14 @@ fn recorded() -> (SyncService, Env, Vec<Value>) {
     work(&env);
     let mut store = Store::open(&env.data).unwrap();
     let operations = store.read(orcnotes::operations::outbox).unwrap();
-    (service, env, operations)
+    let writes = WRITES.with(std::cell::Cell::get);
+    (service, env, operations, writes)
 }
 
 /// Replays `operations` into an empty database, in order.
-fn replayed(operations: &[Value]) -> (tempfile::TempDir, Result<(), String>) {
+fn replayed(
+    operations: &[orcnotes_core::sync::operation::Envelope],
+) -> (tempfile::TempDir, Result<(), String>) {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(dir.path()).unwrap();
     for (index, operation) in operations.iter().enumerate() {
@@ -603,7 +627,7 @@ fn replayed(operations: &[Value]) -> (tempfile::TempDir, Result<(), String>) {
                 dir,
                 Err(format!(
                     "operation {index} ({}): {error}",
-                    operation["kind"]
+                    operation.operation.kind()
                 )),
             );
         }
@@ -618,7 +642,7 @@ mod given_a_stream_a_connected_machine_recorded {
         use super::*;
 
         fn act() -> (Env, tempfile::TempDir, Result<(), String>) {
-            let (_service, env, operations) = recorded();
+            let (_service, env, operations, _) = recorded();
             let (dir, result) = replayed(&operations);
             (env, dir, result)
         }
@@ -646,12 +670,208 @@ mod given_a_stream_a_connected_machine_recorded {
     }
 
     #[test]
-    fn then_it_recorded_one_operation_per_write() {
-        let (_service, _env, operations) = recorded();
-        let kinds: std::collections::BTreeSet<&str> = operations
+    fn then_it_records_exactly_one_operation_per_write() {
+        let (_service, _env, operations, writes) = recorded();
+        assert_eq!(operations.len(), writes);
+    }
+
+    #[test]
+    fn then_it_records_at_least_40_kinds_of_write() {
+        let (_service, _env, operations, _) = recorded();
+        let kinds: std::collections::BTreeSet<String> = operations
             .iter()
-            .filter_map(|operation| operation["kind"].as_str())
+            .map(|operation| operation.operation.kind())
             .collect();
         assert!(kinds.len() >= 40, "{kinds:?}");
+    }
+}
+
+/// A machine that did part of its work before it connected: its workspace,
+/// a session, and an entry with its versions and log line.
+fn recorded_after_sharing() -> (
+    SyncService,
+    Env,
+    Vec<orcnotes_core::sync::operation::Envelope>,
+) {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    let mut env = Env::new();
+    env.settle_first_checkpoints = false;
+    env.fill_next_steps = false;
+    ok(&env, &["init"]);
+    let started = ok(
+        &env,
+        &["session", "start", "s1", "--harness", "claude-code"],
+    );
+    let start = started["instructions"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    ok(&env, &["--session", "s1", "instructions", "ack", &start]);
+    ok(&env, &["--session", "s1", "checkpoint", "run"]);
+    ok(
+        &env,
+        &[
+            "--session",
+            "s1",
+            "checkpoint",
+            "settle",
+            "c1.1",
+            "--outcome",
+            "none",
+        ],
+    );
+    ok(
+        &env,
+        &[
+            "--session",
+            "s1",
+            "entry",
+            "add",
+            "Before",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--next-step",
+            "Start.",
+            "--next-by",
+            "agent",
+        ],
+    );
+    ok(
+        &env,
+        &[
+            "--session",
+            "s1",
+            "log",
+            "add",
+            "Started before connecting.",
+            "--entry",
+            "e1",
+        ],
+    );
+    ok(
+        &env,
+        &[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ],
+    );
+    ok(
+        &env,
+        &[
+            "--session",
+            "s1",
+            "entry",
+            "status",
+            "e1",
+            "doing",
+            "--next-step",
+            "Go on.",
+            "--next-by",
+            "agent",
+        ],
+    );
+    ok(
+        &env,
+        &[
+            "--session",
+            "s1",
+            "entry",
+            "add",
+            "After",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--next-step",
+            "Start.",
+            "--next-by",
+            "agent",
+        ],
+    );
+    let mut store = Store::open(&env.data).unwrap();
+    let operations = store.read(orcnotes::operations::outbox).unwrap();
+    (service, env, operations)
+}
+
+mod given_a_workspace_with_work_from_before_its_machine_connected {
+    use super::*;
+
+    mod when_its_stream_is_replayed_into_an_empty_database {
+        use super::*;
+
+        fn act() -> (Env, tempfile::TempDir, Result<(), String>) {
+            let (_service, env, operations) = recorded_after_sharing();
+            let (dir, result) = replayed(&operations);
+            (env, dir, result)
+        }
+
+        #[test]
+        fn then_every_operation_applies() {
+            assert_eq!(act().2, Ok(()));
+        }
+
+        #[test]
+        fn then_its_rows_versions_and_events_are_the_writers() {
+            let (env, dir, _) = act();
+            let writer = rusqlite::Connection::open(env.data.join("orcnotes.db")).unwrap();
+            let replay = rusqlite::Connection::open(dir.path().join("orcnotes.db")).unwrap();
+            let (writer, replay) = (rows(&writer), rows(&replay));
+            let differing: Vec<&String> = writer
+                .iter()
+                .zip(&replay)
+                .filter(|(a, b)| a != b)
+                .map(|((table, _), _)| table)
+                .collect();
+            assert!(differing.is_empty(), "differing tables: {differing:?}");
+        }
+    }
+
+    #[test]
+    fn when_it_connects_then_its_first_operation_is_the_workspaces_snapshot() {
+        let (_service, _env, operations) = recorded_after_sharing();
+        assert_eq!(operations[0].operation.kind(), "workspace.snapshot");
+    }
+}
+
+mod given_an_operation_naming_a_status_renamed_since {
+    use super::*;
+
+    #[test]
+    fn when_it_is_turned_back_into_a_command_then_it_names_the_status_as_it_is_called_now() {
+        let (_service, _env, operations, _) = recorded();
+        let (dir, _) = replayed(&operations);
+        let store = Store::open(dir.path()).unwrap();
+        let moved = operations
+            .iter()
+            .find(|operation| operation.operation.kind() == "entry.status")
+            .unwrap();
+        let orcnotes_core::sync::operation::Operation::EntryStatus(body) = &moved.operation else {
+            unreachable!("found by its kind");
+        };
+        store
+            .connection()
+            .execute(
+                "UPDATE statuses SET name = 'renamed-elsewhere' WHERE gid = ?1",
+                [&body.args.status.gid],
+            )
+            .unwrap();
+
+        let replayed = orcnotes::operations::map::command_of(store.connection(), &moved.operation)
+            .unwrap()
+            .unwrap();
+
+        let orcnotes::cli::Command::Entry(orcnotes::cli::EntryCommand::Status { status, .. }) =
+            replayed.command
+        else {
+            unreachable!("an entry.status operation is an entry status command");
+        };
+        assert_eq!(status, "renamed-elsewhere");
     }
 }
