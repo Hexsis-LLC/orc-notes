@@ -351,9 +351,41 @@ On Arch Linux, `sudo pacman -R orc-notes-bin` removes the app and the CLI and ke
   - `latest.json`'s platform keys are exactly `darwin-aarch64`, `darwin-aarch64-app`, `darwin-x86_64`, and `darwin-x86_64-app`.
   - The PKGBUILD's sha256, `dfa215d25cec377d20471ebe98dae09858f9285c4eba3fab7aee0a1dbae09652`, is the release's `SHA256SUMS-linux-x86_64` entry, and `makepkg --printsrcinfo` matches the committed `.SRCINFO`.
   - Nothing was installed or pushed to the AUR, and `pacman -Q` was unchanged.
+- T8.3 (`1fd18a1`): the README's Arch Linux text went straight to `main` after #73 merged, with 0.3.1 for `<version>`, as revision 4 and the owner's README rule allow. No `task check` run on `1fd18a1` itself is on record; the change is README-only, and `main`'s first CI run of `task check` (`c21044d`, which contains it) passed, as has every later push to `main`.
+- T8.4: the owner signed off on 2026-12-01, choosing "Sign off (Recommended)" to "Close the Linux release now; the layout fixes ship in the next release." The checks ran on the owner's Omarchy laptop (Arch, Hyprland), with 0.3.1 built from `packaging/aur/orc-notes-bin`:
+  - Package and headless checks, run by an agent on that machine at the owner's request: `orc-notes-bin-0.3.1-1-x86_64.pkg.tar.zst` (sha256 `4ccf326f376c92ffefee428ace8c7f3ea1fb809fb2cb3bb752b8bc859472d041`) installed with pacman, and the download matched the PKGBUILD's sha256, with no other package owning `/usr/bin/orcnotes`. `orcnotes --version` prints 0.3.1, and `command -v orcnotes` prints `/usr/bin/orcnotes`. `desktop-file-validate` passes, with `Exec=orc-notes %u` and `x-scheme-handler/orcnotes;x-scheme-handler/ornotes;`, and `xdg-mime query default x-scheme-handler/orcnotes` gives `com.hexsis.orcnotes.desktop`. `orcnotes update` exits 1 with `UPDATES_FROM_PACKAGE_MANAGER` and the makepkg steps. `orcnotes init` and `workspace list` work in a temporary repo. `ldd` finds every library for `/usr/bin/orc-notes` and `/usr/bin/orcnotes`. `~/.local/share/com.hexsis.orcnotes` was created.
+  - On-screen checks, made with the owner's one-off permission for computer use while the owner watched: the launcher shows Orc Notes with its icon, and the window opens in about 230 ms. The tray icon is in the bar; clicking it shows the window, closing the window hides it to the tray with the process still running, and clicking again brings it back. `xdg-open orcnotes://or-notes` focuses the one window, with no second process. Ctrl+R, Ctrl+, and Alt+Left work. Settings shows the four makepkg commands with Copy commands, and no in-app update.
+  - Not in the evidence from phase 8's ten listed checks: the `pacman -Ql` comparison with FR-012, the class in `hyprctl clients` and the real workspaces, `xdg-open` while the app is closed, Ctrl+L, Ctrl+Shift+C, Alt+Right and Ctrl+Q, Settings' CLI row and installing the skill, the tray menu's Quit, and `sudo pacman -R` keeping the data folder. The owner signed off without them.
+  - Known issues, left to the track `desktop-layout-linux` and not blocking this sign-off: home's columns overlap below full width, the empty top band on Linux, Settings' commands wrapping, toolbar clipping, the 720 px minimum width, the tray tooltip reading "main", and the soft tray icon.
 
 ### Decisions and corrections
 
 - Correction: the `complete_group` record for T8.1 and T8.2 lists two hand-off source digests that were sent before they were computed. The right ones are `Cargo.toml` `a92bf2a232aba96f3e6a9a6419cf0e3bdbbb2bc4adcbc0091c1d255266afdb2c` (recorded as `f3c79d44…`) and `packaging/aur/orc-notes-bin/PKGBUILD` `e06ce81c4d3841ae3a6c4ec554d304b40f0aba7f78a4b7463bdfa43d71f9af06` (recorded as `4c2b3f8d…`); the `.SRCINFO` is `08b6baccfcf275fa726ad5a1a1e35ae75b55755190eca42aa2eec6bd37ac8b42`. Compute every digest a Cadre record cites before the call, never in the same batch.
 - Record no branch on a phase's start: a recorded branch that still exists keeps Cadre from applying a revision.
+- T8.1's ordering rule didn't hold for 0.3.1 (review #73 round 1, low). The Linux tarball was public from 2026-11-30T17:50:24Z, when v0.3.1 was published, until #73 put `packaging/aur/orc-notes-bin/` on `main` at 18:02:57Z. In those 13 minutes the tarball's `orcnotes update` advice sent someone to a folder that wasn't on `main` yet. The rule can't hold as written: `update-aur.sh` refuses a draft release, so the PKGBUILD can only be rendered after publishing. Proposal for the next release, left to the orchestrator: let `update-aur.sh --write` accept a draft whose `SHA256SUMS-linux-x86_64` lists the PKGBUILD's digest, keeping `--push` for a published release only, so the PKGBUILD's pull request merges before the release is published.
 
+### Reusable pattern candidates
+
+- None.
+
+### Phase completion
+
+- Commits: `b3232ea` (#72, merged as `937073a`, the tag `v0.3.1`), `b6e3230` (#73, merged as `bfa5ed9`), and `1fd18a1` (the README, on `main`).
+- Human verification: the owner's sign-off of 2026-12-01 on the Omarchy checks above.
+
+## Phase 9: Track-level User Manual Verification
+
+### Inputs read
+
+- Every phase's learning above, the spec's acceptance criteria, and `main` at `621b1d1`.
+
+### Track verification
+
+- Every phase is on `main`: phases 1 and 2 (#55), 3 (#56), 4 (#60), 5 (#61), 6 (#62), 7 (#67), and 8 (#72, #73, and `1fd18a1`). Each pull request had its recorded review rounds before merging.
+- The owner's Omarchy checks recorded under Phase 8 are the track's manual verification, and the owner signed off on 2026-12-01: "Close the Linux release now; the layout fixes ship in the next release."
+- `main`'s CI `task check` passed at `621b1d1`.
+
+### Phase completion
+
+- Commit: `621b1d1`
+- Human verification: the owner's sign-off of 2026-12-01.

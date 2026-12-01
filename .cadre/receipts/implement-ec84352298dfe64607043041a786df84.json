@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "operationId": "implement-ec84352298dfe64607043041a786df84",
+  "kind": "implement",
+  "status": "completed",
+  "approvalDigest": "9b21406d750680fc4ea6b66e6426accedbba0fd0e8d0b2c2a328e9d9cfe696f3",
+  "baseCommit": "621b1d146c1945f753c05bd868e6bce3b6066886",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "3c882de18a3dca5c5d7beb352fc98c6ad3e30a78a65f86c8561ed897c657d766"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T17-14-44-384Z.json",
+      "sha256": "7e473d497c4e943d70666013a0b042bdd3881cc815f74a1f315ed35fed9f0ddf"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/learning.md",
+      "sha256": "cdaac1972957a4072b66c81d3d05731c4cdd3fdbcd7e89d097a7d45ef547b434"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/plan.md",
+      "sha256": "61729cc35bbca0e35a51741d7c690fa4bd3e9822e5b74a56a52421fe3868358c"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "bdfb2b75b46ce19af4ec69bf338c97a87541bb59a32a0a021cca5ae92826b204"
+    }
+  ]
+}
