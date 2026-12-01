@@ -431,16 +431,17 @@ fn check(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
         // Short-ID numbers and the counters past them stay below the
         // ceiling, so numbering after them never overflows.
         for (index, column) in table.columns.iter().enumerate() {
-            let counts =
-                column == "number" || (column.starts_with("next_") && column.ends_with("_number"));
-            if !counts {
-                continue;
-            }
+            let lowest = match column.as_str() {
+                "number" => 1,
+                "instruction_floor" => 0,
+                _ if column.starts_with("next_") && column.ends_with("_number") => 1,
+                _ => continue,
+            };
             let fits = |value: &Value| {
                 value.is_null()
                     || value
                         .as_i64()
-                        .is_some_and(|n| (1..=crate::sync::scope::NUMBER_CEILING).contains(&n))
+                        .is_some_and(|n| (lowest..=crate::sync::scope::NUMBER_CEILING).contains(&n))
             };
             if !table.rows.iter().all(|row| fits(&row[index])) {
                 return Err(refused(format!(

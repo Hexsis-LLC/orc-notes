@@ -415,17 +415,20 @@ mod given_instructions_made_before_the_machine_connected {
     }
 
     #[test]
-    fn when_an_instruction_of_the_workspace_takes_an_old_global_number_then_it_is_found() {
+    fn when_it_connects_then_the_workspaces_floor_is_its_highest_old_global_number() {
         let mut before = setup();
         connect(&mut before);
-        let received = receive(&mut before.test, 1);
-        let workspace = before.test.workspace.clone();
+        let workspace = before.test.workspace.id;
 
-        let found = before
-            .test
-            .read(|tx| instruction::get(tx, "i1", Some(&workspace)));
+        let floor: i64 = before.test.read(|tx| {
+            Ok(tx.query_row(
+                "SELECT instruction_floor FROM workspaces WHERE id = ?1",
+                [workspace],
+                |row| row.get(0),
+            )?)
+        });
 
-        assert_eq!(found.row_id, received);
+        assert_eq!(floor, 2);
     }
 
     #[test]
@@ -485,5 +488,74 @@ mod given_instructions_made_before_the_machine_connected {
                 .unwrap_err();
 
         assert_eq!(refused.code.as_str(), "SYNC_SHARE_UNCONFIRMED");
+    }
+}
+
+/// The review's case: before connecting, machine A has workspace W with i1
+/// and i2, then global instructions i3 to i13, and connects in slot 1.
+mod given_a_workspace_shared_by_a_machine_whose_globals_had_higher_numbers {
+    use super::*;
+
+    fn machine_a() -> TestWorkspace {
+        let mut a = TestWorkspace::with_source(InitSource::Empty);
+        let workspace = a.workspace.clone();
+        a.write(|tx| add(tx, Layer::Workspace, Some(&workspace)));
+        a.write(|tx| add(tx, Layer::Workspace, Some(&workspace)));
+        for _ in 3..=13 {
+            a.write(|tx| add(tx, Layer::Global, None));
+        }
+        snapshot::share_all(&mut a.test.store, "svc", writer(1), None).unwrap();
+        a
+    }
+
+    /// Machine B, in slot 2 with no instructions of its own, after receiving
+    /// A's snapshot of W: B's store, and W there.
+    fn machine_b() -> (support::TestStore, Workspace) {
+        let mut a = machine_a();
+        let id = a.workspace.id;
+        let shared = a.read(|tx| snapshot::take(tx, id));
+        let mut b = support::TestStore::new();
+        b.store.write(|tx| snapshot::apply(tx, &shared)).unwrap();
+        b.store.set_writer(Some(Writer {
+            this: Machine {
+                gid: "0193a1b2-0000-7000-8000-000000000002".to_owned(),
+                name: "omarchy".to_owned(),
+                slot: 2,
+            },
+            known: Vec::new(),
+        }));
+        let workspace = b
+            .store
+            .read(|tx| {
+                Ok(orcnotes_core::workspace::list(tx)?
+                    .into_iter()
+                    .next()
+                    .unwrap())
+            })
+            .unwrap();
+        (b, workspace)
+    }
+
+    #[test]
+    fn when_machine_b_adds_an_instruction_to_it_then_it_takes_a_number_above_every_old_global_number()
+     {
+        let (mut b, workspace) = machine_b();
+
+        let added = b
+            .store
+            .write(|tx| add(tx, Layer::Workspace, Some(&workspace)))
+            .unwrap();
+
+        assert_eq!(added.id, "i22");
+    }
+
+    #[test]
+    fn when_machine_a_uses_an_old_global_number_in_it_then_it_is_refused() {
+        let mut a = machine_a();
+        let workspace = a.workspace.clone();
+
+        let refused = a.write_err(|tx| instruction::get(tx, "i12", Some(&workspace)));
+
+        assert_eq!(refused.code.as_str(), "INSTRUCTION_RENUMBERED");
     }
 }

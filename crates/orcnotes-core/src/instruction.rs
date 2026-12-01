@@ -403,6 +403,21 @@ pub fn renumber_for_sync(conn: &Connection, sharing: &[i64]) -> Result<Vec<Renum
             params![planned.workspace, planned.from, planned.row, now],
         )?;
     }
+    // No machine may number an instruction of a workspace held here at an
+    // old global or harness number, which an agent may still use: the
+    // workspace's floor rises past the highest, and its snapshot carries it.
+    if let Some(highest) = planned
+        .iter()
+        .filter(|planned| planned.workspace.is_none())
+        .map(|planned| planned.from)
+        .max()
+    {
+        conn.execute(
+            "UPDATE workspaces SET instruction_floor = MAX(instruction_floor, ?1)
+             WHERE received_at IS NULL",
+            [highest],
+        )?;
+    }
     Ok(planned
         .into_iter()
         .map(|planned| Renumbered {
@@ -436,8 +451,8 @@ pub fn renumbered(conn: &Connection) -> Result<Vec<Renumbered>> {
 /// workspace. A global or harness instruction's move counts outside any
 /// workspace, and in a workspace only where the old number can still mean
 /// it: one this machine held when it renumbered, not one it received from
-/// another machine, and only while no instruction of the workspace has the
-/// number. A replay names its rows by global ID, checked before it runs, so
+/// another machine. No instruction of such a workspace ever takes the old
+/// number, since its floor rises past it ([`renumber_for_sync`]). A replay names its rows by global ID, checked before it runs, so
 /// it's never refused; a full reference names whatever holds the number now.
 pub fn ensure_current(conn: &Connection, number: i64, workspace: Option<i64>) -> Result<()> {
     if crate::sync::scope::replaying() {
@@ -451,11 +466,8 @@ pub fn ensure_current(conn: &Connection, number: i64, workspace: Option<i64>) ->
                AND (r.workspace_id = ?2
                     OR (r.workspace_id IS NULL
                         AND (?2 IS NULL
-                             OR (EXISTS (SELECT 1 FROM workspaces w
-                                          WHERE w.id = ?2 AND w.received_at IS NULL)
-                                 AND NOT EXISTS (SELECT 1 FROM instructions o
-                                                  WHERE o.workspace_id = ?2 AND o.number = ?1
-                                                    AND o.removed_at IS NULL)))))
+                             OR EXISTS (SELECT 1 FROM workspaces w
+                                         WHERE w.id = ?2 AND w.received_at IS NULL))))
              ORDER BY r.workspace_id IS NULL LIMIT 1",
             params![number, workspace],
             |row| row.get(0),

@@ -129,15 +129,18 @@ fn schema_6_triggers() -> String {
     // An instruction's number, from the write's scope. A machine that isn't
     // connected takes the next above every number. A connected one numbers
     // a workspace instruction above every number in its workspace and every
-    // global and harness one, ending in its slot; and a global or harness
-    // instruction, which applies only on this machine, above every number, ending in
-    // 0, which no slot is (ADR 0003).
+    // global and harness one, and above the workspace's floor, the highest
+    // old global number connecting moved, ending in its slot; and a global or
+    // harness instruction, which applies only on this machine, above every
+    // number, ending in 0, which no slot is (ADR 0003).
     sql.push_str(
         "CREATE TRIGGER instructions_number AFTER INSERT ON instructions WHEN NEW.number IS NULL
          BEGIN UPDATE instructions SET number = orcnotes_number(
                  (SELECT MAX(number) FROM instructions),
-                 (SELECT MAX(number) FROM instructions
-                   WHERE workspace_id = NEW.workspace_id OR workspace_id IS NULL),
+                 MAX(IFNULL((SELECT MAX(number) FROM instructions
+                              WHERE workspace_id = NEW.workspace_id OR workspace_id IS NULL), 0),
+                     IFNULL((SELECT instruction_floor FROM workspaces
+                              WHERE id = NEW.workspace_id), 0)),
                  NEW.workspace_id IS NULL)
              WHERE rowid = NEW.rowid; END;\n",
     );
@@ -603,6 +606,7 @@ const MIGRATION_6: &str = r#"
 ALTER TABLE workspaces ADD COLUMN gid TEXT;
 ALTER TABLE workspaces ADD COLUMN remote_url TEXT;
 ALTER TABLE workspaces ADD COLUMN received_at TEXT;
+ALTER TABLE workspaces ADD COLUMN instruction_floor INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE sessions ADD COLUMN gid TEXT;
 ALTER TABLE workflows ADD COLUMN gid TEXT;
 ALTER TABLE statuses ADD COLUMN gid TEXT;
