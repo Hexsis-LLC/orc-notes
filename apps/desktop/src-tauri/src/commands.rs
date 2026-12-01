@@ -708,7 +708,10 @@ pub fn sync_status(state: &AppState) -> CommandResult {
             Vec::new(),
         )
     } else if settings.connection.is_none() {
-        let preview = state.read(|tx| orcnotes_core::sync::snapshot::preview(tx, None))?;
+        // As `connection::preview` reads it, so Connect and share sends
+        // exactly what the connect checks against.
+        let service = orcnotes_core::sync::settings::paused_service(&settings);
+        let preview = state.read(|tx| orcnotes_core::sync::snapshot::preview(tx, service))?;
         (preview, Vec::new())
     } else {
         let renumbered = state.read(|tx| orcnotes_core::instruction::renumbered(tx))?;

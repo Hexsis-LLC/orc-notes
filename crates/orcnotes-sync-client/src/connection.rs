@@ -65,14 +65,18 @@ pub fn connect(files: &Files, url: &str, connect_token: &str, share: Share) -> R
 }
 
 /// What connecting would share and renumber, from the database in `files`'
-/// data folder; nothing when there's no database yet.
+/// data folder; nothing when there's no database yet. After a pause it
+/// counts only what the paused service doesn't have yet, since connecting
+/// again there shares nothing twice; a token for another service finds
+/// more than this shows, and the share is refused.
 pub fn preview(files: &Files) -> Result<Preview> {
     let database = files.dir().join(orcnotes_core::store::DATABASE_FILE);
     if !database.exists() {
         return Ok(Preview::default());
     }
+    let settings = files.read()?;
     let store = orcnotes_core::Store::open(files.dir())?;
-    orcnotes_core::sync::snapshot::preview(store.connection(), None)
+    orcnotes_core::sync::snapshot::preview(store.connection(), settings::paused_service(&settings))
 }
 
 /// [`connect`] with other time limits.

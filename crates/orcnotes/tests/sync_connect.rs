@@ -824,6 +824,21 @@ mod given_a_machine_that_disconnected_after_sharing_a_workspace {
         assert_eq!(status["data"]["last_disconnect"]["paused"], true);
     }
 
+    #[test]
+    fn when_it_connects_again_to_the_same_service_without_sharing_then_it_connects() {
+        let (service, env, uid) = setup();
+
+        let connected = env.json(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &service.new_token(&uid),
+        ]);
+
+        assert_eq!(connected["ok"], true, "{connected}");
+    }
+
     mod when_it_connects_again_to_the_same_service_as_the_same_machine {
         use super::*;
 

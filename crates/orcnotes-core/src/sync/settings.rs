@@ -189,6 +189,17 @@ pub fn writer(files: &Files) -> Result<Option<crate::sync::scope::Writer>> {
     Ok(settings.connection.or(paused).as_ref().map(writer_of))
 }
 
+/// The service a paused machine was connected to, whose shares connecting
+/// again to it keeps: a preview before reconnecting counts only what that
+/// service doesn't have yet. `None` before a first connect.
+pub fn paused_service(settings: &Settings) -> Option<&str> {
+    settings
+        .last_disconnect
+        .as_ref()
+        .and_then(|disconnect| disconnect.paused.as_ref())
+        .map(|paused| paused.service.id.as_str())
+}
+
 /// The writer a connection makes this machine.
 pub fn writer_of(connection: &Connection) -> crate::sync::scope::Writer {
     let machine = |machine: &Machine| crate::sync::scope::Machine {
