@@ -91,6 +91,12 @@ On macOS, `brew upgrade` leaves Orc Notes alone, because the app updates itself.
 
 On Linux the app doesn't update itself: your package manager does. `orcnotes update` and the app's Settings give the commands.
 
+## Sync between machines
+
+Sync is coming. It keeps your machines, such as a Mac and a Linux box, up to date with each other within seconds, through a small sync service you host yourself with Docker Compose, on Coolify, Dokploy, or any server. The service has a web UI, behind a secret you set, that shows your machines and gives each one its connect command. Nothing goes through Hexsis.
+
+The service itself is ready to deploy from `main`: [docs/operations/sync-service.md](docs/operations/sync-service.md) covers deploying it, backing it up, restoring, and upgrading. Orc Notes itself can't connect to it yet; `orcnotes sync connect` and the app's Settings › Sync come in a later release, and until then nothing leaves your machine.
+
 ## Coming from OR Notes
 
 Orc Notes was called OR Notes before 0.3.0. The first `orcnotes` command, or the first start of the app, moves your data and keeps a backup of the old folder. [docs/operations/rename-from-or-notes.md](docs/operations/rename-from-or-notes.md) covers the rest: removing the old install, renaming environment variables, and going back.
