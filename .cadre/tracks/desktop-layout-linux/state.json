@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 2,
+  "trackId": "desktop-layout-linux",
+  "title": "Responsive desktop app and Linux rough edges",
+  "type": "bug",
+  "status": "planned",
+  "checkpoint": "ready",
+  "revision": 1,
+  "dependencies": [],
+  "commits": {
+    "spec": "op:track-8e9cf09190f9c74c9862c6e01a954c8e",
+    "plan": "op:track-8e9cf09190f9c74c9862c6e01a954c8e",
+    "dependencyContext": "op:track-8e9cf09190f9c74c9862c6e01a954c8e"
+  },
+  "artifactProgress": [],
+  "operation": null,
+  "lastExecution": null,
+  "reviewCycles": [],
+  "history": [
+    {
+      "action": "track",
+      "commit": "op:track-8e9cf09190f9c74c9862c6e01a954c8e"
+    }
+  ]
+}

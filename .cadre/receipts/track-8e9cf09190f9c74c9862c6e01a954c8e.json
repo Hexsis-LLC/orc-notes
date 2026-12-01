@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "operationId": "track-8e9cf09190f9c74c9862c6e01a954c8e",
+  "kind": "track",
+  "status": "completed",
+  "approvalDigest": "d42766aec1b6291e854238aebaeec2c2c1c1624cdb1ff15e81d7a153ec91cc8f",
+  "baseCommit": "d8b0765a8f6002f8d5f8438b6c5c1cbac6af01c3",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "7699a5ab7eba7a564980dfe5b373df4ed8a8ca1057071cd154fe2d45c7481283"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/dependency-context.json",
+      "sha256": "5ef92e90ca82274d86688aabc34b6d0e2f0998d55f305ff3aa51389fd7f7a4de"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/learning.md",
+      "sha256": "bff80b4e6e40933be70429aa7b6fc9a42a1d91c5bca520bf9f0bf064a648eae2"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": "913fea04bd9437de002391d06de665f6fb6642179440a072250dea77c2c752fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "027557065bc21bd6acd284a68fcc90ffd4448235bd09362b8efff58881013e00"
+    }
+  ]
+}
