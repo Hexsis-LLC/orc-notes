@@ -3001,7 +3001,7 @@ checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
 name = "orcnotes"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -3014,7 +3014,7 @@ dependencies = [
 
 [[package]]
 name = "orcnotes-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "dirs",
  "libc",
@@ -3031,7 +3031,7 @@ dependencies = [
 
 [[package]]
 name = "orcnotes-desktop"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "glib",
  "objc2",
@@ -3057,7 +3057,7 @@ dependencies = [
 
 [[package]]
 name = "orcnotes-sync-server"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "askama",
  "axum",
@@ -3531,7 +3531,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
 name = "release-tools"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "assert_cmd",
  "base64 0.23.1",
