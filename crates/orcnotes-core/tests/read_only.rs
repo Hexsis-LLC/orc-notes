@@ -137,15 +137,16 @@ mod given_a_database_one_schema_behind {
     }
 }
 
-// The app reads schemas 3 to 5 through a copy migrated in memory, and 6
-// directly; a later schema must revisit which versions the app reads before
-// this pin changes.
+// The app reads schemas 3 to 6 through a copy migrated in memory, and 7
+// directly: schema 7's rebuilt tables keep every row, so the in-memory
+// migration reads a schema 6 database as it is (ADR 0021). A later schema
+// must revisit which versions the app reads before this pin changes.
 mod given_the_schemas_the_app_reads {
     use super::*;
 
     #[test]
-    fn then_they_are_3_to_6() {
-        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 6));
+    fn then_they_are_3_to_7() {
+        assert_eq!((OLDEST_READABLE, SCHEMA_VERSION), (3, 7));
     }
 }
 

@@ -10,6 +10,7 @@ const MIGRATIONS: &[&str] = &[
     MIGRATION_4,
     MIGRATION_5,
     MIGRATION_6,
+    MIGRATION_7,
 ];
 
 /// Builds the schema only up to `target`, on a database that has none, so
@@ -56,7 +57,7 @@ pub fn migrate(conn: &mut Connection, before: impl FnOnce(i64) -> Result<()>) ->
 /// need one.
 fn after(conn: &Connection, version: i64) -> Result<()> {
     if version == 6 {
-        for table in GLOBAL_ID_TABLES.iter().chain(FACT_TABLES) {
+        for table in SCHEMA_6_GLOBAL_ID_TABLES.iter().chain(SCHEMA_6_FACT_TABLES) {
             let ids: Vec<i64> = {
                 let mut stmt =
                     conn.prepare(&format!("SELECT rowid FROM {table} ORDER BY rowid"))?;
@@ -70,6 +71,9 @@ fn after(conn: &Connection, version: i64) -> Result<()> {
             }
         }
         conn.execute_batch(&schema_6_triggers())?;
+    }
+    if version == 7 {
+        conn.execute_batch(&schema_7_triggers())?;
     }
     Ok(())
 }
@@ -92,15 +96,43 @@ pub const GLOBAL_ID_TABLES: &[&str] = &[
     "friction_settlements",
     "friction_policies",
     "machines",
+    "entry_checklist_items",
+    "retros",
+];
+
+/// The global-ID tables as schema 6 made them, which its migration fills
+/// and gives triggers; schema 7's own get theirs in [`schema_7_triggers`].
+const SCHEMA_6_GLOBAL_ID_TABLES: &[&str] = &[
+    "workspaces",
+    "sessions",
+    "workflows",
+    "statuses",
+    "transitions",
+    "entries",
+    "fog_items",
+    "instructions",
+    "log_lines",
+    "instruction_acks",
+    "friction_keys",
+    "friction_occurrences",
+    "friction_settlements",
+    "friction_policies",
+    "machines",
 ];
 
 /// The tables of facts a writing machine judged, whose global IDs are always
 /// fresh and travel in an operation's `effects` (`orcnotes_fact_gid()`).
 pub const FACT_TABLES: &[&str] = &["checkpoints", "checkpoint_items"];
 
+/// The fact tables as schema 6 made them.
+const SCHEMA_6_FACT_TABLES: &[&str] = &["checkpoints", "checkpoint_items"];
+
 /// The history tables, each row of which gains the operation that wrote it,
 /// the machine that wrote it, and when this machine applied it.
-pub const HISTORY_TABLES: &[&str] = &[
+pub const HISTORY_TABLES: &[&str] = SCHEMA_6_HISTORY_TABLES;
+
+/// The history tables as schema 6 made them.
+const SCHEMA_6_HISTORY_TABLES: &[&str] = &[
     "entry_versions",
     "workflow_changes",
     "session_events",
@@ -115,8 +147,8 @@ pub const HISTORY_TABLES: &[&str] = &[
 fn schema_6_triggers() -> String {
     let mut sql = String::new();
     for (tables, function) in [
-        (GLOBAL_ID_TABLES, "orcnotes_gid"),
-        (FACT_TABLES, "orcnotes_fact_gid"),
+        (SCHEMA_6_GLOBAL_ID_TABLES, "orcnotes_gid"),
+        (SCHEMA_6_FACT_TABLES, "orcnotes_fact_gid"),
     ] {
         for table in tables {
             sql.push_str(&format!(
@@ -144,14 +176,42 @@ fn schema_6_triggers() -> String {
                  NEW.workspace_id IS NULL)
              WHERE rowid = NEW.rowid; END;\n",
     );
-    for table in HISTORY_TABLES {
-        sql.push_str(&format!(
-            "CREATE TRIGGER {table}_sync AFTER INSERT ON {table}
-             BEGIN UPDATE {table} SET op = orcnotes_op(), written_on = orcnotes_machine(),
-                 applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;\n"
-        ));
+    for table in SCHEMA_6_HISTORY_TABLES {
+        sql.push_str(&history_trigger(table));
     }
     sql
+}
+
+/// The trigger that stamps a history row with the operation, machine, and
+/// time applied of the write that inserted it.
+fn history_trigger(table: &str) -> String {
+    format!(
+        "CREATE TRIGGER {table}_sync AFTER INSERT ON {table}
+         BEGIN UPDATE {table} SET op = orcnotes_op(), written_on = orcnotes_machine(),
+             applied_at = orcnotes_applied_at() WHERE rowid = NEW.rowid; END;\n"
+    )
+}
+
+/// The global-ID index and insert trigger of one table.
+fn gid_trigger(table: &str, function: &str) -> String {
+    format!(
+        "CREATE UNIQUE INDEX {table}_gid ON {table}(gid);
+         CREATE TRIGGER {table}_gid AFTER INSERT ON {table} WHEN NEW.gid IS NULL
+         BEGIN UPDATE {table} SET gid = {function}() WHERE rowid = NEW.rowid; END;\n"
+    )
+}
+
+/// Schema 7's triggers: the global IDs of its new synced tables, and those
+/// of the tables it rebuilt, which dropping the old table took with it.
+fn schema_7_triggers() -> String {
+    [
+        gid_trigger("entry_checklist_items", "orcnotes_gid"),
+        gid_trigger("retros", "orcnotes_gid"),
+        gid_trigger("checkpoint_items", "orcnotes_fact_gid"),
+        history_trigger("session_events"),
+        history_trigger("workspace_setting_events"),
+    ]
+    .concat()
 }
 
 /// The refusal for a database another process moved to a newer schema while
@@ -715,4 +775,168 @@ CREATE TABLE instruction_renumbers (
 );
 CREATE UNIQUE INDEX instruction_renumbers_from
     ON instruction_renumbers(IFNULL(workspace_id, 0), from_number);
+"#;
+
+/// Checklists, revisit times, retros, the refusal log, the context check,
+/// and harness-session bindings (ADR 0021, ADR 0022).
+///
+/// Every added column is null and every new table empty for existing data:
+/// the migration invents no checklist item, revisit time, retro, refusal,
+/// threshold, or binding. Checklist items and retros sync and get global
+/// IDs, filled by [`schema_7_triggers`]. The refusal log and the bindings
+/// belong to the machine: no global ID, no trigger, and no operation.
+/// `session_events`, `workspace_setting_events`, and `checkpoint_items` are
+/// rebuilt with their rows copied as they are, because SQLite can't widen a
+/// `CHECK`: a session event can be a context reload, a setting a context
+/// check threshold, and a checkpoint item one of the new kinds.
+const MIGRATION_7: &str = r#"
+CREATE TABLE entry_checklist_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    gid TEXT,
+    entry_id INTEGER NOT NULL REFERENCES entries(id),
+    number INTEGER NOT NULL CHECK (number >= 1),
+    text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 300),
+    state TEXT NOT NULL CHECK (state IN ('open', 'ticked', 'waived')),
+    evidence TEXT,
+    reason TEXT,
+    added_at TEXT NOT NULL,
+    added_session_id INTEGER NOT NULL REFERENCES sessions(id),
+    settled_at TEXT,
+    settled_session_id INTEGER REFERENCES sessions(id),
+    CHECK ((state = 'open') = (settled_at IS NULL)),
+    CHECK ((state = 'open') = (settled_session_id IS NULL)),
+    CHECK ((state = 'ticked') = (evidence IS NOT NULL)),
+    CHECK ((state = 'waived') = (reason IS NOT NULL))
+);
+CREATE UNIQUE INDEX entry_checklist_items_number ON entry_checklist_items(entry_id, number);
+
+ALTER TABLE entries ADD COLUMN revisit_at TEXT;
+
+CREATE TABLE retros (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    gid TEXT,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    number INTEGER NOT NULL CHECK (number >= 1),
+    summary TEXT NOT NULL CHECK (length(summary) BETWEEN 1 AND 2000),
+    since TEXT NOT NULL,
+    recorded_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX retros_session_number ON retros(session_id, number);
+
+CREATE TABLE retro_links (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    retro_id INTEGER NOT NULL REFERENCES retros(id),
+    kind TEXT NOT NULL CHECK (kind IN ('instruction', 'issue', 'entry')),
+    instruction_id INTEGER REFERENCES instructions(id),
+    entry_id INTEGER REFERENCES entries(id),
+    url TEXT,
+    CHECK ((instruction_id IS NOT NULL) = (kind = 'instruction')),
+    CHECK ((entry_id IS NOT NULL) = (kind = 'entry')),
+    CHECK ((url IS NOT NULL) = (kind = 'issue'))
+);
+CREATE INDEX retro_links_retro ON retro_links(retro_id, id);
+
+CREATE TABLE refusals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    code TEXT NOT NULL,
+    command TEXT NOT NULL,
+    workspace_id INTEGER,
+    session TEXT,
+    hold TEXT,
+    refused_at TEXT NOT NULL
+);
+CREATE INDEX refusals_session ON refusals(workspace_id, session, id);
+
+ALTER TABLE workspaces ADD COLUMN context_check_every INTEGER
+    CHECK (context_check_every IS NULL OR context_check_every >= 1);
+ALTER TABLE workspaces ADD COLUMN context_check_after_secs INTEGER
+    CHECK (context_check_after_secs IS NULL OR context_check_after_secs > 0);
+
+CREATE TABLE harness_sessions (
+    harness TEXT NOT NULL,
+    harness_session_id TEXT NOT NULL,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    bound_at TEXT NOT NULL,
+    PRIMARY KEY (harness, harness_session_id)
+);
+
+CREATE TABLE session_events_v7 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    kind TEXT NOT NULL CHECK (kind IN (
+        'started', 'resumed', 'harness_changed', 'closed',
+        'reopened', 'deleted', 'restored', 'kept', 'context_reloaded')),
+    reason TEXT,
+    details TEXT,
+    acting_session_id INTEGER REFERENCES sessions(id),
+    at TEXT NOT NULL,
+    op TEXT,
+    written_on TEXT,
+    applied_at TEXT
+);
+INSERT INTO session_events_v7
+    SELECT id, session_id, kind, reason, details, acting_session_id, at, op, written_on, applied_at
+    FROM session_events;
+DROP TABLE session_events;
+ALTER TABLE session_events_v7 RENAME TO session_events;
+CREATE INDEX session_events_session ON session_events(session_id, id);
+
+CREATE TABLE workspace_setting_events_v7 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+    setting TEXT NOT NULL CHECK (setting IN (
+        'drift_after', 'friction_after', 'checkpoint_every', 'checkpoint_min_interval_secs',
+        'session_idle_after_secs', 'context_check_every', 'context_check_after_secs')),
+    old_value INTEGER,
+    new_value INTEGER,
+    user_said TEXT,
+    session_id INTEGER NOT NULL REFERENCES sessions(id),
+    at TEXT NOT NULL,
+    op TEXT,
+    written_on TEXT,
+    applied_at TEXT
+);
+INSERT INTO workspace_setting_events_v7
+    SELECT id, workspace_id, setting, old_value, new_value, user_said, session_id, at,
+           op, written_on, applied_at
+    FROM workspace_setting_events;
+DROP TABLE workspace_setting_events;
+ALTER TABLE workspace_setting_events_v7 RENAME TO workspace_setting_events;
+CREATE INDEX workspace_setting_events_workspace ON workspace_setting_events(workspace_id, id);
+
+CREATE TABLE checkpoint_items_v7 (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    checkpoint_id INTEGER NOT NULL REFERENCES checkpoints(id),
+    number INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN (
+        'overdue', 'drifting', 'next_step_missing', 'human_step_misplaced',
+        'blocker_finished', 'revisit_due', 'entry_not_updated', 'next_step_stale',
+        'checklist_open', 'open_fog', 'log_line', 'friction')),
+    entry_id INTEGER REFERENCES entries(id),
+    fog_id INTEGER REFERENCES fog_items(id),
+    log_line_id INTEGER REFERENCES log_lines(id),
+    outcome TEXT CHECK (outcome IS NULL OR outcome IN (
+        'resolved', 'no-update-needed', 'still-current', 'still-open',
+        'no-promise', 'follow-up', 'none', 'recorded')),
+    note TEXT,
+    settled_version_id INTEGER REFERENCES entry_versions(id),
+    settled_fog_event_id INTEGER REFERENCES fog_events(id),
+    details TEXT,
+    settled_at TEXT,
+    gid TEXT,
+    CHECK ((entry_id IS NOT NULL) = (kind IN (
+        'overdue', 'drifting', 'next_step_missing', 'human_step_misplaced',
+        'blocker_finished', 'revisit_due', 'entry_not_updated', 'next_step_stale',
+        'checklist_open'))),
+    CHECK ((fog_id IS NOT NULL) = (kind = 'open_fog')),
+    CHECK ((log_line_id IS NOT NULL) = (kind = 'log_line')),
+    CHECK ((outcome IS NULL) = (settled_at IS NULL))
+);
+INSERT INTO checkpoint_items_v7
+    SELECT id, checkpoint_id, number, kind, entry_id, fog_id, log_line_id, outcome, note,
+           settled_version_id, settled_fog_event_id, details, settled_at, gid
+    FROM checkpoint_items;
+DROP TABLE checkpoint_items;
+ALTER TABLE checkpoint_items_v7 RENAME TO checkpoint_items;
+CREATE UNIQUE INDEX checkpoint_items_number ON checkpoint_items(checkpoint_id, number);
 "#;

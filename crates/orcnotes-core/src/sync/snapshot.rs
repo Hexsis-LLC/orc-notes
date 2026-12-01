@@ -58,6 +58,10 @@ const TABLES: &[(&str, &str)] = &[
         "entry_versions",
         "SELECT * FROM entry_versions WHERE entry_id IN (SELECT id FROM entries WHERE workspace_id = ?1)",
     ),
+    (
+        "entry_checklist_items",
+        "SELECT * FROM entry_checklist_items WHERE entry_id IN (SELECT id FROM entries WHERE workspace_id = ?1)",
+    ),
     ("fog_items", "SELECT * FROM fog_items WHERE workspace_id = ?1"),
     (
         "fog_events",
@@ -102,6 +106,15 @@ const TABLES: &[(&str, &str)] = &[
         "checkpoint_items",
         "SELECT * FROM checkpoint_items WHERE checkpoint_id IN (
              SELECT c.id FROM checkpoints c JOIN sessions s ON s.id = c.session_id WHERE s.workspace_id = ?1)",
+    ),
+    (
+        "retros",
+        "SELECT * FROM retros WHERE session_id IN (SELECT id FROM sessions WHERE workspace_id = ?1)",
+    ),
+    (
+        "retro_links",
+        "SELECT * FROM retro_links WHERE retro_id IN (
+             SELECT r.id FROM retros r JOIN sessions s ON s.id = r.session_id WHERE s.workspace_id = ?1)",
     ),
     ("friction_keys", "SELECT * FROM friction_keys WHERE workspace_id = ?1"),
     (
