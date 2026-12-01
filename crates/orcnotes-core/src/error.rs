@@ -88,6 +88,22 @@ pub enum ErrorCode {
     WorkspaceNotLinked,
     MachineUnknown,
     InstructionRenumbered,
+    /// An entry with an open checklist item can't finish.
+    ChecklistOpen,
+    /// The entry has no checklist item with that number.
+    ChecklistItemNotFound,
+    /// The checklist item was already ticked or waived.
+    ChecklistItemNotOpen,
+    /// No transition leads from the entry's finished status to an unfinished one.
+    ReopenNotAllowed,
+    /// A next step the human takes needs a status that needs the human.
+    HumanStepNeedsHumanStatus,
+    /// The session hasn't been resumed for its context check's writes or time.
+    ContextCheck,
+    /// Orc Notes' instruction block in a harness file was edited by hand.
+    InstructionBlockEdited,
+    /// A harness's settings file isn't valid JSON.
+    HarnessSettingsInvalid,
     StaleSessions,
     InvalidInput,
     InvalidReference,
@@ -181,6 +197,14 @@ impl ErrorCode {
         ErrorCode::WorkspaceNotLinked,
         ErrorCode::MachineUnknown,
         ErrorCode::InstructionRenumbered,
+        ErrorCode::ChecklistOpen,
+        ErrorCode::ChecklistItemNotFound,
+        ErrorCode::ChecklistItemNotOpen,
+        ErrorCode::ReopenNotAllowed,
+        ErrorCode::HumanStepNeedsHumanStatus,
+        ErrorCode::ContextCheck,
+        ErrorCode::InstructionBlockEdited,
+        ErrorCode::HarnessSettingsInvalid,
         ErrorCode::StaleSessions,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
@@ -274,6 +298,14 @@ impl ErrorCode {
             ErrorCode::WorkspaceNotLinked => "WORKSPACE_NOT_LINKED",
             ErrorCode::MachineUnknown => "MACHINE_UNKNOWN",
             ErrorCode::InstructionRenumbered => "INSTRUCTION_RENUMBERED",
+            ErrorCode::ChecklistOpen => "CHECKLIST_OPEN",
+            ErrorCode::ChecklistItemNotFound => "CHECKLIST_ITEM_NOT_FOUND",
+            ErrorCode::ChecklistItemNotOpen => "CHECKLIST_ITEM_NOT_OPEN",
+            ErrorCode::ReopenNotAllowed => "REOPEN_NOT_ALLOWED",
+            ErrorCode::HumanStepNeedsHumanStatus => "HUMAN_STEP_NEEDS_HUMAN_STATUS",
+            ErrorCode::ContextCheck => "CONTEXT_CHECK",
+            ErrorCode::InstructionBlockEdited => "INSTRUCTION_BLOCK_EDITED",
+            ErrorCode::HarnessSettingsInvalid => "HARNESS_SETTINGS_INVALID",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",

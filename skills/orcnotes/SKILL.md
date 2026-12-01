@@ -405,6 +405,14 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `WORKSPACE_NOT_LINKED` | This checkout isn't linked to the synced workspace another machine made for the same repository. Run the `orcnotes workspace link <name>` the message gives, then the command again. |
 | `MACHINE_UNKNOWN` | Name a machine this one knows, listed in `details.machines`; for one that never connects, run `orcnotes machine add <name> --reason <text>` first. |
 | `INSTRUCTION_RENUMBERED` | Connecting renumbered that instruction. Use the ID in `details.now` from here on. |
+| `CHECKLIST_OPEN` | The entry has open checklist items, listed in `details.items`. Tick each with evidence of what you ran or saw (`orcnotes entry checklist tick <entry> <n> --evidence <text> --session <name>`), or waive it with a reason (`orcnotes entry checklist waive <entry> <n>... --reason <text> --session <name>`), then finish it. |
+| `CHECKLIST_ITEM_NOT_FOUND` | No item has that number: read the checklist with `orcnotes entry show <entry>` and use its numbers. Nothing was recorded. |
+| `CHECKLIST_ITEM_NOT_OPEN` | That item was already ticked or waived; nothing was recorded. Run the command again with only the open items `orcnotes entry show <entry>` lists. |
+| `REOPEN_NOT_ALLOWED` | The entry's workflow has no transition from its finished status to an unfinished one. Add one with the `orcnotes workflow transition add` command the refusal gives, then reopen the entry. |
+| `HUMAN_STEP_NEEDS_HUMAN_STATUS` | A next step the human takes needs a status that needs the human (`details.statuses`). Move the entry there with the `orcnotes entry status` command the refusal gives, with a human note, or give the step to `agent` or `subagent`. |
+| `CONTEXT_CHECK` | The session hasn't been resumed for a while, so your context may have been compacted. Run `orcnotes session resume <name>`, read what it prints, acknowledge what it makes pending, then run the command again. |
+| `INSTRUCTION_BLOCK_EDITED` | Someone edited Orc Notes' block in a harness's instruction file. Tell the user; with their say, move any text they want to keep outside the markers, delete the block from its start marker to its end marker, then run `orcnotes skills install`. |
+| `HARNESS_SETTINGS_INVALID` | A harness's settings file isn't valid JSON, so Orc Notes wrote nothing to it. Tell the user the file and the parse error the refusal names; once they fix it, run `orcnotes skills install`. |
 | `STALE_SESSIONS` | Close each listed session, or keep it with `orcnotes session keep <name> --reason <text>`. |
 
 ## The skill itself
