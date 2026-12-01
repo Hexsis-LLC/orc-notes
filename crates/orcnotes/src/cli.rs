@@ -174,6 +174,7 @@ impl Command {
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
+                | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
                 | EntryCommand::Unlink(_) => Kind::Write,
             },
@@ -294,6 +295,7 @@ impl Command {
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
+                | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
                 | EntryCommand::Unlink(_) => uses(true),
             },
@@ -430,6 +432,7 @@ impl Command {
                 | EntryCommand::Touch { .. }
                 | EntryCommand::Delete { .. }
                 | EntryCommand::Restore { .. }
+                | EntryCommand::Reopen { .. }
                 | EntryCommand::Link(_)
                 | EntryCommand::Unlink(_)
                 | EntryCommand::Next { .. } => takes(true),
@@ -1153,6 +1156,18 @@ pub enum EntryCommand {
         human_note: HumanNoteFlags,
         #[command(flatten)]
         next_step: NextStepFlags,
+    },
+    /// Reopen a finished entry: move it along its workflow's transition from
+    /// its done-group status to its first unfinished status, with a reason.
+    Reopen {
+        entry: String,
+        /// Why it is reopened, kept in its history.
+        #[arg(long, required = true)]
+        reason: String,
+        #[command(flatten)]
+        human_note: HumanNoteFlags,
+        #[command(flatten)]
+        next_step: RequiredNextStep,
     },
     /// Show an entry's human note, or set it.
     HumanNote(HumanNoteArgs),

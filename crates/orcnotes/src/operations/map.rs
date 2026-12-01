@@ -860,6 +860,17 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             entry: n.entry(entry)?,
             text: text.clone().unwrap_or_default(),
         })?),
+        EntryCommand::Reopen {
+            entry,
+            reason,
+            human_note,
+            next_step,
+        } => Operation::EntryReopen(n.body(op::EntryReopen {
+            entry: n.entry(entry)?,
+            reason: reason.clone(),
+            human_note: human_note.human_note.clone(),
+            next_step: n.required(next_step)?,
+        })?),
         EntryCommand::Checklist(ChecklistCommand::Add { entry, texts, .. }) => {
             Operation::EntryChecklistAdd(n.body(op::EntryChecklistAdd {
                 entry: n.entry(entry)?,
@@ -1519,6 +1530,15 @@ pub fn command_of(
                 file: None,
             }),
         })),
+        Operation::EntryReopen(b) => {
+            let a = &b.args;
+            entry(EntryCommand::Reopen {
+                entry: n.entry(&a.entry)?,
+                reason: a.reason.clone(),
+                human_note: note_flags(&a.human_note),
+                next_step: n.required(&a.next_step)?,
+            })
+        }
         Operation::EntryChecklistAdd(b) => entry(EntryCommand::Checklist(ChecklistCommand::Add {
             entry: n.entry(&b.args.entry)?,
             texts: b.args.items.clone(),

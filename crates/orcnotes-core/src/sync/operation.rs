@@ -166,6 +166,8 @@ pub enum Operation {
     EntryRestore(Body<EntryRestore>),
     #[serde(rename = "entry.human-note.set")]
     HumanNoteSet(Body<HumanNoteSet>),
+    #[serde(rename = "entry.reopen")]
+    EntryReopen(Body<EntryReopen>),
     #[serde(rename = "entry.checklist.add")]
     EntryChecklistAdd(Body<EntryChecklistAdd>),
     #[serde(rename = "entry.checklist.tick")]
@@ -806,6 +808,15 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
+            Operation::EntryReopen(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
             Operation::EntryChecklistAdd(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
@@ -1190,6 +1201,12 @@ impl Operation {
                 body.effects = effects;
             }
             Operation::HumanNoteSet(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryReopen(body) => {
                 body.new = new;
                 body.writer = writer;
                 body.expect = expect;
@@ -1607,6 +1624,15 @@ pub struct EntryRestore {
     pub reason: String,
     pub human_note: Option<String>,
     pub next_step: Option<NextStep>,
+}
+
+/// `entry reopen`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryReopen {
+    pub entry: Ref,
+    pub reason: String,
+    pub human_note: Option<String>,
+    pub next_step: NextStep,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

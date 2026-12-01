@@ -921,7 +921,20 @@ impl<'a> ChangeNotes<'a> {
             also_changed: &[],
         }
     }
+
+    /// [`Self::version_note`] of a change that reopened the entry, from a
+    /// done-group status to an unfinished one, which its version names as
+    /// `reopened` (retro-findings FR-025, FR-051).
+    fn version_note_reopening(&self, reopened: bool) -> version::VersionNote<'a> {
+        version::VersionNote {
+            reason: self.reason.map(Reason::as_str),
+            also_changed: if reopened { &[REOPENED_FIELD] } else { &[] },
+        }
+    }
 }
+
+/// The changed-field name of a version that reopened a finished entry.
+pub const REOPENED_FIELD: &str = "reopened";
 
 /// Refuses a change that leaves an entry of a closed session unfinished: a
 /// closed session holds only done entries (spec FR-010). Called after the
@@ -1742,8 +1755,99 @@ pub fn set_status_with(
     if entry.status_group == StatusGroup::Done {
         ensure_reopened_not_under_finished(conn, &[entry.row], acting)?;
     }
-    version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
+    let reopened = entry.status_group == StatusGroup::Done && target.group != StatusGroup::Done;
+    version::write_entry_version(
+        conn,
+        entry.row,
+        acting.id,
+        notes.version_note_reopening(reopened),
+    )?;
     load(conn, entry.row)
+}
+
+/// Reopens a finished, live entry of the acting session: moves it along a
+/// transition its workflow has from its done-group status to the first
+/// status, in the workflow's order, that is outside the done group and that
+/// such a transition reaches, as one version with `notes`' reason, which is
+/// required, and its next step (retro-findings FR-020 to FR-025). Every
+/// check of `entry status` runs, the human's step and human note included,
+/// and the version names `reopened`. An unfinished entry is refused with
+/// `NO_CHANGE`, a deleted one with `ENTRY_DELETED`, and a workflow with no
+/// such transition with `REOPEN_NOT_ALLOWED`, giving the command that adds
+/// one.
+pub fn reopen(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    notes: ChangeNotes<'_>,
+) -> Result<Entry> {
+    let entry = get_live(conn, workspace, id)?;
+    ensure_in_acting_session(conn, &entry, acting)?;
+    if entry.status_group != StatusGroup::Done {
+        return Err(Error::new(
+            ErrorCode::NoChange,
+            format!(
+                "{} is unfinished in '{}', so there's nothing to reopen; nothing changed",
+                entry.id, entry.status
+            ),
+        )
+        .with_details(json!({"entry": entry.id, "status": entry.status})));
+    }
+    let workflow = workflow::get(conn, workspace, &entry.workflow)?;
+    let allowed = workflow.allowed_from(&entry.status);
+    let target = workflow
+        .statuses
+        .iter()
+        .find(|status| status.group != StatusGroup::Done && allowed.contains(&status.name))
+        .map(|status| status.name.clone());
+    let Some(target) = target else {
+        let first = workflow
+            .statuses
+            .iter()
+            .find(|status| status.group != StatusGroup::Done)
+            .map(|status| status.name.clone());
+        let baseline = crate::baseline::WORKFLOWS
+            .iter()
+            .any(|baseline| baseline.name == workflow.name);
+        let diverged = if baseline {
+            format!(
+                "; '{}' differs from the baseline workflow of that name, so the 0.4.0 migration didn't add the baseline's reopen transitions to it",
+                workflow.name
+            )
+        } else {
+            String::new()
+        };
+        let advice = match &first {
+            Some(first) => format!(
+                "add one with `orcnotes workflow transition add {} --from {} --to {first} --requires-reason --session {}`, then run `orcnotes entry reopen {} --reason <text> {} --session {}` again",
+                workflow.name,
+                entry.status,
+                acting.name,
+                entry.id,
+                next_step::FLAGS,
+                acting.name
+            ),
+            None => format!(
+                "the workflow '{}' has no status outside the done group; add one with `orcnotes workflow status add {} <status> --group todo --session {}` and a transition into it",
+                workflow.name, workflow.name, acting.name
+            ),
+        };
+        return Err(Error::new(
+            ErrorCode::ReopenNotAllowed,
+            format!(
+                "no transition of '{}' leads from '{}' to a status outside the done group, so {} can't reopen{diverged}; {advice}",
+                workflow.name, entry.status, entry.id
+            ),
+        )
+        .with_details(json!({
+            "entry": entry.id,
+            "workflow": workflow.name,
+            "status": entry.status,
+            "first_unfinished": first,
+        })));
+    };
+    set_status_with(conn, workspace, acting, id, &target, notes)
 }
 
 /// Moves an entry to another workflow, in the status named, which must not
@@ -1895,7 +1999,12 @@ pub fn set_workflow_with(
     if entry.status_group == StatusGroup::Done {
         ensure_reopened_not_under_finished(conn, &[entry.row], acting)?;
     }
-    version::write_entry_version(conn, entry.row, acting.id, notes.version_note())?;
+    version::write_entry_version(
+        conn,
+        entry.row,
+        acting.id,
+        notes.version_note_reopening(entry.status_group == StatusGroup::Done),
+    )?;
     load(conn, entry.row)
 }
 

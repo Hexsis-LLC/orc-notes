@@ -483,6 +483,26 @@ mod given_a_connected_machine {
         ]
     );
     records!(
+        when_an_entry_is_reopened_then_it_records_it,
+        "entry.reopen",
+        [[
+            S1, "s1", "entry", "status", "{build}", "dropped", "--reason", "Not now."
+        ]],
+        [
+            S1,
+            "s1",
+            "entry",
+            "reopen",
+            "{build}",
+            "--reason",
+            "Needed after all.",
+            "--next-step",
+            "Pick it up.",
+            "--next-by",
+            "agent"
+        ]
+    );
+    records!(
         when_checklist_items_are_added_then_it_records_it,
         "entry.checklist.add",
         [],

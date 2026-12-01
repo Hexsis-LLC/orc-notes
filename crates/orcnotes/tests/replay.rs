@@ -492,6 +492,25 @@ fn work(env: &Env) {
     ]);
     s2(&["entry", "delete", &child, "--reason", "Tidy."]);
     s2(&["entry", "restore", &child, "--reason", "Needed after all."]);
+    s2(&[
+        "entry",
+        "reopen",
+        &child,
+        "--reason",
+        "Needed again.",
+        "--next-step",
+        "Pick it up.",
+        "--next-by",
+        "agent",
+    ]);
+    s2(&[
+        "entry",
+        "status",
+        &child,
+        "dropped",
+        "--reason",
+        "Not needed after all.",
+    ]);
     s1(&[
         "workflow",
         "move-entries",

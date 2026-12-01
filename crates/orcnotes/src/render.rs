@@ -331,6 +331,7 @@ pub fn describe_changes(changed: &[String], state: &EntryState<'_>) -> Vec<Strin
             "next_step" => Some("next step cleared".to_owned()),
             "next_by" if next_step_changed => None,
             "next_by" => Some("next step's owner changed".to_owned()),
+            "reopened" => Some("reopened".to_owned()),
             "checklist" => Some(checklist_change(state)),
             other => Some(format!("{other} changed")),
         })

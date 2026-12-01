@@ -289,6 +289,26 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             })?;
             Ok(changed("Restored", &restored).with_instructions(due))
         }
+        EntryCommand::Reopen {
+            entry: id,
+            reason,
+            human_note,
+            next_step,
+        } => {
+            let reason = Reason::new(reason, "reason")?;
+            let human_note = read_human_note(human_note)?;
+            let next_step = required_next_step(next_step)?;
+            let notes = ChangeNotes {
+                reason: Some(&reason),
+                human_note: human_note.as_ref(),
+                next_step: Some(&next_step),
+            };
+            let options = WriteOptions::on_entry(id);
+            let (reopened, due) = ctx.session_write_with(options, |tx, workspace, session| {
+                entry::reopen(tx, workspace, session, id, notes)
+            })?;
+            Ok(changed("Reopened", &reopened).with_instructions(due))
+        }
         EntryCommand::HumanNote(args) => human_note(args, ctx),
         EntryCommand::Checklist(command) => checklist(command, ctx),
         EntryCommand::Link(args) => link(args, ctx),

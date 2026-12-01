@@ -120,6 +120,7 @@ mod tests {
         "orcnotes entry diff <entry> <from> <to>",
         "orcnotes entry delete <entry> --reason",
         "orcnotes entry restore <entry> --reason --human-note --human-note-file --next-step --next-by --runs-on",
+        "orcnotes entry reopen <entry> --reason --human-note --human-note-file --next-step --next-by --runs-on",
         "orcnotes entry human-note <entry> --version",
         "orcnotes entry human-note set <entry> --text --file",
         "orcnotes entry checklist",
