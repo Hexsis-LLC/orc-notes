@@ -1,3 +1,8 @@
+//! Acknowledging due instructions with `orcnotes instructions ack`: one or
+//! several IDs in one call, each named, with one shared note; a call naming
+//! any instruction that isn't pending is refused as a whole and records
+//! nothing (issue #31's acceptance, retro-findings FR-045, AC-012).
+
 mod support;
 
 use serde_json::Value;
