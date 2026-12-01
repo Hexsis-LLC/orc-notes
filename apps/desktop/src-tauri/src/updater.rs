@@ -222,9 +222,10 @@ mod with_plugin {
         } else if error.is_body() {
             format!("the download stopped ({cause})")
         } else if error.is_decode() {
-            // A page in place of the release, such as a captive portal's, or a
-            // broken release: the connection itself may be fine.
-            return format!("GitHub sent an update Orc Notes couldn't read ({cause})");
+            // A broken or cut-short release: the connection itself may be fine.
+            return format!(
+                "GitHub sent an update Orc Notes couldn't read ({cause}); {retry} to try again"
+            );
         } else {
             return format!("{cause}; {retry} to try again");
         };

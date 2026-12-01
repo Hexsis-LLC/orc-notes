@@ -223,10 +223,14 @@ mod given_an_update_response_that_isnt_json {
         }
 
         #[test]
-        fn then_the_person_is_told_the_update_couldnt_be_read() {
+        fn then_the_person_is_told_the_update_couldnt_be_read_and_to_try_again() {
             let explained = act();
 
-            assert!(explained.contains("couldn't read"), "{explained}");
+            assert!(
+                explained.contains("couldn't read")
+                    && explained.ends_with("; press Check now to try again"),
+                "{explained}"
+            );
         }
 
         // The connection worked; only what came back was wrong.

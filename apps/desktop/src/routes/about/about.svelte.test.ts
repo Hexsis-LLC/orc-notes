@@ -664,11 +664,16 @@ describe('Given Settings reopened while another window installs an update', () =
 
 describe("Given Settings showing another window's failed install", () => {
 	let install: Install;
+	let statusFails: boolean;
 
 	beforeEach(async () => {
 		install = { state: 'idle' };
+		statusFails = false;
 		backend(found, skill(true, '0.2.0'), {
-			update_status: () => updateStatus(true, undefined, install)
+			update_status: () => {
+				if (statusFails) throw { code: 'IO', message: "couldn't read the status" };
+				return updateStatus(true, undefined, install);
+			}
 		});
 		await show();
 		await emit('update-finished', { installed: null, error: 'the download failed' });
@@ -694,6 +699,17 @@ describe("Given Settings showing another window's failed install", () => {
 		it('Then the live region says it is connecting', () => {
 			expect(updateStage()).toContain('Connecting to GitHub');
 		});
+	});
+
+	// The status still reads idle, so only clearing the failure keeps this
+	// window from saying the retry failed.
+	it("When another install starts and the status can't be read, then the live region doesn't say it failed", async () => {
+		statusFails = true;
+		await emit('update-started', null);
+		await settle();
+		flushSync();
+
+		expect(updateStage()).not.toContain('failed');
 	});
 });
 
