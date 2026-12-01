@@ -36,12 +36,15 @@
 </div>
 
 <style>
-	/* A fixed width, so the breadcrumb after it starts on one line. The first
-	   icon, not its button, starts on the gutter. */
+	/* A fixed width, so the breadcrumb after it starts on one line. Leading
+	   the toolbar, its first icon, not its button, starts on the gutter; the
+	   Menu button leads it while the sidebar is a drawer. */
 	.history {
 		flex: none;
 		display: flex;
 		gap: var(--space-1);
+	}
+	.history:first-child {
 		margin-left: calc((var(--control) - 16px) / -2);
 	}
 	button {

@@ -30,6 +30,8 @@
 	--accent-ink: #ffffff;
 	--accent-soft: #fdf1ec;
 	--accent-line: #efb9a4;
+	/* behind the sidebar's drawer */
+	--scrim: rgba(27, 27, 25, 0.24);
 
 	/* type: one sans for the UI, one mono for IDs, paths, and references */
 	--font-ui: 'Hanken Grotesk', system-ui, sans-serif;
@@ -58,6 +60,10 @@
 	/* The window's top band: macOS's unified title bar and toolbar height,
 	   which places the traffic lights. The system's, so it's off the scale. */
 	--titlebar: 52px;
+	/* Where the toolbar starts on macOS while the sidebar is a drawer: the
+	   traffic lights' right edge (73 pt) and the toolbar's 12 px gap, on the
+	   4 px grid. The system's, so it's off the scale. */
+	--lights: 84px;
 	--row: 40px;
 	--control: 28px;
 	--sidebar: 240px;
@@ -95,7 +101,9 @@
 		--accent-ink: #1a0c05;
 		--accent-soft: rgba(255, 122, 74, 0.09);
 		--accent-line: rgba(255, 122, 74, 0.24);
+		--scrim: rgba(0, 0, 0, 0.48);
 
 		color-scheme: dark;
 	}
 }
+

@@ -25,7 +25,7 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-3);
-		padding: 0 var(--gutter);
+		padding: 0 var(--gutter) 0 var(--toolbar-start);
 		border-bottom: 1px solid var(--line);
 	}
 	.crumbs {
