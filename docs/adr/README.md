@@ -23,3 +23,5 @@ Each ADR records an engineering choice that is hard to reverse and had real alte
 | [0017](0017-sync-service-stores-and-relays.md) | The sync service stores and relays operations and never runs the rules | Accepted |
 | [0018](0018-sync-machine-tokens-and-admin-secret.md) | Give each machine its own token, and guard the web UI with an admin secret | Accepted |
 | [0019](0019-typed-sync-operations.md) | Type each sync operation in the core, naming every row by global ID | Accepted |
+| [0021](0021-schema-version-7-checklists-retros-and-refusal-log.md) | Store checklists, revisit times, retros, and a refusal log in schema version 7 | Accepted |
+| [0022](0022-compaction-recovery.md) | Recover an agent's context after compaction with a context check, an instruction block, and harness hooks | Accepted |

@@ -4,6 +4,8 @@ status: accepted
 
 # Type each sync operation in the core, naming every row by global ID
 
+> Amended on 2026-12-02: the kinds gain `entry.checklist.add`, `entry.checklist.tick`, `entry.checklist.waive`, `entry.reopen`, and `retro.record`; `entry.next`, `entry.touch`, `entry.status`, and `workspace.set` gain fields in body version 2, with the readers for version 1 kept. The refusal log and harness-session bindings belong to the machine and are never in an operation or a snapshot ([ADR 0021](0021-schema-version-7-checklists-retros-and-refusal-log.md)).
+
 [ADR 0015](0015-sync-operations-and-ids.md) fixed the envelope and said an operation's body names every row by its global ID. The first build of the catalogue, in phase 2 of the `sync-service` track, recorded the command's words instead, and replayed them through the CLI's parser. Review round 1 of [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77) found three problems with that:
 
 - **Renames became false conflicts.** A status renamed on one machine left another machine's words naming a status that no longer existed, which replay would refuse.
