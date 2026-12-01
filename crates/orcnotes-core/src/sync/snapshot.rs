@@ -620,6 +620,23 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
     Ok(())
 }
 
+/// Refuses renumbering that no backup came before. The backup is taken
+/// before the share's transaction, from a plan read outside it, since
+/// `VACUUM INTO` can't run inside one; an instruction added in between can
+/// bring a move that plan didn't have.
+fn ensure_backed_up(
+    renumbered: &[crate::instruction::Renumbered],
+    backup: Option<&std::path::Path>,
+) -> Result<()> {
+    if !renumbered.is_empty() && backup.is_none() {
+        return Err(Error::new(
+            ErrorCode::DatabaseBusy,
+            "an instruction was added while connecting, so there's now something to renumber that wasn't backed up first; nothing was changed, so connect again",
+        ));
+    }
+    Ok(())
+}
+
 /// What connecting shares and renumbers, shown before it does it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Preview {
@@ -711,6 +728,7 @@ pub fn share_all(
         let to_share = unshared_rows(tx, Some(service))?;
         let sharing: Vec<i64> = to_share.iter().map(|(id, ..)| *id).collect();
         let renumbered = crate::instruction::renumber_for_sync(tx, &sharing)?;
+        ensure_backed_up(&renumbered, backup.as_deref())?;
         if let Some(shown) = shown {
             let unshown: Vec<&str> = to_share
                 .iter()
@@ -785,4 +803,26 @@ pub fn unshared(conn: &Connection, service: Option<&str>) -> Result<Vec<String>>
         .into_iter()
         .map(|(_, _, name)| name)
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn moved() -> Vec<crate::instruction::Renumbered> {
+        vec![crate::instruction::Renumbered {
+            from: "i3".to_owned(),
+            to: "i10".to_owned(),
+        }]
+    }
+
+    #[test]
+    fn given_a_renumbering_with_no_backup_before_it_then_it_is_refused() {
+        assert!(ensure_backed_up(&moved(), None).is_err());
+    }
+
+    #[test]
+    fn given_a_renumbering_with_a_backup_before_it_then_it_goes_ahead() {
+        assert!(ensure_backed_up(&moved(), Some(std::path::Path::new("backup"))).is_ok());
+    }
 }
