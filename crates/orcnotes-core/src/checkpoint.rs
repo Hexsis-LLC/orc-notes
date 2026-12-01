@@ -579,7 +579,7 @@ fn compute(
                 (SELECT MAX(l.written_at) FROM log_line_entries le
                    JOIN log_lines l ON l.id = le.log_line_id
                   WHERE le.entry_id = e.id AND le.log_line_id > ?2 AND l.session_id = ?1),
-                {}
+                {}, e.revisit_at
            FROM entries e
            JOIN statuses st ON st.id = e.status_id
           WHERE e.session_id = ?1 AND e.deleted_at IS NULL AND st.status_group != 'done'
@@ -598,6 +598,7 @@ fn compute(
                 drift: Drift::new(row.get(4)?, row.get(5)?),
                 latest_covered_line: row.get(6)?,
                 stale: row.get(7)?,
+                revisit_at: row.get(8)?,
             },
         ))
     })?;
@@ -671,14 +672,22 @@ struct EntryFacts {
     drift: Drift,
     latest_covered_line: Option<String>,
     stale: bool,
+    /// When the entry is parked until, if it is (retro-findings FR-034).
+    revisit_at: Option<String>,
 }
 
 impl EntryFacts {
     /// The first kind in FR-034's order that applies, or `None`.
     fn kind(&self) -> Option<ItemKind> {
-        let overdue = self.rule.is_some_and(|rule| {
-            clock::seconds_since(&self.checked_at).is_some_and(|age| age > rule.secs())
-        });
+        let parked = crate::revisit::is_parked(self.revisit_at.as_deref());
+        let since = std::cmp::max(
+            self.checked_at.clone(),
+            self.revisit_at.clone().unwrap_or_default(),
+        );
+        let overdue = !parked
+            && self.rule.is_some_and(|rule| {
+                clock::seconds_since(&since).is_some_and(|age| age > rule.secs())
+            });
         if overdue {
             Some(ItemKind::Overdue)
         } else if self.drift.is_drifting() {
@@ -691,7 +700,7 @@ impl EntryFacts {
             .is_some_and(|line| self.checked_at.as_str() <= line)
         {
             Some(ItemKind::EntryNotUpdated)
-        } else if self.stale {
+        } else if self.stale && !parked {
             Some(ItemKind::NextStepStale)
         } else {
             None

@@ -499,6 +499,7 @@ mod given_an_entry_deleted_while_waiting_on_the_human {
                     reason: Some(&reason("still needed")),
                     human_note: Some(&note),
                     next_step: Some(&support::next_step()),
+                    revisit: None,
                 },
             )
         });

@@ -72,8 +72,22 @@ pub fn entry_with_next_step(entry: &EntrySummary, indent: usize) -> String {
         if let Some(marker) = drift_marker(entry.drifting, entry.drift_count) {
             line.push_str(&format!("  {marker}"));
         }
+        if let Some(marker) = revisit_marker(entry.revisit_at.as_deref()) {
+            line.push_str(&format!("  {marker}"));
+        }
     }
     line
+}
+
+/// An entry's revisit time as text: `revisit <time> (in 2d)` while it is
+/// parked, `revisit <time> (passed)` once the time has come, or `None` for
+/// an entry with none (retro-findings FR-035).
+pub fn revisit_marker(revisit_at: Option<&str>) -> Option<String> {
+    let at = revisit_at?;
+    Some(match clock::seconds_since(at) {
+        Some(since) if since < 0 => format!("revisit {at} (in {})", clock::span(-since)),
+        _ => format!("revisit {at} (passed)"),
+    })
 }
 
 /// One fog item as a list line; a dismissed one says so, with its reason.

@@ -1086,6 +1086,11 @@ pub enum EntryCommand {
         human_note: HumanNoteFlags,
         #[command(flatten)]
         next_step: NextStepFlags,
+        /// Park the entry until then: a duration from now (`3d`), a time
+        /// (`2026-12-05T09:00:00Z`), or a date (`2026-12-05`, 00:00 UTC). Until
+        /// then it isn't overdue and its next step isn't questioned.
+        #[arg(long, value_name = "WHEN")]
+        revisit: Option<String>,
     },
     /// List the statuses an entry can move to.
     Transitions { entry: String },
@@ -1122,6 +1127,11 @@ pub enum EntryCommand {
         entry: String,
         #[command(flatten)]
         next_step: RequiredNextStep,
+        /// Park the entry until then: a duration from now (`3d`), a time
+        /// (`2026-12-05T09:00:00Z`), or a date (`2026-12-05`, 00:00 UTC). Until
+        /// then it isn't overdue and its next step isn't questioned.
+        #[arg(long, value_name = "WHEN")]
+        revisit: Option<String>,
     },
     /// Keep an unfinished entry fresh: write a version with a note on where
     /// it stands, which restarts its status's check-within clock.
@@ -1130,6 +1140,11 @@ pub enum EntryCommand {
         /// Where the entry stands, kept as the version's reason.
         #[arg(long)]
         note: String,
+        /// Park the entry until then: a duration from now (`3d`), a time
+        /// (`2026-12-05T09:00:00Z`), or a date (`2026-12-05`, 00:00 UTC). Until
+        /// then it isn't overdue and its next step isn't questioned.
+        #[arg(long, value_name = "WHEN")]
+        revisit: Option<String>,
     },
     /// List an entry's versions.
     History { entry: String },

@@ -586,6 +586,8 @@ pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Ope
         })?),
         _ => return Ok(None),
     };
+    let mut operation = operation;
+    operation.set_body_version();
     Ok(Some(operation))
 }
 
@@ -789,6 +791,7 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             reason,
             human_note,
             next_step,
+            revisit,
         } => {
             let workflow: String = n.conn.query_row(
                 "SELECT w.name FROM entries e JOIN workflows w ON w.id = e.workflow_id
@@ -802,6 +805,7 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
                 reason: reason.clone(),
                 human_note: human_note.human_note.clone(),
                 next_step: n.optional(next_step)?,
+                revisit: revisit.clone(),
             })?)
         }
         EntryCommand::Workflow {
@@ -828,13 +832,23 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             to_session: n.session(to_session)?,
             reason: reason.clone(),
         })?),
-        EntryCommand::Next { entry, next_step } => Operation::EntryNext(n.body(op::EntryNext {
+        EntryCommand::Next {
+            entry,
+            next_step,
+            revisit,
+        } => Operation::EntryNext(n.body(op::EntryNext {
             entry: n.entry(entry)?,
             next_step: n.required(next_step)?,
+            revisit: revisit.clone(),
         })?),
-        EntryCommand::Touch { entry, note } => Operation::EntryTouch(n.body(op::EntryTouch {
+        EntryCommand::Touch {
+            entry,
+            note,
+            revisit,
+        } => Operation::EntryTouch(n.body(op::EntryTouch {
             entry: n.entry(entry)?,
             note: note.clone(),
+            revisit: revisit.clone(),
         })?),
         EntryCommand::Delete { entry, reason } => {
             Operation::EntryDelete(n.body(op::EntryReason {
@@ -1482,6 +1496,7 @@ pub fn command_of(
                 reason: a.reason.clone(),
                 human_note: note_flags(&a.human_note),
                 next_step: n.optional(&a.next_step)?,
+                revisit: a.revisit.clone(),
             })
         }
         Operation::EntryWorkflow(b) => {
@@ -1503,10 +1518,12 @@ pub fn command_of(
         Operation::EntryNext(b) => entry(EntryCommand::Next {
             entry: n.entry(&b.args.entry)?,
             next_step: n.required(&b.args.next_step)?,
+            revisit: b.args.revisit.clone(),
         }),
         Operation::EntryTouch(b) => entry(EntryCommand::Touch {
             entry: n.entry(&b.args.entry)?,
             note: b.args.note.clone(),
+            revisit: b.args.revisit.clone(),
         }),
         Operation::EntryDelete(b) => entry(EntryCommand::Delete {
             entry: n.entry(&b.args.entry)?,

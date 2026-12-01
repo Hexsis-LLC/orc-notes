@@ -1185,7 +1185,7 @@ mod given_the_tracking_health_settlements {
 
         assert_eq!(
             shape(&settled["data"]["follow_ups"][0]),
-            "{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}"
+            "{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}"
         );
     }
 
@@ -1565,19 +1565,19 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry add",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry add child",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry edit",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry status",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry transitions",
@@ -1585,19 +1585,19 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry workflow",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry show",
-        "{deleted_links:[],entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",
+        "{deleted_links:[],entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",
     ),
     (
         "entry show --version",
-        "{version:{changed:[_],entry:_,has_human_note:_,reason:_,session:_,snapshot:{blocked_by:[],body:_,checklist:[],deleted:_,needs_human:_,next_by:_,next_step:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_}}",
+        "{version:{changed:[_],entry:_,has_human_note:_,reason:_,session:_,snapshot:{blocked_by:[],body:_,checklist:[],deleted:_,needs_human:_,next_by:_,next_step:_,parent:_,related_to:[],revisit_at:_,session:_,status:_,status_group:_,title:_,workflow:_},version:_,written_at:_}}",
     ),
     (
         "entry list",
-        "{entries:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],fog:[]}",
+        "{entries:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],fog:[]}",
     ),
     (
         "entry history",
@@ -1609,28 +1609,28 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry human-note set",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     ("entry human-note", "{entry:_,human_note:_,version:_}"),
     (
         "entry checklist add",
-        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry checklist tick",
-        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry checklist waive",
-        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry link",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[_],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[_],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry unlink",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "fog add",
@@ -1646,7 +1646,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "fog promote",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "fog add top level",
@@ -1654,7 +1654,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry list with fog",
-        "{entries:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}]}",
+        "{entries:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}]}",
     ),
     (
         "map",
@@ -1678,15 +1678,15 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "session resume",
-        "{checkpoint:_,events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{checkpoint:_,events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:_,log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session resume --harness",
-        "{checkpoint:_,events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:{from:_,to:_},log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{checkpoint:_,events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],harness_changed:{from:_,to:_},log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session show",
-        "{checkpoint:_,events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{checkpoint:_,events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],pending_instructions:[{cadence:_,due_at:_,harness:_,id:_,layer:_,moment:_,text:_,write_count:_}],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:{open:_,ticked:_,waived:_},deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "session list",
@@ -1752,12 +1752,12 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ("link --human-note", "{reference:_}"),
     (
         "show entry",
-        "{deleted_links:[],entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[_],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",
+        "{deleted_links:[],entry:{blocked_by:[],body:_,checklist:[{added_at:_,evidence:_,number:_,reason:_,settled_at:_,state:_,text:_}],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[_],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",
     ),
     ("show human note", "{entry:_,human_note:_,version:_}"),
     (
         "show session",
-        "{checkpoint:_,fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{checkpoint:_,fog:[{created_at:_,entry:_,id:_,reason:_,resolution:_,session:_,title:_,updated_at:_}],log_lines:[{entries:[_],follow_ups:[_],session:_,text:_,written_at:_}],pending_friction:[],recent:[{changed:[_],entry:_,session:_,title:_,version:_,written_at:_}],session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_},unfinished:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}],waiting_on_human:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "show workspace",
@@ -1765,11 +1765,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "show view",
-        "{entries:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{entries:[{checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "entry move",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "fog move",
@@ -1785,23 +1785,23 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry delete",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry restore",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry list --overdue",
-        "{entries:[{check_within:_,checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,overdue_by:_,parent:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
+        "{entries:[{check_within:_,checklist:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,overdue_by:_,parent:_,revisit_at:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}]}",
     ),
     (
         "entry touch",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry next",
-        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,checklist:[],created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],revisit_at:_,runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "workspace set",

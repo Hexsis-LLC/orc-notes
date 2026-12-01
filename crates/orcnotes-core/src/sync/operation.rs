@@ -442,6 +442,28 @@ impl Envelope {
 }
 
 impl Operation {
+    /// The newest body version of this kind that this build writes and
+    /// reads; it reads every earlier one too. `entry.next`, `entry.touch`,
+    /// and `entry.status` are at 2, which added `revisit` (ADR 0019, ADR
+    /// 0021).
+    pub fn body_version(&self) -> u32 {
+        match self {
+            Operation::EntryNext(_) | Operation::EntryTouch(_) | Operation::EntryStatus(_) => 2,
+            _ => BODY_VERSION,
+        }
+    }
+
+    /// Gives the body the newest version of its kind, as a write records it.
+    pub fn set_body_version(&mut self) {
+        let version = self.body_version();
+        match self {
+            Operation::EntryNext(body) => body.v = version,
+            Operation::EntryTouch(body) => body.v = version,
+            Operation::EntryStatus(body) => body.v = version,
+            _ => {}
+        }
+    }
+
     /// The kind, as the envelope's `kind` field names it.
     pub fn kind(&self) -> String {
         serde_json::to_value(self)
@@ -1557,6 +1579,10 @@ pub struct EntryStatus {
     pub reason: Option<String>,
     pub human_note: Option<String>,
     pub next_step: Option<NextStep>,
+    /// The revisit time as given, read against the operation's time, from
+    /// body version 2 (retro-findings FR-007, FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisit: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1580,6 +1606,10 @@ pub struct EntryMove {
 pub struct EntryNext {
     pub entry: Ref,
     pub next_step: NextStep,
+    /// The revisit time as given, read against the operation's time, from
+    /// body version 2 (retro-findings FR-007, FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisit: Option<String>,
 }
 
 /// `entry checklist add`: the items, in order, read from the file when one
@@ -1610,6 +1640,10 @@ pub struct EntryChecklistWaive {
 pub struct EntryTouch {
     pub entry: Ref,
     pub note: String,
+    /// The revisit time as given, read against the operation's time, from
+    /// body version 2 (retro-findings FR-007, FR-032).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisit: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

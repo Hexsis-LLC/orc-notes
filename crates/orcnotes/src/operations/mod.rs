@@ -488,7 +488,7 @@ pub fn replay(
             common.v,
         )
     });
-    if version != orcnotes_core::sync::operation::BODY_VERSION {
+    if version == 0 || version > operation.body_version() {
         return (
             store,
             Err(Error::new(

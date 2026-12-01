@@ -67,6 +67,8 @@ pub struct Entry {
     /// Its checklist items, in number order, empty for an entry with none
     /// (retro-findings FR-013).
     pub checklist: Vec<crate::checklist::ChecklistItem>,
+    /// When it is parked until, or `None` (retro-findings FR-035).
+    pub revisit_at: Option<String>,
     /// How many log lines count toward its drift: those naming it since its
     /// next step last changed, or 0 when it can't drift. For text output
     /// only: `--json` gives `drifting`, the read contract of ADR 0010.
@@ -101,6 +103,8 @@ pub struct EntrySummary {
     /// How many of its checklist items are open, ticked, and waived, or
     /// `None` for an entry with none (retro-findings FR-013).
     pub checklist: Option<crate::checklist::ChecklistCounts>,
+    /// When it is parked until, or `None` (retro-findings FR-035).
+    pub revisit_at: Option<String>,
     /// How many log lines count toward its drift, as [`Entry::drift_count`]
     /// gives it; for text output only.
     #[serde(skip_serializing)]
@@ -194,6 +198,7 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         runs_on,
         drifting: drift.is_drifting(),
         checklist: snapshot.checklist,
+        revisit_at: snapshot.revisit_at,
         drift_count: drift.count,
         version,
         created_at,
@@ -667,10 +672,28 @@ pub fn set_next_step(
     id: &str,
     next: &NextStep,
 ) -> Result<Entry> {
+    set_next_step_with(conn, workspace, acting, id, next, None)
+}
+
+/// [`set_next_step`], parking the entry until `revisit`, a revisit time as
+/// given, or clearing its revisit time for `None` (retro-findings FR-032,
+/// FR-033). Repeating the next step it already has is a change only when
+/// the revisit time changes.
+pub fn set_next_step_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    next: &NextStep,
+    revisit: Option<&str>,
+) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
     refuse_next_step_when_finished(&entry)?;
-    if !write_next_step_if_new(conn, entry.row, next)? {
+    let revisit = revisit.map(crate::revisit::resolve).transpose()?;
+    let revisit_changed = revisit != entry.revisit_at;
+    crate::revisit::write(conn, entry.row, revisit.as_deref())?;
+    if !write_next_step_if_new(conn, entry.row, next)? && !revisit_changed {
         return Err(Error::new(
             ErrorCode::NoChange,
             format!(
@@ -845,6 +868,9 @@ pub struct ChangeNotes<'a> {
     pub human_note: Option<&'a HumanNote>,
     /// The next step a change into an unfinished status gives the entry.
     pub next_step: Option<&'a NextStep>,
+    /// The revisit time `entry status` parks the entry until, as given:
+    /// read inside the write against its time (retro-findings FR-032).
+    pub revisit: Option<&'a str>,
 }
 
 impl<'a> ChangeNotes<'a> {
@@ -854,6 +880,7 @@ impl<'a> ChangeNotes<'a> {
             reason: Some(reason),
             human_note: None,
             next_step: None,
+            revisit: None,
         }
     }
 
@@ -863,6 +890,7 @@ impl<'a> ChangeNotes<'a> {
             reason: None,
             human_note: Some(human_note),
             next_step: None,
+            revisit: None,
         }
     }
 
@@ -872,6 +900,7 @@ impl<'a> ChangeNotes<'a> {
             reason: None,
             human_note: None,
             next_step: Some(next_step),
+            revisit: None,
         }
     }
 
@@ -1749,6 +1778,15 @@ pub fn set_status_with(
     )?;
     notes.write_next_step(conn, entry.row)?;
     crate::human_step::ensure_placed(conn, entry.row, notes.next_step, Some(&entry.status))?;
+    match notes.revisit {
+        Some(_) if target.group == StatusGroup::Done => {
+            return Err(crate::revisit::refuse_on_done(&entry.id, &target.name));
+        }
+        Some(text) => {
+            crate::revisit::write(conn, entry.row, Some(&crate::revisit::resolve(text)?))?;
+        }
+        None => crate::revisit::write(conn, entry.row, None)?,
+    }
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
@@ -1993,6 +2031,7 @@ pub fn set_workflow_with(
     )?;
     notes.write_next_step(conn, entry.row)?;
     crate::human_step::ensure_placed(conn, entry.row, notes.next_step, None)?;
+    crate::revisit::write(conn, entry.row, None)?;
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
@@ -2242,7 +2281,8 @@ pub(crate) static SUMMARY_SELECT: std::sync::LazyLock<String> = std::sync::LazyL
         (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id),
         (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'open'),
         (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'ticked'),
-        (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'waived')
+        (SELECT COUNT(*) FROM entry_checklist_items c WHERE c.entry_id = e.id AND c.state = 'waived'),
+        e.revisit_at
    FROM entries e
    JOIN workflows w ON w.id = e.workflow_id
    JOIN statuses st ON st.id = e.status_id
@@ -2277,6 +2317,7 @@ pub(crate) fn summary_from_row(row: &Row<'_>) -> rusqlite::Result<EntrySummary> 
             ticked: row.get(19)?,
             waived: row.get(20)?,
         }),
+        revisit_at: row.get(21)?,
         drift_count: drift.count,
         version: row.get(9)?,
         updated_at: row.get(10)?,
@@ -2896,6 +2937,19 @@ pub fn touch(
     id: &str,
     note: &Reason,
 ) -> Result<Entry> {
+    touch_with(conn, workspace, acting, id, note, None)
+}
+
+/// [`touch`], parking the entry until `revisit`, a revisit time as given,
+/// or clearing its revisit time for `None` (retro-findings FR-032, FR-033).
+pub fn touch_with(
+    conn: &Connection,
+    workspace: &Workspace,
+    acting: &Session,
+    id: &str,
+    note: &Reason,
+    revisit: Option<&str>,
+) -> Result<Entry> {
     let entry = get_live(conn, workspace, id)?;
     ensure_in_acting_session(conn, &entry, acting)?;
     if entry.status_group == StatusGroup::Done {
@@ -2909,6 +2963,8 @@ pub fn touch(
         .with_details(json!({"entry": entry.id, "status": entry.status})));
     }
     next_step::ensure_current(conn, &[entry.row])?;
+    let revisit = revisit.map(crate::revisit::resolve).transpose()?;
+    crate::revisit::write(conn, entry.row, revisit.as_deref())?;
     version::write_entry_version(
         conn,
         entry.row,

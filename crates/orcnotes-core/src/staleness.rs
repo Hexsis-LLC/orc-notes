@@ -47,7 +47,7 @@ struct Overdue {
 /// overdue first, then by entry number.
 fn overdue(conn: &Connection, workspace_id: i64, session_id: Option<i64>) -> Result<Vec<Overdue>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT e.number, e.title, st.name, e.checked_at, st.check_within_secs
+        "SELECT e.number, e.title, st.name, e.checked_at, st.check_within_secs, e.revisit_at
            FROM entries e
            JOIN statuses st ON st.id = e.status_id
            JOIN sessions s ON s.id = e.session_id
@@ -62,12 +62,20 @@ fn overdue(conn: &Connection, workspace_id: i64, session_id: Option<i64>) -> Res
             row.get::<_, String>(2)?,
             row.get::<_, String>(3)?,
             row.get::<_, Option<i64>>(4)?,
+            row.get::<_, Option<String>>(5)?,
         ))
     })?;
     let mut found = Vec::new();
     for row in rows {
-        let (number, title, status, checked_at, secs) = row?;
-        let (Some(rule), Some(age)) = (stored_rule(secs), clock::seconds_since(&checked_at)) else {
+        let (number, title, status, checked_at, secs, revisit_at) = row?;
+        // A parked entry isn't overdue until its revisit time, and from
+        // then its rule counts from the later of its last check and that
+        // time (retro-findings FR-034).
+        if crate::revisit::is_parked(revisit_at.as_deref()) {
+            continue;
+        }
+        let since = std::cmp::max(checked_at, revisit_at.unwrap_or_default());
+        let (Some(rule), Some(age)) = (stored_rule(secs), clock::seconds_since(&since)) else {
             continue;
         };
         let overdue_by = age - rule.secs();

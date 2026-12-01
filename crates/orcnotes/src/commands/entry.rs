@@ -117,6 +117,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             reason,
             human_note,
             next_step,
+            revisit,
         } => {
             let reason = optional_reason(reason)?;
             let human_note = read_human_note(human_note)?;
@@ -125,6 +126,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: reason.as_ref(),
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
+                revisit: revisit.as_deref(),
             };
             let options = WriteOptions::resolving(id);
             let (moved, due) = ctx.session_write_with(options, |tx, workspace, session| {
@@ -191,6 +193,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: reason.as_ref(),
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
+                revisit: None,
             };
             let options = WriteOptions::resolving(id);
             let (moved, due) = ctx.session_write_with(options, |tx, workspace, session| {
@@ -212,19 +215,31 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
         EntryCommand::Next {
             entry: id,
             next_step,
+            revisit,
         } => {
             let next_step = required_next_step(next_step)?;
             let options = WriteOptions::resolving(id).giving_next_step(Some(&next_step));
             let (changed_entry, due) =
                 ctx.session_write_with(options, |tx, workspace, session| {
-                    entry::set_next_step(tx, workspace, session, id, &next_step)
+                    entry::set_next_step_with(
+                        tx,
+                        workspace,
+                        session,
+                        id,
+                        &next_step,
+                        revisit.as_deref(),
+                    )
                 })?;
             Ok(changed("Changed the next step of", &changed_entry).with_instructions(due))
         }
-        EntryCommand::Touch { entry: id, note } => {
+        EntryCommand::Touch {
+            entry: id,
+            note,
+            revisit,
+        } => {
             let note = Reason::new(note, "note")?;
             let (touched, due) = ctx.session_write_resolving(id, |tx, workspace, session| {
-                entry::touch(tx, workspace, session, id, &note)
+                entry::touch_with(tx, workspace, session, id, &note, revisit.as_deref())
             })?;
             Ok(changed("Touched", &touched).with_instructions(due))
         }
@@ -282,6 +297,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: Some(&reason),
                 human_note: human_note.as_ref(),
                 next_step: next_step.as_ref(),
+                revisit: None,
             };
             let options = WriteOptions::on_entry(id);
             let (restored, due) = ctx.session_write_with(options, |tx, workspace, session| {
@@ -302,6 +318,7 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                 reason: Some(&reason),
                 human_note: human_note.as_ref(),
                 next_step: Some(&next_step),
+                revisit: None,
             };
             let options = WriteOptions::on_entry(id);
             let (reopened, due) = ctx.session_write_with(options, |tx, workspace, session| {
@@ -740,6 +757,9 @@ pub fn entry_output(entry: &Entry, deleted_links: &[String], fog_items: &[FogIte
             _ => format!("  {next}"),
         };
         if let Some(marker) = drift_marker(entry.drifting, entry.drift_count) {
+            line.push_str(&format!("  {marker}"));
+        }
+        if let Some(marker) = crate::render::revisit_marker(entry.revisit_at.as_deref()) {
             line.push_str(&format!("  {marker}"));
         }
         lines.push(line);

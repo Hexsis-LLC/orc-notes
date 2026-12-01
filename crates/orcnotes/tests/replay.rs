@@ -299,6 +299,8 @@ fn work(env: &Env) {
         "subagent",
         "--runs-on",
         "buildbox",
+        "--revisit",
+        "3d",
     ]);
     s1(&["entry", "touch", &child, "--note", "Still waiting."]);
     s1(&[

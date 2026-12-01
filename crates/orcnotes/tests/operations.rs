@@ -502,6 +502,31 @@ mod given_a_connected_machine {
             "agent"
         ]
     );
+    #[test]
+    fn when_an_entry_is_parked_then_its_operation_is_body_version_2_with_the_revisit_time() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "next",
+            "{build}",
+            "--next-step",
+            "Wait.",
+            "--next-by",
+            "agent",
+            "--revisit",
+            "3d",
+        ]);
+        let operation = last(&connected.env);
+        assert_eq!(
+            (
+                operation["body"]["v"].clone(),
+                operation["body"]["revisit"].clone()
+            ),
+            (serde_json::json!(2), serde_json::json!("3d"))
+        );
+    }
     records!(
         when_checklist_items_are_added_then_it_records_it,
         "entry.checklist.add",

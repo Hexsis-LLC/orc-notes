@@ -38,10 +38,14 @@ pub struct Snapshot {
     /// schema version 7 have none and read as empty (ADR 0021).
     #[serde(default)]
     pub checklist: Vec<crate::checklist::ChecklistItem>,
+    /// When the entry is parked until, or `None`. Versions written before
+    /// schema version 7 read as `None` (ADR 0021).
+    #[serde(default)]
+    pub revisit_at: Option<String>,
 }
 
 /// The field names a snapshot comparison reports, in order.
-pub const FIELDS: [&str; 14] = [
+pub const FIELDS: [&str; 15] = [
     "title",
     "body",
     "workflow",
@@ -56,6 +60,7 @@ pub const FIELDS: [&str; 14] = [
     "next_step",
     "next_by",
     "checklist",
+    "revisit_at",
 ];
 
 impl Snapshot {
@@ -84,7 +89,7 @@ pub fn entry_id(number: i64) -> String {
 pub fn snapshot(conn: &Connection, entry_row: i64) -> Result<Snapshot> {
     let mut snapshot = conn.query_row(
         "SELECT e.title, e.body, w.name, st.name, st.status_group, st.needs_human, s.name,
-                p.number, e.deleted_at IS NOT NULL, e.next_step, e.next_by
+                p.number, e.deleted_at IS NOT NULL, e.next_step, e.next_by, e.revisit_at
            FROM entries e
            JOIN workflows w ON w.id = e.workflow_id
            JOIN statuses st ON st.id = e.status_id
@@ -111,6 +116,7 @@ pub fn snapshot(conn: &Connection, entry_row: i64) -> Result<Snapshot> {
                     .get::<_, Option<String>>(10)?
                     .and_then(|by| by.parse().ok()),
                 checklist: Vec::new(),
+                revisit_at: row.get(11)?,
             })
         },
     )?;
