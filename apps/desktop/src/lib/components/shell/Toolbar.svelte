@@ -7,26 +7,48 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 
-	let { back, crumbs, actions }: { back?: Snippet; crumbs?: Snippet; actions?: Snippet } = $props();
+	let {
+		back,
+		crumbs,
+		actions
+	}: {
+		back?: Snippet;
+		/** The breadcrumb, given the width it has, so it folds to fit. */
+		crumbs?: Snippet<[number]>;
+		actions?: Snippet;
+	} = $props();
+
+	let width = $state(Infinity);
 </script>
 
 <header class="top" data-tauri-drag-region="deep">
 	{#if back}{@render back()}{/if}
-	<nav class="crumbs" aria-label="Breadcrumb">
-		{#if crumbs}{@render crumbs()}{/if}
+	<nav class="crumbs" aria-label="Breadcrumb" bind:clientWidth={width}>
+		{#if crumbs}{@render crumbs(width)}{/if}
 	</nav>
 	{#if actions}{@render actions()}{/if}
 </header>
 
 <style>
+	/* A container, so its controls give up their hints and labels as it
+	   narrows, and the breadcrumb keeps its room (FR-009). */
 	.top {
+		container: toolbar / inline-size;
 		height: var(--titlebar);
 		flex: none;
 		display: flex;
 		align-items: center;
 		gap: var(--space-3);
-		padding: 0 var(--gutter) 0 var(--toolbar-start);
+		/* The top pixel balances the bottom rule, so the controls centre on
+		   the band's centre line, where macOS centres the traffic lights. */
+		padding: 1px var(--gutter) 0 var(--toolbar-start);
 		border-bottom: 1px solid var(--line);
+	}
+	/* A phone-width window tightens the toolbar's gaps to the scale's 8. */
+	@media (max-width: 479.98px) {
+		.top {
+			gap: var(--space-2);
+		}
 	}
 	.crumbs {
 		flex: 1;

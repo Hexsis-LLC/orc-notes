@@ -107,3 +107,10 @@
 	}
 }
 
+/* A phone-width window keeps 16 px gutters, so content keeps its room
+   (desktop-layout-linux FR-010). Still one gutter, on every element. */
+@media (max-width: 479.98px) {
+	:root {
+		--gutter: var(--space-4);
+	}
+}

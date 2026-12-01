@@ -47,6 +47,13 @@
 	.history:first-child {
 		margin-left: calc((var(--control) - 16px) / -2);
 	}
+	/* In the narrowest toolbar, Forward gives its room to the breadcrumb;
+	   Cmd+] still goes forward (FR-009). */
+	@container toolbar (max-width: 399.98px) {
+		button:last-child {
+			display: none;
+		}
+	}
 	button {
 		display: inline-flex;
 		align-items: center;

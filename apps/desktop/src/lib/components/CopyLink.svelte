@@ -88,4 +88,33 @@
 	.copy :global(.shortcut) {
 		margin-left: 2px;
 	}
+	/* In a narrow toolbar, Copy link gives up its shortcut hint, then shows
+	   its icon alone; both stay in its name (FR-009). */
+	@container toolbar (max-width: 599.98px) {
+		.copy:not(.compact) :global(.shortcut) {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			margin: -1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+	}
+	@container toolbar (max-width: 479.98px) {
+		.copy:not(.compact) {
+			width: var(--control);
+			padding: 0;
+			justify-content: center;
+		}
+		.copy:not(.compact) span {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			margin: -1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+	}
 </style>

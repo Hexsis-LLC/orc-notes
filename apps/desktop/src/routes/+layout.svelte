@@ -179,8 +179,8 @@
 				{/if}
 				<HistoryControls />
 			{/snippet}
-			{#snippet crumbs()}
-				<Crumbs crumbs={currentView.crumbs} />
+			{#snippet crumbs(width: number)}
+				<Crumbs crumbs={currentView.crumbs} {width} />
 			{/snippet}
 			{#snippet actions()}
 				<RefreshControl />

@@ -91,6 +91,32 @@
 	.spin {
 		display: flex;
 	}
+	/* In a narrow toolbar the status keeps its dot and the button its icon;
+	   what they give up stays in their names and titles (FR-009). */
+	@container toolbar (max-width: 719.98px) {
+		.time {
+			display: none;
+		}
+	}
+	@container toolbar (max-width: 599.98px) {
+		.refresh :global(.shortcut) {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			margin: -1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+			white-space: nowrap;
+		}
+	}
+	/* In the narrowest toolbar, a live status says nothing the button
+	   doesn't; a failing one keeps its accent dot. */
+	@container toolbar (max-width: 399.98px) {
+		.live span,
+		.live:not(.failing) {
+			display: none;
+		}
+	}
 	.spin.running {
 		animation: turn 600ms var(--ease-out);
 	}
