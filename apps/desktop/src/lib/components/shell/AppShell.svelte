@@ -36,9 +36,16 @@
 </script>
 
 <div class={['app', { open: drawer.open }]}>
-	<!-- Tab's handling while the drawer is open; it's a landmark's frame, not a control. -->
-	<!-- svelte-ignore a11y_no_static_element_interactions -->
-	<div class="drawer" onkeydown={keepFocus}>
+	<!-- While it's open, the drawer is a modal dialog named Sidebar, and it
+	     keeps Tab inside itself; beside the main column it's just the
+	     sidebar's frame. -->
+	<div
+		class="drawer"
+		role={drawer.open ? 'dialog' : undefined}
+		aria-modal={drawer.open ? 'true' : undefined}
+		aria-label={drawer.open ? 'Sidebar' : undefined}
+		onkeydown={keepFocus}
+	>
 		{@render sidebar()}
 	</div>
 	{#if drawer.open}

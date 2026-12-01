@@ -54,6 +54,13 @@ for (const platform of platforms) {
 			test('Then Open reference has focus while the drawer slides in', async ({ page }) => {
 				await expect(page.getByRole('textbox', { name: 'Open reference' })).toBeFocused();
 			});
+
+			test('Then the open drawer is named as a modal dialog', async ({ page }) => {
+				await expect(page.getByRole('dialog', { name: 'Sidebar' })).toHaveAttribute(
+					'aria-modal',
+					'true'
+				);
+			});
 		});
 
 		test.describe('When the Menu button is pressed and the drawer has slid in', () => {
