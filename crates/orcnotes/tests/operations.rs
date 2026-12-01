@@ -483,6 +483,69 @@ mod given_a_connected_machine {
         ]
     );
     records!(
+        when_checklist_items_are_added_then_it_records_it,
+        "entry.checklist.add",
+        [],
+        [
+            S1,
+            "s1",
+            "entry",
+            "checklist",
+            "add",
+            "{build}",
+            "Run the tests",
+            "Read the log"
+        ]
+    );
+    records!(
+        when_a_checklist_item_is_ticked_then_it_records_it,
+        "entry.checklist.tick",
+        [[
+            S1,
+            "s1",
+            "entry",
+            "checklist",
+            "add",
+            "{build}",
+            "Run the tests"
+        ]],
+        [
+            S1,
+            "s1",
+            "entry",
+            "checklist",
+            "tick",
+            "{build}",
+            "1",
+            "--evidence",
+            "Ran them."
+        ]
+    );
+    records!(
+        when_checklist_items_are_waived_then_it_records_it,
+        "entry.checklist.waive",
+        [[
+            S1,
+            "s1",
+            "entry",
+            "checklist",
+            "add",
+            "{build}",
+            "Run the tests"
+        ]],
+        [
+            S1,
+            "s1",
+            "entry",
+            "checklist",
+            "waive",
+            "{build}",
+            "1",
+            "--reason",
+            "Not needed."
+        ]
+    );
+    records!(
         when_an_entry_is_linked_then_it_records_it,
         "entry.link",
         [],

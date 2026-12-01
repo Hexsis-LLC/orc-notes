@@ -303,6 +303,34 @@ fn work(env: &Env) {
     s1(&["entry", "touch", &child, "--note", "Still waiting."]);
     s1(&[
         "entry",
+        "checklist",
+        "add",
+        &child,
+        "Build it",
+        "Test it",
+        "Ship it",
+    ]);
+    s1(&[
+        "entry",
+        "checklist",
+        "tick",
+        &child,
+        "1",
+        "--evidence",
+        "Built on Linux.",
+    ]);
+    s1(&[
+        "entry",
+        "checklist",
+        "waive",
+        &child,
+        "2",
+        "3",
+        "--reason",
+        "Covered by CI.",
+    ]);
+    s1(&[
+        "entry",
         "link",
         &child,
         "--blocked-by",
@@ -705,7 +733,7 @@ mod given_a_stream_a_connected_machine_recorded {
 }
 
 /// A machine that did part of its work before it connected: its workspace,
-/// a session, and an entry with its versions and log line.
+/// a session, and an entry with its versions, log line, and checklist.
 fn recorded_after_sharing() -> (
     SyncService,
     Env,
@@ -767,6 +795,18 @@ fn recorded_after_sharing() -> (
             "Started before connecting.",
             "--entry",
             "e1",
+        ],
+    );
+    ok(
+        &env,
+        &[
+            "--session",
+            "s1",
+            "entry",
+            "checklist",
+            "add",
+            "e1",
+            "Checked before connecting",
         ],
     );
     ok(
