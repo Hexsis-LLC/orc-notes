@@ -8,7 +8,6 @@ const broken: Record<string, string> = {
 	'the workspace cards': 'P3',
 	'Waiting on you': 'P3',
 	'the Instructions screen': 'P3',
-	'Add a project': 'P3',
 	'the list': 'P3',
 	Kanban: 'P3',
 	'the map': 'P3',
