@@ -2,7 +2,7 @@
 
 - Track: `sync-service`
 - Spec revision: 3
-- Plan revision: 3
+- Plan revision: 4
 - Status: proposed
 
 The phases run in order, each on the last:
@@ -56,9 +56,9 @@ The register records the owner's six decisions with dated Changed notes on every
 - [x] T1.7 Write `deploy/sync/Dockerfile` (multi-stage, static binary, distroless, non-root, `/data` volume, `HEALTHCHECK`) and `deploy/sync/docker-compose.yml` (`build:` from the repository, required variables with `:?`, `expose`, a named volume, the health check). Write the deployment doc in `docs/operations/`, covering Coolify, Dokploy, trying it locally, backups and restore, upgrades, and rotating the secret, and list it in `docs/README.md`. Check `docker compose config` refuses without the required variables; if Docker is installed, build the image once, check its user and `/healthz`, and record its size; if not, say so and test the binary instead (FR-010, AC-010, NFR-007). <!-- commit: 7ee5456 -->
   - Task dependencies: T1.6
   - Commit group: deploy
-- [ ] T1.8 User Manual Verification
+- [x] T1.8 User Manual Verification <!-- commit: de70ef7 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `de70ef7`
 
 ## Phase 2: Connecting machines, identity, and the operation catalogue
 
@@ -68,19 +68,19 @@ The register records the owner's six decisions with dated Changed notes on every
 
 The CLI and the app connect to the service, show every machine's status, and disconnect; both machines show Live in the web UI and the app. Schema 6 gives every synced row a global ID, workspaces a portable ID and `workspace link`, short IDs slots, sessions a machine, and entries `--runs-on`. Every CLI write records its operation in the outbox, not yet sent, and a recorded stream replayed into an empty database reproduces the same rows. No work leaves a machine. Manual verification: the owner connects the MacBook and the Arch laptop from the CLI and from Settings › Sync to the deployed service, sees both Live in the web UI and both apps, and reads `sync status`; read the migration's backup and the replay test.
 
-- [ ] T2.1 Test first: a client crate shared by the CLI and the app, with `ureq` over rustls and the platform verifier, time limits, and the `http://` refusal; check and record each new crate's licence. `orcnotes sync connect`, `sync status`, and `sync disconnect --reason`, with `sync.json`, a 0600 `sync-token`, and every FR-012 refusal, tested against the phase 1 service in process; `SYNC_MACHINE_REMOVED` on writes. Update the skill and amend ADR 0004 (FR-011, FR-012, AC-012).
+- [x] T2.1 Test first: a client crate shared by the CLI and the app, with `ureq` over rustls and the platform verifier, time limits, and the `http://` refusal; check and record each new crate's licence. `orcnotes sync connect`, `sync status`, and `sync disconnect --reason`, with `sync.json`, a 0600 `sync-token`, and every FR-012 refusal, tested against the phase 1 service in process; `SYNC_MACHINE_REMOVED` on writes. Update the skill and amend ADR 0004 (FR-011, FR-012, AC-012). <!-- commit: 43a3bdb -->
   - Task dependencies: none
   - Commit group: cli-connect
-- [ ] T2.2 Test first: the app's sync worker holds the live stream with reconnect and silence rules; Settings › Sync shows the connection and machines and connects and disconnects through the core; `sync_status`, `sync_connect`, and `sync_disconnect` join ADR 0007's pinned lists, and ADR 0007 is amended (FR-013, AC-013).
+- [x] T2.2 Test first: the app's sync worker holds the live stream with reconnect and silence rules; Settings › Sync shows the connection and machines and connects and disconnects through the core; `sync_status`, `sync_connect`, and `sync_disconnect` join ADR 0007's pinned lists, and ADR 0007 is amended (FR-013, AC-013). <!-- commit: f41577a -->
   - Task dependencies: T2.1
   - Commit group: app-connect
-- [ ] T2.3 Test first: the schema 6 migration, backing up first and inventing nothing: global IDs on every synced row, the portable workspace ID and `workspace link` with `WORKSPACE_NOT_LINKED`, slots for `e`, `f`, and `i` with `instructions.number`, `sessions.machine_id`, `entries.runs_on` with `--runs-on` and `MACHINE_UNKNOWN`, name-only `machine add --reason`, history columns, and idle-after events. Amend ADRs 0002, 0003, 0005, and 0010, and update the skill (FR-014, AC-014).
+- [x] T2.3 Test first: the schema 6 migration, backing up first and inventing nothing: global IDs on every synced row, the portable workspace ID and `workspace link` with `WORKSPACE_NOT_LINKED`, slots for `e`, `f`, and `i` with `instructions.number`, `sessions.machine_id`, `entries.runs_on` with `--runs-on` and `MACHINE_UNKNOWN`, name-only `machine add --reason`, history columns, and idle-after events. Amend ADRs 0002, 0003, 0005, and 0010, and update the skill (FR-014, AC-014). <!-- commit: 9453fca -->
   - Task dependencies: T2.1
   - Commit group: schema-6
-- [ ] T2.4 Test first: core writes take their time from the caller; every CLI write records its operation, with kind, body version, `expect`, and `effects`, in the outbox in its own transaction, and each write's tests assert it; nothing machine-local enters the outbox (FR-015, FR-022, AC-014).
+- [x] T2.4 Test first: core writes take their time from the caller; every CLI write records its operation, with kind, body version, `expect`, and `effects`, in the outbox in its own transaction, and each write's tests assert it; nothing machine-local enters the outbox (FR-015, FR-022, AC-014). <!-- commit: 65cb15d -->
   - Task dependencies: T2.3
   - Commit group: operations
-- [ ] T2.5 Test first: replaying a recorded stream into an empty database reproduces rows, versions, and events, local IDs aside; without sync every existing test passes unchanged (FR-015, AC-014, NFR-002).
+- [x] T2.5 Test first: replaying a recorded stream into an empty database reproduces rows, versions, and events, local IDs aside; without sync every existing test passes unchanged (FR-015, AC-014, NFR-002). <!-- commit: 65cb15d -->
   - Task dependencies: T2.4
   - Commit group: operations
 - [ ] T2.6 User Manual Verification
@@ -95,22 +95,31 @@ The CLI and the app connect to the service, show every machine's status, and dis
 
 Machines send their operations; the service stores, numbers, and relays them; each machine applies the others' into a read-only copy per machine, and the app shows every machine's sessions and entries live, labelled, with other machines' machine-level instructions and policies read-only. Agents write only to their own machine's workspaces. Manual verification: the owner measures a write showing in the other app within a second, a day offline catching up in seconds, and the CLI's added time when the service is down, and decides with the measurements whether phase 4 starts.
 
-- [ ] T3.1 Test first: the service's operations table and migration; `POST /v1/ops` with the core's envelope types, sequence-gap, unknown-kind, and size refusals, and repeats answered with the same `seq`; `GET /v1/ops?after=`; `POST /v1/cursor`; the stream relaying operations with `Last-Event-ID`; the web UI's workspace counts and how far behind each machine is (FR-016, AC-015).
+- [ ] T3.1 Test first, from PR #77's fix round ([#82](https://github.com/Hexsis-LLC/orc-notes/issues/82)): a workspace created after connecting, or while paused, gets no instruction floor, so another machine can take an old global number there and on this machine the number points at the global instruction. Either count a global renumber record in a workspace only when the workspace existed when it renumbered (`created_at <= renumbered_at`), or give a new workspace the floor and carry it in `workspace.create`; test the issue's case, and correct ADR 0003's note and `ensure_current`'s comment (FR-014, AC-014).
   - Task dependencies: none
+  - Commit group: instruction-floor
+- [ ] T3.2 Test first, from PR #77's fix round ([#83](https://github.com/Hexsis-LLC/orc-notes/issues/83)): under decision 12, as the orchestrator ruled, disconnecting a removed connection means leaving, not a pause: `sync disconnect` of a connection with `removed_at` keeps no paused connection, so the machine records nothing and numbers as an unconnected one, and re-adding it is a fresh first connect, with a full snapshot and a new identity, forgetting the old identity's `shared:` and `machine_seq:` keys and unsent operations. `Backlog::Adopt` goes. Amend the "Treat disconnecting as a pause" decision with the ruling, and record the case in the learning (FR-012, FR-015, AC-012).
+  - Task dependencies: none
+  - Commit group: removed-leaves
+- [ ] T3.3 Test first, from PR #77's fix round ([#84](https://github.com/Hexsis-LLC/orc-notes/issues/84)): connecting to another service also forgets the shares with every other service, deleting the `shared:` and `machine_seq:` keys of every identity but the new connection's, so a return to S1 after S2 is a fresh first connect with no sequence gap; handle or refuse S1's other machines' stale copy of a workspace, and record which; test S1, then S2, then S1 (FR-012, FR-015, AC-015).
+  - Task dependencies: none
+  - Commit group: service-return
+- [ ] T3.4 Test first: the service's operations table and migration; `POST /v1/ops` with the core's envelope types, sequence-gap, unknown-kind, and size refusals, and repeats answered with the same `seq`; `GET /v1/ops?after=`; `POST /v1/cursor`; the stream relaying operations with `Last-Event-ID`; the web UI's workspace counts and how far behind each machine is (FR-016, AC-015).
+  - Task dependencies: T3.1, T3.2, T3.3
   - Commit group: service-ops
-- [ ] T3.2 Test first: the CLI sends after its commit within 1.5 seconds, skips the network for 30 seconds after a failure, and says `Sync: sent.` or `Sync: queued, …` and the `sync` JSON field; amend ADR 0004 and the skill (FR-017, AC-016, NFR-004).
-  - Task dependencies: T3.1
+- [ ] T3.5 Test first: the CLI sends after its commit within 1.5 seconds, skips the network for 30 seconds after a failure, and says `Sync: sent.` or `Sync: queued, …` and the `sync` JSON field; amend ADR 0004 and the skill (FR-017, AC-016, NFR-004).
+  - Task dependencies: T3.4
   - Commit group: cli-send
-- [ ] T3.3 Test first: the app's sync worker sends the outbox, receives operations, applies them into a read-only copy per machine with the cursor in the same transaction, and holds `sync-live.lock`; clock skew over 60 seconds warns in `sync status`, the app, and the web UI (FR-017, FR-018).
-  - Task dependencies: T3.1
+- [ ] T3.6 Test first: the app's sync worker sends the outbox, receives operations, applies them into a read-only copy per machine with the cursor in the same transaction, and holds `sync-live.lock`; clock skew over 60 seconds warns in `sync status`, the app, and the web UI (FR-017, FR-018).
+  - Task dependencies: T3.4
   - Commit group: app-sync
-- [ ] T3.4 Test first: the app shows other machines' sessions, entries, and machine-level instructions and policies, labelled and read-only; run `svelte-autofixer` on every changed component (FR-018, AC-016).
-  - Task dependencies: T3.3
+- [ ] T3.7 Test first: the app shows other machines' sessions, entries, and machine-level instructions and policies, labelled and read-only; run `svelte-autofixer` on every changed component (FR-018, AC-016).
+  - Task dependencies: T3.6
   - Commit group: app-views
-- [ ] T3.5 Test first: nothing on the machine-local list enters the outbox; a day of recorded operations catches up in seconds; amend ADR 0008 (FR-022, AC-015, NFR-004).
-  - Task dependencies: T3.2, T3.3
+- [ ] T3.8 Test first: nothing on the machine-local list enters the outbox; a day of recorded operations catches up in seconds; amend ADR 0008 (FR-022, AC-015, NFR-004).
+  - Task dependencies: T3.5, T3.6
   - Commit group: view-checks
-- [ ] T3.6 User Manual Verification
+- [ ] T3.9 User Manual Verification
 
 - Phase completion commit: pending
 
@@ -178,6 +187,7 @@ Pending. The owner pre-approved the plan on 2026-11-30; the orchestrator approve
 
 - Revision 2, 2026-11-30: spec revision 2 makes sign-in never lock, as the owner answered "No lock", with a secret of at least 64 characters, per-day counts of wrong tries, and a sign-in rate limit; the graph is unchanged. Approved by the orchestrator under the owner's standing rule 2.
 - Revision 3, 2026-12-01: spec revision 3 compares the secret before the sign-in rate limit; the graph is unchanged. T1.5's completed text still names the lockouts it first built, which round 2 removed (`07cba87`): Cadre refuses to change a completed task's text, and spec revision 3 governs. Approved by the orchestrator under the owner's standing rule 2.
+- Revision 4, 2026-12-02: plan revision 4 adds T3.1 to T3.3, PR #77's fix-round Mediums (#82, #83, #84), as phase 3's first tasks, and renumbers phase 3's other tasks after them; the specification is unchanged. Phase 1's and phase 2's completed tasks carry their commits from the execution journal. The owner chose "Merge now, fix first in phase 3"; the orchestrator approves the revision.
 
 <!-- Regular phases declare dependencies explicitly. Regular tasks declare same-phase dependencies explicitly. -->
 <!-- Phase User Manual Verification implicitly depends on every sibling task. -->

@@ -6,13 +6,13 @@ Never overwrite an earlier phase. Each phase begins by reading the learning of e
 ## Pattern Seed
 
 <!-- cadre:memory:start -->
-{"schemaVersion":1,"specRevision":3,"planRevision":3,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
+{"schemaVersion":1,"specRevision":3,"planRevision":4,"patterns":[{"path":"patterns/actionable-refusals.md","sha256":"4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"},{"path":"patterns/core-invariant-guards.md","sha256":"1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"},{"path":"patterns/scope-guards-to-the-change.md","sha256":"cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"}]}
 <!-- cadre:memory:end -->
 
 Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-256 of exact approved bytes>"} in the patterns array. Keep the human-readable relevance and constraints below synchronized. An empty array means no existing pattern applies, never missing research.
 
 - Spec revision: 3
-- Plan revision: 3
+- Plan revision: 4
 
 | Pattern | Relevance to this track | Constraints to carry forward |
 | --- | --- | --- |
@@ -23,6 +23,7 @@ Record every applicable pattern as {"path":"patterns/<slug>.md","sha256":"<SHA-2
 Reassessed in revision 2 against refresh `20261130d`'s pattern text: `actionable-refusals` gained rules on ties, commands that aren't commands, advice only the person can follow, and scripts' refusals, and both it and `core-invariant-guards` follow the rename to `orcnotes`; their applicability to this track is unchanged. The patterns came from the CLI's tracks. Phase 1 builds a separate service with no core rules, so only `actionable-refusals` applies there, to the service's own start-up refusals and error codes.
 
 Reassessed in refresh `20261201`: `actionable-refusals` gained the install-advice rule (quick records from PR #69) and the sync service's start-up refusals (this track's phase 1), so its hash moves from `feb5822d…` to `4800e090…`. `orcnotes-sync unlock`, which review round 2 removed, leaves the constraints. `core-invariant-guards` and `scope-guards-to-the-change` are unchanged and still apply from phase 4. The same refresh brings `.cadre/product.md`, `tech-stack.md`, and `guidelines.md` up to date with the sync decisions, the service crate and its dependency boundary, the network uses, and CI, as Phase 1's "What the Cadre refresh must change before phase 2" lists; the spec and plan are unchanged.
+Reassessed in revision 4: phase 3 gains three tasks from PR #77's fix round; the patterns, their hashes, and their applicability are unchanged.
 <!-- cadre:pattern-seed:end -->
 
 ## Phase 1: The decisions and the sync service
