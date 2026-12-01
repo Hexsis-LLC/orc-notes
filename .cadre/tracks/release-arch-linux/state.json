@@ -3,8 +3,8 @@
   "trackId": "release-arch-linux",
   "title": "Release Orc Notes for Arch Linux",
   "type": "feature",
-  "status": "ready_for_review",
-  "checkpoint": "ready_for_review",
+  "status": "completed",
+  "checkpoint": "completed",
   "revision": 4,
   "dependencies": [],
   "commits": {
@@ -24,7 +24,30 @@
     "headCommit": "621b1d146c1945f753c05bd868e6bce3b6066886",
     "completedAt": "2026-12-01T14:20:35.245Z"
   },
-  "reviewCycles": [],
+  "reviewCycles": [
+    {
+      "cycle": 1,
+      "reviewedAt": "2026-12-01T14:24:41.805Z",
+      "outcome": "clean",
+      "executionId": "2026-11-30T17-14-44-384Z",
+      "planRevision": 4,
+      "graphDigest": "66870e28b62cb4c19d7caa0a5c5646d8527a6a99a75ff80a3b9707c91ccd59d0",
+      "reviewedHead": "621b1d146c1945f753c05bd868e6bce3b6066886",
+      "commitRange": "53609b63a97ba8a460cd7bac6835b26b52b930e7..621b1d146c1945f753c05bd868e6bce3b6066886",
+      "reviewEvidence": "Clean review of release-arch-linux (spec revision 3, plan revision 4), execution 2026-11-30T17-14-44-384Z (base 53609b6, head 621b1d1). Each phase's product work was reviewed in its pull request before merging: #55 (phases 1-2; rounds 1, full, 2: final 0 findings), #56 (phase 3; round 1: 0 high, 0 medium, 6 low), #60 (phase 4; round 1: 0 high, 0 medium, 5 low), #61 (phase 5; rounds 1-2, round 2 0 high, 0 medium, 2 low), #62 (phase 6; rounds 1-2, round 2 0 high, 0 medium, 2 low), #67 (phase 7; rounds 1-2, round 2 0 high, 0 medium, 2 low), #72 (T8.1; round 1: no findings), #73 (T8.2; round 1: 1 low, T8.1's ordering rule, now recorded in learning.md Phase 8 with a proposal for the next release). T8.3's 1fd18a1 went straight to main under the owner's README rule; this review checked it line by line against the text review #67 round 1 approved (learning.md Phase 7), with 0.3.1 for <version>, and found the install.md#arch-linux anchor present. No open finding. Manual verification: the owner's Omarchy checks of 0.3.1 and sign-off on 2026-12-01 ('Sign off (Recommended)': close the Linux release now; the layout fixes ship in the next release); the checks not made and the known layout issues, left to desktop-layout-linux, are recorded in T8.4 and learning.md. Verification: task check passed on macOS at 05ce1a0, whose product files equal 621b1d1 (Vitest 683, Rust 3,710, 0 failed), and main's CI task check passed at 621b1d1 (run 46660214352).",
+      "acceptedRisks": [
+        "The owner signed off without these listed phase 8 checks: the pacman -Ql comparison with FR-012, the hyprctl class and real workspaces, xdg-open while the app is closed, Ctrl+L, Ctrl+Shift+C, Alt+Right and Ctrl+Q, Settings' CLI row and installing the skill, the tray menu's Quit, and sudo pacman -R keeping the data folder.",
+        "Known Linux layout issues ship in 0.3.1 and are left to track desktop-layout-linux: home's columns overlap below full width, the empty top band, Settings' commands wrapping, toolbar clipping, the 720 px minimum width, the tray tooltip reading 'main', and the soft tray icon.",
+        "T8.1's ordering rule didn't hold for 0.3.1: the Linux tarball's update advice pointed at a folder not yet on main for 13 minutes (17:50:24Z to 18:02:57Z on 2026-11-30)."
+      ],
+      "approvalConfirmation": {
+        "status": "approved",
+        "proposalDigest": "77ba4f5154d4efeaad8e3506ce0a0ecd5e77db4c68d71972ddeb6431851bbe02",
+        "confirmedAt": "2026-12-01T14:25:56.749Z",
+        "method": "explicit-apply"
+      }
+    }
+  ],
   "history": [
     {
       "action": "track",
@@ -126,6 +149,10 @@
     {
       "action": "implement",
       "commit": "op:implement-ec84352298dfe64607043041a786df84"
+    },
+    {
+      "action": "review",
+      "commit": "op:review-29d2aba80f995bae1553580c7cf28b3e"
     }
   ]
 }
