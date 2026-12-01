@@ -1,0 +1,169 @@
+{
+  "schemaVersion": 1,
+  "quickId": "release-version-0-3-2",
+  "title": "Set the workspace version to 0.3.2",
+  "intent": "Set the workspace version to 0.3.2 for the owner-approved 0.3.2 release: the root Cargo.toml, the lock file through cargo update --workspace only, and every place a test or fixture names the release version.",
+  "outcome": "The root Cargo.toml's workspace version is 0.3.2. cargo update --workspace moved only the five workspace crates (orcnotes, orcnotes-core, orcnotes-desktop, orcnotes-sync-server, release-tools) from 0.3.1 to 0.3.2 in Cargo.lock; no dependency changed. The desktop app's setup-prompt fixture, which tests/setup_prompt.rs compares with the core's prompts, names 0.3.2 in its twelve places, as the 0.3.1 bump did. tauri.conf.json and package.json carry no version, and the release scripts write the release notes from a template, so the 0.3.2 notes go in the pull request for the GitHub Release.",
+  "acceptance": [
+    "The workspace version is 0.3.2, and Cargo.lock changes only the workspace crates' versions.",
+    "The setup-prompt fixture names 0.3.2 and matches the core's prompts."
+  ],
+  "affectedPaths": [
+    "Cargo.toml",
+    "Cargo.lock",
+    "apps/desktop/src/lib/api/fixtures/setup-prompts.json"
+  ],
+  "verification": [
+    {
+      "check": "task check on macOS",
+      "result": "passed",
+      "evidence": "Exit 0: Prettier, ESLint, svelte-check, Vitest (58 files, 700 tests), the Playwright layout suite (128 passed), the build, the names check, cargo fmt --check, clippy with -D warnings, and every Rust test (3720 passed, 0 failed), the desktop crate's through scripts/test-desktop.sh, including tests/setup_prompt.rs."
+    },
+    {
+      "check": "git diff Cargo.lock",
+      "result": "passed",
+      "evidence": "Five hunks, each a workspace crate's version line from 0.3.1 to 0.3.2; no dependency added, removed, or moved."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/executions/execution-2026-12-01T13-09-45-451Z.json",
+      "sha256": "2a21374f173601cb4206038062b4ab805207dedb8b42d79ab26a46eb8b5866eb"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/plan.md",
+      "sha256": "913fea04bd9437de002391d06de665f6fb6642179440a072250dea77c2c752fd"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/spec.md",
+      "sha256": "d0088fd485a94b2656759ab46095a5196b9f46795b0db76624b7d17018d7a18b"
+    },
+    {
+      "path": ".cadre/tracks/desktop-layout-linux/state.json",
+      "sha256": "984a4c60556e450f2c5ada61d6a2f9bca3d0e686876bd103c17eb422df1c15b2"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-11-30T19-55-25-272Z.json",
+      "sha256": "454ef444711fd8f308138f9e335c4b0b3fabb8dfd431a99315820971e35a63bf"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "f0a06f5d42f2864f28eb158a1d0f38d2488da9236f24088faed43e2c1c3cf5ec"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "e542e3cc5ab9d2e74c56a2d922210d34de047897c235d1115b248f678f576b1c"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "1dd43aabbdb4c64c68117205a48cf9e5861a2bd1916db35d5f80d01d62f318fb"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [],
+  "operation": "op:quick-393192970d506790858b7ca173fb31f8",
+  "product": {
+    "baseCommit": "e3ff90879f24ec281f2dc2ad64f09a13ad1fab16",
+    "verificationDigest": "70fa849d8c9b8f17c03911def9878659b1e59e6894d9424c78741434822186dd",
+    "changes": [
+      {
+        "path": "Cargo.lock",
+        "before": {
+          "mode": "100644",
+          "sha256": "d68f84bea408ee9bc827506ae86b96bc5e7082c493f3a345eceee1619c3bb720"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "3c5c6b62bb2c39ada60c6b4ee5c5d20cc233b394027496c572771b8501deb382"
+        }
+      },
+      {
+        "path": "Cargo.toml",
+        "before": {
+          "mode": "100644",
+          "sha256": "64e905a321518900c78bb12c66ab64b6299a53c41f923f941f782e3be452af02"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "a87e86d684dfe6e4b8f548e4c47f0430d0ae96cac1d07043fa68c47673c4ae89"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/fixtures/setup-prompts.json",
+        "before": {
+          "mode": "100644",
+          "sha256": "f469a1bcd94a21300114370a860d057449004580b17cacefe81012b6e7d2916e"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "3dd8135bed4676606ce919c8ba56e9a6decb7a43093a94a4e026bfe7ea82b8cd"
+        }
+      }
+    ]
+  }
+}
