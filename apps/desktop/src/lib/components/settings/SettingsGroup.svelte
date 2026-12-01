@@ -26,7 +26,9 @@
 		font: 600 13px/20px var(--font-ui);
 		color: var(--text-2);
 	}
+	/* A container, so its rows stack when it's narrow (FR-019). */
 	.group {
+		container: settings-group / inline-size;
 		border: 1px solid var(--line);
 		border-radius: var(--radius-card);
 		background: var(--raise);

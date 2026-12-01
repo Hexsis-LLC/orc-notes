@@ -9,7 +9,6 @@ const broken: Record<string, string> = {
 	'Waiting on you': 'P3',
 	'the Instructions screen': 'P3',
 	'Add a project': 'P3',
-	Settings: 'P4',
 	'the list': 'P3',
 	Kanban: 'P3',
 	'the map': 'P3',

@@ -240,256 +240,262 @@
 	}
 </script>
 
+<!-- The whole width scrolls, so the scroll bar is at the window's edge; the
+     column inside keeps its 760 px (desktop-layout-linux FR-017). -->
 <div class="settings">
-	<header>
-		<h1>Settings</h1>
-	</header>
+	<div class="column">
+		<header>
+			<h1>Settings</h1>
+		</header>
 
-	{#if versions.error && !versions.value}
-		<p class="sub">Couldn't read the versions: {versions.error.message}</p>
-	{/if}
+		{#if versions.error && !versions.value}
+			<p class="sub">Couldn't read the versions: {versions.error.message}</p>
+		{/if}
 
-	<div class="updates" {@attach scrollToUpdates}>
-		<SettingsGroup id="updates-title" title="Updates">
-			{#if linux}
-				<SettingsRow label="Updates">
-					{#snippet value()}
-						<span>{systemUpdates} To update it, run these in a terminal, in order:</span>
-						<div role="group" aria-label="Commands that update Orc Notes">
-							<pre class="commands">{packageCommands.join('\n')}</pre>
-						</div>
-					{/snippet}
-					{#snippet control()}
-						<ActionButton
-							disabled={packageCommands.length === 0}
-							onclick={() => void copyCommands()}
-						>
-							Copy commands
-						</ActionButton>
-					{/snippet}
-				</SettingsRow>
-			{:else}
-				<SettingsRow id="auto-check" label="Check for updates automatically">
-					{#snippet value()}
-						<span>At most once a day. The <code>orcnotes</code> CLI shares this setting.</span>
-					{/snippet}
-					{#snippet control()}
-						<Switch
-							labelledby="auto-check"
-							checked={updates.value?.settings.check_for_updates ?? true}
-							disabled={!updates.value}
-							onchange={(on) => void setCheck(on)}
-						/>
-					{/snippet}
-				</SettingsRow>
-				<SettingsRow label="Status">
-					{#snippet value()}
-						<span id="update-reason" class={{ off: releaseReason }}>
-							{#if releaseReason}{releaseReason}{:else if updates.value}{describe(
-									updates.value.availability
-								)}{/if}
-						</span>
-					{/snippet}
-				</SettingsRow>
-				<SettingsRow label="Last checked">
-					{#snippet value()}
-						{#if updates.value?.settings.last_checked_at}
-							<RelativeTime iso={updates.value.settings.last_checked_at} />
-						{:else}
-							<span>Never</span>
-						{/if}
-					{/snippet}
-					{#snippet control()}
-						<ActionButton
-							disabled={!updates.value || releaseReason !== null}
-							describedby={releaseReason ? 'update-reason' : undefined}
-							onclick={() => void checkNow()}
-						>
-							Check now
-						</ActionButton>
-					{/snippet}
-					{#snippet note()}
-						{#if updateError}<span role="alert">{updateError}</span>{/if}
-					{/snippet}
-				</SettingsRow>
-				<SettingsRow label="Update">
-					{#snippet value()}
-						<!-- Only the stage is announced, never each percent. -->
-						<span id="update-stage" class="stage" role="status">{stage}</span>
-						{#if installing && !downloaded}
-							<span class="installing">
-								<progress
-									aria-label="Update download"
-									max={installing.total ?? undefined}
-									value={installing.total ? installing.downloaded : undefined}
-								></progress>
-								{#if percent !== null}<span>{percent}%</span>{/if}
-							</span>
-						{:else if !installed && !installing && !failed}
-							<span>
-								Downloads, verifies, and installs the newest release, with the CLI inside it.
-							</span>
-						{/if}
-					{/snippet}
-					{#snippet control()}
-						{#if installed}
-							<ActionButton primary onclick={() => void restart()}>Restart Orc Notes</ActionButton>
-						{:else}
-							<ActionButton
-								disabled={!newer || releaseReason !== null || installing !== null}
-								describedby={releaseReason ? 'update-reason' : undefined}
-								onclick={() => void installUpdate()}
-							>
-								Update app
-							</ActionButton>
-						{/if}
-					{/snippet}
-				</SettingsRow>
-			{/if}
-		</SettingsGroup>
-	</div>
-
-	{#if versions.value}
-		{@const v = versions.value}
-		<SettingsGroup id="versions-title" title="Versions">
-			<SettingsRow label="Desktop app">
-				{#snippet value()}<span class="v">{v.app.version}</span>{/snippet}
-			</SettingsRow>
-			<SettingsRow label="orcnotes CLI">
-				{#snippet value()}
-					{#if v.cli.found}
-						<span class="v">{v.cli.version ?? 'unknown version'}</span>
-						<span class={['state', { warn: v.cli.matches === false }]}>
-							{v.cli.matches === false ? `not the app's ${v.app.version}` : 'matches the app'}
-						</span>
-					{:else}
-						<span>Not found on your login shell's <code>PATH</code></span>
-					{/if}
-				{/snippet}
-				{#snippet note()}
-					{#if v.cli.path}<span class="path">{v.cli.path}</span>{/if}
-				{/snippet}
-			</SettingsRow>
-			{#each v.skills as skill (skill.harness)}
-				<SettingsRow label={`${harnessName(skill.harness)} skill`}>
-					{#snippet value()}
-						{#if skill.installed}
-							<span class="v">{skill.version ?? 'unknown version'}</span>
-							{#if skill.content}<span class="hash">{skill.content}</span>{/if}
-							{#if skill.copy === 'current' && v.skill}
-								<span class={['state', { warn: v.skill.acknowledged === false }]}>
-									{v.skill.acknowledged === false
-										? 'not yet acknowledged by an agent'
-										: v.skill.acknowledged
-											? 'acknowledged'
-											: ''}
-								</span>
-							{:else if skill.copy === 'outdated'}
-								<span class="state warn">older than the app's {v.app.version}</span>
-							{:else if skill.copy === 'newer'}
-								<span class="state">newer than the app's {v.app.version}</span>
-							{/if}
-						{:else}
-							<span>Not installed</span>
-						{/if}
-					{/snippet}
-					{#snippet control()}
-						<SkillManager
-							{skill}
-							appVersion={v.app.version}
-							onchange={() => void versions.refetch()}
-							onmessage={(message) => (skillMessage = message)}
-						/>
-					{/snippet}
-					{#snippet note()}
-						<span class="path">{skill.path}</span>
-						{#if skillMessage}
-							<span class="message" role={skillMessage.kind === 'error' ? 'alert' : undefined}>
-								{skillMessage.text}
-							</span>
-						{/if}
-					{/snippet}
-				</SettingsRow>
-			{/each}
-			<SettingsRow label="Project copies">
-				{#snippet value()}
-					{#if (v.project_copies ?? []).length === 0}
-						<span>None out of date</span>
-					{:else}
-						<ul class="copies">
-							{#each v.project_copies ?? [] as copy (copy.path)}
-								<li>
-									<span class="ws">{copy.workspace}</span>
-									<span class="state warn">{copy.copy}</span>
-									<span class="path">{copy.path}</span>
-								</li>
-							{/each}
-						</ul>
-					{/if}
-				{/snippet}
-				{#snippet note()}
-					{#if (v.project_copies ?? []).length > 0}
-						The CLI refuses writes in these repositories until each copy is replaced with the app's
-						skill or removed.
-					{/if}
-				{/snippet}
-			</SettingsRow>
-			{#snippet footer()}
-				{#if mismatch}<p role="note">{mismatch}</p>{/if}
-			{/snippet}
-		</SettingsGroup>
-
-		{#if v.about}
-			{@const about = v.about}
-			<div class="about" {@attach scrollWhenAsked}>
-				<SettingsGroup id="about-title" title="About">
-					<SettingsRow label="Version">
-						{#snippet value()}<span class="v">Orc Notes {v.app.version}</span>{/snippet}
-					</SettingsRow>
-					<SettingsRow label="Licence">
-						{#snippet value()}<span>{about.license}</span>{/snippet}
-					</SettingsRow>
-					<SettingsRow label="Repository">
+		<div class="updates" {@attach scrollToUpdates}>
+			<SettingsGroup id="updates-title" title="Updates">
+				{#if linux}
+					<SettingsRow label="Updates">
 						{#snippet value()}
-							<!-- The repository is a web page the opener shows in the browser, not an app route. -->
-							<!-- eslint-disable svelte/no-navigation-without-resolve -->
-							<a
-								href={about.repository}
-								onclick={(event) => {
-									event.preventDefault();
-									openUrl(about.repository).catch(() =>
-										toasts.error(`Couldn't open ${about.repository}`)
-									);
-								}}
-							>
-								{about.repository.replace(/^https:\/\//, '')}
-							</a>
-							<!-- eslint-enable svelte/no-navigation-without-resolve -->
+							<span>{systemUpdates} To update it, run these in a terminal, in order:</span>
+							<div role="group" aria-label="Commands that update Orc Notes">
+								<pre class="commands">{packageCommands.join('\n')}</pre>
+							</div>
 						{/snippet}
-					</SettingsRow>
-					<SettingsRow label="Data folder">
-						{#snippet value()}<span class="path">{about.data_dir}</span>{/snippet}
 						{#snippet control()}
-							<ActionButton onclick={() => void reveal()}>
-								{linux ? 'Show in Files' : 'Reveal in Finder'}
+							<ActionButton
+								disabled={packageCommands.length === 0}
+								onclick={() => void copyCommands()}
+							>
+								Copy commands
 							</ActionButton>
 						{/snippet}
 					</SettingsRow>
-					{#if moved.value}
-						{@const record = moved.value}
-						<SettingsRow label="Moved from OR Notes">
-							{#snippet value()}
-								<span>
-									Moved <RelativeTime iso={record.moved_at} />; the untouched original is at
+				{:else}
+					<SettingsRow id="auto-check" label="Check for updates automatically">
+						{#snippet value()}
+							<span>At most once a day. The <code>orcnotes</code> CLI shares this setting.</span>
+						{/snippet}
+						{#snippet control()}
+							<Switch
+								labelledby="auto-check"
+								checked={updates.value?.settings.check_for_updates ?? true}
+								disabled={!updates.value}
+								onchange={(on) => void setCheck(on)}
+							/>
+						{/snippet}
+					</SettingsRow>
+					<SettingsRow label="Status">
+						{#snippet value()}
+							<span id="update-reason" class={{ off: releaseReason }}>
+								{#if releaseReason}{releaseReason}{:else if updates.value}{describe(
+										updates.value.availability
+									)}{/if}
+							</span>
+						{/snippet}
+					</SettingsRow>
+					<SettingsRow label="Last checked">
+						{#snippet value()}
+							{#if updates.value?.settings.last_checked_at}
+								<RelativeTime iso={updates.value.settings.last_checked_at} />
+							{:else}
+								<span>Never</span>
+							{/if}
+						{/snippet}
+						{#snippet control()}
+							<ActionButton
+								disabled={!updates.value || releaseReason !== null}
+								describedby={releaseReason ? 'update-reason' : undefined}
+								onclick={() => void checkNow()}
+							>
+								Check now
+							</ActionButton>
+						{/snippet}
+						{#snippet note()}
+							{#if updateError}<span role="alert">{updateError}</span>{/if}
+						{/snippet}
+					</SettingsRow>
+					<SettingsRow label="Update">
+						{#snippet value()}
+							<!-- Only the stage is announced, never each percent. -->
+							<span id="update-stage" class="stage" role="status">{stage}</span>
+							{#if installing && !downloaded}
+								<span class="installing">
+									<progress
+										aria-label="Update download"
+										max={installing.total ?? undefined}
+										value={installing.total ? installing.downloaded : undefined}
+									></progress>
+									{#if percent !== null}<span>{percent}%</span>{/if}
 								</span>
-								<span class="path">{record.backup}</span>
+							{:else if !installed && !installing && !failed}
+								<span>
+									Downloads, verifies, and installs the newest release, with the CLI inside it.
+								</span>
+							{/if}
+						{/snippet}
+						{#snippet control()}
+							{#if installed}
+								<ActionButton primary onclick={() => void restart()}>
+									Restart Orc Notes
+								</ActionButton>
+							{:else}
+								<ActionButton
+									disabled={!newer || releaseReason !== null || installing !== null}
+									describedby={releaseReason ? 'update-reason' : undefined}
+									onclick={() => void installUpdate()}
+								>
+									Update app
+								</ActionButton>
+							{/if}
+						{/snippet}
+					</SettingsRow>
+				{/if}
+			</SettingsGroup>
+		</div>
+
+		{#if versions.value}
+			{@const v = versions.value}
+			<SettingsGroup id="versions-title" title="Versions">
+				<SettingsRow label="Desktop app">
+					{#snippet value()}<span class="v">{v.app.version}</span>{/snippet}
+				</SettingsRow>
+				<SettingsRow label="orcnotes CLI">
+					{#snippet value()}
+						{#if v.cli.found}
+							<span class="v">{v.cli.version ?? 'unknown version'}</span>
+							<span class={['state', { warn: v.cli.matches === false }]}>
+								{v.cli.matches === false ? `not the app's ${v.app.version}` : 'matches the app'}
+							</span>
+						{:else}
+							<span>Not found on your login shell's <code>PATH</code></span>
+						{/if}
+					{/snippet}
+					{#snippet note()}
+						{#if v.cli.path}<span class="path">{v.cli.path}</span>{/if}
+					{/snippet}
+				</SettingsRow>
+				{#each v.skills as skill (skill.harness)}
+					<SettingsRow label={`${harnessName(skill.harness)} skill`}>
+						{#snippet value()}
+							{#if skill.installed}
+								<span class="v">{skill.version ?? 'unknown version'}</span>
+								{#if skill.content}<span class="hash">{skill.content}</span>{/if}
+								{#if skill.copy === 'current' && v.skill}
+									<span class={['state', { warn: v.skill.acknowledged === false }]}>
+										{v.skill.acknowledged === false
+											? 'not yet acknowledged by an agent'
+											: v.skill.acknowledged
+												? 'acknowledged'
+												: ''}
+									</span>
+								{:else if skill.copy === 'outdated'}
+									<span class="state warn">older than the app's {v.app.version}</span>
+								{:else if skill.copy === 'newer'}
+									<span class="state">newer than the app's {v.app.version}</span>
+								{/if}
+							{:else}
+								<span>Not installed</span>
+							{/if}
+						{/snippet}
+						{#snippet control()}
+							<SkillManager
+								{skill}
+								appVersion={v.app.version}
+								onchange={() => void versions.refetch()}
+								onmessage={(message) => (skillMessage = message)}
+							/>
+						{/snippet}
+						{#snippet note()}
+							<span class="path">{skill.path}</span>
+							{#if skillMessage}
+								<span class="message" role={skillMessage.kind === 'error' ? 'alert' : undefined}>
+									{skillMessage.text}
+								</span>
+							{/if}
+						{/snippet}
+					</SettingsRow>
+				{/each}
+				<SettingsRow label="Project copies">
+					{#snippet value()}
+						{#if (v.project_copies ?? []).length === 0}
+							<span>None out of date</span>
+						{:else}
+							<ul class="copies">
+								{#each v.project_copies ?? [] as copy (copy.path)}
+									<li>
+										<span class="ws">{copy.workspace}</span>
+										<span class="state warn">{copy.copy}</span>
+										<span class="path">{copy.path}</span>
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					{/snippet}
+					{#snippet note()}
+						{#if (v.project_copies ?? []).length > 0}
+							The CLI refuses writes in these repositories until each copy is replaced with the
+							app's skill or removed.
+						{/if}
+					{/snippet}
+				</SettingsRow>
+				{#snippet footer()}
+					{#if mismatch}<p role="note">{mismatch}</p>{/if}
+				{/snippet}
+			</SettingsGroup>
+
+			{#if v.about}
+				{@const about = v.about}
+				<div class="about" {@attach scrollWhenAsked}>
+					<SettingsGroup id="about-title" title="About">
+						<SettingsRow label="Version">
+							{#snippet value()}<span class="v">Orc Notes {v.app.version}</span>{/snippet}
+						</SettingsRow>
+						<SettingsRow label="Licence">
+							{#snippet value()}<span>{about.license}</span>{/snippet}
+						</SettingsRow>
+						<SettingsRow label="Repository">
+							{#snippet value()}
+								<!-- The repository is a web page the opener shows in the browser, not an app route. -->
+								<!-- eslint-disable svelte/no-navigation-without-resolve -->
+								<a
+									href={about.repository}
+									onclick={(event) => {
+										event.preventDefault();
+										openUrl(about.repository).catch(() =>
+											toasts.error(`Couldn't open ${about.repository}`)
+										);
+									}}
+								>
+									{about.repository.replace(/^https:\/\//, '')}
+								</a>
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
 							{/snippet}
 						</SettingsRow>
-					{/if}
-				</SettingsGroup>
-			</div>
+						<SettingsRow label="Data folder">
+							{#snippet value()}<span class="path">{about.data_dir}</span>{/snippet}
+							{#snippet control()}
+								<ActionButton onclick={() => void reveal()}>
+									{linux ? 'Show in Files' : 'Reveal in Finder'}
+								</ActionButton>
+							{/snippet}
+						</SettingsRow>
+						{#if moved.value}
+							{@const record = moved.value}
+							<SettingsRow label="Moved from OR Notes">
+								{#snippet value()}
+									<span>
+										Moved <RelativeTime iso={record.moved_at} />; the untouched original is at
+									</span>
+									<span class="path">{record.backup}</span>
+								{/snippet}
+							</SettingsRow>
+						{/if}
+					</SettingsGroup>
+				</div>
+			{/if}
 		{/if}
-	{/if}
+	</div>
 </div>
 
 <style>
@@ -497,6 +503,8 @@
 		flex: 1;
 		min-height: 0;
 		overflow: auto;
+	}
+	.column {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-6);

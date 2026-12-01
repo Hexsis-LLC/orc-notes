@@ -37,6 +37,9 @@
 	.row {
 		display: grid;
 		grid-template-columns: 200px minmax(0, 1fr) auto;
+		grid-template-areas:
+			'label value control'
+			'. note note';
 		column-gap: var(--space-4);
 		/* A label lines up with the first line of a value that wraps. */
 		align-items: baseline;
@@ -48,13 +51,16 @@
 		border-top: 1px solid var(--line);
 	}
 	.label {
+		grid-area: label;
 		color: var(--text);
 	}
 	.value {
+		grid-area: value;
 		min-width: 0;
 		color: var(--text-2);
 	}
 	.control {
+		grid-area: control;
 		display: flex;
 		align-items: center;
 		justify-content: flex-end;
@@ -65,10 +71,25 @@
 		align-self: center;
 	}
 	.note {
-		grid-column: 2 / 4;
+		grid-area: note;
 		margin-top: var(--space-1);
 		font: var(--type-meta);
 		color: var(--text-3);
 		text-wrap: pretty;
+	}
+	/* In a narrow group the label sits above its value, with the control on
+	   the label's line at the right, so the value has the row's whole width
+	   (FR-019). */
+	@container settings-group (max-width: 559.98px) {
+		.row {
+			grid-template-columns: minmax(0, 1fr) auto;
+			grid-template-areas:
+				'label control'
+				'value value'
+				'note note';
+		}
+		.value:not(:empty) {
+			margin-top: var(--space-1);
+		}
 	}
 </style>
