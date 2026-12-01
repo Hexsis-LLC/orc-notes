@@ -4,7 +4,7 @@
   "executionId": "2026-11-30T19-55-25-272Z",
   "trackId": "sync-service",
   "status": "in_progress",
-  "checkpoint": "P1:running",
+  "checkpoint": "T2.5:completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "phase",
@@ -24,15 +24,15 @@
       "kind": "phase",
       "phaseId": "P1",
       "dependencies": [],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "de70ef7",
+      "mergeCommit": "de70ef7",
+      "verification": "Every P1 task completed: T1.1-T1.7 product commits merged to main through PR #68 (de70ef7) after task check passed and review rounds 1-3; T1.8 manual verification (AC-011) recorded passed on Dokploy at https://orc.ex3.dev on 2026-12-01.",
+      "approval": "Phase approval mode: the phase barrier T1.8 was approved by the orchestrator relaying the owner's deployment and checks of 2026-12-01.",
       "blocker": null
     },
     "T1.1": {
@@ -352,15 +352,15 @@
         "T1.6",
         "T1.7"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "de70ef7",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "AC-011 on Dokploy, 2026-12-01: the owner deployed the service from main (build 0.3.1; crates/ and deploy/ unchanged from de70ef7 through d8b0765) at https://orc.ex3.dev behind Dokploy's Traefik with a Let's Encrypt certificate, and the orchestrator checked it. /healthz 200 ok (about 0.4s total from the orchestrator's Mac, 0.13s after TLS); plain HTTP 301 to HTTPS. / 303 to /sign-in with the CSP, no-referrer, nosniff and DENY headers; /v1/connect and /v1/stream 401 without a token. The owner signed in with the admin secret and added machine `check`; its connect token answered 200 on POST /v1/connect in 0.41s with keys machine, machines, service, token, slot 1. GET /v1/stream with the machine token: HTTP/2 200, text/event-stream, no-cache, x-accel-buffering: no, no content-encoding; hello and machines at 0.45s, keep-alives at 15.45s, 30.45s and 45.45s, so Traefik doesn't buffer. Round trip recorded: about 0.4s. Cloudflare's proxied record gave an invalid-certificate error; switched to DNS only, and every check above went straight to the server. Not in the relayed report: a five-minute stream hold (45s observed) and a request refused after removing `check`; AC-006's automated tests cover removal.",
+      "approval": "Recorded as passed on the orchestrator's instruction (T3 thread 1eba98bb), relaying the owner's deployment and the orchestrator's checks of 2026-12-01, under phase approval mode.",
       "blocker": null
     },
     "P2": {
@@ -370,7 +370,7 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "running",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
@@ -389,16 +389,54 @@
       "dependencies": [
         "P1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "43a3bdb",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "task check passed on the staged tree (front end, names, fmt, clippy -D warnings, every Rust test, desktop tests). crates/orcnotes/tests/sync_connect.rs: 32 Given/When/Then tests against the phase 1 service started in process (connect, sync.json, 0600 token, status answered/unreachable/removed, disconnect, SYNC_URL_NOT_HTTPS, SYNC_TOKEN_INVALID, SYNC_SERVICE_UNREACHABLE, SYNC_ALREADY_CONNECTED, SYNC_MACHINE_REMOVED with advice run and retried). Contract, skill-text, and dependency-graph tests updated and passing.",
+      "approval": "Phase approval mode: regular phase work runs autonomously under the approved plan (revision 3); the implement invocation came from the orchestrator's brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "New crate crates/orcnotes-sync-client (ureq 3.5.2, rustls-no-provider + platform-verifier + json, rustls 0.23.46 with ring as an explicit dependency so ureq bundles no webpki-roots). Connect/status/disconnect live there so the CLI and the app share them; the core holds sync.json and sync-token (core::sync::settings) and stays network-free.",
+          "sync commands are Kind::Skills (manage Orc Notes itself), so neither the skill gate nor SYNC_MACHINE_REMOVED holds them; ADR 0006 exemption list gains them.",
+          "SYNC_MACHINE_REMOVED is set when sync status (or, from T2.2, the app's stream) hears MACHINE_REMOVED; writes check sync.json before running.",
+          "Disconnect keeps last_disconnect {at, reason, service_url, machine_name} in sync.json rather than a table, so T2.1 needs no migration; it reaches no network.",
+          "Client retries a 502 once at once; a connect whose retry gets CONNECT_TOKEN_INVALID says the first try may have used the token.",
+          "dependency_graph.rs now walks each workspace member's normal dependencies from its Cargo.toml, so the CLI can dev-depend on the service for in-process tests; a guard test checks the CLI still reaches orcnotes-sync-client.",
+          "New codes SYNC_URL_NOT_HTTPS, SYNC_TOKEN_INVALID, SYNC_SERVICE_UNREACHABLE, SYNC_ALREADY_CONNECTED, SYNC_MACHINE_REMOVED sit before STALE_SESSIONS; disconnect when not connected is NO_CHANGE."
+        ],
+        "failedApproaches": [
+          "ureq's rustls feature pulls webpki-roots; replaced with rustls-no-provider and an explicit ring provider."
+        ],
+        "openQuestions": [],
+        "nextAction": "T2.2: the app's sync worker and Settings › Sync.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-sync-client/src/connection.rs",
+            "sha256": "fdd26ae910d7c863d991a8310018c28b97ba2cbfbc9b30694167485a618af2ea"
+          },
+          {
+            "path": "crates/orcnotes-sync-client/src/lib.rs",
+            "sha256": "0748a9cb4b23d680b4ec08cd104128e2a26493bded19e5ee5b8841885461959b"
+          },
+          {
+            "path": "crates/orcnotes/src/commands/sync.rs",
+            "sha256": "1742cda1413d67be8e76febf856c6ebbe8231384e23fba6fd0e91f842e691f3c"
+          },
+          {
+            "path": "crates/orcnotes/tests/sync_connect.rs",
+            "sha256": "b728cba4431dcc94e49f72ccddcda010ff38c352e7b3d12d22b818ceb2d0072f"
+          },
+          {
+            "path": "crates/orcnotes-sync-server/tests/dependency_graph.rs",
+            "sha256": "89c35d31b5da8ad7898508754411e5673281ffe8a12787f98b9bbc62690a3c37"
+          }
+        ]
+      }
     },
     "T2.2": {
       "commitGroup": "app-connect",
@@ -409,16 +447,47 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "f41577a",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "task check passed. apps/desktop/src-tauri/tests/sync.rs: 16 Given/When/Then tests against the phase 1 service in process (backoff 1,2,4,8,16,30; off when not connected; live and listed live; sees an added machine; retries when the service stops; removed marks sync.json; disconnect drops the stream and the service stops holding it; already connected refused). SyncSettings.svelte.test.ts: 8 Vitest tests (connect form, refusal shown, live and others listed, disconnect, retrying, sync-changed re-read). Boundary, ipc, front-end pinned lists, and the views' no-work-changing test updated; svelte-autofixer clean.",
+      "approval": "Phase approval mode: regular phase work under the approved plan (revision 3), invoked by the orchestrator's brief.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Worker in apps/desktop/src-tauri/src/sync.rs on a std thread, blocking reads through orcnotes-sync-client::stream with a 40 s per-read limit; reconnect waits 1,2,4,8,16,30 s; a stream that was live reconnects after 1 s.",
+          "stream::next_item surfaces keep-alives so the worker checks for a connect or disconnect at least every 15 s; sync_connect/sync_disconnect set Connecting/Off at once and bump a generation the worker watches.",
+          "MACHINE_REMOVED on the stream calls connection::mark_removed, so the CLI's writes refuse too; TOKEN_INVALID shows token_replaced and waits.",
+          "sync_status makes no request: it reads sync.json and the worker's state; machines come from the stream's hello and machines events.",
+          "The app's Disconnect records the reason 'Disconnected in the app’s Settings.' rather than asking, the app being friendly where the CLI is strict.",
+          "Phase 2's worker applies nothing; ADR 0007 note dated 2026-12-01 records 34 commands and the unchanged CSP."
+        ],
+        "failedApproaches": [
+          "A test waiting for the worker to drop its stream on disconnect timed out against the service's 15 s keep-alive; the test service now sends keep-alives every 200 ms, and the command sets Off at once."
+        ],
+        "openQuestions": [
+          "Manual: both machines Live in the web UI and both apps (AC-013) is the owner's check at T2.6."
+        ],
+        "nextAction": "T2.3: schema 6.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/sync.rs",
+            "sha256": "7c1b11f94d37f2346b0a0b1f551da8d7829ef08c631bdd55ce1a581553c3b4c8"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/sync.rs",
+            "sha256": "d756d8aab2bedc0c4f4a5c0b33a978f44552d223bbc9a020c467807f7fa8fa17"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/settings/SyncSettings.svelte",
+            "sha256": "e45e355adca611bd87c9df0a54733ad6327025bb836b18821b8019c2e51917c3"
+          }
+        ]
+      }
     },
     "T2.3": {
       "commitGroup": "schema-6",
@@ -429,16 +498,56 @@
         "P1",
         "T2.1"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "9453fca",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "task check passed (one earlier run lost three CLI processes to a signal under load; the suite passed three times alone and task check passed on the rerun). crates/orcnotes-core/tests/schema_6.rs (16): schema 5 database with work migrates with a v5 backup first, gids on every synced row, instruction number = row ID, no machine, history op/written_on/applied_at null, threshold event kept, no machine invented; unconnected entries number as before with a gid and applied_at but no op; connected slot 3 numbers e3, e13, an instruction ending in 3, session records the machine, versions name machine and op. crates/orcnotes/tests/identity.rs (14): slot 2 numbers e2/e12/f2, --runs-on a connected machine, session records this machine, MACHINE_UNKNOWN and its advice run, machine add twice NO_CHANGE, idle-after setting event, WORKSPACE_NOT_LINKED and its advice run, link refused for a checkout with its own workspace. Read-only range pinned at 3 to 6; desktop schema tests read 6 directly and 3 to 5 through the copy.",
+      "approval": "Phase approval mode: regular phase work under the approved plan (revision 3).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Global IDs come from AFTER INSERT triggers calling orcnotes_gid(), registered on every core connection (sync::scope::register); the write scope (Store::write) gives one time per write (clock::now and the relative times) and either records fresh gids/numbers or hands back recorded ones on replay. No core INSERT changed.",
+          "checkpoints and checkpoint_items use orcnotes_fact_gid() (always fresh): facts travel in effects.",
+          "Entry/fog numbers via numbering::next (slot-based when connected, counter otherwise, counter kept above); instruction numbers via a trigger calling orcnotes_number(MAX(number)). i<N> now names instructions.number (= row ID for old rows).",
+          "machines table holds connected machines met (by service gid) and name-only ones; no unique name index, names checked in code. --runs-on lives on NextStep and entries.runs_on; Entry JSON gains runs_on only when set (skip_serializing_if) so existing pinned shapes hold.",
+          "workspaces.remote_url from .git/config origin, normalized (github.com/owner/name, lower case); WORKSPACE_NOT_LINKED when an unlinked workspace with that remote exists; workspace link refuses a checkout with its own workspace (WORKSPACE_EXISTS, the owner's choice) and a remote mismatch.",
+          "workspace_setting_events rebuilt so idle-after changes are kept (user_said nullable); set_settings writes them.",
+          "Raw rusqlite connections can't insert into synced tables (no such function); the CLI test helper env.sql now goes through Store::open."
+        ],
+        "failedApproaches": [
+          "Giving a gid in a raw-connection INSERT still fails: SQLite resolves the trigger's function when it prepares the statement."
+        ],
+        "openQuestions": [
+          "Which existing local workspaces sync once a machine connects is phase 3's: ops are recorded only on a connected machine, and a workspace made before connecting has no workspace.create op."
+        ],
+        "nextAction": "T2.4 and T2.5: the operation catalogue and replay.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/sync/scope.rs",
+            "sha256": "42b28e2b5aa11b4790970d15e3100b79dad33319d66aa6a999d997440dc87e10"
+          },
+          {
+            "path": "crates/orcnotes-core/src/schema.rs",
+            "sha256": "864e0a77182f7d4ea3fd0398f41a0487151693f9646d0ce283ead7a4035f03e3"
+          },
+          {
+            "path": "crates/orcnotes-core/src/machine.rs",
+            "sha256": "3cfd1aa155818e398c9309cfa88095d54c6d754ea2c48f44828bf1352ebbfa2f"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/schema_6.rs",
+            "sha256": "65d2dee55d64bbd6f2c420a1bb8cc828a151f9a4d6fd75b90e57dd989a5cba0f"
+          },
+          {
+            "path": "crates/orcnotes/tests/identity.rs",
+            "sha256": "c85bc7cd401ddc56e19985ded9ba120ee0f85f90bb7a28d6ea83f1b036026e4e"
+          }
+        ]
+      }
     },
     "T2.4": {
       "commitGroup": "operations",
@@ -449,16 +558,48 @@
         "P1",
         "T2.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "65cb15d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "task check passed. crates/orcnotes/tests/operations.rs (68): on a connected machine every write kind records one operation with its kind and words (init, session start/resume/close/reopen/delete/restore/keep, workspace set, instructions add/edit/remove/ack, workflow create/rename/delete/move-entries, status add/rename/set/merge/remove, transition add/set/remove, entry add/edit/status/workflow/move/next/touch/link/unlink/delete/restore/human-note set, fog add/edit/move/dismiss/promote, log add, friction add/settle/policy set/clear, checkpoint run/settle, machine add); the envelope's fields are pinned; new rows' gids and numbers, refs, expect (finishes, old text, old value), effects (pending start instruction, opened checkpoint), and file inputs are carried; machine_seq has no gaps; a refused write, reads, skills, sync status and disconnect record nothing; an unconnected machine records nothing. Core writes take their time from the write scope (T2.3).",
+      "approval": "Phase approval mode: regular phase work under the approved plan (revision 3).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "An operation's body is the command as given (words without --json/--verbose/--workspace) plus inputs read through read_text, new (tape), refs (gids of named rows), writer {name, slot, known}, expect, effects; kind = command name dotted (entry.add).",
+          "Recording happens in Context::store_write, which every write wrapper and the direct handler writes (init, instructions, friction policy, machine add) now use; only on a connected machine (scope::writer), once per command, in the first write that commits.",
+          "expect follows the plan's list: entry status/workflow (status before, finishes), workflow and status renames (exists), workspace set (old values), instructions edit/remove (old text, cadence), friction policy set/clear (old mode); others {}.",
+          "LOCAL_KINDS = workspace.link; Kind::Skills commands never record.",
+          "The CLI crate is now lib + bin so replay and tests run in process; the CARGO_BIN_NAME test moved to main.rs."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Phase 3: the app applies other machines' operations; replay lives in the orcnotes library (command code), so the app needs it as a library dependency or must run the bundled CLI to apply."
+        ],
+        "nextAction": "T2.5 recorded with the same commit; then phase 2's learning and the PR.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/src/operations.rs",
+            "sha256": "5edc601e4056361c1d05e64e57bb29093731a3e0c35bd4361df3e3618bf8fb1b"
+          },
+          {
+            "path": "crates/orcnotes/src/expect.rs",
+            "sha256": "3ee821ba560bd5fc3d7b6369acfc009cf8e30bd297e4adcace8f62130844b219"
+          },
+          {
+            "path": "crates/orcnotes/src/context.rs",
+            "sha256": "99d5059606d71a873347307b76b82b1e5aa3f278f78245a0bb6bd8de06611318"
+          },
+          {
+            "path": "crates/orcnotes/tests/operations.rs",
+            "sha256": "b9d5331134a507f8bb43692ccb95f34e0cd6466eb56f20f46a089b7d92fad622"
+          }
+        ]
+      }
     },
     "T2.5": {
       "commitGroup": "operations",
@@ -469,16 +610,36 @@
         "P1",
         "T2.4"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "65cb15d",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "task check passed. crates/orcnotes/tests/replay.rs: a connected machine's scripted day of work touching every write kind (over 40 kinds) is recorded, then replayed in order into an empty database through orcnotes::operations::replay; every operation applies, and every table but the machine's own (sync_outbox, sync_state, skill_acks) matches the writer's row for row, leaving out only repo_root and applied_at. Dropping the last operation from the replay makes three tables differ, so the comparison bites. Without sync, the existing suites pass; the only existing tests changed are the schema-version pins (5 to 6), the readable range (3 to 6), and the CLI test helper env.sql, which now opens the database through the core so the triggers' functions exist.",
+      "approval": "Phase approval mode: regular phase work under the approved plan (revision 3).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Replay parses the words with clap and runs commands::run in a replaying Context (workspace by gid, or the one the operation creates) inside scope::replay; Store::write defers to an active scope.",
+          "Holds are re-judged on replay in phase 2 and checked against effects (reconcile): any difference fails the replay; checkpoint gids are set from effects; a created workspace gets the writer's remote_url.",
+          "A command that commits and then reports a refusal (session close over close instructions) replays as applied."
+        ],
+        "failedApproaches": [
+          "The first script assumed sequential short IDs; on a connected machine IDs follow the slot, so the script uses the IDs each command returns."
+        ],
+        "openQuestions": [
+          "Phase 4 replaces re-judging holds with applying effects and checks expect; until then a replay on a machine with other state could re-judge differently and fail reconcile."
+        ],
+        "nextAction": "Record phase 2 learning, open the PR, and stop at T2.6 for the owner's manual check.",
+        "sources": [
+          {
+            "path": "crates/orcnotes/tests/replay.rs",
+            "sha256": "941cec572b54b8dca1c8e30c5fbf551f87b691be946f7baea57fea6a0e7ee46f"
+          }
+        ]
+      }
     },
     "T2.6": {
       "id": "T2.6",

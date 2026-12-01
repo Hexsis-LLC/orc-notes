@@ -125,4 +125,53 @@ Searched every doc, ADR, dated record, the skill, `README.md`, `AGENTS.md`, and 
 ### Phase completion
 
 - Commit: pending. Product commits `b742024` (service-core), `775fb2e` (machine-api), `7659230` (web-ui), `2f1b319` (limits), `7ee5456` (deploy), and `1c2e481` (decisions); `task check` passed on that tree. After `origin/main` (`c6c3a91`, PR #61) was merged in, `task check` failed once: `when_it_sends_more_than_its_burst_then_it_is_rate_limited` raced the bucket's refill of 20 a second. `1c39d84` stops the test clock (`ShiftedClock::stop`) in both rate-limit tests and widens the keep-alive test's window; `task check` then passed.
-- Human verification: pending. T1.8 waits for the owner's AC-011 checks on Coolify or Dokploy.
+- Human verification: passed, recorded 2026-12-01 against `de70ef7` (PR #68's merge; `crates/` and `deploy/` unchanged through `d8b0765`). The owner deployed build 0.3.1 from `main` on Dokploy at `https://orc.ex3.dev`, behind Dokploy's Traefik with Let's Encrypt, and the orchestrator checked AC-011: `/healthz` 200 in about 0.4 s from the orchestrator's Mac (0.13 s after TLS), HTTP 301 to HTTPS, the security headers, 401 without a token, sign-in, a machine `check` connecting in 0.41 s with slot 1, and `/v1/stream` over HTTP/2 with `hello` and `machines` at 0.45 s and keep-alives at 15.45, 30.45, and 45.45 s, so Traefik doesn't buffer. Not in the relayed report: a five-minute hold and a refusal after removal.
+- **Cloudflare:** a proxied (orange-cloud) record gave an invalid-certificate error until the owner switched it to DNS only. Behind Cloudflare's proxy the rate limits would also count Cloudflare's edge address, since the service reads the last `X-Forwarded-For` hop. Phase 2's guide recommends DNS only, or Full (strict) SSL with the proxy, and phase 2 adds no `CF-Connecting-IP` support (see phase 2's decisions).
+
+## Phase 2: Connecting machines, identity, and the operation catalogue
+
+### Inputs read
+
+- Phase 1's learning above, the Pattern Seed, the spec and plan (revision 3), `plan-v4.md`, ADRs 0002 to 0007, 0010, and 0015 to 0018, `docs/development/writing-tests.md`, `cli.md`, `desktop-app.md`, and the code the phase changes.
+
+### Task observations
+
+- T2.1 (`43a3bdb`): `crates/orcnotes-sync-client`, on ureq 3.5.2 (`rustls-no-provider`, `platform-verifier`, `json`) with rustls 0.23.46 and ring as an explicit dependency, so ureq brings no bundled root certificates. `orcnotes sync connect`, `sync status`, and `sync disconnect --reason` call its `connection` module, which the app shares; the core keeps `sync.json` and the 0600 `sync-token` (`core::sync::settings`) and makes no request. The `sync` commands are `Kind::Skills`, so neither the skill gate nor `SYNC_MACHINE_REMOVED` holds them. A 502 is retried once at once; a connect whose retry is refused says the first try may have used the token.
+- T2.2 (`f41577a`): the app's sync worker (`src-tauri/src/sync.rs`) holds the stream on its own thread, reading keep-alives too (`stream::Item::KeepAlive`), so a connect or disconnect is noticed within 15 seconds; reconnect waits 1, 2, 4, 8, 16, then 30 seconds, and a 40-second read limit catches silence. `sync_status` makes no request. Settings › Sync is `SyncSettings.svelte`; the app's Disconnect records a fixed reason rather than asking.
+- T2.3 (`9453fca`): schema 6. Global IDs come from insert triggers calling functions every core connection registers (`sync::scope::register`); `Store::write` runs each write in one scope with one time, and the scope records new rows' IDs and numbers, or hands back recorded ones on replay. No insert in the core changed. Short IDs by slot (`numbering.rs`, `instructions.number` through a trigger); machines, `--runs-on`, `machine add`, `workspace link` with `WORKSPACE_NOT_LINKED`, and idle-after setting events.
+- T2.4 and T2.5 (`65cb15d`): operations record the command as given, with file inputs, `new`, `refs`, `expect`, and `effects`, in `Context::store_write`; replay parses the words and runs the same command code in the operation's scope (`orcnotes::operations::replay`). The CLI crate is a library too. `tests/replay.rs` replays a recorded day of work touching every write kind into an empty database, and every table but the machine's own matches.
+
+### Licences of the new crates (NFR-006)
+
+Read from each crate's `Cargo.toml` in the registry on 2026-12-01; all are MIT-compatible.
+
+| Crate | Version | Licence |
+| --- | --- | --- |
+| ureq | 3.5.2 | MIT OR Apache-2.0 |
+| ureq-proto | 0.7.1 | MIT OR Apache-2.0 |
+| utf8-zero | 0.8.1 | MIT OR Apache-2.0 |
+| cookie_store (locked, not built) | 0.22.1 | MIT OR Apache-2.0 |
+| document-features (locked, not built) | 0.2.12 | MIT OR Apache-2.0 |
+| litrs (locked, not built) | 1.1.0 | MIT OR Apache-2.0 |
+
+Already in `Cargo.lock` and newly used: rustls 0.23.46 (Apache-2.0 OR ISC OR MIT), rustls-platform-verifier 0.7.1 (MIT OR Apache-2.0), ring 0.17.14, and uuid 1.29.3 (`v7`) in the core.
+
+### Decisions and corrections
+
+- **Cloudflare, from T1.8:** phase 2 adds no `CF-Connecting-IP` support. The service sits behind the platform's Traefik, so it can't tell Cloudflare's header from one a client made up, and trusting it would let anyone pick the address their rate limit counts. The deploy guide recommends a DNS-only record, or Full (strict) behind the proxy, and says the rate limits then count Cloudflare's edge (`d94261a`). The guide is written for anyone who self-hosts, and deploys from `main` until a release has `deploy/sync/`.
+- The dependency-graph test now follows each workspace member's normal dependencies from its `Cargo.toml`, so the CLI and the app can dev-depend on the service for in-process tests (AC-012); a guard checks the CLI still reaches the client.
+- A raw rusqlite connection can't insert into a synced table, since the trigger's function isn't registered there; the CLI tests' `env.sql` opens the database through the core.
+- Holds are re-judged on replay in phase 2 and checked against `effects`; phase 4 applies `effects` instead (FR-019).
+- Operations are recorded only on a connected machine, and a workspace created before connecting has no create operation.
+- The existing tests changed only where they pin the schema version (5 to 6), the app's readable range (3 to 6), and the command and code lists; no behaviour test changed.
+
+### Open questions for later phases
+
+- **Phase 3, the app applying operations:** replay runs command code in the `orcnotes` library. The app either depends on that library or applies through the bundled CLI.
+- **Phase 3, workspaces from before connecting:** they have no create operation, so other machines can't replay their later operations. Phase 3 has to choose: send a snapshot, or sync only workspaces made while connected. Which local workspaces join sync may be the owner's call.
+
+### Phase completion
+
+- Product commits `43a3bdb` (cli-connect), `f41577a` (app-connect), `9453fca` (schema-6), `65cb15d` (operations), with `d94261a` (the deploy guide) and `d4629c0` (`skills-lock.json` from `task setup`); `task check` passed before each.
+- Human verification: pending. T2.6 waits for the owner to connect the MacBook and the Arch laptop from the CLI and from Settings › Sync to the deployed service, see both Live in the web UI and both apps, read `sync status`, and read the migration's backup and the replay test.
+
