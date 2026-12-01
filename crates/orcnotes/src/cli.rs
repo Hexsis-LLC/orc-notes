@@ -1693,13 +1693,3 @@ pub fn command_name(matches: &clap::ArgMatches) -> String {
     }
     names.join(" ")
 }
-
-#[cfg(test)]
-mod tests {
-    // The binary's name comes from the Cargo manifest, which can't read
-    // `names`; this keeps the two together (rename track FR-002).
-    #[test]
-    fn given_the_cli_binary_then_its_name_is_the_named_cli() {
-        assert_eq!(env!("CARGO_BIN_NAME"), orcnotes_core::names::CLI);
-    }
-}

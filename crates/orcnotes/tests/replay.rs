@@ -1,0 +1,657 @@
+//! Replaying a recorded stream (sync-service FR-015, AC-014, NFR-005): the
+//! operations a connected machine records, replayed into an empty database
+//! in order, reproduce its rows, versions, and events, apart from what only
+//! the writing machine keeps: its checkout's path, when each row was
+//! applied here, its skill acknowledgements, and its sync bookkeeping.
+
+mod support;
+
+use orcnotes_core::Store;
+use serde_json::Value;
+use support::sync_service::SyncService;
+use support::{Env, noted, noted_json};
+
+/// The tables a replay must reproduce: every table but the machine's own.
+fn replayed_tables(conn: &rusqlite::Connection) -> Vec<String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table'
+              AND name NOT IN ('sync_outbox', 'sync_state', 'skill_acks', 'sqlite_sequence')
+              ORDER BY name",
+        )
+        .unwrap();
+    stmt.query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+/// The columns only the machine that applied a row keeps.
+const LOCAL_COLUMNS: &[&str] = &["repo_root", "applied_at"];
+
+/// Every row of every replayed table, as text, without the local columns.
+fn rows(conn: &rusqlite::Connection) -> Vec<(String, Vec<String>)> {
+    let mut all = Vec::new();
+    for table in replayed_tables(conn) {
+        let columns: Vec<String> = conn
+            .prepare(&format!("SELECT name FROM pragma_table_info('{table}')"))
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<Vec<String>>>()
+            .unwrap()
+            .into_iter()
+            .filter(|column| !LOCAL_COLUMNS.contains(&column.as_str()))
+            .collect();
+        let select = columns
+            .iter()
+            .map(|column| format!("quote(\"{column}\")"))
+            .collect::<Vec<_>>()
+            .join(" || '|' || ");
+        let mut stmt = conn
+            .prepare(&format!("SELECT {select} FROM \"{table}\" ORDER BY rowid"))
+            .unwrap();
+        let values: Vec<String> = stmt
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        all.push((table, values));
+    }
+    all
+}
+
+/// Runs a write with `--json`, requiring success.
+fn ok(env: &Env, args: &[&str]) -> Value {
+    let mut all = vec!["--json"];
+    all.extend_from_slice(args);
+    let run = env.run(&all);
+    assert_eq!(
+        run.code, 0,
+        "orcnotes {all:?} failed: {}{}",
+        run.stdout, run.stderr
+    );
+    run.json()
+}
+
+/// A connected machine's day of work, touching every kind of write. It
+/// names entries, fog, and instructions by the IDs each command gives,
+/// since a connected machine numbers them in its slot.
+fn work(env: &Env) {
+    let s1 = |args: &[&str]| {
+        let mut all = vec!["--session", "s1"];
+        all.extend_from_slice(args);
+        ok(env, &all)
+    };
+    let id = |value: Value, key: &str| value["data"][key]["id"].as_str().unwrap().to_owned();
+    ok(env, &["init"]);
+    ok(
+        env,
+        &["machine", "add", "buildbox", "--reason", "The build box."],
+    );
+    let started = ok(env, &["session", "start", "s1", "--harness", "claude-code"]);
+    let start_instruction = started["instructions"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    s1(&[
+        "instructions",
+        "ack",
+        &start_instruction,
+        "--note",
+        "Read it.",
+    ]);
+    s1(&["checkpoint", "run"]);
+    s1(&["checkpoint", "settle", "c1.1", "--outcome", "none"]);
+    s1(&[
+        "workspace",
+        "set",
+        "--idle-after",
+        "3d",
+        "--drift-after",
+        "5",
+        "--user-said",
+        "Five.",
+    ]);
+    let added = id(
+        s1(&[
+            "instructions",
+            "add",
+            "Say what you did.",
+            "--layer",
+            "workspace",
+            "--cadence",
+            "every:50",
+        ]),
+        "instruction",
+    );
+    s1(&[
+        "instructions",
+        "edit",
+        &added,
+        "--text",
+        "Say what you did, briefly.",
+    ]);
+    s1(&["workflow", "create", "review"]);
+    s1(&[
+        "workflow", "status", "add", "review", "shipped", "--group", "done",
+    ]);
+    s1(&[
+        "workflow",
+        "transition",
+        "add",
+        "review",
+        "--from",
+        "any",
+        "--to",
+        "shipped",
+    ]);
+    s1(&[
+        "workflow", "status", "add", "review", "open", "--group", "todo",
+    ]);
+    s1(&[
+        "workflow", "status", "add", "review", "parked", "--group", "waiting",
+    ]);
+    s1(&[
+        "workflow",
+        "transition",
+        "add",
+        "review",
+        "--from",
+        "open",
+        "--to",
+        "parked",
+    ]);
+    s1(&[
+        "workflow",
+        "transition",
+        "set",
+        "review",
+        "--from",
+        "open",
+        "--to",
+        "parked",
+        "--requires-reason",
+    ]);
+    s1(&["workflow", "status", "rename", "review", "parked", "held"]);
+    s1(&[
+        "workflow",
+        "status",
+        "set",
+        "review",
+        "held",
+        "--position",
+        "1",
+    ]);
+    s1(&["workflow", "rename", "review", "reviews"]);
+    let build = id(
+        s1(&[
+            "entry",
+            "add",
+            "Build it",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--body",
+            "First.\n",
+            "--next-step",
+            "Start.",
+            "--next-by",
+            "agent",
+        ]),
+        "entry",
+    );
+    let child = id(
+        s1(&[
+            "entry",
+            "add",
+            "Child",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--part-of",
+            &build,
+            "--next-step",
+            "Wait.",
+            "--next-by",
+            "subagent",
+            "--runs-on",
+            "buildbox",
+        ]),
+        "entry",
+    );
+    let ask = id(
+        s1(&[
+            "entry",
+            "add",
+            "Ask",
+            "--workflow",
+            "question",
+            "--status",
+            "open",
+            "--next-step",
+            "Ask it.",
+            "--next-by",
+            "agent",
+        ]),
+        "entry",
+    );
+    s1(&[
+        "entry",
+        "edit",
+        &build,
+        "--title",
+        "Build it well",
+        "--append",
+        "More.\n",
+    ]);
+    s1(&[
+        "entry",
+        "status",
+        &build,
+        "doing",
+        "--next-step",
+        "Keep going.",
+        "--next-by",
+        "agent",
+    ]);
+    s1(&[
+        "entry",
+        "next",
+        &child,
+        "--next-step",
+        "Build on Linux.",
+        "--next-by",
+        "subagent",
+        "--runs-on",
+        "buildbox",
+    ]);
+    s1(&["entry", "touch", &child, "--note", "Still waiting."]);
+    s1(&[
+        "entry",
+        "link",
+        &child,
+        "--blocked-by",
+        &ask,
+        "--reason",
+        "Needs the answer.",
+    ]);
+    s1(&[
+        "entry",
+        "unlink",
+        &child,
+        "--blocked-by",
+        &ask,
+        "--reason",
+        "Not needed.",
+    ]);
+    s1(&[
+        "entry",
+        "human-note",
+        "set",
+        &ask,
+        "--text",
+        &noted("Pick one."),
+    ]);
+    s1(&[
+        "entry",
+        "status",
+        &ask,
+        "asked",
+        "--human-note",
+        &noted("Pick one, A or B."),
+        "--next-step",
+        "Wait for the user.",
+        "--next-by",
+        "human",
+    ]);
+    s1(&[
+        "entry",
+        "status",
+        &ask,
+        "answered",
+        "--reason",
+        "They picked A.",
+    ]);
+    let unclear = id(
+        s1(&["fog", "add", "Unclear scope", "--entry", &build]),
+        "fog_item",
+    );
+    let another = id(s1(&["fog", "add", "Another"]), "fog_item");
+    s1(&[
+        "fog",
+        "edit",
+        &unclear,
+        "--title",
+        "Unclear scope of the build",
+    ]);
+    s1(&["fog", "dismiss", &another, "--reason", "Not real."]);
+    let promoted = id(
+        s1(&[
+            "fog",
+            "promote",
+            &unclear,
+            "--workflow",
+            "check",
+            "--status",
+            "todo",
+            "--next-step",
+            "Check it.",
+            "--next-by",
+            "agent",
+        ]),
+        "entry",
+    );
+    s1(&["log", "add", "Decided to build it.", "--entry", &build]);
+    s1(&[
+        "log",
+        "add",
+        "Will check later.",
+        "--follow-up",
+        "Check later",
+        "--follow-up-next",
+        "Check.",
+        "--follow-up-by",
+        "agent",
+        "--follow-up-workflow",
+        "check",
+        "--follow-up-status",
+        "todo",
+    ]);
+    s1(&[
+        "friction",
+        "add",
+        "error",
+        "--key",
+        "flaky-test",
+        "--note",
+        "Failed once.",
+    ]);
+    s1(&[
+        "friction",
+        "policy",
+        "set",
+        "error",
+        "surface",
+        "--scope",
+        "workspace",
+        "--user-said",
+        "Tell me.",
+    ]);
+    s1(&[
+        "friction",
+        "policy",
+        "clear",
+        "error",
+        "--scope",
+        "workspace",
+        "--user-said",
+        "Never mind.",
+    ]);
+    s1(&[
+        "entry",
+        "workflow",
+        &promoted,
+        "work",
+        "--status",
+        "todo",
+        "--next-step",
+        "Do it.",
+        "--next-by",
+        "agent",
+    ]);
+    let s2_started = ok(env, &["session", "start", "s2", "--harness", "codex"]);
+    let s2 = |args: &[&str]| {
+        let mut all = vec!["--session", "s2"];
+        all.extend_from_slice(args);
+        ok(env, &all)
+    };
+    for pending in s2_started["instructions"].as_array().unwrap() {
+        s2(&["instructions", "ack", pending["id"].as_str().unwrap()]);
+    }
+    s2(&["checkpoint", "run"]);
+    s2(&["checkpoint", "settle", "c1.1", "--outcome", "none"]);
+    s2(&[
+        "entry",
+        "move",
+        &child,
+        "--to-session",
+        "s2",
+        "--reason",
+        "Taking it over.",
+    ]);
+    s2(&[
+        "entry",
+        "status",
+        &child,
+        "dropped",
+        "--reason",
+        "Not needed now.",
+    ]);
+    s2(&["entry", "delete", &child, "--reason", "Tidy."]);
+    s2(&["entry", "restore", &child, "--reason", "Needed after all."]);
+    s1(&[
+        "workflow",
+        "move-entries",
+        "--from",
+        "check:todo",
+        "--to",
+        "work:todo",
+        "--reason",
+        "One workflow.",
+    ]);
+    s1(&[
+        "workflow", "status", "merge", "reviews", "held", "--into", "open", "--reason", "Simpler.",
+    ]);
+    s1(&[
+        "workflow",
+        "transition",
+        "add",
+        "reviews",
+        "--from",
+        "open",
+        "--to",
+        "shipped",
+    ]);
+    s1(&[
+        "workflow",
+        "transition",
+        "remove",
+        "reviews",
+        "--from",
+        "open",
+        "--to",
+        "shipped",
+    ]);
+    s1(&[
+        "entry",
+        "status",
+        &build,
+        "waiting",
+        "--next-step",
+        "Wait for the build.",
+        "--next-by",
+        "agent",
+    ]);
+    s1(&[
+        "workflow",
+        "status",
+        "set",
+        "work",
+        "waiting",
+        "--needs-human",
+        "--human-notes",
+        &write_notes(
+            env,
+            &noted_json(&format!("{{\"{build}\": \"Look at the build.\"}}")),
+        ),
+    ]);
+    s1(&["workflow", "delete", "reviews"]);
+    s1(&[
+        "instructions",
+        "remove",
+        &added,
+        "--reason",
+        "Done with it.",
+    ]);
+    close(env, "s2");
+    ok(
+        env,
+        &["session", "reopen", "s2", "--reason", "One more thing."],
+    );
+    // The reopen makes the start instruction pending again; the next write
+    // carries it out with --for.
+    let last = id(
+        s2(&[
+            "--for",
+            &start_instruction,
+            "entry",
+            "add",
+            "Last",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--next-step",
+            "Do.",
+            "--next-by",
+            "agent",
+        ]),
+        "entry",
+    );
+    s2(&[
+        "entry",
+        "status",
+        &last,
+        "dropped",
+        "--reason",
+        "Not needed.",
+    ]);
+    close(env, "s2");
+    ok(env, &["session", "delete", "s2", "--reason", "Done."]);
+    ok(env, &["session", "restore", "s2", "--reason", "Keep it."]);
+    ok(env, &["session", "resume", "s1"]);
+}
+
+/// Closes `session` as an agent does: the first close, refused over its
+/// close instructions, stores them pending; acknowledging each lets the
+/// second close through.
+fn close(env: &Env, session: &str) {
+    let refused = env.json(&["session", "close", session]);
+    if refused["ok"] == true {
+        return;
+    }
+    assert_eq!(
+        refused["error"]["code"], "INSTRUCTIONS_PENDING",
+        "{refused}"
+    );
+    for instruction in refused["error"]["details"]["instructions"]
+        .as_array()
+        .unwrap()
+    {
+        ok(
+            env,
+            &[
+                "--session",
+                session,
+                "instructions",
+                "ack",
+                instruction["id"].as_str().unwrap(),
+            ],
+        );
+    }
+    ok(env, &["session", "close", session]);
+}
+
+/// Writes `notes` to a file in the environment and returns its path.
+fn write_notes(env: &Env, notes: &str) -> String {
+    let path = env.root.path().join("notes.json");
+    std::fs::write(&path, notes).unwrap();
+    path.display().to_string()
+}
+
+/// A connected machine that did a day of work, and the operations it
+/// recorded.
+fn recorded() -> (SyncService, Env, Vec<Value>) {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    let mut env = Env::new();
+    env.settle_first_checkpoints = false;
+    env.fill_next_steps = false;
+    ok(
+        &env,
+        &["sync", "connect", &service.url(), "--token", &token],
+    );
+    work(&env);
+    let mut store = Store::open(&env.data).unwrap();
+    let operations = store.read(orcnotes::operations::outbox).unwrap();
+    (service, env, operations)
+}
+
+/// Replays `operations` into an empty database, in order.
+fn replayed(operations: &[Value]) -> (tempfile::TempDir, Result<(), String>) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    for (index, operation) in operations.iter().enumerate() {
+        let (back, result) =
+            orcnotes::operations::replay(store, operation, "2026-12-01T12:00:00.000Z");
+        store = back;
+        if let Err(error) = result {
+            return (
+                dir,
+                Err(format!(
+                    "operation {index} ({}): {error}",
+                    operation["kind"]
+                )),
+            );
+        }
+    }
+    (dir, Ok(()))
+}
+
+mod given_a_stream_a_connected_machine_recorded {
+    use super::*;
+
+    mod when_it_is_replayed_into_an_empty_database {
+        use super::*;
+
+        fn act() -> (Env, tempfile::TempDir, Result<(), String>) {
+            let (_service, env, operations) = recorded();
+            let (dir, result) = replayed(&operations);
+            (env, dir, result)
+        }
+
+        #[test]
+        fn then_every_operation_applies() {
+            let (_env, _dir, result) = act();
+            assert_eq!(result, Ok(()));
+        }
+
+        #[test]
+        fn then_its_rows_versions_and_events_are_the_writers() {
+            let (env, dir, _) = act();
+            let writer = rusqlite::Connection::open(env.data.join("orcnotes.db")).unwrap();
+            let replay = rusqlite::Connection::open(dir.path().join("orcnotes.db")).unwrap();
+            let (writer, replay) = (rows(&writer), rows(&replay));
+            let differing: Vec<&String> = writer
+                .iter()
+                .zip(&replay)
+                .filter(|(a, b)| a != b)
+                .map(|((table, _), _)| table)
+                .collect();
+            assert!(differing.is_empty(), "differing tables: {differing:?}");
+        }
+    }
+
+    #[test]
+    fn then_it_recorded_one_operation_per_write() {
+        let (_service, _env, operations) = recorded();
+        let kinds: std::collections::BTreeSet<&str> = operations
+            .iter()
+            .filter_map(|operation| operation["kind"].as_str())
+            .collect();
+        assert!(kinds.len() >= 40, "{kinds:?}");
+    }
+}

@@ -35,6 +35,13 @@ pub struct Context {
     /// envelope's `checkpoint` field and the text's `Checkpoint c<N> due:`
     /// block.
     checkpoint: Option<CheckpointDue>,
+    /// The operation the command records in its first write that commits,
+    /// on a connected machine (sync-service FR-015).
+    recording: Option<crate::operations::Recording>,
+    /// The operation the command replays, when it runs for one.
+    replaying: Option<crate::operations::Replaying>,
+    /// Whether a write of the command committed.
+    committed: bool,
 }
 
 impl Context {
@@ -48,7 +55,90 @@ impl Context {
             store: None,
             acting: None,
             checkpoint: None,
+            recording: None,
+            replaying: None,
+            committed: false,
         }
+    }
+
+    /// A context that records the command's operation, `kind` with the
+    /// command line's `words`, in its first write that commits, when this
+    /// machine is connected.
+    pub fn record_as(&mut self, kind: String, words: Vec<String>) {
+        crate::operations::record_inputs();
+        self.recording = Some(crate::operations::Recording {
+            kind,
+            words,
+            expect: serde_json::Value::Null,
+        });
+    }
+
+    /// A context that replays an operation into `store`: its workspace is the
+    /// one the operation names, not the current folder's.
+    pub fn replaying(
+        cli: &Cli,
+        command: String,
+        store: Store,
+        replaying: crate::operations::Replaying,
+    ) -> Context {
+        let mut ctx = Context::new(cli, command);
+        ctx.store = Some(store);
+        ctx.replaying = Some(replaying);
+        ctx
+    }
+
+    /// The store, given back after a replay.
+    pub fn into_store(self) -> Store {
+        self.store.expect("a replaying context holds its store")
+    }
+
+    /// Whether a write of the command committed.
+    pub fn committed(&self) -> bool {
+        self.committed
+    }
+
+    /// Runs `f` in one write transaction of the store, recording the
+    /// command's operation in it, or, when the command replays one,
+    /// checking the holds it raised against the operation's.
+    pub fn store_write<T>(&mut self, f: impl FnOnce(&Transaction<'_>) -> Result<T>) -> Result<T> {
+        let recording = self.recording.clone();
+        let replaying = self.replaying.clone();
+        let located = self.locator().ok();
+        let result = self.store()?.write(|tx| {
+            let located = located
+                .as_ref()
+                .and_then(|locator| workspace::find(tx, locator).ok())
+                .map(|found| found.id);
+            let tracked = recording.is_some() || replaying.is_some();
+            let before = if tracked {
+                Some(crate::operations::Before::capture(tx)?)
+            } else {
+                None
+            };
+            let expect = match &recording {
+                Some(recording) => {
+                    crate::expect::of(tx, &recording.kind, &recording.words, located)?
+                }
+                None => serde_json::Value::Null,
+            };
+            let value = f(tx)?;
+            if let (Some(recording), Some(before)) = (&recording, &before) {
+                let recording = crate::operations::Recording {
+                    expect,
+                    ..recording.clone()
+                };
+                crate::operations::record(tx, &recording, before, located)?;
+            }
+            if let (Some(replaying), Some(before)) = (&replaying, &before) {
+                crate::operations::reconcile(tx, replaying, before)?;
+            }
+            Ok(value)
+        });
+        if result.is_ok() {
+            self.committed = true;
+            self.recording = None;
+        }
+        result
     }
 
     pub fn log(&self, message: impl AsRef<str>) {
@@ -75,9 +165,35 @@ impl Context {
     }
 
     pub fn locator(&self) -> Result<Locator> {
+        if let Some(replaying) = &self.replaying {
+            return self.replay_locator(replaying);
+        }
         let locator = detect::locate(&self.cwd()?, self.workspace_flag.as_deref())?;
         self.log(format!("workspace: {locator:?}"));
         Ok(locator)
+    }
+
+    /// A replay's workspace: the one the operation names by global ID,
+    /// found by its name here, or the one the operation creates.
+    fn replay_locator(&self, replaying: &crate::operations::Replaying) -> Result<Locator> {
+        let found = match (&replaying.workspace_gid, &self.store) {
+            (Some(gid), Some(store)) => store
+                .connection()
+                .query_row("SELECT name FROM workspaces WHERE gid = ?1", [gid], |row| {
+                    row.get::<_, String>(0)
+                })
+                .ok(),
+            _ => None,
+        };
+        found
+            .or_else(|| replaying.created.as_ref().map(|(name, _)| name.clone()))
+            .map(Locator::Named)
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::WorkspaceNotFound,
+                    "the operation names a workspace this machine hasn't received",
+                )
+            })
     }
 
     /// The acting session's name for a write: `--session`, which every session
@@ -137,7 +253,7 @@ impl Context {
         f: impl FnOnce(&Transaction<'_>, &Workspace) -> Result<T>,
     ) -> Result<T> {
         let locator = self.locator()?;
-        self.store()?.write(|tx| {
+        self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
             f(tx, &workspace)
         })
@@ -257,7 +373,7 @@ impl Context {
         let name = self.acting_name()?;
         let locator = self.locator()?;
         let mut known = None;
-        let result = self.store()?.write(|tx| {
+        let result = self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
             let acting = session::acting(tx, &workspace, &name)?;
             known = Some(acting.name.clone());
@@ -279,7 +395,7 @@ impl Context {
     ) -> Result<T> {
         let locator = self.locator()?;
         let mut known = None;
-        let result = self.store()?.write(|tx| {
+        let result = self.store_write(|tx| {
             let workspace = workspace::find(tx, &locator)?;
             known = session::find(tx, &workspace, name)
                 .ok()

@@ -1,0 +1,1288 @@
+//! Every CLI write on a connected machine records its operation in the
+//! outbox, in its own transaction, not yet sent (sync-service FR-015,
+//! AC-014); nothing machine-local enters the outbox (FR-022); and a machine
+//! that isn't connected records nothing (NFR-002).
+
+mod support;
+
+use orcnotes_core::Store;
+use serde_json::Value;
+use std::collections::BTreeMap;
+use support::sync_service::SyncService;
+use support::{Env, noted, noted_json};
+
+fn ok(env: &Env, args: &[&str]) -> Value {
+    let mut all = vec!["--json"];
+    all.extend_from_slice(args);
+    let run = env.run(&all);
+    assert_eq!(
+        run.code, 0,
+        "orcnotes {all:?} failed: {}{}",
+        run.stdout, run.stderr
+    );
+    run.json()
+}
+
+fn outbox(env: &Env) -> Vec<Value> {
+    let mut store = Store::open(&env.data).unwrap();
+    store.read(orcnotes::operations::outbox).unwrap()
+}
+
+fn last(env: &Env) -> Value {
+    outbox(env).pop().expect("an operation")
+}
+
+/// A connected machine with the workspace, the session `s1` ready to
+/// write, and an entry, a question, and a fog item, whose IDs are under
+/// `build`, `ask`, and `fog`.
+struct Connected {
+    _service: SyncService,
+    env: Env,
+    ids: BTreeMap<&'static str, String>,
+}
+
+fn connected() -> Connected {
+    let service = SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    let mut env = Env::new();
+    env.settle_first_checkpoints = false;
+    env.fill_next_steps = false;
+    ok(
+        &env,
+        &["sync", "connect", &service.url(), "--token", &token],
+    );
+    ok(&env, &["init"]);
+    let started = ok(
+        &env,
+        &["session", "start", "s1", "--harness", "claude-code"],
+    );
+    let start = started["instructions"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    ok(&env, &["--session", "s1", "instructions", "ack", &start]);
+    ok(&env, &["--session", "s1", "checkpoint", "run"]);
+    ok(
+        &env,
+        &[
+            "--session",
+            "s1",
+            "checkpoint",
+            "settle",
+            "c1.1",
+            "--outcome",
+            "none",
+        ],
+    );
+    let id = |value: Value, key: &str| value["data"][key]["id"].as_str().unwrap().to_owned();
+    let build = id(
+        ok(
+            &env,
+            &[
+                "--session",
+                "s1",
+                "entry",
+                "add",
+                "Build",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+                "--next-step",
+                "Start.",
+                "--next-by",
+                "agent",
+            ],
+        ),
+        "entry",
+    );
+    let ask = id(
+        ok(
+            &env,
+            &[
+                "--session",
+                "s1",
+                "entry",
+                "add",
+                "Ask",
+                "--workflow",
+                "question",
+                "--status",
+                "open",
+                "--next-step",
+                "Ask.",
+                "--next-by",
+                "agent",
+            ],
+        ),
+        "entry",
+    );
+    let fog = id(
+        ok(&env, &["--session", "s1", "fog", "add", "Unclear"]),
+        "fog_item",
+    );
+    let mut ids = BTreeMap::new();
+    ids.insert("build", build);
+    ids.insert("ask", ask);
+    ids.insert("fog", fog);
+    ids.insert("start", start);
+    Connected {
+        _service: service,
+        env,
+        ids,
+    }
+}
+
+impl Connected {
+    /// `words` with each `{name}` replaced by the ID under it.
+    fn words(&self, words: &[&str]) -> Vec<String> {
+        words
+            .iter()
+            .map(|word| {
+                let mut word = (*word).to_owned();
+                for (name, id) in &self.ids {
+                    word = word.replace(&format!("{{{name}}}"), id);
+                }
+                word
+            })
+            .collect()
+    }
+
+    fn run(&self, words: &[&str]) -> Value {
+        let words = self.words(words);
+        let words: Vec<&str> = words.iter().map(String::as_str).collect();
+        ok(&self.env, &words)
+    }
+
+    /// Starts the session `s2` and acknowledges its start instructions.
+    fn start_s2(&self) {
+        let started = self.run(&["session", "start", "s2", "--harness", "codex"]);
+        for pending in started["instructions"].as_array().unwrap() {
+            self.run(&[
+                "--session",
+                "s2",
+                "instructions",
+                "ack",
+                pending["id"].as_str().unwrap(),
+            ]);
+        }
+    }
+
+    /// Closes `s2` as an agent does: a close refused over its close
+    /// instructions, each acknowledged, then the close.
+    fn close_s2(&self) {
+        let refused = self.env.json(&["session", "close", "s2"]);
+        if refused["ok"] == true {
+            return;
+        }
+        for instruction in refused["error"]["details"]["instructions"]
+            .as_array()
+            .unwrap()
+        {
+            self.run(&[
+                "--session",
+                "s2",
+                "instructions",
+                "ack",
+                instruction["id"].as_str().unwrap(),
+            ]);
+        }
+        self.run(&["session", "close", "s2"]);
+    }
+}
+
+/// A test that `words`, run after `before` on a connected machine, records
+/// one operation of `kind` whose words are the command's.
+macro_rules! records {
+    ($name:ident, $kind:literal, [$($before:expr),* $(,)?], $words:expr) => {
+        #[test]
+        fn $name() {
+            let connected = connected();
+            $(connected.run(&$before);)*
+            let words = connected.words(&$words);
+            connected.run(&$words);
+            let operation = last(&connected.env);
+            assert_eq!(
+                (operation["kind"].as_str(), &operation["body"]["words"]),
+                (Some($kind), &serde_json::json!(words))
+            );
+        }
+    };
+}
+
+mod given_a_connected_machine {
+    use super::*;
+
+    const S1: &str = "--session";
+
+    #[test]
+    fn when_a_workspace_is_initialised_then_it_records_it() {
+        let connected = connected();
+        let outside = connected.env.outside();
+
+        connected
+            .env
+            .run_with(&outside, &["init", "--workspace", "other", "--empty"], &[]);
+
+        assert_eq!(last(&connected.env)["kind"], "init");
+    }
+    records!(
+        when_a_session_starts_then_it_records_it,
+        "session.start",
+        [],
+        ["session", "start", "s2", "--harness", "codex"]
+    );
+    records!(
+        when_a_session_resumes_then_it_records_it,
+        "session.resume",
+        [],
+        ["session", "resume", "s1"]
+    );
+    #[test]
+    fn when_a_session_closes_then_it_records_it() {
+        let connected = connected();
+        connected.start_s2();
+
+        connected.close_s2();
+
+        assert_eq!(last(&connected.env)["kind"], "session.close");
+    }
+
+    #[test]
+    fn when_a_session_is_kept_then_it_records_it() {
+        let connected = connected();
+        connected.run(&[S1, "s1", "workspace", "set", "--idle-after", "3d"]);
+        connected.start_s2();
+        connected.env.sql(&format!(
+            "UPDATE sessions SET last_activity_at = '{}' WHERE name = 's2'",
+            orcnotes_core::clock::seconds_ago(4 * 86_400)
+        ));
+
+        connected.run(&["session", "keep", "s2", "--reason", "In use."]);
+
+        assert_eq!(last(&connected.env)["kind"], "session.keep");
+    }
+    records!(
+        when_a_workspace_setting_changes_then_it_records_it,
+        "workspace.set",
+        [],
+        [
+            S1,
+            "s1",
+            "workspace",
+            "set",
+            "--drift-after",
+            "4",
+            "--user-said",
+            "Four."
+        ]
+    );
+    records!(
+        when_an_instruction_is_added_then_it_records_it,
+        "instructions.add",
+        [],
+        [
+            S1,
+            "s1",
+            "instructions",
+            "add",
+            "Check.",
+            "--layer",
+            "workspace",
+            "--cadence",
+            "every:9"
+        ]
+    );
+    records!(
+        when_an_instruction_is_acknowledged_then_it_records_it,
+        "instructions.ack",
+        [["session", "resume", "s1"]],
+        [S1, "s1", "instructions", "ack", "{start}"]
+    );
+    records!(
+        when_a_workflow_is_created_then_it_records_it,
+        "workflow.create",
+        [],
+        [S1, "s1", "workflow", "create", "review"]
+    );
+    records!(
+        when_a_workflow_is_renamed_then_it_records_it,
+        "workflow.rename",
+        [],
+        [S1, "s1", "workflow", "rename", "check", "checks"]
+    );
+    records!(
+        when_a_status_is_added_then_it_records_it,
+        "workflow.status.add",
+        [],
+        [
+            S1,
+            "s1",
+            "workflow",
+            "status",
+            "add",
+            "work",
+            "review",
+            "--group",
+            "in_progress"
+        ]
+    );
+    records!(
+        when_a_status_is_renamed_then_it_records_it,
+        "workflow.status.rename",
+        [],
+        [
+            S1, "s1", "workflow", "status", "rename", "work", "waiting", "blocked"
+        ]
+    );
+    records!(
+        when_a_status_is_set_then_it_records_it,
+        "workflow.status.set",
+        [],
+        [
+            S1,
+            "s1",
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "doing",
+            "--position",
+            "1"
+        ]
+    );
+    records!(
+        when_a_transition_is_added_then_it_records_it,
+        "workflow.transition.add",
+        [],
+        [
+            S1,
+            "s1",
+            "workflow",
+            "transition",
+            "add",
+            "work",
+            "--from",
+            "todo",
+            "--to",
+            "waiting"
+        ]
+    );
+    records!(
+        when_a_transition_is_removed_then_it_records_it,
+        "workflow.transition.remove",
+        [],
+        [
+            S1,
+            "s1",
+            "workflow",
+            "transition",
+            "remove",
+            "work",
+            "--from",
+            "doing",
+            "--to",
+            "waiting"
+        ]
+    );
+    records!(
+        when_an_entry_is_added_then_it_records_it,
+        "entry.add",
+        [],
+        [
+            S1,
+            "s1",
+            "entry",
+            "add",
+            "More",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--next-step",
+            "Go.",
+            "--next-by",
+            "agent"
+        ]
+    );
+    records!(
+        when_an_entry_is_edited_then_it_records_it,
+        "entry.edit",
+        [],
+        [S1, "s1", "entry", "edit", "{build}", "--title", "Build it"]
+    );
+    records!(
+        when_an_entry_moves_status_then_it_records_it,
+        "entry.status",
+        [],
+        [
+            S1,
+            "s1",
+            "entry",
+            "status",
+            "{build}",
+            "doing",
+            "--next-step",
+            "Go.",
+            "--next-by",
+            "agent"
+        ]
+    );
+    records!(
+        when_an_entry_moves_workflow_then_it_records_it,
+        "entry.workflow",
+        [],
+        [
+            S1,
+            "s1",
+            "entry",
+            "workflow",
+            "{build}",
+            "check",
+            "--status",
+            "todo",
+            "--next-step",
+            "Check.",
+            "--next-by",
+            "agent"
+        ]
+    );
+    records!(
+        when_an_entry_gets_a_next_step_then_it_records_it,
+        "entry.next",
+        [],
+        [
+            S1,
+            "s1",
+            "entry",
+            "next",
+            "{build}",
+            "--next-step",
+            "Plan.",
+            "--next-by",
+            "agent"
+        ]
+    );
+    records!(
+        when_an_entry_is_touched_then_it_records_it,
+        "entry.touch",
+        [],
+        [
+            S1,
+            "s1",
+            "entry",
+            "touch",
+            "{build}",
+            "--note",
+            "Still on it."
+        ]
+    );
+    records!(
+        when_an_entry_is_linked_then_it_records_it,
+        "entry.link",
+        [],
+        [
+            S1,
+            "s1",
+            "entry",
+            "link",
+            "{build}",
+            "--related-to",
+            "{ask}"
+        ]
+    );
+    records!(
+        when_an_entry_is_unlinked_then_it_records_it,
+        "entry.unlink",
+        [[
+            S1,
+            "s1",
+            "entry",
+            "link",
+            "{build}",
+            "--related-to",
+            "{ask}"
+        ]],
+        [
+            S1,
+            "s1",
+            "entry",
+            "unlink",
+            "{build}",
+            "--related-to",
+            "{ask}",
+            "--reason",
+            "No."
+        ]
+    );
+    records!(
+        when_an_entry_is_dropped_and_deleted_then_it_records_the_delete,
+        "entry.delete",
+        [[
+            S1,
+            "s1",
+            "entry",
+            "status",
+            "{build}",
+            "dropped",
+            "--reason",
+            "No longer."
+        ]],
+        [S1, "s1", "entry", "delete", "{build}", "--reason", "Tidy."]
+    );
+    records!(
+        when_an_entry_is_restored_then_it_records_it,
+        "entry.restore",
+        [
+            [
+                S1,
+                "s1",
+                "entry",
+                "status",
+                "{build}",
+                "dropped",
+                "--reason",
+                "No longer."
+            ],
+            [S1, "s1", "entry", "delete", "{build}", "--reason", "Tidy."]
+        ],
+        [S1, "s1", "entry", "restore", "{build}", "--reason", "Back."]
+    );
+    records!(
+        when_a_human_note_is_set_then_it_records_it,
+        "entry.human-note.set",
+        [],
+        [
+            S1,
+            "s1",
+            "entry",
+            "human-note",
+            "set",
+            "{ask}",
+            "--text",
+            &noted("Pick one.")
+        ]
+    );
+    records!(
+        when_fog_is_added_then_it_records_it,
+        "fog.add",
+        [],
+        [S1, "s1", "fog", "add", "More fog"]
+    );
+    records!(
+        when_fog_is_edited_then_it_records_it,
+        "fog.edit",
+        [],
+        [S1, "s1", "fog", "edit", "{fog}", "--title", "Less unclear"]
+    );
+    records!(
+        when_fog_is_dismissed_then_it_records_it,
+        "fog.dismiss",
+        [],
+        [S1, "s1", "fog", "dismiss", "{fog}", "--reason", "Not real."]
+    );
+    records!(
+        when_fog_is_promoted_then_it_records_it,
+        "fog.promote",
+        [],
+        [
+            S1,
+            "s1",
+            "fog",
+            "promote",
+            "{fog}",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--next-step",
+            "Do.",
+            "--next-by",
+            "agent"
+        ]
+    );
+    records!(
+        when_a_log_line_is_added_then_it_records_it,
+        "log.add",
+        [],
+        [S1, "s1", "log", "add", "Decided.", "--entry", "{build}"]
+    );
+    records!(
+        when_friction_is_recorded_then_it_records_it,
+        "friction.add",
+        [],
+        [
+            S1, "s1", "friction", "add", "error", "--key", "flaky", "--note", "Once."
+        ]
+    );
+    records!(
+        when_a_friction_policy_is_set_then_it_records_it,
+        "friction.policy.set",
+        [],
+        [
+            S1,
+            "s1",
+            "friction",
+            "policy",
+            "set",
+            "error",
+            "fix",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "Fix them."
+        ]
+    );
+    records!(
+        when_a_checkpoint_runs_then_it_records_it,
+        "checkpoint.run",
+        [],
+        [S1, "s1", "checkpoint", "run"]
+    );
+    records!(
+        when_a_machine_is_added_then_it_records_it,
+        "machine.add",
+        [],
+        ["machine", "add", "buildbox", "--reason", "The build box."]
+    );
+
+    #[test]
+    fn when_a_workflow_is_deleted_then_it_records_it() {
+        let connected = connected();
+        connected.run(&[S1, "s1", "workflow", "create", "spare"]);
+
+        connected.run(&[S1, "s1", "workflow", "delete", "spare"]);
+
+        assert_eq!(last(&connected.env)["kind"], "workflow.delete");
+    }
+
+    #[test]
+    fn when_entries_move_between_statuses_then_it_records_it() {
+        let connected = connected();
+
+        connected.run(&[
+            S1,
+            "s1",
+            "workflow",
+            "move-entries",
+            "--from",
+            "work:todo",
+            "--to",
+            "check:todo",
+            "--reason",
+            "Checks now.",
+        ]);
+
+        assert_eq!(last(&connected.env)["kind"], "workflow.move-entries");
+    }
+
+    #[test]
+    fn when_statuses_merge_then_it_records_it() {
+        let connected = connected();
+
+        connected.run(&[
+            S1, "s1", "workflow", "status", "merge", "work", "waiting", "--into", "doing",
+            "--reason", "Simpler.",
+        ]);
+
+        assert_eq!(last(&connected.env)["kind"], "workflow.status.merge");
+    }
+
+    #[test]
+    fn when_a_status_is_removed_then_it_records_it() {
+        let connected = connected();
+
+        connected.run(&[
+            S1,
+            "s1",
+            "workflow",
+            "status",
+            "remove",
+            "work",
+            "waiting",
+            "--move-to",
+            "doing",
+            "--reason",
+            "Unused.",
+        ]);
+
+        assert_eq!(last(&connected.env)["kind"], "workflow.status.remove");
+    }
+
+    #[test]
+    fn when_a_transition_is_set_then_it_records_it() {
+        let connected = connected();
+
+        connected.run(&[
+            S1,
+            "s1",
+            "workflow",
+            "transition",
+            "set",
+            "work",
+            "--from",
+            "todo",
+            "--to",
+            "doing",
+            "--requires-reason",
+        ]);
+
+        assert_eq!(last(&connected.env)["kind"], "workflow.transition.set");
+    }
+
+    #[test]
+    fn when_an_entry_is_moved_to_another_session_then_it_records_it() {
+        let connected = connected();
+        let started = connected.run(&["session", "start", "s2", "--harness", "codex"]);
+        for pending in started["instructions"].as_array().unwrap() {
+            connected.run(&[
+                "--session",
+                "s2",
+                "instructions",
+                "ack",
+                pending["id"].as_str().unwrap(),
+            ]);
+        }
+        connected.run(&["--session", "s2", "checkpoint", "run"]);
+        connected.run(&[
+            "--session",
+            "s2",
+            "checkpoint",
+            "settle",
+            "c1.1",
+            "--outcome",
+            "none",
+        ]);
+
+        connected.run(&[
+            "--session",
+            "s2",
+            "entry",
+            "move",
+            "{build}",
+            "--to-session",
+            "s2",
+            "--reason",
+            "Mine.",
+        ]);
+
+        assert_eq!(last(&connected.env)["kind"], "entry.move");
+    }
+
+    #[test]
+    fn when_fog_moves_to_another_session_then_it_records_it() {
+        let connected = connected();
+        connected.run(&["session", "start", "s2", "--harness", "codex"]);
+
+        connected.run(&[
+            S1,
+            "s1",
+            "fog",
+            "move",
+            "{fog}",
+            "--to-session",
+            "s2",
+            "--reason",
+            "Theirs.",
+        ]);
+
+        assert_eq!(last(&connected.env)["kind"], "fog.move");
+    }
+
+    #[test]
+    fn when_a_friction_key_is_settled_then_it_records_it() {
+        let connected = connected();
+        for _ in 0..3 {
+            connected.run(&[S1, "s1", "friction", "add", "error", "--key", "flaky"]);
+        }
+
+        connected.run(&[
+            S1,
+            "s1",
+            "friction",
+            "settle",
+            "flaky",
+            "--outcome",
+            "dismissed",
+            "--reason",
+            "Noise.",
+        ]);
+
+        assert_eq!(last(&connected.env)["kind"], "friction.settle");
+    }
+
+    #[test]
+    fn when_a_friction_policy_is_cleared_then_it_records_it() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "friction",
+            "policy",
+            "set",
+            "error",
+            "fix",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "Fix them.",
+        ]);
+
+        connected.run(&[
+            S1,
+            "s1",
+            "friction",
+            "policy",
+            "clear",
+            "error",
+            "--scope",
+            "workspace",
+            "--user-said",
+            "Never mind.",
+        ]);
+
+        assert_eq!(last(&connected.env)["kind"], "friction.policy.clear");
+    }
+
+    #[test]
+    fn when_a_checkpoint_item_is_settled_then_it_records_it() {
+        let connected = connected();
+        connected.run(&[S1, "s1", "checkpoint", "run"]);
+
+        connected.run(&[
+            S1,
+            "s1",
+            "checkpoint",
+            "settle",
+            "c2.1",
+            "--outcome",
+            "still-open",
+            "--note",
+            "Later.",
+        ]);
+
+        assert_eq!(last(&connected.env)["kind"], "checkpoint.settle");
+    }
+
+    #[test]
+    fn when_an_instruction_is_edited_then_it_records_it() {
+        let connected = connected();
+        let added = connected.run(&[
+            S1,
+            "s1",
+            "instructions",
+            "add",
+            "Check.",
+            "--layer",
+            "workspace",
+            "--cadence",
+            "every:9",
+        ]);
+        let id = added["data"]["instruction"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        connected.run(&[
+            S1,
+            "s1",
+            "instructions",
+            "edit",
+            &id,
+            "--text",
+            "Check twice.",
+        ]);
+
+        assert_eq!(last(&connected.env)["kind"], "instructions.edit");
+    }
+
+    #[test]
+    fn when_an_instruction_is_removed_then_it_records_it() {
+        let connected = connected();
+        let added = connected.run(&[
+            S1,
+            "s1",
+            "instructions",
+            "add",
+            "Check.",
+            "--layer",
+            "workspace",
+            "--cadence",
+            "every:9",
+        ]);
+        let id = added["data"]["instruction"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        connected.run(&[S1, "s1", "instructions", "remove", &id, "--reason", "Done."]);
+
+        assert_eq!(last(&connected.env)["kind"], "instructions.remove");
+    }
+
+    #[test]
+    fn when_a_session_reopens_then_it_records_it() {
+        let connected = connected();
+        connected.start_s2();
+        connected.close_s2();
+
+        connected.run(&["session", "reopen", "s2", "--reason", "Again."]);
+
+        assert_eq!(last(&connected.env)["kind"], "session.reopen");
+    }
+
+    #[test]
+    fn when_a_session_is_deleted_and_restored_then_it_records_the_restore() {
+        let connected = connected();
+        connected.start_s2();
+        connected.close_s2();
+        connected.run(&["session", "delete", "s2", "--reason", "Unused."]);
+
+        connected.run(&["session", "restore", "s2", "--reason", "Needed."]);
+
+        assert_eq!(last(&connected.env)["kind"], "session.restore");
+    }
+
+    #[test]
+    fn when_a_session_is_deleted_then_it_records_it() {
+        let connected = connected();
+        connected.start_s2();
+        connected.close_s2();
+
+        connected.run(&["session", "delete", "s2", "--reason", "Unused."]);
+
+        assert_eq!(last(&connected.env)["kind"], "session.delete");
+    }
+
+    #[test]
+    fn when_statuses_are_set_needing_the_human_then_the_notes_file_is_kept_as_input() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "status",
+            "{build}",
+            "doing",
+            "--next-step",
+            "Go.",
+            "--next-by",
+            "agent",
+        ]);
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "status",
+            "{build}",
+            "waiting",
+            "--next-step",
+            "Wait.",
+            "--next-by",
+            "agent",
+        ]);
+        let notes = noted_json(&format!("{{\"{}\": \"Look.\"}}", connected.ids["build"]));
+        let path = connected.env.root.path().join("notes.json");
+        std::fs::write(&path, &notes).unwrap();
+
+        connected.run(&[
+            S1,
+            "s1",
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "waiting",
+            "--needs-human",
+            "--human-notes",
+            &path.display().to_string(),
+        ]);
+
+        assert_eq!(
+            last(&connected.env)["body"]["inputs"],
+            serde_json::json!([notes])
+        );
+    }
+
+    #[test]
+    fn when_writes_are_recorded_then_their_machine_sequence_has_no_gaps() {
+        let connected = connected();
+
+        let seqs: Vec<i64> = outbox(&connected.env)
+            .iter()
+            .map(|operation| operation["machine_seq"].as_i64().unwrap())
+            .collect();
+
+        assert_eq!(seqs, (1..=seqs.len() as i64).collect::<Vec<_>>());
+    }
+
+    mod when_an_entry_is_added {
+        use super::*;
+
+        fn act() -> Value {
+            let connected = connected();
+            connected.run(&[
+                S1,
+                "s1",
+                "entry",
+                "add",
+                "More",
+                "--workflow",
+                "work",
+                "--status",
+                "todo",
+                "--next-step",
+                "Go.",
+                "--next-by",
+                "agent",
+            ]);
+            last(&connected.env)
+        }
+
+        #[test]
+        fn then_the_envelope_has_every_field_the_format_names() {
+            let operation = act();
+            let mut fields: Vec<&String> = operation.as_object().unwrap().keys().collect();
+            fields.sort();
+            // Pinned: the envelope is the format every machine and the
+            // service read (ADR 0015); a change needs a new `v`.
+            assert_eq!(
+                fields,
+                [
+                    "base_seq",
+                    "body",
+                    "kind",
+                    "machine",
+                    "machine_seq",
+                    "op",
+                    "schema",
+                    "v",
+                    "workspace",
+                    "written_at",
+                    "written_by",
+                ]
+            );
+        }
+
+        #[test]
+        fn then_the_body_carries_the_new_rows_global_ids() {
+            assert!(!act()["body"]["new"]["gids"].as_array().unwrap().is_empty());
+        }
+
+        #[test]
+        fn then_the_body_carries_the_new_entrys_number() {
+            assert_eq!(act()["body"]["new"]["numbers"].as_array().unwrap().len(), 1);
+        }
+
+        #[test]
+        fn then_the_body_names_the_acting_session_by_global_id() {
+            assert!(act()["body"]["refs"]["s1"].is_string());
+        }
+    }
+
+    #[test]
+    fn when_an_entry_moves_to_a_done_status_then_it_expects_the_move_to_finish_it() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "status",
+            "{build}",
+            "doing",
+            "--next-step",
+            "Go.",
+            "--next-by",
+            "agent",
+        ]);
+
+        connected.run(&[S1, "s1", "entry", "status", "{build}", "done"]);
+
+        assert_eq!(last(&connected.env)["body"]["expect"]["finishes"], true);
+    }
+
+    #[test]
+    fn when_an_instruction_is_edited_then_it_expects_its_old_text() {
+        let connected = connected();
+        let added = connected.run(&[
+            S1,
+            "s1",
+            "instructions",
+            "add",
+            "Check.",
+            "--layer",
+            "workspace",
+            "--cadence",
+            "every:9",
+        ]);
+        let id = added["data"]["instruction"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        connected.run(&[
+            S1,
+            "s1",
+            "instructions",
+            "edit",
+            &id,
+            "--text",
+            "Check twice.",
+        ]);
+
+        assert_eq!(last(&connected.env)["body"]["expect"]["text"], "Check.");
+    }
+
+    #[test]
+    fn when_a_threshold_changes_then_it_expects_its_old_value() {
+        let connected = connected();
+        connected.run(&[
+            S1,
+            "s1",
+            "workspace",
+            "set",
+            "--drift-after",
+            "4",
+            "--user-said",
+            "Four.",
+        ]);
+
+        connected.run(&[
+            S1,
+            "s1",
+            "workspace",
+            "set",
+            "--drift-after",
+            "6",
+            "--user-said",
+            "Six.",
+        ]);
+
+        assert_eq!(last(&connected.env)["body"]["expect"]["drift_after"], 4);
+    }
+
+    #[test]
+    fn when_a_session_starts_then_its_effects_hold_its_pending_start_instruction() {
+        let connected = connected();
+
+        connected.run(&["session", "start", "s2", "--harness", "codex"]);
+
+        assert_eq!(
+            last(&connected.env)["body"]["effects"]["pending"][0]["moment"],
+            "start"
+        );
+    }
+
+    #[test]
+    fn when_a_checkpoint_runs_then_its_effects_hold_the_checkpoint() {
+        let connected = connected();
+
+        connected.run(&[S1, "s1", "checkpoint", "run"]);
+
+        assert_eq!(
+            last(&connected.env)["body"]["effects"]["checkpoints"][0]["number"],
+            2
+        );
+    }
+
+    #[test]
+    fn when_a_body_is_read_from_a_file_then_its_text_is_kept_as_input() {
+        let connected = connected();
+        let path = connected.env.root.path().join("body.md");
+        std::fs::write(&path, "From a file.\n").unwrap();
+
+        connected.run(&[
+            S1,
+            "s1",
+            "entry",
+            "edit",
+            "{build}",
+            "--body-file",
+            &path.display().to_string(),
+        ]);
+
+        assert_eq!(
+            last(&connected.env)["body"]["inputs"],
+            serde_json::json!(["From a file.\n"])
+        );
+    }
+
+    #[test]
+    fn when_a_refused_write_is_run_then_nothing_is_recorded() {
+        let connected = connected();
+        let before = outbox(&connected.env).len();
+
+        connected
+            .env
+            .run(&["--session", "s1", "entry", "status", "{build}", "done"]);
+
+        assert_eq!(outbox(&connected.env).len(), before);
+    }
+}
+
+mod given_a_connected_machine_and_what_stays_on_it {
+    use super::*;
+
+    #[test]
+    fn when_the_skills_commands_run_then_nothing_is_recorded() {
+        let connected = connected();
+        let before = outbox(&connected.env).len();
+
+        ok(&connected.env, &["skills", "status"]);
+        connected.env.run(&["skills", "ack"]);
+
+        assert_eq!(outbox(&connected.env).len(), before);
+    }
+
+    #[test]
+    fn when_its_sync_status_is_read_then_nothing_is_recorded() {
+        let connected = connected();
+        let before = outbox(&connected.env).len();
+
+        ok(&connected.env, &["sync", "status"]);
+
+        assert_eq!(outbox(&connected.env).len(), before);
+    }
+
+    #[test]
+    fn when_reads_run_then_nothing_is_recorded() {
+        let connected = connected();
+        let before = outbox(&connected.env).len();
+
+        ok(&connected.env, &["entry", "list"]);
+        ok(&connected.env, &["session", "list"]);
+
+        assert_eq!(outbox(&connected.env).len(), before);
+    }
+
+    #[test]
+    fn when_it_disconnects_then_nothing_is_recorded() {
+        let connected = connected();
+        let before = outbox(&connected.env).len();
+
+        ok(&connected.env, &["sync", "disconnect", "--reason", "Done."]);
+
+        assert_eq!(outbox(&connected.env).len(), before);
+    }
+}
+
+mod given_a_machine_that_isnt_connected {
+    use super::*;
+
+    #[test]
+    fn when_it_writes_then_nothing_is_recorded() {
+        let env = Env::with_session();
+
+        env.write(&[
+            "entry",
+            "add",
+            "Work",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+        ]);
+
+        assert!(outbox(&env).is_empty());
+    }
+}

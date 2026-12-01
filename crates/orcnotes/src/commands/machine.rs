@@ -12,9 +12,7 @@ pub fn run(command: &MachineCommand, ctx: &mut Context) -> CommandResult {
     match command {
         MachineCommand::Add { name, reason } => {
             let reason = Reason::new(reason, "reason")?;
-            let added = ctx
-                .store()?
-                .write(|tx| machine::add_named(tx, name, &reason))?;
+            let added = ctx.store_write(|tx| machine::add_named(tx, name, &reason))?;
             Ok(Output::new(
                 json!({"machine": to_value(&added)}),
                 format!(

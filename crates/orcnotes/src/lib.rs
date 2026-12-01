@@ -1,0 +1,14 @@
+//! The `orcnotes` CLI as a library: its command tree, its commands, and
+//! how they record and replay operations (sync-service FR-015). The binary
+//! in `main.rs` parses the command line and runs it; tests and replay run
+//! commands in process.
+
+pub mod cli;
+pub mod commands;
+pub mod context;
+pub mod contract;
+pub mod expect;
+pub mod operations;
+pub mod output;
+pub mod render;
+pub mod skill;

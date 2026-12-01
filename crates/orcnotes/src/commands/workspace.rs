@@ -17,9 +17,8 @@ pub fn init(args: &InitArgs, ctx: &mut Context) -> CommandResult {
         (None, true) => InitSource::Empty,
         (None, false) => InitSource::Baseline,
     };
-    let created = ctx
-        .store()?
-        .write(|tx| workspace::init(tx, &locator, args.name.as_deref(), &source))?;
+    let created =
+        ctx.store_write(|tx| workspace::init(tx, &locator, args.name.as_deref(), &source))?;
     let from = match &source {
         InitSource::Baseline => "the baseline".to_owned(),
         InitSource::Empty => "nothing".to_owned(),
