@@ -249,19 +249,38 @@ pub fn next_number(compute: impl FnOnce(Option<u8>) -> Result<i64>) -> Result<i6
     Ok(number)
 }
 
+/// The largest short-ID number this machine hands out or accepts from a
+/// snapshot, far above any real count, so numbering never overflows.
+pub const NUMBER_CEILING: i64 = 1_000_000_000_000;
+
+fn out_of_numbers() -> Error {
+    Error::new(
+        ErrorCode::Storage,
+        format!("no short ID is left: every number up to {NUMBER_CEILING} is taken"),
+    )
+}
+
 /// The smallest number above `highest` that ends in `slot`, or the next one
 /// after `highest` when there's no slot: how a connected machine numbers a
 /// new entry, fog item, or instruction so no other machine takes it
-/// (ADR 0015).
-pub fn number_after(highest: i64, slot: Option<u8>) -> i64 {
-    match slot {
-        None => highest + 1,
+/// (ADR 0015). A number above [`NUMBER_CEILING`] is refused, never wrapped.
+pub fn number_after(highest: i64, slot: Option<u8>) -> Result<i64> {
+    let next = match slot {
+        None => highest.checked_add(1),
         Some(slot) => {
             let slot = i64::from(slot);
-            let base = highest - highest.rem_euclid(10) + slot;
-            if base > highest { base } else { base + 10 }
+            let base = (highest - highest.rem_euclid(10)).checked_add(slot);
+            base.and_then(|base| {
+                if base > highest {
+                    Some(base)
+                } else {
+                    base.checked_add(10)
+                }
+            })
         }
-    }
+    };
+    next.filter(|next| *next <= NUMBER_CEILING)
+        .ok_or_else(out_of_numbers)
 }
 
 /// A new instruction's number. Unconnected, the next above `everywhere`,
@@ -275,9 +294,9 @@ pub fn instruction_number(
     around: i64,
     machine_level: bool,
     slot: Option<u8>,
-) -> i64 {
+) -> Result<i64> {
     match (slot, machine_level) {
-        (None, _) => everywhere + 1,
+        (None, _) => number_after(everywhere, None),
         (Some(_), true) => number_after(everywhere, Some(0)),
         (Some(slot), false) => number_after(around, Some(slot)),
     }
@@ -301,12 +320,12 @@ pub fn register(conn: &Connection) -> Result<()> {
         let around: Option<i64> = ctx.get(1)?;
         let machine_level: bool = ctx.get(2)?;
         next_number(|slot| {
-            Ok(instruction_number(
+            instruction_number(
                 everywhere.unwrap_or(0),
                 around.unwrap_or(0),
                 machine_level,
                 slot,
-            ))
+            )
         })
         .map_err(|error| rusqlite::Error::UserFunctionError(Box::new(error)))
     })?;
@@ -327,28 +346,28 @@ mod tests {
 
         #[test]
         fn when_the_highest_number_ends_below_it_then_the_next_ends_in_it_in_the_same_ten() {
-            assert_eq!(number_after(42, Some(7)), 47);
+            assert_eq!(number_after(42, Some(7)).unwrap(), 47);
         }
 
         #[test]
         fn when_the_highest_number_ends_above_it_then_the_next_is_in_the_next_ten() {
-            assert_eq!(number_after(48, Some(7)), 57);
+            assert_eq!(number_after(48, Some(7)).unwrap(), 57);
         }
 
         #[test]
         fn when_the_highest_number_ends_in_it_then_the_next_is_ten_more() {
-            assert_eq!(number_after(47, Some(7)), 57);
+            assert_eq!(number_after(47, Some(7)).unwrap(), 57);
         }
 
         #[test]
         fn when_nothing_is_numbered_yet_then_the_first_is_the_slot() {
-            assert_eq!(number_after(0, Some(3)), 3);
+            assert_eq!(number_after(0, Some(3)).unwrap(), 3);
         }
     }
 
     #[test]
     fn given_no_slot_when_numbering_then_it_is_one_more() {
-        assert_eq!(number_after(41, None), 42);
+        assert_eq!(number_after(41, None).unwrap(), 42);
     }
 
     mod given_a_recorded_write {
@@ -426,5 +445,15 @@ mod tests {
             Ok(crate::clock::now())
         });
         assert_eq!(time.unwrap(), "2026-12-01T10:00:00.000Z");
+    }
+
+    #[test]
+    fn given_a_highest_number_at_the_ceiling_when_numbering_then_it_is_refused() {
+        assert!(number_after(NUMBER_CEILING, Some(3)).is_err());
+    }
+
+    #[test]
+    fn given_the_largest_number_when_numbering_then_it_is_refused_not_wrapped() {
+        assert!(number_after(i64::MAX, None).is_err());
     }
 }

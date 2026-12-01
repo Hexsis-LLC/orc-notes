@@ -45,18 +45,17 @@ pub fn next(conn: &Connection, workspace: i64, numbered: Numbered) -> Result<i64
         [workspace],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    let number = scope::next_number(|slot| {
-        Ok(match slot {
-            None => counter,
-            Some(_) => scope::number_after(highest.max(counter - 1), slot),
-        })
+    let number = scope::next_number(|slot| match slot {
+        None if counter <= scope::NUMBER_CEILING => Ok(counter),
+        None => scope::number_after(counter, None),
+        Some(_) => scope::number_after(highest.max(counter - 1), slot),
     })?;
     conn.execute(
         &format!(
             "UPDATE workspaces SET {counter} = MAX({counter}, ?2) WHERE id = ?1",
             counter = numbered.counter()
         ),
-        params![workspace, number + 1],
+        params![workspace, number.saturating_add(1)],
     )?;
     Ok(number)
 }

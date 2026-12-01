@@ -324,7 +324,7 @@ fn moves(conn: &Connection, sharing: &[i64]) -> Result<Vec<Move>> {
     for (row, workspace, number) in &numbers {
         if workspace.is_none() && number % 10 != 0 {
             let highest = now.values().map(|(_, n)| *n).max().unwrap_or(0);
-            let to = crate::sync::scope::number_after(highest, Some(0));
+            let to = crate::sync::scope::number_after(highest, Some(0))?;
             now.insert(*row, (None, to));
             moves.push(Move {
                 row: *row,
@@ -347,10 +347,11 @@ fn moves(conn: &Connection, sharing: &[i64]) -> Result<Vec<Move>> {
             .map(|(_, n)| *n)
             .max()
             .unwrap_or(0);
-        let to = if (highest + 1) % 10 == 0 {
-            highest + 2
+        let next = crate::sync::scope::number_after(highest, None)?;
+        let to = if next % 10 == 0 {
+            crate::sync::scope::number_after(next, None)?
         } else {
-            highest + 1
+            next
         };
         now.insert(*row, (Some(*workspace), to));
         moves.push(Move {

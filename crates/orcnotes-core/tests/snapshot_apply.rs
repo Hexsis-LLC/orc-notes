@@ -341,3 +341,16 @@ fn given_a_snapshot_with_a_global_friction_policy_when_it_is_applied_then_it_is_
 
     assert!(message.contains("isn't the workspace's"), "{message}");
 }
+
+#[test]
+fn given_a_snapshot_with_an_instruction_number_too_large_when_it_is_applied_then_it_is_refused() {
+    let mut test = this_machine();
+    let mut snapshot = theirs();
+    let instructions = table(&mut snapshot, "instructions");
+    let number = column(instructions, "number");
+    instructions.rows[0][number] = Value::from(i64::MAX);
+
+    let message = refusal(&mut test, &snapshot);
+
+    assert!(message.contains("out of range"), "{message}");
+}
