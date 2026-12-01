@@ -68,6 +68,17 @@ mod given_the_tauri_config {
         );
     }
 
+    // desktop-layout-linux FR-001: every view works from a phone's width.
+    #[test]
+    fn then_the_window_can_narrow_to_a_phone_s_360_px() {
+        assert_eq!(config()["app"]["windows"][0]["minWidth"], 360);
+    }
+
+    #[test]
+    fn then_the_window_keeps_its_480_px_minimum_height() {
+        assert_eq!(config()["app"]["windows"][0]["minHeight"], 480);
+    }
+
     #[test]
     fn then_the_category_is_developer_tools() {
         assert_eq!(config()["bundle"]["category"], "DeveloperTool");
