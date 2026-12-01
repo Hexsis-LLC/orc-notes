@@ -118,6 +118,15 @@ pub fn prepare(command: &mut Command) -> Result<Prepared> {
                 *text = Some(read_text(&path)?);
             }
         }
+        Command::Entry(EntryCommand::Checklist(crate::cli::ChecklistCommand::Add {
+            texts,
+            from_file,
+            ..
+        })) => {
+            if let Some(path) = from_file.take() {
+                *texts = orcnotes_core::checklist::lines(&read_text(&path)?);
+            }
+        }
         Command::Workflow(
             WorkflowCommand::Delete {
                 change: EntryChangeArgs { human_notes, .. },

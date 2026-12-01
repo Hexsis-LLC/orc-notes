@@ -7,11 +7,12 @@
 //! an operation can only ever be one of the writes it lists.
 
 use crate::cli::{
-    BodyArgs, CheckpointCommand, Command, EntryChangeArgs, EntryCommand, FogCommand, FollowUpFlags,
-    FrictionCommand, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags, HumanNotesArgs, InitArgs,
-    InstructionsArgs, InstructionsCommand, LinkArgs, LinkTarget, LogArgs, LogCommand,
-    MachineCommand, NextStepFlags, PolicyArgs, PolicyCommand, RequiredNextStep, SessionCommand,
-    StatusCommand, TransitionCommand, UnlinkArgs, WorkflowCommand, WorkspaceCommand,
+    BodyArgs, ChecklistCommand, CheckpointCommand, Command, EntryChangeArgs, EntryCommand,
+    FogCommand, FollowUpFlags, FrictionCommand, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags,
+    HumanNotesArgs, InitArgs, InstructionsArgs, InstructionsCommand, LinkArgs, LinkTarget, LogArgs,
+    LogCommand, MachineCommand, NextStepFlags, PolicyArgs, PolicyCommand, RequiredNextStep,
+    SessionCommand, StatusCommand, TransitionCommand, UnlinkArgs, WorkflowCommand,
+    WorkspaceCommand,
 };
 use orcnotes_core::sync::operation::{self as op, Body, Operation, Ref, StatusRef};
 use orcnotes_core::sync::scope;
@@ -859,6 +860,30 @@ fn entry_operation(n: &Naming<'_>, command: &EntryCommand) -> Result<Operation> 
             entry: n.entry(entry)?,
             text: text.clone().unwrap_or_default(),
         })?),
+        EntryCommand::Checklist(ChecklistCommand::Add { entry, texts, .. }) => {
+            Operation::EntryChecklistAdd(n.body(op::EntryChecklistAdd {
+                entry: n.entry(entry)?,
+                items: texts.clone(),
+            })?)
+        }
+        EntryCommand::Checklist(ChecklistCommand::Tick {
+            entry,
+            item,
+            evidence,
+        }) => Operation::EntryChecklistTick(n.body(op::EntryChecklistTick {
+            entry: n.entry(entry)?,
+            item: *item,
+            evidence: evidence.clone(),
+        })?),
+        EntryCommand::Checklist(ChecklistCommand::Waive {
+            entry,
+            items,
+            reason,
+        }) => Operation::EntryChecklistWaive(n.body(op::EntryChecklistWaive {
+            entry: n.entry(entry)?,
+            items: items.clone(),
+            reason: reason.clone(),
+        })?),
         EntryCommand::Link(LinkArgs {
             entry,
             target,
@@ -1494,6 +1519,25 @@ pub fn command_of(
                 file: None,
             }),
         })),
+        Operation::EntryChecklistAdd(b) => entry(EntryCommand::Checklist(ChecklistCommand::Add {
+            entry: n.entry(&b.args.entry)?,
+            texts: b.args.items.clone(),
+            from_file: None,
+        })),
+        Operation::EntryChecklistTick(b) => {
+            entry(EntryCommand::Checklist(ChecklistCommand::Tick {
+                entry: n.entry(&b.args.entry)?,
+                item: b.args.item,
+                evidence: b.args.evidence.clone(),
+            }))
+        }
+        Operation::EntryChecklistWaive(b) => {
+            entry(EntryCommand::Checklist(ChecklistCommand::Waive {
+                entry: n.entry(&b.args.entry)?,
+                items: b.args.items.clone(),
+                reason: b.args.reason.clone(),
+            }))
+        }
         Operation::EntryLink(b) => entry(EntryCommand::Link(LinkArgs {
             entry: n.entry(&b.args.entry)?,
             target: n.link_target(&b.args.target)?,

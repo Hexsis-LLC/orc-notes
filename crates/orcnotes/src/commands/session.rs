@@ -231,7 +231,11 @@ fn view_sections(view: &SessionView) -> Vec<String> {
             version.entry,
             version.version,
             version.title,
-            describe_changes(&version.changed, &EntryState::from(&version.snapshot)).join("; "),
+            describe_changes(
+                &version.changed,
+                &EntryState::from(&version.snapshot).at(&version.written_at),
+            )
+            .join("; "),
             clock::age(&version.written_at),
             version.session
         )

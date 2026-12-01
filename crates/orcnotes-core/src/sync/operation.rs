@@ -166,6 +166,12 @@ pub enum Operation {
     EntryRestore(Body<EntryRestore>),
     #[serde(rename = "entry.human-note.set")]
     HumanNoteSet(Body<HumanNoteSet>),
+    #[serde(rename = "entry.checklist.add")]
+    EntryChecklistAdd(Body<EntryChecklistAdd>),
+    #[serde(rename = "entry.checklist.tick")]
+    EntryChecklistTick(Body<EntryChecklistTick>),
+    #[serde(rename = "entry.checklist.waive")]
+    EntryChecklistWaive(Body<EntryChecklistWaive>),
     #[serde(rename = "entry.link")]
     EntryLink(Body<EntryLink>),
     #[serde(rename = "entry.unlink")]
@@ -800,6 +806,33 @@ impl Operation {
                 expect: &body.expect,
                 effects: &body.effects,
             }),
+            Operation::EntryChecklistAdd(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryChecklistTick(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
+            Operation::EntryChecklistWaive(body) => f(&Common {
+                v: body.v,
+                session: &body.session,
+                carry_out: &body.carry_out,
+                new: &body.new,
+                writer: &body.writer,
+                expect: &body.expect,
+                effects: &body.effects,
+            }),
             Operation::EntryLink(body) => f(&Common {
                 v: body.v,
                 session: &body.session,
@@ -1162,6 +1195,24 @@ impl Operation {
                 body.expect = expect;
                 body.effects = effects;
             }
+            Operation::EntryChecklistAdd(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryChecklistTick(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
+            Operation::EntryChecklistWaive(body) => {
+                body.new = new;
+                body.writer = writer;
+                body.expect = expect;
+                body.effects = effects;
+            }
             Operation::EntryLink(body) => {
                 body.new = new;
                 body.writer = writer;
@@ -1512,6 +1563,30 @@ pub struct EntryMove {
 pub struct EntryNext {
     pub entry: Ref,
     pub next_step: NextStep,
+}
+
+/// `entry checklist add`: the items, in order, read from the file when one
+/// was given.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryChecklistAdd {
+    pub entry: Ref,
+    pub items: Vec<String>,
+}
+
+/// `entry checklist tick`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryChecklistTick {
+    pub entry: Ref,
+    pub item: i64,
+    pub evidence: String,
+}
+
+/// `entry checklist waive`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EntryChecklistWaive {
+    pub entry: Ref,
+    pub items: Vec<i64>,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

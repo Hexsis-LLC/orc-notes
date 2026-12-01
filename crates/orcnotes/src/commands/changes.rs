@@ -119,6 +119,8 @@ fn line(change: &Change) -> String {
             session: &change.session,
             deleted: change.deleted,
             has_next_step: change.next_step.is_some(),
+            checklist: &[],
+            written_at: None,
         },
     );
     let marker = if change.deleted && !change.changed.iter().any(|field| field == "deleted") {

@@ -160,6 +160,11 @@ impl Command {
                     None => Kind::Read,
                     Some(HumanNoteCommand::Set { .. }) => Kind::Write,
                 },
+                EntryCommand::Checklist(
+                    ChecklistCommand::Add { .. }
+                    | ChecklistCommand::Tick { .. }
+                    | ChecklistCommand::Waive { .. },
+                ) => Kind::Write,
                 EntryCommand::Add { .. }
                 | EntryCommand::Edit { .. }
                 | EntryCommand::Status { .. }
@@ -278,6 +283,7 @@ impl Command {
                 | EntryCommand::History { .. }
                 | EntryCommand::Diff { .. } => uses(false),
                 EntryCommand::HumanNote(args) => uses(args.command.is_some()),
+                EntryCommand::Checklist(_) => uses(true),
                 EntryCommand::List(_)
                 | EntryCommand::Add { .. }
                 | EntryCommand::Edit { .. }
@@ -415,6 +421,7 @@ impl Command {
                 | EntryCommand::History { .. }
                 | EntryCommand::Diff { .. } => takes(false),
                 EntryCommand::HumanNote(args) => takes(args.command.is_some()),
+                EntryCommand::Checklist(_) => takes(true),
                 EntryCommand::Add { .. }
                 | EntryCommand::Edit { .. }
                 | EntryCommand::Status { .. }
@@ -1149,6 +1156,10 @@ pub enum EntryCommand {
     },
     /// Show an entry's human note, or set it.
     HumanNote(HumanNoteArgs),
+    /// Add, tick, or waive the items of an entry's checklist: what must be
+    /// done, such as a plan's checks, before it can finish.
+    #[command(subcommand)]
+    Checklist(ChecklistCommand),
     /// Link an entry to another.
     Link(LinkArgs),
     /// Remove a link.
@@ -1181,6 +1192,43 @@ pub enum HumanNoteCommand {
         /// Read the note from a file, or `-` for standard input.
         #[arg(long, value_name = "PATH")]
         file: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Subcommand)]
+pub enum ChecklistCommand {
+    /// Add items to an entry's checklist, one per argument, or one per
+    /// non-blank line of a file.
+    #[command(group(clap::ArgGroup::new("items").required(true).args(["texts", "from_file"])))]
+    Add {
+        entry: String,
+        /// The items, in order.
+        texts: Vec<String>,
+        /// Read the items from a file, one per non-blank line, or `-` for
+        /// standard input.
+        #[arg(long, value_name = "PATH")]
+        from_file: Option<String>,
+    },
+    /// Tick an open checklist item with what you ran or saw.
+    Tick {
+        entry: String,
+        /// The item's number, as `entry show` lists it.
+        item: i64,
+        /// What you ran or saw that shows it's done, kept on the item and as
+        /// the version's reason.
+        #[arg(long)]
+        evidence: String,
+    },
+    /// Waive open checklist items with one reason.
+    Waive {
+        entry: String,
+        /// The items' numbers.
+        #[arg(required = true)]
+        items: Vec<i64>,
+        /// Why they don't need doing, kept on each item and as the version's
+        /// reason.
+        #[arg(long)]
+        reason: String,
     },
 }
 

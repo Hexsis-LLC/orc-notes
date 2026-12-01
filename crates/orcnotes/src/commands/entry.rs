@@ -1,8 +1,8 @@
 //! `orcnotes entry`.
 
 use crate::cli::{
-    BodyArgs, EntryCommand, EntryListArgs, HumanNoteArgs, HumanNoteCommand, HumanNoteFlags,
-    LinkArgs, LinkTarget, ListArgs, NextStepFlags, RequiredNextStep, UnlinkArgs,
+    BodyArgs, ChecklistCommand, EntryCommand, EntryListArgs, HumanNoteArgs, HumanNoteCommand,
+    HumanNoteFlags, LinkArgs, LinkTarget, ListArgs, NextStepFlags, RequiredNextStep, UnlinkArgs,
 };
 use crate::context::Context;
 use crate::output::{CommandResult, Output, to_value};
@@ -238,8 +238,11 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
                         version.version,
                         clock::age(&version.written_at),
                         version.session,
-                        describe_changes(&version.changed, &EntryState::from(&version.snapshot))
-                            .join("; "),
+                        describe_changes(
+                            &version.changed,
+                            &EntryState::from(&version.snapshot).at(&version.written_at),
+                        )
+                        .join("; "),
                         reason_text(version.reason.as_deref())
                     )
                 })
@@ -287,9 +290,113 @@ pub fn run(command: &EntryCommand, ctx: &mut Context) -> CommandResult {
             Ok(changed("Restored", &restored).with_instructions(due))
         }
         EntryCommand::HumanNote(args) => human_note(args, ctx),
+        EntryCommand::Checklist(command) => checklist(command, ctx),
         EntryCommand::Link(args) => link(args, ctx),
         EntryCommand::Unlink(args) => unlink(args, ctx),
     }
+}
+
+/// `entry checklist add`, `tick`, and `waive`: writes to the entry they
+/// name, which go through an open checkpoint for a pending item's entry
+/// (retro-findings FR-010 to FR-012, FR-019).
+fn checklist(command: &ChecklistCommand, ctx: &mut Context) -> CommandResult {
+    match command {
+        ChecklistCommand::Add {
+            entry: id,
+            texts,
+            from_file,
+        } => {
+            let texts = match from_file {
+                Some(path) => orcnotes_core::checklist::lines(&read_text(path)?),
+                None => texts.clone(),
+            };
+            let (added, due) =
+                ctx.session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
+                    orcnotes_core::checklist::add(tx, workspace, session, id, &texts)
+                })?;
+            let verb = format!(
+                "Added {} checklist item{} to",
+                texts.len(),
+                if texts.len() == 1 { "" } else { "s" }
+            );
+            Ok(changed(&verb, &added).with_instructions(due))
+        }
+        ChecklistCommand::Tick {
+            entry: id,
+            item,
+            evidence,
+        } => {
+            let evidence = Reason::new(evidence, "evidence")?;
+            let (ticked, due) =
+                ctx.session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
+                    orcnotes_core::checklist::tick(tx, workspace, session, id, *item, &evidence)
+                })?;
+            Ok(
+                changed(&format!("Ticked checklist item {item} of"), &ticked)
+                    .with_instructions(due),
+            )
+        }
+        ChecklistCommand::Waive {
+            entry: id,
+            items,
+            reason,
+        } => {
+            let reason = Reason::new(reason, "reason")?;
+            let (waived, due) =
+                ctx.session_write_with(WriteOptions::on_entry(id), |tx, workspace, session| {
+                    orcnotes_core::checklist::waive(tx, workspace, session, id, items, &reason)
+                })?;
+            let numbers = items
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            Ok(changed(
+                &format!(
+                    "Waived checklist item{} {numbers} of",
+                    if items.len() == 1 { "" } else { "s" }
+                ),
+                &waived,
+            )
+            .with_instructions(due))
+        }
+    }
+}
+
+/// The lines `entry show` prints for a checklist: a count, then each item
+/// with its mark, and the evidence or reason of a settled one.
+fn checklist_lines(items: &[orcnotes_core::checklist::ChecklistItem]) -> Vec<String> {
+    use orcnotes_core::checklist::ItemState;
+    if items.is_empty() {
+        return Vec::new();
+    }
+    let open = items
+        .iter()
+        .filter(|item| item.state == ItemState::Open)
+        .count();
+    let mut lines = vec![format!(
+        "  Checklist: {}/{} done, {open} open",
+        items.len() - open,
+        items.len()
+    )];
+    for item in items {
+        lines.push(match item.state {
+            ItemState::Open => format!("    [ ] {} {}", item.number, item.text),
+            ItemState::Ticked => format!(
+                "    [x] {} {} — evidence: {}",
+                item.number,
+                item.text,
+                item.evidence.as_deref().unwrap_or("")
+            ),
+            ItemState::Waived => format!(
+                "    [-] {} {} — waived: {}",
+                item.number,
+                item.text,
+                item.reason.as_deref().unwrap_or("")
+            ),
+        });
+    }
+    lines
 }
 
 /// The link kind and target entry the `--part-of`, `--blocked-by`, or
@@ -617,6 +724,7 @@ pub fn entry_output(entry: &Entry, deleted_links: &[String], fog_items: &[FogIte
         }
         lines.push(line);
     }
+    lines.extend(checklist_lines(&entry.checklist));
     if !fog_items.is_empty() {
         lines.push(format!(
             "  {}",
