@@ -185,6 +185,19 @@ One review of `9b199fc` found 3 Medium and 5 Low issues.
 - **Old instruction numbers** (`a2a4361`): renumbering backs up with `VACUUM INTO`, keeps each move in `instruction_renumbers`, and refuses an old short ID with `INSTRUCTION_RENUMBERED`. A workspace instruction ending in 0 now moves to the next number in its workspace that doesn't end in 0, not one in the slot, so the plan is known before the service gives the slot and can be shown first. The owner allowed the app to renumber on connect, shown first ("Allow it, shown first", 2026-12-01).
 - The Lows: `expect` and `effects` typed in the core (`c9d44ae`); unknown fields refused (`7364102`); the wording of decision 4 (`b48ea5a`); a CLI disconnect shown at once (`be8bbb7`); and the app sending exactly what it showed (`a2a4361`).
 
+### Review round 3 (PR #77)
+
+One review of `fa12b1e` found 1 Medium and 4 Low issues; the owner chose to fix them, then hold the full final round.
+
+- **Old global numbers** (`a1263a1`): a renumbered global or harness instruction's old number was refused in every workspace, so a received workspace's own `i1` answered "now i10". The refusal now holds outside any workspace, and in a workspace only when this machine held it when it renumbered and no instruction of the workspace has the number. Replay is never refused, since it names rows by global ID. The cost: in a workspace this machine held, another machine can later number an instruction `i<N>` that was once this machine's global `i<N>`, and then the stale short ID names that instruction.
+- **Crash during connect** (`5db0538`): the settings files are now written after the share commits, not inside its transaction, so a crash leaves the machine unconnected rather than connected with nothing shared. A committed share is kept, and connecting again to that service shares nothing twice. A marker checked on open was rejected: a reader, such as the app's watcher, would see a connect's files before its transaction committed.
+- **Snapshots** (`a780d7c`): machine rows that no session or entry names are refused, and moving ids past this database's uses `checked_add`.
+- **The skill** (`f48557c`): agents show the user both the workspaces and every renumbering before `--share-workspaces`.
+
+### Notes for phase 3
+
+- **The envelope the service sends back:** `Envelope::from_json` refuses any field it doesn't know, by reading the envelope, writing it again, and comparing. The service adds `seq` and `received_at` to each operation it stores. The stream must carry them beside the envelope, as `{seq, received_at, envelope}`, or the receiving side must take them off before `from_json`; sent inline in the envelope, every received operation would be refused.
+
 ### Open questions for later phases
 
 - **Phase 3, the app applying operations:** replay runs command code in the `orcnotes` library. The app either links that library or the replay moves into the core (ADR 0019).
