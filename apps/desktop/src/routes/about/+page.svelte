@@ -255,7 +255,8 @@
 		<div class="updates" {@attach scrollToUpdates}>
 			<SettingsGroup id="updates-title" title="Updates">
 				{#if linux}
-					<SettingsRow label="Updates">
+					<!-- Not "Updates" again under the Updates heading (FR-021). -->
+					<SettingsRow label="System package">
 						{#snippet value()}
 							<span>{systemUpdates} To update it, run these in a terminal, in order:</span>
 							<div role="group" aria-label="Commands that update Orc Notes">
@@ -559,12 +560,19 @@
 		margin-top: var(--space-1);
 		color: var(--text-2);
 	}
+	/* Each command on one line, never broken inside a word, URL, or flag; a
+	   line longer than the block scrolls sideways inside it (FR-020). */
 	.commands {
-		margin: var(--space-1) 0 0;
+		margin: var(--space-2) 0 0;
+		padding: var(--space-2) var(--space-3);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		background: var(--side);
 		color: var(--text);
 		font: var(--type-id);
-		white-space: pre-wrap;
-		overflow-wrap: anywhere;
+		line-height: 20px;
+		white-space: pre;
+		overflow-x: auto;
 		user-select: text;
 	}
 
