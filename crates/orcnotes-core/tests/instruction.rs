@@ -97,7 +97,7 @@ mod given_a_global_every_2_and_a_start_instruction_per_harness {
         let due = scenario.test.write(|tx| {
             let session = session::acting(tx, &workspace, "s1")?;
             let count = session::record_write(tx, session.id)?;
-            instruction::due(tx, &workspace, &session.harness, Moment::Write { count })
+            instruction::make_pending(tx, &workspace, &session, Moment::Write { count })
         });
 
         assert!(!ids(due).contains(&scenario.every_2));
@@ -112,7 +112,7 @@ mod given_a_global_every_2_and_a_start_instruction_per_harness {
             let session = session::acting(tx, &workspace, "s1")?;
             session::record_write(tx, session.id)?;
             let count = session::record_write(tx, session.id)?;
-            instruction::due(tx, &workspace, &session.harness, Moment::Write { count })
+            instruction::make_pending(tx, &workspace, &session, Moment::Write { count })
         });
 
         assert!(ids(due).contains(&scenario.every_2));

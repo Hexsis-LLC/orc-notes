@@ -143,15 +143,15 @@ impl DurationUnit {
 
 impl Cadence {
     /// Whether this cadence is due at a moment, for the cadences that depend
-    /// on the moment alone. An `every:<N>/<duration>` cadence depends on
-    /// when it last came due in the session, so this never finds it due;
-    /// [`make_pending`] finds it.
+    /// on the moment alone: `start` and `close`. An `every:<N>` or
+    /// `every:<N>/<duration>` cadence counts from its latest acknowledgement
+    /// in the session, so this never finds it due; [`make_pending`] finds it
+    /// (retro-findings FR-044, issue #43).
     pub fn is_due(self, moment: Moment) -> bool {
-        match (self, moment) {
-            (Cadence::Start, Moment::Start) | (Cadence::Close, Moment::Close) => true,
-            (Cadence::Every(n), Moment::Write { count }) => count >= 1 && count % i64::from(n) == 0,
-            _ => false,
-        }
+        matches!(
+            (self, moment),
+            (Cadence::Start, Moment::Start) | (Cadence::Close, Moment::Close)
+        )
     }
 }
 
@@ -1106,14 +1106,18 @@ pub fn make_pending(
     Ok(due)
 }
 
-/// The `every:<N>/<duration>` instructions due at the session write that
-/// brings `session`'s write count to `count`: those not pending in it for
-/// which at least N writes have passed since they last came due in the
-/// session and at least the duration since they were last acknowledged
-/// there. Both are read from the instruction's latest acknowledgement in the
-/// session, its `write_count` (when it came due, or the write that carried
-/// it out with `--for`) and its `acked_at`, unless its cadence was set
-/// after that acknowledgement. Without such an acknowledgement, or with one
+/// The `every:<N>` and `every:<N>/<duration>` instructions due at the
+/// session write that brings `session`'s write count to `count`: those not
+/// pending in it for which at least N writes have passed since they were
+/// last acknowledged in the session, and, for a duration, at least the
+/// duration too. Both are read from the instruction's latest
+/// acknowledgement in the session, its `write_count` (the session's count
+/// when it was acknowledged, which `instructions ack` finds where it came
+/// due, since no write is counted while it is pending, or the write that
+/// carried it out with `--for`, which isn't one of the next N) and its
+/// `acked_at`, unless its cadence was set after that acknowledgement. So an
+/// instruction never comes due on the write that acknowledges it (the
+/// owner's "Count from the ack", retro-findings FR-044, issue #43). Without such an acknowledgement, or with one
 /// from before schema version 5 without a `write_count`, both count from
 /// the later of the session's latest start, resume, or reopen, whose event
 /// keeps the write count it happened at, and the instruction's addition or
@@ -1127,7 +1131,12 @@ fn due_within(
     count: i64,
 ) -> Result<Vec<Instruction>> {
     let mut candidates = applicable(conn, Some(workspace), Some(&session.harness))?;
-    candidates.retain(|instruction| matches!(instruction.cadence, Cadence::EveryWithin { .. }));
+    candidates.retain(|instruction| {
+        matches!(
+            instruction.cadence,
+            Cadence::Every(_) | Cadence::EveryWithin { .. }
+        )
+    });
     if candidates.is_empty() {
         return Ok(Vec::new());
     }
@@ -1147,8 +1156,10 @@ fn due_within(
     )?;
     let mut due = Vec::new();
     for instruction in candidates {
-        let Cadence::EveryWithin { writes, within, .. } = instruction.cadence else {
-            continue;
+        let (writes, within_secs) = match instruction.cadence {
+            Cadence::Every(writes) => (writes, 0),
+            Cadence::EveryWithin { writes, within, .. } => (writes, within.secs()),
+            _ => continue,
         };
         if pending.exists(params![session.id, instruction.row_id])? {
             continue;
@@ -1173,8 +1184,7 @@ fn due_within(
             ),
             _ => start.clone(),
         };
-        if count - since_count >= i64::from(writes) && since_at <= clock::seconds_ago(within.secs())
-        {
+        if count - since_count >= i64::from(writes) && since_at <= clock::seconds_ago(within_secs) {
             due.push(instruction);
         }
     }
