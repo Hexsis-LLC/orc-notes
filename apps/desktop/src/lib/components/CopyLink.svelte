@@ -7,6 +7,7 @@
 	import { copyReference } from '$lib/nav/copy';
 	import Icon from './Icon.svelte';
 	import Shortcut from './Shortcut.svelte';
+	import { HINTS_FROM, LABELS_FROM, toolbarWidth } from './shell/toolbar-room';
 	import { shortcutText } from './shortcut';
 
 	let {
@@ -20,6 +21,12 @@
 		shortcut?: string | null;
 		compact?: boolean;
 	} = $props();
+
+	// In a narrow toolbar the hint, then the label, go from sight; both stay
+	// in the button's name (FR-009).
+	const room = toolbarWidth();
+	let hideHint = $derived(room() < HINTS_FROM);
+	let iconOnly = $derived(room() < LABELS_FROM);
 
 	let copied = $state(false);
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -38,7 +45,7 @@
 </script>
 
 <button
-	class={['copy', { compact }]}
+	class={['copy', { compact, 'icon-only': iconOnly && !compact }]}
 	type="button"
 	onclick={copy}
 	disabled={!target}
@@ -47,8 +54,10 @@
 >
 	<Icon name="link" />
 	{#if !compact}
-		<span>{copied ? 'Copied' : label}</span>
-		{#if shortcut}<Shortcut keys={shortcut} />{/if}
+		<span class={{ 'visually-hidden': iconOnly }}>{copied ? 'Copied' : label}</span>
+		{#if shortcut}<span class={['hint', { 'visually-hidden': hideHint }]}>
+				<Shortcut keys={shortcut} />
+			</span>{/if}
 	{/if}
 </button>
 
@@ -87,5 +96,14 @@
 	}
 	.copy :global(.shortcut) {
 		margin-left: 2px;
+	}
+	.hint {
+		display: inline-flex;
+	}
+	/* In a narrow toolbar Copy link shows its icon alone, in a square. */
+	.icon-only {
+		width: var(--control);
+		padding: 0;
+		justify-content: center;
 	}
 </style>

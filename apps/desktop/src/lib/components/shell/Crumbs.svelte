@@ -7,13 +7,20 @@
 <script lang="ts">
 	import type { Crumb } from '$lib/nav/current.svelte';
 	import { tick } from 'svelte';
-	import { foldCrumbs } from '$lib/nav/lineage';
+	import { crumbsFoldMarksWaiting, crumbsShown, foldCrumbs } from '$lib/nav/lineage';
 	import Icon from '../Icon.svelte';
 	import StatusGlyph from '../StatusGlyph.svelte';
 
-	let { crumbs }: { crumbs: Crumb[] } = $props();
+	let {
+		crumbs,
+		width = Infinity
+	}: {
+		crumbs: Crumb[];
+		/** The breadcrumb's width, which sets how many crumbs show. */
+		width?: number;
+	} = $props();
 
-	let folded = $derived(foldCrumbs(crumbs));
+	let folded = $derived(foldCrumbs(crumbs, crumbsShown(width)));
 	/**
 	 * What waits on you inside the folded levels: the outermost one's count
 	 * holds every level inside it, so the largest is all of them.
@@ -80,7 +87,7 @@
 			{#if item.id}<span class="id">{item.id}</span>{/if}<span class="text">
 				{item.label}
 			</span>{#if item.waiting}<span
-					class="waiting"
+					class={crumbsFoldMarksWaiting(width) ? 'waiting' : 'visually-hidden'}
 					title={`${item.waiting} waiting on you inside ${item.id ?? item.label}`}
 				>
 					<StatusGlyph state="you" />{item.waiting}<span class="visually-hidden">
@@ -97,7 +104,7 @@
 			{#if item.id}<span class="id">{item.id}</span>{/if}<span class="text">
 				{item.label}
 			</span>{#if item.waiting}<span
-					class="waiting"
+					class={crumbsFoldMarksWaiting(width) ? 'waiting' : 'visually-hidden'}
 					title={`${item.waiting} waiting on you inside ${item.id ?? item.label}`}
 				>
 					<StatusGlyph state="you" />{item.waiting}<span class="visually-hidden">
@@ -117,7 +124,7 @@
 	{@render crumb(item, folded.last.length === 0 && i === folded.first.length - 1)}
 {/each}
 {#if folded.hidden.length > 0}
-	{@render sep()}
+	{#if folded.first.length > 0}{@render sep()}{/if}
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<span class="fold" {@attach track} {onkeydown} {onfocusout}>
 		<button
@@ -128,7 +135,7 @@
 			aria-expanded={open}
 			onclick={() => void toggle()}
 		>
-			…{#if hiddenWaiting}<span class="waiting">
+			…{#if hiddenWaiting && crumbsFoldMarksWaiting(width)}<span class="waiting">
 					<StatusGlyph state="you" />{hiddenWaiting}
 				</span>{/if}
 		</button>
@@ -156,7 +163,9 @@
 	</span>
 {/if}
 {#each folded.last as item, i (i)}
-	{@render sep()}
+	{#if folded.first.length > 0 || folded.hidden.length > 0 || i > 0}
+		{@render sep()}
+	{/if}
 	{@render crumb(item, i === folded.last.length - 1)}
 {/each}
 

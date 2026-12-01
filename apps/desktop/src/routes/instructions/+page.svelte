@@ -55,8 +55,10 @@
 	.page {
 		flex: none;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: baseline;
-		gap: var(--space-3);
+		column-gap: var(--space-3);
+		row-gap: var(--space-1);
 		padding: var(--space-5) var(--gutter) var(--space-4);
 		border-bottom: 1px solid var(--line);
 	}

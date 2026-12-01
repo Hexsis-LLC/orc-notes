@@ -3,8 +3,8 @@
   "schemaVersion": 1,
   "executionId": "2026-11-30T17-14-44-384Z",
   "trackId": "release-arch-linux",
-  "status": "in_progress",
-  "checkpoint": "T8.2:completed",
+  "status": "completed",
+  "checkpoint": "completed",
   "requestedMode": "sequential",
   "effectiveMode": "sequential",
   "approvalMode": "track",
@@ -16,8 +16,8 @@
   "graphDigest": "66870e28b62cb4c19d7caa0a5c5646d8527a6a99a75ff80a3b9707c91ccd59d0",
   "baseCommit": "53609b63a97ba8a460cd7bac6835b26b52b930e7",
   "startedAt": "2026-11-30T17:14:44.384Z",
-  "completedAt": null,
-  "headCommit": null,
+  "completedAt": "2026-12-01T14:20:35.245Z",
+  "headCommit": "621b1d146c1945f753c05bd868e6bce3b6066886",
   "nodes": {
     "P1": {
       "id": "P1",
@@ -1313,15 +1313,15 @@
       "dependencies": [
         "P7"
       ],
-      "status": "running",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "1fd18a11f9a1be705af78a370de901e29451caa7",
+      "mergeCommit": "1fd18a11f9a1be705af78a370de901e29451caa7",
+      "verification": "Phase 8 delivered: T8.1 (b3232ea, #72 merged as 937073a, tag v0.3.1), T8.2 (b6e3230, #73 merged as bfa5ed9), T8.3 (1fd18a1 on main), and T8.4, the owner's Omarchy checks on 0.3.1. v0.3.1 is published with the Mac files, Orc.Notes_0.3.1_linux_x86_64.tar.gz and SHA256SUMS-linux-x86_64; latest.json has exactly the four darwin keys. main's CI task check passed on every push from c21044d through 621b1d1.",
+      "approval": "The owner's sign-off of 2026-12-01 ('Sign off (Recommended)': close the Linux release now; the layout fixes ship in the next release), under the persisted track approval mode.",
       "blocker": null
     },
     "T8.1": {
@@ -1401,16 +1401,31 @@
         "P7",
         "T8.2"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "1fd18a11f9a1be705af78a370de901e29451caa7",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
-      "blocker": null
+      "verification": "1fd18a1 (docs(readme): install Orc Notes on Arch Linux from 0.3.1) is on main, pushed straight to main after v0.3.1 was published (2026-11-30T17:50:24Z) and after #73 put packaging/aur/orc-notes-bin/ on main (merged 2026-11-30T18:02:57Z as bfa5ed9). It applies learning.md's Phase 7 text 'The README's Arch Linux text for T8.3' with 0.3.1 for <version>, carrying review #67 round 1's three changes. No task check run on 1fd18a1 itself is on record; the change is README-only, and main's first CI run of task check (c21044d, which contains 1fd18a1; https://github.com/Hexsis-LLC/orc-notes/actions/runs/46492039216) passed, as has every later push to main through 621b1d1 (run 46660214352).",
+      "approval": "Plan revision 4's T8.3, which authorizes pushing the README straight to main under the owner's rule for README changes (review #67 round 1); recorded under the persisted track approval mode on 2026-12-01.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The README's Arch text went straight to main as 1fd18a1, not through a PR, as T8.3 and the owner's README rule allow.",
+          "The source digest is README.md as of 1fd18a1; later README commits (80d0337, d8b0765, 621b1d1) add the sync service text and are not part of this track."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T8.4: record the owner's Omarchy sign-off of 2026-12-01.",
+        "sources": [
+          {
+            "path": "README.md",
+            "sha256": "00d96b8e6389ccf26d72ec72aecac6119c7fc520cbea83e3ed04828cb7d2d6b3"
+          }
+        ]
+      }
     },
     "T8.4": {
       "id": "T8.4",
@@ -1422,15 +1437,15 @@
         "T8.2",
         "T8.3"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "1fd18a11f9a1be705af78a370de901e29451caa7",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "On the owner's Omarchy laptop (Arch, Hyprland), with 0.3.1 built from packaging/aur/orc-notes-bin. Package and headless checks, run by an agent on that machine at the owner's request: orc-notes-bin-0.3.1-1-x86_64.pkg.tar.zst (sha256 4ccf326f376c92ffefee428ace8c7f3ea1fb809fb2cb3bb752b8bc859472d041) installed with pacman; the download matched the PKGBUILD's sha256; no other package owned /usr/bin/orcnotes. orcnotes --version prints 0.3.1 and command -v orcnotes prints /usr/bin/orcnotes. desktop-file-validate passes, with Exec=orc-notes %u and MimeType x-scheme-handler/orcnotes;x-scheme-handler/ornotes;, and xdg-mime query default x-scheme-handler/orcnotes gives com.hexsis.orcnotes.desktop. orcnotes update exits 1 with UPDATES_FROM_PACKAGE_MANAGER and the makepkg steps. orcnotes init and workspace list work in a temporary repo. ldd finds every library for /usr/bin/orc-notes and /usr/bin/orcnotes. ~/.local/share/com.hexsis.orcnotes was created. On-screen checks, made with the owner's one-off permission for computer use while the owner watched: the launcher shows Orc Notes with its icon and the window opens in about 230 ms; the tray icon is in the bar, clicking it shows the window, closing the window hides it to the tray with the process still running, and clicking again brings it back; xdg-open orcnotes://or-notes focuses the one window with no second process; Ctrl+R, Ctrl+, and Alt+Left work; Settings shows the four makepkg commands with Copy commands and no in-app update. Not in the recorded evidence from phase 8's ten listed checks: the pacman -Ql comparison with FR-012, the class in hyprctl clients and the real workspaces, xdg-open while the app is closed, Ctrl+L, Ctrl+Shift+C, Alt+Right and Ctrl+Q, Settings' CLI row and installing the skill, the tray menu's Quit, and sudo pacman -R keeping the data folder; the owner signed off without them. Known issues left to track desktop-layout-linux, not blocking: home's columns overlap below full width, the empty top band on Linux, Settings' commands wrapping, toolbar clipping, the 720 px minimum width, the tray tooltip reading 'main', and the soft tray icon.",
+      "approval": "The owner's explicit sign-off on 2026-12-01, choosing 'Sign off (Recommended)' to 'Close the Linux release now; the layout fixes ship in the next release.', relayed by the orchestrator.",
       "blocker": null
     },
     "P9": {
@@ -1447,15 +1462,15 @@
         "P7",
         "P8"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
-      "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "workerCommit": "621b1d146",
+      "mergeCommit": "621b1d146",
+      "verification": "T9.1 recorded: every phase is on main at 621b1d1 (#55, #56, #60, #61, #62, #67, #72, #73, and 1fd18a1), the owner's Omarchy checks of 0.3.1 are recorded in T8.4 and in learning.md's Phase 8, and main's CI task check passed at 621b1d1 (run 46660214352).",
+      "approval": "The owner's explicit sign-off on 2026-12-01, 'Sign off (Recommended)' to 'Close the Linux release now; the layout fixes ship in the next release.', relayed by the orchestrator.",
       "blocker": null
     },
     "T9.1": {
@@ -1472,15 +1487,15 @@
         "P7",
         "P8"
       ],
-      "status": "pending",
+      "status": "completed",
       "workerId": null,
       "workerHistory": [],
       "worktreePath": null,
       "branch": null,
-      "workerCommit": null,
+      "workerCommit": "621b1d146",
       "mergeCommit": null,
-      "verification": null,
-      "approval": null,
+      "verification": "Track-level verification against main at 621b1d1, which holds every phase: phases 1-2 (#55, f3239c4), 3 (#56, 2c93324), 4 (#60, 6c7306b), 5 (#61, c6c3a91), 6 (#62, 8363606), 7 (#67, 7189e5c), and phase 8 (#72, 937073a; #73, bfa5ed9; README 1fd18a1). The owner's Omarchy checks of 0.3.1, built from packaging/aur/orc-notes-bin (the v0.3.1 tag, 937073a, with #73's PKGBUILD), cover AC-005 to AC-008, AC-013 and AC-015 as recorded in T8.4: the package installed with pacman with a matching sha256, orcnotes at /usr/bin/orcnotes printing 0.3.1, the desktop file and scheme handler, UPDATES_FROM_PACKAGE_MANAGER with the makepkg steps, a CLI write, every library found by ldd, the data folder, the launcher and icon, the tray's show and hide-on-close, one window for an orcnotes:// link, Ctrl+R, Ctrl+, and Alt+Left, and Settings' four makepkg commands with no in-app update. AC-014 is T8.2's record of the published release. The checks T8.4 lists as not in the evidence were not made; the owner signed off without them. Known layout issues are left to track desktop-layout-linux. main's CI task check passed at 621b1d1 (run 46660214352).",
+      "approval": "The owner's explicit sign-off on 2026-12-01, 'Sign off (Recommended)' to 'Close the Linux release now; the layout fixes ship in the next release.', relayed by the orchestrator.",
       "blocker": null
     }
   }

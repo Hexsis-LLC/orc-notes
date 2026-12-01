@@ -231,4 +231,35 @@
 			display: none;
 		}
 	}
+	/* At a phone's width each row stacks: the ID, title, and copy link, then
+	   the status and when it changed, under the title (FR-014). */
+	@container entry-list (max-width: 479.98px) {
+		.row,
+		.row.lead {
+			height: auto;
+			grid-template-columns: 48px minmax(0, 1fr) auto var(--control);
+			grid-template-areas:
+				'id main main copy'
+				'. status age .';
+			row-gap: var(--space-1);
+			padding-block: var(--space-2);
+		}
+		.id {
+			grid-area: id;
+		}
+		.main {
+			grid-area: main;
+		}
+		.status {
+			grid-area: status;
+			font: var(--type-meta);
+		}
+		.age {
+			grid-area: age;
+			font: var(--type-meta);
+		}
+		.copy {
+			grid-area: copy;
+		}
+	}
 </style>

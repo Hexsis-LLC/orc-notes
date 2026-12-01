@@ -58,10 +58,14 @@
 </article>
 
 <style>
+	/* One row while the name keeps room beside the metrics; then the metrics
+	   go under the name and path; at a phone's width they stack as label and
+	   value rows (FR-011). The column the cards sit in is their container. */
 	.card {
 		position: relative;
 		display: grid;
-		grid-template-columns: minmax(0, 1fr) 336px var(--control);
+		grid-template-columns: minmax(0, 1fr) auto var(--control);
+		grid-template-areas: 'name metrics copy';
 		column-gap: var(--space-4);
 		align-items: start;
 		padding: var(--space-4) var(--space-5);
@@ -72,6 +76,7 @@
 		border-color: var(--line-2);
 	}
 	.name {
+		grid-area: name;
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-1);
@@ -109,6 +114,7 @@
 		font: var(--type-meta);
 	}
 	.metrics {
+		grid-area: metrics;
 		margin: 0;
 		display: grid;
 		grid-template-columns: repeat(3, 112px);
@@ -138,8 +144,32 @@
 		font-weight: 400;
 	}
 	.copy {
+		grid-area: copy;
 		position: relative;
 		z-index: 1;
 		margin-top: -2px;
+	}
+	@container cards (max-width: 679.98px) {
+		.card {
+			grid-template-columns: minmax(0, 1fr) var(--control);
+			grid-template-areas:
+				'name copy'
+				'metrics metrics';
+			row-gap: var(--space-4);
+		}
+		.metrics {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+	}
+	@container cards (max-width: 399.98px) {
+		.metrics {
+			grid-template-columns: minmax(0, 1fr);
+			row-gap: var(--space-2);
+		}
+		.metric {
+			flex-direction: row;
+			justify-content: space-between;
+			align-items: baseline;
+		}
 	}
 </style>

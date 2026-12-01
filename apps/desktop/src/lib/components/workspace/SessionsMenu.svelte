@@ -58,7 +58,7 @@
 		onclick={() => (open = !open)}
 	>
 		<Icon name="session" />
-		<span>{selected ?? 'All sessions'}</span>
+		<span class="selected">{selected ?? 'All sessions'}</span>
 		<span class="count">{openSessions.length} open</span>
 		<Icon name="chevronDown" />
 	</button>
@@ -116,8 +116,8 @@
 		height: var(--control);
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
-		padding: 0 var(--space-2) 0 10px;
+		gap: var(--space-2);
+		padding: 0 var(--space-2);
 		border: 1px solid var(--line);
 		border-radius: var(--radius-control);
 		background: transparent;
@@ -135,12 +135,24 @@
 		color: var(--text-3);
 		font: var(--type-meta);
 	}
+	/* A long session name truncates rather than pushing the menu out. */
+	.selected {
+		min-width: 0;
+		max-width: 160px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	@container workspace-bar (max-width: 359.98px) {
+		.count {
+			display: none;
+		}
+	}
 	.panel {
 		position: absolute;
 		right: 0;
 		top: calc(var(--control) + var(--space-1));
 		z-index: 10;
-		width: 384px;
+		width: min(384px, 100vw - 2 * var(--gutter));
 		padding: var(--space-2);
 		background: var(--bg);
 		border: 1px solid var(--line-2);

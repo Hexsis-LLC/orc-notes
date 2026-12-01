@@ -112,5 +112,12 @@ jobs:
       - name: task setup
         run: task setup
 
+      # task setup downloads the headless Chromium the desktop app's layout
+      # tests run in; this installs the system libraries it links against,
+      # through apt with sudo.
+      - name: Install the layout tests' browser libraries
+        working-directory: apps/desktop
+        run: pnpm exec playwright install-deps chromium-headless-shell
+
       - name: task check
         run: task check

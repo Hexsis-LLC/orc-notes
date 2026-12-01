@@ -4,6 +4,12 @@
 type Shape = readonly ['path' | 'circle' | 'rect', Readonly<Record<string, string>>];
 
 export const icons = {
+	// The sidebar, as macOS's sidebar toggle draws it: a window with its left
+	// column ruled off.
+	sidebar: [
+		['rect', { x: '3.5', y: '4.5', width: '17', height: '15', rx: '2' }],
+		['path', { d: 'M9.5 4.5v15' }]
+	],
 	search: [
 		['circle', { cx: '11', cy: '11', r: '7' }],
 		['path', { d: 'm20 20-3.5-3.5' }]

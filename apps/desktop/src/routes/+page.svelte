@@ -35,82 +35,90 @@
 	);
 </script>
 
+<!-- The page is a container, so its two columns stack when there's no room
+     for both: the Waiting on you panel goes below the cards (FR-011). -->
 <div class="home">
-	<header class="head">
-		<h1 tabindex="-1" {@attach keepHeading}>Workspaces</h1>
-		{#if cards.value}
-			<p class="sub">
-				{count}
-				{count === 1 ? 'workspace' : 'workspaces'}, most recently active first
-			</p>
-		{/if}
-		<a class="add" href={resolve('/add-project')}><Icon name="plus" />Add a project</a>
-	</header>
-
-	{#if moved.value}
-		<DataMovedNotice record={moved.value} ondismiss={() => heading?.focus()} />
-	{/if}
-
-	<section class="cards" aria-label="Workspaces">
-		{#if cards.error && !cards.value}
-			<p class="empty">Couldn't read the workspaces: {cards.error.message}</p>
-		{:else if cards.value && count === 0}
-			<div class="empty">
-				<p>No workspaces yet.</p>
-				<p class="hint">
-					An agent creates one when it runs <code>orcnotes init</code> in a repository, and it shows here
-					straight away.
+	<div class="layout">
+		<header class="head">
+			<h1 tabindex="-1" {@attach keepHeading}>Workspaces</h1>
+			{#if cards.value}
+				<p class="sub">
+					{count}
+					{count === 1 ? 'workspace' : 'workspaces'}, most recently active first
 				</p>
-				<a class="add first" href={resolve('/add-project')}><Icon name="plus" />Add a project</a>
-			</div>
-		{:else if cards.value}
-			<ol>
-				{#each cards.value.workspaces as workspace (workspace.name)}
-					<li><WorkspaceCard {workspace} /></li>
-				{/each}
-			</ol>
-		{/if}
-	</section>
+			{/if}
+			<a class="add" href={resolve('/add-project')}><Icon name="plus" />Add a project</a>
+		</header>
 
-	<section class="queue" aria-labelledby="queue-title">
-		<h2 id="queue-title">
-			Waiting on you
-			{#if waiting.value}<span class={['n', { none: waiting.value.total === 0 }]}>
-					{waiting.value.total}
-				</span>{/if}
-		</h2>
-		{#if waiting.value && queue.length === 0}
-			<p class="hint">Nothing needs you right now.</p>
-		{:else}
-			<ol>
-				{#each queue as { workspace, entry } (`${workspace}/${entry.id}`)}
-					<!-- Each opens the entry over its place on the map, so Back shows where it is. -->
-					<li
-						data-place={placeKey(workspace, entry.id)}
-						data-place-label={`${entry.id}, ${entry.title}`}
-					>
-						<a
-							class="item"
-							href={resolve('/w/[workspace]/entry/[entry]', { workspace, entry: entry.id })}
-							data-via={placeHref(workspace, entry.id, entry.parent)}
-						>
-							<span class="meta">
-								<span class="ws">{workspace}</span>
-								<span class="id">{entry.id}</span>
-								<RelativeTime iso={entry.updated_at} />
-							</span>
-							<span class="title">{entry.title}</span>
+		<div class="lead">
+			{#if moved.value}
+				<DataMovedNotice record={moved.value} ondismiss={() => heading?.focus()} />
+			{/if}
+
+			<section class="cards" aria-label="Workspaces">
+				{#if cards.error && !cards.value}
+					<p class="empty">Couldn't read the workspaces: {cards.error.message}</p>
+				{:else if cards.value && count === 0}
+					<div class="empty">
+						<p>No workspaces yet.</p>
+						<p class="hint">
+							An agent creates one when it runs <code>orcnotes init</code> in a repository, and it shows
+							here straight away.
+						</p>
+						<a class="add first" href={resolve('/add-project')}>
+							<Icon name="plus" />Add a project
 						</a>
-						<CopyLink
-							compact
-							label={`Copy link to ${entry.id}`}
-							target={{ kind: 'entry', workspace, entry: entry.id }}
-						/>
-					</li>
-				{/each}
-			</ol>
-		{/if}
-	</section>
+					</div>
+				{:else if cards.value}
+					<ol>
+						{#each cards.value.workspaces as workspace (workspace.name)}
+							<li><WorkspaceCard {workspace} /></li>
+						{/each}
+					</ol>
+				{/if}
+			</section>
+		</div>
+
+		<section class="queue" aria-labelledby="queue-title">
+			<h2 id="queue-title">
+				Waiting on you
+				{#if waiting.value}<span class={['n', { none: waiting.value.total === 0 }]}>
+						{waiting.value.total}
+					</span>{/if}
+			</h2>
+			{#if waiting.value && queue.length === 0}
+				<p class="hint">Nothing needs you right now.</p>
+			{:else}
+				<ol>
+					{#each queue as { workspace, entry } (`${workspace}/${entry.id}`)}
+						<!-- Each opens the entry over its place on the map, so Back shows where it is. -->
+						<li
+							data-place={placeKey(workspace, entry.id)}
+							data-place-label={`${entry.id}, ${entry.title}`}
+						>
+							<a
+								class="item"
+								href={resolve('/w/[workspace]/entry/[entry]', { workspace, entry: entry.id })}
+								data-via={placeHref(workspace, entry.id, entry.parent)}
+							>
+								<span class="meta">
+									<span class="ws">{workspace}</span>
+									<span class="id">{entry.id}</span>
+									<RelativeTime iso={entry.updated_at} />
+								</span>
+								<span class="title">{entry.title}</span>
+							</a>
+							<CopyLink
+								compact
+								label={`Copy link to ${entry.id}`}
+								target={{ kind: 'entry', workspace, entry: entry.id }}
+							/>
+						</li>
+					{/each}
+				</ol>
+			{/if}
+		</section>
+	</div>
 </div>
 
 <style>
@@ -118,23 +126,57 @@
 		flex: 1;
 		overflow: auto;
 		min-height: 0;
+		container: home / inline-size;
+	}
+	/* Two columns while both fit: the cards, and Waiting on you at 384 px,
+	   its heading on the title's baseline. */
+	.layout {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) 384px;
+		grid-template-areas:
+			'head queue-head'
+			'lead queue';
 		grid-template-rows: auto 1fr;
 		column-gap: var(--space-7);
 		row-gap: var(--space-5);
 		padding: var(--space-6) var(--gutter) var(--space-7);
 		align-content: start;
 	}
+	@container home (max-width: 879.98px) {
+		.layout {
+			grid-template-columns: minmax(0, 1fr);
+			grid-template-areas:
+				'head'
+				'lead'
+				'queue-head'
+				'queue';
+			grid-template-rows: none;
+		}
+	}
+	/* The title, its count, and Add a project on one line; when narrow, the
+	   count goes under the title. */
 	.head {
-		grid-column: 1;
-		grid-row: 1;
+		grid-area: head;
 		align-self: baseline;
-		display: flex;
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		grid-template-areas: 'title sub add';
 		align-items: baseline;
-		gap: var(--space-3);
+		column-gap: var(--space-3);
+	}
+	/* Narrow, and also while two columns leave the cards' column too narrow
+	   for the title, its count, and the button on one line. */
+	@container home (max-width: 559.98px) or ((min-width: 880px) and (max-width: 1039.98px)) {
+		.head {
+			grid-template-columns: minmax(0, 1fr) auto;
+			grid-template-areas:
+				'title add'
+				'sub sub';
+			row-gap: var(--space-1);
+		}
 	}
 	h1 {
+		grid-area: title;
 		margin: 0;
 		font: var(--type-title);
 		letter-spacing: -0.01em;
@@ -147,12 +189,17 @@
 		outline-offset: 2px;
 	}
 	.sub {
+		grid-area: sub;
 		margin: 0;
 		color: var(--text-3);
 	}
+	.lead {
+		grid-area: lead;
+		min-width: 0;
+	}
+	/* The cards lay out by the column's width (WorkspaceCard). */
 	.cards {
-		grid-column: 1;
-		grid-row: 2;
+		container: cards / inline-size;
 	}
 	ol {
 		list-style: none;
@@ -170,9 +217,9 @@
 		display: contents;
 	}
 	.queue h2 {
-		grid-column: 2;
-		grid-row: 1;
+		grid-area: queue-head;
 		margin: 0;
+		white-space: nowrap;
 		align-self: baseline;
 		display: flex;
 		align-items: baseline;
@@ -189,8 +236,7 @@
 	}
 	.queue ol,
 	.queue > .hint {
-		grid-column: 2;
-		grid-row: 2;
+		grid-area: queue;
 		align-self: start;
 		border-top: 1px solid var(--line);
 	}
@@ -245,7 +291,8 @@
 	}
 	/* Opens the setup prompt (FR-046): a quiet bordered control, as in Settings. */
 	.add {
-		margin-left: auto;
+		grid-area: add;
+		justify-self: end;
 		align-self: center;
 		display: inline-flex;
 		align-items: center;

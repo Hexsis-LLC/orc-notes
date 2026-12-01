@@ -4,13 +4,25 @@
 
 use orcnotes_core::ErrorCode;
 use orcnotes_core::names::{CLI, PRODUCT, VERSION};
-use orcnotes_core::setup_prompt::{INSTALL_CLI, SetupOptions, setup_prompt};
+use orcnotes_core::setup_prompt::{SetupOptions, install_cli, setup_prompt, setup_prompt_for};
+use orcnotes_core::updates::{self, Delivery};
 
 fn prompt(harness: &str) -> String {
     setup_prompt(&SetupOptions {
         harness: harness.to_owned(),
         ..Default::default()
     })
+    .unwrap()
+}
+
+fn prompt_for(harness: &str, delivery: Delivery) -> String {
+    setup_prompt_for(
+        &SetupOptions {
+            harness: harness.to_owned(),
+            ..Default::default()
+        },
+        delivery,
+    )
     .unwrap()
 }
 
@@ -48,29 +60,8 @@ mod given_claude_code_and_no_other_choice {
     }
 
     #[test]
-    fn then_it_gives_the_install_step() {
-        assert!(prompt("claude-code").contains(INSTALL_CLI));
-    }
-
-    #[test]
-    fn then_it_installs_the_cli_with_the_homebrew_cask() {
-        assert!(prompt("claude-code").contains("`brew install --cask hexsis-llc/tap/orc-notes`"));
-    }
-
-    #[test]
-    fn then_it_points_at_the_readme_s_first_open_steps_for_the_unsigned_app() {
-        assert!(
-            prompt("claude-code")
-                .contains("https://github.com/Hexsis-LLC/orc-notes#open-it-the-first-time")
-        );
-    }
-
-    #[test]
-    fn then_it_gives_the_command_that_clears_the_quarantine_flag() {
-        assert!(
-            prompt("claude-code")
-                .contains("`xattr -dr com.apple.quarantine \"/Applications/Orc Notes.app\"`")
-        );
+    fn then_it_gives_this_platform_s_install_step() {
+        assert!(prompt("claude-code").contains(&install_cli(updates::DELIVERY)));
     }
 
     #[test]
@@ -107,6 +98,80 @@ mod given_claude_code_and_no_other_choice {
         assert!(prompt("claude-code").starts_with(&format!(
             "# Set up {PRODUCT} in this repository\n\n{PRODUCT} keeps track of everything"
         )));
+    }
+}
+
+// desktop-layout-linux FR-025: the install step follows how the platform
+// gets each release. Only the person can follow either (an app install, or
+// `makepkg -si` with their password), so the texts are pinned, not run, as
+// the actionable-refusals pattern says.
+mod given_the_app_updater_s_delivery_on_macos {
+    use super::*;
+
+    fn macos() -> String {
+        prompt_for("claude-code", Delivery::AppUpdater)
+    }
+
+    #[test]
+    fn then_it_installs_the_cli_with_the_homebrew_cask() {
+        assert!(macos().contains("`brew install --cask hexsis-llc/tap/orc-notes`"));
+    }
+
+    #[test]
+    fn then_it_points_at_the_readme_s_first_open_steps_for_the_unsigned_app() {
+        assert!(macos().contains("https://github.com/Hexsis-LLC/orc-notes#open-it-the-first-time"));
+    }
+
+    #[test]
+    fn then_it_gives_the_command_that_clears_the_quarantine_flag() {
+        assert!(
+            macos().contains("`xattr -dr com.apple.quarantine \"/Applications/Orc Notes.app\"`")
+        );
+    }
+
+    #[test]
+    fn then_it_names_no_linux_package() {
+        assert!(!macos().contains("makepkg"));
+    }
+}
+
+mod given_the_package_manager_s_delivery_on_linux {
+    use super::*;
+
+    fn linux() -> String {
+        prompt_for("claude-code", Delivery::PackageManager)
+    }
+
+    #[test]
+    fn then_it_installs_the_orc_notes_bin_package_with_the_refusals_own_commands() {
+        assert!(linux().contains(&format!(
+            "On Arch Linux, {}. The package puts",
+            updates::install_advice(Delivery::PackageManager)
+        )));
+    }
+
+    #[test]
+    fn then_while_the_package_is_off_the_aur_it_builds_it_with_makepkg() {
+        assert!(linux().contains("then `makepkg -si`"));
+    }
+
+    #[test]
+    fn then_it_asks_the_user_to_run_the_install_that_needs_their_password() {
+        assert!(linux().contains(
+            "`makepkg -si` asks for the user's password to install the package, so ask the user to run these commands in a terminal themselves"
+        ));
+    }
+
+    #[test]
+    fn then_it_leaves_out_homebrew() {
+        assert!(!linux().contains("brew"));
+    }
+
+    #[test]
+    fn then_a_checkout_build_still_comes_last() {
+        assert!(linux().contains(
+            "To build the CLI from a checkout of the repository instead, run `task install` there. Then run"
+        ));
     }
 }
 

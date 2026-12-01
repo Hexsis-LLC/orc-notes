@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Crumb } from './current.svelte';
-import { chainTo, entryLineage, foldCrumbs, type Link } from './lineage';
+import { chainTo, crumbsShown, entryLineage, foldCrumbs, type Link } from './lineage';
 
 const link = (id: string, parent: string | null = null): Link => ({
 	id,
@@ -79,6 +79,32 @@ describe('Given a breadcrumb of six crumbs', () => {
 				['e50', 'e51']
 			]);
 		});
+	});
+});
+
+describe('Given a breadcrumb of four crumbs in a narrow toolbar', () => {
+	const crumbs: Crumb[] = ['ws', 'Map', 'e4', 'e50'].map((label) => ({ label }));
+
+	it('When it is folded to two, then the first and the current one show around the menu', () => {
+		const { first, hidden, last } = foldCrumbs(crumbs, 2);
+
+		expect([first, hidden, last].map((part) => part.map((c) => c.label))).toEqual([
+			['ws'],
+			['Map', 'e4'],
+			['e50']
+		]);
+	});
+
+	it('When it is folded to one, then only the current one shows after the menu', () => {
+		const { first, last } = foldCrumbs(crumbs, 1);
+
+		expect([first, last].map((part) => part.map((c) => c.label))).toEqual([[], ['e50']]);
+	});
+});
+
+describe('Given breadcrumbs of different widths', () => {
+	it('When each is measured, then a narrower one shows fewer crumbs, never none', () => {
+		expect([600, 360, 300, 200, 120, 0].map(crumbsShown)).toEqual([4, 4, 2, 2, 1, 1]);
 	});
 });
 

@@ -40,7 +40,7 @@ Leave `XDG_RUNTIME_DIR` alone: the session bus lives there, and the tray icon an
 
 ## View the screens in a browser
 
-From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`. Outside Tauri, a dev-only fixture backend (`src/lib/api/fixtures/`) answers the commands with invented sample data, so you can look at every screen without a database; it's never in a build. The view tests render every screen over the same sample data. The app follows the system's appearance; add `?theme=light` to the URL to see the light theme on a Mac set to dark.
+From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`. Outside Tauri, a dev-only fixture backend (`src/lib/api/fixtures/`) answers the commands with invented sample data, so you can look at every screen without a database; it's never in a build. The view tests render every screen over the same sample data. The app follows the system's appearance; add `?theme=light` to the URL to see the light theme on a Mac set to dark. Add `?platform=linux` to see the app as Linux reports it (no traffic-light band, Ctrl shortcuts, Settings' package rows), and `?database=missing`, `older`, or `newer` to see the screen that stands in for every view. Each is read once, when the page loads.
 
 ## Check and format
 
@@ -50,8 +50,9 @@ From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`.
 2. Prettier's check and ESLint, which bans `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, and `{@html}`;
 3. `svelte-check`;
 4. Vitest;
-5. the front-end build;
-6. `cargo fmt --check`, then clippy with warnings denied and every Rust test, both with `--locked` so a stale `Cargo.lock` fails rather than being rewritten. `orcnotes-desktop`'s tests run through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so a test that still reaches the real machine fails.
+5. the layout tests, in headless Chromium ([Check every layout](#check-every-layout));
+6. the front-end build;
+7. `cargo fmt --check`, then clippy with warnings denied and every Rust test, both with `--locked` so a stale `Cargo.lock` fails rather than being rewritten. `orcnotes-desktop`'s tests run through `scripts/test-desktop.sh`, with `HOME`, `CLAUDE_CONFIG_DIR`, `ORCNOTES_DATA_DIR`, and `SHELL` pointing inside a file, so a test that still reaches the real machine fails.
 
 `task fmt` formats the Rust code and the front end. From `apps/desktop`, `pnpm test`, `pnpm lint`, and `pnpm check` run one step on its own.
 
@@ -68,6 +69,18 @@ From `apps/desktop`, `pnpm dev` serves the front end at `http://localhost:5173`.
 jsdom doesn't lay out or paint, so colour contrast is checked two ways: a unit test checks every declared text and surface token pair, and by hand, axe-core's full rule set runs in a browser against `pnpm dev` on every route in both themes. Check focus visibility and reduced motion by hand too: Tab through a view in both themes, and turn on Reduce motion in System Settings › Accessibility › Display.
 
 When you write or change Svelte, use the `svelte` MCP server as `AGENTS.md` says, and run its `svelte-autofixer` on every component until it reports no issues or suggestions. [writing-tests.md](writing-tests.md#write-givenwhenthen-in-vitest) says how to write front-end and Tauri-command tests.
+
+### Check every layout
+
+The app works from a 360 px window up ([decision](../product-decisions.md#make-the-desktop-app-responsive-down-to-phone-width)), and `pnpm test:layout` checks it in headless Chromium with Playwright, over the dev fixtures. It starts its own `vite dev`, on a port of its own per run, so it never meets `task app:dev`'s 5173 or a run in another worktree. Don't run it while `task check` runs in the same checkout: each run's SvelteKit sync rewrites `.svelte-kit/`, which reloads the other run's pages mid-test.
+
+- `tests/layout/views.spec.ts` opens every view in `src/lib/testing/views.ts`, and each database screen, on macOS and on Linux, and resizes it through 360, 480, 640, 720, 756, 768, 1000, 1024, 1200, 1280, and 1512 px. At each width `support/checks.ts` reads the page's geometry, never pixels: nothing scrolls the window; nothing a person reads or presses sticks out of the window or a box that clips it, apart from the boxes meant to scroll (Kanban's board, code and command blocks, Markdown tables, diffs, and the map's canvas) and text an ellipsis truncates; no two of them overlap, line by line; and an empty field's placeholder fits. A new view in `views.ts` is checked with no other change.
+- `support/baseline.ts` lists views known to break, which the suite expects to fail; a listed view that passes fails the run, so the list can only shrink. It's empty: keep it so.
+- `shell.spec.ts`, `home.spec.ts`, `workspace.spec.ts`, `settings.spec.ts`, `overlays.spec.ts`, and `settle.spec.ts` check what one width or one action shows: the top band on each platform, the drawer and its keys, the toolbar, home's columns, the workspace header, Settings' rows and commands, the map's key and toasts, and that nothing keeps moving after a view switch.
+
+Playwright's WebKit is closer to the app's webviews but doesn't run on Arch, so `task check` uses Chromium, whose grid, flex, and container-query geometry agree. On a Mac, run the suite in WebKit too after changing layout: `pnpm exec playwright install webkit` once, then `LAYOUT_WEBKIT=1 pnpm test:layout`. The owner's check of the app by hand covers WKWebView and WebKitGTK themselves.
+
+Screenshots for review come from the same headless browser, offscreen, never from the screen of the machine it runs on.
 
 ## Measure performance
 

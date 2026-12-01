@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "operationId": "refresh-0adb02957182f7f60fb4816ba0926a0b",
+  "kind": "refresh",
+  "status": "completed",
+  "approvalDigest": "ad6e5f00134585e38e843c364cdf72929b95e4ceaf945d2a54235613809d5c9d",
+  "baseCommit": "c0457415e8f2430416e3766d3766dbf0fcae4b5b",
+  "artifacts": [
+    {
+      "path": ".cadre/.gitignore",
+      "sha256": "df85675758b7363ee66be34ecc8c4fa10776c6922982fb70ee6c55422a1119e0"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "69c02486a9333698465765d213f7d261f2e4d44ba6e332cb2db38587299ce102"
+    },
+    {
+      "path": ".cadre/refreshes/refresh-20261201c.md",
+      "sha256": "c991ba3db37f4d7d3cd8c41d319414051200d74a99e1f4d81de9c5d75224966a"
+    },
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "f178a0f8a46bbec5f4ead1e1d87bcd5cffa280c1fece7bc78c8d4a36d46bda8a"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "1dd43aabbdb4c64c68117205a48cf9e5861a2bd1916db35d5f80d01d62f318fb"
+    }
+  ]
+}

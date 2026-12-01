@@ -70,6 +70,11 @@
 </form>
 
 <style>
+	/* A container, so a narrow field, as in the drawer's band, gives up its
+	   shortcut hint and the placeholder reads whole (FR-009). */
+	.open {
+		container: open-reference / inline-size;
+	}
 	.field {
 		height: 32px;
 		display: flex;
@@ -101,6 +106,11 @@
 	}
 	input:focus + :global(.shortcut) {
 		visibility: hidden;
+	}
+	@container open-reference (max-width: 199.98px) {
+		.field :global(.shortcut) {
+			display: none;
+		}
 	}
 	.error {
 		margin: var(--space-2) var(--space-1) 0;

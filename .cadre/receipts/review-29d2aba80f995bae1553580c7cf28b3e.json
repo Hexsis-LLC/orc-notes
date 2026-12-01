@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "operationId": "review-29d2aba80f995bae1553580c7cf28b3e",
+  "kind": "review",
+  "status": "completed",
+  "approvalDigest": "77ba4f5154d4efeaad8e3506ce0a0ecd5e77db4c68d71972ddeb6431851bbe02",
+  "baseCommit": "05ce1a0b57a850f2cff964c08b13d1c428d8ec04",
+  "artifacts": [
+    {
+      "path": ".cadre/tracks.md",
+      "sha256": "f178a0f8a46bbec5f4ead1e1d87bcd5cffa280c1fece7bc78c8d4a36d46bda8a"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "89e3d9bfcc06c3d6545ab18562066b338241b7f2037f00caa758d07c67189b6f"
+    }
+  ]
+}

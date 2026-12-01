@@ -199,18 +199,18 @@ The next release after 0.3.0, the first whose tag contains this track, holds the
 9. the tray icon appearing in the bar, closing the window hiding it to the icon, clicking the icon restoring it, and the icon's Quit quitting the app;
 10. `sudo pacman -R orc-notes-bin` keeping the data folder.
 
-- [ ] T8.1 In a reviewed pull request, set the workspace version to the next version after 0.3.0 and update the lock file with `cargo update --workspace`. Check the preconditions, and write the exact commands for the orchestrator: this track has merged into `main`; the Cadre refresh from FR-001 has run; the owner gave the go; the tag for the new version is on GitHub at a commit that contains this track; and the Mac flow's draft exists for the tag. The commands are `scripts/release/build-linux.sh` at the tag on this machine, `scripts/release/publish-linux.sh target/release-bundle-linux v<version>`, and `scripts/release/update-aur.sh target/release-bundle-linux --write` in a pull request. Publishing to the AUR isn't part of this phase (FR-018). Ordering rule: the release's `packaging/aur/orc-notes-bin/` PKGBUILD and `.SRCINFO` are on `main` before any build whose `UPDATES_FROM_PACKAGE_MANAGER` refusal sends someone to update from there is released or installed.
+- [x] T8.1 In a reviewed pull request, set the workspace version to the next version after 0.3.0 and update the lock file with `cargo update --workspace`. Check the preconditions, and write the exact commands for the orchestrator: this track has merged into `main`; the Cadre refresh from FR-001 has run; the owner gave the go; the tag for the new version is on GitHub at a commit that contains this track; and the Mac flow's draft exists for the tag. The commands are `scripts/release/build-linux.sh` at the tag on this machine, `scripts/release/publish-linux.sh target/release-bundle-linux v<version>`, and `scripts/release/update-aur.sh target/release-bundle-linux --write` in a pull request. Publishing to the AUR isn't part of this phase (FR-018). Ordering rule: the release's `packaging/aur/orc-notes-bin/` PKGBUILD and `.SRCINFO` are on `main` before any build whose `UPDATES_FROM_PACKAGE_MANAGER` refusal sends someone to update from there is released or installed. <!-- commit: b6e3230 -->
   - Task dependencies: none
   - Commit group: first-linux-release
-- [ ] T8.2 Once the orchestrator has run the build and upload with the owner's go, commit the rendered `packaging/aur/orc-notes-bin/PKGBUILD` and `.SRCINFO` from `update-aur.sh --write`. Record the release's assets, `latest.json`'s keys, and the PKGBUILD's digest against `SHA256SUMS-linux-x86_64` (FR-014, FR-015, AC-014).
+- [x] T8.2 Once the orchestrator has run the build and upload with the owner's go, commit the rendered `packaging/aur/orc-notes-bin/PKGBUILD` and `.SRCINFO` from `update-aur.sh --write`. Record the release's assets, `latest.json`'s keys, and the PKGBUILD's digest against `SHA256SUMS-linux-x86_64` (FR-014, FR-015, AC-014). <!-- commit: b6e3230 -->
   - Task dependencies: T8.1
   - Commit group: first-linux-release
-- [ ] T8.3 Once T8.2's `packaging/aur/orc-notes-bin/` PKGBUILD and `.SRCINFO` are on `main`, prepare the root `README.md`'s Arch Linux text as a commit on top of `main`: the text recorded in `learning.md` under Phase 7, "The README's Arch Linux text for T8.3", with the release's real version in place of `<version>`. Run `task check` on that exact commit, and once the first Linux release is published, push it straight to `main` yourself, as the owner's rule for README changes allows, and give the orchestrator its SHA (review #67 round 1). The README never says Orc Notes runs on Arch before its commands work.
+- [x] T8.3 Once T8.2's `packaging/aur/orc-notes-bin/` PKGBUILD and `.SRCINFO` are on `main`, prepare the root `README.md`'s Arch Linux text as a commit on top of `main`: the text recorded in `learning.md` under Phase 7, "The README's Arch Linux text for T8.3", with the release's real version in place of `<version>`. Run `task check` on that exact commit, and once the first Linux release is published, push it straight to `main` yourself, as the owner's rule for README changes allows, and give the orchestrator its SHA (review #67 round 1). The README never says Orc Notes runs on Arch before its commands work. <!-- commit: 1fd18a11f9a1be705af78a370de901e29451caa7 -->
   - Task dependencies: T8.2
   - Commit group: readme-linux
-- [ ] T8.4 User Manual Verification
+- [x] T8.4 User Manual Verification <!-- commit: 1fd18a11f9a1be705af78a370de901e29451caa7 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `1fd18a11f9a1be705af78a370de901e29451caa7`
 
 ## Phase 9: Track-level User Manual Verification
 
@@ -218,9 +218,9 @@ The next release after 0.3.0, the first whose tag contains this track, holds the
 
 The human verifies the complete track against the approved specification and acceptance criteria.
 
-- [ ] T9.1 User Manual Verification
+- [x] T9.1 User Manual Verification <!-- commit: 621b1d146 -->
 
-- Phase completion commit: pending
+- Phase completion commit: `621b1d146`
 
 ## Approval
 

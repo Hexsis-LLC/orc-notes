@@ -12,7 +12,16 @@ const networkMessage =
 	'Orc Notes makes no network connection (NFR-001); read data through the Tauri commands in src/lib/api.';
 
 export default ts.config(
-	{ ignores: ['.svelte-kit/', 'build/', 'node_modules/', 'src-tauri/'] },
+	{
+		ignores: [
+			'.svelte-kit/',
+			'build/',
+			'node_modules/',
+			'src-tauri/',
+			'test-results/',
+			'playwright-report/'
+		]
+	},
 	js.configs.recommended,
 	...ts.configs.recommended,
 	...svelte.configs.recommended,

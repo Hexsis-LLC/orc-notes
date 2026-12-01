@@ -61,6 +61,16 @@ export function setFixturePlatform(platform: 'macos' | 'linux'): void {
 	fixturePlatform = platform;
 }
 
+/**
+ * The database state the fixtures report: ready, unless a test or a dev URL
+ * asks for one of the screens that stand in for the app's views.
+ */
+let fixtureDatabase: 'ready' | 'missing' | 'older' | 'newer' = 'ready';
+
+export function setFixtureDatabase(state: 'ready' | 'missing' | 'older' | 'newer'): void {
+	fixtureDatabase = state;
+}
+
 const linuxUpdates = {
 	enabled: false,
 	delivery: 'package_manager' as const,
@@ -444,9 +454,9 @@ type Args = Record<string, unknown>;
 
 const handlers: Record<string, (args: Args) => unknown> = {
 	database_status: () => ({
-		state: 'ready',
+		state: fixtureDatabase,
 		path: '~/Library/Application Support/com.hexsis.orcnotes/orcnotes.db',
-		schema_version: 3,
+		schema_version: { ready: 3, missing: null, older: 2, newer: 9 }[fixtureDatabase],
 		app_schema_version: 3
 	}),
 	workspaces: () => ({ workspaces }),

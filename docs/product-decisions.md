@@ -309,6 +309,8 @@ Changed on 2026-11-29: after running the app, the owner said: "The positioning o
 
 Changed on 2026-11-30: this holds for macOS. On Linux the window keeps the system's decorations and has no in-window menu bar ([decision](#release-orc-notes-for-arch-linux-through-the-aur)).
 
+Changed on 2026-12-01: in a window narrower than 720 px the sidebar becomes a drawer, so while it's closed the traffic lights sit at the toolbar's leading edge, which leaves room for them, as Finder's toolbar does with its sidebar hidden. With the sidebar shown, they stay in its top band ([decision](#make-the-desktop-app-responsive-down-to-phone-width)).
+
 ## Make the map a canvas that pans and zooms
 
 Accepted on 2026-11-29. The owner asked: "In the map view, I want it to work like a canvas. I want to be able to pan and scroll like Figma, similar to how Glass Page does it. You can look at Glass Page's code if you want, since it's also Svelte, but I want there to be scrolling, panning, zooming in, and all that jazz." The workspace map, a session's map, and an entry's own map pan with two fingers, a drag on empty canvas, Space and a drag, and the arrow keys, and zoom between 10% and 400% with a pinch, Cmd and the wheel, Cmd +, Cmd −, and Cmd 0, and Shift 1 to fit. A zoom control in the corner shows the percentage. A map opens fitted, or centred on the entry a link names, and remembers its pan and zoom on this machine, outside any reference. Glass Page was studied for the approach only; OR Notes has its own implementation ([design](design/desktop-app.md#the-map-canvas), [track](https://github.com/exaby73/or-notes/issues/17)).
@@ -533,6 +535,21 @@ Accepted on 2026-11-30. The owner said, relayed by the orchestrator: "Move all t
 The check runs on Linux only, and doesn't replace running `task check` on a Mac before pushing, which stays a manual step. Releases still don't use CI: they're built on the owner's machines and uploaded with `gh`. This narrows "Ignore GitHub CI" in [Release Orc Notes unsigned through our own Homebrew tap](#release-orc-notes-unsigned-through-our-own-homebrew-tap) to releases. [setup.md](development/setup.md#continuous-integration) says what the workflow runs.
 
 Changed on 2026-11-30: `Hexsis-LLC/orc-notes` is public, and the self-hosted runners take only private repositories, so the first run waited with no runner. Asked how CI should run for this public repository, the owner chose, relayed by the orchestrator: "GitHub-hosted for this repo (Recommended)". So the workflow runs on GitHub's hosted runners (`ubuntu-24.04`), which are free for public repositories, and a pull request from a fork never reaches the owner's machines. "Every CI job runs on that label" now holds for the owner's private repositories; `egr-ubuntu-24.04` stays private-only.
+
+## Make the desktop app responsive down to phone width
+
+Accepted on 2026-12-01. An agent testing 0.3.1 on the owner's Omarchy laptop found the app's views overlapping and clipping at every width below full screen, and the owner had seen the poor responsiveness too. Asked for a minimum window width and a narrow layout for the home view, the owner said, relayed by the orchestrator: "Can't we just do some responsive design and let it go down to a mobile width?" and "Just build a responsive layout."
+
+So every view of the desktop app works from a window 360 px wide, a phone width, up to wide screens, on macOS and on Linux, and the window can be made that narrow. Below 720 px the sidebar becomes an off-canvas drawer, opened from a Menu button at the toolbar's start that shows the Waiting on you count. Keyboard use, focus order, and every shortcut work in every layout. The app is still a desktop app driven by pointer and keyboard: it gains no touch-sized targets and no mobile build.
+
+The orchestrator decided the rest under the owner's standing rules:
+
+- 360 px is the narrowest common phone width in CSS pixels, and below it a control row and its gutters leave no room for a title.
+- A drawer, not an icon rail, keeps the sidebar's named items readable, since every workspace shares one icon.
+- 720 px keeps the sidebar in half of the owner's 1512 px screen.
+- Automated layout tests run in headless Chromium with Playwright inside `task check`.
+
+The Cadre track `desktop-layout-linux` carries this out ([spec](../.cadre/tracks/desktop-layout-linux/spec.md), [design](design/desktop-app.md#spacing-and-alignment)). This narrows "the traffic lights sit in the sidebar's top band" in [Hide the desktop app's title bar and put the traffic lights in the app](#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app) to windows wide enough to show the sidebar.
 
 ## Share every workspace when a machine connects
 
