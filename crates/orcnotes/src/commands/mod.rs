@@ -32,7 +32,10 @@ pub fn run(command: &Command, ctx: &mut Context) -> CommandResult {
             checkpoint,
             ..output
         }),
-        Err(failure) => Err(Failure { session, ..failure }),
+        Err(failure) => Err(Failure {
+            session: session.map(String::into_boxed_str),
+            ..failure
+        }),
     }
 }
 

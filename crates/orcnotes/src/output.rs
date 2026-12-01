@@ -66,8 +66,9 @@ pub struct Failure {
     /// close again first ([`close_first_hint`]) instead of how to
     /// acknowledge them.
     pub unstored_close: bool,
-    /// The session the refused command acted in, once it was known.
-    pub session: Option<String>,
+    /// The session the refused command acted in, once it was known. Boxed,
+    /// so a failure stays small enough to return by value.
+    pub session: Option<Box<str>>,
 }
 
 impl From<Error> for Failure {
@@ -170,8 +171,11 @@ fn print_result(
                 push_notices(&mut before, notices);
                 let notices_written = write_stdout(&before);
                 let mut error = format!("error: {}\n", failure.error.message);
+                // A repeated hold prints its one line only (retro-findings
+                // FR-042).
                 if let Some(details) = &failure.error.details
                     && !message_lists_details(failure.error.code)
+                    && details.get("repeated") != Some(&Value::Bool(true))
                 {
                     for line in detail_lines(details) {
                         push_line(&mut error, &format!("  {line}"));

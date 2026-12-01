@@ -1094,7 +1094,26 @@ pub(crate) fn ensure_none_pending(
             retry.then(name)
         ),
     )
-    .with_details(serde_json::json!({ "friction": pending })))
+    .with_details(serde_json::json!({ "friction": pending }))
+    .with_hold(
+        format!(
+            "friction:{}@{}",
+            pending
+                .iter()
+                .map(|due| format!("{}#{}", due.key, due.count))
+                .collect::<Vec<_>>()
+                .join(","),
+            session.write_count
+        ),
+        format!(
+            "Refused: friction {} still holds this session's writes. See `orcnotes friction list --pending`.",
+            pending
+                .iter()
+                .map(|due| due.key.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    ))
 }
 
 /// The workspace's friction keys, ordered by key: all of them, only the

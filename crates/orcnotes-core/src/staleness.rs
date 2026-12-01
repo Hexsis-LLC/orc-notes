@@ -190,7 +190,33 @@ pub fn ensure_none_overdue(
             listed.join(", ")
         ),
     )
-    .with_details(json!({"session": acting.name, "entries": details})))
+    .with_details(json!({"session": acting.name, "entries": details}))
+    .with_hold(
+        format!(
+            "overdue:{}@{}",
+            overdue
+                .iter()
+                .map(|item| entry_id(item.number))
+                .collect::<Vec<_>>()
+                .join(","),
+            acting.write_count
+        ),
+        format!(
+            "Refused: {} still overdue in this session. See `orcnotes entry list --overdue --session {}`.",
+            match overdue.as_slice() {
+                [one] => format!("{} is", entry_id(one.number)),
+                _ => format!(
+                    "{} are",
+                    overdue
+                        .iter()
+                        .map(|item| entry_id(item.number))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            },
+            acting.name
+        ),
+    ))
 }
 
 /// A stale session: open, not deleted, and idle longer than the

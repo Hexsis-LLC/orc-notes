@@ -1000,7 +1000,7 @@ mod given_an_open_checkpoint_and_a_pending_friction_key {
 
         assert_eq!(
             shape(&envelope["error"]["details"]),
-            "{friction:[{count:_,key:_,kind:_,notes:[_],policy:{mode:_,source:_},settle:_,threshold:_}]}"
+            "{friction:[{count:_,key:_,kind:_,notes:[_],policy:{mode:_,source:_},settle:_,threshold:_}],repeated:_}"
         );
     }
 
@@ -1045,7 +1045,7 @@ mod given_an_open_checkpoint_and_a_pending_friction_key {
 
         assert_eq!(
             shape(&envelope["error"]["details"]),
-            "{checkpoint:_,items:[{alternatives:[_],id:_,kind:_,settle:_,subject:_,text:_}],session:_}"
+            "{checkpoint:_,items:[{alternatives:[_],id:_,kind:_,settle:_,subject:_,text:_}],repeated:_,session:_}"
         );
     }
 }

@@ -1463,6 +1463,18 @@ pub(crate) fn pending_error(session: &Session, instructions: &[Instruction], wha
         ),
     )
     .with_details(serde_json::json!({ "instructions": instructions }))
+    .with_hold(
+        format!(
+            "instructions:{}@{}",
+            joined_ids(instructions),
+            session.write_count
+        ),
+        format!(
+            "Refused: instructions {} are still pending in this session. See `orcnotes instructions pending --session {}`.",
+            joined_ids(instructions),
+            session.name
+        ),
+    )
 }
 
 /// The `INSTRUCTIONS_PENDING` refusal of `session close` for `instructions`,

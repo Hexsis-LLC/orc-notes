@@ -330,6 +330,19 @@ pub struct Error {
     pub code: ErrorCode,
     pub message: String,
     pub details: Option<Value>,
+    /// For a refusal over a hold that holds a session's writes, what tells a
+    /// repeat of it, and the one line a repeat prints (retro-findings
+    /// FR-041, FR-042). Never part of the output itself.
+    pub hold: Option<Box<Hold>>,
+}
+
+/// The hold a refusal is about: its fingerprint, the same for every
+/// refusal while the same hold stands, and the one line a repeated refusal
+/// prints instead of the full advice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hold {
+    pub fingerprint: String,
+    pub line: String,
 }
 
 impl Error {
@@ -338,11 +351,22 @@ impl Error {
             code,
             message: message.into(),
             details: None,
+            hold: None,
         }
     }
 
     pub fn with_details(mut self, details: Value) -> Self {
         self.details = Some(details);
+        self
+    }
+
+    /// Marks the refusal as one over a hold, with the hold's fingerprint and
+    /// the one line a repeat prints.
+    pub fn with_hold(mut self, fingerprint: impl Into<String>, line: impl Into<String>) -> Self {
+        self.hold = Some(Box::new(Hold {
+            fingerprint: fingerprint.into(),
+            line: line.into(),
+        }));
         self
     }
 }

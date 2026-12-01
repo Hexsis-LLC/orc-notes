@@ -1231,6 +1231,21 @@ pub(crate) fn pending_error(
         "checkpoint": open.id,
         "items": items,
     }))
+    .with_hold(
+        format!(
+            "checkpoint:{}:{}",
+            open.id,
+            pending
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        format!(
+            "Refused: checkpoint {} still holds this session's writes ({count}). See `orcnotes checkpoint show --session {name}`.",
+            open.id
+        ),
+    )
 }
 
 /// One pending item as a refusal lists it: `<id> [<kind>] <subject> <text>:

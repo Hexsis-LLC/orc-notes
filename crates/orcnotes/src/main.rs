@@ -163,10 +163,79 @@ fn main() -> ExitCode {
     {
         failure.error.message = renamed_reference_advice(&args, &failure.error.message);
     }
-    if let Err(failure) = &result {
-        log(failure.error.code);
+    if let Err(failure) = &mut result {
+        let hold = failure.error.hold.clone();
+        if let Some(hold) = &hold {
+            let repeated = session.as_deref().is_some_and(|session| {
+                hold_seen(
+                    &data_dir,
+                    session,
+                    workspace.as_deref(),
+                    &failure.error,
+                    hold,
+                )
+            });
+            mark_repeat(&mut failure.error, hold, repeated);
+        }
+        log_refusal(
+            &data_dir,
+            failure.error.code.as_str(),
+            &command,
+            session.as_deref(),
+            workspace.as_deref(),
+            hold.as_ref().map(|hold| hold.fingerprint.as_str()),
+        );
     }
     output::emit(result, cli.json, &notices, data_moved)
+}
+
+/// Whether the refusal log already holds a refusal in `session` with the
+/// same code over the same hold: a repeat, which prints one line
+/// (retro-findings FR-042). A log that can't be read finds none, so the
+/// full advice prints.
+fn hold_seen(
+    data_dir: &Path,
+    session: &str,
+    workspace: Option<&str>,
+    error: &orcnotes_core::Error,
+    hold: &orcnotes_core::error::Hold,
+) -> bool {
+    let Ok(Some(conn)) = orcnotes_core::refusal::open_existing(data_dir) else {
+        return false;
+    };
+    let workspace = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| orcnotes_core::detect::locate(&cwd, workspace).ok())
+        .and_then(|locator| orcnotes_core::workspace::find(&conn, &locator).ok())
+        .map(|found| found.id);
+    orcnotes_core::refusal::seen(
+        &conn,
+        workspace,
+        session,
+        error.code.as_str(),
+        &hold.fingerprint,
+    )
+    .unwrap_or(false)
+}
+
+/// Gives a hold refusal `details.repeated`, and, for a repeat, the hold's
+/// one line as its message: the full advice printed on the first refusal
+/// under the same hold (retro-findings FR-042, FR-043).
+fn mark_repeat(
+    error: &mut orcnotes_core::Error,
+    hold: &orcnotes_core::error::Hold,
+    repeated: bool,
+) {
+    if let Some(details) = error
+        .details
+        .as_mut()
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        details.insert("repeated".to_owned(), serde_json::Value::Bool(repeated));
+    }
+    if repeated {
+        error.message = hold.line.clone();
+    }
 }
 
 /// Records a refusal in the refusal log of the database in `data_dir`,
