@@ -263,3 +263,81 @@ fn given_a_snapshot_with_an_id_too_large_to_move_when_it_is_applied_then_it_is_r
 
     assert!(message.contains("too large"), "{message}");
 }
+
+mod given_a_snapshot_whose_friction_policies_leave_out_their_workspace {
+    use super::*;
+
+    /// The review's case: `friction_policies` with no `workspace_id`
+    /// column and a global policy, which would apply in every workspace.
+    fn crafted() -> WorkspaceSnapshot {
+        let mut snapshot = theirs();
+        let policies = table(&mut snapshot, "friction_policies");
+        policies.columns = ["id", "scope", "kind", "mode", "user_said", "set_at"]
+            .map(str::to_owned)
+            .to_vec();
+        policies.rows = vec![vec![
+            Value::from(1),
+            Value::from("global"),
+            Value::Null,
+            Value::from("instruct"),
+            Value::from("Always."),
+            Value::from("t"),
+        ]];
+        snapshot
+    }
+
+    #[test]
+    fn when_it_is_applied_then_it_is_refused() {
+        let mut test = this_machine();
+
+        let message = refusal(&mut test, &crafted());
+
+        assert!(message.contains("doesn't say which workspace"), "{message}");
+    }
+
+    #[test]
+    fn when_it_is_applied_then_this_machine_has_no_global_policy() {
+        let mut test = this_machine();
+        refusal(&mut test, &crafted());
+
+        let policies: i64 = test.read(|tx| {
+            Ok(tx.query_row(
+                "SELECT COUNT(*) FROM friction_policies WHERE scope = 'global'",
+                [],
+                |r| r.get(0),
+            )?)
+        });
+
+        assert_eq!(policies, 0);
+    }
+}
+
+#[test]
+fn given_a_snapshot_with_a_global_friction_policy_when_it_is_applied_then_it_is_refused() {
+    let mut test = this_machine();
+    let mut snapshot = theirs();
+    let workspace = {
+        let workspaces = table(&mut snapshot, "workspaces");
+        let id = column(workspaces, "id");
+        workspaces.rows[0][id].clone()
+    };
+    let policies = table(&mut snapshot, "friction_policies");
+    let row = policies
+        .columns
+        .iter()
+        .map(|column| match column.as_str() {
+            "id" => Value::from(1),
+            "scope" => Value::from("global"),
+            "workspace_id" => workspace.clone(),
+            "mode" => Value::from("instruct"),
+            "user_said" => Value::from("Always."),
+            "set_at" => Value::from("t"),
+            _ => Value::Null,
+        })
+        .collect();
+    policies.rows.push(row);
+
+    let message = refusal(&mut test, &snapshot);
+
+    assert!(message.contains("isn't the workspace's"), "{message}");
+}

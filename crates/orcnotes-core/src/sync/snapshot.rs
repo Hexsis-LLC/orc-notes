@@ -428,6 +428,30 @@ fn check(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
                 ));
             }
         }
+        // A table `take` selects by its workspace must say which, or a row
+        // could land outside it, as a global friction policy would.
+        let by_workspace = TABLES.iter().any(|(name, select)| {
+            *name == table.table
+                && *select == format!("SELECT * FROM {name} WHERE workspace_id = ?1")
+        });
+        if by_workspace && !table.columns.iter().any(|c| c == "workspace_id") {
+            return Err(refused(format!(
+                "'{}' doesn't say which workspace its rows are in",
+                table.table
+            )));
+        }
+        if table.table == "friction_policies" || table.table == "friction_policy_events" {
+            let scope = table.columns.iter().position(|c| c == "scope");
+            let workspace_scope = |row: &Vec<Value>| {
+                scope.is_some_and(|index| row[index].as_str() == Some("workspace"))
+            };
+            if !table.rows.iter().all(workspace_scope) {
+                return Err(refused(format!(
+                    "'{}' holds a policy that isn't the workspace's",
+                    table.table
+                )));
+            }
+        }
         if table.table == "instructions" {
             let layer = table.columns.iter().position(|c| c == "layer");
             let workspace_layer = |row: &Vec<Value>| {
