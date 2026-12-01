@@ -134,6 +134,8 @@ pub fn at_schema(version: i64) -> Seeded {
     let seeded = seeded();
     let dir = tempfile::tempdir().unwrap();
     let conn = rusqlite::Connection::open(dir.path().join("orcnotes.db")).unwrap();
+    // Schema 6's triggers call the write scope's functions.
+    orcnotes_core::sync::scope::register(&conn).unwrap();
     orcnotes_core::schema::create_at_version(&conn, version).unwrap();
     conn.execute(
         "ATTACH DATABASE ?1 AS seeded",
