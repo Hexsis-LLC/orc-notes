@@ -864,6 +864,13 @@ describe('Given Settings on Linux', () => {
 		expect(screen.getByText(/Orc Notes 0\.2\.0 updates with your system/)).toBeTruthy();
 	});
 
+	it('Then its row is labelled System package, not Updates a second time', () => {
+		expect([screen.getAllByText('Updates').length, screen.queryByText('System package')]).toEqual([
+			1,
+			expect.anything()
+		]);
+	});
+
 	it('Then it shows each command that updates the package', () => {
 		const shown = screen.getByLabelText('Commands that update Orc Notes').textContent ?? '';
 		expect(commands.every((command) => shown.includes(command))).toBe(true);

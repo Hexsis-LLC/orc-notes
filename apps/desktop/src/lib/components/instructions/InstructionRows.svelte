@@ -91,4 +91,28 @@
 	.row :global(button) {
 		margin-top: -4px;
 	}
+	@container instructions (max-width: 559.98px) {
+		.row {
+			grid-template-columns: 48px minmax(0, 1fr) var(--control);
+			grid-template-areas:
+				'id text copy'
+				'. cadence cadence';
+			row-gap: var(--space-1);
+		}
+		.id {
+			grid-area: id;
+		}
+		.text {
+			grid-area: text;
+		}
+		.cadence {
+			grid-area: cadence;
+			flex-direction: row;
+			align-items: baseline;
+			gap: var(--space-2);
+		}
+		.row :global(button) {
+			grid-area: copy;
+		}
+	}
 </style>

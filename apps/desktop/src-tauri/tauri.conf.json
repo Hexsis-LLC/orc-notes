@@ -16,7 +16,7 @@
 				"title": "Orc Notes",
 				"width": 1200,
 				"height": 800,
-				"minWidth": 720,
+				"minWidth": 360,
 				"minHeight": 480,
 				"titleBarStyle": "Overlay",
 				"hiddenTitle": true

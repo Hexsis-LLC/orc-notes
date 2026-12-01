@@ -21,8 +21,8 @@ task check
 ```
 
 1. `scripts/bootstrap.sh` needs only asdf, Git, and GitHub CLI. It refuses when `gh` isn't on `PATH`, or when it resolves to asdf's shim. Then it adds each asdf plugin `.tool-versions` names from its pinned repository and commit, installs each pinned version, and adds Rust's rustfmt and clippy components. Then it checks that each tool's commands, such as `cargo`, `task`, and `node`, resolve to asdf's shims. It refuses, naming the problem, when a plugin comes from another repository, a version is missing, or another folder on `PATH` shadows a pinned tool. It's the only step before `task` exists, and it's safe to run again.
-2. `task setup` runs `scripts/bootstrap.sh` again, which finds everything installed, then installs the agent skills ([manage-agent-skills.md](manage-agent-skills.md)). Run it before you start work in any checkout.
-3. `task check` checks formatting, runs clippy with warnings denied, and runs every test.
+2. `task setup` runs `scripts/bootstrap.sh` again, which finds everything installed, then installs the agent skills ([manage-agent-skills.md](manage-agent-skills.md)), then downloads the headless Chromium the desktop app's layout tests run in (`pnpm exec playwright install chromium --only-shell`, into Playwright's own cache, never into the repository). Run it before you start work in any checkout.
+3. `task check` checks formatting, runs clippy with warnings denied, and runs every test, the desktop app's layout tests included ([desktop-app.md](desktop-app.md#check-every-layout)).
 
 ## Develop on Linux
 
@@ -32,7 +32,15 @@ Orc Notes is developed and released on Arch Linux (x86_64) as well as macOS. The
 sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 libsoup3 librsvg openssl curl file desktop-file-utils xdg-utils hicolor-icon-theme
 ```
 
-`base-devel` brings the compiler, `pkgconf`, `binutils`, and `fakeroot`, which the Linux release build and its dry run use. `scripts/release/build-linux.sh` and `dry-run-linux.sh` name any package still missing with the `sudo pacman -S --needed` command that installs it, and install nothing themselves.
+`base-devel` brings the compiler, `pkgconf`, `binutils`, and `fakeroot`, which the Linux release build and its dry run use.
+
+The layout tests' headless Chromium also needs a few libraries GTK doesn't bring. Install them once:
+
+```sh
+sudo pacman -S --needed nss alsa-lib libcups mesa
+```
+
+If the browser still can't start, Playwright's error names the library it's missing. Playwright doesn't support its WebKit build on Arch, so `task check` runs the layout tests in Chromium only. `scripts/release/build-linux.sh` and `dry-run-linux.sh` name any package still missing with the `sudo pacman -S --needed` command that installs it, and install nothing themselves.
 
 **Keep real data out of reach.** On Linux the app's data folder is `~/.local/share/com.hexsis.orcnotes`, which comes from `XDG_DATA_HOME`, and GTK and WebKit also read and write the other XDG folders. So a test, a build, or an app you start by hand to try something must not use your real ones:
 
@@ -45,8 +53,10 @@ sudo pacman -S --needed base-devel webkit2gtk-4.1 gtk3 libsoup3 librsvg openssl 
 `.github/workflows/check.yml` runs `task check` on every pull request and on each push to `main` ([decision](../product-decisions.md#run-task-check-in-ci-on-every-pull-request)). It runs on GitHub's hosted runners (`ubuntu-24.04`, 4 vCPUs and 16 GB of RAM), which are free for public repositories. The owner's self-hosted runners (`egr-ubuntu-24.04`) take only private repositories, so a pull request from a fork of this public repository never reaches the owner's machines. The job:
 
 1. installs, with apt, the libraries the desktop app builds against on Linux: WebKitGTK 4.1, with GTK 3, libsoup 3, and JavaScriptCore, and D-Bus;
-2. installs asdf, then runs `scripts/bootstrap.sh`, `task setup`, and `task check`, as a new machine does. `task setup` can rewrite `skills-lock.json` when a skill has a newer version, and the job doesn't fail for that;
-3. caches asdf's tools, Cargo's downloads and `target/`, and the pnpm store, keyed on `.tool-versions`, `Cargo.lock`, and `apps/desktop/pnpm-lock.yaml`.
+2. installs asdf, then runs `scripts/bootstrap.sh` and `task setup`, as a new machine does. `task setup` can rewrite `skills-lock.json` when a skill has a newer version, and the job doesn't fail for that;
+3. installs, with Playwright's own `install-deps` and apt, the system libraries of the headless Chromium `task setup` downloaded, for the desktop app's layout tests;
+4. runs `task check`;
+5. caches asdf's tools, Cargo's downloads and `target/`, and the pnpm store, keyed on `.tool-versions`, `Cargo.lock`, and `apps/desktop/pnpm-lock.yaml`.
 
 A new push to a pull request cancels the run still going for it. The job uses no secrets and can only read the repository, and its actions are pinned to commits.
 

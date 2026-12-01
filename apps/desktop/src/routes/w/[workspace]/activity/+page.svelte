@@ -40,7 +40,9 @@
 
 <div class="feed">
 	<div class="head" aria-hidden="true">
-		<span>ID</span><span>Entry</span><span>Changed</span><span>Session</span><span class="when">
+		<span>ID</span><span>Entry</span><span>Changed</span><span class="session">Session</span><span
+			class="when"
+		>
 			When
 		</span>
 	</div>
@@ -63,8 +65,8 @@
 					<a class="title" href={opens(item.entry, item.version)}>
 						<span class="text">{item.title}</span><span class="v">v{item.version}</span>
 					</a>
-					<span class="clip">{item.changed.map(fieldName).join(', ')}</span>
-					<span class="clip">{item.session}</span>
+					<span class="clip changed">{item.changed.map(fieldName).join(', ')}</span>
+					<span class="clip session">{item.session}</span>
 					<span class="when"><RelativeTime iso={item.written_at} short /></span>
 				</li>
 			{/each}
@@ -82,6 +84,7 @@
 <style>
 	.feed {
 		--activity-cols: 48px minmax(0, 1fr) minmax(0, 224px) 104px 56px;
+		container: activity / inline-size;
 		flex: 1;
 		min-height: 0;
 		overflow: auto;
@@ -167,5 +170,52 @@
 	.stale {
 		margin: var(--space-3) var(--gutter) 0;
 		color: var(--text-2);
+	}
+	/* Narrow, Session gives way to the title; at a phone's width each row
+	   stacks: the ID, title, and when, then what changed and the session
+	   (FR-014). */
+	@container activity (max-width: 719.98px) {
+		.head,
+		.row {
+			grid-template-columns: 48px minmax(0, 1fr) minmax(0, 160px) 56px;
+		}
+		.session {
+			display: none;
+		}
+	}
+	@container activity (max-width: 519.98px) {
+		.head {
+			display: none;
+		}
+		.row {
+			height: auto;
+			grid-template-columns: 48px minmax(0, 1fr) auto;
+			grid-template-areas:
+				'id title when'
+				'. changed session';
+			row-gap: 2px;
+			padding-block: var(--space-2);
+		}
+		.id {
+			grid-area: id;
+		}
+		.title {
+			grid-area: title;
+		}
+		.when {
+			grid-area: when;
+		}
+		.changed {
+			grid-area: changed;
+		}
+		.session {
+			grid-area: session;
+			display: block;
+			text-align: right;
+		}
+		.changed,
+		.session {
+			font: var(--type-meta);
+		}
 	}
 </style>

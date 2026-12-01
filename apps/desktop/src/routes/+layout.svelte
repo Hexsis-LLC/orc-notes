@@ -3,7 +3,7 @@
 	import '$lib/styles/tokens.css';
 	import '$lib/styles/base.css';
 	import { getCurrentWindow } from '@tauri-apps/api/window';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { afterNavigate, goto, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
@@ -14,6 +14,7 @@
 	import CopyLink from '$lib/components/CopyLink.svelte';
 	import AppShell from '$lib/components/shell/AppShell.svelte';
 	import HistoryControls from '$lib/components/shell/HistoryControls.svelte';
+	import MenuButton from '$lib/components/shell/MenuButton.svelte';
 	import Crumbs from '$lib/components/shell/Crumbs.svelte';
 	import OpenReference from '$lib/components/shell/OpenReference.svelte';
 	import RefreshControl from '$lib/components/shell/RefreshControl.svelte';
@@ -22,6 +23,7 @@
 	import { announceCountChanges } from '$lib/nav/announce.svelte';
 	import { copyReference } from '$lib/nav/copy';
 	import { currentView } from '$lib/nav/current.svelte';
+	import { drawer } from '$lib/nav/drawer.svelte';
 	import { journey } from '$lib/nav/journey.svelte';
 	import { blockLinkMenu } from '$lib/nav/links';
 	import { followModality } from '$lib/nav/modality.svelte';
@@ -34,6 +36,24 @@
 	let { children } = $props();
 
 	let focusOpenReference = $state(0);
+
+	/**
+	 * Focuses Open reference (Cmd+L). While the sidebar is a drawer, the
+	 * drawer opens first, since the field is in it (FR-007).
+	 */
+	async function openReferenceField() {
+		if (drawer.narrow && !drawer.open) {
+			drawer.show();
+			await tick();
+		}
+		focusOpenReference += 1;
+	}
+
+	/** The toolbar's Menu button: opens the drawer onto Open reference. */
+	function toggleDrawer() {
+		if (drawer.open) drawer.close(true);
+		else void openReferenceField();
+	}
 
 	// App-wide data: the database's state, and the sidebar's workspaces and count.
 	const database = live(() => api.databaseStatus());
@@ -55,6 +75,8 @@
 	onMount(listenForDeepLinks);
 	// Containers that take focus ring only after keyboard input.
 	onMount(followModality);
+	// The sidebar is a drawer in a narrow window, and closes when it widens.
+	onMount(() => drawer.watch());
 	// The app menu's Refresh (Cmd+R) runs the same manual refresh.
 	onMount(() => listenForMenuRefresh(() => void manualRefresh.run()));
 	// About, Open Reference, and Copy Link from the app menu do what their
@@ -64,7 +86,7 @@
 			// About Orc Notes opens Settings at its About section; Settings… (⌘,) at the top.
 			about: () => void goto(resolve('/about'), { state: { section: 'about' } }),
 			settings: () => void goto(resolve('/about')),
-			'open-reference': () => (focusOpenReference += 1),
+			'open-reference': () => void openReferenceField(),
 			'copy-link': () => {
 				if (currentView.target) void copyReference(currentView.target).catch(() => {});
 			}
@@ -75,16 +97,24 @@
 	// page into it and highlights it (FR-033 to FR-035).
 	onNavigate(journey.navigating);
 	afterNavigate(journey.arrived);
+	// Following a link in the drawer closes it, leaving focus to the new page.
+	afterNavigate(() => drawer.close());
 
 	/** Whether this page is an entry's, where Esc goes back. */
 	let onEntry = $derived(page.route.id?.startsWith('/w/[workspace]/entry/[entry]') ?? false);
 
 	function onkeydown(event: KeyboardEvent) {
+		// Esc closes the drawer before it does anything else (FR-005).
+		if (event.key === 'Escape' && drawer.open) {
+			event.preventDefault();
+			drawer.close(true);
+			return;
+		}
 		if (journey.keydown(event, { onEntry })) return;
 		const shortcut = shortcutFor(event);
 		if (shortcut === 'open-reference') {
 			event.preventDefault();
-			focusOpenReference += 1;
+			void openReferenceField();
 		} else if (shortcut === 'refresh') {
 			// Never let Cmd+R reload the webview (FR-027).
 			event.preventDefault();
@@ -114,9 +144,20 @@
 <svelte:window {onkeydown} />
 <svelte:document onclickcapture={journey.follow} oncontextmenu={blockLinkMenu} />
 
+{#snippet drawerToggle()}
+	<MenuButton
+		place="drawer"
+		open={drawer.open}
+		waitingCount={waiting.value?.total ?? 0}
+		waitingError={waiting.error?.message ?? null}
+		onclick={() => drawer.close(true)}
+	/>
+{/snippet}
+
 <AppShell>
 	{#snippet sidebar()}
 		<Sidebar
+			toggle={drawer.narrow ? drawerToggle : undefined}
 			waitingCount={waiting.value?.total ?? 0}
 			waitingError={waiting.error?.message ?? null}
 			workspaces={sidebarWorkspaces}
@@ -127,10 +168,19 @@
 	{#snippet toolbar()}
 		<Toolbar>
 			{#snippet back()}
+				{#if drawer.narrow}
+					<MenuButton
+						place="toolbar"
+						open={drawer.open}
+						waitingCount={waiting.value?.total ?? 0}
+						waitingError={waiting.error?.message ?? null}
+						onclick={toggleDrawer}
+					/>
+				{/if}
 				<HistoryControls />
 			{/snippet}
-			{#snippet crumbs()}
-				<Crumbs crumbs={currentView.crumbs} />
+			{#snippet crumbs(width: number)}
+				<Crumbs crumbs={currentView.crumbs} {width} />
 			{/snippet}
 			{#snippet actions()}
 				<RefreshControl />

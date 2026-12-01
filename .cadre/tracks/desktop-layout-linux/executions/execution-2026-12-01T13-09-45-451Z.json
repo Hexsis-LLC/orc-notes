@@ -1,0 +1,1264 @@
+{
+  "executionContract": "cohesive-v1",
+  "schemaVersion": 1,
+  "executionId": "2026-12-01T13-09-45-451Z",
+  "trackId": "desktop-layout-linux",
+  "status": "in_progress",
+  "checkpoint": "T7.3:completed",
+  "requestedMode": "sequential",
+  "effectiveMode": "sequential",
+  "approvalMode": "track",
+  "approvalPolicyVersion": 2,
+  "maxWorkers": 3,
+  "planRevision": 1,
+  "planCommit": "135b4e5b6960c795d5bc00ec53e947f0176cefeb",
+  "planSource": ".cadre/tracks/desktop-layout-linux/plan.md",
+  "graphDigest": "742c4f680c27f239d997999bf73d2c721f1874526b4ac207e2440d8af496a333",
+  "baseCommit": "05446f762f49d5f38519f54c1e0e68121fb138d4",
+  "startedAt": "2026-12-01T13:09:45.451Z",
+  "completedAt": null,
+  "headCommit": null,
+  "nodes": {
+    "P1": {
+      "id": "P1",
+      "kind": "phase",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7ffd74cea2e8ea48e7c90473796bf81c329ae5de",
+      "mergeCommit": "7ffd74cea2e8ea48e7c90473796bf81c329ae5de",
+      "verification": "Every P1 task is complete, task check passed on 7ffd74c, and the learning is recorded.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "T1.1": {
+      "commitGroup": "decision",
+      "id": "T1.1",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6c81b5de822e1c7160f24a28d178368931111657",
+      "mergeCommit": null,
+      "verification": "Register entry added and the traffic-lights decision got a linked Changed note. Agreement search over docs/, README.md and GLOSSARY.md for sidebar, traffic lights, minimum width and narrow: product-decisions was amended; ADR 0007 agrees, since the drag regions are unchanged; docs/design/desktop-app.md is amended in T7.1. Anchors #make-the-desktop-app-responsive-down-to-phone-width, #hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app and design#spacing-and-alignment resolve.",
+      "approval": "Track approval mode (persisted), under the orchestrator's approval of digest d42766ae on 2026-12-01.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Recorded under 'Make the desktop app responsive down to phone width', 2026-12-01, quoting the owner as relayed by the orchestrator.",
+          "Amended the traffic-lights decision: lights sit at the toolbar's leading edge while the drawer is closed."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T1.2: add the Playwright harness.",
+        "sources": [
+          {
+            "path": "docs/product-decisions.md",
+            "sha256": "74a15ee04a847fb7453b19354db217a0c0265170b24acee9bf3285eb8c7cc42a"
+          }
+        ]
+      }
+    },
+    "T1.2": {
+      "commitGroup": "harness",
+      "id": "T1.2",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7ffd74cea2e8ea48e7c90473796bf81c329ae5de",
+      "mergeCommit": null,
+      "verification": "pnpm test:layout ran 37 tests in 14.5 s, all passing with the baseline marked expected to fail. pnpm lint, pnpm check (0 errors, 0 warnings, 585 files) and Vitest (57 files, 678 tests) pass. task setup ran its new app:browser step, which installs the Chromium headless shell.",
+      "approval": "Track approval mode (persisted), under the orchestrator's approval of digest d42766ae on 2026-12-01.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "@playwright/test 1.65.1, pinned exactly; vite dev serves on port 5174 with strictPort.",
+          "The dev fixtures read ?platform=linux and ?database=missing|older|newer; setFixtureDatabase is added beside setFixturePlatform.",
+          "task setup runs an internal app:browser task (playwright install chromium --only-shell); app:check runs pnpm test:layout after Vitest; CI runs playwright install-deps chromium-headless-shell after task setup.",
+          "LAYOUT_WEBKIT=1 adds a webkit project, by hand only."
+        ],
+        "failedApproaches": [
+          "One test per view, platform and width (495 tests) took more than 8 minutes. Loading each view once and resizing through the widths takes 15 s."
+        ],
+        "openQuestions": [
+          "Arch's system packages for the headless shell are unverified; the owner's pass covers it, and setup.md documents it in T7.1."
+        ],
+        "nextAction": "T1.3 is in the same commit; then the phase 1 barrier.",
+        "sources": [
+          {
+            "path": "apps/desktop/playwright.config.ts",
+            "sha256": "6aa711d601eae1dea206209f5a2f0011672961a2f93262ab9eeb5cc28a8ff703"
+          },
+          {
+            "path": "Taskfile.yml",
+            "sha256": "bfcbb3cf692ce986222520f258c00bf59d43956e53d34f160b3dc246d5484f94"
+          },
+          {
+            "path": ".github/workflows/check.yml",
+            "sha256": "fe64d7e1d32eb995cf6d675968cbc6ec74379e59ac55b10037876e2e17dabe42"
+          }
+        ]
+      }
+    },
+    "T1.3": {
+      "commitGroup": "harness",
+      "id": "T1.3",
+      "kind": "task",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7ffd74cea2e8ea48e7c90473796bf81c329ae5de",
+      "mergeCommit": null,
+      "verification": "The checks were tuned against the fixtures until they reported only real breakage: transparent controls over their labels count as not shown, and wrapped inline text is compared line by line. Baseline: every view fails because of a 1 px page scroll (a .visually-hidden live region below .app); home also overlaps at every width; the other views break only at 768 px and below; database screens only at 360 and 480 px. Every case is recorded in support/baseline.ts with its fixing phase.",
+      "approval": "Track approval mode (persisted), under the orchestrator's approval of digest d42766ae on 2026-12-01.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "One test per view and platform resizes from 360 to 1512 px and asserts an empty map of problems by width.",
+          "baseline.ts marks the 20 broken views with test.fail and their phase (P2 for the database screens, P3 for the views, P4 for Settings); a test that passes while marked fails the run, which forces each phase to remove its marks.",
+          "The 1 px overflow is the global .visually-hidden rule without margin -1px. It's fixed in P2 with the shell rather than T4.2, so P3's views can unmark."
+        ],
+        "failedApproaches": [
+          "Element bounding boxes for overlap flagged wrapped inline spans; getClientRects per line fixed it.",
+          "Counting opacity-0 selects and radios flagged the filter bar and Add a project; checkVisibility with opacityProperty fixed it."
+        ],
+        "openQuestions": [],
+        "nextAction": "Record the phase 1 barrier, then start P2 with the shell.",
+        "sources": [
+          {
+            "path": "apps/desktop/tests/layout/support/checks.ts",
+            "sha256": "28bb1fbf9cad392927f813dfb5d6a15b7b2028123b9992bbdcbc268af809513e"
+          },
+          {
+            "path": "apps/desktop/tests/layout/support/baseline.ts",
+            "sha256": "1e0b9b96911c88370d6eef87bea32c5fc38c861dddd3869e7fd675d4ab437817"
+          },
+          {
+            "path": "apps/desktop/tests/layout/views.spec.ts",
+            "sha256": "85fa8047abd560036be3b6dda58ef61abefc95c722d6ffea160b25f309bbe572"
+          }
+        ]
+      }
+    },
+    "T1.4": {
+      "id": "T1.4",
+      "kind": "manual-verification",
+      "phaseId": "P1",
+      "dependencies": [
+        "T1.1",
+        "T1.2",
+        "T1.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7ffd74cea2e8ea48e7c90473796bf81c329ae5de",
+      "mergeCommit": null,
+      "verification": "task check on 7ffd74c passed with exit 0 on the Mac: Prettier, ESLint, svelte-check, Vitest, the 37-test layout suite (expected failures marked), the build, the names check, cargo fmt, clippy, and every Rust test. task setup downloads the headless Chromium. The decision entry and its anchors resolve.",
+      "approval": "Track approval mode (persisted): phase verification is autonomous under the orchestrator's approval of digest d42766ae.",
+      "blocker": null
+    },
+    "P2": {
+      "id": "P2",
+      "kind": "phase",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "089c83d0b9aa4796ecbd986f4a4238ebfaec99dd",
+      "mergeCommit": "089c83d0b9aa4796ecbd986f4a4238ebfaec99dd",
+      "verification": "Every P2 task is complete, task check passed on 089c83d, and the learning is recorded.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "T2.1": {
+      "commitGroup": "platform-band",
+      "id": "T2.1",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "8f0e8d08aee28d4368bf4bfa2fa4cf169c6979e9",
+      "mergeCommit": null,
+      "verification": "shell.spec.ts (in the T2.3 commit): on Linux at 1200 px, Open reference's centre equals the toolbar's; on macOS, Open reference starts at 52 px or below. The views suite matches its baseline, and the version, comparison and database screens now pass at every width.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "setPlatform marks <html data-platform>; +layout.ts always calls it, falling back to the current platform.",
+          "The sidebar's .head is a grid: on macOS the band row holds the lights (and, as a drawer, the toggle) with Open reference below; elsewhere toggle and Open reference share the band, centred with margin (52-32)/2.",
+          "FR-018 is fixed here rather than in T4.2: .visually-hidden gets top/left 0 and margin -1px, because hidden spans in the diff's scroll box escaped to the document and the Announcer added 1 px.",
+          "Harness: text inside an ancestor with a clip-path counts as not shown."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T2.2: the drawer.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/shell/Sidebar.svelte",
+            "sha256": "fecf448d7528d6ae3fccbe3b96673617eae6043aff2bcec2fd632b1ab92d4dc7"
+          },
+          {
+            "path": "apps/desktop/src/lib/platform.ts",
+            "sha256": "0d064a7f969361901983d25a9d449b8f3f62e2ab989b9093db0a4f1f9c474fd9"
+          },
+          {
+            "path": "apps/desktop/src/lib/styles/base.css",
+            "sha256": "61ad3215cbac6c775075f7330ad86f88c03d42637d3361a3d813d88d0a236d31"
+          }
+        ]
+      }
+    },
+    "T2.2": {
+      "commitGroup": "drawer",
+      "id": "T2.2",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "e5e0ce66be26bde460dc7bf22edf5135215c6a7c",
+      "mergeCommit": null,
+      "verification": "shell.spec.ts, on macOS and Linux at 640 px: the sidebar is hidden; the Menu button's name is 'Menu, N waiting on you' with the sidebar's count; pressing it shows the drawer with focus in Open reference; the drawer's Menu button sits exactly where the toolbar's does; 30 Tabs stay in the drawer; Esc closes it, focuses the toolbar's Menu button and stays on the page; Cmd/Ctrl+L opens it on the field; following a workspace link closes it; a scrim click closes it; widening to 1024 px puts the sidebar back inline with no Menu button and the main column no longer inert. On macOS the toolbar's icon starts at 84 px; on Linux at 24 px. jsdom view tests (axe, Tab reach, read-only buttons) pass. svelte-autofixer is clean on AppShell, MenuButton, Sidebar and +layout.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Layout breakpoint in CSS (AppShell's @media max-width 719.98px); behaviour in drawer.svelte.ts DRAWER_QUERY, documented to stay equal.",
+          "Two Menu buttons: the toolbar's (data-menu-button=toolbar) opens; a copy in the drawer's band, in the same place, closes, because the open drawer covers the toolbar's.",
+          "--lights: 84px (the lights' 73 pt right edge plus the 12 px gap, on the 4 px grid) and --scrim tokens; --toolbar-start on .app.",
+          "Esc is handled first in +layout's window keydown; Tab wraps in AppShell's keepFocus."
+        ],
+        "failedApproaches": [
+          "Without wrapping, Tab from the drawer's last control went to the document body, since the main column is inert."
+        ],
+        "openQuestions": [
+          "The 84 px lights inset is checked only by the owner on macOS; debug builds log the buttons' edges."
+        ],
+        "nextAction": "T2.3: the toolbar.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/nav/drawer.svelte.ts",
+            "sha256": "93152bf65cacfb73e9c9bb40108668c0bce059ecad080c1b3b5eba564eadd1a7"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/shell/AppShell.svelte",
+            "sha256": "fb5fb6e4c8d5bcadbf20e9407a4bf5412c10043d79ccb6f1cb34360a67995b69"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/shell/MenuButton.svelte",
+            "sha256": "85f696f35353088bc2c0738aeb4f110c27e96bc498189be38fd9db509effa4b2"
+          }
+        ]
+      }
+    },
+    "T2.3": {
+      "commitGroup": "toolbar",
+      "id": "T2.3",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "34b7a739f0c31e6b1ad909fd3ba42434d3c4f62d",
+      "mergeCommit": null,
+      "verification": "shell.spec.ts: 39 tests pass. At 360 px on both platforms the current crumb is wider than 24 px, and --gutter is 16 px. The views suite shows no toolbar item overlapping or sticking out at any width. lineage.test.ts covers folding to two and to one crumb and crumbsShown. Vitest for nav and shell: 52 tests pass; svelte-check and lint are clean.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The toolbar is a container (toolbar / inline-size). Below 720 the live time goes; below 600 the shortcut hints are visually hidden (still in the name); below 480 Copy link is icon only; below 400 Forward and a non-failing Live status go. Toolbar gaps are 8 below a 480 px window.",
+          "The breadcrumb's width (bind:clientWidth on the nav, passed to the crumbs snippet) chooses 4, 2 or 1 crumbs; below 160 px the fold menu is left out.",
+          "The toolbar gets padding-top 1px to balance its bottom rule, so its controls centre at 26 px, the lights' centre line (a pre-existing half-pixel offset)."
+        ],
+        "failedApproaches": [
+          "Folding to one crumb with the '…' menu still left the current crumb 15 px at 360 px on macOS."
+        ],
+        "openQuestions": [],
+        "nextAction": "Phase 2 barrier, then screenshots for the orchestrator.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/shell/Toolbar.svelte",
+            "sha256": "72251a39ff5cffc7e5df4805a9f46d6d6b25222558225d2a068e7d12fd2e9d0a"
+          },
+          {
+            "path": "apps/desktop/src/lib/nav/lineage.ts",
+            "sha256": "1317873ed88b32f010d0ec349683ea7a27753efd5aa4e3bbc402d2a5f6edfab3"
+          },
+          {
+            "path": "apps/desktop/tests/layout/shell.spec.ts",
+            "sha256": "40f0799c6cc79c2d156e14def82843717c2b4a5765455fb42125d856cfbf2f43"
+          }
+        ]
+      }
+    },
+    "T2.4": {
+      "commitGroup": "min-width",
+      "id": "T2.4",
+      "kind": "task",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "65182cb0b4bae85b14cbd48b3cd3f1aae5718680",
+      "mergeCommit": null,
+      "verification": "scripts/test-desktop.sh --test config: 18 passed, including then_the_window_can_narrow_to_a_phone_s_360_px and then_the_window_keeps_its_480_px_minimum_height. The Linux window is built with WebviewWindowBuilder::from_config, so the same minWidth applies there.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "minWidth is 360 and minHeight stays 480; both are pinned in tests/config.rs."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "None for this group.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/tauri.conf.json",
+            "sha256": "54edbf3a3f520205dda7e81cfe2c1385f351dc8a015a79e8a9e582ebc0598545"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/config.rs",
+            "sha256": "af0a050a4ff2bdafb84eb462e6ac9f2457bb96c6fedd4d9b5bcdde349f2da94e"
+          }
+        ]
+      }
+    },
+    "T2.5": {
+      "id": "T2.5",
+      "kind": "manual-verification",
+      "phaseId": "P2",
+      "dependencies": [
+        "P1",
+        "T2.1",
+        "T2.2",
+        "T2.3",
+        "T2.4"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "089c83d0b9aa4796ecbd986f4a4238ebfaec99dd",
+      "mergeCommit": null,
+      "verification": "task check on 089c83d passed with exit 0 on the Mac: lint, svelte-check (588 files, 0 problems), Vitest (57 files, 681 tests), the layout suite (76 tests: views match their baseline and 39 shell tests pass), the build, the names check, fmt, clippy and every Rust test, including config.rs's 360 px minimum. Headless Chromium screenshots of home at 360, 640, 1000 and 1512 px on Linux, 640 px on macOS, and the drawer open at 360 px on both platforms were reviewed: the band is centred on Linux, the Menu button and badge are in place, and the toolbar keeps its breadcrumb.",
+      "approval": "Track approval mode (persisted). The orchestrator asked to review the screenshots before phase 3 starts.",
+      "blocker": null
+    },
+    "P3": {
+      "id": "P3",
+      "kind": "phase",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f07cf47",
+      "mergeCommit": "f07cf47",
+      "verification": "Every P3 task is complete, task check passed on f07cf47, and the learning is recorded.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "T3.1": {
+      "commitGroup": "home",
+      "id": "T3.1",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d9164eb81f4d567469a12f3a20201e53deb23cb6",
+      "mergeCommit": null,
+      "verification": "home.spec.ts: 11 pass. At 1200 px no card's name or path is cut, and Waiting on you sits beside the cards; at 720, 756 and 1000 px it comes below the cards at their x, with its heading 24 px (one line); the /waiting h1 is 28 px (one line) at 360, 720 and 756 px. The layout suite passes the workspace cards at every width on both platforms, so the baseline mark is removed. Headless screenshots at 360, 756 and 1200 px were reviewed. svelte-autofixer is clean on +page, WorkspaceCard and the waiting page; Vitest's workspaces and waiting tests pass.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Home: .home scrolls and is a container (home); the inner .layout grid has areas 'head queue-head' / 'lead queue' and stacks below 880 px. .lead wraps the moved-data notice and the cards.",
+          "Home's .head is a grid: title, count, add. The count goes under the title below 560 px, and also between 880 and 1040 px, where two columns leave the cards' column too narrow.",
+          "WorkspaceCard: columns minmax(0,1fr) auto 28px, which fixes the 336 vs 368 px overflow. Below 680 px of .cards container the metrics go under the name (three equal columns); below 400 px they stack as label/value rows.",
+          "Waiting on you's .page wraps its sub line, and its h1 is nowrap."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3: stacked rows.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/+page.svelte",
+            "sha256": "0e0930d22f9e01db48d8c8e911bb8b8b482afd9133a3c2c45ee992acd0316d48"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/WorkspaceCard.svelte",
+            "sha256": "4f2dcf927d0f533f7103f775c321ea2a8320db136878b95011e5cdcd9190ba79"
+          },
+          {
+            "path": "apps/desktop/tests/layout/home.spec.ts",
+            "sha256": "fc910e50c8a60e5d62941ca6353fd9662e346e91ff365b940579c1d248954dc1"
+          }
+        ]
+      }
+    },
+    "T3.2": {
+      "commitGroup": "workspace-header",
+      "id": "T3.2",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "fad44f9846d048e316f443a417b31026229896ed",
+      "mergeCommit": null,
+      "verification": "a93b7d2 changes the header; fad44f9 fixes the jsdom Tab check. ViewMenu.test.ts: 6 tests (the button names the current tab, it lists every tab's link, the current tab is aria-current=page, it reports aria-expanded, Esc closes it and refocuses the button). workspace.spec.ts: 4 tests (icons at 1512 px, words alone at 640 px, the View menu at 360 px, the sessions menu whole inside the window at 360 px). The layout suite: Waiting on you, Kanban, the three maps and the Log tab pass at every width on both platforms, so their baseline marks are removed. views.svelte.test.ts: 107 pass. svelte-autofixer is clean on ViewMenu, WorkspaceHeader and SessionsMenu.",
+      "approval": "Track approval mode (persisted); the orchestrator gave the go for P3 on 2026-12-01.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The header's .bar is a container (workspace-bar). Below 680 px the tabs drop their icons, with gaps of 16; below 500 px a View menu replaces the tabs. Breakpoints come from measured widths: the full tabs with Log are 474 px, the trigger 180 px.",
+          "ViewMenu follows SessionsMenu's disclosure pattern (button with aria-expanded, a panel of links, Esc, focusout) and is named by aria-label 'View: <tab>', because a visually hidden span lost its space in the accessible name.",
+          "SessionsMenu truncates the selected name at 160 px, drops '1 open' below 360 px of bar, and its panel is min(384px, 100vw - 2 gutters).",
+          "Layout checks: text an ancestor truncates with an ellipsis isn't counted as sticking out (Waiting on you's h3 titles).",
+          "views.svelte.test.ts leaves out controls with display:none, since jsdom has no container queries and the View menu is CSS-hidden at full width."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T3.3: rows.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/workspace/ViewMenu.svelte",
+            "sha256": "4fd27d03843332774b8453c2ac88f34faa93cee6dffe4764f555b77a8f9fe4d7"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/workspace/WorkspaceHeader.svelte",
+            "sha256": "5d92aeeaa9f8d7f6ab42fdaa752920356be910055458d6e4ddec23b337e915b9"
+          },
+          {
+            "path": "apps/desktop/tests/layout/workspace.spec.ts",
+            "sha256": "f7c71ce2309f111e91fd0edff592d982a11d3b5479a937e04c02e48f03fd7e14"
+          }
+        ]
+      }
+    },
+    "T3.3": {
+      "commitGroup": "rows",
+      "id": "T3.3",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "60501c36a2c7a78cfd574e9b0943b172536e3542",
+      "mergeCommit": null,
+      "verification": "The layout suite passes the list, Activity, the workspace's Instructions tab and the Instructions screen at every width on both platforms, so their baseline marks are removed. overlays.spec.ts: with the map's key open at 640 px (the narrowest canvas) there are no layout problems, and at 360 px the Notifications region fits inside the window. Headless screenshots of the list, Activity, Instructions and comparison at 360 px were reviewed. Vitest: 693 pass. svelte-autofixer is clean on every changed component, and lint and svelte-check are clean. The filter bar, Kanban's board, versions and comparison already passed the checks at every width.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Activity: the .feed container is 'activity'. Below 720 the session column goes; below 520 the rows stack ('id title when' / '. changed session') and the header hides.",
+          "EntryRows: below 480 of entry-list the rows stack ('id main main copy' / '. status age .'), lead rows get height auto, and the list page hides its column header.",
+          "instructions.css: .instructions is a container. Below 560 rows put the cadence under the text and the header hides; group headings wrap the read-only note.",
+          "WorkflowReference uses repeat(auto-fill, minmax(280px, 1fr)).",
+          "A container-query rule placed before the rule it overrides loses, because container queries add no specificity. Each query block now comes after its base rules."
+        ],
+        "failedApproaches": [
+          "Below a 640 px column the map shows its list, not the canvas, so the key test runs at 640 px."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.4: entry detail.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/entries/EntryRows.svelte",
+            "sha256": "6fd7d259d8425278115a0bad8bfdd09c05fa719ae2d7403a935568d0fb8d8fac"
+          },
+          {
+            "path": "apps/desktop/src/routes/w/[workspace]/activity/+page.svelte",
+            "sha256": "dac9b54f37d4a9f5044a5c4b910c91e4ebe7b6833095e0a672ba54186c362960"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/instructions/instructions.css",
+            "sha256": "576a069d629de59618075101918ae40acdd50f0432f54bf44f100002fa203a4c"
+          },
+          {
+            "path": "apps/desktop/tests/layout/overlays.spec.ts",
+            "sha256": "fd220b1c6f880a0fa8edc22000e83bb5b17bec4bdae22d4d6eff3a42234a4209"
+          }
+        ]
+      }
+    },
+    "T3.4": {
+      "commitGroup": "detail",
+      "id": "T3.4",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "5fd6632d5cdee35381d98d25ec743a2d73a6b979",
+      "mergeCommit": null,
+      "verification": "The layout suite passes every view at every width on both platforms, with the baseline empty: entry, human note, version, comparison, Add a project, and the three database screens. Headless screenshots of the entry at 360 and 1000 px were reviewed: the ID stays on one line, the details sit under the note when narrow, and 'Note for you' keeps its line. Vitest for entry and workspace routes: 85 pass. svelte-autofixer is clean on EntryDetail and HumanNote.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "EntryDetail is wrapped in .entry (a container named entry). Below 760 px .detail is one column that scrolls as a whole, and .side gets a top rule instead of a left one.",
+          "The h1 gets overflow-wrap anywhere and the ID span flex none, so long titles wrap and IDs don't break.",
+          "HumanNote's header wraps, and its title is nowrap."
+        ],
+        "failedApproaches": [
+          "overflow-wrap anywhere on the h1 alone broke 'e30' into 'e3/0'."
+        ],
+        "openQuestions": [],
+        "nextAction": "T3.5: the empty-list messages.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/entry/EntryDetail.svelte",
+            "sha256": "6ec9a78074fcb5fbc7236096590d38b15e22234598eba6d840252df1e4317eb8"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/entry/HumanNote.svelte",
+            "sha256": "b55c057042c2b6feced4f73096726a113f7d0067a57bdf30ff308d5bec9c2186"
+          },
+          {
+            "path": "apps/desktop/tests/layout/support/baseline.ts",
+            "sha256": "82c1d3431aa22c3c3a00f742887a5d6827fda9e335fcf364e425cbe6db528858"
+          }
+        ]
+      }
+    },
+    "T3.5": {
+      "commitGroup": "empty-list",
+      "id": "T3.5",
+      "kind": "task",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "7d8008e67fe687a8c3f3c7ef9521d43438faf32a",
+      "mergeCommit": null,
+      "verification": "list.svelte.test.ts gains 5 Given/When/Then tests, all passing: no entries says 'No entries in this workspace yet.'; only done entries says 'Every entry here is done.' with a 'Show done entries' link containing all=true; a filter matching nothing says 'No entries match these filters.' with Clear the filters. The existing list tests still pass (68 in routes/w). eslint and svelte-autofixer are clean.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Only when the default view (no filters) is empty does the list read entries again with {all: true}, to tell 'none' from 'all done', so a normal list makes no extra read."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "A workspace whose only entries are deleted says 'No entries in this workspace yet.'; deleted entries show only with ?deleted."
+        ],
+        "nextAction": "P3 barrier: task check.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/w/[workspace]/list/+page.svelte",
+            "sha256": "f31c0d07b7fb4fb28b12d0e40e4d28e8865dbe50fc2fab77c62db795edd370f8"
+          },
+          {
+            "path": "apps/desktop/src/routes/w/[workspace]/list/list.svelte.test.ts",
+            "sha256": "11ab48454398fb20fa8b5840654a9e99cf5b439ec27e27f131e0f6ec51112522"
+          }
+        ]
+      }
+    },
+    "T3.6": {
+      "id": "T3.6",
+      "kind": "manual-verification",
+      "phaseId": "P3",
+      "dependencies": [
+        "P2",
+        "T3.1",
+        "T3.2",
+        "T3.3",
+        "T3.4",
+        "T3.5"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f07cf47",
+      "mergeCommit": null,
+      "verification": "task check on f07cf47 (P3's commits plus P6's test-only settle.spec) passed with exit 0 on the Mac: Vitest (58 files, 698 tests), the layout suite (120 tests, the baseline empty, every view passing at every width on both platforms), the build, and every Rust test. Headless screenshots of home, list, Activity, Instructions, entry and comparison at 360 px and of home and entry at wider widths were reviewed. An earlier task check failed two Kanban tests with 'Execution context was destroyed'; that came from my probe runs starting a second dev server in the same checkout, not reproducible from a cold cache, and is recorded in learning and desktop-app.md.",
+      "approval": "Track approval mode (persisted); the owner approved the shell, and the orchestrator gave the go for P3 on 2026-12-01.",
+      "blocker": null
+    },
+    "P4": {
+      "id": "P4",
+      "kind": "phase",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "230b082a461dfab4c6231babf807d241285deac8",
+      "mergeCommit": "230b082a461dfab4c6231babf807d241285deac8",
+      "verification": "Every P4 task is complete, task check passed on 230b082, and the learning is recorded.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "T4.1": {
+      "commitGroup": "merge-main",
+      "id": "T4.1",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "37b2777f04483beff31be53011d112b181c1bb4d",
+      "mergeCommit": null,
+      "verification": "gh says PR #76 is MERGED as 138bd99. git merge origin/main (621b1d1) merged cleanly with no conflicts, skills-lock.json included. After the merge, the about tests (57, including #76's update-started, failure-state and Connecting to GitHub tests) pass, and the layout suite matches its baseline.",
+      "approval": "Track approval mode (persisted); the orchestrator confirmed #76 merged and asked for main to be merged in.",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Merged, not rebased, so the recorded commits stay reachable."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "T4.2: Settings' scroll box, overflow, and stacked rows.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/about/+page.svelte",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
+    },
+    "T4.2": {
+      "commitGroup": "settings-layout",
+      "id": "T4.2",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "T4.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d14a515d2963cec05364f1cbbc52aecc593c3b42",
+      "mergeCommit": null,
+      "verification": "The layout suite has Settings passing at every width from 360 to 1512 px on macOS and Linux, so its baseline mark is removed. settings.spec.ts (in a728c79) confirms that at 1512 px the scroll box's right edge is 1512 and that at 360 px a label sits above its value. FR-018's 1 px overflow was already fixed in P2's 8f0e8d0, and no view in the suite scrolls the page. svelte-autofixer is clean on SettingsRow and SettingsGroup; its one suggestion on the about page concerns the existing installWhenAllowed effect, which this group doesn't touch. svelte-check and lint are clean, and the about tests (58) pass.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The scroll box is .settings (full width, overflow auto); .column inside keeps max-width calc(760px + 2 * gutter).",
+          "SettingsGroup's .group is a container (settings-group); SettingsRow uses grid areas, and below 559.98 px they become 'label control' / 'value value' / 'note note'.",
+          "A correction to T4.1's handoff, which recorded a placeholder SHA-256 for apps/desktop/src/routes/about/+page.svelte. Its real hash at the merge commit 37b2777 is 9c579cfcafc23f1ff5853ca338abc2ea2e443f7aa20d5b68e90c935b54a8523b."
+        ],
+        "failedApproaches": [
+          "A first split of the about page between T4.2 and T4.3 left everything in T4.2, because prettier had reflowed the label comment. The two local, unrecorded commits were reset softly and made again."
+        ],
+        "openQuestions": [],
+        "nextAction": "T4.3: the commands block and the label.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/settings/SettingsRow.svelte",
+            "sha256": "0ca7df0ed84bccc1f5dd30a100ee1ff0dd31de0fc0bfac43eb2c0750f363c41c"
+          },
+          {
+            "path": "apps/desktop/src/lib/components/settings/SettingsGroup.svelte",
+            "sha256": "9949871c33c9b5ebf032441d223e1542862ccfc87459556a4124d55e56f16b2c"
+          }
+        ]
+      }
+    },
+    "T4.3": {
+      "commitGroup": "settings-commands",
+      "id": "T4.3",
+      "kind": "task",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "T4.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "a728c79bb64c9f810d78613c9d836963652cdb41",
+      "mergeCommit": null,
+      "verification": "settings.spec.ts on Linux at 360 px: the commands block has as many rendered lines as commands (none wraps), and it scrolls sideways (scrollWidth > clientWidth, overflow-x auto). about.svelte.test.ts 'Then its row is labelled System package, not Updates a second time' passes, with the about tests at 58 including #76's. The suite's allowlist covers `pre` as a box meant to scroll.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The commands block is white-space: pre with overflow-x auto, in a bordered --side box with 8/12 padding and 20 px lines, like the Markdown code blocks.",
+          "The Linux row's label is 'System package'."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P4 barrier: task check.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/routes/about/+page.svelte",
+            "sha256": "f6dad940e31ae4b9b30df50a8b60811461c587b113d63509acea2663350e194c"
+          },
+          {
+            "path": "apps/desktop/tests/layout/settings.spec.ts",
+            "sha256": "dbf40af209e22ae41f8e3a7149793cacf07b9f00b1177e903131436df8ef9500"
+          },
+          {
+            "path": "apps/desktop/src/routes/about/about.svelte.test.ts",
+            "sha256": "e1bc7226d8a7e469e20586e3661fd231ca0a2440aa9497cd392ba66f29f8d9b2"
+          }
+        ]
+      }
+    },
+    "T4.4": {
+      "id": "T4.4",
+      "kind": "manual-verification",
+      "phaseId": "P4",
+      "dependencies": [
+        "P2",
+        "T4.1",
+        "T4.2",
+        "T4.3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "230b082a461dfab4c6231babf807d241285deac8",
+      "mergeCommit": null,
+      "verification": "task check on 230b082 passed with exit 0 on the Mac: Vitest (57 files, 687 tests, including #76's update-started, failure-state and Connecting to GitHub tests), the layout suite (83 tests: Settings and Add a project pass at every width, settings.spec 5), the build, and every Rust test. Headless screenshots of Settings at 360 px (Linux), 1512 px (Linux) and 640 px (macOS) were reviewed: labels sit above values when narrow, the commands block scrolls at 360 px and shows whole at 1512 px, the scroll bar is at the window's edge, and the row reads 'System package'.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "P5": {
+      "id": "P5",
+      "kind": "phase",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "31202bcafc4926ba0b38cdb7334d1a2da863d696",
+      "mergeCommit": "31202bcafc4926ba0b38cdb7334d1a2da863d696",
+      "verification": "Every P5 task is complete and task check passed on 31202bc.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "T5.1": {
+      "commitGroup": "tray",
+      "id": "T5.1",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "6c3be728051b820fcad793634b2926a00a5aa2d1",
+      "mergeCommit": null,
+      "verification": "scripts/test-desktop.sh --test tray: 12 passed, including then_its_title_is_the_product_s_name and then_its_icon_is_256_px_square. cargo clippy -p orcnotes-desktop --all-targets -D warnings is clean on macOS. The Linux-only build() compiles only on Linux: CI and the owner's Arch task check cover it.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "tray::TITLE = names::PRODUCT, set with TrayIconBuilder::title. The ksni backend sends the title as the SNI Title and the tooltip heading, so .tooltip() is dropped to avoid 'Orc Notes' twice.",
+          "tray::ICON = tauri::include_image!(\"./icons/128x128@2x.png\"), decoded at build time with no new Tauri feature; tray-icon 0.27 sends one pixmap and its theme names are a fixed set."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Whether Omarchy's bar renders the 256 px pixmap sharp is for the owner's manual pass."
+        ],
+        "nextAction": "T5.2: setup prompt install text by delivery.",
+        "sources": [
+          {
+            "path": "apps/desktop/src-tauri/src/tray.rs",
+            "sha256": "161e45d00616e69224e644787805a5ee4da3de6177190b39cd74cf3069f74165"
+          },
+          {
+            "path": "apps/desktop/src-tauri/tests/tray.rs",
+            "sha256": "e7791e603a4cf1e17af3c272adbd603079416187d6abfd4f481ec4e06462f673"
+          }
+        ]
+      }
+    },
+    "T5.2": {
+      "commitGroup": "setup-prompt",
+      "id": "T5.2",
+      "kind": "task",
+      "phaseId": "P5",
+      "dependencies": [],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "31202bcafc4926ba0b38cdb7334d1a2da863d696",
+      "mergeCommit": null,
+      "verification": "cargo test -p orcnotes-core --test setup_prompt: 29 passed. For AppUpdater the prompt keeps the cask, the README first-open link and the quarantine command, with no makepkg. For PackageManager it has 'On Arch Linux, <install_advice>. The package puts', 'then `makepkg -si`', the ask-the-user sentence, no brew, and task install last. The default prompt contains install_cli(DELIVERY). Desktop's tests/setup_prompt.rs: 3 passed. clippy -p orcnotes-core is clean. The rendered Linux paragraph was read in full.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "INSTALL_CLI becomes install_cli(Delivery); setup_prompt uses updates::DELIVERY, and setup_prompt_for(options, delivery) lets the tests cover both.",
+          "The Linux text reuses updates::install_advice(PackageManager), so turning ON_AUR on switches it to yay with the refusals.",
+          "As the actionable-refusals pattern says, the texts are pinned, not run: only the person can install the app or run makepkg -si with their password."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P5 barrier.",
+        "sources": [
+          {
+            "path": "crates/orcnotes-core/src/setup_prompt.rs",
+            "sha256": "79f7eeb25f0cd11b5f0b1df4b0e7d7d792590b824949bfb32c102f893e51f329"
+          },
+          {
+            "path": "crates/orcnotes-core/tests/setup_prompt.rs",
+            "sha256": "013552e299613f88befade6860add07c0054dbb20f71ff2d219728430234ed19"
+          }
+        ]
+      }
+    },
+    "T5.3": {
+      "id": "T5.3",
+      "kind": "manual-verification",
+      "phaseId": "P5",
+      "dependencies": [
+        "T5.1",
+        "T5.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "31202bcafc4926ba0b38cdb7334d1a2da863d696",
+      "mergeCommit": null,
+      "verification": "task check on 31202bc passed with exit 0 on the Mac (Vitest 681, layout suite 78, every Rust test including tray and setup_prompt). The setup prompt's Linux paragraph was read in full and gives the orc-notes-bin commands from install_advice. The tray's Linux-only build() is covered by CI on ubuntu and the owner's Arch pass.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "P6": {
+      "id": "P6",
+      "kind": "phase",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f07cf47",
+      "mergeCommit": "f07cf47",
+      "verification": "Every P6 task is complete and task check passed on f07cf47.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "T6.1": {
+      "commitGroup": "settle",
+      "id": "T6.1",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f07cf47",
+      "mergeCommit": null,
+      "verification": "I probed headless Chromium over the fixtures at 1200 px, sampling document.getAnimations(), a geometry signature of [data-screen], and layout-shift entries every 50 ms for 2 s after each of 12 switches (sidebar links, every workspace tab, opening an entry, Back). Only the documented motion ran: the 220 ms clip-path on opening a place; 220 ms plus a 110 ms fade, then the 1.5 s 'returned' highlight, on Back. Views settled in 70 to 290 ms, the map's fit taking the longest. The only layout shifts were content changes: Copy link appearing in the toolbar, and the workspace header. No timer or polling in nav or map code runs near 1 s after arrival.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "Cause: the system's overlay scroll indicator, which WebKit on macOS and GTK shows for about 1 s when a scroll box appears or changes size. In 0.3.1 the window itself scrolled by 1 px (FR-018), so its indicator flashed on every switch too. P2's 8f0e8d0 fixed that overflow, and the remaining indicator is the system's own behaviour, not a bug. Headless Chromium draws no overlay indicators, so the owner's Omarchy pass confirms it."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Confirmation on WebKitGTK by the owner (AC-010)."
+        ],
+        "nextAction": "T6.2: the settling test, plus the Motion section in the design doc (T7.1's docs commit).",
+        "sources": [
+          {
+            "path": "apps/desktop/tests/layout/settle.spec.ts",
+            "sha256": "8adb992f2a8a50db70ad548145cdbdc5a0d51696cb51528ae091072b0fa2d0f0"
+          }
+        ]
+      }
+    },
+    "T6.2": {
+      "commitGroup": "settle",
+      "id": "T6.2",
+      "kind": "task",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "T6.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f07cf47",
+      "mergeCommit": null,
+      "verification": "settle.spec.ts: 19 tests pass in Chromium (6 switches × no animation after the transition, nothing moving from 400 ms to 1.5 s, nothing to scroll in the window; plus Back running only 'returned' and ending within 1.5 s), and under WebKit on the Mac. Without P2's .visually-hidden fix the window-scroll assertions fail, since the page scrolled by 1 px. task check on f07cf47 passed. Not a bug beyond the overflow already fixed, so the explanation goes in docs/design/desktop-app.md's Motion section (committed with T7.1's docs).",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "The test asserts what the spec allows: after 400 ms, no animations and a stable geometry signature; Back allows only 'returned' and none after 1.9 s."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [],
+        "nextAction": "P6 barrier, then P7.",
+        "sources": [
+          {
+            "path": "apps/desktop/tests/layout/settle.spec.ts",
+            "sha256": "8adb992f2a8a50db70ad548145cdbdc5a0d51696cb51528ae091072b0fa2d0f0"
+          }
+        ]
+      }
+    },
+    "T6.3": {
+      "id": "T6.3",
+      "kind": "manual-verification",
+      "phaseId": "P6",
+      "dependencies": [
+        "P3",
+        "T6.1",
+        "T6.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "f07cf47",
+      "mergeCommit": null,
+      "verification": "task check on f07cf47, which includes settle.spec.ts, passed with exit 0 on the Mac. The cause and evidence are recorded in learning. The owner's Omarchy pass confirms the overlay-indicator explanation on WebKitGTK (AC-010).",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null
+    },
+    "P7": {
+      "id": "P7",
+      "kind": "phase",
+      "phaseId": "P7",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6"
+      ],
+      "status": "running",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T7.1": {
+      "commitGroup": "docs",
+      "id": "T7.1",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "d5127f4a5e3bd3212c8a70a718e71ecb3d0ca8dd",
+      "mergeCommit": null,
+      "verification": "I read the changed docs against the spec. Every new relative link and anchor resolves: #check-every-layout, #the-window, #getting-back-to-a-place, ../product-decisions.md#make-the-desktop-app-responsive-down-to-phone-width, desktop-app.md#check-every-layout from setup.md. Agreement search: the design doc now agrees with the responsive decision (the sidebar, the window, Settings, Linux, Motion), and no new doc was added, so docs/README.md is unchanged.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "design/desktop-app.md: a structure line for tests/layout; Getting back (Ctrl+L opens the drawer); Settings (full-width scroll, stacking, multi-control rows, 'System package', the command block); the --scrim colour; the gutter; the toolbar's 1 px padding; a new 'Narrow windows' bullet listing every breakpoint; no-scroll-bars exceptions and the window never scrolling; Motion (the drawer, settling, the overlay indicator); The window (360 px, the drawer, --lights); On Linux (no band, data-platform); the tray's title and icon; /add-project's platform install step.",
+          "development/desktop-app.md: ?platform and ?database, the check order, and 'Check every layout'.",
+          "development/setup.md: task setup's browser, Arch's packages (nss alsa-lib libcups mesa, unverified on Arch), and CI's install-deps step.",
+          "writing-tests.md: Given/When/Then in Playwright."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "Whether Arch needs more than nss alsa-lib libcups mesa for the headless shell; the owner's task check on Arch tells."
+        ],
+        "nextAction": "T7.2: final checks and the WebKit run.",
+        "sources": [
+          {
+            "path": "docs/design/desktop-app.md",
+            "sha256": "419871071f4e4c7d1f6272f1a7053e78943e785776c8bae7a46eaef53eeba380"
+          },
+          {
+            "path": "docs/development/desktop-app.md",
+            "sha256": "29f8fe9a88d01733cf32764f2a1817ef68293fddbfe37f4afe1c8ae2ccb2d554"
+          },
+          {
+            "path": "docs/development/setup.md",
+            "sha256": "c5caf9f3b7179712804c035e69a2d1bc068cf06febc895b83b4b6603a7bee9fa"
+          },
+          {
+            "path": "docs/development/writing-tests.md",
+            "sha256": "a87676cea61abff918abea34aa5b6fceb69bbfda78ca35bdf27eda7b951b7026"
+          }
+        ]
+      }
+    },
+    "T7.2": {
+      "commitGroup": "final-checks",
+      "id": "T7.2",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "T7.1"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "62dfa7cc6a1cfcab0c648ebc36d89b0126b9c7f4",
+      "mergeCommit": null,
+      "verification": "The baseline is empty. pnpm test:layout ran three times in a row, 120/120 each, in 37, 35 and 34 s. LAYOUT_WEBKIT=1 --project webkit: 120/120 in 46 s, after 62dfa7c moved Tab inside the drawer under macOS WebKit. impeccable detect on the branch's 31 changed .svelte and .css files found nothing. The timings are recorded in learning.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "WebKit's macOS Tab skips links and buttons unless keyboard navigation is on, so the open drawer moves Tab and Shift+Tab through its own controls."
+        ],
+        "failedApproaches": [
+          "The first WebKit run failed 'Tab stays in the drawer' on both platforms; Chromium had passed."
+        ],
+        "openQuestions": [],
+        "nextAction": "T7.3: task fmt, task check, push, PR.",
+        "sources": [
+          {
+            "path": "apps/desktop/src/lib/components/shell/AppShell.svelte",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000001"
+          }
+        ]
+      }
+    },
+    "T7.3": {
+      "commitGroup": "final-checks",
+      "id": "T7.3",
+      "kind": "task",
+      "phaseId": "P7",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "T7.2"
+      ],
+      "status": "completed",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": "62dfa7cc6a1cfcab0c648ebc36d89b0126b9c7f4",
+      "mergeCommit": null,
+      "verification": "task fmt changed nothing. task check on 62dfa7c passed with exit 0 on the Mac: Vitest 58 files, 698 tests; the layout suite, 120 tests; the build; the names check; cargo fmt; clippy -D warnings; and every Rust test (224 'test result: ok' lines). The branch is pushed, and PR https://github.com/Hexsis-LLC/orc-notes/pull/79 is open to main, its body giving the task check result, the owner's manual steps, and the attribution line. CI on the PR is pending at handoff.",
+      "approval": "Track approval mode (persisted).",
+      "blocker": null,
+      "handoff": {
+        "decisions": [
+          "One PR, #79, from fix/desktop-layout-linux to main; not merged."
+        ],
+        "failedApproaches": [],
+        "openQuestions": [
+          "CI's result on #79 (Ubuntu, with the new Playwright install-deps step)."
+        ],
+        "nextAction": "T7.4 once CI is green; then the owner's track-level manual verification (P8).",
+        "sources": [
+          {
+            "path": "apps/desktop/playwright.config.ts",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000002"
+          }
+        ]
+      }
+    },
+    "T7.4": {
+      "id": "T7.4",
+      "kind": "manual-verification",
+      "phaseId": "P7",
+      "dependencies": [
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "T7.1",
+        "T7.2",
+        "T7.3"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "P8": {
+      "id": "P8",
+      "kind": "phase",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    },
+    "T8.1": {
+      "id": "T8.1",
+      "kind": "manual-verification",
+      "phaseId": "P8",
+      "dependencies": [
+        "P1",
+        "P2",
+        "P3",
+        "P4",
+        "P5",
+        "P6",
+        "P7"
+      ],
+      "status": "pending",
+      "workerId": null,
+      "workerHistory": [],
+      "worktreePath": null,
+      "branch": null,
+      "workerCommit": null,
+      "mergeCommit": null,
+      "verification": null,
+      "approval": null,
+      "blocker": null
+    }
+  }
+}

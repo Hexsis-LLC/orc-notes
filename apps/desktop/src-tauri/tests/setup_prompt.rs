@@ -1,9 +1,12 @@
 //! The setup prompt command (FR-046): the core's text for the options the
 //! page sends, which only builds text. The dev fixtures' sample prompts are
-//! the core's own, so the browser preview can't drift from the app.
+//! the core's own, so the browser preview can't drift from the app. The
+//! fixtures stand for macOS, the platform they report unless asked, so they
+//! hold the prompt macOS's delivery gives, whichever system runs the tests.
 
-use orcnotes_core::setup_prompt::{SetupOptions, setup_prompt};
+use orcnotes_core::setup_prompt::{SetupOptions, setup_prompt_for};
 use orcnotes_core::types::HARNESSES;
+use orcnotes_core::updates::Delivery;
 use orcnotes_desktop::commands::{self, SetupArgs};
 use serde_json::{Map, Value};
 
@@ -12,8 +15,8 @@ const FIXTURE: &str = concat!(
     "/../src/lib/api/fixtures/setup-prompts.json"
 );
 
-/// The core's prompt for every harness, with and without the repository
-/// rule, keyed `<harness>` and `<harness>+rule`.
+/// The core's prompt on macOS for every harness, with and without the
+/// repository rule, keyed `<harness>` and `<harness>+rule`.
 fn core_prompts() -> Value {
     let mut prompts = Map::new();
     for harness in HARNESSES {
@@ -28,7 +31,12 @@ fn core_prompts() -> Value {
                 repository_rule: rule,
                 ..Default::default()
             };
-            prompts.insert(key, setup_prompt(&options).unwrap().into());
+            prompts.insert(
+                key,
+                setup_prompt_for(&options, Delivery::AppUpdater)
+                    .unwrap()
+                    .into(),
+            );
         }
     }
     Value::Object(prompts)

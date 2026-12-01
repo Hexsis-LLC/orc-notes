@@ -102,15 +102,20 @@
 		outline: 2px solid var(--accent);
 		outline-offset: 2px;
 	}
+	/* When narrow, the meta line goes under "Note for you", which keeps its
+	   line. */
 	header {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: var(--space-4);
+		column-gap: var(--space-4);
+		row-gap: var(--space-1);
 		margin-bottom: var(--space-3);
 	}
 	.title {
 		margin: 0;
+		white-space: nowrap;
 		display: flex;
 		align-items: center;
 		gap: var(--space-2);

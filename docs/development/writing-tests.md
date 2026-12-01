@@ -95,6 +95,32 @@ describe('Given a workspace with one entry needing the human', () => {
 
 Find elements the way a person would, by role, label, or text, and not by class names or the DOM's shape, so a markup change that keeps the behaviour doesn't fail the test. Front-end tests never reach the backend: they mock Tauri's IPC with `@tauri-apps/api/mocks`, through the shared helpers in `apps/desktop/src/lib/api`. Test files sit beside the code they test as `<name>.test.ts`.
 
+## Write Given/When/Then in Playwright
+
+The desktop app's layout tests (`apps/desktop/tests/layout/`) use Playwright's `test.describe` and `test`, mapped as in Vitest:
+
+- `test.describe('Given …')` holds a scenario, often a view on a platform at a width. Its `test.beforeEach` opens the page with `openView` from `support/open.ts`, which loads the dev fixtures as that platform reports them and waits for data, fonts, and the first layout.
+- `test.describe('When …')` holds one action, run in a `test.beforeEach`: a click, a key, a resize.
+- Each `test('Then …')` only asserts. A `When` with one `Then` collapses into `test('When …, then …')`, with the action in its body.
+
+```ts
+test.describe('Given the list on linux at 640 px', () => {
+	test.beforeEach(async ({ page }) => openView(page, '/w/orc-notes/list', 'linux', 640));
+
+	test.describe('When the Menu button is pressed', () => {
+		test.beforeEach(async ({ page }) => {
+			await toolbarMenu(page).click();
+		});
+
+		test('Then Open reference has focus', async ({ page }) => {
+			await expect(page.getByRole('textbox', { name: 'Open reference' })).toBeFocused();
+		});
+	});
+});
+```
+
+Find elements by role, label, or text, as in Vitest. A layout test may measure boxes, since geometry is what it checks, but it asserts the claim in its name, such as "the field is centred on the toolbar's line", not a whole set of coordinates. Put helpers shared by several files in `tests/layout/support/`.
+
 ## Test Tauri commands
 
 The desktop app's commands are plain Rust functions over the app state, wrapped by thin `#[tauri::command]` functions. Test the plain functions, and the wrappers through `tauri::test`'s mock runtime, with the same Given/When/Then modules as any Rust test.

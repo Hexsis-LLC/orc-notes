@@ -156,8 +156,13 @@ describe.each(views)('Given $name with the sample data', (view) => {
 			await show(View);
 			// A closed dialog's buttons aren't on screen until it opens.
 			// Tab stops once in a radio group, on its checked radio; arrow keys move within it.
+			// A control the layout shows only at other widths, such as the View
+			// menu of a narrow workspace header, isn't on screen either.
 			controls = [...document.body.querySelectorAll(CONTROLS)].filter(
-				(c) => !c.closest('dialog:not([open])') && !c.matches('input[type="radio"]:not(:checked)')
+				(c) =>
+					!c.closest('dialog:not([open])') &&
+					!c.matches('input[type="radio"]:not(:checked)') &&
+					!displayedNone(c)
 			);
 			reached = new Set();
 			const user = userEvent.setup();
@@ -330,3 +335,10 @@ describe('Given Settings with the sample data on Linux', () => {
 		});
 	});
 });
+
+/** Whether CSS takes `element` or one of its ancestors out of the layout. */
+function displayedNone(element: Element): boolean {
+	for (let at: Element | null = element; at; at = at.parentElement)
+		if (getComputedStyle(at).display === 'none') return true;
+	return false;
+}

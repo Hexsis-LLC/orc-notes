@@ -10,7 +10,7 @@
 	import { getWorkspace } from '$lib/components/workspace/context';
 	import { setCrumbs, setCurrentTarget } from '$lib/nav/current.svelte';
 	import { chainTo, childrenLineage, type Link } from '$lib/nav/lineage';
-	import { filterFromParams } from '$lib/nav/filter';
+	import { filterFromParams, filterToSearch } from '$lib/nav/filter';
 
 	const workspace = getWorkspace();
 	let name = $derived(page.params.workspace ?? '');
@@ -20,7 +20,14 @@
 	const result = live(
 		async () => {
 			const ws = page.params.workspace ?? '';
-			const listed = await api.entries(ws, filterFromParams(page.url.searchParams));
+			const asked = filterFromParams(page.url.searchParams);
+			const listed = await api.entries(ws, asked);
+			// The default view leaves out done entries, so an empty one says
+			// whether the workspace has none at all or only done ones (FR-022).
+			const anyDone =
+				listed.entries.length === 0 && Object.keys(asked).length === 0
+					? (await api.entries(ws, { all: true })).entries.length > 0
+					: false;
 			const needing = listed.entries.filter((e) => e.needs_human && !e.deleted);
 			const notes = await Promise.all(
 				needing.filter((e) => e.has_human_note).map((e) => api.humanNote(ws, e.id))
@@ -33,7 +40,7 @@
 			const links: Record<string, Link> = parent
 				? Object.fromEntries((await api.entries(ws, { all: true })).entries.map((e) => [e.id, e]))
 				: {};
-			return { entries: listed.entries, leads, links };
+			return { entries: listed.entries, leads, links, anyDone };
 		},
 		{ key: () => page.params.workspace }
 	);
@@ -58,7 +65,11 @@
 			.map((group) => ({ group, entries: entries.filter((e) => e.status_group === group) }))
 			.filter((g) => g.entries.length > 0)
 	);
-	let filtered = $derived(Object.keys(filter).length > 0);
+	/**
+	 * Whether the person's filters narrow the entries, beyond showing done
+	 * (`all`) or deleted ones, which only widen what an empty list covered.
+	 */
+	let narrowed = $derived(Object.keys(filter).some((key) => key !== 'all' && key !== 'deleted'));
 </script>
 
 <FilterBar
@@ -81,9 +92,25 @@
 		<p class="empty">Couldn't read the entries: {result.error.message}</p>
 	{:else if result.value && entries.length === 0}
 		<div class="empty">
-			<p>No entries match these filters.</p>
-			{#if filtered}
+			{#if narrowed}
+				<p>No entries match these filters.</p>
 				<a href={resolve('/w/[workspace]/list', { workspace: name })}>Clear the filters</a>
+			{:else if filter.deleted}
+				<p>No deleted entries in this workspace.</p>
+			{:else if filter.all}
+				<p>No entries in this workspace yet.</p>
+			{:else if result.value.anyDone}
+				<p>Every entry here is done.</p>
+				<!-- The list's route, resolved, with the all filter. -->
+				<!-- eslint-disable svelte/no-navigation-without-resolve -->
+				<a
+					href={resolve('/w/[workspace]/list', { workspace: name }) + filterToSearch({ all: true })}
+				>
+					Show done entries
+				</a>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+			{:else}
+				<p>No entries in this workspace yet.</p>
 			{/if}
 		</div>
 	{:else if result.value}
@@ -148,7 +175,13 @@
 		border-bottom: 1px solid var(--line);
 		font: 500 12px/16px var(--font-ui);
 		color: var(--text-3);
+	} /* At a phone's width the rows stack, so the column header goes. */
+	@container entry-list (max-width: 479.98px) {
+		.head {
+			display: none;
+		}
 	}
+
 	.age {
 		text-align: right;
 	}

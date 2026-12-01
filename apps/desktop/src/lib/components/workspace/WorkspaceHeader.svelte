@@ -8,6 +8,7 @@
 	import { filterFromParams, filterToSearch } from '$lib/nav/filter';
 	import Icon from '../Icon.svelte';
 	import SessionsMenu from './SessionsMenu.svelte';
+	import ViewMenu from './ViewMenu.svelte';
 	import { logPath, tabPath, tabs, tabSearch, type WorkspaceTab } from './views';
 
 	let {
@@ -23,6 +24,19 @@
 		params: URLSearchParams;
 		session: string | null;
 	} = $props();
+
+	/** Every tab, with where it goes, for the View menu of a narrow header. */
+	let viewItems = $derived([
+		...tabs.map((tab) => ({
+			id: tab.id,
+			label: tab.label,
+			icon: tab.icon,
+			href: tabPath(workspace.name, tab.id) + tabSearch(tab.id, params)
+		})),
+		...(session
+			? [{ id: 'log', label: 'Log', icon: 'log' as const, href: logPath(workspace.name, session) }]
+			: [])
+	]);
 
 	/** The current entry view with the session filter set, or cleared. */
 	function filterHref(name: string | null): string {
@@ -63,6 +77,7 @@
 			{/if}
 		</nav>
 		<!-- eslint-enable svelte/no-navigation-without-resolve -->
+		<div class="view-menu"><ViewMenu items={viewItems} {current} /></div>
 		<SessionsMenu
 			{sessions}
 			selected={session}
@@ -78,10 +93,12 @@
 		padding: var(--space-5) var(--gutter) 0;
 		border-bottom: 1px solid var(--line);
 	}
+	/* The path wraps below the name when they don't fit on one line. */
 	.title {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: baseline;
-		gap: var(--space-3);
+		column-gap: var(--space-3);
 		min-width: 0;
 	}
 	h1 {
@@ -90,13 +107,17 @@
 		letter-spacing: -0.01em;
 	}
 	.path {
+		max-width: 100%;
 		font: var(--type-id);
 		color: var(--text-3);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
+	/* A container, so the tabs drop their icons, then become the View menu,
+	   as the header narrows (FR-013). */
 	.bar {
+		container: workspace-bar / inline-size;
 		height: var(--row);
 		margin-top: var(--space-2);
 		display: flex;
@@ -125,5 +146,24 @@
 		color: var(--text);
 		font-weight: 500;
 		border-color: var(--text);
+	}
+	.view-menu {
+		display: none;
+	}
+	@container workspace-bar (max-width: 679.98px) {
+		.tabs {
+			gap: var(--space-4);
+		}
+		.tab :global(.icon) {
+			display: none;
+		}
+	}
+	@container workspace-bar (max-width: 499.98px) {
+		.tabs {
+			display: none;
+		}
+		.view-menu {
+			display: block;
+		}
 	}
 </style>

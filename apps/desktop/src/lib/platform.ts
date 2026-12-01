@@ -11,7 +11,12 @@ export function currentPlatform(): Platform {
 	return current;
 }
 
-/** Records the platform the backend reported. */
+/**
+ * Records the platform the backend reported, and marks it on the root
+ * element (`<html data-platform>`), so styles follow it too: macOS keeps
+ * the sidebar's band for the traffic lights (desktop-layout-linux FR-002).
+ */
 export function setPlatform(platform: Platform): void {
 	current = platform;
+	document.documentElement.dataset.platform = platform;
 }

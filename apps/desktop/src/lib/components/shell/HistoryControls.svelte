@@ -36,12 +36,15 @@
 </div>
 
 <style>
-	/* A fixed width, so the breadcrumb after it starts on one line. The first
-	   icon, not its button, starts on the gutter. */
+	/* A fixed width, so the breadcrumb after it starts on one line. Leading
+	   the toolbar, its first icon, not its button, starts on the gutter; the
+	   Menu button leads it while the sidebar is a drawer. */
 	.history {
 		flex: none;
 		display: flex;
 		gap: var(--space-1);
+	}
+	.history:first-child {
 		margin-left: calc((var(--control) - 16px) / -2);
 	}
 	button {
@@ -68,5 +71,16 @@
 	button:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 1px;
+	}
+	/* In the narrowest toolbar, Back and Forward close up and take 24 px
+	   each, so both stay for the keyboard and the breadcrumb keeps its room
+	   (FR-009). */
+	@container toolbar (max-width: 399.98px) {
+		.history {
+			gap: 0;
+		}
+		button {
+			width: calc(var(--control) - var(--space-1));
+		}
 	}
 </style>

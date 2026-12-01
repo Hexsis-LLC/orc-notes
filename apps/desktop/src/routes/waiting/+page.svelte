@@ -135,11 +135,15 @@
 		margin: 0;
 		color: var(--text-2);
 	}
+	/* The title and its count keep one line; the line under them wraps
+	   below when there's no room beside them (FR-012). */
 	.page {
 		flex: none;
 		display: flex;
+		flex-wrap: wrap;
 		align-items: baseline;
-		gap: var(--space-3);
+		column-gap: var(--space-3);
+		row-gap: var(--space-1);
 		padding: var(--space-5) var(--gutter) var(--space-4);
 		border-bottom: 1px solid var(--line);
 	}
@@ -147,6 +151,7 @@
 		margin: 0;
 		font: var(--type-title);
 		letter-spacing: -0.01em;
+		white-space: nowrap;
 	}
 	.page .n {
 		font: var(--type-title);

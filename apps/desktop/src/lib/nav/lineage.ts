@@ -134,10 +134,38 @@ export function childrenLineage(
 export const SHOWN_CRUMBS = 4;
 
 /**
- * Folds a long breadcrumb: the first crumb and the last two show, and the
- * ones between go into a menu, as a macOS path control does.
+ * How many crumbs show in a breadcrumb `width` px wide: all four in a wide
+ * toolbar, then the first and the current one, then only the current one, so
+ * a narrow window still shows where you are (desktop-layout-linux FR-009).
  */
-export function foldCrumbs(crumbs: Crumb[]): { first: Crumb[]; hidden: Crumb[]; last: Crumb[] } {
-	if (crumbs.length <= SHOWN_CRUMBS) return { first: crumbs, hidden: [], last: [] };
-	return { first: crumbs.slice(0, 1), hidden: crumbs.slice(1, -2), last: crumbs.slice(-2) };
+export function crumbsShown(width: number): number {
+	return width >= 360 ? SHOWN_CRUMBS : width >= 200 ? 2 : 1;
+}
+
+/**
+ * Whether a breadcrumb `width` px wide has room for the "…" menu's waiting
+ * mark. Below it the menu shows "…" alone, still naming what waits on you
+ * in its accessible name, so the current crumb keeps its room.
+ */
+export function crumbsFoldMarksWaiting(width: number): boolean {
+	return width >= 160;
+}
+
+/**
+ * Folds a long breadcrumb, as a macOS path control does: past `shown`
+ * crumbs, the first crumb and the last two show, or the first and the last,
+ * or the last alone, and the ones between go into a menu.
+ */
+export function foldCrumbs(
+	crumbs: Crumb[],
+	shown = SHOWN_CRUMBS
+): { first: Crumb[]; hidden: Crumb[]; last: Crumb[] } {
+	if (crumbs.length <= shown) return { first: crumbs, hidden: [], last: [] };
+	const first = shown >= 2 ? 1 : 0;
+	const last = shown >= SHOWN_CRUMBS ? 2 : 1;
+	return {
+		first: crumbs.slice(0, first),
+		hidden: crumbs.slice(first, -last),
+		last: crumbs.slice(-last)
+	};
 }

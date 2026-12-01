@@ -73,7 +73,8 @@
 <style>
 	.grid {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		/* As many columns as fit, at least 280 px each: one at a phone's width. */
+		grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
 		column-gap: var(--space-6);
 		row-gap: var(--space-5);
 		padding: var(--space-4) var(--gutter) 0;
