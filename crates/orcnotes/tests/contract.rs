@@ -1860,3 +1860,118 @@ fn contract_state(state: KeyState) -> &'static str {
         KeyState::Pending => "pending",
     }
 }
+
+// Agents act on these refusals' details: the skill tells them to show the
+// user `SYNC_SHARE_UNCONFIRMED`'s lists, to use `INSTRUCTION_RENUMBERED`'s
+// new ID, to pick from `MACHINE_UNKNOWN`'s machines, and to link the
+// workspace `WORKSPACE_NOT_LINKED` names. So each one's shape is pinned.
+mod given_the_sync_refusals {
+    use super::*;
+
+    /// A machine with a workspace and a global instruction, added on a
+    /// running service: the service, the environment, the instruction's
+    /// ID, and the connect token.
+    fn machine_with_a_global_instruction()
+    -> (support::sync_service::SyncService, Env, String, String) {
+        let service = support::sync_service::SyncService::start();
+        let (_, token) = service.add_machine("mac");
+        let env = Env::new();
+        env.ok(&["init"]);
+        let added = env.json(&[
+            "instructions",
+            "add",
+            "Check the board.",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        let id = added["data"]["instruction"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        (service, env, id, token)
+    }
+
+    #[test]
+    fn when_connecting_isnt_confirmed_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let (service, env, _, token) = machine_with_a_global_instruction();
+
+        let refused = env.json(&["sync", "connect", &service.url(), "--token", &token]);
+
+        assert_eq!(
+            shape(&refused["error"]["details"]),
+            "{machine:{friction_policies:[],instructions:[_]},renumbered:[{from:_,to:_}],workspaces:[_]}"
+        );
+    }
+
+    #[test]
+    fn when_an_old_instruction_id_is_used_then_the_refusals_details_have_exactly_the_contract_fields()
+     {
+        let (service, env, id, token) = machine_with_a_global_instruction();
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+
+        let refused = env.json(&["instructions", "edit", &id, "--text", "Check again."]);
+
+        assert_eq!(shape(&refused["error"]["details"]), "{instruction:_,now:_}");
+    }
+
+    #[test]
+    fn when_a_next_step_runs_on_an_unknown_machine_then_the_refusals_details_have_exactly_the_contract_fields()
+     {
+        let env = Env::with_session();
+        env.ok(&["machine", "add", "laptop", "--reason", "A second machine."]);
+
+        let refused = env.json(&[
+            "--session",
+            "s1",
+            "entry",
+            "add",
+            "Build",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--next-step",
+            "Build it.",
+            "--next-by",
+            "subagent",
+            "--runs-on",
+            "buildbox",
+        ]);
+
+        assert_eq!(
+            shape(&refused["error"]["details"]),
+            "{machine:_,machines:[_]}"
+        );
+    }
+
+    #[test]
+    fn when_a_checkout_isnt_linked_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let env = Env::new();
+        std::fs::write(
+            env.repo.join(".git/config"),
+            "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/acme/app.git\n",
+        )
+        .unwrap();
+        env.ok(&["workspace", "list"]);
+        env.sql(
+            "INSERT INTO workspaces (gid, name, created_at, remote_url, received_at)
+                 VALUES ('0193b000-0000-7000-8000-000000000001', 'shared', 't', 'github.com/acme/app', 't')",
+        );
+
+        let refused = env.json(&["session", "start", "s1", "--harness", "claude-code"]);
+
+        assert_eq!(
+            shape(&refused["error"]["details"]),
+            "{repo_root:_,workspace:_}"
+        );
+    }
+}
