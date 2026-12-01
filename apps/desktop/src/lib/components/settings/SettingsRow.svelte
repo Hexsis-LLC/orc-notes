@@ -91,5 +91,18 @@
 		.value:not(:empty) {
 			margin-top: var(--space-1);
 		}
+		/* Two controls or more go under the value, so the label keeps its
+		   line. */
+		.row:has(.control > :global(:nth-child(2))) {
+			grid-template-areas:
+				'label label'
+				'value value'
+				'control control'
+				'note note';
+		}
+		.row:has(.control > :global(:nth-child(2))) .control {
+			justify-content: flex-start;
+			margin-top: var(--space-2);
+		}
 	}
 </style>

@@ -19,6 +19,15 @@ test.describe('Given Settings on Linux at 360 px', () => {
 		expect(value!.y).toBeGreaterThanOrEqual(label!.y + label!.height);
 	});
 
+	test("Then a row's label keeps one line, with its two buttons under the value", async ({
+		page
+	}) => {
+		const label = await page.getByText('Claude Code skill', { exact: true }).boundingBox();
+		const update = await page.getByRole('button', { name: /^Update to/ }).boundingBox();
+
+		expect([label!.height, update!.y > label!.y + label!.height]).toEqual([20, true]);
+	});
+
 	test('Then every update command is one unbroken line', async ({ page }) => {
 		const block = page.getByLabel('Commands that update Orc Notes').locator('pre');
 		const { lines, commands } = await block.evaluate((pre) => {
