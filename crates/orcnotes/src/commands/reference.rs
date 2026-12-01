@@ -22,9 +22,14 @@ pub fn link(command: &LinkCommand, ctx: &mut Context) -> CommandResult {
     // An instruction's reference names its own workspace, or none for a
     // global or harness one, so it doesn't need the current workspace.
     if let LinkCommand::Instruction { instruction } = command {
-        let built = ctx
-            .store()?
-            .read(|tx| instruction_read::reference_of(tx, instruction))?;
+        let locator = ctx.locator().ok();
+        let built = ctx.store()?.read(|tx| {
+            let within = locator
+                .as_ref()
+                .and_then(|locator| workspace::find(tx, locator).ok())
+                .map(|found| found.id);
+            instruction_read::reference_of_in(tx, instruction, within)
+        })?;
         let text = built.to_string();
         return Ok(Output::new(json!({"reference": text}), text));
     }

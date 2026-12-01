@@ -19,6 +19,9 @@ import type {
 	DataMoveRecord,
 	Platform,
 	SkillStatus,
+	MachineShare,
+	Renumbered,
+	SyncStatus,
 	UpdateCheck,
 	UpdateStatus,
 	Version,
@@ -63,7 +66,10 @@ export const commandNames = [
 	'reveal_data_folder',
 	'data_move_record',
 	'platform',
-	'quit_app'
+	'quit_app',
+	'sync_status',
+	'sync_connect',
+	'sync_disconnect'
 ] as const;
 
 export type CommandName = (typeof commandNames)[number];
@@ -156,5 +162,15 @@ export const api = {
 	revealDataFolder: () => call<null>('reveal_data_folder'),
 	dataMoveRecord: () => call<DataMoveRecord | null>('data_move_record'),
 	platform: () => call<{ platform: Platform }>('platform'),
-	quitApp: () => call<null>('quit_app')
+	quitApp: () => call<null>('quit_app'),
+	syncStatus: () => call<SyncStatus>('sync_status'),
+	/** Connects, sharing and renumbering exactly what Settings showed. */
+	syncConnect: (
+		url: string,
+		token: string,
+		workspaces: string[],
+		machine: MachineShare,
+		renumber: Renumbered[]
+	) => call<SyncStatus>('sync_connect', { url, token, workspaces, machine, renumber }),
+	syncDisconnect: (reason: string) => call<SyncStatus>('sync_disconnect', { reason })
 };

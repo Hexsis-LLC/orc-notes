@@ -1,0 +1,104 @@
+//! The sync service, started in process on a random loopback port with a
+//! temporary data folder and a secret made at runtime, for the tests of
+//! `orcnotes sync` (sync-service AC-012, NFR-001).
+
+use orcnotes_sync_server::config::{self, Config};
+use orcnotes_sync_server::{Options, Running, secrets};
+use std::sync::Arc;
+use tempfile::TempDir;
+
+pub struct SyncService {
+    runtime: tokio::runtime::Runtime,
+    running: Option<Running>,
+    _data: TempDir,
+}
+
+impl SyncService {
+    pub fn start() -> SyncService {
+        let data = TempDir::new().unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let secret = secrets::random_hex();
+        let data_dir = data.path().display().to_string();
+        let config = Config::from_env(|name| match name {
+            config::ADMIN_SECRET => Some(secret.clone()),
+            config::PUBLIC_URL => Some("http://127.0.0.1:8080".to_owned()),
+            config::DATA_DIR => Some(data_dir.clone()),
+            config::BIND => Some("127.0.0.1".to_owned()),
+            _ => None,
+        })
+        .unwrap();
+        let config = Config { port: 0, ..config };
+        let options = Options {
+            log: Arc::new(|_: &str| {}),
+            ..Options::default()
+        };
+        let running = runtime
+            .block_on(orcnotes_sync_server::start(config, options))
+            .unwrap();
+        SyncService {
+            runtime,
+            running: Some(running),
+            _data: data,
+        }
+    }
+
+    fn running(&self) -> &Running {
+        self.running.as_ref().unwrap()
+    }
+
+    /// The service's address, plain HTTP on loopback.
+    pub fn url(&self) -> String {
+        format!("http://{}", self.running().addr)
+    }
+
+    /// Adds a machine, as the web UI does, and returns its ID and its
+    /// connect token.
+    pub fn add_machine(&self, name: &str) -> (String, String) {
+        let now = time::OffsetDateTime::now_utc();
+        let (machine, token) = self
+            .running()
+            .state
+            .store
+            .add_machine(name, now)
+            .unwrap()
+            .unwrap();
+        (machine.uid, token)
+    }
+
+    /// Issues a new connect token for a machine, as the web UI does.
+    pub fn new_token(&self, uid: &str) -> String {
+        let now = time::OffsetDateTime::now_utc();
+        let (_, token) = self
+            .running()
+            .state
+            .store
+            .issue_connect_token(uid, now)
+            .unwrap()
+            .unwrap();
+        token
+    }
+
+    /// Removes a machine, as the web UI does.
+    pub fn remove(&self, uid: &str) {
+        let now = time::OffsetDateTime::now_utc();
+        self.running()
+            .state
+            .store
+            .remove_machine(uid, now)
+            .unwrap()
+            .unwrap();
+    }
+
+    /// Stops the service, so it no longer answers.
+    pub fn stop(&mut self) {
+        if let Some(running) = self.running.take() {
+            self.runtime.block_on(running.stop()).unwrap();
+        }
+    }
+}
+
+impl Drop for SyncService {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}

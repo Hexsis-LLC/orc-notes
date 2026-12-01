@@ -1,0 +1,375 @@
+<!--
+	Settings › Sync (sync-service FR-013): connect this machine to the sync
+	service you host, with the connect token its web UI shows, see whether
+	the app's live connection holds and every machine's status, and
+	disconnect. Every request is made by the app's Rust side, through the
+	same code as `orcnotes sync`; this page only asks it (ADR 0007). It
+	changes no work but once: connecting shares every workspace and renumbers
+	the instructions it must, both listed here first, and sends exactly what
+	was listed (owner decision "Let the app renumber when it connects").
+-->
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { api, ApiError, live, onSyncChanged, type SyncMachine, type SyncStream } from '$lib/api';
+	import ActionButton from '$lib/components/settings/ActionButton.svelte';
+	import SettingsGroup from '$lib/components/settings/SettingsGroup.svelte';
+	import SettingsRow from '$lib/components/settings/SettingsRow.svelte';
+	import RelativeTime from '$lib/format/RelativeTime.svelte';
+	import { toasts } from '$lib/nav/toasts.svelte';
+
+	const status = live(() => api.syncStatus());
+
+	onMount(() => {
+		const pending = onSyncChanged(() => void status.refetch()).catch(() => null);
+		// Stopping fails only when the IPC behind it is already gone.
+		return () => void pending.then((unlisten) => unlisten?.()).catch(() => {});
+	});
+
+	let url = $state('');
+	let token = $state('');
+	let busy = $state(false);
+	let error = $state<string | null>(null);
+
+	let connection = $derived(status.value?.connection ?? null);
+	let canConnect = $derived(url.trim() !== '' && token.trim() !== '' && !busy);
+	let toShare = $derived(status.value?.to_share ?? []);
+	let toShareMachine = $derived(
+		status.value?.to_share_machine ?? { instructions: [], friction_policies: [] }
+	);
+	let ownCount = $derived(
+		toShareMachine.instructions.length + toShareMachine.friction_policies.length
+	);
+	let toRenumber = $derived(status.value?.to_renumber ?? []);
+	let renumbered = $derived(status.value?.renumbered ?? []);
+	let shares = $derived(toShare.length > 0 || ownCount > 0 || toRenumber.length > 0);
+	// The lists Connect and share agrees to, which its button points at.
+	let listed = $derived(
+		[
+			toShare.length > 0 ? 'sync-share' : null,
+			ownCount > 0 ? 'sync-share-machine' : null,
+			toRenumber.length > 0 ? 'sync-renumber' : null
+		]
+			.filter((id) => id !== null)
+			.join(' ') || undefined
+	);
+	let others = $derived((status.value?.machines ?? []).filter((machine) => !machine.this));
+
+	function streamText(stream: SyncStream): string {
+		switch (stream.state) {
+			case 'live':
+				return 'Live';
+			case 'connecting':
+				return 'Connecting…';
+			case 'retrying':
+				return `Not reached; trying again in ${stream.retry_in_seconds}s`;
+			case 'removed':
+				return 'Removed from the sync service';
+			case 'token_replaced':
+				return 'Its token was replaced by a newer connect';
+			case 'off':
+				return 'Not connected';
+		}
+	}
+
+	function machineText(machine: SyncMachine): string {
+		if (machine.status === 'live') return 'Live';
+		if (machine.status === 'seen') return 'Seen';
+		return 'Never connected';
+	}
+
+	async function connect(event: SubmitEvent) {
+		event.preventDefault();
+		if (!canConnect) return;
+		busy = true;
+		error = null;
+		try {
+			// The form lists what connecting shares and renumbers before it's
+			// pressed, and the connect is refused if that has changed since.
+			const connected = await api.syncConnect(
+				url.trim(),
+				token.trim(),
+				toShare,
+				toShareMachine,
+				toRenumber
+			);
+			token = '';
+			toasts.show(`Connected as ${connected.connection?.machine.name ?? 'this machine'}`);
+			void status.refetch();
+		} catch (reason) {
+			error = ApiError.from(reason).message;
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function disconnect() {
+		busy = true;
+		error = null;
+		try {
+			await api.syncDisconnect('Disconnected in the app’s Settings.');
+			toasts.show('Disconnected from the sync service');
+			void status.refetch();
+		} catch (reason) {
+			error = ApiError.from(reason).message;
+		} finally {
+			busy = false;
+		}
+	}
+</script>
+
+<SettingsGroup id="sync-title" title="Sync">
+	{#if status.error && !status.value}
+		<SettingsRow label="Sync">
+			{#snippet value()}
+				<span>Couldn't read the sync connection: {status.error?.message}</span>
+			{/snippet}
+		</SettingsRow>
+	{:else if connection && status.value}
+		{@const stream = status.value.stream}
+		<SettingsRow label="Sync service">
+			{#snippet value()}<span class="path">{connection.service.url}</span>{/snippet}
+		</SettingsRow>
+		<SettingsRow label="This machine">
+			{#snippet value()}
+				<span class="v">{connection.machine.name}</span>
+				<span class="state">slot {connection.machine.slot}</span>
+				<span id="sync-stream" class={['state', { warn: stream.state !== 'live' }]} role="status">
+					{streamText(stream)}
+				</span>
+			{/snippet}
+			{#snippet note()}
+				{#if stream.state === 'removed'}
+					The admin removed this machine, so agents' writes here are refused. Disconnect to keep
+					working without sync, or add it again in the web UI and connect with its new token.
+				{:else if stream.state === 'token_replaced'}
+					Disconnect, then connect again with a new connect token from the web UI.
+				{:else if stream.state === 'retrying'}
+					{stream.why}. Writes here still commit, and nothing is lost.
+				{/if}
+			{/snippet}
+		</SettingsRow>
+		<SettingsRow label="Other machines">
+			{#snippet value()}
+				{#if others.length === 0}
+					<span>None yet</span>
+				{:else}
+					<ul class="machines">
+						{#each others as machine (machine.id)}
+							<li>
+								<span class="v">{machine.name}</span>
+								<span class="state">slot {machine.slot}</span>
+								<span class={['state', { live: machine.status === 'live' }]}>
+									{machineText(machine)}
+									{#if machine.status === 'seen' && machine.last_seen}
+										<RelativeTime iso={machine.last_seen} />
+									{/if}
+								</span>
+								{#if machine.version}<span class="state">{machine.version}</span>{/if}
+							</li>
+						{/each}
+					</ul>
+				{/if}
+			{/snippet}
+		</SettingsRow>
+		{#if renumbered.length > 0}
+			<SettingsRow label="Renumbered on connect">
+				{#snippet value()}
+					<ul class="moves" aria-label="Instructions renumbered on connect">
+						{#each renumbered as moved (moved.from)}
+							<li><span class="id">{moved.from}</span> → <span class="id">{moved.to}</span></li>
+						{/each}
+					</ul>
+				{/snippet}
+				{#snippet note()}
+					An old number answers with its new one.
+				{/snippet}
+			</SettingsRow>
+		{/if}
+		<SettingsRow label="Connection">
+			{#snippet value()}
+				<span>Connected <RelativeTime iso={connection.connected_at} />.</span>
+			{/snippet}
+			{#snippet control()}
+				<ActionButton disabled={busy} onclick={() => void disconnect()}>Disconnect</ActionButton>
+			{/snippet}
+			{#snippet note()}
+				{#if error}<span role="alert">{error}</span>{:else}Disconnecting pauses sync: this machine
+					forgets its token and keeps recording its writes, to send when it connects again.{/if}
+			{/snippet}
+		</SettingsRow>
+	{:else if status.value}
+		{@const last = status.value.last_disconnect}
+		<form class="connect" onsubmit={connect}>
+			<SettingsRow id="sync-url-label" label="Service address">
+				{#snippet value()}
+					<input
+						class="field"
+						type="url"
+						aria-labelledby="sync-url-label"
+						placeholder="https://sync.example.com"
+						spellcheck="false"
+						autocomplete="off"
+						bind:value={url}
+					/>
+				{/snippet}
+			</SettingsRow>
+			<SettingsRow id="sync-token-label" label="Connect token">
+				{#snippet value()}
+					<input
+						class="field"
+						type="password"
+						aria-labelledby="sync-token-label"
+						aria-describedby={error ? 'sync-error' : undefined}
+						aria-invalid={error ? 'true' : undefined}
+						placeholder="ocs_connect_…"
+						spellcheck="false"
+						autocomplete="off"
+						bind:value={token}
+					/>
+				{/snippet}
+				{#snippet note()}
+					{#if error}
+						<span id="sync-error" role="alert">{error}</span>
+					{:else}
+						Add this machine in your sync service's web UI, which shows its connect token once.
+						Until you connect, nothing leaves this machine.
+					{/if}
+				{/snippet}
+			</SettingsRow>
+			{#if toShare.length > 0}
+				<SettingsRow label="Shared on connect">
+					{#snippet value()}
+						<span id="sync-share">
+							Connecting shares every workspace on this machine with your sync service, with all
+							their work and history: {toShare.join(', ')}.
+						</span>
+					{/snippet}
+				</SettingsRow>
+			{/if}
+			{#if ownCount > 0}
+				<SettingsRow label="Shown read-only">
+					{#snippet value()}
+						<span id="sync-share-machine">
+							Connecting also shares this machine's own global and harness instructions{toShareMachine
+								.friction_policies.length > 0
+								? ' and global friction policies'
+								: ''}, for your other machines to show read-only: {[
+								...toShareMachine.instructions,
+								...toShareMachine.friction_policies
+							].join(', ')}. They still apply only here.
+						</span>
+					{/snippet}
+				</SettingsRow>
+			{/if}
+			{#if toRenumber.length > 0}
+				<SettingsRow label="Renumbered on connect">
+					{#snippet value()}
+						<ul id="sync-renumber" class="moves" aria-label="Instructions renumbered on connect">
+							{#each toRenumber as moved (moved.from)}
+								<li><span class="id">{moved.from}</span> → <span class="id">{moved.to}</span></li>
+							{/each}
+						</ul>
+					{/snippet}
+					{#snippet note()}
+						Connecting gives these instructions new numbers first, once, so this machine's own
+						instructions never share a number with synced ones. It backs the database up before, and
+						the old numbers then answer with the new ones.
+					{/snippet}
+				</SettingsRow>
+			{/if}
+			<SettingsRow label="Connect">
+				{#snippet value()}
+					<span>
+						{shares
+							? 'Connecting shares and renumbers what’s listed above, once.'
+							: 'Connecting shares nothing yet: this machine has no workspaces.'}
+					</span>
+				{/snippet}
+				{#snippet control()}
+					<ActionButton primary type="submit" disabled={!canConnect} describedby={listed}>
+						{shares ? 'Connect and share' : 'Connect'}
+					</ActionButton>
+				{/snippet}
+			</SettingsRow>
+			{#if last}
+				<SettingsRow label="Last disconnected">
+					{#snippet value()}
+						<span>From {last.service_url} <RelativeTime iso={last.at} />: {last.reason}</span>
+					{/snippet}
+					{#snippet note()}
+						{#if last.paused}
+							Paused: this machine keeps recording its writes, to send when it connects again to the
+							same service. Connecting to another service shares every workspace there afresh.
+						{/if}
+					{/snippet}
+				</SettingsRow>
+			{/if}
+		</form>
+	{/if}
+</SettingsGroup>
+
+<style>
+	.v {
+		color: var(--text);
+		font-weight: 500;
+	}
+	.state {
+		margin-left: var(--space-2);
+		color: var(--text-3);
+	}
+	.state.warn {
+		color: var(--text);
+		font-weight: 500;
+	}
+	.state.live {
+		color: var(--text);
+	}
+	.path {
+		font: var(--type-id);
+		color: var(--text-3);
+		overflow-wrap: anywhere;
+	}
+	.machines,
+	.moves {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+	.id {
+		font: var(--type-id);
+		color: var(--text);
+	}
+	.machines li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 var(--space-2);
+	}
+	.machines .state {
+		margin-left: 0;
+	}
+	.connect {
+		display: contents;
+	}
+	.field {
+		width: 100%;
+		max-width: 360px;
+		height: var(--control);
+		padding: 0 var(--space-2);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-control);
+		background: transparent;
+		color: var(--text);
+		font: inherit;
+	}
+	.field::placeholder {
+		color: var(--text-3);
+	}
+	.field:focus-visible {
+		outline: 2px solid var(--accent);
+		outline-offset: 1px;
+	}
+	.field[aria-invalid='true'] {
+		border-color: var(--accent);
+	}
+</style>

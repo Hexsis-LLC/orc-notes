@@ -4,6 +4,11 @@
 //! appeared, changed state, or was replaced: deleted, or another file renamed
 //! over it. Each tick costs one `data_version` query and one `stat` while the
 //! database is ready.
+//!
+//! It also reads the sync settings, `sync.json` and `sync-token`, on each
+//! tick, and calls back when what they hold changed, so the sync worker
+//! follows a connect or a disconnect made with the CLI (sync-service
+//! FR-013). They're a few hundred bytes.
 
 use orcnotes_core::read_only::{self, DatabaseState, FileIdentity, Opened, ReadOnlyStore};
 use std::path::PathBuf;
@@ -27,6 +32,7 @@ pub struct Watcher {
     dir: PathBuf,
     store: Option<ReadOnlyStore>,
     seen: Option<Seen>,
+    settings: Option<u64>,
 }
 
 impl Watcher {
@@ -35,7 +41,17 @@ impl Watcher {
             dir: dir.into(),
             store: None,
             seen: None,
+            settings: None,
         }
+    }
+
+    /// Reads the sync settings once, and gives what they hold now when it
+    /// changed since the last look, as [`crate::sync::settings_held`] sums
+    /// it up. The first look only records what's there.
+    pub fn poll_settings(&mut self) -> Option<u64> {
+        let now = crate::sync::settings_held(&self.dir);
+        let before = self.settings.replace(now);
+        before.filter(|before| *before != now).map(|_| now)
     }
 
     /// What the database looks like now, reopening when it isn't open.
@@ -87,8 +103,14 @@ impl Watcher {
     }
 }
 
-/// Starts the watcher thread, calling `on_change` after each change.
-pub fn spawn(dir: PathBuf, on_change: impl Fn() + Send + 'static) -> JoinHandle<()> {
+/// Starts the watcher thread, calling `on_change` after each change to the
+/// database, and `on_settings` with what the sync settings hold after each
+/// change to them.
+pub fn spawn(
+    dir: PathBuf,
+    on_change: impl Fn() + Send + 'static,
+    on_settings: impl Fn(u64) + Send + 'static,
+) -> JoinHandle<()> {
     std::thread::Builder::new()
         .name("orcnotes-watcher".to_owned())
         .spawn(move || {
@@ -96,6 +118,9 @@ pub fn spawn(dir: PathBuf, on_change: impl Fn() + Send + 'static) -> JoinHandle<
             loop {
                 if watcher.poll() {
                     on_change();
+                }
+                if let Some(held) = watcher.poll_settings() {
+                    on_settings(held);
                 }
                 std::thread::sleep(INTERVAL);
             }

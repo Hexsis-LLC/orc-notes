@@ -310,16 +310,31 @@ A refusal never blocks the only command that clears it:
 - `entry status`, `entry workflow`, `entry move`, `entry touch`, and `entry next` (or `entry edit` with a new next step) on an overdue entry skip check 9 for it, and check 8 too, so an entry that went overdue after the checkpoint opened can be resolved.
 - `entry next`, and any write that gives its subject a new next step, skips `NEXT_STEP_REQUIRED` and `ENTRY_DRIFTING` for that entry; finishing it skips both. Repeating its next step and owner gives none and is held.
 - Only `entry next` itself also skips check 8 for its entry, so an entry that started drifting or lost its next step while a checkpoint is open can always be given one. Any other write that carries `--next-step` (`entry edit`, `entry status`, `entry workflow`, `entry restore`, a follow-up) stays held by `CHECKPOINT_PENDING` unless its entry is a pending item's subject: run `entry next` first, settle the checkpoint, then make the other change.
-- `skills install` and `skills status` skip the skill gate, and `skills ack` skips `SKILL_ACK_REQUIRED`. `update` and `update checks` skip the skill gate too. Reads are never held.
+- `skills install` and `skills status` skip the skill gate, and `skills ack` skips `SKILL_ACK_REQUIRED`. `update` and `update checks` skip the skill gate too, and so do `sync connect`, `sync status`, and `sync disconnect`, which `SYNC_MACHINE_REMOVED` never holds either. Reads are never held.
 
 ## Updates
 
-Orc Notes updates as one app, with the CLI inside it: the app checks for a newer release at most once a day, and the CLI never reaches the network.
+Orc Notes updates as one app, with the CLI inside it: the app checks for a newer release at most once a day, and the CLI makes no update request of its own.
 
 - `orcnotes update` hands the update to the Orc Notes app the CLI is inside, which downloads, verifies, and installs it, then asks the user to restart. It prints the version it hands off from and to (`{handed_off, from, to}` in JSON; `to` is null before the app's first check). Tell the user the app is updating; don't restart it yourself.
 - `orcnotes update checks on` or `off` turns update checks on or off, the switch the app's Settings shares. Change it only when the user asks.
 
 On Linux the system package manager updates Orc Notes, the app and the CLI together, and nothing checks for updates. `orcnotes update` and `orcnotes update checks` refuse with `UPDATES_FROM_PACKAGE_MANAGER`, and `details.commands` lists the commands that update the package, in order. Only the user can run them, since they install a system package: pass them on as they are, and don't run them yourself.
+
+## Sync
+
+The user can sync their own machines, such as a Mac and a Linux laptop, through a sync service they host themselves. Until a machine connects, nothing about its work leaves it and Orc Notes makes no sync request.
+
+- `orcnotes sync connect <url> --token <connect-token>` connects this machine, with the one-time connect token the service's web UI shows when the user adds the machine there. Only the user can add a machine; ask them for its address and token. It refuses a plain `http://` address except on `localhost` (`SYNC_URL_NOT_HTTPS`), a token that's used, replaced, more than an hour old, or not a connect token (`SYNC_TOKEN_INVALID`), a service that doesn't answer (`SYNC_SERVICE_UNREACHABLE`; nothing is queued), and a machine that's already connected (`SYNC_ALREADY_CONNECTED`). Connecting shares every workspace this machine has with the service, once, with all its entries, sessions, log, and history, so other machines can follow it; shares this machine's own global and harness instructions and global friction policies, once, for other machines to show read-only (they still apply only here); and first gives some instructions new numbers, once. So on a machine with any of that, run it first without `--share-workspaces`: it's refused with `SYNC_SHARE_UNCONFIRMED`, listing the workspaces in `details.workspaces`, this machine's own in `details.machine`, and every renumbering, old ID to new, in `details.renumbered`. Show the user all three lists in full, and only with their say run it again with `--share-workspaces`.
+- `orcnotes sync status` shows the service, this machine and its slot, every other machine's status (`live`, `seen`, or `never_connected`), and how many operations are queued. A service that doesn't answer isn't an error: the status says so (`reach.state` is `unreachable`).
+- `orcnotes sync disconnect --reason <text>` pauses sync on this machine. It forgets the machine's token, but keeps recording its writes, as the same machine in the same slot, to send when it connects again to the same service; connecting to another service shares every workspace there afresh instead. The status keeps when and why, and says it's paused.
+- When the user removes this machine in the web UI, the next `sync status` notices, and every write is then refused with `SYNC_MACHINE_REMOVED` until the machine disconnects or connects again. Reads still work.
+- An unreachable service never refuses a write. On a connected machine each write also records what it did, to send to the service; `orcnotes sync status` says how many are queued.
+- On a connected machine, new short IDs in a workspace end in this machine's slot (`e71` on the machine in slot 1), so two machines never take the same ID; there are gaps between them, which is fine. Global and harness instructions apply only on this machine, and end in 0; other machines see them read-only. Instructions are numbered per workspace, so in a workspace `i<N>` names its own instruction before a global or harness one. Connecting renumbers the instructions it must and lists each in `renumbered`, and an old ID is then refused with `INSTRUCTION_RENUMBERED`, naming the new one; use the new IDs from then on.
+- A workspace made on another machine is linked to its checkout here with `orcnotes workspace link <name>`, run in the checkout. Until it's linked, every command in that checkout is refused with `WORKSPACE_NOT_LINKED`, which names the workspace. A checkout that already has a workspace on this machine keeps it: the link is refused, and which one the checkout keeps is the user's choice.
+- `--runs-on <machine>`, with `--next-step` and `--next-by`, says which machine a next step runs on, such as the one a subagent works on. It names a connected machine, or one that never connects, which `orcnotes machine add <name> --reason <text>` names first; any other name is refused with `MACHINE_UNKNOWN`.
+
+None of the `sync` commands, `workspace link`, or `machine add` needs a session, and they take no `--session`.
 
 ## References
 
@@ -381,6 +396,15 @@ What to do for each code the strict CLI and 0.3.0 added:
 | `REGROUP_CHANGES_DONE` | Move the listed entries with `entry status` first, or add a new status instead. |
 | `NO_PATH_TO_DONE` | Add a transition toward a done status first (or `--from any --to <done status>`). |
 | `ENTRIES_OVERDUE` | Resolve each listed entry: `entry status`, `entry workflow`, `entry move`, `entry next`, or `entry touch --note`; `entry next` first for one with no next step, or that drifts. |
+| `SYNC_URL_NOT_HTTPS` | Use the service's `https://` address; ask the user for it. Plain `http://` works only on `localhost`. |
+| `SYNC_TOKEN_INVALID` | The connect token can't be used. Ask the user to make a new connect token for this machine on the service's Machines page, then run the `orcnotes sync connect <url> --token <connect-token>` the message gives with it. |
+| `SYNC_SERVICE_UNREACHABLE` | Nothing changed. Tell the user the service at that address didn't answer, and check the address with them; `<url>/healthz` answers `ok` when it's up. |
+| `SYNC_SHARE_UNCONFIRMED` | Connecting shares every workspace in `details.workspaces` with the user's sync service, shares this machine's own instructions and policies in `details.machine` for other machines to show read-only, and renumbers every instruction in `details.renumbered`, from its `from` ID to its `to` ID. Show the user all three lists in full, and only with their say run the same `orcnotes sync connect` again with `--share-workspaces`. |
+| `SYNC_ALREADY_CONNECTED` | This machine is connected already: `orcnotes sync status` shows where. Only if the user wants it connected again, run `orcnotes sync disconnect --reason <text>`, then connect. |
+| `SYNC_MACHINE_REMOVED` | The user removed this machine from their sync service. Tell them, and ask whether to keep working here without sync, with `orcnotes sync disconnect --reason <text>`, or to add the machine again in the web UI and connect it with the new token. Then run the write again. |
+| `WORKSPACE_NOT_LINKED` | This checkout isn't linked to the synced workspace another machine made for the same repository. Run the `orcnotes workspace link <name>` the message gives, then the command again. |
+| `MACHINE_UNKNOWN` | Name a machine this one knows, listed in `details.machines`; for one that never connects, run `orcnotes machine add <name> --reason <text>` first. |
+| `INSTRUCTION_RENUMBERED` | Connecting renumbered that instruction. Use the ID in `details.now` from here on. |
 | `STALE_SESSIONS` | Close each listed session, or keep it with `orcnotes session keep <name> --reason <text>`. |
 
 ## The skill itself

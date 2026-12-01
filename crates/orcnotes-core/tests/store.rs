@@ -40,9 +40,9 @@ mod given_an_empty_data_folder {
         }
 
         #[test]
-        fn then_the_database_is_at_schema_5() {
+        fn then_the_database_is_at_schema_6() {
             let (_parent, dir) = act();
-            assert_eq!(user_version(&dir), 5);
+            assert_eq!(user_version(&dir), 6);
         }
 
         #[test]
@@ -589,9 +589,9 @@ mod given_a_database_at_schema_4_holding_work {
         }
 
         #[test]
-        fn then_the_database_reaches_schema_5() {
+        fn then_the_database_reaches_schema_6() {
             let dir = act();
-            assert_eq!(user_version(dir.path()), 5);
+            assert_eq!(user_version(dir.path()), 6);
         }
 
         #[test]

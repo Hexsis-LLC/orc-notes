@@ -197,6 +197,7 @@ impl ReadOnlyStore {
                 std::time::Duration::ZERO,
                 None,
             )?;
+            crate::sync::scope::register(&copy)?;
             schema::migrate(&mut copy, |_| Ok(()))?;
             copy.pragma_update(None, "query_only", true)?;
             self.upgraded = Some(Box::new((copy, version)));

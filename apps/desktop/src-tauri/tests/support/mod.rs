@@ -1,6 +1,8 @@
 //! A temporary data folder seeded through the core, for the command tests.
 #![allow(dead_code)]
 
+pub mod sync_service;
+
 use orcnotes_core::detect::Locator;
 use orcnotes_core::entry::{self, NewEntry};
 use orcnotes_core::instruction::{self, Cadence, Layer};

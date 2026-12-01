@@ -1,9 +1,11 @@
 //! The app's commands as plain functions over [`AppState`], one per command
 //! in the contract (`docs/design/desktop-app.md`). Every one reads through
 //! the read-only store except Orc Notes' own management: the three skill
-//! commands, which write only the skill's file, and the update-check
-//! switch, which writes only the shared settings file (ADR 0007). `ipc.rs`
-//! wraps each as a Tauri command.
+//! commands, which write only the skill's file, the update-check switch,
+//! which writes only the shared settings file, and `sync_connect` and
+//! `sync_disconnect`, which write only the sync connection's files in the
+//! data folder, through the same code as `orcnotes sync` (ADR 0007).
+//! `ipc.rs` wraps each as a Tauri command.
 
 use crate::error::{CommandError, CommandResult};
 use crate::state::AppState;
@@ -681,4 +683,115 @@ pub fn skill_remove(state: &AppState, harness: &str) -> CommandResult {
 pub fn skill_remove_at(harness: &str, path: &Path) -> CommandResult {
     skill::remove(path)?;
     value(versions::skill_status_at(harness, path)?)
+}
+
+/// This machine's sync connection and what the app's sync worker knows:
+/// the live stream's state and every machine's status (sync-service
+/// FR-013). It reads the connection's files and the worker's state only,
+/// and makes no request.
+pub fn sync_status(state: &AppState) -> CommandResult {
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    let settings = files.read()?;
+    // What connecting would share and renumber, so Settings › Sync says so
+    // first, and what it renumbered, once connected, read through the app's
+    // read-only store. A database that isn't there, or isn't at this
+    // schema, which connecting refuses, has none; a read that fails says
+    // so rather than showing nothing.
+    let readable = {
+        let status = state.status()?;
+        status.state != orcnotes_core::read_only::DatabaseState::Missing
+            && status.schema_version == Some(orcnotes_core::schema::SCHEMA_VERSION)
+    };
+    let (preview, renumbered) = if !readable {
+        (
+            orcnotes_core::sync::snapshot::Preview::default(),
+            Vec::new(),
+        )
+    } else if settings.connection.is_none() {
+        // As `connection::preview` reads it, so Connect and share sends
+        // exactly what the connect checks against.
+        let service = orcnotes_core::sync::settings::paused_service(&settings);
+        let preview = state.read(|tx| orcnotes_core::sync::snapshot::preview(tx, service))?;
+        (preview, Vec::new())
+    } else {
+        let renumbered = state.read(|tx| orcnotes_core::instruction::renumbered(tx))?;
+        (
+            orcnotes_core::sync::snapshot::Preview::default(),
+            renumbered,
+        )
+    };
+    let live = state.sync().live();
+    Ok(json!({
+        "connected": settings.connection.is_some(),
+        "connection": settings.connection,
+        "last_disconnect": settings.last_disconnect,
+        "stream": live.stream,
+        "machines": live.machines,
+        "service_version": live.service_version,
+        "to_share": preview.workspaces,
+        "to_share_machine": preview.machine,
+        "to_renumber": preview.renumbered,
+        "renumbered": renumbered,
+    }))
+}
+
+/// Connects this machine to the sync service at `url` with a connect token
+/// from its web UI, through the same code as `orcnotes sync connect`, and
+/// wakes the sync worker. `workspaces`, `machine`, and `renumber` are what
+/// Settings › Sync showed connecting would share and renumber; a connect that would do
+/// anything else is refused with `SYNC_SHARE_UNCONFIRMED`. Besides
+/// `sync.json` and `sync-token`, connecting writes the database once: each
+/// workspace's snapshot, and the renumbering, after a backup (ADR 0007).
+pub fn sync_connect(
+    state: &AppState,
+    url: &str,
+    token: &str,
+    workspaces: Vec<String>,
+    machine: orcnotes_core::sync::snapshot::MachineShare,
+    renumber: Vec<orcnotes_core::instruction::Renumbered>,
+) -> CommandResult {
+    // Connecting writes through the core's store, which would migrate an
+    // older database; the app leaves that to the CLI (ADR 0007).
+    let status = state.status()?;
+    if matches!(
+        status.state,
+        orcnotes_core::read_only::DatabaseState::Newer
+            | orcnotes_core::read_only::DatabaseState::Older
+    ) {
+        return Err(crate::error::CommandError::not_ready(&status));
+    }
+    if status.state != orcnotes_core::read_only::DatabaseState::Missing
+        && status.schema_version != Some(orcnotes_core::schema::SCHEMA_VERSION)
+    {
+        return Err(crate::error::CommandError::new(
+            "DATABASE_TOO_OLD",
+            format!(
+                "The database at {} uses an older schema; run any `orcnotes` command to upgrade it, then connect.",
+                status.path.display()
+            ),
+        ));
+    }
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    let shown = orcnotes_core::sync::snapshot::Preview {
+        workspaces,
+        machine,
+        renumbered: renumber,
+    };
+    orcnotes_sync_client::connection::connect(
+        &files,
+        url,
+        token,
+        orcnotes_sync_client::connection::Share::Shown(shown),
+    )?;
+    state.sync().settings_changed(true);
+    sync_status(state)
+}
+
+/// Disconnects this machine, as `orcnotes sync disconnect` does, and tells
+/// the sync worker to drop its stream.
+pub fn sync_disconnect(state: &AppState, reason: &str) -> CommandResult {
+    let files = orcnotes_core::sync::settings::Files::in_dir(state.dir());
+    orcnotes_sync_client::connection::disconnect(&files, reason)?;
+    state.sync().settings_changed(false);
+    sync_status(state)
 }

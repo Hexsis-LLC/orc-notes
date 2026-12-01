@@ -166,7 +166,7 @@ fn change<T>(
     let command = ctx.command.clone();
     let mut known = None;
     let mut opened = None;
-    let result = ctx.store()?.write(|tx| {
+    let result = ctx.store_write(|tx| {
         let workspace = optional_workspace(tx, &locator)?;
         let layer = layer_of(tx, workspace.as_ref().ok())?;
         let name = match (layer, named) {

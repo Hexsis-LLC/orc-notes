@@ -560,6 +560,42 @@ fn shapes() -> Vec<(String, String)> {
     env.sql("DELETE FROM skill_acks");
     record("skills ack", env.json(&["skills", "ack"]));
     record("skills status", env.json(&["skills", "status"]));
+    let service = support::sync_service::SyncService::start();
+    let (_, token) = service.add_machine("mac");
+    record(
+        "sync connect",
+        env.json(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]),
+    );
+    record(
+        "machine add",
+        env.json(&["machine", "add", "buildbox", "--reason", "The build box."]),
+    );
+    // A workspace another machine made, as replay leaves it, linked from a
+    // checkout of its own.
+    env.sql(
+        "INSERT INTO workspaces (gid, name, created_at, received_at)
+             VALUES ('0193b000-0000-7000-8000-000000000002', 'received', 't', 't')",
+    );
+    let checkout = env.root.path().join("checkout");
+    std::fs::create_dir_all(checkout.join(".git")).unwrap();
+    record(
+        "workspace link",
+        env.run_with(&checkout, &["--json", "workspace", "link", "received"], &[])
+            .json(),
+    );
+    record("sync status", env.json(&["sync", "status"]));
+    record(
+        "sync disconnect",
+        env.json(&["sync", "disconnect", "--reason", "Done."]),
+    );
+    record("sync status (not connected)", env.json(&["sync", "status"]));
     rows
 }
 
@@ -1116,7 +1152,7 @@ mod given_the_tracking_health_settlements {
 
         assert_eq!(
             shape(&settled["data"]["follow_ups"][0]),
-            "{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}"
+            "{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}"
         );
     }
 
@@ -1360,7 +1396,8 @@ mod given_the_error_codes {
     // (ADR 0010, spec FR-005) inside that range, and the rename track's codes
     // from ENV_VAR_RENAMED to REFERENCE_SCHEME_RENAMED (ADR 0012), and the
     // release track's UPDATES_OFF and NOT_BUNDLED_CLI, and the Linux release
-    // track's UPDATES_FROM_PACKAGE_MANAGER (ADR 0004's 2026-11-30 notes).
+    // track's UPDATES_FROM_PACKAGE_MANAGER (ADR 0004's 2026-11-30 notes),
+    // and the sync-service track's SYNC_ codes (ADR 0004's 2026-12-01 note).
     #[test]
     fn then_they_are_exactly_the_contract_codes() {
         let codes: Vec<&str> = ErrorCode::ALL.iter().map(|code| code.as_str()).collect();
@@ -1439,6 +1476,15 @@ mod given_the_error_codes {
                 "UPDATES_OFF",
                 "NOT_BUNDLED_CLI",
                 "UPDATES_FROM_PACKAGE_MANAGER",
+                "SYNC_URL_NOT_HTTPS",
+                "SYNC_TOKEN_INVALID",
+                "SYNC_SERVICE_UNREACHABLE",
+                "SYNC_ALREADY_CONNECTED",
+                "SYNC_MACHINE_REMOVED",
+                "SYNC_SHARE_UNCONFIRMED",
+                "WORKSPACE_NOT_LINKED",
+                "MACHINE_UNKNOWN",
+                "INSTRUCTION_RENUMBERED",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",
@@ -1478,19 +1524,19 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry add",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry add child",
-        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry edit",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry status",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry transitions",
@@ -1498,11 +1544,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry workflow",
-        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry show",
-        "{deleted_links:[],entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",
+        "{deleted_links:[],entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",
     ),
     (
         "entry show --version",
@@ -1522,16 +1568,16 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry human-note set",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     ("entry human-note", "{entry:_,human_note:_,version:_}"),
     (
         "entry link",
-        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[_],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[_],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry unlink",
-        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "fog add",
@@ -1547,7 +1593,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "fog promote",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "fog add top level",
@@ -1653,7 +1699,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ("link --human-note", "{reference:_}"),
     (
         "show entry",
-        "{deleted_links:[],entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[_],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",
+        "{deleted_links:[],entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[_],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_},fog:[]}",
     ),
     ("show human note", "{entry:_,human_note:_,version:_}"),
     (
@@ -1670,7 +1716,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry move",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "fog move",
@@ -1686,11 +1732,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry delete",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry restore",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry list --overdue",
@@ -1698,11 +1744,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry touch",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry next",
-        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "workspace set",
@@ -1779,6 +1825,30 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "skills status",
         "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_}",
     ),
+    (
+        "sync connect",
+        "{connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},renumbered:[{from:_,to:_}],shared:[_],shared_machine:{friction_policies:[],instructions:[]}}",
+    ),
+    (
+        "machine add",
+        "{machine:{added_at:_,id:_,kind:_,name:_,reason:_,slot:_}}",
+    ),
+    (
+        "workspace link",
+        "{workspace:{created_at:_,idle_after:_,last_activity_at:_,name:_,repo_root:_}}",
+    ),
+    (
+        "sync status",
+        "{connected:_,connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},last_disconnect:_,machines:[{id:_,last_seen:_,name:_,slot:_,status:_,this:_,version:_}],queued:_,reach:{state:_,why:_},service:{id:_,time:_,version:_}}",
+    ),
+    (
+        "sync disconnect",
+        "{disconnected:{at:_,machine_name:_,paused:_,reason:_,service_url:_}}",
+    ),
+    (
+        "sync status (not connected)",
+        "{connected:_,connection:_,last_disconnect:{at:_,machine_name:_,paused:_,reason:_,service_url:_},machines:[],queued:_,reach:_,service:_}",
+    ),
 ];
 
 /// The name the contract gives each friction key state, in a match with no
@@ -1788,5 +1858,120 @@ fn contract_state(state: KeyState) -> &'static str {
         KeyState::BelowThreshold => "below_threshold",
         KeyState::ThresholdReached => "threshold_reached",
         KeyState::Pending => "pending",
+    }
+}
+
+// Agents act on these refusals' details: the skill tells them to show the
+// user `SYNC_SHARE_UNCONFIRMED`'s lists, to use `INSTRUCTION_RENUMBERED`'s
+// new ID, to pick from `MACHINE_UNKNOWN`'s machines, and to link the
+// workspace `WORKSPACE_NOT_LINKED` names. So each one's shape is pinned.
+mod given_the_sync_refusals {
+    use super::*;
+
+    /// A machine with a workspace and a global instruction, added on a
+    /// running service: the service, the environment, the instruction's
+    /// ID, and the connect token.
+    fn machine_with_a_global_instruction()
+    -> (support::sync_service::SyncService, Env, String, String) {
+        let service = support::sync_service::SyncService::start();
+        let (_, token) = service.add_machine("mac");
+        let env = Env::new();
+        env.ok(&["init"]);
+        let added = env.json(&[
+            "instructions",
+            "add",
+            "Check the board.",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        let id = added["data"]["instruction"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        (service, env, id, token)
+    }
+
+    #[test]
+    fn when_connecting_isnt_confirmed_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let (service, env, _, token) = machine_with_a_global_instruction();
+
+        let refused = env.json(&["sync", "connect", &service.url(), "--token", &token]);
+
+        assert_eq!(
+            shape(&refused["error"]["details"]),
+            "{machine:{friction_policies:[],instructions:[_]},renumbered:[{from:_,to:_}],workspaces:[_]}"
+        );
+    }
+
+    #[test]
+    fn when_an_old_instruction_id_is_used_then_the_refusals_details_have_exactly_the_contract_fields()
+     {
+        let (service, env, id, token) = machine_with_a_global_instruction();
+        env.ok(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+
+        let refused = env.json(&["instructions", "edit", &id, "--text", "Check again."]);
+
+        assert_eq!(shape(&refused["error"]["details"]), "{instruction:_,now:_}");
+    }
+
+    #[test]
+    fn when_a_next_step_runs_on_an_unknown_machine_then_the_refusals_details_have_exactly_the_contract_fields()
+     {
+        let env = Env::with_session();
+        env.ok(&["machine", "add", "laptop", "--reason", "A second machine."]);
+
+        let refused = env.json(&[
+            "--session",
+            "s1",
+            "entry",
+            "add",
+            "Build",
+            "--workflow",
+            "work",
+            "--status",
+            "todo",
+            "--next-step",
+            "Build it.",
+            "--next-by",
+            "subagent",
+            "--runs-on",
+            "buildbox",
+        ]);
+
+        assert_eq!(
+            shape(&refused["error"]["details"]),
+            "{machine:_,machines:[_]}"
+        );
+    }
+
+    #[test]
+    fn when_a_checkout_isnt_linked_then_the_refusals_details_have_exactly_the_contract_fields() {
+        let env = Env::new();
+        std::fs::write(
+            env.repo.join(".git/config"),
+            "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = https://github.com/acme/app.git\n",
+        )
+        .unwrap();
+        env.ok(&["workspace", "list"]);
+        env.sql(
+            "INSERT INTO workspaces (gid, name, created_at, remote_url, received_at)
+                 VALUES ('0193b000-0000-7000-8000-000000000001', 'shared', 't', 'github.com/acme/app', 't')",
+        );
+
+        let refused = env.json(&["session", "start", "s1", "--harness", "claude-code"]);
+
+        assert_eq!(
+            shape(&refused["error"]["details"]),
+            "{repo_root:_,workspace:_}"
+        );
     }
 }

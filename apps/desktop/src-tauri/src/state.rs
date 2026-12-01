@@ -177,6 +177,7 @@ pub struct AppState {
     blocked: Mutex<Option<Blocked>>,
     resolver: Option<Resolver>,
     install: crate::updater::Installs,
+    sync: crate::sync::SyncWorker,
 }
 
 impl AppState {
@@ -189,7 +190,13 @@ impl AppState {
             blocked: Mutex::new(None),
             resolver: None,
             install: crate::updater::Installs::default(),
+            sync: crate::sync::SyncWorker::default(),
         }
+    }
+
+    /// The sync worker, which holds the live stream on a connected machine.
+    pub fn sync(&self) -> &crate::sync::SyncWorker {
+        &self.sync
     }
 
     /// The app's update install: whether one is running or waits for a
@@ -221,6 +228,7 @@ impl AppState {
             blocked: Mutex::new(blocked),
             resolver: Some(resolver),
             install: crate::updater::Installs::default(),
+            sync: crate::sync::SyncWorker::default(),
         }
     }
 

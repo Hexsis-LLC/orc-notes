@@ -4,6 +4,7 @@ export {
 	eventNames,
 	onMenu,
 	onOpenReference,
+	onSyncChanged,
 	onUpdateFinished,
 	onUpdateProgress,
 	onUpdateStarted,

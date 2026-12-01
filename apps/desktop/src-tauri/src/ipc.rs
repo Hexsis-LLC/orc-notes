@@ -12,7 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 /// Every command the app registers, in the contract's order. The front end
 /// pins the same list (ADR 0007): adding one needs review against the
 /// read-only boundary.
-pub const COMMANDS: [&str; 31] = [
+pub const COMMANDS: [&str; 34] = [
     "database_status",
     "workspaces",
     "waiting_on_you",
@@ -44,6 +44,9 @@ pub const COMMANDS: [&str; 31] = [
     "data_move_record",
     "platform",
     "quit_app",
+    "sync_status",
+    "sync_connect",
+    "sync_disconnect",
 ];
 
 #[tauri::command(rename_all = "snake_case")]
@@ -307,6 +310,49 @@ pub fn quit_app<R: Runtime>(app: AppHandle<R>) {
     app.exit(0);
 }
 
+#[tauri::command(rename_all = "snake_case")]
+pub async fn sync_status(state: State<'_, AppState>) -> CommandResult {
+    commands::sync_status(&state)
+}
+
+/// Connects this machine to the sync service, on a blocking thread, since
+/// the connect waits on the network.
+#[tauri::command(rename_all = "snake_case")]
+pub async fn sync_connect<R: Runtime>(
+    app: AppHandle<R>,
+    url: String,
+    token: String,
+    workspaces: Vec<String>,
+    machine: orcnotes_core::sync::snapshot::MachineShare,
+    renumber: Vec<orcnotes_core::instruction::Renumbered>,
+) -> CommandResult {
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = commands::sync_connect(
+            &app.state::<AppState>(),
+            &url,
+            &token,
+            workspaces,
+            machine,
+            renumber,
+        );
+        if result.is_ok() {
+            crate::applog::line(format!("connected to the sync service at {url}"));
+        }
+        result
+    })
+    .await
+    .map_err(|error| CommandError::new("IO", error.to_string()))?
+}
+
+#[tauri::command(rename_all = "snake_case")]
+pub async fn sync_disconnect(state: State<'_, AppState>, reason: String) -> CommandResult {
+    let result = commands::sync_disconnect(&state, &reason);
+    if result.is_ok() {
+        crate::applog::line("disconnected from the sync service");
+    }
+    result
+}
+
 /// The invoke handler for every command in [`COMMANDS`].
 pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static
 {
@@ -342,5 +388,8 @@ pub fn handler<R: tauri::Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + 
         data_move_record,
         platform,
         quit_app,
+        sync_status,
+        sync_connect,
+        sync_disconnect,
     ]
 }

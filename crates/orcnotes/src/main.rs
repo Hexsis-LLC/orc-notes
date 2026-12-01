@@ -1,13 +1,7 @@
 //! The `orcnotes` CLI: the only way agents use Orc Notes. Every command prints
 //! readable text, or one JSON object with `--json` (ADR 0004).
 
-mod cli;
-mod commands;
-mod context;
-mod contract;
-mod output;
-mod render;
-mod skill;
+use orcnotes::{cli, commands, context, output, skill};
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
@@ -88,8 +82,18 @@ fn main() -> ExitCode {
         );
         return output::emit(Err(error.into()), cli.json, &notices, data_moved);
     }
+    let mut cli = cli;
     let mut ctx = context::Context::new(&cli, cli::command_name(&matches));
     let kind = cli.command.kind();
+    // A write records what it meant, on a connected machine (sync-service
+    // FR-015). Its files and standard input are read once, here, so the
+    // operation holds what the command read.
+    if orcnotes::operations::map::records(&cli.command) {
+        match orcnotes::operations::prepare(&mut cli.command) {
+            Ok(prepared) => ctx.record_as(cli.command.clone(), prepared),
+            Err(error) => return output::emit(Err(error.into()), cli.json, &notices, data_moved),
+        }
+    }
     // The `skills` commands handle the installed copy themselves.
     let refresh = match kind {
         cli::Kind::Skills => skill::Refresh::Nothing,
@@ -103,6 +107,15 @@ fn main() -> ExitCode {
             .and_then(|copy| commands::skills::ensure_acknowledged(&mut ctx, &copy))
     {
         // The refusal stands in for the refresh's notice.
+        return output::emit(Err(error.into()), cli.json, &notices, data_moved);
+    }
+    // A machine the admin removed from the sync service refuses writes
+    // until it disconnects or connects again, which `sync` commands do: they
+    // aren't writes (sync-service FR-012).
+    if kind == cli::Kind::Write
+        && let Err(error) = orcnotes_core::sync::settings::Files::default_location()
+            .and_then(|files| orcnotes_core::sync::settings::ensure_not_removed(&files))
+    {
         return output::emit(Err(error.into()), cli.json, &notices, data_moved);
     }
     let acknowledged = matches!(refresh, skill::Refresh::Refreshed(_))
@@ -137,4 +150,14 @@ fn renamed_reference_advice(args: &[std::ffi::OsString], message: &str) -> Strin
         .collect();
     let base = message.split(": use '").next().unwrap_or(message);
     format!("{base}: run `{}`", words.join(" "))
+}
+
+#[cfg(test)]
+mod tests {
+    // The binary's name comes from the Cargo manifest, which can't read
+    // `names`; this keeps the two together (rename track FR-002).
+    #[test]
+    fn given_the_cli_binary_then_its_name_is_the_named_cli() {
+        assert_eq!(env!("CARGO_BIN_NAME"), orcnotes_core::names::CLI);
+    }
 }

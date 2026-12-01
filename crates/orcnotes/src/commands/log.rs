@@ -80,10 +80,12 @@ pub fn follow_ups_from(flags: &FollowUpFlags) -> Result<Option<FollowUps>, Error
         .iter()
         .zip(&flags.follow_up_next)
         .zip(&flags.follow_up_by)
-        .map(|((title, next), by)| {
+        .enumerate()
+        .map(|(index, ((title, next), by))| {
             Ok(FollowUp {
                 title: title.clone(),
-                next_step: NextStep::new(next, by)?,
+                next_step: NextStep::new(next, by)?
+                    .runs_on(flags.follow_up_runs_on.get(index).map(String::as_str)),
             })
         })
         .collect::<Result<_, Error>>()?;

@@ -59,6 +59,9 @@ pub struct Entry {
     pub next_by: Option<NextBy>,
     /// When the next step last changed, clearing included.
     pub next_step_changed_at: Option<String>,
+    /// The machine its next step runs on, when `--runs-on` named one
+    /// (sync-service FR-014), or null.
+    pub runs_on: Option<String>,
     /// Whether the entry is drifting (spec FR-014).
     pub drifting: bool,
     /// How many log lines count toward its drift: those naming it since its
@@ -122,29 +125,48 @@ pub fn find_row(conn: &Connection, workspace: &Workspace, id: &str) -> Result<i6
 /// Loads an entry by its row ID.
 pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
     let snapshot = version::snapshot(conn, row)?;
-    type Stored = (i64, i64, String, String, bool, Option<String>, Drift);
-    let (number, version, created_at, updated_at, has_human_note, next_step_changed_at, drift): Stored =
-        conn.query_row(
-            &format!(
-                "SELECT e.number, e.version, e.created_at, e.updated_at, e.human_note IS NOT NULL,
-                        e.next_step_changed_at, {}
-                   FROM entries e JOIN statuses st ON st.id = e.status_id
-                  WHERE e.id = ?1",
-                *drift::COLUMNS
-            ),
-            [row],
-            |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    Drift::new(r.get(6)?, r.get(7)?),
-                ))
-            },
-        )?;
+    type Stored = (
+        i64,
+        i64,
+        String,
+        String,
+        bool,
+        Option<String>,
+        Drift,
+        Option<String>,
+    );
+    let (
+        number,
+        version,
+        created_at,
+        updated_at,
+        has_human_note,
+        next_step_changed_at,
+        drift,
+        runs_on,
+    ): Stored = conn.query_row(
+        &format!(
+            "SELECT e.number, e.version, e.created_at, e.updated_at, e.human_note IS NOT NULL,
+                    e.next_step_changed_at, {},
+                    (SELECT m.name FROM machines m WHERE m.id = e.runs_on)
+               FROM entries e JOIN statuses st ON st.id = e.status_id
+              WHERE e.id = ?1",
+            *drift::COLUMNS
+        ),
+        [row],
+        |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                Drift::new(r.get(6)?, r.get(7)?),
+                r.get(8)?,
+            ))
+        },
+    )?;
     Ok(Entry {
         row,
         id: entry_id(number),
@@ -163,6 +185,7 @@ pub fn load(conn: &Connection, row: i64) -> Result<Entry> {
         next_step: snapshot.next_step,
         next_by: snapshot.next_by,
         next_step_changed_at,
+        runs_on,
         drifting: drift.is_drifting(),
         drift_count: drift.count,
         version,
@@ -356,19 +379,20 @@ pub(crate) fn insert(
             )
         },
     )?;
-    let number: i64 = conn.query_row(
-        "UPDATE workspaces SET next_entry_number = next_entry_number + 1 WHERE id = ?1
-         RETURNING next_entry_number - 1",
-        [workspace.id],
-        |row| row.get(0),
-    )?;
+    let runs_on = new
+        .next_step
+        .as_ref()
+        .and_then(NextStep::machine)
+        .map(|name| crate::machine::resolve(conn, name))
+        .transpose()?;
+    let number = crate::numbering::next(conn, workspace.id, crate::numbering::Numbered::Entry)?;
     let now = clock::now();
     conn.execute(
         "INSERT INTO entries (workspace_id, number, session_id, workflow_id, status_id, title, body,
                               human_note, version, created_at, updated_at, checked_at,
-                              next_step, next_by, next_step_changed_at, next_step_log_mark)
+                              next_step, next_by, next_step_changed_at, next_step_log_mark, runs_on)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, ?9, ?9, ?9, ?10, ?11, ?9,
-                 (SELECT MAX(id) FROM log_lines))",
+                 (SELECT MAX(id) FROM log_lines), ?12)",
         params![
             workspace.id,
             number,
@@ -380,7 +404,8 @@ pub(crate) fn insert(
             new.human_note.as_ref().map(HumanNote::as_str),
             now,
             new.next_step.as_ref().map(NextStep::text),
-            new.next_step.as_ref().map(|next| next.by().as_str())
+            new.next_step.as_ref().map(|next| next.by().as_str()),
+            runs_on
         ],
     )?;
     Ok(conn.last_insert_rowid())

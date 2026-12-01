@@ -1,0 +1,126 @@
+//! The sync service, started in process on a random loopback port with a
+//! temporary data folder and a secret made at runtime, for the tests of
+//! the app's sync worker and commands (sync-service FR-013, NFR-001).
+
+use orcnotes_sync_server::config::{self, Config};
+use orcnotes_sync_server::{Options, Running, secrets};
+use std::sync::Arc;
+use tempfile::TempDir;
+
+pub struct SyncService {
+    runtime: tokio::runtime::Runtime,
+    running: Option<Running>,
+    _data: TempDir,
+}
+
+impl SyncService {
+    pub fn start() -> SyncService {
+        let data = TempDir::new().unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let secret = secrets::random_hex();
+        let data_dir = data.path().display().to_string();
+        let config = Config::from_env(|name| match name {
+            config::ADMIN_SECRET => Some(secret.clone()),
+            config::PUBLIC_URL => Some("http://127.0.0.1:8080".to_owned()),
+            config::DATA_DIR => Some(data_dir.clone()),
+            config::BIND => Some("127.0.0.1".to_owned()),
+            _ => None,
+        })
+        .unwrap();
+        let config = Config { port: 0, ..config };
+        // Keep-alives every 200 ms, so a worker reading the stream notices a
+        // disconnect at once.
+        let options = Options {
+            log: Arc::new(|_: &str| {}),
+            keep_alive: std::time::Duration::from_millis(200),
+            ..Options::default()
+        };
+        let running = runtime
+            .block_on(orcnotes_sync_server::start(config, options))
+            .unwrap();
+        SyncService {
+            runtime,
+            running: Some(running),
+            _data: data,
+        }
+    }
+
+    fn running(&self) -> &Running {
+        self.running.as_ref().unwrap()
+    }
+
+    /// The service's address, plain HTTP on loopback.
+    pub fn url(&self) -> String {
+        format!("http://{}", self.running().addr)
+    }
+
+    /// Adds a machine, as the web UI does, and returns its ID and its
+    /// connect token.
+    pub fn add_machine(&self, name: &str) -> (String, String) {
+        let now = time::OffsetDateTime::now_utc();
+        let (machine, token) = self
+            .running()
+            .state
+            .store
+            .add_machine(name, now)
+            .unwrap()
+            .unwrap();
+        // The web UI's add tells every live stream, so this does too.
+        self.running().state.live.notify();
+        (machine.uid, token)
+    }
+
+    /// Issues a new connect token for a machine, as the web UI does.
+    pub fn new_token(&self, uid: &str) -> String {
+        let now = time::OffsetDateTime::now_utc();
+        let (_, token) = self
+            .running()
+            .state
+            .store
+            .issue_connect_token(uid, now)
+            .unwrap()
+            .unwrap();
+        token
+    }
+
+    /// Removes a machine, as the web UI does.
+    pub fn remove(&self, uid: &str) {
+        let now = time::OffsetDateTime::now_utc();
+        self.running()
+            .state
+            .store
+            .remove_machine(uid, now)
+            .unwrap()
+            .unwrap();
+    }
+
+    /// Removes a machine and closes its live streams, as the web UI's
+    /// remove does.
+    pub fn remove_and_close(&self, uid: &str) {
+        let now = time::OffsetDateTime::now_utc();
+        let state = &self.running().state;
+        let removed = state.store.remove_machine(uid, now).unwrap().unwrap();
+        state.live.close_machine(removed.id);
+        state.live.notify();
+    }
+
+    /// Whether the service holds a live stream for the machine.
+    pub fn is_live(&self, uid: &str) -> bool {
+        let state = &self.running().state;
+        let machine = state.store.live_machine(uid).unwrap().unwrap();
+        state.live.is_live(machine.id)
+    }
+
+    /// Stops the service, so it no longer answers.
+    pub fn stop(&mut self) {
+        if let Some(running) = self.running.take() {
+            self.runtime.block_on(running.stop()).unwrap();
+        }
+    }
+}
+
+impl Drop for SyncService {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}

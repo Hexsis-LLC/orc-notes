@@ -253,11 +253,7 @@ pub fn add(
         None => None,
     };
     let session_row = acting.id;
-    let number: i64 = conn.query_row(
-        "UPDATE workspaces SET next_fog_number = next_fog_number + 1 WHERE id = ?1 RETURNING next_fog_number - 1",
-        [workspace.id],
-        |row| row.get(0),
-    )?;
+    let number = crate::numbering::next(conn, workspace.id, crate::numbering::Numbered::Fog)?;
     let now = clock::now();
     conn.execute(
         "INSERT INTO fog_items (workspace_id, number, session_id, entry_id, title, created_at, updated_at)

@@ -52,7 +52,7 @@ pub fn set_idle_after(
     workspace: &Workspace,
     rule: Option<StalenessRule>,
 ) -> Result<Workspace> {
-    if !apply_idle_after(conn, workspace, rule)? {
+    if apply_idle_after(conn, workspace, rule)?.is_none() {
         return Err(
             Error::new(ErrorCode::NoChange, idle_after_unchanged(workspace, rule))
                 .with_details(serde_json::json!({"workspace": workspace.name, "idle_after": rule})),
@@ -61,25 +61,26 @@ pub fn set_idle_after(
     reread(conn, workspace)
 }
 
-/// Stores the idle-after rule `rule`, returning whether it changed.
+/// Stores the idle-after rule `rule`, returning the rule it had, in
+/// seconds, when it changed, or `None` when it didn't.
 fn apply_idle_after(
     conn: &Connection,
     workspace: &Workspace,
     rule: Option<StalenessRule>,
-) -> Result<bool> {
+) -> Result<Option<Option<i64>>> {
     let current: Option<i64> = conn.query_row(
         "SELECT session_idle_after_secs FROM workspaces WHERE id = ?1",
         [workspace.id],
         |row| row.get(0),
     )?;
     if current == rule.map(StalenessRule::secs) {
-        return Ok(false);
+        return Ok(None);
     }
     conn.execute(
         "UPDATE workspaces SET session_idle_after_secs = ?2 WHERE id = ?1",
         params![workspace.id, rule.map(StalenessRule::secs)],
     )?;
-    Ok(true)
+    Ok(Some(current))
 }
 
 fn idle_after_unchanged(workspace: &Workspace, rule: Option<StalenessRule>) -> String {
@@ -411,10 +412,11 @@ pub fn set_settings(
         }
     }
 
-    let idle_changed = match change.idle_after {
+    let idle_old = match change.idle_after {
         Some(rule) => apply_idle_after(conn, workspace, rule)?,
-        None => false,
+        None => None,
     };
+    let idle_changed = idle_old.is_some();
     let before = settings(conn, workspace)?;
     let unchanged: Vec<&ThresholdChange> = change
         .thresholds
@@ -437,6 +439,23 @@ pub fn set_settings(
         ));
     }
     let now = clock::now();
+    // An idle-after change is kept as a setting event too, with the user's
+    // words when the change gave some (sync-service FR-014).
+    if let (Some(old), Some(rule)) = (idle_old, change.idle_after) {
+        conn.execute(
+            "INSERT INTO workspace_setting_events
+                 (workspace_id, setting, old_value, new_value, user_said, session_id, at)
+             VALUES (?1, 'session_idle_after_secs', ?2, ?3, ?4, ?5, ?6)",
+            params![
+                workspace.id,
+                old,
+                rule.map(StalenessRule::secs),
+                user_said.map(|words| words.as_str()),
+                acting.id,
+                now
+            ],
+        )?;
+    }
     let mut events = Vec::new();
     for threshold in &change.thresholds {
         let old = before.stored(threshold.threshold);
@@ -566,22 +585,26 @@ fn path_text(path: &Path) -> String {
 /// Finds the workspace a locator names, without creating it.
 pub fn find(conn: &Connection, locator: &Locator) -> Result<Workspace> {
     match locator {
-        Locator::Repository(root) => conn
-            .query_row(
-                &format!("{SELECT} WHERE w.repo_root = ?1"),
-                [path_text(root)],
-                from_row,
-            )
-            .optional()?
-            .ok_or_else(|| {
-                Error::new(
+        Locator::Repository(root) => match find_by_root(conn, root)? {
+            Some(found) => Ok(found),
+            None => Err(match unlinked_for(conn, root)? {
+                Some(name) => Error::new(
+                    ErrorCode::WorkspaceNotLinked,
+                    format!(
+                        "the repository at {} isn't linked to a workspace here, but the synced workspace '{name}' is for the same Git remote; link this checkout to it with `orcnotes workspace link {name}`",
+                        root.display()
+                    ),
+                )
+                .with_details(serde_json::json!({"workspace": name, "repo_root": path_text(root)})),
+                None => Error::new(
                     ErrorCode::WorkspaceNotInitialised,
                     format!(
                         "the repository at {} has no Orc Notes workspace yet; run `orcnotes init`",
                         root.display()
                     ),
-                )
+                ),
             }),
+        },
         Locator::Named(name) => find_by_name(conn, name),
         Locator::RepositoryNamed { root, name } => {
             let own = find_by_root(conn, root)?;
@@ -591,6 +614,91 @@ pub fn find(conn: &Connection, locator: &Locator) -> Result<Workspace> {
             }
         }
     }
+}
+
+/// The synced workspace with no checkout on this machine whose Git remote
+/// is the repository's at `root`, if there is one: another machine's
+/// workspace for the same repository, which this checkout must be linked
+/// to before it can be written (sync-service FR-014).
+fn unlinked_for(conn: &Connection, root: &Path) -> Result<Option<String>> {
+    let Some(remote) = crate::detect::git_remote(root) else {
+        return Ok(None);
+    };
+    Ok(conn
+        .query_row(
+            "SELECT name FROM workspaces WHERE repo_root IS NULL AND remote_url = ?1 ORDER BY id LIMIT 1",
+            [remote],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// Links the checkout at `root` to the synced workspace `name`, which has
+/// no checkout on this machine (sync-service FR-014). A checkout that
+/// already has a workspace here keeps it: the two stay separate until the
+/// owner chooses, so the link is refused. A workspace whose Git remote isn't
+/// the checkout's is refused too.
+pub fn link(conn: &Connection, root: &Path, name: &str) -> Result<Workspace> {
+    if let Some(own) = find_by_root(conn, root)? {
+        return Err(Error::new(
+            ErrorCode::WorkspaceExists,
+            format!(
+                "the repository at {} already has the workspace '{}' on this machine, which stays separate from '{name}'; linking it to another workspace needs the owner to choose which one this checkout keeps, so ask them",
+                root.display(),
+                own.name
+            ),
+        )
+        .with_details(serde_json::json!({"workspace": own.name, "requested": name})));
+    }
+    let target = find_by_name(conn, name)?;
+    if let Some(linked) = &target.repo_root {
+        return Err(Error::new(
+            ErrorCode::WorkspaceExists,
+            format!(
+                "the workspace '{name}' is already linked to the checkout at {linked} on this machine; run Orc Notes there"
+            ),
+        ));
+    }
+    let (stored_remote, received): (Option<String>, Option<String>) = conn.query_row(
+        "SELECT remote_url, received_at FROM workspaces WHERE id = ?1",
+        [target.id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    if received.is_none() {
+        return Err(Error::new(
+            ErrorCode::InvalidInput,
+            format!(
+                "the workspace '{name}' was made on this machine, not received from another, so there's no checkout to link it to; a workspace made here with `orcnotes init --workspace` stays outside any repository"
+            ),
+        ));
+    }
+    let remote = crate::detect::git_remote(root);
+    match (&stored_remote, &remote) {
+        (Some(stored), Some(here)) if stored != here => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "the workspace '{name}' is for the Git remote {stored}, but this checkout's is {here}; run `orcnotes workspace link {name}` in a checkout of {stored}"
+                ),
+            ));
+        }
+        (Some(stored), None) => {
+            return Err(Error::new(
+                ErrorCode::InvalidInput,
+                format!(
+                    "the workspace '{name}' is for the Git remote {stored}, but this checkout has no `origin`; run `orcnotes workspace link {name}` in a checkout of {stored}"
+                ),
+            ));
+        }
+        _ => {}
+    }
+    // Only this machine's checkout changes: the workspace's Git remote is
+    // the writer's, which a link here never changes.
+    conn.execute(
+        "UPDATE workspaces SET repo_root = ?2 WHERE id = ?1",
+        params![target.id, path_text(root)],
+    )?;
+    reread(conn, &target)
 }
 
 fn find_by_root(conn: &Connection, root: &Path) -> Result<Option<Workspace>> {
@@ -634,6 +742,15 @@ pub fn find_by_name(conn: &Connection, name: &str) -> Result<Workspace> {
                 format!("no workspace is named '{name}'; run `orcnotes workspace list`, or `orcnotes init --workspace {name}` to create it"),
             )
         })
+}
+
+/// The workspace's global ID.
+pub fn gid(conn: &Connection, workspace: &Workspace) -> Result<Option<String>> {
+    Ok(conn.query_row(
+        "SELECT gid FROM workspaces WHERE id = ?1",
+        [workspace.id],
+        |row| row.get(0),
+    )?)
 }
 
 /// Lists every workspace, most recently active first.
@@ -736,9 +853,15 @@ pub fn init(
         _ => None,
     };
 
+    // A repository's workspace keeps its Git remote, which other machines'
+    // checkouts link by (sync-service FR-014).
+    let remote_url = match locator {
+        Locator::Repository(root) => crate::detect::git_remote(root),
+        _ => None,
+    };
     conn.execute(
-        "INSERT INTO workspaces (name, repo_root, created_at) VALUES (?1, ?2, ?3)",
-        params![name, repo_root, clock::now()],
+        "INSERT INTO workspaces (name, repo_root, created_at, remote_url) VALUES (?1, ?2, ?3, ?4)",
+        params![name, repo_root, clock::now(), remote_url],
     )?;
     let id = conn.last_insert_rowid();
 

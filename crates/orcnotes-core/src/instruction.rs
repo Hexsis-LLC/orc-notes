@@ -13,6 +13,7 @@ use crate::workspace::Workspace;
 use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, params};
 use serde::{Serialize, Serializer};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 
@@ -279,6 +280,214 @@ pub struct Instruction {
     pub removal: Option<Removal>,
 }
 
+/// An instruction given a new number when its machine connected, so global
+/// and harness instructions and synced workspace ones never share a number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct Renumbered {
+    pub from: String,
+    pub to: String,
+}
+
+/// One move [`plan_renumbering`] plans: the instruction's row, the
+/// workspace it's in (none for a global or harness one), and its number
+/// before and after.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Move {
+    row: i64,
+    workspace: Option<i64>,
+    from: i64,
+    to: i64,
+}
+
+/// The moves connecting makes (ADR 0003), in order: every global and harness
+/// instruction whose number doesn't end in 0 takes the next number above
+/// every instruction's that does; then every instruction in the workspaces
+/// `sharing` whose number ends in 0 takes the next number in that workspace,
+/// above its own and this machine's global and harness numbers, that
+/// doesn't. Numbers ending in 0 then belong to this machine's global and
+/// harness instructions, which no other machine's slot takes, and no shared
+/// workspace holds one. The plan doesn't depend on the slot the service
+/// gives, so it can be shown before connecting.
+fn moves(conn: &Connection, sharing: &[i64]) -> Result<Vec<Move>> {
+    let numbers: Vec<(i64, Option<i64>, i64)> = {
+        let mut stmt =
+            conn.prepare("SELECT id, workspace_id, number FROM instructions ORDER BY number, id")?;
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    // The numbers as the plan moves them.
+    let mut now: BTreeMap<i64, (Option<i64>, i64)> = numbers
+        .iter()
+        .map(|(row, workspace, number)| (*row, (*workspace, *number)))
+        .collect();
+    let mut moves = Vec::new();
+    for (row, workspace, number) in &numbers {
+        if workspace.is_none() && number % 10 != 0 {
+            let highest = now.values().map(|(_, n)| *n).max().unwrap_or(0);
+            let to = crate::sync::scope::number_after(highest, Some(0))?;
+            now.insert(*row, (None, to));
+            moves.push(Move {
+                row: *row,
+                workspace: None,
+                from: *number,
+                to,
+            });
+        }
+    }
+    for (row, workspace, number) in &numbers {
+        let Some(workspace) = workspace else {
+            continue;
+        };
+        if !sharing.contains(workspace) || number % 10 != 0 {
+            continue;
+        }
+        let highest = now
+            .values()
+            .filter(|(w, _)| w.is_none() || *w == Some(*workspace))
+            .map(|(_, n)| *n)
+            .max()
+            .unwrap_or(0);
+        let next = crate::sync::scope::number_after(highest, None)?;
+        let to = if next % 10 == 0 {
+            crate::sync::scope::number_after(next, None)?
+        } else {
+            next
+        };
+        now.insert(*row, (Some(*workspace), to));
+        moves.push(Move {
+            row: *row,
+            workspace: Some(*workspace),
+            from: *number,
+            to,
+        });
+    }
+    Ok(moves)
+}
+
+/// What connecting would renumber, sharing the workspaces `sharing`, before
+/// anything is changed: for Settings › Sync and `sync connect` to show first.
+pub fn plan_renumbering(conn: &Connection, sharing: &[i64]) -> Result<Vec<Renumbered>> {
+    Ok(moves(conn, sharing)?
+        .into_iter()
+        .map(|planned| Renumbered {
+            from: format!("i{}", planned.from),
+            to: format!("i{}", planned.to),
+        })
+        .collect())
+}
+
+/// Makes the moves [`plan_renumbering`] plans, in `conn`'s transaction, and
+/// records each in `instruction_renumbers`, so the old number is refused
+/// with a pointer to the new one ([`ensure_current`]). Each instruction keeps
+/// its global ID, its acknowledgements, and everything else. The caller
+/// backs the database up first.
+pub fn renumber_for_sync(conn: &Connection, sharing: &[i64]) -> Result<Vec<Renumbered>> {
+    let planned = moves(conn, sharing)?;
+    let now = clock::now();
+    // Every move first to a number no instruction has, so no two rows meet
+    // on the unique index halfway.
+    for planned in &planned {
+        conn.execute(
+            "UPDATE instructions SET number = -id WHERE id = ?1",
+            [planned.row],
+        )?;
+    }
+    for planned in &planned {
+        conn.execute(
+            "UPDATE instructions SET number = ?1 WHERE id = ?2",
+            params![planned.to, planned.row],
+        )?;
+        conn.execute(
+            "INSERT INTO instruction_renumbers (workspace_id, from_number, instruction_id, renumbered_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![planned.workspace, planned.from, planned.row, now],
+        )?;
+    }
+    // No machine may number an instruction of a workspace held here at an
+    // old global or harness number, which an agent may still use: the
+    // workspace's floor rises past the highest, and its snapshot carries it.
+    if let Some(highest) = planned
+        .iter()
+        .filter(|planned| planned.workspace.is_none())
+        .map(|planned| planned.from)
+        .max()
+    {
+        conn.execute(
+            "UPDATE workspaces SET instruction_floor = MAX(instruction_floor, ?1)
+             WHERE received_at IS NULL",
+            [highest],
+        )?;
+    }
+    Ok(planned
+        .into_iter()
+        .map(|planned| Renumbered {
+            from: format!("i{}", planned.from),
+            to: format!("i{}", planned.to),
+        })
+        .collect())
+}
+
+/// Every instruction connecting renumbered on this machine, from its old
+/// number to its number now, in the order it moved.
+pub fn renumbered(conn: &Connection) -> Result<Vec<Renumbered>> {
+    let mut stmt = conn.prepare(
+        "SELECT r.from_number, i.number FROM instruction_renumbers r
+         JOIN instructions i ON i.id = r.instruction_id ORDER BY r.id",
+    )?;
+    let moved = stmt
+        .query_map([], |row| {
+            Ok(Renumbered {
+                from: format!("i{}", row.get::<_, i64>(0)?),
+                to: format!("i{}", row.get::<_, i64>(1)?),
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(moved)
+}
+
+/// Refuses the short ID `i<number>` when connecting renumbered the
+/// instruction it named, here, with `INSTRUCTION_RENUMBERED` and the
+/// instruction's number now. A move in a workspace counts in that
+/// workspace. A global or harness instruction's move counts outside any
+/// workspace, and in a workspace only where the old number can still mean
+/// it: one this machine held when it renumbered, not one it received from
+/// another machine. No instruction of such a workspace ever takes the old
+/// number, since its floor rises past it ([`renumber_for_sync`]). A replay names its rows by global ID, checked before it runs, so
+/// it's never refused; a full reference names whatever holds the number now.
+pub fn ensure_current(conn: &Connection, number: i64, workspace: Option<i64>) -> Result<()> {
+    if crate::sync::scope::replaying() {
+        return Ok(());
+    }
+    let moved: Option<i64> = conn
+        .query_row(
+            "SELECT i.number FROM instruction_renumbers r
+             JOIN instructions i ON i.id = r.instruction_id
+             WHERE r.from_number = ?1
+               AND (r.workspace_id = ?2
+                    OR (r.workspace_id IS NULL
+                        AND (?2 IS NULL
+                             OR EXISTS (SELECT 1 FROM workspaces w
+                                         WHERE w.id = ?2 AND w.received_at IS NULL))))
+             ORDER BY r.workspace_id IS NULL LIMIT 1",
+            params![number, workspace],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match moved {
+        Some(now) => Err(Error::new(
+            ErrorCode::InstructionRenumbered,
+            format!(
+                "i{number} is now i{now}: connecting this machine to a sync service renumbered it, so its global and harness instructions and synced ones never share a number; use i{now}"
+            ),
+        )
+        .with_details(serde_json::json!({
+            "instruction": format!("i{number}"),
+            "now": format!("i{now}"),
+        }))),
+        None => Ok(()),
+    }
+}
+
 /// How an instruction was removed (FR-019).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Removal {
@@ -305,7 +514,8 @@ macro_rules! columns {
         "instructions.id, instructions.layer, instructions.harness, instructions.workspace_id,
          instructions.cadence, instructions.text, instructions.removed_at,
          instructions.removed_reason,
-         (SELECT name FROM sessions WHERE sessions.id = instructions.removed_session_id)"
+         (SELECT name FROM sessions WHERE sessions.id = instructions.removed_session_id),
+         instructions.number"
     };
 }
 
@@ -315,9 +525,13 @@ const ORDER: &str = "ORDER BY CASE layer WHEN 'global' THEN 0 WHEN 'harness' THE
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Instruction> {
     let row_id: i64 = row.get(0)?;
+    // `i<N>` names the instruction's number, which a connected machine takes
+    // from its slot; for every instruction from before schema 6 it's the row
+    // ID (ADR 0003's 2026-12-01 note).
+    let number: i64 = row.get(9)?;
     Ok(Instruction {
         row_id,
-        id: format!("i{row_id}"),
+        id: format!("i{number}"),
         layer: row.get(1)?,
         harness: row.get(2)?,
         workspace_id: row.get(3)?,
@@ -340,7 +554,7 @@ fn query(conn: &Connection, filter: &str, params: &[&dyn ToSql]) -> Result<Vec<I
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-/// Parses an instruction ID such as `i3` into its row ID.
+/// Parses an instruction ID such as `i3` into its number.
 pub fn parse_id(text: &str) -> Result<i64> {
     text.strip_prefix('i')
         .filter(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
@@ -364,9 +578,31 @@ fn not_found(id: &str) -> Error {
 /// Finds a live instruction by ID, treating another workspace's instruction
 /// as missing and refusing a removed one, which can't change again.
 pub fn get(conn: &Connection, id: &str, workspace: Option<&Workspace>) -> Result<Instruction> {
-    let row_id = parse_id(id)?;
+    let number = parse_id(id)?;
+    ensure_current(conn, number, workspace.map(|workspace| workspace.id))?;
+    get_number(conn, number, workspace)
+}
+
+/// [`get`] by number, without refusing a number connecting renumbered: for a
+/// full reference, which names whatever holds the number now.
+pub fn get_number(
+    conn: &Connection,
+    number: i64,
+    workspace: Option<&Workspace>,
+) -> Result<Instruction> {
+    let id = format!("i{number}");
+    let id = id.as_str();
+    // Workspace instructions are numbered per workspace: this workspace's
+    // comes before a global or harness one of the same number.
     let instruction = conn
-        .query_row(&format!("{SELECT} WHERE id = ?1"), [row_id], from_row)
+        .query_row(
+            &format!(
+                "{SELECT} WHERE number = ?1 AND (workspace_id = ?2 OR workspace_id IS NULL)
+                 ORDER BY workspace_id IS NULL LIMIT 1"
+            ),
+            rusqlite::params![number, workspace.map(|workspace| workspace.id)],
+            from_row,
+        )
         .optional()?
         .ok_or_else(|| not_found(id))?;
     if instruction.layer == Layer::Workspace
@@ -1050,9 +1286,9 @@ pub fn pending(conn: &Connection, session: &Session) -> Result<Vec<PendingInstru
     let rows = stmt.query_map([session.id], |row| {
         Ok(PendingInstruction {
             instruction: from_row(row)?,
-            moment: row.get(9)?,
-            write_count: row.get(10)?,
-            due_at: row.get(11)?,
+            moment: row.get(10)?,
+            write_count: row.get(11)?,
+            due_at: row.get(12)?,
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)

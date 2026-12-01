@@ -15,7 +15,9 @@ export const eventNames = {
 	/** An update's download progressed. */
 	updateProgress: 'update-progress',
 	/** An update install ended: installed, or failed with an error. */
-	updateFinished: 'update-finished'
+	updateFinished: 'update-finished',
+	/** The sync worker's stream or the machines it reports changed. */
+	syncChanged: 'sync-changed'
 } as const;
 
 /** The app menu's items the front end acts on, besides Refresh. */
@@ -55,4 +57,8 @@ export type UpdateFinished = { installed: string | null; error: string | null };
 
 export function onUpdateFinished(handler: (finished: UpdateFinished) => void): Promise<UnlistenFn> {
 	return listen<UpdateFinished>(eventNames.updateFinished, (event) => handler(event.payload));
+}
+
+export function onSyncChanged(handler: () => void): Promise<UnlistenFn> {
+	return listen(eventNames.syncChanged, () => handler());
 }

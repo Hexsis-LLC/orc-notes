@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/orcnotes-core", "crates/orcnotes", "apps/desktop/src-tauri", "crates/release-tools", "crates/orcnotes-sync-server"]
+members = ["crates/orcnotes-core", "crates/orcnotes", "apps/desktop/src-tauri", "crates/release-tools", "crates/orcnotes-sync-server", "crates/orcnotes-sync-client"]
 
 [workspace.package]
 version = "0.3.2"

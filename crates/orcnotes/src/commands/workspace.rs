@@ -17,9 +17,8 @@ pub fn init(args: &InitArgs, ctx: &mut Context) -> CommandResult {
         (None, true) => InitSource::Empty,
         (None, false) => InitSource::Baseline,
     };
-    let created = ctx
-        .store()?
-        .write(|tx| workspace::init(tx, &locator, args.name.as_deref(), &source))?;
+    let created =
+        ctx.store_write(|tx| workspace::init(tx, &locator, args.name.as_deref(), &source))?;
     let from = match &source {
         InitSource::Baseline => "the baseline".to_owned(),
         InitSource::Empty => "nothing".to_owned(),
@@ -49,6 +48,24 @@ pub fn run(command: &WorkspaceCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(
                 json!({"workspaces": to_value(&workspaces)}),
                 text,
+            ))
+        }
+        WorkspaceCommand::Link { name } => {
+            let cwd = ctx.cwd()?;
+            let Some(root) = orcnotes_core::detect::main_worktree_root(&cwd)? else {
+                return Err(orcnotes_core::Error::new(
+                    orcnotes_core::ErrorCode::NotInWorkspace,
+                    "this folder isn't inside a Git repository; run `orcnotes workspace link <name>` in the checkout to link",
+                )
+                .into());
+            };
+            let linked = ctx.store()?.write(|tx| workspace::link(tx, &root, name))?;
+            Ok(Output::new(
+                json!({"workspace": to_value(&linked)}),
+                format!(
+                    "Linked this checkout to the workspace '{}'. Orc Notes here now reads and writes it.",
+                    linked.name
+                ),
             ))
         }
         WorkspaceCommand::Show => {

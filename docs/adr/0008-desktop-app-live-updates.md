@@ -6,6 +6,8 @@ status: accepted
 
 > Amended on 2026-11-30: the app is now Orc Notes; nothing here changed but the names ([decision](../product-decisions.md#rename-or-notes-to-orc-notes), [ADR 0012](0012-rename-to-orc-notes.md)).
 
+> Amended on 2026-12-01: the same poller also reads the sync settings, `sync.json` and `sync-token`, on each tick, and tells the sync worker when what they hold changed, so a connect or a disconnect made with the CLI opens or drops the app's live stream too. They're a few hundred bytes, read whole, so a change can't hide behind an unchanged size or time (sync-service FR-013, [ADR 0016](0016-sync-transport.md)).
+
 The desktop app shows every new entry and every change within a second, without the person refreshing ([decision](../product-decisions.md#keep-the-desktop-app-live-with-a-manual-refresh)). The CLI writes from other processes and keeps no state between calls, so the app has to notice another process's commits on its own.
 
 ## Decision

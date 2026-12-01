@@ -1,12 +1,12 @@
 # Deploy the Sync Service
 
-How the owner deploys `orcnotes-sync`, the service their own machines sync through, on Coolify, on Dokploy, or with plain Docker Compose, and how to back it up, restore it, upgrade it, and change its secret. Read this before you deploy the service or change `deploy/sync/`. The owner's decisions are in [product-decisions.md](../product-decisions.md#self-host-the-sync-service-with-docker-and-docker-compose), and the design in [ADR 0017](../adr/0017-sync-service-stores-and-relays.md) and [ADR 0018](../adr/0018-sync-machine-tokens-and-admin-secret.md).
+How to deploy `orcnotes-sync`, the service you host so your own machines sync through it, on Coolify, on Dokploy, or with plain Docker Compose, and how to back it up, restore it, upgrade it, and change its secret. Read this before you deploy the service or change `deploy/sync/`. The decisions behind it are in [product-decisions.md](../product-decisions.md#self-host-the-sync-service-with-docker-and-docker-compose), and the design in [ADR 0017](../adr/0017-sync-service-stores-and-relays.md) and [ADR 0018](../adr/0018-sync-machine-tokens-and-admin-secret.md).
 
-The service so far is phase 1 of the `sync-service` track: the web UI, machines and their tokens, and the live stream. Orc Notes on your machines gains `orcnotes sync connect` and Settings › Sync in a later release; until then, no work leaves a machine.
+The service today has its web UI, machines and their tokens, and the live stream. Orc Notes on your machines gains `orcnotes sync connect` and Settings › Sync in the release after 0.3.2; until then, no work leaves a machine. Anyone can host it: it serves one person's machines, and there's no hosted Orc Notes service or account.
 
 ## Which version to deploy
 
-Deploy from a release tag once a release includes the service. No release does yet: `v0.3.1` and earlier have no `deploy/sync/`. Until one does, deploy from the `main` branch, or, for the phase 1 check before it merges, from `feat/sync-service`. Wherever these steps say "a release tag", use that branch until then, and switch to tags with the first release that has `deploy/sync/`.
+Deploy from a release tag, `v0.3.2` or later: `v0.3.2` is the first release with `deploy/sync/`, and `v0.3.1` and earlier have no service to deploy. Build from a tag, never from a branch, so you know which service you run ([decision](../product-decisions.md#build-sync-to-the-approved-plan), decision 11).
 
 ## What you deploy
 
@@ -73,13 +73,25 @@ Add `ports: ["127.0.0.1:8080:8080"]` to the service, run `docker compose up --bu
   To stop the buffering, check what sits between you and the service:
 
   - **Compression.** Coolify's gzip option adds Traefik's `compress` middleware. Turn it off for this service, or, in a Traefik setup of your own, give the middleware `excludedContentTypes: text/event-stream` ([Traefik: compress](https://doc.traefik.io/traefik/v3.4/middlewares/http/compress/)).
-  - **A CDN in front,** such as Cloudflare's proxied ("orange cloud") DNS record. Make the record DNS only, or turn off the CDN's buffering for this host.
+  - **A CDN in front,** such as Cloudflare's proxied ("orange cloud") DNS record. Make the record DNS only, or turn off the CDN's buffering for this host. [Behind Cloudflare](#behind-cloudflare) says why DNS only is the better choice.
   - **An nginx of your own** in front: set `proxy_buffering off;` for this host. The service already sends `X-Accel-Buffering: no`, which nginx honours by default.
+
+## Behind Cloudflare
+
+If Cloudflare serves your domain's DNS, make the service's record **DNS only** (grey cloud), so machines reach your server and its Let's Encrypt certificate directly. That's what we recommend, and the only setup the service was checked with.
+
+A **proxied** record (orange cloud) puts Cloudflare between your machines and the server, and needs three things to know:
+
+- **The certificate, and its renewals.** Your platform gets its Let's Encrypt certificate with an HTTP check on `/.well-known/acme-challenge/`, which only works over plain HTTP. With the proxy on and Cloudflare's Always Use HTTPS, that check is redirected to HTTPS at Cloudflare's edge, so the first certificate is never issued, and a renewal about 60 days later fails too: when the certificate expires, Full (strict) answers 526 and every machine's connection drops. So leave Always Use HTTPS off for this record, or add a redirect rule that skips `/.well-known/acme-challenge/*`, or have your platform use a DNS challenge instead. Getting the first certificate while the record is DNS only isn't enough: it doesn't renew.
+- **The SSL/TLS mode.** Set it to **Full (strict)**, so Cloudflare connects to your server over HTTPS and checks that certificate. Flexible connects over plain HTTP, which your platform's proxy redirects to HTTPS, so the redirect loops; Full doesn't check the certificate at all. A wrong mode shows Cloudflare's error 525 or 526, or a redirect loop.
+- **The rate limits.** The service counts connects, and wrong sign-in tries, per client address, read from the last hop in `X-Forwarded-For`. Behind Cloudflare's proxy that hop is Cloudflare's edge, not your machine, so everyone who reaches the service through the same edge shares one count: other people's connect requests can use up your 10 connects a minute. Wrong sign-in tries are counted apart, and never stop the right secret. The service doesn't read `CF-Connecting-IP`: it can't tell Cloudflare's header from one a client made up, because the request reaches it through your platform's proxy either way.
+
+Cloudflare's proxy can also hold back the live stream; see [Check it](#check-it).
 
 ## Sign-in
 
 - Sign-in lasts 12 hours, or until the service restarts. The cookie works only over HTTPS, or on `localhost`.
-- A wrong secret never locks sign-in, for you or anyone: the owner chose no lockout, so what keeps guessing out is the secret's length and randomness. Make it with `openssl rand -hex 32`.
+- A wrong secret never locks sign-in, for you or anyone, by design: what keeps guessing out is the secret's length and randomness. Make it with `openssl rand -hex 32`.
 - After 10 wrong tries in a row from one address, further wrong tries from it are refused for a few seconds each. The right secret always signs in, whoever else shares your address.
 - The overview shows how many wrong tries were made in the last 7 days. The service keeps only a count per day, for 30 days, so guessing doesn't grow its database or backups.
 
@@ -145,7 +157,7 @@ Then copy `~/orcnotes-sync-backups` to another machine or to storage of your own
 
 ## Upgrade
 
-Point Coolify or Dokploy at the new release tag, or, until a release has the service, the newest `main` ([which version](#which-version-to-deploy)), and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines.
+Point Coolify or Dokploy at the new release tag ([which version](#which-version-to-deploy)), and redeploy. The service is down for a few seconds. It upgrades its own database at start, after the backup above, and refuses a database newer than itself, so to go back to an older release, restore the backup it took. Upgrade the service before your machines.
 
 ## When it won't start
 

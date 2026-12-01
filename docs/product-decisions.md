@@ -135,6 +135,8 @@ Changed on 2026-11-29: the app also shows instructions, read-only, and changes n
 
 Changed on 2026-11-30: on a connected machine, the app applies other machines' changes to the database through a separate sync worker, holds a live connection to the owner's sync service, and connects and disconnects from Settings › Sync. People still change no work in it ([decision](#sync-from-the-app-and-the-cli), [ADR 0007](adr/0007-desktop-app-read-only-boundary.md)).
 
+Changed on 2026-12-01: connecting from Settings › Sync may renumber instructions, once, after listing each one: a one-time exception tied to connecting ([decision](#let-the-app-renumber-instructions-when-it-connects)).
+
 ## Install and update the skill from the CLI
 
 Accepted on 2026-11-28. The CLI writes the OR Notes skill into the global skill folders of Claude Code and Codex, refreshes it after the CLI is upgraded, and warns when a copy installed inside a project is older. The skill is also published from this repository, for anyone who installs it per project.
@@ -479,6 +481,8 @@ Changed on 2026-11-30: the owner answered two questions from building the app on
 
 Accepted on 2026-11-30. Data may leave a machine, but only for opt-in sync between the owner's own machines. There's no hosted Orc Notes service and no account. The owner chose: "Yes, record it (Recommended)". So a machine sends its work nowhere until the owner connects it to their own sync service, and a disconnected machine works offline exactly as before. No telemetry, ever. This narrows [Keep OR Notes offline-only and open source](#keep-or-notes-offline-only-and-open-source). The Cadre track `sync-service` carries it out ([spec](../.cadre/tracks/sync-service/spec.md)).
 
+Changed on 2026-12-01: connecting a machine shares every workspace it has, once, with a snapshot of each ([Share every workspace when a machine connects](#share-every-workspace-when-a-machine-connects)).
+
 ## Self-host the sync service with Docker and Docker Compose
 
 Accepted on 2026-11-30. The owner said: "I do not like a separate app... If there needs to be a service to deploy, let's do that. In the spirit of open source, let's keep it self-hostable via Docker and Docker Compose (compose for easy Coolify and Dokploy deployments). It can be a simple service with a small web UI protected by a secret in an env var which allows you to see machine statuses and instructions on how to connect to that service + the Orc Notes app having a way to connect to this sync service." So the sync service, `orcnotes-sync`, ships as a `Dockerfile` and a `docker-compose.yml` in this repository, which Coolify and Dokploy build from the repository; its web UI signs in with `ORCNOTES_SYNC_ADMIN_SECRET` and shows each machine's status and how to connect one; and the app connects to it from Settings. The image isn't published to a registry until the owner decides to. No hosting provider is added: the owner runs it on their own server ([ADR 0017](adr/0017-sync-service-stores-and-relays.md), [operations/sync-service.md](operations/sync-service.md)).
@@ -546,6 +550,29 @@ The orchestrator decided the rest under the owner's standing rules:
 - Automated layout tests run in headless Chromium with Playwright inside `task check`.
 
 The Cadre track `desktop-layout-linux` carries this out ([spec](../.cadre/tracks/desktop-layout-linux/spec.md), [design](design/desktop-app.md#spacing-and-alignment)). This narrows "the traffic lights sit in the sidebar's top band" in [Hide the desktop app's title bar and put the traffic lights in the app](#hide-the-desktop-apps-title-bar-and-put-the-traffic-lights-in-the-app) to windows wide enough to show the sidebar.
+
+## Share every workspace when a machine connects
+
+Accepted on 2026-12-01. Asked how a workspace made before a machine connects should join sync, the owner chose "Share all on connect": "Connecting a machine sends a snapshot of every workspace it has." So connecting records a snapshot of each workspace on the machine, once per sync service (across a pause, [decision](#treat-disconnecting-as-a-pause)), with its entries, sessions, log, and history, to send ahead of the operations that follow, which then have a starting point on the owner's other machines. A workspace made while the machine is connected records its own creation instead. Because this sends every workspace's work, `orcnotes sync connect` is refused with `SYNC_SHARE_UNCONFIRMED`, naming the workspaces, until `--share-workspaces` says the user agreed, and Settings › Sync names them before its Connect and share. Global and harness instructions and global friction policies apply only on their own machine; connecting shares them too, once, under the same confirmation, for other machines to show read-only, labelled (decision 4 of [Build sync to the approved plan](#build-sync-to-the-approved-plan)). This narrows [Sync only between the owner's own machines, opt-in](#sync-only-between-the-owners-own-machines-opt-in) ([ADR 0019](adr/0019-typed-sync-operations.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
+
+## Accept the sync service's deploy check with two parts waived
+
+Accepted on 2026-12-01. The deploy check of the sync service's phase 1 (the Cadre track `sync-service`, T1.8, AC-011) checked the service on Dokploy at `https://orc.ex3.dev`, but not a five-minute hold of the live stream or the refusal of a removed machine. Asked whether to accept it, the owner chose "Accept as passed": "Record the deploy check as passed with those two parts waived on your say; the automated tests cover the removal refusal." So T1.8 counts as passed, with those two parts waived rather than checked; the refusal after removal is covered by tests that start the service in process. The track's learning records the waiver, since Cadre's execution record of a completed task can't be amended ([PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
+
+## Let the app renumber instructions when it connects
+
+Accepted on 2026-12-01. Connecting a machine gives some of its instructions new numbers, once, so its global and harness instructions never share a number with synced ones ([ADR 0003](adr/0003-references-and-ids.md)). Asked whether the app's Connect may do that, though the app changes no instruction otherwise, the owner chose "Allow it, shown first", relayed by the orchestrator. So Settings › Sync lists every instruction connecting will renumber, old number to new, beside the workspaces it will share, and Connect and share does exactly that, once, refused if it would do anything else. An old number then answers with a pointer to the new one (`INSTRUCTION_RENUMBERED`). It's a one-time exception to [Keep the desktop app read-only for work](#keep-the-desktop-app-read-only-for-work), tied to connecting; the app still changes no work ([ADR 0007](adr/0007-desktop-app-read-only-boundary.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
+
+## Treat disconnecting as a pause
+
+Accepted on 2026-12-02. Asked what disconnecting a machine from its sync service should mean for the writes it makes afterwards, the owner chose "A pause": "The machine keeps recording its writes while disconnected and sends them all when it reconnects to the same service, like going offline. It keeps its slot and identity." So `orcnotes sync disconnect` and Settings › Sync's Disconnect forget the machine's token but keep the connection they paused. The machine keeps writing as itself, numbering in its slot, and records every write in its outbox. Connecting again to the same service as the same machine keeps them, to send in phase 3, and shares nothing twice.
+
+The rest was decided by the orchestrator under the owner's standing rules:
+
+- **Removed and added again:** the admin's re-added machine has a new identity, so connecting as it sends the paused machine's unsent writes as the new machine, counted from 1. Each machine counts its own operations (`machine_seq`).
+- **Another service:** connecting to a different service is a fresh first connect. It shares every workspace there, and drops the writes still unsent to the old service, since the new snapshots already carry what they did.
+
+This narrows [Share every workspace when a machine connects](#share-every-workspace-when-a-machine-connects), whose "once per sync service" now holds across a pause ([ADR 0015](adr/0015-sync-operations-and-ids.md), [PR #77](https://github.com/Hexsis-LLC/orc-notes/pull/77)).
 
 ## Open
 
