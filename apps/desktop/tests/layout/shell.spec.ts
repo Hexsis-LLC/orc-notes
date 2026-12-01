@@ -2,6 +2,7 @@
 // top band on each platform, the sidebar as a drawer below 720 px with its
 // keys, and a toolbar that keeps the breadcrumb.
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { layoutProblems } from './support/checks';
 import { openView, platforms, settle } from './support/open';
 
 // Geometry is read once motion is done: reduced motion turns the drawer's
@@ -53,6 +54,12 @@ for (const platform of platforms) {
 
 			test('Then the sidebar shows over the main column', async ({ page }) => {
 				await expect(sidebar(page)).toBeVisible();
+			});
+
+			test('Then nothing in the drawer sticks out, overlaps, or reads cut off', async ({
+				page
+			}) => {
+				expect(await layoutProblems(page)).toEqual([]);
 			});
 
 			test('Then Open reference has focus', async ({ page }) => {

@@ -117,6 +117,15 @@ function findProblems(scrollBoxes: string[]): string[] {
 				};
 		}
 
+		// An empty field whose placeholder doesn't fit, so it reads cut off.
+		if (
+			element instanceof HTMLInputElement &&
+			element.value === '' &&
+			element.placeholder !== '' &&
+			placeholderWidth(element) > element.clientWidth + tolerance
+		)
+			problems.push(`${describe(element)}'s placeholder "${element.placeholder}" is cut off`);
+
 		// Outside the window, unless a box that scrolls sideways holds it.
 		if (!sideways && !insideScrollBox(element)) {
 			if (rect.left < -tolerance || rect.right > width + tolerance)
@@ -157,6 +166,20 @@ function findProblems(scrollBoxes: string[]): string[] {
 	}
 
 	return [...new Set(problems)];
+
+	/** How wide the field's placeholder draws, in its own font, plus its padding. */
+	function placeholderWidth(input: HTMLInputElement): number {
+		const style = getComputedStyle(input, '::placeholder');
+		const context = document.createElement('canvas').getContext('2d');
+		if (!context) return 0;
+		context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+		const own = getComputedStyle(input);
+		return (
+			context.measureText(input.placeholder).width +
+			parseFloat(own.paddingLeft) +
+			parseFloat(own.paddingRight)
+		);
+	}
 }
 
 /**
