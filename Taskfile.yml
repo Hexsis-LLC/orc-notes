@@ -2,10 +2,19 @@ version: '3'
 
 tasks:
   setup:
-    desc: Install the tools in .tool-versions through asdf, then the agent skills in skills-lock.json
+    desc: Install the tools in .tool-versions through asdf, the agent skills in skills-lock.json, and the layout tests' headless browser
     cmds:
       - ./scripts/bootstrap.sh
       - ./scripts/install-skills.sh
+      - task: app:browser
+
+  app:browser:
+    internal: true
+    desc: Download the headless Chromium the desktop app's layout tests run in
+    dir: apps/desktop
+    cmds:
+      - pnpm install --frozen-lockfile
+      - pnpm exec playwright install chromium --only-shell
 
   install:
     desc: Install the orcnotes CLI from this checkout into ~/.local/bin, which must come before any other orcnotes on PATH
@@ -46,6 +55,8 @@ tasks:
       - pnpm lint
       - pnpm check
       - pnpm test
+      # Every view at every width in headless Chromium (desktop-layout-linux).
+      - pnpm test:layout
       - pnpm build
 
   app:fmt:

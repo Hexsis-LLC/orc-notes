@@ -9,10 +9,16 @@ export const prerender = false;
 export async function load() {
 	// In `pnpm dev` outside Tauri, show invented sample data (never in a build).
 	if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
-		const { installFixtures } = await import('$lib/api/fixtures/index');
-		installFixtures();
-		const theme = new URL(location.href).searchParams.get('theme');
-		if (theme === 'light') document.documentElement.dataset.theme = 'light';
+		const fixtures = await import('$lib/api/fixtures/index');
+		fixtures.installFixtures();
+		const params = new URL(location.href).searchParams;
+		if (params.get('theme') === 'light') document.documentElement.dataset.theme = 'light';
+		// The layout tests open each view as Linux reports it, and each
+		// database screen, from the URL.
+		if (params.get('platform') === 'linux') fixtures.setFixturePlatform('linux');
+		const database = params.get('database');
+		if (database === 'missing' || database === 'older' || database === 'newer')
+			fixtures.setFixtureDatabase(database);
 	}
 	// The platform picks the shortcuts and how they read, so it's known
 	// before anything renders; without an answer the app keeps macOS's.

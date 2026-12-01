@@ -9,12 +9,14 @@
 		"preview": "vite preview",
 		"tauri": "tauri",
 		"test": "vitest run",
+		"test:layout": "playwright test",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write ."
 	},
 	"devDependencies": {
 		"@eslint/js": "10.0.1",
+		"@playwright/test": "1.65.1",
 		"@sveltejs/adapter-static": "3.0.11",
 		"@sveltejs/kit": "2.70.4",
 		"@sveltejs/vite-plugin-svelte": "7.3.2",
