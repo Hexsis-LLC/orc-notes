@@ -1,0 +1,241 @@
+{
+  "schemaVersion": 1,
+  "quickId": "update-started-event",
+  "title": "Tell every Settings window when an update install starts",
+  "intent": "Emit update-started when an install begins so every open Settings window clears a failure shown from an earlier install and reloads the status, instead of saying the update failed during a retry (PR #76 review, Medium).",
+  "outcome": "install_update emits update-started right after Installs::begin succeeds. Every Settings window listens for it through onUpdateStarted, clears the failure it shows, and reloads update_status, so a window that showed another window's failure shows the retry (Connecting to GitHub…) rather than The update failed. The design doc's events table lists the new event.",
+  "acceptance": [
+    "install_update emits update-started once when an install begins.",
+    "A Settings window showing another window's failure stops saying it failed and shows the new install when update-started arrives."
+  ],
+  "affectedPaths": [
+    "apps/desktop/src-tauri/src/ipc.rs",
+    "apps/desktop/src-tauri/src/updater.rs",
+    "apps/desktop/src-tauri/tests/ipc.rs",
+    "apps/desktop/src/lib/api/events.ts",
+    "apps/desktop/src/lib/api/index.ts",
+    "apps/desktop/src/routes/about/+page.svelte",
+    "apps/desktop/src/routes/about/about.svelte.test.ts",
+    "docs/design/desktop-app.md"
+  ],
+  "verification": [
+    {
+      "check": "Vitest src/routes/about",
+      "result": "passed",
+      "evidence": "56 passed, including the two new Then tests under Given Settings showing another window's failed install / When another install starts."
+    },
+    {
+      "check": "scripts/test-desktop.sh --test ipc",
+      "result": "passed",
+      "evidence": "8 passed, including given_an_install_when_it_is_asked_for_then_it_says_it_started."
+    },
+    {
+      "check": "pnpm lint, pnpm check, cargo clippy -p orcnotes-desktop --all-targets -D warnings",
+      "result": "passed",
+      "evidence": "Prettier and ESLint clean; svelte-check 0 errors 0 warnings; clippy clean. svelte-autofixer reported no issues (only its standing suggestions on the pre-existing deep-link $effect)."
+    },
+    {
+      "check": "Mutation: refetch removed from the update-started handler",
+      "result": "passed",
+      "evidence": "Then the live region says it is connecting failed, then passed again once restored."
+    }
+  ],
+  "reviewed": true,
+  "context": [
+    {
+      "path": ".cadre/guidelines.md",
+      "sha256": "e39c72a55d872c6b44af15d7d525cf84736b8d6dc1eb288889ea01811aab4daa"
+    },
+    {
+      "path": ".cadre/patterns/actionable-refusals.md",
+      "sha256": "4800e090b4116ccb21e0422830a3fb237203c38ec528437347c90e99b952b9b9"
+    },
+    {
+      "path": ".cadre/patterns/core-invariant-guards.md",
+      "sha256": "1ed7607a0d9b093d6b28f9b8899a113d56acf9bb17548465ae78d7b61505468d"
+    },
+    {
+      "path": ".cadre/patterns/index.md",
+      "sha256": "a4b270f582052015fc33fba26a7e6afd211183400cec5e923882b9d580a9c4dc"
+    },
+    {
+      "path": ".cadre/patterns/scope-guards-to-the-change.md",
+      "sha256": "cc2c8f4eb6a50fcdf79bd9b59d140545563c8a26562f94bbf2d8e65820bb5db3"
+    },
+    {
+      "path": ".cadre/product.md",
+      "sha256": "bc2fde63512c8c86c1e124bcd31e338663abad90cbbd41ca52f30eda72a360b8"
+    },
+    {
+      "path": ".cadre/project.json",
+      "sha256": "5daa8fababdff625234950cb71df1febf9aa7e4bb87c345a83edddb6002685c7"
+    },
+    {
+      "path": ".cadre/quick/updater-connect-timeout.json",
+      "sha256": "98839a746aae6f018cc5ffdd2bfd1b4d286b51f7114ada9b64651e24a73eb57d"
+    },
+    {
+      "path": ".cadre/styleguides/general.md",
+      "sha256": "4cc5d83048e95db7ffd42be525ffa346a4e44105fffac20c99d1420d3981b39f"
+    },
+    {
+      "path": ".cadre/styleguides/html-css.md",
+      "sha256": "3f9de7c33a3da43b9941027abebdf9ff67522f91544820e4ac9c4d5323091288"
+    },
+    {
+      "path": ".cadre/styleguides/javascript.md",
+      "sha256": "7507f0bd8c07698888898bf0d6a91458172d43930cd1a1d66c9a369feced9602"
+    },
+    {
+      "path": ".cadre/styleguides/react.md",
+      "sha256": "0055aae1ccb4c5252fecbf4c4058a92a28898e6840d4c6adb8eba7ab42b7815b"
+    },
+    {
+      "path": ".cadre/styleguides/typescript.md",
+      "sha256": "360cb74e46a075c1f3b1fb8f4f65e4ccac411b0abe30dbbfe2106dba95f0b538"
+    },
+    {
+      "path": ".cadre/tech-stack.md",
+      "sha256": "4d7a1c48748c7e97182318d7d03c9cf5d2f780aa39866632844387cf9a6f5cc0"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/executions/execution-2026-11-30T17-14-44-384Z.json",
+      "sha256": "ec6aac0b8ef2be13185dd6b00b65ab96373dd257a51a597cf11c1ac63485d70f"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/plan.md",
+      "sha256": "ac9820212e96f07111ac9fde35216a098ccec38070ddf9537279ec5b5b08c5c9"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/spec.md",
+      "sha256": "2761a0f5bc8dbaff17d02283a59acc195515dd36b7c400e35671b294f6518767"
+    },
+    {
+      "path": ".cadre/tracks/release-arch-linux/state.json",
+      "sha256": "6ea454743e5388d07860470bbbda478fa97b686d5c255d9abfc419add10861fc"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/executions/execution-2026-11-30T19-55-25-272Z.json",
+      "sha256": "454ef444711fd8f308138f9e335c4b0b3fabb8dfd431a99315820971e35a63bf"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/plan.md",
+      "sha256": "f0a06f5d42f2864f28eb158a1d0f38d2488da9236f24088faed43e2c1c3cf5ec"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/spec.md",
+      "sha256": "e542e3cc5ab9d2e74c56a2d922210d34de047897c235d1115b248f678f576b1c"
+    },
+    {
+      "path": ".cadre/tracks/sync-service/state.json",
+      "sha256": "40f7d8abc1b815d0f6bf9e5f7f90ef909869a4fcc1eaa825ea67c408b7fff39b"
+    },
+    {
+      "path": ".cadre/tracks/tracking-health/state.json",
+      "sha256": "d44e099c6a1313787b52249b60e1563c98d7371e6a9a277eceffe31c0e9dc0b7"
+    },
+    {
+      "path": ".cadre/workflow.md",
+      "sha256": "9491e32c16a732cb456d5106e53e5e3566f5cfb3e9ee9251a43949e53d30812a"
+    }
+  ],
+  "lessons": [],
+  "relatedQuickIds": [
+    "updater-connect-timeout"
+  ],
+  "operation": "op:quick-47ba31d4882c01bd6964837f4aba0db0",
+  "product": {
+    "baseCommit": "e90140477ab724c2cedd575f2a7514c57baf1b92",
+    "verificationDigest": "1dfd0e7f79ae918d1ecf4b7e76de3bd679e53e63634a5ab5808465b737c1b9a5",
+    "changes": [
+      {
+        "path": "apps/desktop/src-tauri/src/ipc.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "451ebaff41d6847a0d24ea666b1c8570475cb33af89bed96ce24628f40483bef"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9a5010d1b8746eb7851df91bc7b6b08bd3ef5592c3b429da662398e60365d765"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/src/updater.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "bb3c648052284e4dc2fded393a4dd3798dc5ab2656864286e3ffabb61cc86deb"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "52ce4529f1ab382a76abb940d400f20d9b70bcb27e4ffc5676ee4452a5c5e801"
+        }
+      },
+      {
+        "path": "apps/desktop/src-tauri/tests/ipc.rs",
+        "before": {
+          "mode": "100644",
+          "sha256": "3ff7eafeb48f10d41b09ed0678e9165f1b192a271bfbb8a00127988f6841fb4f"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "e9b470b86123f0a937e0bb3096cd4f91d78ce0e4d0da0ee74b5efa94dc3392ae"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/events.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "cdb38a533eff563b2049270a9c37892a68c85456689d9ae9e72576196ffd8970"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "bcff056c15f2099a4818297419390fdd6345f1e517db16d2a0a32b2df7d35854"
+        }
+      },
+      {
+        "path": "apps/desktop/src/lib/api/index.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "3097b01c31071149778b1373207111a1fcc0cc3c88192bec3bf22796f3bbe847"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "01dee54b2007f021878b5ac807d96e99b7b6259806a19cef0cabadd870a0ae29"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/about/+page.svelte",
+        "before": {
+          "mode": "100644",
+          "sha256": "1bdc40ec6c5664f28b73eaba75023907818f9f3ef2439c8f756d58922c491467"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "9c579cfcafc23f1ff5853ca338abc2ea2e443f7aa20d5b68e90c935b54a8523b"
+        }
+      },
+      {
+        "path": "apps/desktop/src/routes/about/about.svelte.test.ts",
+        "before": {
+          "mode": "100644",
+          "sha256": "c36fb4caad32d6f30d98727631d88da5743dc5f7cf297e2282f3c121fa694400"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "d00a6e389ba03365ace7d308b5ce7d6ee1ce13eb10edcdafc2412860cff75f95"
+        }
+      },
+      {
+        "path": "docs/design/desktop-app.md",
+        "before": {
+          "mode": "100644",
+          "sha256": "6b2f65ec348b7789f733cea15ab99652046e50bdfe27b6e94f7242fd890bc124"
+        },
+        "after": {
+          "mode": "100644",
+          "sha256": "052ca070f431d9e01d59d0cefe454e1e1f36b0664738dc6d37d4ac7c1f9b0563"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-2d53fe49380147b24b5b279b42a4d71a",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "529961e07add771034d9208e0435b5b534caba5508f3dcfed951eaff984a5f37",
+  "baseCommit": "758550f05744adc9f894cfd394dc33c6ea61461b",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/updater-decode-message.json",
+      "sha256": "c5e9a9adb09b71d914bdc62aadf3bd6fd245d2ec898e15be4cc4577d9124ae15"
+    }
+  ]
+}
