@@ -133,7 +133,7 @@ mod given_a_session_with_an_entry {
             "--follow-up-next",
             "Say how it went",
             "--follow-up-by",
-            "human",
+            "subagent",
             "--follow-up-workflow",
             "check",
             "--follow-up-status",
@@ -304,6 +304,14 @@ mod given_a_session_with_an_entry {
                 .to_owned();
             let mut flags = ASK.to_vec();
             *flags.last_mut().unwrap() = &status;
+            // A follow-up starts with the agent's step: a human's step
+            // needs a status that needs the human (retro-findings FR-028).
+            let by = flags
+                .iter()
+                .position(|flag| *flag == "--follow-up-by")
+                .unwrap()
+                + 1;
+            flags[by] = "agent";
             let mut args = vec!["--json", "--session", "s1"];
             args.extend(log_add("Will ask the user about X", &flags));
             let logged = env.run(&args);
@@ -575,7 +583,7 @@ mod given_a_workflow_whose_needs_human_status_requires_a_reason_and_has_no_lead_
             "--follow-up-next",
             "Escalate it",
             "--follow-up-by",
-            "human",
+            "agent",
             "--follow-up-workflow",
             "esc",
             "--follow-up-status",

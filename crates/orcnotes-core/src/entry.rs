@@ -379,6 +379,13 @@ pub(crate) fn insert(
             )
         },
     )?;
+    crate::human_step::ensure_for_new(
+        &workflow,
+        status,
+        new.next_step.as_ref(),
+        &new.title,
+        &session,
+    )?;
     let runs_on = new
         .next_step
         .as_ref()
@@ -577,6 +584,14 @@ pub fn edit(
         Some(next) => write_next_step_if_new(conn, entry.row, next)?,
         None => false,
     };
+    if changed_next {
+        crate::human_step::ensure_placed(
+            conn,
+            entry.row,
+            edit.next_step.as_ref(),
+            Some(&entry.status),
+        )?;
+    }
     if version::write_entry_version(conn, entry.row, acting.id, next_step_note(changed_next))?
         .is_none()
     {
@@ -659,6 +674,7 @@ pub fn set_next_step(
         )
         .with_details(json!({"entry": entry.id})));
     }
+    crate::human_step::ensure_placed(conn, entry.row, Some(next), Some(&entry.status))?;
     version::write_entry_version(conn, entry.row, acting.id, next_step_note(true))?;
     load(conn, entry.row)
 }
@@ -1710,6 +1726,7 @@ pub fn set_status_with(
         params![entry.row, target.id],
     )?;
     notes.write_next_step(conn, entry.row)?;
+    crate::human_step::ensure_placed(conn, entry.row, notes.next_step, Some(&entry.status))?;
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
@@ -1862,6 +1879,7 @@ pub fn set_workflow_with(
         params![entry.row, target.id, target_status.id],
     )?;
     notes.write_next_step(conn, entry.row)?;
+    crate::human_step::ensure_placed(conn, entry.row, notes.next_step, None)?;
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;
@@ -2671,6 +2689,7 @@ pub fn restore_with(
         [entry.row],
     )?;
     notes.write_next_step(conn, entry.row)?;
+    crate::human_step::ensure_placed(conn, entry.row, notes.next_step, None)?;
     write_human_note(conn, entry.row, notes.human_note)?;
     ensure_human_note_written(conn, entry.row, notes.human_note.is_some())?;
     ensure_finish_checks(conn, entry.row)?;

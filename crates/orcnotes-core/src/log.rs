@@ -253,6 +253,12 @@ fn check_follow_ups(
     if status.needs_human {
         return Err(needs_human(&workflow, status, &acting.name));
     }
+    let nexts: Vec<crate::next_step::NextStep> = follow_ups
+        .items
+        .iter()
+        .map(|item| item.next_step.clone())
+        .collect();
+    crate::human_step::ensure_no_human_follow_up(&nexts, &acting.name)?;
     for item in &follow_ups.items {
         entry::validate_title(&item.title)?;
     }
