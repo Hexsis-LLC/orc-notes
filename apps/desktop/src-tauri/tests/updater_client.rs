@@ -11,6 +11,7 @@ use orcnotes_desktop::updater::{self, TIMEOUTS, Timeouts};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::time::{Duration, Instant};
+use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 
 mod given_a_host_whose_first_address_never_answers {
     use super::*;
@@ -35,6 +36,63 @@ mod given_a_host_whose_first_address_never_answers {
         #[test]
         fn then_the_next_address_answers() {
             assert_eq!(act().0.unwrap(), b"ok");
+        }
+
+        #[test]
+        fn then_it_moves_on_within_the_connect_timeout() {
+            assert!(act().1 < TIMEOUTS.connect);
+        }
+    }
+}
+
+// Through the plugin's own updater, as the app checks and installs.
+mod given_an_update_endpoint_whose_first_address_never_answers {
+    use super::*;
+
+    fn setup() -> (tauri::App<MockRuntime>, Host) {
+        let live = serve(|mut stream| {
+            let _ = stream.write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+        });
+        let host = Host::new(&[never_answers(live.port()), live]);
+        let mut context = mock_context(noop_assets());
+        // The plugin reads its settings from the app's config; the endpoint
+        // comes from the builder below.
+        context
+            .config_mut()
+            .plugins
+            .0
+            .insert("updater".to_owned(), serde_json::json!({ "pubkey": "" }));
+        let app = mock_builder()
+            .plugin(updater::plugin())
+            .build(context)
+            .unwrap();
+        (app, host)
+    }
+
+    mod when_the_apps_updater_checks_it {
+        use super::*;
+        use tauri_plugin_updater::UpdaterExt;
+
+        fn act() -> (tauri_plugin_updater::Result<bool>, Duration) {
+            let (app, host) = setup();
+            let addresses = host.addresses.clone();
+            let checker = updater::configured(app.updater_builder(), move |client| {
+                client.no_proxy().resolve_to_addrs(Host::NAME, &addresses)
+            })
+            .endpoints(vec![host.url.parse().unwrap()])
+            .unwrap()
+            .build()
+            .unwrap();
+            let started = Instant::now();
+            let checked =
+                tauri::async_runtime::block_on(checker.check()).map(|found| found.is_some());
+            (checked, started.elapsed())
+        }
+
+        // The live address answers 204 No Content: nothing newer.
+        #[test]
+        fn then_the_next_address_answers() {
+            assert!(matches!(act().0, Ok(false)));
         }
 
         #[test]

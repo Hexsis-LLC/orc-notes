@@ -16,7 +16,8 @@ use serde::Serialize;
 
 #[cfg(target_os = "macos")]
 pub use with_plugin::{
-    AppReleaseSource, Loaded, TIMEOUTS, Timeouts, client, diagnose, explain, install, plugin,
+    AppReleaseSource, Loaded, TIMEOUTS, Timeouts, client, configured, diagnose, explain, install,
+    plugin,
 };
 #[cfg(not(target_os = "macos"))]
 pub use without_plugin::{NoReleaseSource, install};
@@ -143,7 +144,7 @@ mod with_plugin {
     use orcnotes_core::{Error, ErrorCode};
     use std::time::Duration;
     use tauri::{AppHandle, Emitter, Manager, Runtime};
-    use tauri_plugin_updater::{Updater, UpdaterExt};
+    use tauri_plugin_updater::{Updater, UpdaterBuilder, UpdaterExt};
 
     /// Managed once the app registers the updater plugin, so a build without
     /// it, such as a test's mock app, refuses an update instead of failing to
@@ -192,9 +193,17 @@ mod with_plugin {
     /// builder can't configure the client, so each check and install builds
     /// its updater here.
     fn updater<R: Runtime>(app: &AppHandle<R>) -> tauri_plugin_updater::Result<Updater> {
-        app.updater_builder()
-            .configure_client(|builder| client(builder, TIMEOUTS))
-            .build()
+        configured(app.updater_builder(), |client| client).build()
+    }
+
+    /// `builder` with the app's [`TIMEOUTS`] on its HTTP client, then
+    /// `extra`, which the app leaves as it is and a test uses to say where a
+    /// host resolves.
+    pub fn configured(
+        builder: UpdaterBuilder,
+        extra: impl Fn(reqwest::ClientBuilder) -> reqwest::ClientBuilder + Send + Sync + 'static,
+    ) -> UpdaterBuilder {
+        builder.configure_client(move |builder| extra(client(builder, TIMEOUTS)))
     }
 
     /// Why an update failed, in words the person can act on: the cause
