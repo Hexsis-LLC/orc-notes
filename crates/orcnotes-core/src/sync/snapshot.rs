@@ -398,6 +398,36 @@ fn check(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
                 table.table
             )));
         }
+        if table.table == "machines" {
+            // Only the machines its sessions and entries name, as `take`
+            // selects them, so a snapshot can't add a machine of its own.
+            let named = |table: &str, column: &str| -> BTreeSet<i64> {
+                snapshot
+                    .tables
+                    .iter()
+                    .find(|t| t.table == table)
+                    .and_then(|t| {
+                        let index = t.columns.iter().position(|c| c == column)?;
+                        Some(
+                            t.rows
+                                .iter()
+                                .filter_map(|row| row[index].as_i64())
+                                .collect(),
+                        )
+                    })
+                    .unwrap_or_default()
+            };
+            let mut used = named("sessions", "machine_id");
+            used.extend(named("entries", "runs_on"));
+            let unused = ids
+                .get("machines")
+                .is_some_and(|machines| machines.iter().any(|id| !used.contains(id)));
+            if unused {
+                return Err(refused(
+                    "it holds a machine none of its sessions or entries names",
+                ));
+            }
+        }
         if table.table == "instructions" {
             let layer = table.columns.iter().position(|c| c == "layer");
             let workspace_layer = |row: &Vec<Value>| {
@@ -409,6 +439,13 @@ fn check(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// A snapshot's id moved up past this database's highest, refusing one that
+/// would overflow.
+fn shift(old: i64, offset: i64) -> Result<i64> {
+    old.checked_add(offset)
+        .ok_or_else(|| refused("it has an id too large to move past this database's"))
 }
 
 /// Applies a workspace's snapshot in `tx`: a workspace this machine already
@@ -470,12 +507,12 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
                     machines.insert(old, existing);
                     continue;
                 }
-                machines.insert(old, old + offsets["machines"]);
+                machines.insert(old, shift(old, offsets["machines"])?);
             }
             if let Some(index) = id_index
                 && let Some(old) = row[index].as_i64()
             {
-                values[index] = rusqlite::types::Value::Integer(old + offsets[*name]);
+                values[index] = rusqlite::types::Value::Integer(shift(old, offsets[*name])?);
             }
             for (column, target, _) in &refs {
                 let Some(index) = rows.columns.iter().position(|c| c == column) else {
@@ -490,7 +527,7 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
                         .get(&old)
                         .ok_or_else(|| refused("it names a machine it doesn't hold"))?
                 } else {
-                    old + offsets.get(target).copied().unwrap_or_default()
+                    shift(old, offsets.get(target).copied().unwrap_or_default())?
                 };
                 values[index] = rusqlite::types::Value::Integer(new);
             }
@@ -521,7 +558,11 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
                 };
                 conn.execute(
                     &format!("UPDATE {name} SET op = ?2, written_on = ?3 WHERE id = ?1"),
-                    rusqlite::params![old + offsets[*name], column("op"), column("written_on")],
+                    rusqlite::params![
+                        shift(old, offsets[*name])?,
+                        column("op"),
+                        column("written_on")
+                    ],
                 )?;
             }
         }

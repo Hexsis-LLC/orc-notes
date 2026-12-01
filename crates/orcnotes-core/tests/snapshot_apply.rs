@@ -225,3 +225,41 @@ fn given_a_refused_snapshot_when_it_is_applied_then_this_machine_has_only_its_ow
 
     assert_eq!(entries, 1);
 }
+
+#[test]
+fn given_a_snapshot_with_a_machine_nothing_in_it_names_when_it_is_applied_then_it_is_refused() {
+    let mut test = this_machine();
+    let mut snapshot = theirs();
+    let machines = table(&mut snapshot, "machines");
+    let row = machines
+        .columns
+        .iter()
+        .map(|column| match column.as_str() {
+            "id" => Value::from(99),
+            "gid" => Value::from("0193a1b2-0000-7000-8000-0000000000ff"),
+            "name" => Value::from("laptop"),
+            _ => Value::Null,
+        })
+        .collect();
+    machines.rows.push(row);
+
+    let message = refusal(&mut test, &snapshot);
+
+    assert!(
+        message.contains("none of its sessions or entries names"),
+        "{message}"
+    );
+}
+
+#[test]
+fn given_a_snapshot_with_an_id_too_large_to_move_when_it_is_applied_then_it_is_refused() {
+    let mut test = this_machine();
+    let mut snapshot = theirs();
+    let events = table(&mut snapshot, "session_events");
+    let id = column(events, "id");
+    events.rows[0][id] = Value::from(i64::MAX);
+
+    let message = refusal(&mut test, &snapshot);
+
+    assert!(message.contains("too large"), "{message}");
+}
