@@ -5,6 +5,7 @@ use orcnotes::{cli, commands, context, output, skill};
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -25,7 +26,10 @@ fn main() -> ExitCode {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(failure) => output::output_failed(&failure),
                 },
-                _ => output::usage_error(&error.render().to_string(), json),
+                _ => {
+                    log_usage_error(&args);
+                    output::usage_error(&error.render().to_string(), json)
+                }
             };
         }
     };
@@ -43,20 +47,33 @@ fn main() -> ExitCode {
     // Only the installed CLI, or a build pointed at other folders, reaches
     // the data folder, so a branch build never moves the real one (rename
     // track FR-004). The command that moves it says so once.
-    let (data_moved, mut notices) = match orcnotes_core::store::data_dir_resolving_move() {
-        Ok((_, Some(moved))) => {
+    let (data_dir, data_moved, mut notices) = match orcnotes_core::store::data_dir_resolving_move()
+    {
+        Ok((dir, Some(moved))) => {
             let notice = format!(
                 "moved your data from before the rename to {}, from {}; the untouched original is at {}",
                 moved.to.display(),
                 moved.from.display(),
                 moved.backup.display()
             );
-            (Some(moved), vec![notice])
+            (dir, Some(moved), vec![notice])
         }
-        Ok((_, None)) => (None, Vec::new()),
+        Ok((dir, None)) => (dir, None, Vec::new()),
         Err(error) => return output::emit(Err(error.into()), cli.json, &[], None),
     };
     let data_moved = data_moved.as_ref();
+    // Every refusal from here on is kept in the refusal log (FR-058).
+    let command = cli::command_name(&matches);
+    let log = |code: orcnotes_core::ErrorCode| {
+        log_refusal(
+            &data_dir,
+            code.as_str(),
+            &command,
+            cli.session.as_deref(),
+            cli.workspace.as_deref(),
+            None,
+        )
+    };
     // An argument passed and ignored is refused (FR-011).
     if cli.session.is_some()
         && let Some(why) = cli.command.refuses_session()
@@ -65,6 +82,7 @@ fn main() -> ExitCode {
             orcnotes_core::ErrorCode::InvalidInput,
             format!("--session isn't used here: {why}; run the command without --session"),
         );
+        log(error.code);
         return output::emit(Err(error.into()), cli.json, &notices, data_moved);
     }
     // `--for` only means something to a session write (FR-052).
@@ -80,10 +98,23 @@ fn main() -> ExitCode {
             orcnotes_core::ErrorCode::InvalidInput,
             format!("--for isn't used here: {why}; run the command without --for"),
         );
+        log(error.code);
         return output::emit(Err(error.into()), cli.json, &notices, data_moved);
     }
+    let session = cli.session.clone();
+    let workspace = cli.workspace.clone();
+    let log = |code: orcnotes_core::ErrorCode| {
+        log_refusal(
+            &data_dir,
+            code.as_str(),
+            &command,
+            session.as_deref(),
+            workspace.as_deref(),
+            None,
+        )
+    };
     let mut cli = cli;
-    let mut ctx = context::Context::new(&cli, cli::command_name(&matches));
+    let mut ctx = context::Context::new(&cli, command.clone());
     let kind = cli.command.kind();
     // A write records what it meant, on a connected machine (sync-service
     // FR-015). Its files and standard input are read once, here, so the
@@ -91,7 +122,10 @@ fn main() -> ExitCode {
     if orcnotes::operations::map::records(&cli.command) {
         match orcnotes::operations::prepare(&mut cli.command) {
             Ok(prepared) => ctx.record_as(cli.command.clone(), prepared),
-            Err(error) => return output::emit(Err(error.into()), cli.json, &notices, data_moved),
+            Err(error) => {
+                log(error.code);
+                return output::emit(Err(error.into()), cli.json, &notices, data_moved);
+            }
         }
     }
     // The `skills` commands handle the installed copy themselves.
@@ -107,6 +141,7 @@ fn main() -> ExitCode {
             .and_then(|copy| commands::skills::ensure_acknowledged(&mut ctx, &copy))
     {
         // The refusal stands in for the refresh's notice.
+        log(error.code);
         return output::emit(Err(error.into()), cli.json, &notices, data_moved);
     }
     // A machine the admin removed from the sync service refuses writes
@@ -116,6 +151,7 @@ fn main() -> ExitCode {
         && let Err(error) = orcnotes_core::sync::settings::Files::default_location()
             .and_then(|files| orcnotes_core::sync::settings::ensure_not_removed(&files))
     {
+        log(error.code);
         return output::emit(Err(error.into()), cli.json, &notices, data_moved);
     }
     let acknowledged = matches!(refresh, skill::Refresh::Refreshed(_))
@@ -127,7 +163,87 @@ fn main() -> ExitCode {
     {
         failure.error.message = renamed_reference_advice(&args, &failure.error.message);
     }
+    if let Err(failure) = &result {
+        log(failure.error.code);
+    }
     output::emit(result, cli.json, &notices, data_moved)
+}
+
+/// Records a refusal in the refusal log of the database in `data_dir`,
+/// finding the workspace from the folder the command ran in. It never fails
+/// and never changes the refusal (FR-059).
+fn log_refusal(
+    data_dir: &Path,
+    code: &str,
+    command: &str,
+    session: Option<&str>,
+    workspace: Option<&str>,
+    hold: Option<&str>,
+) {
+    let locator = std::env::current_dir()
+        .ok()
+        .and_then(|cwd| orcnotes_core::detect::locate(&cwd, workspace).ok());
+    orcnotes_core::refusal::record(
+        data_dir,
+        &orcnotes_core::refusal::Refusal {
+            code,
+            command,
+            locator: locator.as_ref(),
+            session,
+            hold,
+        },
+    );
+}
+
+/// Records a usage error in the refusal log, but only where nothing else
+/// could: an environment variable from before the rename, a build that
+/// isn't the installed CLI, or a data folder still to move leaves it
+/// unrecorded, and so does a database that doesn't exist yet (FR-058).
+fn log_usage_error(args: &[std::ffi::OsString]) {
+    if orcnotes_core::renamed::ensure_no_renamed_variables().is_err()
+        || skill::ensure_installed_cli().is_err()
+    {
+        return;
+    }
+    let Some(data_dir) = undisturbed_data_dir() else {
+        return;
+    };
+    let words: Vec<String> = args
+        .iter()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let command = cli::command_path_of(&words);
+    log_refusal(
+        &data_dir,
+        orcnotes_core::ErrorCode::Usage.as_str(),
+        &command,
+        flag_value(&words, "--session"),
+        flag_value(&words, "--workspace"),
+        None,
+    );
+}
+
+/// The data folder as it stands, without moving the one from before the
+/// rename: `ORCNOTES_DATA_DIR` when set, else the app-data folder's.
+fn undisturbed_data_dir() -> Option<PathBuf> {
+    match std::env::var_os(orcnotes_core::store::DATA_DIR_ENV).filter(|dir| !dir.is_empty()) {
+        Some(dir) => Some(PathBuf::from(dir)),
+        None => orcnotes_core::store::app_data_base()
+            .map(|base| base.join(orcnotes_core::store::APP_IDENTIFIER)),
+    }
+}
+
+/// The value given to `flag`, as `--flag value` or `--flag=value`.
+fn flag_value<'a>(words: &'a [String], flag: &str) -> Option<&'a str> {
+    let prefix = format!("{flag}=");
+    words.iter().enumerate().find_map(|(index, word)| {
+        if word == flag {
+            words.get(index + 1).map(String::as_str)
+        } else {
+            word.strip_prefix(&prefix)
+        }
+    })
 }
 
 /// A REFERENCE_SCHEME_RENAMED refusal's message ending with the command the

@@ -1666,7 +1666,6 @@ fn parse_group(text: &str) -> Result<StatusGroup, String> {
 /// differ, on `log add` or `checkpoint settle`, and `checkpoint settle
 /// --outcome follow-up` without the follow-ups it creates.
 pub fn usage_error(cli: &Cli) -> Option<clap::Error> {
-    use clap::CommandFactory;
     let (group, sub, follow_ups, outcome) = match &cli.command {
         Command::Log(LogArgs {
             command: Some(LogCommand::Add { follow_ups, .. }),
@@ -1686,7 +1685,7 @@ pub fn usage_error(cli: &Cli) -> Option<clap::Error> {
             },
         )
     })?;
-    let mut command = Cli::command();
+    let mut command = <Cli as clap::CommandFactory>::command();
     command.build();
     let found = command
         .find_subcommand_mut(group)?
@@ -1707,6 +1706,29 @@ pub fn command_name(matches: &clap::ArgMatches) -> String {
     while let Some((name, sub)) = current.subcommand() {
         names.push(name);
         current = sub;
+    }
+    names.join(" ")
+}
+
+/// The subcommand path `words` name, such as `entry status`, read from the
+/// command tree rather than the parser, so a command line the parser
+/// refused still names its command: each word that is a subcommand of the
+/// one before is kept, and every other word is skipped. It holds no
+/// argument (retro-findings FR-058).
+pub fn command_path_of(words: &[String]) -> String {
+    let mut command = <Cli as clap::CommandFactory>::command();
+    let mut names = Vec::new();
+    for word in words {
+        if word.starts_with('-') {
+            continue;
+        }
+        if command.get_subcommands().next().is_none() {
+            break;
+        }
+        if let Some(sub) = command.find_subcommand(word).cloned() {
+            names.push(sub.get_name().to_owned());
+            command = sub;
+        }
     }
     names.join(" ")
 }
