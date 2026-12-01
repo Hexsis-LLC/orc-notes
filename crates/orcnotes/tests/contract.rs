@@ -81,8 +81,6 @@ fn shapes() -> Vec<(String, String)> {
             "todo",
             "--part-of",
             "e1",
-            "--blocked-by",
-            "e1",
         ]),
     );
     record(
@@ -1536,7 +1534,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry add child",
-        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry edit",
@@ -1552,7 +1550,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "entry workflow",
-        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry show",
@@ -1581,11 +1579,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ("entry human-note", "{entry:_,human_note:_,version:_}"),
     (
         "entry link",
-        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[_],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[_],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "entry unlink",
-        "{entry:{blocked_by:[_],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
+        "{entry:{blocked_by:[],body:_,created_at:_,deleted:_,drifting:_,has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,parent:_,related_to:[],runs_on:_,session:_,status:_,status_group:_,title:_,updated_at:_,version:_,workflow:_}}",
     ),
     (
         "fog add",
@@ -1613,11 +1611,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "map",
-        "{entry:_,scope:_,sessions:[{entries:[{blocked_by:[],children:[{blocked_by:[_],children:[],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:_,session:_,status:_,status_group:_,title:_}],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:{done:_,open_fog:_,total:_,waiting_on_human:_},session:_,status:_,status_group:_,title:_}],fog:[{entry:_,id:_,reason:_,resolution:_,title:_}],session:_}]}",
+        "{entry:_,scope:_,sessions:[{entries:[{blocked_by:[],children:[{blocked_by:[],children:[],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:_,session:_,status:_,status_group:_,title:_}],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:{done:_,open_fog:_,total:_,waiting_on_human:_},session:_,status:_,status_group:_,title:_}],fog:[{entry:_,id:_,reason:_,resolution:_,title:_}],session:_}]}",
     ),
     (
         "map --entry",
-        "{entry:{blocked_by:[],children:[{blocked_by:[_],children:[],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:_,session:_,status:_,status_group:_,title:_}],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:{done:_,open_fog:_,total:_,waiting_on_human:_},session:_,status:_,status_group:_,title:_},scope:_,sessions:[]}",
+        "{entry:{blocked_by:[],children:[{blocked_by:[],children:[],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:_,session:_,status:_,status_group:_,title:_}],drifting:_,fog:[],has_human_note:_,id:_,needs_human:_,next_by:_,next_step:_,next_step_changed_at:_,rollup:{done:_,open_fog:_,total:_,waiting_on_human:_},session:_,status:_,status_group:_,title:_},scope:_,sessions:[]}",
     ),
     (
         "changes",

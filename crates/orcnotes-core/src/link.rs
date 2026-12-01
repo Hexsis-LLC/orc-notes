@@ -66,21 +66,25 @@ pub(crate) fn apply(
             format!("{id} can't be linked to itself"),
         ));
     }
-    let loop_error = || {
-        Error::new(
-            ErrorCode::LinkLoop,
-            format!(
-                "linking {id} as {} {target} would make a loop",
-                kind.label()
-            ),
-        )
-        .with_details(json!({"entry": id, "kind": kind, "target": target}))
+    // A child finishes before its parent and a blocker before what it
+    // blocks, so a link that makes an entry wait, through any chain of the
+    // two, on something that waits on it can never finish (issue #66).
+    let closing = match kind {
+        LinkKind::PartOf => waiting_chain(conn, target_row, entry_row)?,
+        LinkKind::BlockedBy => waiting_chain(conn, entry_row, target_row)?,
+        LinkKind::RelatedTo => None,
     };
+    if let Some(chain) = closing {
+        return Err(loop_error(
+            conn,
+            (id, entry_row),
+            kind,
+            (target, target_row),
+            chain,
+        )?);
+    }
     match kind {
         LinkKind::PartOf => {
-            if ancestors(conn, target_row)?.contains(&entry_row) {
-                return Err(loop_error());
-            }
             let current: Option<i64> = conn.query_row(
                 "SELECT parent_id FROM entries WHERE id = ?1",
                 [entry_row],
@@ -125,9 +129,6 @@ pub(crate) fn apply(
             Ok(vec![entry_row])
         }
         LinkKind::BlockedBy => {
-            if blocked_closure(conn, target_row)?.contains(&entry_row) {
-                return Err(loop_error());
-            }
             if exists(conn, entry_row, kind, target_row)? {
                 return Err(Error::new(
                     ErrorCode::LinkExists,
@@ -183,38 +184,126 @@ fn exists(conn: &Connection, entry_row: i64, kind: LinkKind, target_row: i64) ->
         .is_some())
 }
 
-/// The row and every ancestor of it through "part of".
-fn ancestors(conn: &Connection, row: i64) -> Result<HashSet<i64>> {
-    let mut seen = HashSet::new();
-    let mut current = Some(row);
-    while let Some(node) = current {
-        if !seen.insert(node) {
-            break;
-        }
-        current = conn.query_row("SELECT parent_id FROM entries WHERE id = ?1", [node], |r| {
-            r.get(0)
-        })?;
-    }
-    Ok(seen)
+/// One link of a chain an entry waits along: `from` is linked as `kind` to
+/// `to`, by row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Waits {
+    from: i64,
+    kind: LinkKind,
+    to: i64,
 }
 
-/// The row and every entry it is transitively blocked by.
-fn blocked_closure(conn: &Connection, row: i64) -> Result<HashSet<i64>> {
-    let mut seen = HashSet::new();
-    let mut stack = vec![row];
-    let mut stmt = conn.prepare_cached(
-        "SELECT target_id FROM links WHERE entry_id = ?1 AND kind = 'blocked_by'",
+/// The chain of existing links along which `later` waits on `earlier`, or
+/// `None` when it doesn't: `earlier` must finish before `later` when it is
+/// a child, through "part of", of `later`, when `later` is blocked by it,
+/// or through any chain of the two. A breadth-first walk, so the chain is
+/// one of the shortest.
+fn waiting_chain(conn: &Connection, earlier: i64, later: i64) -> Result<Option<Vec<Waits>>> {
+    if earlier == later {
+        return Ok(Some(Vec::new()));
+    }
+    let mut came_from: std::collections::HashMap<i64, Waits> = std::collections::HashMap::new();
+    let mut seen = HashSet::from([earlier]);
+    let mut queue = std::collections::VecDeque::from([earlier]);
+    let mut parent = conn.prepare_cached("SELECT parent_id FROM entries WHERE id = ?1")?;
+    let mut blocked = conn.prepare_cached(
+        "SELECT entry_id FROM links WHERE target_id = ?1 AND kind = 'blocked_by' ORDER BY entry_id",
     )?;
-    while let Some(node) = stack.pop() {
-        if !seen.insert(node) {
-            continue;
+    while let Some(node) = queue.pop_front() {
+        let mut next: Vec<(i64, Waits)> = Vec::new();
+        let up: Option<i64> = parent.query_row([node], |r| r.get(0))?;
+        if let Some(up) = up {
+            next.push((
+                up,
+                Waits {
+                    from: node,
+                    kind: LinkKind::PartOf,
+                    to: up,
+                },
+            ));
         }
-        let targets = stmt.query_map([node], |r| r.get::<_, i64>(0))?;
-        for target in targets {
-            stack.push(target?);
+        for waiting in blocked.query_map([node], |r| r.get::<_, i64>(0))? {
+            let waiting = waiting?;
+            next.push((
+                waiting,
+                Waits {
+                    from: waiting,
+                    kind: LinkKind::BlockedBy,
+                    to: node,
+                },
+            ));
+        }
+        for (reached, step) in next {
+            if !seen.insert(reached) {
+                continue;
+            }
+            came_from.insert(reached, step);
+            if reached == later {
+                let mut chain = Vec::new();
+                let mut at = later;
+                while let Some(step) = came_from.get(&at) {
+                    chain.push(*step);
+                    at = if step.kind == LinkKind::PartOf {
+                        step.from
+                    } else {
+                        step.to
+                    };
+                }
+                chain.reverse();
+                return Ok(Some(chain));
+            }
+            queue.push_back(reached);
         }
     }
-    Ok(seen)
+    Ok(None)
+}
+
+/// The `LINK_LOOP` refusal of linking `entry` as `kind` to `target`, which
+/// `chain` would close into a loop. `details.path` lists the chain and the
+/// new link, each `{from, kind, to}`.
+fn loop_error(
+    conn: &Connection,
+    (id, row): (&str, i64),
+    kind: LinkKind,
+    (target, target_row): (&str, i64),
+    chain: Vec<Waits>,
+) -> Result<Error> {
+    let name = |row: i64| -> Result<String> {
+        Ok(version::entry_id(conn.query_row(
+            "SELECT number FROM entries WHERE id = ?1",
+            [row],
+            |r| r.get(0),
+        )?))
+    };
+    let mut steps = Vec::new();
+    for step in chain.into_iter().chain(std::iter::once(Waits {
+        from: row,
+        kind,
+        to: target_row,
+    })) {
+        steps.push((name(step.from)?, step.kind, name(step.to)?));
+    }
+    let described = steps
+        .iter()
+        .map(|(from, kind, to)| format!("{from} {} {to}", kind.label()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(Error::new(
+        ErrorCode::LinkLoop,
+        format!(
+            "linking {id} as {} {target} would make a loop ({described}): a child finishes before its parent and a blocker before what it blocks, so these entries could never finish; link them another way, or unlink one with `orcnotes entry unlink` first",
+            kind.label()
+        ),
+    )
+    .with_details(json!({
+        "entry": id,
+        "kind": kind,
+        "target": target,
+        "path": steps
+            .iter()
+            .map(|(from, kind, to)| json!({"from": from, "kind": kind.stored(), "to": to}))
+            .collect::<Vec<_>>(),
+    })))
 }
 
 /// Links an entry to another, writing a version for each entry it changes.
