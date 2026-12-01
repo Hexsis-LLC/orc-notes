@@ -126,11 +126,19 @@ fn schema_6_triggers() -> String {
             ));
         }
     }
-    // An instruction's number, from the write's scope: the next above every
-    // number, in this machine's slot when it's connected.
+    // An instruction's number, from the write's scope. A machine that isn't
+    // connected takes the next above every number. A connected one numbers
+    // a workspace instruction above every number in its workspace and every
+    // global and harness one, ending in its slot; and a global or harness
+    // instruction, which stays on the machine, above every number, ending in
+    // 0, which no slot is (ADR 0003).
     sql.push_str(
         "CREATE TRIGGER instructions_number AFTER INSERT ON instructions WHEN NEW.number IS NULL
-         BEGIN UPDATE instructions SET number = orcnotes_number((SELECT MAX(number) FROM instructions))
+         BEGIN UPDATE instructions SET number = orcnotes_number(
+                 (SELECT MAX(number) FROM instructions),
+                 (SELECT MAX(number) FROM instructions
+                   WHERE workspace_id = NEW.workspace_id OR workspace_id IS NULL),
+                 NEW.workspace_id IS NULL)
              WHERE rowid = NEW.rowid; END;\n",
     );
     for table in HISTORY_TABLES {
@@ -604,7 +612,7 @@ ALTER TABLE fog_items ADD COLUMN gid TEXT;
 ALTER TABLE instructions ADD COLUMN gid TEXT;
 ALTER TABLE instructions ADD COLUMN number INTEGER;
 UPDATE instructions SET number = id;
-CREATE UNIQUE INDEX instructions_number ON instructions(number);
+CREATE UNIQUE INDEX instructions_number ON instructions(IFNULL(workspace_id, 0), number);
 ALTER TABLE log_lines ADD COLUMN gid TEXT;
 ALTER TABLE instruction_acks ADD COLUMN gid TEXT;
 ALTER TABLE friction_keys ADD COLUMN gid TEXT;

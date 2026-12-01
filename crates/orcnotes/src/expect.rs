@@ -64,9 +64,9 @@ pub fn of(tx: &Transaction<'_>, command: &Command, workspace: Option<i64>) -> Re
                 }))
             },
         )?,
-        (Command::Instructions(args), _) => match &args.command {
+        (Command::Instructions(args), workspace) => match &args.command {
             Some(InstructionsCommand::Edit { id, .. } | InstructionsCommand::Remove { id, .. }) => {
-                instruction(tx, id)?
+                instruction(tx, id, workspace)?
             }
             _ => json!({}),
         },
@@ -146,15 +146,18 @@ fn entry_move(
     }))
 }
 
-/// An instruction's text and cadence before an edit or a removal.
-fn instruction(tx: &Transaction<'_>, id: &str) -> Result<Value> {
+/// An instruction's text and cadence before an edit or a removal, preferring
+/// the workspace's own of that number, as the write does.
+fn instruction(tx: &Transaction<'_>, id: &str, workspace: Option<i64>) -> Result<Value> {
     let Ok(number) = orcnotes_core::instruction::parse_id(id) else {
         return Ok(json!({}));
     };
     Ok(tx
         .query_row(
-            "SELECT text, cadence FROM instructions WHERE number = ?1",
-            [number],
+            "SELECT text, cadence FROM instructions WHERE number = ?1
+               AND (workspace_id = ?2 OR workspace_id IS NULL)
+             ORDER BY workspace_id IS NULL LIMIT 1",
+            params![number, workspace],
             |row| {
                 Ok(json!({
                     "instruction": id,

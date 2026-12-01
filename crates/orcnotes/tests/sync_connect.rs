@@ -542,6 +542,66 @@ mod given_a_machine_with_a_workspace_from_before_it_connects {
     }
 }
 
+mod given_a_machine_with_a_global_instruction_from_before_it_connects {
+    use super::*;
+
+    /// Connects a machine whose global instruction was numbered before it
+    /// connected, and returns the instruction's ID then and the connect.
+    fn act() -> (SyncService, Env, String, Value) {
+        let (service, env, _, token) = added("mac");
+        env.ok(&["init"]);
+        let added = env.json(&[
+            "instructions",
+            "add",
+            "Check the board.",
+            "--layer",
+            "global",
+            "--cadence",
+            "start",
+        ]);
+        let before = added["data"]["instruction"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let connected = env.json(&[
+            "sync",
+            "connect",
+            &service.url(),
+            "--token",
+            &token,
+            "--share-workspaces",
+        ]);
+        (service, env, before, connected)
+    }
+
+    #[test]
+    fn when_it_connects_then_it_lists_the_instruction_as_renumbered() {
+        let (_service, _env, before, connected) = act();
+
+        let moved: Vec<&str> = connected["data"]["renumbered"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|moved| moved["from"].as_str())
+            .collect();
+
+        assert!(moved.contains(&before.as_str()), "{connected}");
+    }
+
+    #[test]
+    fn when_it_connects_then_the_instructions_number_ends_in_0() {
+        let (_service, env, _, _) = act();
+
+        let listed = env.json(&["instructions", "list", "--layer", "global"]);
+
+        let id = listed["data"]["instructions"][0]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(id.ends_with('0'), "{id}");
+    }
+}
+
 #[test]
 fn given_an_address_with_a_password_when_it_connects_then_it_is_refused_as_not_https() {
     let (_service, env, _, token) = added("mac");

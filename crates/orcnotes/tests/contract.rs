@@ -1826,7 +1826,7 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
     ),
     (
         "sync connect",
-        "{connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},shared:[_]}",
+        "{connection:{connected_at:_,machine:{id:_,name:_,slot:_},removed_at:_,service:{id:_,url:_}},renumbered:[{from:_,to:_}],shared:[_]}",
     ),
     (
         "machine add",

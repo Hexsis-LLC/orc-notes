@@ -320,15 +320,16 @@ mod given_a_workspace_on_a_machine_connected_in_slot_3 {
     }
 
     #[test]
-    fn when_an_instruction_is_added_then_its_number_ends_in_3() {
+    fn when_a_workspace_instruction_is_added_then_its_number_ends_in_3() {
         let (mut test, _session) = setup();
+        let workspace = test.workspace.clone();
 
         let added = test.write(|tx| {
             orcnotes_core::instruction::add(
                 tx,
-                orcnotes_core::instruction::Layer::Global,
+                orcnotes_core::instruction::Layer::Workspace,
                 None,
-                None,
+                Some(&workspace),
                 "start".parse().unwrap(),
                 "Check the board.",
                 None,

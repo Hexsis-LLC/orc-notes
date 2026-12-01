@@ -253,8 +253,28 @@ pub fn number_after(highest: i64, slot: Option<u8>) -> i64 {
     }
 }
 
+/// A new instruction's number. Unconnected, the next above `everywhere`,
+/// every instruction's highest. Connected, a global or harness instruction
+/// takes the next above `everywhere` that ends in 0, which no slot is, so it
+/// never meets a synced number; a workspace instruction takes the next above
+/// `around`, the highest in its workspace and among this machine's global
+/// and harness ones, that ends in the machine's slot.
+pub fn instruction_number(
+    everywhere: i64,
+    around: i64,
+    machine_level: bool,
+    slot: Option<u8>,
+) -> i64 {
+    match (slot, machine_level) {
+        (None, _) => everywhere + 1,
+        (Some(_), true) => number_after(everywhere, Some(0)),
+        (Some(slot), false) => number_after(around, Some(slot)),
+    }
+}
+
 /// Adds the functions the schema's triggers call to `conn`:
-/// `orcnotes_gid()`, `orcnotes_fact_gid()`, `orcnotes_number(highest)`,
+/// `orcnotes_gid()`, `orcnotes_fact_gid()`, `orcnotes_number(everywhere,
+/// around, machine_level)`,
 /// `orcnotes_op()`,
 /// `orcnotes_machine()`, and `orcnotes_applied_at()`. A fact's global ID,
 /// for a checkpoint and its items, which the writing machine judged, is
@@ -265,10 +285,19 @@ pub fn register(conn: &Connection) -> Result<()> {
         next_gid().map_err(|error| rusqlite::Error::UserFunctionError(Box::new(error)))
     })?;
     conn.create_scalar_function("orcnotes_fact_gid", 0, flags, |_| Ok(new_gid()))?;
-    conn.create_scalar_function("orcnotes_number", 1, flags, |ctx| {
-        let highest: Option<i64> = ctx.get(0)?;
-        next_number(|slot| Ok(number_after(highest.unwrap_or(0), slot)))
-            .map_err(|error| rusqlite::Error::UserFunctionError(Box::new(error)))
+    conn.create_scalar_function("orcnotes_number", 3, flags, |ctx| {
+        let everywhere: Option<i64> = ctx.get(0)?;
+        let around: Option<i64> = ctx.get(1)?;
+        let machine_level: bool = ctx.get(2)?;
+        next_number(|slot| {
+            Ok(instruction_number(
+                everywhere.unwrap_or(0),
+                around.unwrap_or(0),
+                machine_level,
+                slot,
+            ))
+        })
+        .map_err(|error| rusqlite::Error::UserFunctionError(Box::new(error)))
     })?;
     conn.create_scalar_function("orcnotes_op", 0, flags, |_| Ok(op()))?;
     conn.create_scalar_function("orcnotes_machine", 0, flags, |_| {

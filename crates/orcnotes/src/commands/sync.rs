@@ -28,14 +28,28 @@ pub fn run(command: &SyncCommand) -> CommandResult {
                     connected.shared.join(", ")
                 )
             };
+            let renumbered = if connected.renumbered.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    " It renumbered these instructions, so this machine's global and harness ones stay out of the numbers synced workspaces use: {}.",
+                    connected
+                        .renumbered
+                        .iter()
+                        .map(|moved| format!("{} is now {}", moved.from, moved.to))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                )
+            };
             let connection = &connected.connection;
             Ok(Output::new(
                 json!({
                     "connection": connection_json(connection),
                     "shared": connected.shared,
+                    "renumbered": connected.renumbered,
                 }),
                 format!(
-                    "Connected this machine to {} as {}, in slot {}.{shared} It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
+                    "Connected this machine to {} as {}, in slot {}.{shared}{renumbered} It stays connected until `orcnotes sync disconnect --reason <text>`; `orcnotes sync status` shows every machine.",
                     connection.service.url, connection.machine.name, connection.machine.slot
                 ),
             ))

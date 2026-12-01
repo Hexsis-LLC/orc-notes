@@ -1,0 +1,334 @@
+//! Instruction numbers across machines (sync-service FR-014, ADR 0003): a
+//! connected machine numbers a workspace instruction in its slot within that
+//! workspace, keeps its global and harness instructions in numbers ending in
+//! 0, which no slot takes, and moves the instructions it had before it
+//! connected into those spaces. Each test's workspace starts empty, so the
+//! numbers it shows are the ones the test makes.
+
+mod support;
+
+use orcnotes_core::instruction::{self, Instruction, Layer, Renumbered};
+use orcnotes_core::instruction_read;
+use orcnotes_core::sync::scope::{Machine, Writer};
+use orcnotes_core::sync::snapshot;
+use orcnotes_core::workspace::{InitSource, Workspace};
+use rusqlite::Transaction;
+use support::TestWorkspace;
+
+fn writer(slot: u8) -> Writer {
+    let this = Machine {
+        gid: "0193a1b2-0000-7000-8000-000000000001".to_owned(),
+        name: "mac".to_owned(),
+        slot,
+    };
+    Writer {
+        known: vec![this.clone()],
+        this,
+    }
+}
+
+fn add(
+    tx: &Transaction<'_>,
+    layer: Layer,
+    workspace: Option<&Workspace>,
+) -> orcnotes_core::Result<Instruction> {
+    let harness = matches!(layer, Layer::Harness).then_some("claude-code");
+    instruction::add(
+        tx,
+        layer,
+        harness,
+        workspace,
+        "start".parse().unwrap(),
+        "Check the board.",
+        None,
+    )
+}
+
+/// Stores an instruction in `workspace` numbered `number`, as one received
+/// from another machine is.
+fn receive(test: &mut TestWorkspace, number: i64) -> i64 {
+    let workspace = test.workspace.id;
+    test.write(|tx| {
+        tx.execute(
+            "INSERT INTO instructions (layer, workspace_id, cadence, text, number, created_at, updated_at)
+             VALUES ('workspace', ?1, 'start', 'From the other machine.', ?2, 't', 't')",
+            rusqlite::params![workspace, number],
+        )?;
+        Ok(tx.last_insert_rowid())
+    })
+}
+
+fn number_of(test: &mut TestWorkspace, row: i64) -> String {
+    test.read(|tx| {
+        Ok(tx.query_row(
+            "SELECT 'i' || number FROM instructions WHERE id = ?1",
+            [row],
+            |r| r.get(0),
+        )?)
+    })
+}
+
+mod given_a_machine_connected_in_slot_3 {
+    use super::*;
+
+    fn setup() -> TestWorkspace {
+        let mut test = TestWorkspace::with_source(InitSource::Empty);
+        test.test.store.set_writer(Some(writer(3)));
+        test
+    }
+
+    #[test]
+    fn when_a_workspace_instruction_is_added_then_its_number_ends_in_3() {
+        let mut test = setup();
+        let workspace = test.workspace.clone();
+
+        let added = test.write(|tx| add(tx, Layer::Workspace, Some(&workspace)));
+
+        assert_eq!(added.id, "i3");
+    }
+
+    #[test]
+    fn when_a_global_instruction_is_added_then_its_number_ends_in_0() {
+        let mut test = setup();
+
+        let added = test.write(|tx| add(tx, Layer::Global, None));
+
+        assert_eq!(added.id, "i10");
+    }
+
+    #[test]
+    fn when_a_harness_instruction_is_added_then_its_number_ends_in_0() {
+        let mut test = setup();
+
+        let added = test.write(|tx| add(tx, Layer::Harness, None));
+
+        assert_eq!(added.id, "i10");
+    }
+}
+
+mod given_another_machines_workspace_instruction_i2_on_a_machine_in_slot_1 {
+    use super::*;
+
+    fn setup() -> (TestWorkspace, i64) {
+        let mut test = TestWorkspace::with_source(InitSource::Empty);
+        test.test.store.set_writer(Some(writer(1)));
+        let received = receive(&mut test, 2);
+        (test, received)
+    }
+
+    #[test]
+    fn when_this_machine_adds_one_in_the_workspace_then_it_takes_the_next_number_ending_in_1() {
+        let (mut test, _) = setup();
+        let workspace = test.workspace.clone();
+
+        let added = test.write(|tx| add(tx, Layer::Workspace, Some(&workspace)));
+
+        assert_eq!(added.id, "i11");
+    }
+
+    #[test]
+    fn when_i2_is_looked_up_in_the_workspace_then_it_names_the_received_one() {
+        let (mut test, received) = setup();
+        let workspace = test.workspace.clone();
+
+        let found = test.read(|tx| instruction::get(tx, "i2", Some(&workspace)));
+
+        assert_eq!(found.row_id, received);
+    }
+}
+
+mod given_a_global_and_a_workspace_instruction_both_numbered_i3 {
+    use super::*;
+
+    fn setup() -> (TestWorkspace, i64, i64) {
+        let mut test = TestWorkspace::with_source(InitSource::Empty);
+        let global = test.write(|tx| add(tx, Layer::Global, None)).row_id;
+        test.write(|tx| {
+            tx.execute("UPDATE instructions SET number = 3 WHERE id = ?1", [global])?;
+            Ok(())
+        });
+        let in_workspace = receive(&mut test, 3);
+        (test, global, in_workspace)
+    }
+
+    #[test]
+    fn when_i3_is_looked_up_in_the_workspace_then_it_names_the_workspace_one() {
+        let (mut test, _, in_workspace) = setup();
+        let workspace = test.workspace.clone();
+
+        let found = test.read(|tx| instruction::get(tx, "i3", Some(&workspace)));
+
+        assert_eq!(found.row_id, in_workspace);
+    }
+
+    #[test]
+    fn when_i3_is_looked_up_outside_any_workspace_then_it_names_the_global_one() {
+        let (mut test, global, _) = setup();
+
+        let found = test.read(|tx| instruction::get(tx, "i3", None));
+
+        assert_eq!(found.row_id, global);
+    }
+}
+
+mod given_two_workspaces_each_with_an_instruction_i3 {
+    use super::*;
+    use orcnotes_core::detect::Locator;
+    use orcnotes_core::workspace;
+
+    fn setup() -> (TestWorkspace, Workspace) {
+        let mut test = TestWorkspace::with_source(InitSource::Empty);
+        receive(&mut test, 3);
+        let other = test.write(|tx| {
+            workspace::init(
+                tx,
+                &Locator::Repository("/repos/other".into()),
+                None,
+                &InitSource::Baseline,
+            )
+        });
+        let other_id = other.id;
+        test.write(|tx| {
+            tx.execute(
+                "INSERT INTO instructions (layer, workspace_id, cadence, text, number, created_at, updated_at)
+                 VALUES ('workspace', ?1, 'start', 'Other.', 3, 't', 't')",
+                [other_id],
+            )?;
+            Ok(())
+        });
+        (test, other)
+    }
+
+    #[test]
+    fn when_i3_is_linked_from_the_second_workspace_then_its_reference_names_that_workspace() {
+        let (mut test, other) = setup();
+
+        let reference = test.read(|tx| instruction_read::reference_of_in(tx, "i3", Some(other.id)));
+
+        assert_eq!(reference.workspace, other.name);
+    }
+
+    #[test]
+    fn when_i3_is_linked_from_outside_any_workspace_then_it_is_refused() {
+        let (mut test, _) = setup();
+
+        let refused = test
+            .test
+            .store
+            .read(|tx| instruction_read::reference_of(tx, "i3"))
+            .unwrap_err();
+
+        assert_eq!(refused.code.as_str(), "INSTRUCTION_NOT_FOUND");
+    }
+}
+
+mod given_instructions_made_before_the_machine_connected {
+    use super::*;
+
+    struct Before {
+        test: TestWorkspace,
+        global: i64,
+        harness: i64,
+        workspace_ending_in_0: i64,
+        workspace_kept: i64,
+    }
+
+    /// Unconnected, the machine numbers i1 (global), i2 (harness), and i3
+    /// (workspace), then a workspace instruction moved to i10.
+    fn setup() -> Before {
+        let mut test = TestWorkspace::with_source(InitSource::Empty);
+        let workspace = test.workspace.clone();
+        let global = test.write(|tx| add(tx, Layer::Global, None)).row_id;
+        let harness = test.write(|tx| add(tx, Layer::Harness, None)).row_id;
+        let workspace_kept = test
+            .write(|tx| add(tx, Layer::Workspace, Some(&workspace)))
+            .row_id;
+        let workspace_ending_in_0 = test
+            .write(|tx| add(tx, Layer::Workspace, Some(&workspace)))
+            .row_id;
+        test.write(|tx| {
+            tx.execute(
+                "UPDATE instructions SET number = 10 WHERE id = ?1",
+                [workspace_ending_in_0],
+            )?;
+            Ok(())
+        });
+        Before {
+            test,
+            global,
+            harness,
+            workspace_ending_in_0,
+            workspace_kept,
+        }
+    }
+
+    fn connect(before: &mut Before) -> snapshot::Shared {
+        snapshot::share_all(&mut before.test.test.store, "svc", writer(3)).unwrap()
+    }
+
+    #[test]
+    fn when_it_connects_in_slot_3_then_its_global_instruction_ends_in_0() {
+        let mut before = setup();
+
+        connect(&mut before);
+
+        let global = before.global;
+        assert_eq!(number_of(&mut before.test, global), "i20");
+    }
+
+    #[test]
+    fn when_it_connects_in_slot_3_then_its_harness_instruction_ends_in_0() {
+        let mut before = setup();
+
+        connect(&mut before);
+
+        let harness = before.harness;
+        assert_eq!(number_of(&mut before.test, harness), "i30");
+    }
+
+    #[test]
+    fn when_it_connects_in_slot_3_then_a_workspace_instruction_ending_in_0_ends_in_3() {
+        let mut before = setup();
+
+        connect(&mut before);
+
+        let moved = before.workspace_ending_in_0;
+        assert_eq!(number_of(&mut before.test, moved), "i33");
+    }
+
+    #[test]
+    fn when_it_connects_in_slot_3_then_a_workspace_instruction_not_ending_in_0_keeps_its_number() {
+        let mut before = setup();
+
+        connect(&mut before);
+
+        let kept = before.workspace_kept;
+        assert_eq!(number_of(&mut before.test, kept), "i3");
+    }
+
+    #[test]
+    fn when_it_connects_in_slot_3_then_it_reports_each_renumbering() {
+        let mut before = setup();
+
+        let shared = connect(&mut before);
+
+        let moved = |from: &str, to: &str| Renumbered {
+            from: from.to_owned(),
+            to: to.to_owned(),
+        };
+        assert_eq!(
+            shared.renumbered,
+            vec![moved("i1", "i20"), moved("i2", "i30"), moved("i10", "i33")]
+        );
+    }
+
+    #[test]
+    fn when_it_connects_again_then_nothing_is_renumbered() {
+        let mut before = setup();
+        connect(&mut before);
+
+        let again = snapshot::share_all(&mut before.test.test.store, "svc", writer(3)).unwrap();
+
+        assert!(again.renumbered.is_empty(), "{:?}", again.renumbered);
+    }
+}

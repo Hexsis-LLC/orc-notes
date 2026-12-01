@@ -8,7 +8,7 @@ use crate::instruction::{self, Instruction, Layer};
 use crate::reference::{Reference, Target};
 use crate::workflow_reference::{WorkflowReference, workflow_reference};
 use crate::workspace::{self, Workspace};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::Serialize;
 
 /// An instruction with its reference.
@@ -94,16 +94,35 @@ pub fn workspace_instructions(
 
 /// The workspace a live instruction belongs to, or `None` for a global or
 /// harness one; a removed or missing instruction is `INSTRUCTION_NOT_FOUND`.
-fn find(conn: &Connection, id: &str) -> Result<(Instruction, Option<Workspace>)> {
-    let row = instruction::parse_id(id)?;
-    let workspace_row: Option<Option<i64>> = conn
-        .query_row(
-            "SELECT workspace_id FROM instructions WHERE number = ?1",
-            [row],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let workspace = match workspace_row.flatten() {
+/// Workspace instructions are numbered per workspace, so `i<N>` is looked up
+/// in the workspace `within` names first, then among global and harness
+/// instructions; with no workspace, a number only one instruction has.
+fn find(
+    conn: &Connection,
+    id: &str,
+    within: Option<i64>,
+) -> Result<(Instruction, Option<Workspace>)> {
+    let number = instruction::parse_id(id)?;
+    let holders: Vec<Option<i64>> = {
+        let mut stmt = conn.prepare("SELECT workspace_id FROM instructions WHERE number = ?1")?;
+        stmt.query_map([number], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let holder = match within {
+        Some(workspace) if holders.contains(&Some(workspace)) => Some(workspace),
+        _ if holders.contains(&None) => None,
+        _ if holders.len() == 1 => holders[0],
+        _ if holders.is_empty() => None,
+        _ => {
+            return Err(Error::new(
+                ErrorCode::InstructionNotFound,
+                format!(
+                    "{id} names an instruction in more than one workspace; run the command in the repository of the workspace you mean, or use its full reference"
+                ),
+            ));
+        }
+    };
+    let workspace = match holder {
         Some(workspace_row) => workspace::list(conn)?
             .into_iter()
             .find(|workspace| workspace.id == workspace_row),
@@ -115,7 +134,12 @@ fn find(conn: &Connection, id: &str) -> Result<(Instruction, Option<Workspace>)>
 
 /// The reference of a live instruction, in the form its layer takes.
 pub fn reference_of(conn: &Connection, id: &str) -> Result<Reference> {
-    let (found, workspace) = find(conn, id)?;
+    reference_of_in(conn, id, None)
+}
+
+/// [`reference_of`], looking `id` up in the workspace `within` first.
+pub fn reference_of_in(conn: &Connection, id: &str, within: Option<i64>) -> Result<Reference> {
+    let (found, workspace) = find(conn, id, within)?;
     let host = workspace.map(|w| w.name).unwrap_or_default();
     Ok(Reference::new(host, Target::Instruction(found.id)))
 }
@@ -130,7 +154,15 @@ pub fn resolve(conn: &Connection, reference: &Reference) -> Result<Instruction> 
             format!("'{reference}' doesn't name an instruction"),
         ));
     };
-    let (found, workspace) = find(conn, id)?;
+    let within = if reference.workspace.is_empty() {
+        None
+    } else {
+        workspace::list(conn)?
+            .into_iter()
+            .find(|workspace| workspace.name == reference.workspace)
+            .map(|workspace| workspace.id)
+    };
+    let (found, workspace) = find(conn, id, within)?;
     let expected = workspace.map(|w| w.name).unwrap_or_default();
     if expected != reference.workspace {
         return Err(Error::new(

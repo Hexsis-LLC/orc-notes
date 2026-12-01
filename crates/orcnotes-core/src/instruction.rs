@@ -280,6 +280,78 @@ pub struct Instruction {
 }
 
 /// How an instruction was removed (FR-019).
+/// An instruction given a new number when its machine connected, so global
+/// and harness instructions and synced workspace ones never share a number.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Renumbered {
+    pub from: String,
+    pub to: String,
+}
+
+/// Moves this machine's instructions out of each other's way when it
+/// connects in `slot` (ADR 0003): every global and harness instruction whose
+/// number doesn't end in 0 takes the next numbers that do, above every
+/// instruction's; and every instruction in the workspaces `sharing` whose
+/// number ends in 0 takes the next numbers in that workspace that end in
+/// `slot`. Numbers ending in 0 then stay on this machine, and every number a
+/// shared workspace holds ends in some machine's slot. Each instruction keeps
+/// its global ID, its acknowledgements, and everything else.
+pub fn fit_to_slot(conn: &Connection, slot: u8, sharing: &[i64]) -> Result<Vec<Renumbered>> {
+    let mut renumbered = Vec::new();
+    let highest = |conn: &Connection, workspace: Option<i64>| -> Result<i64> {
+        let sql = match workspace {
+            None => "SELECT IFNULL(MAX(number), 0) FROM instructions",
+            Some(_) => {
+                "SELECT IFNULL(MAX(number), 0) FROM instructions
+                 WHERE workspace_id = ?1 OR workspace_id IS NULL"
+            }
+        };
+        Ok(conn.query_row(sql, rusqlite::params_from_iter(workspace), |row| row.get(0))?)
+    };
+    let mut move_rows = |conn: &Connection,
+                         rows: Vec<(i64, i64)>,
+                         workspace: Option<i64>,
+                         ending: u8|
+     -> Result<()> {
+        for (row, number) in rows {
+            let to = crate::sync::scope::number_after(highest(conn, workspace)?, Some(ending));
+            conn.execute(
+                "UPDATE instructions SET number = ?1 WHERE id = ?2",
+                params![to, row],
+            )?;
+            renumbered.push(Renumbered {
+                from: format!("i{number}"),
+                to: format!("i{to}"),
+            });
+        }
+        Ok(())
+    };
+    let rows = |conn: &Connection, sql: &str, param: Option<i64>| -> Result<Vec<(i64, i64)>> {
+        let mut stmt = conn.prepare(sql)?;
+        let mapped = stmt.query_map(rusqlite::params_from_iter(param), |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok(mapped.collect::<rusqlite::Result<_>>()?)
+    };
+    let local = rows(
+        conn,
+        "SELECT id, number FROM instructions
+         WHERE workspace_id IS NULL AND number % 10 != 0 ORDER BY number",
+        None,
+    )?;
+    move_rows(conn, local, None, 0)?;
+    for workspace in sharing {
+        let ending_in_0 = rows(
+            conn,
+            "SELECT id, number FROM instructions
+             WHERE workspace_id = ?1 AND number % 10 = 0 ORDER BY number",
+            Some(*workspace),
+        )?;
+        move_rows(conn, ending_in_0, Some(*workspace), slot)?;
+    }
+    Ok(renumbered)
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Removal {
     pub removed_at: String,
@@ -370,8 +442,17 @@ fn not_found(id: &str) -> Error {
 /// as missing and refusing a removed one, which can't change again.
 pub fn get(conn: &Connection, id: &str, workspace: Option<&Workspace>) -> Result<Instruction> {
     let number = parse_id(id)?;
+    // Workspace instructions are numbered per workspace: this workspace's
+    // comes before a global or harness one of the same number.
     let instruction = conn
-        .query_row(&format!("{SELECT} WHERE number = ?1"), [number], from_row)
+        .query_row(
+            &format!(
+                "{SELECT} WHERE number = ?1 AND (workspace_id = ?2 OR workspace_id IS NULL)
+                 ORDER BY workspace_id IS NULL LIMIT 1"
+            ),
+            rusqlite::params![number, workspace.map(|workspace| workspace.id)],
+            from_row,
+        )
         .optional()?
         .ok_or_else(|| not_found(id))?;
     if instruction.layer == Layer::Workspace

@@ -11,12 +11,16 @@ use orcnotes_core::{Error, ErrorCode, Result};
 /// The prefix every connect token starts with.
 pub const CONNECT_PREFIX: &str = "ocs_connect_";
 
-/// A connection just made, and the workspaces it shared.
+/// A connection just made, the workspaces it shared, and the instructions it
+/// renumbered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Connected {
     pub connection: Connection,
     /// The workspaces whose snapshots it recorded to send, by name.
     pub shared: Vec<String>,
+    /// The instructions it gave new numbers, so this machine's global and
+    /// harness ones stay out of the numbers synced workspaces use.
+    pub renumbered: Vec<orcnotes_core::instruction::Renumbered>,
 }
 
 /// Connects this machine to the service at `url` with a one-time connect
@@ -124,15 +128,22 @@ pub fn connect_with(
         return Err(error);
     }
     let shared = share_workspaces(files, &connection)?;
-    Ok(Connected { connection, shared })
+    Ok(Connected {
+        connection,
+        shared: shared.workspaces,
+        renumbered: shared.renumbered,
+    })
 }
 
 /// Records a snapshot of every workspace this machine hasn't shared with the
 /// service yet, to send, so the operations that follow have a starting
 /// point on the owner's other machines.
-fn share_workspaces(files: &Files, connection: &Connection) -> Result<Vec<String>> {
+fn share_workspaces(
+    files: &Files,
+    connection: &Connection,
+) -> Result<orcnotes_core::sync::snapshot::Shared> {
     let Some(writer) = settings::writer(files)? else {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     };
     // A machine with no database has nothing to share, and connecting never
     // creates one.
@@ -141,7 +152,7 @@ fn share_workspaces(files: &Files, connection: &Connection) -> Result<Vec<String
         .join(orcnotes_core::store::DATABASE_FILE)
         .exists()
     {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     }
     let mut store = orcnotes_core::Store::open(files.dir())?;
     orcnotes_core::sync::snapshot::share_all(&mut store, &connection.service.id, writer)

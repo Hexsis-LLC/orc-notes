@@ -384,14 +384,24 @@ pub fn apply(conn: &Connection, snapshot: &WorkspaceSnapshot) -> Result<()> {
     Ok(())
 }
 
+/// What connecting shared: the workspaces whose snapshots it recorded, by
+/// name, and the instructions it renumbered first.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Shared {
+    pub workspaces: Vec<String>,
+    pub renumbered: Vec<crate::instruction::Renumbered>,
+}
+
 /// Records a snapshot of every workspace this machine has that it hasn't
 /// shared with the service `service`, in the outbox, in one write by the
-/// connected machine `writer`. It returns the workspaces' names.
+/// connected machine `writer`. Before it takes them, it moves this machine's
+/// instructions into the numbers its slot owns
+/// ([`crate::instruction::fit_to_slot`]).
 pub fn share_all(
     store: &mut crate::Store,
     service: &str,
     writer: crate::sync::scope::Writer,
-) -> Result<Vec<String>> {
+) -> Result<Shared> {
     use crate::sync::operation::{self, Body, MachineInfo, New, Operation, Writer};
     store.set_writer(Some(writer.clone()));
     store.write(|tx| {
@@ -400,7 +410,7 @@ pub fn share_all(
             stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
                 .collect::<rusqlite::Result<_>>()?
         };
-        let mut shared = Vec::new();
+        let mut to_share = Vec::new();
         for (id, gid, name) in workspaces {
             let key = format!("shared:{service}:{gid}");
             let done = tx
@@ -411,9 +421,14 @@ pub fn share_all(
                 )
                 .optional()?
                 .is_some();
-            if done {
-                continue;
+            if !done {
+                to_share.push((id, gid, name, key));
             }
+        }
+        let sharing: Vec<i64> = to_share.iter().map(|(id, ..)| *id).collect();
+        let renumbered = crate::instruction::fit_to_slot(tx, writer.this.slot, &sharing)?;
+        let mut shared = Vec::new();
+        for (id, gid, name, key) in to_share {
             let body = Body {
                 v: operation::BODY_VERSION,
                 session: None,
@@ -449,7 +464,10 @@ pub fn share_all(
             )?;
             shared.push(name);
         }
-        Ok(shared)
+        Ok(Shared {
+            workspaces: shared,
+            renumbered,
+        })
     })
 }
 
