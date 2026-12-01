@@ -50,6 +50,13 @@
 			gap: var(--space-2);
 		}
 	}
+	/* A 360 px window tightens them to 4, so every control stays and the
+	   breadcrumb keeps room for the current crumb. */
+	@media (max-width: 399.98px) {
+		.top {
+			gap: var(--space-1);
+		}
+	}
 	.crumbs {
 		flex: 1;
 		min-width: 0;

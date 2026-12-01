@@ -116,6 +116,11 @@
 		.live:not(.failing) {
 			display: none;
 		}
+		.refresh {
+			width: var(--control);
+			padding: 0;
+			justify-content: center;
+		}
 	}
 	.spin.running {
 		animation: turn 600ms var(--ease-out);

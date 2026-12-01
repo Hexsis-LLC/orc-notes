@@ -201,6 +201,18 @@ for (const platform of platforms) {
 			expect((await box(current)).width).toBeGreaterThan(24);
 		});
 
+		test('Then Forward is still in the toolbar for the keyboard', async ({ page }) => {
+			await expect(toolbarOf(page).getByRole('button', { name: 'Forward' })).toBeVisible();
+		});
+
+		test('Then the levels folded out of the breadcrumb are still in its menu', async ({ page }) => {
+			await expect(
+				page
+					.getByRole('navigation', { name: 'Breadcrumb' })
+					.getByRole('button', { name: /more level/ })
+			).toBeVisible();
+		});
+
 		test('Then the gutter is 16 px', async ({ page }) => {
 			const gutter = await page.evaluate(() =>
 				getComputedStyle(document.documentElement).getPropertyValue('--gutter').trim()

@@ -47,13 +47,6 @@
 	.history:first-child {
 		margin-left: calc((var(--control) - 16px) / -2);
 	}
-	/* In the narrowest toolbar, Forward gives its room to the breadcrumb;
-	   Cmd+] still goes forward (FR-009). */
-	@container toolbar (max-width: 399.98px) {
-		button:last-child {
-			display: none;
-		}
-	}
 	button {
 		display: inline-flex;
 		align-items: center;
@@ -78,5 +71,16 @@
 	button:focus-visible {
 		outline: 2px solid var(--accent);
 		outline-offset: 1px;
+	}
+	/* In the narrowest toolbar, Back and Forward close up and take 24 px
+	   each, so both stay for the keyboard and the breadcrumb keeps its room
+	   (FR-009). */
+	@container toolbar (max-width: 399.98px) {
+		.history {
+			gap: 0;
+		}
+		button {
+			width: calc(var(--control) - var(--space-1));
+		}
 	}
 </style>

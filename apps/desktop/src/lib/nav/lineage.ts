@@ -143,11 +143,11 @@ export function crumbsShown(width: number): number {
 }
 
 /**
- * Whether a breadcrumb `width` px wide has room for the "…" menu beside the
- * current crumb. Below it, the current crumb shows alone: the Menu button
- * still carries what waits on you, and Back still goes up a level.
+ * Whether a breadcrumb `width` px wide has room for the "…" menu's waiting
+ * mark. Below it the menu shows "…" alone, still naming what waits on you
+ * in its accessible name, so the current crumb keeps its room.
  */
-export function crumbsFoldFits(width: number): boolean {
+export function crumbsFoldMarksWaiting(width: number): boolean {
 	return width >= 160;
 }
 
