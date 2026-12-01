@@ -6,16 +6,10 @@ import type { Platform } from './open';
 
 const broken: Record<string, string> = {
 	'the workspace cards': 'P3',
-	'Waiting on you': 'P3',
 	'the Instructions screen': 'P3',
 	'the list': 'P3',
-	Kanban: 'P3',
-	'the map': 'P3',
-	"an entry's map": 'P3',
-	"a session's map": 'P3',
 	'the activity feed': 'P3',
 	"a workspace's Instructions tab": 'P3',
-	"a session's Log tab": 'P3',
 	'an entry': 'P3',
 	"an entry's human note": 'P3'
 };

@@ -99,6 +99,9 @@ function findProblems(scrollBoxes: string[]): string[] {
 			const clipsX = parentStyle.overflowX !== 'visible';
 			const clipsY = parentStyle.overflowY !== 'visible';
 			if (scrollBox(parent) && clipsX) sideways = true;
+			// Text an ancestor truncates with an ellipsis is cut on purpose; the
+			// ancestor is checked as an item itself.
+			if (clipsX && parentStyle.textOverflow === 'ellipsis') sideways = true;
 			if (clipsX && !sideways) {
 				if (rect.left < edge.left - tolerance || rect.right > edge.right + tolerance)
 					problems.push(`${describe(element)} sticks out of ${describe(parent).split(' ')[0]}`);
