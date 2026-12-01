@@ -5,7 +5,6 @@
 import type { Platform } from './open';
 
 const broken: Record<string, string> = {
-	'the workspace cards': 'P3',
 	'the Instructions screen': 'P3',
 	'the list': 'P3',
 	'the activity feed': 'P3',
