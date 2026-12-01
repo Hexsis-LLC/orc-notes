@@ -176,6 +176,15 @@ Two reviews of `7b878ff` (standards and spec; logic and security) found 7 Medium
 - **Reconnect waits** start again from one second only after a stream that sent `hello` or stayed up past the silence limit. The new silence test found that ureq reports a read timeout inside an I/O error of kind `Other`, so silence was being reported as a dropped connection; `stream::silence_or` now looks inside.
 - The Lows: a failed connect removes the token it stored; an address with user info is refused; `machine add` takes no session, since a machine belongs to no workspace (ADR 0004 note); machine-level writes carry no workspace; `workspace link` links only a workspace received from another machine whose remote matches; `--follow-up-runs-on`; `runs_on` is always printed; contract pins for `machine add`, `workspace link`, and `sync connect`; the Cloudflare section; Slot, Global ID, and Outbox in the glossary; `ActionButton`'s `type`; ADR notes moved to their right place; and each `--reason`'s help says where it's kept.
 
+### Review round 2 (PR #77)
+
+One review of `9b199fc` found 3 Medium and 5 Low issues.
+
+- **Snapshots could be steered** (`bdc98ec`): a crafted column name turned the insert into an upsert of any local row. `snapshot::apply` now checks the snapshot against this machine's own schema first, and `command_of` resolves every `Ref` only within the operation's workspace. The review's `pwned` case is a test.
+- **Connecting is all or nothing** (`a2a4361`): the share, the renumbering, and `sync.json` and `sync-token` are written in one transaction, so a failure after the service took the connect token leaves the machine unconnected, and says the token is used up. Chosen over retrying the share on later writes, since a half-connected machine would record operations no other machine can receive.
+- **Old instruction numbers** (`a2a4361`): renumbering backs up with `VACUUM INTO`, keeps each move in `instruction_renumbers`, and refuses an old short ID with `INSTRUCTION_RENUMBERED`. A workspace instruction ending in 0 now moves to the next number in its workspace that doesn't end in 0, not one in the slot, so the plan is known before the service gives the slot and can be shown first. The owner allowed the app to renumber on connect, shown first ("Allow it, shown first", 2026-12-01).
+- The Lows: `expect` and `effects` typed in the core (`c9d44ae`); unknown fields refused (`7364102`); the wording of decision 4 (`b48ea5a`); a CLI disconnect shown at once (`be8bbb7`); and the app sending exactly what it showed (`a2a4361`).
+
 ### Open questions for later phases
 
 - **Phase 3, the app applying operations:** replay runs command code in the `orcnotes` library. The app either links that library or the replay moves into the core (ADR 0019).
