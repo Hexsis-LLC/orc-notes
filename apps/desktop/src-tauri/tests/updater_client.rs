@@ -1,0 +1,217 @@
+//! The updater's HTTP client (ADR 0011): a connect timeout short enough that
+//! an address that never answers is left for the next one in seconds, not
+//! macOS's 75, and a read timeout that fails a download that stops sending
+//! but never one that arrives slowly. Every server here listens on loopback;
+//! nothing leaves the machine.
+
+#![cfg(target_os = "macos")]
+
+use orcnotes_desktop::updater::{self, TIMEOUTS, Timeouts};
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::time::{Duration, Instant};
+
+mod given_a_host_whose_first_address_never_answers {
+    use super::*;
+
+    fn setup() -> Host {
+        let live = serve(|mut stream| {
+            let _ = stream.write_all(&response(b"ok"));
+        });
+        Host::new(&[never_answers(live.port()), live])
+    }
+
+    mod when_the_updater_fetches_from_it {
+        use super::*;
+
+        fn act() -> (Result<Vec<u8>, reqwest::Error>, Duration) {
+            let host = setup();
+            let started = Instant::now();
+            let fetched = fetch(&host, TIMEOUTS);
+            (fetched, started.elapsed())
+        }
+
+        #[test]
+        fn then_the_next_address_answers() {
+            assert_eq!(act().0.unwrap(), b"ok");
+        }
+
+        #[test]
+        fn then_it_moves_on_within_the_connect_timeout() {
+            assert!(act().1 < TIMEOUTS.connect);
+        }
+    }
+}
+
+mod given_a_host_that_never_answers {
+    use super::*;
+
+    fn setup() -> Host {
+        Host::new(&[never_answers(free_port())])
+    }
+
+    mod when_the_updater_fetches_from_it {
+        use super::*;
+
+        fn act() -> reqwest::Error {
+            let timeouts = Timeouts {
+                connect: Duration::from_millis(500),
+                read: Duration::from_secs(60),
+            };
+            fetch(&setup(), timeouts).unwrap_err()
+        }
+
+        #[test]
+        fn then_it_fails_as_a_timeout() {
+            assert!(act().is_timeout());
+        }
+
+        #[test]
+        fn then_the_person_is_told_to_check_their_connection_and_try_again() {
+            let explained = updater::explain(&act().into(), "press Update app");
+
+            assert!(
+                explained.contains("Check your internet connection")
+                    && explained.contains("press Update app to try again"),
+                "{explained}"
+            );
+        }
+    }
+}
+
+mod given_a_download_that_stops_partway {
+    use super::*;
+
+    fn setup() -> Host {
+        Host::new(&[serve(|mut stream| {
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nten bytes!");
+            // Holds the connection open and sends nothing more.
+            std::thread::sleep(Duration::from_secs(10));
+        })])
+    }
+
+    #[test]
+    fn when_the_updater_reads_it_then_it_fails_as_a_timeout() {
+        let timeouts = Timeouts {
+            connect: Duration::from_secs(5),
+            read: Duration::from_millis(300),
+        };
+
+        assert!(fetch(&setup(), timeouts).unwrap_err().is_timeout());
+    }
+}
+
+mod given_a_download_that_arrives_slowly_but_steadily {
+    use super::*;
+
+    const BODY: &[u8] = b"twelve bytes";
+
+    fn setup() -> Host {
+        Host::new(&[serve(|mut stream| {
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", BODY.len());
+            let _ = stream.write_all(head.as_bytes());
+            for byte in BODY {
+                std::thread::sleep(Duration::from_millis(100));
+                let _ = stream.write_all(&[*byte]);
+            }
+        })])
+    }
+
+    // The whole download takes three times the read timeout.
+    #[test]
+    fn when_the_updater_reads_it_then_every_byte_arrives() {
+        let timeouts = Timeouts {
+            connect: Duration::from_secs(5),
+            read: Duration::from_millis(400),
+        };
+
+        assert_eq!(fetch(&setup(), timeouts).unwrap(), BODY);
+    }
+}
+
+/// A host name the client resolves to the given addresses, in order, as
+/// GitHub's release download host resolves to four.
+struct Host {
+    url: String,
+    addresses: Vec<SocketAddr>,
+}
+
+impl Host {
+    const NAME: &str = "release-assets.test";
+
+    fn new(addresses: &[SocketAddr]) -> Host {
+        Host {
+            url: format!(
+                "http://{}:{}/update.tar.gz",
+                Host::NAME,
+                addresses[0].port()
+            ),
+            addresses: addresses.to_vec(),
+        }
+    }
+}
+
+/// Fetches `host`'s URL with the updater's client and `timeouts`.
+fn fetch(host: &Host, timeouts: Timeouts) -> Result<Vec<u8>, reqwest::Error> {
+    // The provider the plugin installs before its first request.
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let builder = reqwest::ClientBuilder::new()
+        .no_proxy()
+        .resolve_to_addrs(Host::NAME, &host.addresses);
+    let client = updater::client(builder, timeouts).build()?;
+    tauri::async_runtime::block_on(async {
+        let response = client.get(&host.url).send().await?;
+        Ok(response.bytes().await?.to_vec())
+    })
+}
+
+/// An address on loopback that never answers. macOS routes all of 127/8 to
+/// `lo0` but gives it only 127.0.0.1, so a connection to 127.0.0.2 sits in
+/// SYN_SENT, as the one to GitHub's dead address did, without leaving the
+/// machine.
+fn never_answers(port: u16) -> SocketAddr {
+    SocketAddr::from(([127, 0, 0, 2], port))
+}
+
+/// Serves every connection on a new loopback port with `respond`, after
+/// reading the request's head.
+fn serve(respond: fn(TcpStream)) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                read_head(&mut stream);
+                respond(stream);
+            });
+        }
+    });
+    address
+}
+
+fn read_head(stream: &mut TcpStream) {
+    let mut head = Vec::new();
+    let mut byte = [0; 1];
+    while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).is_ok_and(|read| read == 1) {
+        head.push(byte[0]);
+    }
+}
+
+fn response(body: &[u8]) -> Vec<u8> {
+    let mut response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )
+    .into_bytes();
+    response.extend_from_slice(body);
+    response
+}
+
+/// A loopback port nothing listens on.
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}

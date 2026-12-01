@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-ee4e88bb79180c82e890dbfde382395c",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "916cbd413764c7d76fc7040f48668559d8d5a76b337909b75055e1005e1885f9",
+  "baseCommit": "d8b0765a8f6002f8d5f8438b6c5c1cbac6af01c3",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/updater-connect-timeout.json",
+      "sha256": "98839a746aae6f018cc5ffdd2bfd1b4d286b51f7114ada9b64651e24a73eb57d"
+    }
+  ]
+}

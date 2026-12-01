@@ -497,6 +497,23 @@ describe('Given Settings opened again while an update downloads', () => {
 	});
 });
 
+describe('Given an update started that has no bytes yet', () => {
+	beforeEach(async () => {
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () =>
+				updateStatus(true, undefined, { state: 'installing', downloaded: 0, total: null })
+		});
+		await show();
+	});
+
+	afterEach(() => clearMocks());
+
+	// It waits on GitHub, so it doesn't claim a download that hasn't begun.
+	it('Then the live region says it is connecting', () => {
+		expect(updateStage()).toContain('Connecting to GitHub');
+	});
+});
+
 describe('Given Settings opened again after an update installed', () => {
 	beforeEach(async () => {
 		backend(found, skill(true, '0.2.0'), {
@@ -636,6 +653,11 @@ describe('Given Settings reopened while another window installs an update', () =
 			const button = screen.getByRole('button', { name: 'Update app' }) as HTMLButtonElement;
 
 			expect(button.disabled).toBe(false);
+		});
+
+		// Not a "Downloading" that never moves: this window says why too.
+		it('Then the live region says why it failed', () => {
+			expect(updateStage()).toContain('the download failed');
 		});
 	});
 });
