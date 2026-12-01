@@ -146,6 +146,22 @@ fn work(env: &Env) {
         "--text",
         "Say what you did, briefly.",
     ]);
+    // A global instruction, changed from inside the checkout: its
+    // operations name no workspace, and replay finds the session's.
+    let global = id(
+        s1(&[
+            "instructions",
+            "add",
+            "Tidy up.",
+            "--layer",
+            "global",
+            "--cadence",
+            "every:50",
+        ]),
+        "instruction",
+    );
+    s1(&["instructions", "edit", &global, "--text", "Tidy up after."]);
+    s1(&["instructions", "remove", &global, "--reason", "Not needed."]);
     s1(&["workflow", "create", "review"]);
     s1(&[
         "workflow", "status", "add", "review", "shipped", "--group", "done",

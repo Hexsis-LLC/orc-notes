@@ -902,6 +902,70 @@ mod given_a_connected_machine {
     }
 
     #[test]
+    fn when_a_global_instruction_is_edited_in_the_checkout_then_its_operation_names_no_workspace() {
+        let connected = connected();
+        let added = connected.run(&[
+            S1,
+            "s1",
+            "instructions",
+            "add",
+            "Check.",
+            "--layer",
+            "global",
+            "--cadence",
+            "every:9",
+        ]);
+        let id = added["data"]["instruction"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        connected.run(&[
+            S1,
+            "s1",
+            "instructions",
+            "edit",
+            &id,
+            "--text",
+            "Check twice.",
+        ]);
+
+        assert_eq!(last(&connected.env)["workspace"], Value::Null);
+    }
+
+    #[test]
+    fn when_a_workspace_instruction_is_edited_then_its_operation_names_the_workspace() {
+        let connected = connected();
+        let added = connected.run(&[
+            S1,
+            "s1",
+            "instructions",
+            "add",
+            "Check.",
+            "--layer",
+            "workspace",
+            "--cadence",
+            "every:9",
+        ]);
+        let id = added["data"]["instruction"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        connected.run(&[
+            S1,
+            "s1",
+            "instructions",
+            "edit",
+            &id,
+            "--text",
+            "Check twice.",
+        ]);
+
+        assert!(last(&connected.env)["workspace"].is_string());
+    }
+
+    #[test]
     fn when_an_instruction_is_removed_then_it_records_it() {
         let connected = connected();
         let added = connected.run(&[

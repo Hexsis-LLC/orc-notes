@@ -295,6 +295,33 @@ pub fn in_workspace(command: &Command) -> bool {
     }
 }
 
+/// The workspace the write `command` acts in, when run in `located`'s
+/// checkout: `located` for a write that acts in one, and none for a
+/// machine-level write, so its envelope names no workspace. An instruction's
+/// edit or removal acts where the instruction lives: a global or harness
+/// one is machine-level even when edited from inside a checkout.
+pub fn acting_workspace<'w>(
+    conn: &Connection,
+    command: &Command,
+    located: Option<&'w orcnotes_core::workspace::Workspace>,
+) -> Result<Option<&'w orcnotes_core::workspace::Workspace>> {
+    if !in_workspace(command) {
+        return Ok(None);
+    }
+    if let Command::Instructions(InstructionsArgs {
+        command: Some(InstructionsCommand::Edit { id, .. } | InstructionsCommand::Remove { id, .. }),
+        ..
+    }) = command
+    {
+        let machine_level = orcnotes_core::instruction::get(conn, id, located)
+            .is_ok_and(|found| found.workspace_id.is_none());
+        if machine_level {
+            return Ok(None);
+        }
+    }
+    Ok(located)
+}
+
 /// The operation of the write `command`, every row it names read now, before
 /// the write runs; `None` for a write that records none.
 pub fn operation_of(naming: &Naming<'_>, command: &Command) -> Result<Option<Operation>> {

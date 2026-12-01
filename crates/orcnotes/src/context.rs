@@ -129,22 +129,29 @@ impl Context {
             // The operation names every row before the write changes them.
             let draft = match (&recording, &before) {
                 (Some((command, prepared)), Some(before)) => {
-                    let in_workspace = crate::operations::map::in_workspace(command);
-                    let workspace = located.as_ref().filter(|_| in_workspace);
+                    // Names resolve in this checkout's workspace, as the
+                    // write's own do; the envelope names a workspace only
+                    // when the write acts in one.
+                    let acting =
+                        crate::operations::map::acting_workspace(tx, command, located.as_ref())?;
                     let naming = crate::operations::map::Naming {
                         conn: tx,
-                        workspace: workspace.map(|found| found.id),
+                        workspace: located.as_ref().map(|found| found.id),
                         session: session.as_deref(),
                         carry_out: &carry_out,
                         human_notes: prepared.human_notes.as_deref(),
                     };
                     Some(crate::operations::Draft {
                         operation: crate::operations::map::operation_of(&naming, command),
-                        workspace: match workspace {
+                        workspace: match acting {
                             Some(found) => workspace::gid(tx, found)?,
                             None => None,
                         },
-                        expect: crate::expect::of(tx, command, workspace.map(|found| found.id))?,
+                        expect: crate::expect::of(
+                            tx,
+                            command,
+                            located.as_ref().map(|found| found.id),
+                        )?,
                         before: before.clone(),
                     })
                 }
@@ -199,14 +206,28 @@ impl Context {
     }
 
     /// A replay's workspace: the one the operation names by global ID,
-    /// found by its name here, or the one the operation creates.
+    /// found by its name here, or the one the operation creates; for a
+    /// machine-level write, which names none, its acting session's.
     fn replay_locator(&self, replaying: &crate::operations::Replaying) -> Result<Locator> {
-        let found = match (&replaying.workspace_gid, &self.store) {
-            (Some(gid), Some(store)) => store
+        let found = match (
+            &replaying.workspace_gid,
+            &replaying.session_gid,
+            &self.store,
+        ) {
+            (Some(gid), _, Some(store)) => store
                 .connection()
                 .query_row("SELECT name FROM workspaces WHERE gid = ?1", [gid], |row| {
                     row.get::<_, String>(0)
                 })
+                .ok(),
+            (None, Some(session), Some(store)) => store
+                .connection()
+                .query_row(
+                    "SELECT w.name FROM sessions s JOIN workspaces w ON w.id = s.workspace_id
+                     WHERE s.gid = ?1",
+                    [session],
+                    |row| row.get::<_, String>(0),
+                )
                 .ok(),
             _ => None,
         };

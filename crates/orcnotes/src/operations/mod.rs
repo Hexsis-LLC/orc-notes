@@ -360,6 +360,9 @@ pub struct Replaying {
     pub workspace_gid: Option<String>,
     /// The workspace's name and Git remote, when the operation creates it.
     pub created: Option<(String, Option<String>)>,
+    /// The acting session, by global ID: a machine-level write names no
+    /// workspace, but its session is found in the session's own.
+    pub session_gid: Option<String>,
 }
 
 /// After a replayed write runs in `tx`: checks that it raised exactly the
@@ -506,6 +509,7 @@ pub fn replay(
             }
             _ => None,
         },
+        session_gid: operation.common(|common| common.session.as_ref().map(|r| r.gid.clone())),
     };
     let mut ctx = crate::context::Context::replaying(
         replayed.session,
