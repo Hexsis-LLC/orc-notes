@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "operationId": "quick-393192970d506790858b7ca173fb31f8",
+  "kind": "quick",
+  "status": "completed",
+  "approvalDigest": "7d51109b238ffbb09b925535a1e0d0bf141bdc64372d6d263bb1c86cb98bb185",
+  "baseCommit": "e3ff90879f24ec281f2dc2ad64f09a13ad1fab16",
+  "artifacts": [
+    {
+      "path": ".cadre/quick/release-version-0-3-2.json",
+      "sha256": "e26c0135fa4df05268904c2ac413fd80ae6a6654aa26dfc0210dbd7e86ad3604"
+    }
+  ]
+}
