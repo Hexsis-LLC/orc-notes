@@ -42,12 +42,25 @@ pub enum ItemKind {
     Drifting,
     /// A live unfinished entry with no next step.
     NextStepMissing,
+    /// A live unfinished entry whose next step the human takes, in a status
+    /// that doesn't need the human (retro-findings FR-031).
+    HumanStepMisplaced,
+    /// A live unfinished entry one of whose blockers finished or was deleted
+    /// since its next step last changed and the previous checkpoint opened
+    /// (retro-findings FR-038, issue #64).
+    BlockerFinished,
+    /// A live unfinished entry whose revisit time has passed, once per
+    /// revisit time (retro-findings FR-036).
+    RevisitDue,
     /// A live unfinished entry named by a covered log line, with no
     /// entry-level change since the latest such line.
     EntryNotUpdated,
     /// A live unfinished entry with a version written or a log line naming
     /// it since its next step last changed.
     NextStepStale,
+    /// A live unfinished entry with open checklist items, raised beside any
+    /// other item about the entry (retro-findings FR-017).
+    ChecklistOpen,
     /// An open fog item of the session.
     OpenFog,
     /// A covered log line of the session that created no follow-up.
@@ -57,12 +70,16 @@ pub enum ItemKind {
 }
 
 impl ItemKind {
-    pub const ALL: [ItemKind; 8] = [
+    pub const ALL: [ItemKind; 12] = [
         ItemKind::Overdue,
         ItemKind::Drifting,
         ItemKind::NextStepMissing,
+        ItemKind::HumanStepMisplaced,
+        ItemKind::BlockerFinished,
+        ItemKind::RevisitDue,
         ItemKind::EntryNotUpdated,
         ItemKind::NextStepStale,
+        ItemKind::ChecklistOpen,
         ItemKind::OpenFog,
         ItemKind::LogLine,
         ItemKind::Friction,
@@ -74,8 +91,12 @@ impl ItemKind {
             ItemKind::Overdue => "overdue",
             ItemKind::Drifting => "drifting",
             ItemKind::NextStepMissing => "next_step_missing",
+            ItemKind::HumanStepMisplaced => "human_step_misplaced",
+            ItemKind::BlockerFinished => "blocker_finished",
+            ItemKind::RevisitDue => "revisit_due",
             ItemKind::EntryNotUpdated => "entry_not_updated",
             ItemKind::NextStepStale => "next_step_stale",
+            ItemKind::ChecklistOpen => "checklist_open",
             ItemKind::OpenFog => "open_fog",
             ItemKind::LogLine => "log_line",
             ItemKind::Friction => "friction",
@@ -87,9 +108,15 @@ impl ItemKind {
     /// FR-035).
     pub fn outcomes(self) -> &'static [Outcome] {
         match self {
-            ItemKind::Overdue | ItemKind::Drifting | ItemKind::NextStepMissing => &[],
+            ItemKind::Overdue
+            | ItemKind::Drifting
+            | ItemKind::NextStepMissing
+            | ItemKind::HumanStepMisplaced
+            | ItemKind::RevisitDue => &[],
+            ItemKind::BlockerFinished => &[Outcome::StillCurrent],
             ItemKind::EntryNotUpdated => &[Outcome::NoUpdateNeeded],
             ItemKind::NextStepStale => &[Outcome::StillCurrent],
+            ItemKind::ChecklistOpen => &[Outcome::StillOpen],
             ItemKind::OpenFog => &[Outcome::StillOpen],
             ItemKind::LogLine => &[Outcome::NoPromise, Outcome::FollowUp],
             ItemKind::Friction => &[Outcome::NoFriction, Outcome::Recorded],
@@ -579,13 +606,20 @@ fn compute(
                 (SELECT MAX(l.written_at) FROM log_line_entries le
                    JOIN log_lines l ON l.id = le.log_line_id
                   WHERE le.entry_id = e.id AND le.log_line_id > ?2 AND l.session_id = ?1),
-                {}, e.revisit_at
+                {}, e.revisit_at,
+                (IFNULL(e.next_by, '') = 'human' AND st.needs_human = 0),
+                {},
+                {},
+                (SELECT COUNT(*) FROM entry_checklist_items c
+                  WHERE c.entry_id = e.id AND c.state = 'open')
            FROM entries e
            JOIN statuses st ON st.id = e.status_id
           WHERE e.session_id = ?1 AND e.deleted_at IS NULL AND st.status_group != 'done'
           ORDER BY e.number",
         *drift::COLUMNS,
-        *STALE_SQL
+        *STALE_SQL,
+        BLOCKER_FINISHED_SINCE_CHECKPOINT_SQL,
+        REVISIT_DUE_SQL
     );
     let mut stmt = conn.prepare_cached(&sql)?;
     let rows = stmt.query_map(params![session.id, covered_after], |row| {
@@ -599,6 +633,10 @@ fn compute(
                 latest_covered_line: row.get(6)?,
                 stale: row.get(7)?,
                 revisit_at: row.get(8)?,
+                human_step_misplaced: row.get(9)?,
+                blocker_finished: row.get(10)?,
+                revisit_due: row.get(11)?,
+                open_checklist_items: row.get(12)?,
             },
         ))
     })?;
@@ -607,6 +645,14 @@ fn compute(
         if let Some(kind) = facts.kind() {
             items.push(NewItem {
                 kind,
+                entry: Some(entry),
+                fog: None,
+                log_line: None,
+            });
+        }
+        if facts.open_checklist_items > 0 {
+            items.push(NewItem {
+                kind: ItemKind::ChecklistOpen,
                 entry: Some(entry),
                 fog: None,
                 log_line: None,
@@ -664,6 +710,36 @@ static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     )
 });
 
+/// Whether a blocker of the entry `e` finished or was deleted since `e`'s
+/// next step last changed: what keeps a `blocker_finished` item pending.
+const BLOCKER_FINISHED_SQL: &str = "EXISTS (SELECT 1 FROM links lk
+         JOIN entries b ON b.id = lk.target_id
+         JOIN statuses bs ON bs.id = b.status_id
+        WHERE lk.entry_id = e.id AND lk.kind = 'blocked_by'
+          AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)
+          AND b.updated_at > COALESCE(e.next_step_changed_at, ''))";
+
+/// [`BLOCKER_FINISHED_SQL`], and since the session `?1`'s latest
+/// checkpoint opened: what raises a `blocker_finished` item, once per
+/// blocker (retro-findings FR-038).
+const BLOCKER_FINISHED_SINCE_CHECKPOINT_SQL: &str = "EXISTS (SELECT 1 FROM links lk
+         JOIN entries b ON b.id = lk.target_id
+         JOIN statuses bs ON bs.id = b.status_id
+        WHERE lk.entry_id = e.id AND lk.kind = 'blocked_by'
+          AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)
+          AND b.updated_at > COALESCE(e.next_step_changed_at, '')
+          AND b.updated_at > COALESCE(
+                (SELECT MAX(pk.opened_at) FROM checkpoints pk WHERE pk.session_id = ?1), ''))";
+
+/// Whether the entry `e`'s revisit time has passed with no earlier
+/// `revisit_due` item raised for it since that time.
+const REVISIT_DUE_SQL: &str = "(e.revisit_at IS NOT NULL
+          AND e.revisit_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+          AND NOT EXISTS (SELECT 1 FROM checkpoint_items ri
+                JOIN checkpoints rk ON rk.id = ri.checkpoint_id
+               WHERE ri.entry_id = e.id AND ri.kind = 'revisit_due'
+                 AND rk.opened_at >= e.revisit_at))";
+
 /// What decides the kind of an entry's item.
 struct EntryFacts {
     no_next_step: bool,
@@ -674,6 +750,10 @@ struct EntryFacts {
     stale: bool,
     /// When the entry is parked until, if it is (retro-findings FR-034).
     revisit_at: Option<String>,
+    human_step_misplaced: bool,
+    blocker_finished: bool,
+    revisit_due: bool,
+    open_checklist_items: i64,
 }
 
 impl EntryFacts {
@@ -694,6 +774,12 @@ impl EntryFacts {
             Some(ItemKind::Drifting)
         } else if self.no_next_step {
             Some(ItemKind::NextStepMissing)
+        } else if self.human_step_misplaced {
+            Some(ItemKind::HumanStepMisplaced)
+        } else if self.blocker_finished {
+            Some(ItemKind::BlockerFinished)
+        } else if self.revisit_due {
+            Some(ItemKind::RevisitDue)
         } else if self
             .latest_covered_line
             .as_deref()
@@ -1052,6 +1138,41 @@ impl Ways {
                 next_step::next_command(subject, session),
                 vec![outcome("still-current")],
             ),
+            ItemKind::HumanStepMisplaced => (
+                format!(
+                    "orcnotes entry next {subject} --next-step <text> --next-by agent --session {session}"
+                ),
+                vec![
+                    format!(
+                        "orcnotes entry status {subject} <status> --human-note-file <path> --next-step <text> --next-by human --session {session}"
+                    ),
+                    finish,
+                ],
+            ),
+            ItemKind::BlockerFinished => (
+                next_step::next_command(subject, session),
+                vec![outcome("still-current --note <text>"), finish],
+            ),
+            ItemKind::RevisitDue => (
+                next_step::next_command(subject, session),
+                vec![
+                    format!(
+                        "orcnotes entry touch {subject} --note <text> --revisit <when> --session {session}"
+                    ),
+                    finish,
+                ],
+            ),
+            ItemKind::ChecklistOpen => (
+                format!(
+                    "orcnotes entry checklist tick {subject} <n> --evidence <text> --session {session}"
+                ),
+                vec![
+                    format!(
+                        "orcnotes entry checklist waive {subject} <n>... --reason <text> --session {session}"
+                    ),
+                    outcome("still-open --note <text>"),
+                ],
+            ),
             ItemKind::OpenFog => (
                 format!(
                     "orcnotes fog promote {subject} --workflow <workflow> --status <status> {} --session {session}",
@@ -1107,6 +1228,25 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
         ItemKind::NextStepStale => format!(
             "give it a new next step with `{settle}`, which settles it, or, if its next step is still current, `{}`",
             alternative(0)
+        ),
+        ItemKind::HumanStepMisplaced => format!(
+            "its next step is the human's but its status doesn't need the human: give the step to the agent with `{settle}`, or move it to a status that needs the human with `{}`, or finish it, `{}`; any of them settles it",
+            alternative(0),
+            alternative(1)
+        ),
+        ItemKind::BlockerFinished => format!(
+            "an entry it was blocked by has finished: give it a new next step with `{settle}`, which settles it, or, if another blocker still holds it, `{}`",
+            alternative(0)
+        ),
+        ItemKind::RevisitDue => format!(
+            "its revisit time has passed: decide what comes next with `{settle}`, park it again with `{}`, or finish it, `{}`; any of them settles it",
+            alternative(0),
+            alternative(1)
+        ),
+        ItemKind::ChecklistOpen => format!(
+            "its checklist has open items: tick each with what you ran or saw, `{settle}`, or waive it, `{}`; once none is open it settles, or, if they stay open for now, `{}`",
+            alternative(0),
+            alternative(1)
         ),
         ItemKind::OpenFog => format!(
             "promote it with `{settle}` or dismiss it with `{}`, either of which settles it, or, if it stays open, `{}`",
@@ -1351,14 +1491,18 @@ static RESOLVED_ENTRY_ITEMS: std::sync::LazyLock<String> = std::sync::LazyLock::
     format!(
         "SELECT i.id, i.kind, c.id, MAX(v.id), MIN(v.written_at),
                 e.deleted_at IS NULL AND st.status_group != 'done', e.session_id = c.session_id,
-                e.next_step IS NULL, e.checked_at, st.check_within_secs, {}, {}
+                e.next_step IS NULL, e.checked_at, st.check_within_secs, {}, {},
+                (IFNULL(e.next_by, '') = 'human' AND st.needs_human = 0), {}, e.revisit_at,
+                (SELECT COUNT(*) FROM entry_checklist_items cl
+                  WHERE cl.entry_id = e.id AND cl.state = 'open')
            {OPEN_ITEMS}
            JOIN entries e ON e.id = i.entry_id
            JOIN statuses st ON st.id = e.status_id
            JOIN entry_versions v ON v.entry_id = e.id AND v.id > ?1
           GROUP BY i.id",
         *drift::COLUMNS,
-        *STALE_SQL
+        *STALE_SQL,
+        BLOCKER_FINISHED_SQL
     )
 });
 
@@ -1412,6 +1556,13 @@ pub(crate) fn resolve_by_write(conn: &Connection, marks: &WriteMarks) -> Result<
                     Some(ItemKind::NextStepMissing) => row.get(7)?,
                     Some(ItemKind::EntryNotUpdated) => checked_at < first_written,
                     Some(ItemKind::NextStepStale) => row.get(12)?,
+                    Some(ItemKind::HumanStepMisplaced) => row.get(13)?,
+                    Some(ItemKind::BlockerFinished) => row.get(14)?,
+                    Some(ItemKind::RevisitDue) => {
+                        let revisit_at: Option<String> = row.get(15)?;
+                        revisit_at.is_some_and(|at| at <= now)
+                    }
+                    Some(ItemKind::ChecklistOpen) => row.get::<_, i64>(16)? > 0,
                     _ => true,
                 };
             Ok((row.get(0)?, row.get(2)?, still, row.get::<_, i64>(3)?))
