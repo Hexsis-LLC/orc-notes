@@ -74,6 +74,7 @@ fn after(conn: &Connection, version: i64) -> Result<()> {
     }
     if version == 7 {
         conn.execute_batch(&schema_7_triggers())?;
+        crate::baseline::add_reopen_transitions(conn)?;
     }
     Ok(())
 }

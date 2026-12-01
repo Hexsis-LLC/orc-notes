@@ -257,3 +257,128 @@ mod given_the_rebuilt_history_tables {
         );
     }
 }
+
+/// A schema 6 database with the workspace `kept` holding the baseline's
+/// `check` workflow as it was before schema 7, and `changed` holding one
+/// with an extra status.
+fn schema_6_with_check_workflows() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+    orcnotes_core::sync::scope::register(&conn).unwrap();
+    create_at_version(&conn, 6).unwrap();
+    let check = orcnotes_core::baseline::WORKFLOWS
+        .iter()
+        .find(|workflow| workflow.name == "check")
+        .unwrap();
+    for (workspace, name, extra) in [(1, "kept", false), (2, "changed", true)] {
+        conn.execute(
+            "INSERT INTO workspaces (id, name, created_at) VALUES (?1, ?2, 't')",
+            rusqlite::params![workspace, name],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO workflows (id, workspace_id, name, created_at) VALUES (?1, ?1, 'check', 't')",
+            [workspace],
+        )
+        .unwrap();
+        for (position, status) in check.statuses.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO statuses (workflow_id, name, status_group, needs_human, requires_reason, position)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                rusqlite::params![
+                    workspace,
+                    status.name,
+                    status.group.as_str(),
+                    status.needs_human,
+                    status.requires_reason,
+                    position as i64
+                ],
+            )
+            .unwrap();
+        }
+        if extra {
+            conn.execute(
+                "INSERT INTO statuses (workflow_id, name, status_group, position)
+                 VALUES (?1, 'review', 'in_progress', 9)",
+                [workspace],
+            )
+            .unwrap();
+        }
+        for transition in check.transitions.iter().filter(|t| !t.reopen) {
+            conn.execute(
+                "INSERT INTO transitions (workflow_id, from_status_id, to_status_id, requires_reason)
+                 VALUES (?1,
+                         (SELECT id FROM statuses WHERE workflow_id = ?1 AND name = ?2),
+                         (SELECT id FROM statuses WHERE workflow_id = ?1 AND name = ?3), ?4)",
+                rusqlite::params![workspace, transition.from, transition.to, transition.requires_reason],
+            )
+            .unwrap();
+        }
+    }
+    dir
+}
+
+/// Whether workspace `workspace`'s `check` workflow has a transition from
+/// `done` to `todo`.
+fn reopens(conn: &Connection, workspace: i64) -> bool {
+    count(
+        conn,
+        &format!(
+            "SELECT COUNT(*) FROM transitions t
+               JOIN statuses f ON f.id = t.from_status_id JOIN statuses o ON o.id = t.to_status_id
+              WHERE t.workflow_id = {workspace} AND f.name = 'done' AND o.name = 'todo'"
+        ),
+    ) == 1
+}
+
+mod given_schema_6_check_workflows_one_unchanged_and_one_changed {
+    use super::*;
+
+    mod when_the_store_opens {
+        use super::*;
+
+        fn act() -> (tempfile::TempDir, Store) {
+            let dir = schema_6_with_check_workflows();
+            let store = Store::open(dir.path()).unwrap();
+            (dir, store)
+        }
+
+        #[test]
+        fn then_the_unchanged_one_gains_the_reopen_transition() {
+            assert!(reopens(act().1.connection(), 1));
+        }
+
+        #[test]
+        fn then_the_changed_one_doesnt() {
+            assert!(!reopens(act().1.connection(), 2));
+        }
+
+        #[test]
+        fn then_each_addition_is_a_workflow_change_with_the_migrations_reason() {
+            let (_dir, store) = act();
+            assert_eq!(
+                count(
+                    store.connection(),
+                    "SELECT COUNT(*) FROM workflow_changes
+                      WHERE workflow_id = 1 AND session_id IS NULL
+                        AND reason = 'Orc Notes 0.4.0 adds the baseline''s reopen transitions'"
+                ),
+                2
+            );
+        }
+    }
+
+    #[test]
+    fn when_one_differs_only_in_a_check_within_rule_then_it_gains_the_reopen_transition() {
+        let dir = schema_6_with_check_workflows();
+        let conn = Connection::open(dir.path().join(DATABASE_FILE)).unwrap();
+        conn.execute(
+            "UPDATE statuses SET check_within_secs = 3600 WHERE workflow_id = 1 AND name = 'doing'",
+            [],
+        )
+        .unwrap();
+        drop(conn);
+        let store = Store::open(dir.path()).unwrap();
+        assert!(reopens(store.connection(), 1));
+    }
+}

@@ -178,9 +178,16 @@ mod given_instructions_in_every_layer_and_one_removed {
                 .find(|w| w.name == "question")
                 .unwrap();
             let statuses: Vec<&str> = question.statuses.iter().map(|s| s.name.as_str()).collect();
+            let baseline = orcnotes_core::baseline::WORKFLOWS
+                .iter()
+                .find(|w| w.name == "question")
+                .unwrap();
             assert_eq!(
                 (statuses, question.transitions.len()),
-                (vec!["open", "asked", "answered", "dropped"], 5)
+                (
+                    vec!["open", "asked", "answered", "dropped"],
+                    baseline.transitions.len()
+                )
             );
         }
     }
