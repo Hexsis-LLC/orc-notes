@@ -61,6 +61,18 @@ fn given_the_tray_s_menu_then_it_is_show_then_quit() {
     );
 }
 
+// desktop-layout-linux FR-023: bars name the item by its title, not "main".
+#[test]
+fn given_the_tray_then_its_title_is_the_product_s_name() {
+    assert_eq!(tray::TITLE, "Orc Notes");
+}
+
+// desktop-layout-linux FR-024: bars scale a large icon down, sharp.
+#[test]
+fn given_the_tray_then_its_icon_is_256_px_square() {
+    assert_eq!((tray::ICON.width(), tray::ICON.height()), (256, 256));
+}
+
 // A left click on the icon, once released, shows the window; other clicks
 // don't (release-arch-linux FR-019). Tauri's `linux-ksni` tray delivers them.
 #[cfg(target_os = "linux")]

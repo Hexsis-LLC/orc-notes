@@ -42,6 +42,18 @@ pub fn click_shows_window(
     button == tauri::tray::MouseButton::Left && state == tauri::tray::MouseButtonState::Up
 }
 
+/// The tray item's title (desktop-layout-linux FR-023). A StatusNotifierItem
+/// host names the item by it, in its tooltip and its list of items; with no
+/// title, bars fall back to the item's ID, `main`.
+pub const TITLE: &str = orcnotes_core::names::PRODUCT;
+
+/// The tray's icon: the app's 256 px image, decoded when the app builds
+/// (desktop-layout-linux FR-024). `tray-icon`'s StatusNotifierItem backend
+/// sends one image and names theme icons only from a fixed set, which has no
+/// app icon, so a large image is how bars get a sharp one: they scale it down
+/// to their size, where the 32 px window icon had to be scaled up.
+pub const ICON: tauri::image::Image<'static> = tauri::include_image!("./icons/128x128@2x.png");
+
 /// The tray menu's Show item's ID.
 pub const SHOW: &str = "tray-show";
 /// The tray menu's Quit item's ID.
@@ -110,8 +122,11 @@ pub fn build<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> 
     for (id, label) in MENU {
         menu = menu.item(&MenuItemBuilder::with_id(id, label).build(app)?);
     }
-    let mut tray = TrayIconBuilder::with_id("main")
-        .tooltip(orcnotes_core::names::PRODUCT)
+    // The StatusNotifierItem's tooltip takes the title as its heading and
+    // the builder's tooltip as its text, so the title alone names it once.
+    TrayIconBuilder::with_id("main")
+        .title(TITLE)
+        .icon(ICON)
         .menu(&menu.build()?)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -130,10 +145,7 @@ pub fn build<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> 
             SHOW => crate::deep_link::show_main(app),
             QUIT => app.exit(0),
             _ => {}
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
+        })
+        .build(app)?;
     Ok(())
 }
