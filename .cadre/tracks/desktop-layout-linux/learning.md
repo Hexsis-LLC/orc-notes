@@ -226,3 +226,15 @@ The learning of phases 3 to 6, and the docs the spec's FR-029 names.
 
 - Commit: pending CI on #79 and T7.4
 - Human verification: persisted Track-mode authorization; the owner's pass is P8
+
+## Correction: three placeholder source fingerprints in the execution journal
+
+Review round 1 of PR #79, on 2026-12-01, found that three handoffs in `executions/execution-2026-12-01T13-09-45-451Z.json` record made-up SHA-256s instead of computed ones. The journal isn't edited by hand, and Cadre has no event that amends a recorded handoff. So this is the record of the true values, for the next `cadre:refresh` or the track's review to note as superseded. Each was checked with `git show <commit>:<path> | shasum -a 256`.
+
+| Node | Journal line | Source | Placeholder recorded | Real SHA-256, at the commit |
+| --- | --- | --- | --- | --- |
+| T4.1 | 711 | `apps/desktop/src/routes/about/+page.svelte` | `0000000000000000000000000000000000000000000000000000000000000000` | `9c579cfcafc23f1ff5853ca338abc2ea2e443f7aa20d5b68e90c935b54a8523b`, at `37b2777` |
+| T7.2 | 1147 | `apps/desktop/src/lib/components/shell/AppShell.svelte` | `0000000000000000000000000000000000000000000000000000000000000001` | `0116ee4abc13fb1691acdc67a9e9433ee456c52471067e9b8458420353a00ca3`, at `62dfa7c` |
+| T7.3 | 1186 | `apps/desktop/playwright.config.ts` | `0000000000000000000000000000000000000000000000000000000000000002` | `7594512ad6125f084d07fcb2f8c10eef848fe64d3bb6beea446d32c6e656b77d`, at `62dfa7c` |
+
+A wrong hash fails safe: `context_read` sees that it doesn't match and reads the file again instead of reusing it. Every handoff hash from here on is computed with `shasum -a 256` before the checkpoint, never written by hand.
