@@ -662,6 +662,41 @@ describe('Given Settings reopened while another window installs an update', () =
 	});
 });
 
+describe("Given Settings showing another window's failed install", () => {
+	let install: Install;
+
+	beforeEach(async () => {
+		install = { state: 'idle' };
+		backend(found, skill(true, '0.2.0'), {
+			update_status: () => updateStatus(true, undefined, install)
+		});
+		await show();
+		await emit('update-finished', { installed: null, error: 'the download failed' });
+		await settle();
+		flushSync();
+	});
+
+	afterEach(() => clearMocks());
+
+	// The other window tries again: this one mustn't say it failed meanwhile.
+	describe('When another install starts', () => {
+		beforeEach(async () => {
+			install = { state: 'installing', downloaded: 0, total: null };
+			await emit('update-started', null);
+			await settle();
+			flushSync();
+		});
+
+		it('Then the live region no longer says it failed', () => {
+			expect(updateStage()).not.toContain('failed');
+		});
+
+		it('Then the live region says it is connecting', () => {
+			expect(updateStage()).toContain('Connecting to GitHub');
+		});
+	});
+});
+
 describe('Given an update whose install fails', () => {
 	beforeEach(async () => {
 		toasts.clear();

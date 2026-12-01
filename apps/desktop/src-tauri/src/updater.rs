@@ -115,6 +115,10 @@ impl Installs {
     }
 }
 
+/// The event that says an install started, so every open Settings clears a
+/// failure it shows from an earlier install and reloads the status.
+pub const STARTED_EVENT: &str = "update-started";
+
 /// The event that says an install ended, installed or failed, so every open
 /// Settings reloads the update status: `{installed, error}`.
 pub const FINISHED_EVENT: &str = "update-finished";

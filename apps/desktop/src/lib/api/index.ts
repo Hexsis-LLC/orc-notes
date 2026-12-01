@@ -6,6 +6,7 @@ export {
 	onOpenReference,
 	onUpdateFinished,
 	onUpdateProgress,
+	onUpdateStarted,
 	type MenuItem,
 	type UpdateFinished,
 	type UpdateProgress

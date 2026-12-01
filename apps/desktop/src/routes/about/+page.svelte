@@ -20,6 +20,7 @@
 		live,
 		onUpdateFinished,
 		onUpdateProgress,
+		onUpdateStarted,
 		type Availability
 	} from '$lib/api';
 	import SkillManager from '$lib/components/about/SkillManager.svelte';
@@ -116,6 +117,12 @@
 	);
 	onMount(() => {
 		const stops = [
+			// Any window's install starting clears a failure shown here from an
+			// earlier one, and the status shows the new install.
+			onUpdateStarted(() => {
+				failed = null;
+				void updates.refetch();
+			}),
 			onUpdateProgress((reported) => (progress = reported)),
 			// Any window's install ending reloads the status here too, so a
 			// reopened Settings leaves Installing… for Restart or Update.
