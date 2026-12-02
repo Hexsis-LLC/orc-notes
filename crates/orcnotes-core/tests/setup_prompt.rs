@@ -4,8 +4,8 @@
 
 use orcnotes_core::ErrorCode;
 use orcnotes_core::names::{CLI, PRODUCT, VERSION};
-use orcnotes_core::setup_prompt::{SetupOptions, install_cli, setup_prompt, setup_prompt_for};
-use orcnotes_core::updates::{self, Delivery};
+use orcnotes_core::setup_prompt::{SetupOptions, install_cli, setup_prompt, setup_prompt_on};
+use orcnotes_core::updates::{self, Delivery, LinuxFamily};
 
 fn prompt(harness: &str) -> String {
     setup_prompt(&SetupOptions {
@@ -15,13 +15,14 @@ fn prompt(harness: &str) -> String {
     .unwrap()
 }
 
-fn prompt_for(harness: &str, delivery: Delivery) -> String {
-    setup_prompt_for(
+fn prompt_for(harness: &str, delivery: Delivery, family: LinuxFamily) -> String {
+    setup_prompt_on(
         &SetupOptions {
             harness: harness.to_owned(),
             ..Default::default()
         },
         delivery,
+        family,
     )
     .unwrap()
 }
@@ -109,7 +110,7 @@ mod given_the_app_updater_s_delivery_on_macos {
     use super::*;
 
     fn macos() -> String {
-        prompt_for("claude-code", Delivery::AppUpdater)
+        prompt_for("claude-code", Delivery::AppUpdater, LinuxFamily::Other)
     }
 
     #[test]
@@ -135,18 +136,18 @@ mod given_the_app_updater_s_delivery_on_macos {
     }
 }
 
-mod given_the_package_manager_s_delivery_on_linux {
+mod given_the_package_manager_s_delivery_on_arch_linux {
     use super::*;
 
     fn linux() -> String {
-        prompt_for("claude-code", Delivery::PackageManager)
+        prompt_for("claude-code", Delivery::PackageManager, LinuxFamily::Arch)
     }
 
     #[test]
     fn then_it_installs_the_orc_notes_bin_package_with_the_refusals_own_commands() {
         assert!(linux().contains(&format!(
             "On Arch Linux, {}. The package puts",
-            updates::install_advice(Delivery::PackageManager)
+            updates::linux_install_advice(LinuxFamily::Arch)
         )));
     }
 
@@ -173,6 +174,69 @@ mod given_the_package_manager_s_delivery_on_linux {
             "To build the CLI from a checkout of the repository instead, run `task install` there. Then run"
         ));
     }
+}
+
+// release-deb-rpm FR-007: on Debian and Fedora systems the install step gives
+// the `.deb`'s and the `.rpm`'s commands. Only the person can run them (with
+// their password), so they're pinned, not run.
+mod given_the_package_manager_s_delivery_on_debian {
+    use super::*;
+
+    fn debian() -> String {
+        prompt_for("claude-code", Delivery::PackageManager, LinuxFamily::Debian)
+    }
+
+    #[test]
+    fn then_it_installs_the_orc_notes_deb_with_the_refusals_own_commands() {
+        assert!(debian().contains(&format!(
+            "On Debian or Ubuntu, {}. The package puts",
+            updates::linux_install_advice(LinuxFamily::Debian)
+        )));
+    }
+
+    #[test]
+    fn then_it_asks_the_user_to_run_the_apt_install_that_needs_their_password() {
+        assert!(debian().contains(
+            "`sudo apt install` asks for the user's password to install the package, so ask the user to run these commands in a terminal themselves"
+        ));
+    }
+
+    #[test]
+    fn then_it_names_no_arch_package() {
+        assert!(!debian().contains("makepkg"));
+    }
+}
+
+mod given_the_package_manager_s_delivery_on_fedora {
+    use super::*;
+
+    fn fedora() -> String {
+        prompt_for("claude-code", Delivery::PackageManager, LinuxFamily::Fedora)
+    }
+
+    #[test]
+    fn then_it_installs_the_orc_notes_rpm_with_the_refusals_own_commands() {
+        assert!(fedora().contains(&format!(
+            "On Fedora or RHEL, {}. The package puts",
+            updates::linux_install_advice(LinuxFamily::Fedora)
+        )));
+    }
+
+    #[test]
+    fn then_it_asks_the_user_to_run_the_dnf_install_that_needs_their_password() {
+        assert!(fedora().contains(
+            "`sudo dnf install` asks for the user's password to install the package, so ask the user to run these commands in a terminal themselves"
+        ));
+    }
+}
+
+#[test]
+fn given_another_linux_system_when_the_prompt_is_made_then_it_points_at_the_release_page() {
+    assert!(
+        prompt_for("claude-code", Delivery::PackageManager, LinuxFamily::Other).contains(
+            "On this Linux system, download the newest Orc Notes package for this system from the release page"
+        )
+    );
 }
 
 mod given_codex {

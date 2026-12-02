@@ -419,3 +419,30 @@ mod given_linux {
         }
     }
 }
+
+// On a Debian or Fedora system the app's update refusals give the `.deb`'s or
+// the `.rpm`'s commands, which Settings shows (release-deb-rpm FR-007,
+// AC-007). Only the person can run them, so they're pinned, not run.
+mod given_a_debian_or_fedora_system {
+    use super::*;
+    use orcnotes_core::updates::LinuxFamily;
+    use orcnotes_desktop::updater;
+
+    #[test]
+    fn when_an_update_is_refused_on_debian_then_its_details_list_the_debs_commands() {
+        let error = updater::from_package_manager_on(LinuxFamily::Debian);
+        assert_eq!(
+            error.details,
+            Some(json!({ "commands": LinuxFamily::Debian.update_commands() }))
+        );
+    }
+
+    #[test]
+    fn when_an_update_is_refused_on_fedora_then_its_details_list_the_rpms_command() {
+        let error = updater::from_package_manager_on(LinuxFamily::Fedora);
+        assert_eq!(
+            error.details,
+            Some(json!({ "commands": LinuxFamily::Fedora.update_commands() }))
+        );
+    }
+}

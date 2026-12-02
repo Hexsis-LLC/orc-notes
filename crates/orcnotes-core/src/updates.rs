@@ -667,14 +667,31 @@ pub fn status(path: &Path, current: &str) -> Result<Status> {
     status_delivered(DELIVERY, path, current)
 }
 
-/// [`status`] for a platform whose updates come by `delivery`.
+/// [`status`] for a platform whose updates come by `delivery`, on this
+/// system's Linux family.
 pub fn status_delivered(delivery: Delivery, path: &Path, current: &str) -> Result<Status> {
+    status_on(delivery, linux_family(), path, current)
+}
+
+/// [`status`] for a platform whose updates come by `delivery`, on a Linux
+/// system of `family`, whose commands it lists where the package manager
+/// delivers updates.
+pub fn status_on(
+    delivery: Delivery,
+    family: LinuxFamily,
+    path: &Path,
+    current: &str,
+) -> Result<Status> {
     let settings = read(path)?;
     let by_package = delivery == Delivery::PackageManager;
     Ok(Status {
         enabled: ENABLED && !by_package,
         delivery,
-        package_update_commands: if by_package { update_commands() } else { &[] },
+        package_update_commands: if by_package {
+            family.update_commands()
+        } else {
+            &[]
+        },
         reason: if by_package {
             Some(PACKAGE_MANAGER_REASON)
         } else if !ENABLED {
@@ -1455,6 +1472,22 @@ mod package_manager {
         fn then_it_lists_the_commands_that_update_the_package() {
             assert_eq!(act().package_update_commands, update_commands());
         }
+    }
+
+    #[test]
+    fn given_a_fedora_system_when_the_status_is_read_then_it_lists_the_rpms_command() {
+        let dir = tempfile::tempdir().unwrap();
+        let status = status_on(
+            Delivery::PackageManager,
+            LinuxFamily::Fedora,
+            &settings_path(dir.path()),
+            "0.3.0",
+        )
+        .unwrap();
+        assert_eq!(
+            status.package_update_commands,
+            LinuxFamily::Fedora.update_commands()
+        );
     }
 
     #[test]

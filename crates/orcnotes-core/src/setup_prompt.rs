@@ -7,25 +7,41 @@
 use crate::Result;
 use crate::names::{CLI, PRODUCT, SCHEME, VERSION};
 use crate::types::{validate_harness, validate_name};
-use crate::updates::{self, Delivery};
+use crate::updates::{self, Delivery, LinuxFamily};
 
 /// How to install the CLI where `delivery` brings each release, as
-/// `docs/operations/install.md` says (desktop-layout-linux FR-025). On macOS,
-/// the Homebrew cask, with what to do while macOS blocks the unsigned app the
-/// first time; on Linux, the `orc-notes-bin` package's commands from
-/// [`updates::install_advice`], which the CLI's refusals give too. Each ends
-/// with the build from a checkout, for contributors.
+/// `docs/operations/install.md` says (desktop-layout-linux FR-025), on this
+/// system's Linux family. On macOS, the Homebrew cask, with what to do while
+/// macOS blocks the unsigned app the first time; on Linux, the family's
+/// package and commands from [`updates::linux_install_advice`], which the
+/// CLI's refusals give too (release-deb-rpm FR-007). Each ends with the build
+/// from a checkout, for contributors.
 pub fn install_cli(delivery: Delivery) -> String {
+    install_cli_on(delivery, updates::linux_family())
+}
+
+/// [`install_cli`] on a Linux system of `family`.
+pub fn install_cli_on(delivery: Delivery, family: LinuxFamily) -> String {
     let from_checkout =
         "To build the CLI from a checkout of the repository instead, run `task install` there";
-    match delivery {
-        Delivery::AppUpdater => format!(
+    let advice = updates::linux_install_advice(family);
+    let run_it = "so ask the user to run these commands in a terminal themselves, in order, and tell you when they're done";
+    match (delivery, family) {
+        (Delivery::AppUpdater, _) => format!(
             "With Homebrew, on macOS 13 Ventura or later, run `{}`. It puts the {PRODUCT} app in `/Applications` and the `{CLI}` CLI on your PATH. Releases aren't signed by Apple yet, so macOS blocks the app, and the CLI inside it, until the user allows it once; until then `{CLI}` stops with `Killed: 9` or waits with no output. Ask the user to allow it in either of two ways, as https://github.com/Hexsis-LLC/orc-notes#open-it-the-first-time says: open {PRODUCT} and click Done, then straight away open System Settings > Privacy & Security, click Open Anyway, enter their password, and click Open; or run `xattr -dr com.apple.quarantine \"/Applications/{PRODUCT}.app\"` in Terminal, which also unblocks the CLI. {from_checkout}",
             updates::BREW_INSTALL
         ),
-        Delivery::PackageManager => format!(
-            "On Arch Linux, {}. The package puts the {PRODUCT} app and the `{CLI}` CLI on your PATH. `makepkg -si` asks for the user's password to install the package, so ask the user to run these commands in a terminal themselves, in order, and tell you when they're done. {from_checkout}",
-            updates::install_advice(Delivery::PackageManager)
+        (Delivery::PackageManager, LinuxFamily::Arch) => format!(
+            "On Arch Linux, {advice}. The package puts the {PRODUCT} app and the `{CLI}` CLI on your PATH. `makepkg -si` asks for the user's password to install the package, {run_it}. {from_checkout}"
+        ),
+        (Delivery::PackageManager, LinuxFamily::Debian) => format!(
+            "On Debian or Ubuntu, {advice}. The package puts the {PRODUCT} app and the `{CLI}` CLI on your PATH. `sudo apt install` asks for the user's password to install the package, {run_it}. {from_checkout}"
+        ),
+        (Delivery::PackageManager, LinuxFamily::Fedora) => format!(
+            "On Fedora or RHEL, {advice}. The package puts the {PRODUCT} app and the `{CLI}` CLI on your PATH. `sudo dnf install` asks for the user's password to install the package, {run_it}. {from_checkout}"
+        ),
+        (Delivery::PackageManager, LinuxFamily::Other) => format!(
+            "On this Linux system, {advice}. Installing a package needs the user's password, so ask the user to install it themselves and tell you when they're done. {from_checkout}"
         ),
     }
 }
@@ -55,8 +71,17 @@ pub fn setup_prompt(options: &SetupOptions) -> Result<String> {
 }
 
 /// The setup prompt for `options` where `delivery` brings each release,
-/// which picks how it says to install the CLI.
+/// which picks how it says to install the CLI, on this system's Linux family.
 pub fn setup_prompt_for(options: &SetupOptions, delivery: Delivery) -> Result<String> {
+    setup_prompt_on(options, delivery, updates::linux_family())
+}
+
+/// [`setup_prompt_for`] on a Linux system of `family`.
+pub fn setup_prompt_on(
+    options: &SetupOptions,
+    delivery: Delivery,
+    family: LinuxFamily,
+) -> Result<String> {
     validate_harness(&options.harness)?;
     let session = options
         .session
@@ -78,7 +103,7 @@ pub fn setup_prompt_for(options: &SetupOptions, delivery: Delivery) -> Result<St
          Run `{CLI} --version`. Success: it prints `{CLI} {VERSION}`, the version of the {PRODUCT} app this prompt came from.\n\n\
          If the command isn't found, {PRODUCT} isn't installed. {}. Then run `{CLI} --version` again.\n\n\
          If it's found but prints another version, list every copy on your PATH with `which -a {CLI}`, and ask the user before you remove any.",
-        install_cli(delivery)
+        install_cli_on(delivery, family)
     ));
     steps.push(format!(
         "## 2. Install and read the skill\n\n\

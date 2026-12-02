@@ -27,18 +27,27 @@ pub fn run(args: &UpdateArgs) -> CommandResult {
 }
 
 /// `UPDATES_FROM_PACKAGE_MANAGER`, with the commands the user runs to update
-/// the package, in order, in the message and in `details.commands`.
+/// the package, in order, in the message and in `details.commands`: those of
+/// this system's family (release-deb-rpm FR-007).
 fn from_package_manager(checks: bool) -> Error {
-    let commands = updates::update_commands();
+    let family = updates::linux_family();
+    let commands = family.update_commands();
     let listed = updates::listed(commands);
-    let message = if checks {
-        format!(
+    let message = match (family.package(), checks) {
+        (Some(_), true) => format!(
             "on Linux nothing checks for updates, so there are no update checks to turn on or off: the system package manager updates {PRODUCT}. When the user wants the newest release, ask them to run {listed}, which install it, the app and `{CLI}` together"
-        )
-    } else {
-        format!(
+        ),
+        (Some(_), false) => format!(
             "on Linux the system package manager updates {PRODUCT}, not `{CLI} update`: ask the user to run {listed}, which install the newest release, the app and `{CLI}` together; then carry on with your work"
-        )
+        ),
+        (None, true) => format!(
+            "on Linux nothing checks for updates, so there are no update checks to turn on or off: the system package manager updates {PRODUCT}. When the user wants the newest release, ask them to {}",
+            updates::linux_newest_release_advice(family)
+        ),
+        (None, false) => format!(
+            "on Linux the system package manager updates {PRODUCT}, not `{CLI} update`: ask the user to {}; then carry on with your work",
+            updates::linux_newest_release_advice(family)
+        ),
     };
     Error::new(ErrorCode::UpdatesFromPackageManager, message)
         .with_details(json!({ "commands": commands }))
