@@ -343,33 +343,52 @@ fn given_no_draft_when_publishing_with_publish_then_it_refuses_naming_the_upload
 }
 
 // The Linux files publish-linux.sh attaches to the draft: --publish accepts
-// exactly these two beside the Mac's four, when the tarball's digest is the
-// one its checksum file gives (release-arch-linux FR-014, AC-011).
+// exactly these four beside the Mac's four, all or none, when each package's
+// digest is the one its checksum file gives (release-arch-linux FR-014,
+// AC-011; release-deb-rpm FR-009, AC-009).
 const LINUX_TARBALL: &str = "Orc.Notes_0.3.0_linux_x86_64.tar.gz";
+const LINUX_DEB: &str = "orc-notes_amd64.deb";
+const LINUX_RPM: &str = "orc-notes.x86_64.rpm";
 const LINUX_SUMS: &str = "SHA256SUMS-linux-x86_64";
-/// The Linux tarball's bytes in these tests, and their SHA-256 digest.
+/// The Linux packages' bytes in these tests, and their SHA-256 digests.
 const LINUX_BYTES: &str = "linux archive";
 const LINUX_SHA256: &str = "17654c6329451477f47d7282ae377c716cb7dff6641a53819dbaa1a7fa19470e";
+const DEB_BYTES: &str = "linux deb";
+const DEB_SHA256: &str = "e43c52536b13354d8a81a05424ec3368752b36062efb8a47a033ba363e0f04a2";
+const RPM_BYTES: &str = "linux rpm";
+const RPM_SHA256: &str = "55d39874ff70810ca0b704d9ba5d415420ed169529057edf0fb651fe76d131e1";
 
-/// A real build, and its draft holding the Mac's four files and the Linux
-/// pair, with the tarball's digest in its checksum file.
+/// The draft's file list: the Mac's four, then `linux`, one per line.
+fn assets_with(linux: &[&str]) -> String {
+    let mut assets = format!("{ARCHIVE}\n{ARCHIVE}.sig\nSHA256SUMS\nlatest.json\n");
+    for name in linux {
+        assets.push_str(name);
+        assets.push('\n');
+    }
+    assets
+}
+
+/// A real build, and its draft holding the Mac's four files and the four
+/// Linux files, with each package's digest in their checksum file.
 fn drafted_with_linux() -> Sandbox {
     let sandbox = real_build();
     sandbox.answer("release-state", "draft");
     sandbox.answer("release-sums", "sums of this build\n");
     sandbox.answer(
         "release-assets",
-        &format!(
-            "{ARCHIVE}\n{ARCHIVE}.sig\nSHA256SUMS\nlatest.json\n{LINUX_TARBALL}\n{LINUX_SUMS}\n"
-        ),
+        &assets_with(&[LINUX_TARBALL, LINUX_DEB, LINUX_RPM, LINUX_SUMS]),
     );
     sandbox.answer(&format!("release-files/{ARCHIVE}"), "archive");
     sandbox.answer(&format!("release-files/{ARCHIVE}.sig"), "signature");
     sandbox.answer("release-files/latest.json", "{}");
     sandbox.answer(&format!("release-files/{LINUX_TARBALL}"), LINUX_BYTES);
+    sandbox.answer(&format!("release-files/{LINUX_DEB}"), DEB_BYTES);
+    sandbox.answer(&format!("release-files/{LINUX_RPM}"), RPM_BYTES);
     sandbox.answer(
         &format!("release-files/{LINUX_SUMS}"),
-        &format!("{LINUX_SHA256}  {LINUX_TARBALL}\n"),
+        &format!(
+            "{LINUX_SHA256}  {LINUX_TARBALL}\n{DEB_SHA256}  {LINUX_DEB}\n{RPM_SHA256}  {LINUX_RPM}\n"
+        ),
     );
     sandbox
 }
@@ -400,13 +419,44 @@ mod given_the_draft_with_the_linux_files {
     }
 
     #[test]
+    fn when_the_rpm_isnt_what_its_sums_give_then_publish_refuses_naming_its_delete() {
+        let sandbox = drafted_with_linux();
+        sandbox.answer(&format!("release-files/{LINUX_RPM}"), "another rpm");
+        let result = publish(&sandbox, &["v0.3.0", "--publish"]);
+        assert!(
+            !result.success
+                && result.stderr.contains(&format!(
+                    "`gh release delete-asset v0.3.0 {LINUX_RPM} --repo Hexsis-LLC/orc-notes --yes`"
+                ))
+                && !published(&sandbox),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_the_draft_holds_the_tarball_and_sums_without_the_deb_and_rpm_then_publish_refuses_naming_them_and_publish_linux()
+     {
+        let sandbox = drafted_with_linux();
+        sandbox.answer("release-assets", &assets_with(&[LINUX_TARBALL, LINUX_SUMS]));
+        let result = publish(&sandbox, &["v0.3.0", "--publish"]);
+        assert!(
+            !result.success
+                && result
+                    .stderr
+                    .contains(&format!("not {LINUX_DEB} {LINUX_RPM}"))
+                && result.stderr.contains("`scripts/release/publish-linux.sh")
+                && !published(&sandbox),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
     fn when_the_draft_holds_the_tarball_without_its_sums_then_publish_refuses_naming_publish_linux()
     {
         let sandbox = drafted_with_linux();
-        sandbox.answer(
-            "release-assets",
-            &format!("{ARCHIVE}\n{ARCHIVE}.sig\nSHA256SUMS\nlatest.json\n{LINUX_TARBALL}\n"),
-        );
+        sandbox.answer("release-assets", &assets_with(&[LINUX_TARBALL]));
         let result = publish(&sandbox, &["v0.3.0", "--publish"]);
         assert!(
             !result.success
@@ -422,9 +472,7 @@ mod given_the_draft_with_the_linux_files {
         let sandbox = drafted_with_linux();
         sandbox.answer(
             "release-assets",
-            &format!(
-                "{ARCHIVE}\n{ARCHIVE}.sig\nSHA256SUMS\nlatest.json\n{LINUX_TARBALL}\n{LINUX_SUMS}\nnotes.txt\n"
-            ),
+            &assets_with(&[LINUX_TARBALL, LINUX_DEB, LINUX_RPM, LINUX_SUMS, "notes.txt"]),
         );
         let result = publish(&sandbox, &["v0.3.0", "--publish"]);
         assert!(

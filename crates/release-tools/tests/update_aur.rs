@@ -598,3 +598,22 @@ mod given_files_from_another_build {
         );
     }
 }
+
+// From the release that adds the .deb and the .rpm, the Linux checksum file
+// lists three packages; the PKGBUILD's digest is still the tarball's line
+// (release-deb-rpm FR-009).
+#[test]
+fn given_a_checksum_file_that_also_lists_the_deb_and_the_rpm_when_showing_then_it_reads_the_tarballs_digest()
+ {
+    let sandbox = rendered();
+    sandbox.answer(
+        &format!("release-files/{SUMS}"),
+        &format!(
+            "{}  orc-notes_amd64.deb\n{SHA256}  {TARBALL}\n{}  orc-notes.x86_64.rpm\n",
+            "1".repeat(64),
+            "2".repeat(64)
+        ),
+    );
+    let result = update(&sandbox, &[]);
+    assert!(result.success, "{}", result.stderr);
+}

@@ -7,13 +7,14 @@
 #
 # It attaches only a clean, real Linux build (not a dry run) of the tag's
 # commit on GitHub, into a public repository. It adds
-# Orc.Notes_<version>_linux_x86_64.tar.gz and SHA256SUMS-linux-x86_64 to the
-# release the Mac flow made for the tag (scripts/release/publish-release.sh),
-# whether it is still a draft or already published. It never creates a
+# Orc.Notes_<version>_linux_x86_64.tar.gz, orc-notes_amd64.deb,
+# orc-notes.x86_64.rpm, and SHA256SUMS-linux-x86_64 to the release the Mac
+# flow made for the tag (scripts/release/publish-release.sh), whether it is
+# still a draft or already published (ADRs 0014 and 0020). It never creates a
 # release and never replaces or deletes a file: a release holding a Linux
 # file with other bytes is refused before anything is uploaded. After
 # uploading, it downloads each file and compares it byte for byte with this
-# build's. If the release already holds both files with these bytes, it
+# build's. If the release already holds all four files with these bytes, it
 # changes nothing and succeeds, so it can be rerun. The Mac's SHA256SUMS is
 # never touched.
 set -euo pipefail
@@ -53,21 +54,26 @@ commit=$(field commit)
   || fail "the build is version $version, so its tag is v$version, not $tag"
 
 tarball_name="Orc.Notes_${version}_linux_x86_64.tar.gz"
+deb_name=orc-notes_amd64.deb
+rpm_name=orc-notes.x86_64.rpm
 sums_name=SHA256SUMS-linux-x86_64
-names=("$tarball_name" "$sums_name")
+names=("$tarball_name" "$deb_name" "$rpm_name" "$sums_name")
 for name in "${names[@]}"; do
   [ -f "$out/$name" ] || fail "$out/$name is missing; build again with \`scripts/release/build-linux.sh\`"
 done
-# The checksum file must give the tarball's own digest, as the PKGBUILD will.
-listed=$(awk -v name="$tarball_name" '$2 == name { print $1 }' "$out/$sums_name")
-# sha256sum on Linux; shasum where it's missing, so the tests run on the Mac.
-if command -v sha256sum >/dev/null; then
-  actual=$(sha256sum "$out/$tarball_name" | awk '{ print $1 }')
-else
-  actual=$(shasum -a 256 "$out/$tarball_name" | awk '{ print $1 }')
-fi
-[ "$listed" = "$actual" ] \
-  || fail "$out/$sums_name doesn't give $tarball_name's digest $actual; build again with \`scripts/release/build-linux.sh\`"
+# The checksum file must give each package's own digest, as the PKGBUILD and
+# install.md will.
+for name in "$tarball_name" "$deb_name" "$rpm_name"; do
+  listed=$(awk -v name="$name" '$2 == name { print $1 }' "$out/$sums_name")
+  # sha256sum on Linux; shasum where it's missing, so the tests run on the Mac.
+  if command -v sha256sum >/dev/null; then
+    actual=$(sha256sum "$out/$name" | awk '{ print $1 }')
+  else
+    actual=$(shasum -a 256 "$out/$name" | awk '{ print $1 }')
+  fi
+  [ "$listed" = "$actual" ] \
+    || fail "$out/$sums_name doesn't give $name's digest $actual; build again with \`scripts/release/build-linux.sh\`"
+done
 
 # --- GitHub: logged in, public, and the tag at the built commit. ---
 
@@ -160,4 +166,4 @@ for name in "${missing[@]}"; do
   require_same "$name" after
 done
 
-echo "Attached $tarball_name and $sums_name to the release $tag."
+echo "Attached ${missing[*]} to the release $tag."
