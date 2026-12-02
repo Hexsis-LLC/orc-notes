@@ -21,7 +21,8 @@ When a harness compacts an agent's conversation, the agent loses the rules Orc N
 - **Content,** within 6,000 characters: the rule to resume after compaction before the next write; this machine's open sessions in the file's harnesses, grouped by workspace and its repository path; the global, harness, and listed workspaces' start instructions, one line of at most 200 characters each; and, when something is left out, how many and the command that prints the rest. No entry titles, bodies, next steps, or log text.
 - **Refresh:** the installed CLI rewrites it whenever its content would change, after a session starts, resumes, reopens, closes, is deleted or restored, or changes harness, and after any instruction changes, and only when it differs. A refresh that can't be written refuses writes with `SKILL_REFRESH_FAILED`.
 - **Hand edits:** lines between the markers that no longer match the hash, a start marker with no end, or two blocks are refused with `INSTRUCTION_BLOCK_EDITED`, writing nothing to that file, with advice to move the person's text out and delete the block.
-- **Removal:** `orcnotes skills remove` takes the block out byte for byte, and deletes a file Orc Notes created that held only the block.
+- **Removal:** `orcnotes skills remove` takes the block out byte for byte, and deletes a file Orc Notes created that held only the block. A block is added at the end of a file, after a line break when the file doesn't end in one; the machine-local `instruction_blocks` table records whether Orc Notes created the file and added that line break, so removal undoes exactly that.
+- **Symbolic links:** a `CLAUDE.md` or `AGENTS.md` that is a symbolic link may point into a repository, such as a dotfiles checkout, so `skills install` refuses to write through it, as it refuses for the skill copy, and the refresh and the skill gate skip it.
 
 ## Harness hooks
 

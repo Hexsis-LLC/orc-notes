@@ -861,6 +861,13 @@ CREATE TABLE harness_sessions (
     PRIMARY KEY (harness, harness_session_id)
 );
 
+CREATE TABLE instruction_blocks (
+    path TEXT PRIMARY KEY,
+    created INTEGER NOT NULL CHECK (created IN (0, 1)),
+    added_newline INTEGER NOT NULL CHECK (added_newline IN (0, 1)),
+    written_at TEXT NOT NULL
+);
+
 CREATE TABLE session_events_v7 (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id INTEGER NOT NULL REFERENCES sessions(id),
