@@ -14,10 +14,6 @@ use std::sync::Mutex;
 /// The environment variable that replaces Claude Code's folder.
 pub const CONFIG_DIR_ENV: &str = "CLAUDE_CONFIG_DIR";
 
-/// The environment variable that replaces Codex's folder, `~/.codex`
-/// (retro-findings FR-080, FR-086).
-pub const CODEX_HOME_ENV: &str = "CODEX_HOME";
-
 /// The skill, as the repository holds it at `skills/orcnotes/SKILL.md`.
 pub const SKILL: &str = include_str!("../../../skills/orcnotes/SKILL.md");
 

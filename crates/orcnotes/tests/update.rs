@@ -100,7 +100,6 @@ fn run_json(env: &Env, cli: &Path, args: &[&str]) -> Value {
         .env("HOME", env.home())
         .env("ORCNOTES_DATA_DIR", &env.data)
         .env("CLAUDE_CONFIG_DIR", &env.claude)
-        .env("CODEX_HOME", env.codex())
         .env("PATH", format!("{}:/usr/bin:/bin", env.bin.display()))
         .env_remove("ORCNOTES_SESSION")
         .output()

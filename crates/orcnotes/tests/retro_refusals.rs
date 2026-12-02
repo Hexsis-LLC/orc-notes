@@ -2,12 +2,10 @@
 //! (NFR-003, NFR-004, AC-017; the actionable-refusals pattern): each
 //! no-change test snapshots every table but the refusal log, runs the
 //! refused command, and compares; each advice test runs the backticked
-//! command the refusal gives, then the original command, or, where only the
-//! person can act, pins that the advice names what they must fix.
+//! command the refusal gives, then the original command.
 
 mod support;
 
-use serde_json::json;
 use std::collections::BTreeMap;
 use support::{Env, Run, noted};
 
@@ -205,16 +203,6 @@ mod changes_nothing {
         let changed = changed_by(&env, &["log", "add", "A line."], "CONTEXT_CHECK");
         assert!(changed.is_empty(), "changed: {changed:?}");
     }
-
-    #[test]
-    fn when_a_write_held_by_an_edited_block_is_refused_then_no_table_changes() {
-        let env = with_entry();
-        let path = env.claude.join("CLAUDE.md");
-        let text = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(&path, text.replace("before your next write", "later")).unwrap();
-        let changed = changed_by(&env, &["log", "add", "A line."], "INSTRUCTION_BLOCK_EDITED");
-        assert!(changed.is_empty(), "changed: {changed:?}");
-    }
 }
 
 mod advice {
@@ -303,46 +291,6 @@ mod advice {
         let refused = s1(&env, &["entry", "link", "e2", "--blocked-by", "e1"]);
         assert_refused(&refused, "LINK_LOOP");
         advised_starting(&refused, "orcnotes entry unlink");
-    }
-
-    // Only the person can mend an edited block or invalid settings, so the
-    // advice names the file to mend and the command to run after.
-    #[test]
-    fn when_a_write_is_held_by_an_edited_block_then_the_advice_names_the_file_and_skills_install() {
-        let env = with_entry();
-        let path = env.claude.join("CLAUDE.md");
-        let text = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(&path, text.replace("before your next write", "later")).unwrap();
-        let refused = s1(&env, &["log", "add", "A line."]);
-        let message = refused.json()["error"]["message"]
-            .as_str()
-            .unwrap()
-            .to_owned();
-        assert!(
-            message.contains(path.to_str().unwrap())
-                && message.contains("`orcnotes skills install`"),
-            "{message}"
-        );
-    }
-
-    #[test]
-    fn when_settings_arent_valid_json_then_the_advice_names_the_file_and_the_parse_error() {
-        let env = Env::without_skill();
-        let path = env.claude.join("settings.json");
-        std::fs::write(&path, "{\"model\": ").unwrap();
-        let refused = env.run(&["--json", "skills", "install"]);
-        assert_eq!(
-            (
-                refused.json()["error"]["code"].clone(),
-                refused.json()["error"]["details"]["path"].clone(),
-                refused.json()["error"]["details"]["error"].is_string()
-            ),
-            (
-                json!("HARNESS_SETTINGS_INVALID"),
-                json!(path.to_str().unwrap()),
-                true
-            )
-        );
     }
 }
 

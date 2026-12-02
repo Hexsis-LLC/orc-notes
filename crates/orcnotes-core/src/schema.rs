@@ -853,14 +853,6 @@ ALTER TABLE workspaces ADD COLUMN context_check_every INTEGER
 ALTER TABLE workspaces ADD COLUMN context_check_after_secs INTEGER
     CHECK (context_check_after_secs IS NULL OR context_check_after_secs > 0);
 
-CREATE TABLE harness_sessions (
-    harness TEXT NOT NULL,
-    harness_session_id TEXT NOT NULL,
-    session_id INTEGER NOT NULL REFERENCES sessions(id),
-    bound_at TEXT NOT NULL,
-    PRIMARY KEY (harness, harness_session_id)
-);
-
 CREATE TABLE session_events_v7 (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id INTEGER NOT NULL REFERENCES sessions(id),

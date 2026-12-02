@@ -12,7 +12,6 @@ pub mod map;
 pub mod reference;
 pub mod retro;
 pub mod session;
-pub mod session_context;
 pub mod skills;
 pub mod sync;
 pub mod update;

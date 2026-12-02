@@ -578,10 +578,6 @@ fn shapes() -> Vec<(String, String)> {
         "changes (checkpoints)",
         env.json(&["--session", "s3", "changes", "--since", "1h"]),
     );
-    record(
-        "session context",
-        env.json(&["session", "context", "--harness", "claude-code"]),
-    );
     record("retro", env.json(&["--session", "s3", "retro"]));
     let recorded = in_s3(&[
         "retro",
@@ -1582,8 +1578,6 @@ mod given_the_error_codes {
                 "REOPEN_NOT_ALLOWED",
                 "HUMAN_STEP_NEEDS_HUMAN_STATUS",
                 "CONTEXT_CHECK",
-                "INSTRUCTION_BLOCK_EDITED",
-                "HARNESS_SETTINGS_INVALID",
                 "STALE_SESSIONS",
                 "INVALID_INPUT",
                 "INVALID_REFERENCE",
@@ -1926,7 +1920,6 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "changes (checkpoints)",
         "{changes:[],checkpoints:{opened:[{id:_,items:_,opened_at:_,opened_reason:_,pending:_,session:_,settled_at:_}],settled:[{alternatives:[],id:_,kind:_,note:_,outcome:_,session:_,settle:_,settled_at:_,settled_by:_,state:_,subject:_,text:_}]},fog_events:[],friction:{occurrences:[{key:_,kind:_,note:_,recorded_at:_,session:_}],policy_events:[{at:_,kind:_,new_mode:_,old_mode:_,scope:_,session:_,user_said:_,workspace:_}],settlements:[{count:_,instruction:_,key:_,kind:_,link:_,note:_,outcome:_,reason:_,session:_,settled_at:_}]},retros:[],session_events:[{acting_session:_,at:_,details:_,kind:_,reason:_,session:_}],since:_}",
     ),
-    ("session context", "{bound:_,rearmed:_,session:_,text:_}"),
     (
         "retro",
         "{checkpoints:{opened:_,outcomes:{friction:{none:_}},settled:_,still_current:_,still_open:_},context_checks:{held:_,resumes_after:_},corrected:[],friction:[{count:_,key:_,kind:_,occurrences:_}],human_waits:{longest:[],total_secs:_},instructions_added:[],overdue:{longest:[],total_secs:_},refusals:[],refusals_without_session:_,reopened:[],session:_,since:_,since_retro:_,until:_}",
@@ -1955,14 +1948,11 @@ const PINNED_SHAPES: &[(&str, &str)] = &[
         "session keep",
         "{session:{closed_at:_,created_at:_,fog_count:_,harness:_,last_activity_at:_,name:_,state:_,unfinished_count:_,write_count:_}}",
     ),
-    (
-        "skills install",
-        "{blocks:[{changed:_,harness:_,path:_}],hooks:[{changed:_,harness:_,path:_,state:_}],path:_,version:_}",
-    ),
+    ("skills install", "{path:_,version:_}"),
     ("skills ack", "{acknowledged_at:_,content_hash:_,version:_}"),
     (
         "skills status",
-        "{acknowledged:_,blocks:[{harness:_,path:_,state:_}],cli_version:_,hooks:[{harness:_,path:_,state:_}],installed:_,installed_version:_,path:_}",
+        "{acknowledged:_,cli_version:_,installed:_,installed_version:_,path:_}",
     ),
     (
         "sync connect",

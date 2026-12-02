@@ -100,10 +100,6 @@ pub enum ErrorCode {
     HumanStepNeedsHumanStatus,
     /// The session hasn't been resumed for its context check's writes or time.
     ContextCheck,
-    /// Orc Notes' instruction block in a harness file was edited by hand.
-    InstructionBlockEdited,
-    /// A harness's settings file isn't valid JSON.
-    HarnessSettingsInvalid,
     StaleSessions,
     InvalidInput,
     InvalidReference,
@@ -203,8 +199,6 @@ impl ErrorCode {
         ErrorCode::ReopenNotAllowed,
         ErrorCode::HumanStepNeedsHumanStatus,
         ErrorCode::ContextCheck,
-        ErrorCode::InstructionBlockEdited,
-        ErrorCode::HarnessSettingsInvalid,
         ErrorCode::StaleSessions,
         ErrorCode::InvalidInput,
         ErrorCode::InvalidReference,
@@ -304,8 +298,6 @@ impl ErrorCode {
             ErrorCode::ReopenNotAllowed => "REOPEN_NOT_ALLOWED",
             ErrorCode::HumanStepNeedsHumanStatus => "HUMAN_STEP_NEEDS_HUMAN_STATUS",
             ErrorCode::ContextCheck => "CONTEXT_CHECK",
-            ErrorCode::InstructionBlockEdited => "INSTRUCTION_BLOCK_EDITED",
-            ErrorCode::HarnessSettingsInvalid => "HARNESS_SETTINGS_INVALID",
             ErrorCode::StaleSessions => "STALE_SESSIONS",
             ErrorCode::InvalidInput => "INVALID_INPUT",
             ErrorCode::InvalidReference => "INVALID_REFERENCE",

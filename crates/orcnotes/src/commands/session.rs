@@ -10,7 +10,6 @@ use crate::render::{
 };
 use orcnotes_core::clock;
 use orcnotes_core::detect::Locator;
-use orcnotes_core::harness_session;
 use orcnotes_core::instruction::{self, Moment};
 use orcnotes_core::session::{self, Session, SessionState};
 use orcnotes_core::session_work::{self, Resumption, SessionView};
@@ -22,12 +21,8 @@ use serde_json::json;
 pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
     match command {
         SessionCommand::Start { name, harness } => {
-            let binding = binding(ctx);
             let (started, due) = ctx.write(|tx, workspace| {
                 let started = session::start(tx, workspace, name, harness)?;
-                if let Some(id) = &binding {
-                    harness_session::bind(tx, &started.harness, id, started.id)?;
-                }
                 let due = instruction::due(tx, workspace, &started.harness, Moment::Start)?;
                 Ok((started, due))
             })?;
@@ -39,13 +34,8 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(json!({"session": to_value(&started)}), text).with_instructions(due))
         }
         SessionCommand::Resume { name, harness } => {
-            let binding = binding(ctx);
             let (resumption, due) = ctx.session_command(name, |tx, workspace| {
                 let resumption = session_work::resume(tx, workspace, name, harness.as_deref())?;
-                if let Some(id) = &binding {
-                    let session = &resumption.view.summary.session;
-                    harness_session::bind(tx, &session.harness, id, session.id)?;
-                }
                 let due = instruction::due(
                     tx,
                     workspace,
@@ -92,10 +82,6 @@ pub fn run(command: &SessionCommand, ctx: &mut Context) -> CommandResult {
             Ok(Output::new(json!({"sessions": to_value(&sessions)}), text))
         }
         SessionCommand::Close { name } => close(name, ctx),
-        SessionCommand::Context {
-            harness,
-            pre_compact,
-        } => crate::commands::session_context::run(harness, *pre_compact, ctx),
         SessionCommand::Reopen { name, reason } => {
             let reason = Reason::new(reason, "reason")?;
             let (reopened, due) = ctx.session_command(name, |tx, workspace| {
@@ -220,16 +206,6 @@ fn close(name: &str, ctx: &mut Context) -> CommandResult {
     })
 }
 
-/// The harness conversation `ORCNOTES_HARNESS_SESSION` names, which `session
-/// start` and `resume` bind to their session; a replay never binds
-/// (retro-findings FR-093).
-fn binding(ctx: &Context) -> Option<String> {
-    if ctx.is_replaying() {
-        return None;
-    }
-    harness_session::from_env()
-}
-
 fn resumption_text(resumption: &Resumption) -> String {
     let session = &resumption.view.summary.session;
     let mut lines = vec![format!(
@@ -243,9 +219,6 @@ fn resumption_text(resumption: &Resumption) -> String {
         ));
     }
     lines.push(context_check_line(&resumption.view));
-    // A harness whose instruction file is linked has its block off
-    // (retro-findings FR-117).
-    lines.extend(crate::blocks::linked_lines());
     lines.extend(view_sections(&resumption.view));
     lines.join("\n")
 }

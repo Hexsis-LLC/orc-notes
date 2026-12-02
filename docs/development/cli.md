@@ -15,18 +15,17 @@ How to build, check, and try the `orcnotes` CLI and its skill. Read this before 
 
 ## Try it without touching real data
 
-A build that isn't the installed CLI, the first `orcnotes` on PATH, refuses every command with `NOT_INSTALLED_CLI` unless `ORCNOTES_DATA_DIR`, `CLAUDE_CONFIG_DIR`, and `CODEX_HOME` are all set and non-empty. Point all three at temporary folders, then install and acknowledge that build's skill there before its first write:
+A build that isn't the installed CLI, the first `orcnotes` on PATH, refuses every command with `NOT_INSTALLED_CLI` unless both `ORCNOTES_DATA_DIR` and `CLAUDE_CONFIG_DIR` are set and non-empty. Point both at temporary folders, then install and acknowledge that build's skill there before its first write:
 
 ```sh
 export ORCNOTES_DATA_DIR="$(mktemp -d)"   # the database
-export CLAUDE_CONFIG_DIR="$(mktemp -d)"  # where the skill copy and Claude Code's instruction file live
-export CODEX_HOME="$(mktemp -d)"         # where Codex's instruction file lives
+export CLAUDE_CONFIG_DIR="$(mktemp -d)"  # where the skill copy lives
 cargo run -p orcnotes -- skills install
 cargo run -p orcnotes -- skills ack
 cargo run -p orcnotes -- init
 ```
 
-With all three set, the build acts like the installed CLI against those folders: it refreshes the skill copy in `CLAUDE_CONFIG_DIR` when its version or skill text differs from the copy's marker. The skill gate refuses every write while the copy isn't in order (`SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`), and after each install or refresh until `skills ack` runs (`SKILL_ACK_REQUIRED`); reads, `skills install`, and `skills status` always pass the skill gate, and `skills ack` needs a current copy. So after you change `skills/orcnotes/SKILL.md` and rebuild, run `skills ack` again. A per-project copy at `<repository>/.claude/skills/orcnotes/SKILL.md` must also be current, or writes in that repository are refused. The CLI's integration tests set all three folders through `crates/orcnotes/tests/support/mod.rs`, and their `Env::new` installs and acknowledges the skill.
+With both set, the build acts like the installed CLI against those folders: it refreshes the skill copy in `CLAUDE_CONFIG_DIR` when its version or skill text differs from the copy's marker. The skill gate refuses every write while the copy isn't in order (`SKILL_MISSING`, `SKILL_REFRESH_FAILED`, `SKILL_NEWER_THAN_CLI`, `SKILL_PROJECT_COPY_OUTDATED`), and after each install or refresh until `skills ack` runs (`SKILL_ACK_REQUIRED`); reads, `skills install`, and `skills status` always pass the skill gate, and `skills ack` needs a current copy. So after you change `skills/orcnotes/SKILL.md` and rebuild, run `skills ack` again. A per-project copy at `<repository>/.claude/skills/orcnotes/SKILL.md` must also be current, or writes in that repository are refused. The CLI's integration tests set both folders through `crates/orcnotes/tests/support/mod.rs`, and their `Env::new` installs and acknowledges the skill.
 
 A notice, such as the one after a refresh, prints on standard output as a `notice: <text>` line before the command's output, never on standard error, and in the JSON `notices` array.
 

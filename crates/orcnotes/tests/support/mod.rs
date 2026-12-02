@@ -122,19 +122,12 @@ impl Env {
             .env("HOME", self.home())
             .env("XDG_DATA_HOME", self.app_data())
             .env("CLAUDE_CONFIG_DIR", &self.claude)
-            .env("CODEX_HOME", self.codex())
             .env("PATH", &self.bin)
             .env_remove("ORCNOTES_DATA_DIR");
         for name in inherited_variables() {
             command.env_remove(name);
         }
         command
-    }
-
-    /// The temporary Codex folder every run gets as `CODEX_HOME`
-    /// (retro-findings FR-086).
-    pub fn codex(&self) -> PathBuf {
-        self.root.path().join("codex")
     }
 
     /// The temporary home every run gets.
@@ -395,16 +388,10 @@ impl Env {
 pub const NEXT_STEP: &str = "Carry on.";
 
 /// The variables a run must not inherit from the developer's shell:
-/// `ORCNOTES_SESSION`, `ORCNOTES_HARNESS_SESSION` and `CLAUDE_ENV_FILE`,
-/// which a Claude Code session running the tests may set, and any variable
-/// from before the rename, which would refuse every run with
-/// ENV_VAR_RENAMED.
+/// `ORCNOTES_SESSION`, and any variable from before the rename, which would
+/// refuse every run with ENV_VAR_RENAMED.
 pub fn inherited_variables() -> Vec<std::ffi::OsString> {
-    let mut names = vec![
-        std::ffi::OsString::from("ORCNOTES_SESSION"),
-        std::ffi::OsString::from("ORCNOTES_HARNESS_SESSION"),
-        std::ffi::OsString::from("CLAUDE_ENV_FILE"),
-    ];
+    let mut names = vec![std::ffi::OsString::from("ORCNOTES_SESSION")];
     names.extend(
         std::env::vars_os()
             .map(|(name, _)| name)

@@ -133,18 +133,12 @@ mod given_a_schema_6_database_holding_work {
         }
 
         #[test]
-        fn then_no_checklist_item_retro_refusal_or_binding_is_invented() {
+        fn then_no_checklist_item_retro_or_refusal_is_invented() {
             let (_dir, store) = act();
-            let rows: i64 = [
-                "entry_checklist_items",
-                "retros",
-                "retro_links",
-                "refusals",
-                "harness_sessions",
-            ]
-            .iter()
-            .map(|table| count(store.connection(), &format!("SELECT COUNT(*) FROM {table}")))
-            .sum();
+            let rows: i64 = ["entry_checklist_items", "retros", "retro_links", "refusals"]
+                .iter()
+                .map(|table| count(store.connection(), &format!("SELECT COUNT(*) FROM {table}")))
+                .sum();
             assert_eq!(rows, 0);
         }
 

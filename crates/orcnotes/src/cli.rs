@@ -109,8 +109,7 @@ pub enum Kind {
     /// blocks the command that clears it, updates (`update`), and the sync
     /// connection (`sync connect`, `sync status`, and `sync disconnect`),
     /// which touch no workspace, so neither the skill gate nor
-    /// `SYNC_MACHINE_REMOVED` blocks them; and `session context`, which a
-    /// harness hook runs and nothing may refuse (retro-findings FR-098).
+    /// `SYNC_MACHINE_REMOVED` blocks them.
     Skills,
 }
 
@@ -126,7 +125,6 @@ impl Command {
             },
             Command::Session(command) => match command {
                 SessionCommand::List { .. } | SessionCommand::Show { .. } => Kind::Read,
-                SessionCommand::Context { .. } => Kind::Skills,
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
                 | SessionCommand::Close { .. }
@@ -235,36 +233,6 @@ impl Command {
     }
 }
 
-impl Command {
-    /// Whether the command changes what an instruction block holds, so the
-    /// CLI refreshes the blocks after it runs: a command that starts,
-    /// resumes, reopens, closes, deletes, or restores a session, or moves it
-    /// to another harness, and every instruction change (retro-findings
-    /// FR-083).
-    pub fn refreshes_blocks(&self) -> bool {
-        match self {
-            Command::Session(command) => matches!(
-                command,
-                SessionCommand::Start { .. }
-                    | SessionCommand::Resume { .. }
-                    | SessionCommand::Reopen { .. }
-                    | SessionCommand::Close { .. }
-                    | SessionCommand::Delete { .. }
-                    | SessionCommand::Restore { .. }
-            ),
-            Command::Instructions(args) => matches!(
-                args.command,
-                Some(
-                    InstructionsCommand::Add { .. }
-                        | InstructionsCommand::Edit { .. }
-                        | InstructionsCommand::Remove { .. }
-                )
-            ),
-            _ => false,
-        }
-    }
-}
-
 /// Why a command can't take `--session` (spec FR-011).
 const NO_SESSION: &str = "it neither acts in a session nor filters by one";
 const NAMES_ITS_SESSION: &str =
@@ -287,7 +255,7 @@ impl Command {
                 WorkspaceCommand::Link { .. } => uses(false),
             },
             Command::Session(command) => match command {
-                SessionCommand::List { .. } | SessionCommand::Context { .. } => uses(false),
+                SessionCommand::List { .. } => uses(false),
                 SessionCommand::Start { .. }
                 | SessionCommand::Resume { .. }
                 | SessionCommand::Show { .. }
@@ -436,8 +404,7 @@ impl Command {
                 | SessionCommand::Reopen { .. }
                 | SessionCommand::Delete { .. }
                 | SessionCommand::Restore { .. }
-                | SessionCommand::Keep { .. }
-                | SessionCommand::Context { .. } => takes(false),
+                | SessionCommand::Keep { .. } => takes(false),
             },
             Command::Instructions(args) => match &args.command {
                 None | Some(InstructionsCommand::List { .. } | InstructionsCommand::Pending) => {
@@ -758,20 +725,6 @@ pub enum SessionCommand {
         /// Why it stays open, kept on its events.
         #[arg(long)]
         reason: String,
-    },
-    /// Print what a harness hook adds to the agent's context, from the
-    /// hook's input on standard input: after compaction, the session the
-    /// conversation runs, re-armed as `session resume` does; otherwise the
-    /// open sessions to resume. Harness hooks run it, and it never refuses
-    /// them.
-    Context {
-        /// The harness whose hook runs it: claude-code or codex.
-        #[arg(long, required = true)]
-        harness: String,
-        /// Print what the summary before compaction must keep, and record
-        /// nothing.
-        #[arg(long)]
-        pre_compact: bool,
     },
 }
 

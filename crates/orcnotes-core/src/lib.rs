@@ -6,7 +6,6 @@
 //! lives here once.
 
 pub mod baseline;
-pub mod block;
 pub mod carry_out;
 pub mod checklist;
 pub mod checkpoint;
@@ -19,8 +18,6 @@ pub mod entry;
 pub mod error;
 pub mod fog;
 pub mod friction;
-pub mod harness_session;
-pub mod hooks;
 pub mod human_step;
 pub mod link;
 pub mod log;

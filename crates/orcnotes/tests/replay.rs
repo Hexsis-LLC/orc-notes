@@ -18,7 +18,7 @@ fn replayed_tables(conn: &rusqlite::Connection) -> Vec<String> {
             "SELECT name FROM sqlite_master WHERE type = 'table'
               AND name NOT IN ('sync_outbox', 'sync_state', 'skill_acks', 'sqlite_sequence',
                                'instruction_renumbers', 'received_machine_shares',
-                               'refusals', 'harness_sessions')
+                               'refusals')
               ORDER BY name",
         )
         .unwrap();

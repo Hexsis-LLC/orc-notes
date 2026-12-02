@@ -17,8 +17,6 @@ pulldown-cmark = { version = "0.13.6", default-features = false }
 rusqlite = { version = "0.43.0", features = ["bundled", "backup", "functions"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-# The instruction block's hash (retro-findings FR-081).
-sha2 = "0.11.2"
 similar = "3.2.1"
 tempfile = "3.27.0"
 time = { version = "0.3.55", features = ["formatting", "parsing", "macros"] }
