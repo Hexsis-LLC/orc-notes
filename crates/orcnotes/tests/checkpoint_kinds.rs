@@ -580,3 +580,174 @@ mod given_an_entry_whose_only_change_is_its_checklist {
         assert!(!kinds_for(&items, "e1").contains(&"next_step_stale".to_owned()));
     }
 }
+
+/// Session s1 with e1 "build" blocked by e2 "approve", e2 finished two days
+/// ago and e1's next step set three days ago, both moved back in the tables.
+fn blocker_finished_two_days_ago() -> Env {
+    let env = setup();
+    env.write(&[
+        "entry",
+        "add",
+        "approve",
+        "--workflow",
+        "check",
+        "--status",
+        "doing",
+    ]);
+    env.write(&["entry", "link", "e1", "--blocked-by", "e2"]);
+    env.write(&["entry", "status", "e2", "done"]);
+    let two_days = orcnotes_core::clock::seconds_ago(2 * 86_400);
+    let three_days = orcnotes_core::clock::seconds_ago(3 * 86_400);
+    env.sql(&format!(
+        "UPDATE entry_versions SET written_at = '{two_days}'
+          WHERE entry_id = (SELECT id FROM entries WHERE number = 2)
+            AND version = (SELECT MAX(version) FROM entry_versions
+                            WHERE entry_id = (SELECT id FROM entries WHERE number = 2));
+         UPDATE entries SET updated_at = '{two_days}' WHERE number = 2;
+         UPDATE entries SET next_step_changed_at = '{three_days}' WHERE number = 1;"
+    ));
+    env
+}
+
+/// The `blocker_finished` item of the checkpoint `checkpoint`, as `checkpoint
+/// show` gives it.
+fn blocker_item(env: &Env, checkpoint: &str) -> Value {
+    let shown = env.json(&["--session", "s1", "checkpoint", "show", checkpoint]);
+    shown["data"]["checkpoint"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["kind"] == json!("blocker_finished"))
+        .cloned()
+        .unwrap_or_else(|| panic!("{shown}"))
+}
+
+mod given_a_blocker_that_finished_two_days_ago {
+    use super::*;
+
+    #[test]
+    fn when_it_is_edited_and_a_checkpoint_runs_then_the_item_names_when_it_finished() {
+        let env = blocker_finished_two_days_ago();
+        env.write(&["entry", "edit", "e2", "--append", "A late note."]);
+        let items = run_checkpoint(&env);
+        let checkpoint = item_of(&items, "blocker_finished")
+            .split('.')
+            .next()
+            .unwrap()
+            .to_owned();
+        let text = blocker_item(&env, &checkpoint)["text"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(text.ends_with("finished 2d ago)"), "{text}");
+    }
+
+    mod when_its_item_is_settled_and_it_is_then_edited {
+        use super::*;
+
+        fn act() -> Env {
+            let env = blocker_finished_two_days_ago();
+            let items = run_checkpoint(&env);
+            let item = item_of(&items, "blocker_finished");
+            env.ok(&[
+                "--session",
+                "s1",
+                "checkpoint",
+                "settle",
+                &item,
+                "--outcome",
+                "still-current",
+                "--note",
+                "Another blocker holds it.",
+            ]);
+            settle_rest(&env);
+            env.write(&["entry", "edit", "e2", "--append", "A late note."]);
+            env
+        }
+
+        #[test]
+        fn then_the_next_checkpoint_raises_no_blocker_finished() {
+            let env = act();
+            let again = run_checkpoint(&env);
+            assert!(
+                !kinds_for(&again, "e1").contains(&"blocker_finished".to_owned()),
+                "{again:?}"
+            );
+        }
+    }
+}
+
+mod given_a_blocker_finished_item_settled_as_still_current {
+    use super::*;
+
+    /// The settled item, as `checkpoint show` gives it.
+    fn act() -> Value {
+        let env = blocker_finished_two_days_ago();
+        let items = run_checkpoint(&env);
+        let item = item_of(&items, "blocker_finished");
+        env.ok(&[
+            "--session",
+            "s1",
+            "checkpoint",
+            "settle",
+            &item,
+            "--outcome",
+            "still-current",
+            "--note",
+            "Another blocker holds it.",
+        ]);
+        blocker_item(&env, item.split('.').next().unwrap())
+    }
+
+    #[test]
+    fn then_it_still_names_its_blocker() {
+        let text = act()["text"].as_str().unwrap().to_owned();
+        assert!(
+            text.starts_with("build (its blocker e2 approve finished "),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn then_nothing_is_reported_as_what_settled_it() {
+        assert_eq!(act()["settled_by"], Value::Null);
+    }
+}
+
+mod given_an_overdue_entry_with_no_next_step {
+    use super::*;
+
+    /// The advice of e1's `overdue` item, e1 in `doing` checked within a
+    /// day, last changed two days ago, with its next step cleared in the
+    /// tables.
+    fn advice() -> String {
+        let env = setup();
+        env.write(&[
+            "workflow",
+            "status",
+            "set",
+            "work",
+            "doing",
+            "--check-within",
+            "1d",
+        ]);
+        let ago = orcnotes_core::clock::seconds_ago(2 * 86_400);
+        env.sql(&format!(
+            "UPDATE entries SET updated_at = '{ago}', checked_at = '{ago}',
+                    next_step = NULL, next_by = NULL WHERE number = 1"
+        ));
+        let run = env.run(&["--session", "s1", "checkpoint", "run"]);
+        run.stdout + &run.stderr
+    }
+
+    #[test]
+    fn when_a_checkpoint_runs_then_its_advice_offers_to_park_it_with_entry_next() {
+        let advice = advice();
+        assert!(
+            advice.contains(
+                "`orcnotes entry next e1 --next-step <text> --next-by <owner> --revisit <when> --session s1`"
+            ),
+            "{advice}"
+        );
+    }
+}

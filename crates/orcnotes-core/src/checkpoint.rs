@@ -718,45 +718,75 @@ static STALE_SQL: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
     )
 });
 
+/// When the blocker `b` actually finished: the time of the version that
+/// moved it into a done-group status after its latest version outside one,
+/// or, with no such version, its deletion. A later version of the finished
+/// blocker, such as an edit to its body, doesn't move it (retro-findings
+/// FR-127).
+macro_rules! blocker_finished_at {
+    () => {
+        "COALESCE(
+            (SELECT MIN(fv.written_at) FROM entry_versions fv
+              WHERE fv.entry_id = b.id
+                AND json_extract(fv.snapshot, '$.status_group') = 'done'
+                AND fv.version > COALESCE(
+                      (SELECT MAX(uv.version) FROM entry_versions uv
+                        WHERE uv.entry_id = b.id
+                          AND json_extract(uv.snapshot, '$.status_group') != 'done'), 0)),
+            b.deleted_at, b.updated_at)"
+    };
+}
+
 /// Whether a blocker of the entry `e` finished or was deleted since `e`'s
 /// next step last changed: what keeps a `blocker_finished` item pending.
-const BLOCKER_FINISHED_SQL: &str = "EXISTS (SELECT 1 FROM links lk
+const BLOCKER_FINISHED_SQL: &str = concat!(
+    "EXISTS (SELECT 1 FROM links lk
          JOIN entries b ON b.id = lk.target_id
          JOIN statuses bs ON bs.id = b.status_id
         WHERE lk.entry_id = e.id AND lk.kind = 'blocked_by'
           AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)
-          AND b.updated_at > COALESCE(e.next_step_changed_at, ''))";
+          AND ",
+    blocker_finished_at!(),
+    " > COALESCE(e.next_step_changed_at, ''))"
+);
 
 /// [`BLOCKER_FINISHED_SQL`], with no `blocker_finished` item about the
 /// entry yet in a checkpoint opened at or after the blocker finished: what
 /// raises the item, once per blocker, even when an earlier kind took the
 /// entry's slot at the first checkpoint after (retro-findings FR-038,
-/// FR-107).
-const BLOCKER_FINISHED_UNRAISED_SQL: &str = "EXISTS (SELECT 1 FROM links lk
-         JOIN entries b ON b.id = lk.target_id
-         JOIN statuses bs ON bs.id = b.status_id
-        WHERE lk.entry_id = e.id AND lk.kind = 'blocked_by'
-          AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)
-          AND b.updated_at > COALESCE(e.next_step_changed_at, '')
+/// FR-107, FR-127).
+const BLOCKER_FINISHED_UNRAISED_SQL: &str = concat!(
+    "EXISTS (SELECT 1 FROM (SELECT ",
+    blocker_finished_at!(),
+    " AS finished_at
+           FROM links lk
+           JOIN entries b ON b.id = lk.target_id
+           JOIN statuses bs ON bs.id = b.status_id
+          WHERE lk.entry_id = e.id AND lk.kind = 'blocked_by'
+            AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)) fb
+        WHERE fb.finished_at > COALESCE(e.next_step_changed_at, '')
           AND NOT EXISTS (SELECT 1 FROM checkpoint_items bi
                 JOIN checkpoints bk ON bk.id = bi.checkpoint_id
                WHERE bi.entry_id = e.id AND bi.kind = 'blocker_finished'
-                 AND bk.opened_at >= b.updated_at))";
+                 AND bk.opened_at >= fb.finished_at))"
+);
 
 /// The blockers of the entry row `entry` that finished or were deleted since
 /// its next step last changed, as an item's details: `{"blockers": [{entry,
 /// title, finished_at}]}` (retro-findings FR-110).
 fn finished_blockers(conn: &Connection, entry: i64) -> Result<String> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT b.number, b.title, b.updated_at FROM links lk
+    let mut stmt = conn.prepare_cached(concat!(
+        "SELECT number, title, finished_at FROM (SELECT b.number, b.title, ",
+        blocker_finished_at!(),
+        " AS finished_at, e.next_step_changed_at AS changed_at FROM links lk
            JOIN entries e ON e.id = lk.entry_id
            JOIN entries b ON b.id = lk.target_id
            JOIN statuses bs ON bs.id = b.status_id
           WHERE lk.entry_id = ?1 AND lk.kind = 'blocked_by'
-            AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL)
-            AND b.updated_at > COALESCE(e.next_step_changed_at, '')
-          ORDER BY b.updated_at",
-    )?;
+            AND (bs.status_group = 'done' OR b.deleted_at IS NOT NULL))
+          WHERE finished_at > COALESCE(changed_at, '')
+          ORDER BY finished_at"
+    ))?;
     let blockers: Vec<serde_json::Value> = stmt
         .query_map([entry], |row| {
             Ok(json!({
@@ -1083,8 +1113,16 @@ fn load(conn: &Connection, row: i64) -> Result<Checkpoint> {
             (_, _, Some(fog), Some(event)) => {
                 Some(json!({"fog": format!("f{fog}"), "event": event}))
             }
-            // A pending item's details are bookkeeping, not what settled it.
-            _ if outcome.is_none() => None,
+            // Only an outcome that brings its own details reports them as
+            // what settled the item; otherwise they are the bookkeeping it
+            // was raised with (retro-findings FR-128).
+            _ if !matches!(
+                outcome.as_deref(),
+                Some(o) if o == Outcome::FollowUp.as_str() || o == Outcome::Recorded.as_str()
+            ) =>
+            {
+                None
+            }
             _ => details
                 .as_deref()
                 .and_then(|text| serde_json::from_str(text).ok()),
@@ -1191,9 +1229,15 @@ impl Ways {
             "orcnotes entry touch {subject} --note <text> --revisit <when> --session {session}"
         );
         let (settle, alternatives) = match kind {
-            ItemKind::Overdue if needs_next_step => {
-                (next_step::next_command(subject, session), vec![finish])
-            }
+            ItemKind::Overdue if needs_next_step => (
+                next_step::next_command(subject, session),
+                vec![
+                    finish,
+                    format!(
+                        "orcnotes entry next {subject} --next-step <text> --next-by <owner> --revisit <when> --session {session}"
+                    ),
+                ],
+            ),
             ItemKind::Overdue => (
                 format!("orcnotes entry touch {subject} --note <text> --session {session}"),
                 vec![finish, park.clone()],
@@ -1281,8 +1325,9 @@ pub fn ways_text(kind: ItemKind, settle: &str, alternatives: &[String], session:
     };
     match kind {
         ItemKind::Overdue if settle.starts_with("orcnotes entry next ") => format!(
-            "give it a next step, which also restarts its clock, with `{settle}`, or finish it, `{}`, which also settles it",
-            alternative(0)
+            "give it a next step, which also restarts its clock, with `{settle}`, finish it, `{}`, or, if you are waiting on something, give it a next step and park it until you can act, `{}`; any of them settles it",
+            alternative(0),
+            alternative(1)
         ),
         ItemKind::Overdue => format!(
             "touch it with a note on where it stands, `{settle}`, finish it, `{}`, or, if you are waiting on something, park it until you can act, `{}`; any of them settles it",
@@ -1821,8 +1866,11 @@ pub fn settle(
             })),
             _ => None,
         };
+        // An outcome that brings no details keeps the item's stored ones,
+        // such as a `blocker_finished` item's blockers (FR-128).
         conn.execute(
-            "UPDATE checkpoint_items SET outcome = ?2, note = ?3, details = ?4, settled_at = ?5
+            "UPDATE checkpoint_items SET outcome = ?2, note = ?3,
+                    details = COALESCE(?4, details), settled_at = ?5
               WHERE id = ?1",
             params![
                 item.row,
