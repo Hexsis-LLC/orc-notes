@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # A stand-in for pnpm in build-linux.sh's tests, run from apps/desktop:
 # `tauri build` records the release mark it saw in $STAND_IN_DIR/tauri-build
-# and makes a stand-in app.
+# and makes a stand-in app, a real ELF binary compiled with cc.
 set -euo pipefail
 case "$1 ${2:-}" in
   "install --frozen-lockfile") ;;
   "tauri build")
     printf 'ORCNOTES_RELEASE_BUILD=%s\nargs: %s\n' "${ORCNOTES_RELEASE_BUILD-unset}" "$*" >"${STAND_IN_DIR:?}/tauri-build"
     mkdir -p ../../target/release
-    printf '#!/bin/sh\n' >../../target/release/orcnotes-desktop
-    chmod +x ../../target/release/orcnotes-desktop
+    printf 'int main(void) { return 0; }\n' | cc -x c -o ../../target/release/orcnotes-desktop -
     ;;
   *) echo "stand-in pnpm: unexpected call: $*" >&2; exit 2 ;;
 esac

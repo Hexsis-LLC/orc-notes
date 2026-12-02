@@ -1,12 +1,20 @@
 //! scripts/release/build-linux.sh, run in a temporary Git repository with
 //! stand-ins for `cargo`, `pnpm`, `uname`, `readelf`, `ldconfig`, `pacman`,
-//! `desktop-file-validate`, and `pkg-config`, so no test builds or installs
-//! anything (release-arch-linux FR-010, FR-011, NFR-006, AC-009):
+//! `desktop-file-validate`, `pkg-config`, and `docker`, so no test builds the
+//! real app or installs anything (release-arch-linux FR-010, FR-011, NFR-006,
+//! AC-009; release-deb-rpm FR-008, FR-010, AC-002, AC-010):
 //! - only a real release carries the release mark;
 //! - the package's `depends` must be exactly what the binaries link, plus
 //!   the reviewed extras;
-//! - the tarball holds exactly what the package installs;
+//! - the tarball holds exactly what the package installs, and the .deb and
+//!   the .rpm the same files;
+//! - the .deb and the .rpm are checked in each container before anything is
+//!   written to publish;
 //! - each refusal comes before anything is built.
+//!
+//! The stand-in `cargo` and `pnpm` compile tiny binaries with `cc`, because
+//! `release-tools` reads the binaries it packages; they link only libc, which
+//! the test repository's soname table maps.
 
 mod support;
 
@@ -44,6 +52,9 @@ fn repository() -> (Sandbox, PathBuf) {
     };
     for path in [
         "scripts/release/build-linux.sh",
+        "scripts/release/try-linux-packages.sh",
+        "scripts/release/linux-package-check.sh",
+        "packaging/deb/control.in",
         "packaging/aur/PKGBUILD.in",
         "packaging/aur/SRCINFO.in",
         "packaging/linux/com.hexsis.orcnotes.desktop",
@@ -55,6 +66,7 @@ fn repository() -> (Sandbox, PathBuf) {
     ] {
         copy(path);
     }
+    std::fs::write(repo.join("packaging/deb/shlibs"), "libc.so.6\tlibc6\n").unwrap();
     std::fs::write(repo.join(".gitignore"), "target/\n").unwrap();
     git(&repo, &["init", "-q", "-b", "main"]);
     git(&repo, &["add", "."]);
@@ -186,11 +198,64 @@ mod given_a_dry_run {
     }
 
     #[test]
-    fn then_the_checksum_file_names_the_tarball_with_its_digest() {
+    fn then_the_checksum_file_names_the_tarball_the_deb_and_the_rpm_with_their_digests() {
         let (_sandbox, repo, _result) = act();
         let sums = std::fs::read_to_string(out(&repo).join("SHA256SUMS-linux-x86_64")).unwrap();
-        let digest = sha256(&out(&repo).join(asset()));
-        assert_eq!(sums, format!("{digest}  {}\n", asset()));
+        let line = |name: &str| format!("{}  {name}\n", sha256(&out(&repo).join(name)));
+        assert_eq!(
+            sums,
+            format!(
+                "{}{}{}",
+                line(&asset()),
+                line("orc-notes_amd64.deb"),
+                line("orc-notes.x86_64.rpm")
+            )
+        );
+    }
+
+    #[test]
+    fn then_the_deb_and_the_rpm_each_install_the_eight_files() {
+        let (_sandbox, repo, _result) = act();
+        let counts: Vec<usize> = ["orc-notes_amd64.deb", "orc-notes.x86_64.rpm"]
+            .iter()
+            .map(|name| {
+                let output = Command::new(env!("CARGO_BIN_EXE_release-tools"))
+                    .arg("package-files")
+                    .arg(out(&repo).join(name))
+                    .output()
+                    .unwrap();
+                String::from_utf8(output.stdout).unwrap().lines().count()
+            })
+            .collect();
+        assert_eq!(counts, [8, 8]);
+    }
+
+    #[test]
+    fn then_it_checks_the_packages_in_each_supported_distribution_s_container() {
+        let (sandbox, _repo, _result) = act();
+        let images: Vec<String> = docker_calls(&sandbox)
+            .lines()
+            .filter(|call| call.starts_with("run "))
+            .map(|call| {
+                call.split_whitespace()
+                    .skip_while(|word| !word.ends_with(":/try:ro"))
+                    .nth(1)
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        assert_eq!(
+            images,
+            [
+                "debian:12",
+                "debian:13",
+                "ubuntu:22.04",
+                "ubuntu:24.04",
+                "fedora:41",
+                "fedora:latest",
+                "almalinux:10"
+            ]
+        );
     }
 
     #[test]
@@ -224,6 +289,70 @@ mod given_a_dry_run {
             "{record}"
         );
     }
+}
+
+// A failed container check leaves nothing to publish (release-deb-rpm FR-008,
+// AC-010).
+#[cfg(target_os = "linux")]
+mod given_a_package_that_fails_in_a_container {
+    use super::*;
+
+    fn act() -> (Sandbox, PathBuf, Run) {
+        let (sandbox, repo) = repository();
+        sandbox.answer("docker-fail", "fedora:41\n");
+        let result = build(&sandbox, &repo, DRY_RUN);
+        (sandbox, repo, result)
+    }
+
+    #[test]
+    fn then_it_refuses_naming_the_container() {
+        let (_sandbox, _repo, result) = act();
+        assert!(
+            !result.success && result.stderr.contains("failed in fedora:41"),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn then_it_leaves_no_build_record_package_or_checksum_file() {
+        let (_sandbox, repo, _result) = act();
+        let left: Vec<String> = [
+            "build-info".to_owned(),
+            asset(),
+            "orc-notes_amd64.deb".to_owned(),
+            "orc-notes.x86_64.rpm".to_owned(),
+            "SHA256SUMS-linux-x86_64".to_owned(),
+        ]
+        .into_iter()
+        .filter(|name| out(&repo).join(name).exists())
+        .collect();
+        assert_eq!(left, Vec::<String>::new());
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn given_docker_s_daemon_unreachable_when_building_then_it_refuses_before_building_naming_the_fix()
+{
+    let (sandbox, repo) = repository();
+    sandbox.answer("docker-unreachable", "");
+    let result = build(&sandbox, &repo, DRY_RUN);
+    assert_eq!(
+        (
+            result.success,
+            built(&sandbox),
+            result.stderr.contains("sudo usermod -aG docker")
+        ),
+        (false, false, true),
+        "{}",
+        result.stderr
+    );
+}
+
+#[cfg(target_os = "linux")]
+fn docker_calls(sandbox: &Sandbox) -> String {
+    std::fs::read_to_string(sandbox.path().join("docker-calls")).unwrap_or_default()
 }
 
 // Even when the shell already sets the mark, a dry run is never marked: the
@@ -498,4 +627,133 @@ fn given_an_output_folder_outside_target_when_building_then_it_refuses() {
         "{}",
         result.stderr
     );
+}
+
+// scripts/release/try-linux-packages.sh run alone on a dry run's folder, as
+// the owner can (release-deb-rpm FR-010).
+#[cfg(target_os = "linux")]
+mod given_a_dry_run_s_folder {
+    use super::*;
+
+    fn dry_run() -> (Sandbox, PathBuf) {
+        let (sandbox, repo) = repository();
+        let result = build(&sandbox, &repo, DRY_RUN);
+        assert!(result.success, "{}", result.stderr);
+        std::fs::remove_file(sandbox.path().join("docker-calls")).unwrap();
+        (sandbox, repo)
+    }
+
+    fn try_packages(sandbox: &Sandbox, repo: &Path) -> Run {
+        let script = repo.join("scripts/release/try-linux-packages.sh");
+        let out = out(repo);
+        let command = sandbox.command(&script, &[out.to_str().unwrap()]);
+        build_with(command, repo, &[])
+    }
+
+    mod when_the_packages_are_tried {
+        use super::*;
+
+        fn act() -> (Sandbox, Run) {
+            let (sandbox, repo) = dry_run();
+            let result = try_packages(&sandbox, &repo);
+            (sandbox, result)
+        }
+
+        #[test]
+        fn then_it_passes() {
+            let (_sandbox, result) = act();
+            assert!(result.success, "{}", result.stderr);
+        }
+
+        #[test]
+        fn then_each_container_mounts_only_the_packages_the_check_and_the_desktop_file() {
+            let (sandbox, _result) = act();
+            let mounted = std::fs::read_to_string(sandbox.path().join("docker-mount")).unwrap();
+            assert_eq!(
+                mounted.lines().collect::<Vec<_>>(),
+                [
+                    "./com.hexsis.orcnotes.desktop",
+                    "./linux-package-check.sh",
+                    "./orc-notes.x86_64.rpm",
+                    "./orc-notes_amd64.deb",
+                    "./upgrade/orc-notes.x86_64.rpm",
+                    "./upgrade/orc-notes_amd64.deb",
+                ]
+            );
+        }
+
+        #[test]
+        fn then_every_container_is_removed_after_it_runs_and_mounts_read_only() {
+            let (sandbox, _result) = act();
+            let runs: Vec<String> = docker_calls(&sandbox)
+                .lines()
+                .filter(|call| call.starts_with("run "))
+                .map(str::to_owned)
+                .collect();
+            assert!(
+                runs.len() == 7
+                    && runs
+                        .iter()
+                        .all(|call| call.starts_with("run --rm ") && call.contains(":/try:ro ")),
+                "{runs:?}"
+            );
+        }
+
+        #[test]
+        fn then_it_lists_each_image_s_digest_as_passed() {
+            let (_sandbox, result) = act();
+            assert!(
+                result
+                    .stdout
+                    .contains("PASS debian:12 debian:12@sha256:0000"),
+                "{}",
+                result.stdout
+            );
+        }
+    }
+
+    #[test]
+    fn when_its_deb_is_missing_then_it_refuses_naming_the_build() {
+        let (sandbox, repo) = dry_run();
+        std::fs::remove_file(out(&repo).join("orc-notes_amd64.deb")).unwrap();
+        let result = try_packages(&sandbox, &repo);
+        assert!(
+            !result.success && result.stderr.contains("`scripts/release/build-linux.sh`"),
+            "{}",
+            result.stderr
+        );
+    }
+
+    #[test]
+    fn when_docker_isn_t_on_path_then_it_refuses_naming_how_to_install_it() {
+        let (sandbox, repo) = dry_run();
+        let bin = sandbox.path().join("only-git");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::os::unix::fs::symlink(which("git"), bin.join("git")).unwrap();
+        let script = repo.join("scripts/release/try-linux-packages.sh");
+        let mut command = Command::new(which("bash"));
+        command
+            .arg(&script)
+            .arg(out(&repo))
+            .current_dir(&repo)
+            .env_clear()
+            .env("PATH", &bin)
+            .env("HOME", sandbox.home());
+        let result = run(command);
+        assert!(
+            !result.success && result.stderr.contains("`sudo pacman -S --needed docker`"),
+            "{}",
+            result.stderr
+        );
+    }
+}
+
+/// The absolute path of `program` on this machine's PATH.
+#[cfg(target_os = "linux")]
+fn which(program: &str) -> PathBuf {
+    let output = Command::new("sh")
+        .args(["-c", &format!("command -v {program}")])
+        .output()
+        .unwrap();
+    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
 }

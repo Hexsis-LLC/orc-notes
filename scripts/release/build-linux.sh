@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # Build the Linux release bundle on the owner's Arch machine: the desktop app
 # and the orcnotes CLI, checked, as the tarball the AUR package orc-notes-bin
-# installs, with its SHA256SUMS-linux-x86_64, the PKGBUILD and .SRCINFO
-# rendered for it, and a build record (docs/operations/release.md, ADR 0014).
+# installs, the .deb and the .rpm made from the same files, their
+# SHA256SUMS-linux-x86_64, the PKGBUILD and .SRCINFO rendered for the tarball,
+# and a build record (docs/operations/release.md, ADRs 0014 and 0020).
+#
+# Before it writes the build record, it installs the .deb and the .rpm in
+# clean containers of each supported distribution and checks them
+# (scripts/release/try-linux-packages.sh), which needs Docker, usable without
+# sudo (docs/product-decisions.md#require-docker-to-build-the-deb-and-rpm).
 #
 # Needs Linux x86_64 with pacman (Arch Linux), the tools .tool-versions pins
 # (scripts/bootstrap.sh), and the system packages the desktop app builds
@@ -15,8 +21,9 @@
 # (scripts/release/dry-run-linux.sh), which may come from a changed tree, is
 # never marked, and which publish-linux.sh refuses.
 #
-# It reads the network only to install the locked Cargo and pnpm packages,
-# signs nothing, and publishes nothing.
+# It reads the network only to install the locked Cargo and pnpm packages and
+# for the containers' images and packages, signs nothing, and publishes
+# nothing.
 set -euo pipefail
 # sort and comm compare in one collation.
 export LC_ALL=C
@@ -83,11 +90,22 @@ done
 [ ${#missing[@]} -eq 0 ] \
   || fail "the desktop app builds against ${missing[*]}; ask the owner to run \`sudo pacman -S --needed ${missing[*]}\`, then run this again"
 
+# The .deb and the .rpm are checked in containers before anything is written
+# to publish (docs/adr/0020-deb-and-rpm-packages.md).
+command -v docker >/dev/null \
+  || fail "the build checks the .deb and the .rpm in containers with Docker, which isn't on PATH; ask the owner to run \`sudo pacman -S --needed docker\` and \`sudo systemctl enable --now docker.service\`, then run this again"
+docker info >/dev/null 2>&1 \
+  || fail "Docker's daemon can't be reached as $(id -un) without sudo; ask the owner to run \`sudo systemctl enable --now docker.service\` and \`sudo usermod -aG docker $(id -un)\`, then log in again and run this again"
+
 pkgbuild_template=packaging/aur/PKGBUILD.in
 srcinfo_template=packaging/aur/SRCINFO.in
+deb_control=packaging/deb/control.in
+deb_shlibs=packaging/deb/shlibs
 desktop_file=packaging/linux/com.hexsis.orcnotes.desktop
 icons=apps/desktop/src-tauri/icons
-for file in "$pkgbuild_template" "$srcinfo_template" "$desktop_file" LICENSE \
+for file in "$pkgbuild_template" "$srcinfo_template" "$deb_control" "$deb_shlibs" \
+  scripts/release/try-linux-packages.sh scripts/release/linux-package-check.sh \
+  "$desktop_file" LICENSE \
   "$icons/32x32.png" "$icons/128x128.png" "$icons/128x128@2x.png" "$icons/icon.png"; do
   [ -f "$file" ] || fail "$file doesn't exist; the package needs it"
 done
@@ -183,10 +201,42 @@ expected=$(printf '%s\n' \
   "$top/orc-notes" "$top/orcnotes" | sort)
 [ "$listed" = "$expected" ] \
   || fail "the tarball holds other files than the package installs: $(comm -3 <(echo "$expected") <(echo "$listed") | tr -s ' \t\n' ' ')"
+
+# --- The .deb and the .rpm, from the same staged files. ---
+
+deb=orc-notes_amd64.deb
+rpm=orc-notes.x86_64.rpm
+# Each refuses binaries whose dependencies or glibc it can't prove.
+cargo run --quiet --locked -p release-tools -- deb --stage "$stage" \
+  --control "$deb_control" --shlibs "$deb_shlibs" --mtime "$mtime" --out "$out/$deb" >/dev/null
+cargo run --quiet --locked -p release-tools -- rpm --stage "$stage" \
+  --mtime "$mtime" --out "$out/$rpm" >/dev/null
+
+# Each installs exactly what the Arch package does, where its distributions
+# keep each file, byte for byte as the tarball holds it.
+digest() { sha256sum <"$1" | awk '{ print $1 }'; }
+for package in "$deb" "$rpm"; do
+  case "$package" in
+    *.deb) licence=/usr/share/doc/orc-notes/copyright ;;
+    *) licence=/usr/share/licenses/orc-notes/LICENSE ;;
+  esac
+  wanted_files=$(
+    printf '755 /usr/bin/orc-notes %s\n' "$(digest "$stage/orc-notes")"
+    printf '755 /usr/bin/orcnotes %s\n' "$(digest "$stage/orcnotes")"
+    printf '644 /usr/share/applications/com.hexsis.orcnotes.desktop %s\n' "$(digest "$stage/com.hexsis.orcnotes.desktop")"
+    for size in 32x32 128x128 256x256 512x512; do
+      printf '644 /usr/share/icons/hicolor/%s/apps/com.hexsis.orcnotes.png %s\n' "$size" "$(digest "$stage/icons/$size.png")"
+    done
+    printf '644 %s %s\n' "$licence" "$(digest "$stage/LICENSE")"
+  )
+  packaged_files=$(cargo run --quiet --locked -p release-tools -- package-files "$out/$package")
+  [ "$(sort -k2 <<<"$packaged_files")" = "$(sort -k2 <<<"$wanted_files")" ] \
+    || fail "$package holds other files, modes, or bytes than the tarball's: $(comm -3 <(sort <<<"$wanted_files") <(sort <<<"$packaged_files") | tr -s ' \t\n' ' ')"
+done
 rm -rf "$out/stage"
 
 sha256=$(sha256sum "$out/$asset" | awk '{ print $1 }')
-(cd "$out" && sha256sum "$asset" >SHA256SUMS-linux-x86_64)
+(cd "$out" && sha256sum "$asset" "$deb" "$rpm" >SHA256SUMS-linux-x86_64)
 
 # --- The AUR package's files, and the build record. ---
 
@@ -195,6 +245,13 @@ cargo run --quiet --locked -p release-tools -- pkgbuild \
   --template "$pkgbuild_template" --sha256 "$sha256" >"$out/aur/PKGBUILD"
 cargo run --quiet --locked -p release-tools -- srcinfo \
   --template "$srcinfo_template" --sha256 "$sha256" >"$out/aur/.SRCINFO"
+
+# --- Install and check the .deb and the .rpm in clean containers. ---
+
+if ! scripts/release/try-linux-packages.sh "$out"; then
+  rm -f "$out/$asset" "$out/$deb" "$out/$rpm" "$out/SHA256SUMS-linux-x86_64"
+  fail "the .deb or the .rpm failed its container check above, so the build wrote nothing to publish; fix the cause it names and run this again"
+fi
 
 commit=$(git rev-parse HEAD)
 clean=true
