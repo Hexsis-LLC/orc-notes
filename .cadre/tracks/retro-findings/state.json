@@ -4,40 +4,52 @@
   "title": "Retro findings of 2026-12-01",
   "type": "feature",
   "status": "in_progress",
-  "checkpoint": "executing",
-  "revision": 1,
+  "checkpoint": "ready",
+  "revision": 2,
   "dependencies": [],
   "commits": {
-    "spec": "op:track-62be875dd0a448415e275b7e800476c4",
-    "plan": "op:track-62be875dd0a448415e275b7e800476c4",
-    "dependencyContext": "op:track-62be875dd0a448415e275b7e800476c4"
+    "spec": "op:revise-d9c7eb7bbf919b9bb58f6ff7a9dff669",
+    "plan": "op:revise-d9c7eb7bbf919b9bb58f6ff7a9dff669",
+    "dependencyContext": "op:revise-d9c7eb7bbf919b9bb58f6ff7a9dff669"
   },
   "artifactProgress": [],
-  "operation": {
-    "action": "implement",
-    "checkpoint": "approved",
-    "baseCommit": "6d3422259af616af5efeda7ad933728e39c539d7",
-    "expectedCommit": "cadre(implement): start retro-findings",
-    "approvedArtifacts": [
-      "executions/execution-2026-12-01T20-52-17-014Z.json",
-      "state.json"
-    ],
-    "artifactProgress": [],
-    "approvedAt": "2026-12-01T20:52:17.014Z",
+  "operation": null,
+  "lastExecution": {
     "executionId": "2026-12-01T20-52-17-014Z",
     "journal": "executions/execution-2026-12-01T20-52-17-014Z.json",
-    "mode": "sequential",
     "approvalMode": "track",
     "approvalPolicyVersion": 2,
-    "graphDigest": "d097efb1ec14b8a4678d6e4ed5b56f7572224bc362cffb2a75fc795a25c1b785",
-    "planRevision": 1
+    "planRevision": 1,
+    "graphDigest": "d097efb1ec14b8a4678d6e4ed5b56f7572224bc362cffb2a75fc795a25c1b785"
   },
-  "lastExecution": null,
   "reviewCycles": [],
   "history": [
     {
       "action": "track",
       "commit": "op:track-62be875dd0a448415e275b7e800476c4"
+    },
+    {
+      "action": "revise",
+      "commit": "op:revise-d9c7eb7bbf919b9bb58f6ff7a9dff669",
+      "previousExecution": {
+        "action": "implement",
+        "checkpoint": "approved",
+        "baseCommit": "6d3422259af616af5efeda7ad933728e39c539d7",
+        "expectedCommit": "cadre(implement): start retro-findings",
+        "approvedArtifacts": [
+          "executions/execution-2026-12-01T20-52-17-014Z.json",
+          "state.json"
+        ],
+        "artifactProgress": [],
+        "approvedAt": "2026-12-01T20:52:17.014Z",
+        "executionId": "2026-12-01T20-52-17-014Z",
+        "journal": "executions/execution-2026-12-01T20-52-17-014Z.json",
+        "mode": "sequential",
+        "approvalMode": "track",
+        "approvalPolicyVersion": 2,
+        "graphDigest": "d097efb1ec14b8a4678d6e4ed5b56f7572224bc362cffb2a75fc795a25c1b785",
+        "planRevision": 1
+      }
     }
   ]
 }
